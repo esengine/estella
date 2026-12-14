@@ -223,9 +223,10 @@ async function* walkMeta(root: string, rel = '', exclude?: readonly string[]): A
   for (const e of entries) {
     if (escaped.has(e.name)) continue;
     if (e.isDirectory()) {
-      if (!isContentDir(e.name)) continue;
-      if (isExcludedByProject(rel ? `${rel}/${e.name}` : e.name, exclude)) continue;
-      yield* walkMeta(root, rel ? `${rel}/${e.name}` : e.name, exclude);
+      if (!isContentDir(e.name, rel)) continue;
+      const relPath = rel ? `${rel}/${e.name}` : e.name;
+      if (isExcludedByProject(relPath, exclude)) continue;
+      yield* walkMeta(root, relPath, exclude);
     } else if (e.name.endsWith(META_EXT)) {
       // A sidecar may survive deletion or a partial import. Only content present inside the project can satisfy a reference.
       if (!files.has(fileKey(e.name.slice(0, -META_EXT.length)))) continue;
@@ -255,7 +256,7 @@ async function* walkOrphanCandidates(
     if (leavesProject(root, e, abs)) continue;
     const relPath = rel ? `${rel}/${e.name}` : e.name;
     if (e.isDirectory()) {
-      if (!isContentDir(e.name)) continue;
+      if (!isContentDir(e.name, rel)) continue;
       if (isExcludedByProject(relPath, exclude)) continue;
       yield* walkOrphanCandidates(root, relPath, exclude);
     } else if (isContentFile(e.name) && !sidecars.has(e.name + META_EXT)) {

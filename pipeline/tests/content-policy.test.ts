@@ -37,7 +37,17 @@ describe('content classification', () => {
     expect(isContentDir('distortion')).toBe(true);
   });
 
-  it('treats any dot or build segment in a path as leaving content space', () => {
+  it('distinguishes authored build pieces from generated output', () => {
+    expect(isWatchedPath('assets/build/wall.esprefab.meta')).toBe(true);
+    expect(isNonContentPath('assets\\town\\build\\tiles.png')).toBe(false);
+    expect(isWatchedPath('assets/build/wall.esprefab', ['assets/build'])).toBe(false);
+    for (const dir of ['build', 'server/build', 'assets2/build', 'assets/dist-web', 'assets/build/node_modules',
+      '.esengine/plugins/demo/build']) {
+      expect(isWatchedPath(`${dir}/wall.esprefab`)).toBe(false);
+    }
+  });
+
+  it('excludes dot and dependency segments anywhere in a path', () => {
     expect(isNonContentPath('assets/hero.png')).toBe(false);
     expect(isNonContentPath('.esengine/cache/assets.json')).toBe(true);
     expect(isNonContentPath('src/node_modules/x.ts')).toBe(true);

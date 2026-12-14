@@ -157,7 +157,7 @@ export async function discoverProjectScenes(
       for (const entry of await readdir(path.join(root, folder), { withFileTypes: true })) {
         const rel = folder ? `${folder}/${entry.name}` : entry.name;
         if (entry.isDirectory()) {
-          if (isContentDir(entry.name) && !isExcludedByProject(rel, excludedFolders)) await walk(rel);
+          if (isContentDir(entry.name, folder) && !isExcludedByProject(rel, excludedFolders)) await walk(rel);
         } else if (isContentFile(entry.name) && isScenePath(entry.name)) {
           paths.push(rel);
         }

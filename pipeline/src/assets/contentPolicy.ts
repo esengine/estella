@@ -13,7 +13,7 @@ export const META_EXT = '.meta';
 
 /** Non-dot dirs that are never content (code deps / build output); dot dirs
  *  (`.esengine`, `.git`, …) are excluded by the dot rule. */
-const NON_CONTENT_DIRS = new Set(['node_modules', 'dist', 'dist-electron', 'build']);
+const NON_CONTENT_DIRS = new Set(['node_modules', 'dist', 'dist-electron']);
 
 /**
  * Where an export lands: `dist-web`, `dist-android`, `dist-wechat`, one per
@@ -26,8 +26,15 @@ const NON_CONTENT_DIRS = new Set(['node_modules', 'dist', 'dist-electron', 'buil
  */
 const isBuildOutputDir = (name: string): boolean => name.startsWith('dist-');
 
-export const isContentDir = (name: string): boolean =>
-  !name.startsWith('.') && !NON_CONTENT_DIRS.has(name) && !isBuildOutputDir(name);
+// Project and tool build trees hold output. In the project's assets tree,
+// "build" can be the authored kit of walls, floors and other building pieces.
+const isContentSegment = (name: string, inAssets: boolean): boolean =>
+  !name.startsWith('.') && !NON_CONTENT_DIRS.has(name) && !isBuildOutputDir(name)
+    && (name !== 'build' || inAssets);
+
+/** The parent is project-relative. A bare name is a project-root entry. */
+export const isContentDir = (name: string, parent = ''): boolean =>
+  isContentSegment(name, parent === 'assets' || parent.startsWith('assets/') || parent.startsWith('assets\\'));
 
 /**
  * Whether a project-relative path is under a folder its manifest excludes from content (`assetExclude`): art sources, documents, tools. The excluded
@@ -46,10 +53,8 @@ export const isContentFile = (name: string): boolean =>
  *  `.meta` files themselves stay content — an external edit must re-scan. */
 export function isNonContentPath(rel: string, exclude?: readonly string[]): boolean {
   if (isExcludedByProject(rel, exclude)) return true;
-  return rel
-    .replace(/\\/g, '/')
-    .split('/')
-    .some((seg) => seg.startsWith('.') || NON_CONTENT_DIRS.has(seg) || isBuildOutputDir(seg));
+  const segments = rel.replace(/\\/g, '/').split('/');
+  return segments.some(seg => !isContentSegment(seg, segments[0] === 'assets'));
 }
 
 /**
@@ -65,7 +70,7 @@ export function isPluginSourcePath(rel: string): boolean {
   const p = rel.replace(/\\/g, '/');
   if (!p.startsWith(`${PROJECT_PLUGIN_REL}/`)) return false;
   const rest = p.slice(PROJECT_PLUGIN_REL.length + 1);
-  return rest.length > 0 && !isNonContentPath(rest);
+  return rest.length > 0 && rest.split('/').every(seg => isContentSegment(seg, false));
 }
 
 /** What the project watcher reports: content, plus plugin sources. */

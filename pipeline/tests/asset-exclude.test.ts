@@ -49,6 +49,16 @@ describe('the content policy', () => {
 });
 
 describe('the asset scan', () => {
+  it('adopts and indexes build pieces under assets while skipping build output', async () => {
+    put('project.esproject', JSON.stringify({ name: 'p', assetExclude: ['assets/build/source'] }));
+    put('assets/build/wall.esprefab', '{}');
+    put('assets/build/source/leaf.png');
+    put('build/wall.esprefab', '{}');
+    const { index, adopted } = await scanAssetDatabase(root, { write: false });
+    expect(adopted).toEqual(['assets/build/wall.esprefab']);
+    expect(index.entries.map(e => e.path)).toEqual(adopted);
+  });
+
   it('neither indexes nor adopts what an excluded folder holds', async () => {
     writeFileSync(path.join(root, 'project.esproject'), JSON.stringify({ name: 'p', assetExclude: ['.\\art//./source\\'] }));
     put('assets/textures/a.png', 'PNG');
