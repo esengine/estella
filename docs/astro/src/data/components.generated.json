@@ -7067,6 +7067,12 @@
           "range": "0–1, step 0.01"
         },
         {
+          "key": "seaShallowColor",
+          "type": "Color",
+          "default": "#2ba1b000",
+          "doc": "The colour of the water over a shallow bottom, where it is clear: turquoise over sand, darker deep down in the sea colour. With alpha 0 it is worked out from the sea colour."
+        },
+        {
           "key": "seaWaveLength",
           "type": "number",
           "default": "3000",
@@ -7134,6 +7140,10 @@
         "seaColor.b",
         "seaColor.a",
         "seaOpacity",
+        "seaShallowColor.r",
+        "seaShallowColor.g",
+        "seaShallowColor.b",
+        "seaShallowColor.a",
         "seaWaveLength",
         "seaWaveSteepness",
         "seaShallowDepth"

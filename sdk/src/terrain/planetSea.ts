@@ -160,6 +160,7 @@ function planetSeaSource(): string {
 // The sea's colour in deep water, and how much of it there is over what is under it.
 #pragma param u_seaColor color default(0.05,0.3,0.45,1)
 #pragma param u_seaOpacity float default(0.85) range(0,1) ui(slider)
+#pragma param u_seaShallowColor color default(0.17,0.63,0.69,0)
 // The sphere's radius, so a place on the sea is the same place wherever the planet stands: the waves are laid on the sphere, not on the world.
 #pragma param u_seaRadius float default(4000) range(1,10000000)
 // Render-relative centre, with w set for the sphere drawn by the Planet component.
@@ -308,7 +309,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         }
     }
 #endif
-    vec3 pale = mix(u_seaColor.rgb, vec3(0.18, 0.62, 0.58), 0.55) * 1.35;
+    // The water over a shallow bottom: the planet's own colour for it, or with none given (alpha 0) one worked out from the sea's.
+    vec3 pale = u_seaShallowColor.a > 0.5 ? u_seaShallowColor.rgb : mix(u_seaColor.rgb, vec3(0.18, 0.62, 0.58), 0.55) * 1.35;
     vec3 water = mix(u_seaColor.rgb, pale, shallow * 0.85);
     vec3 albedo = mix(water, vec3(0.92, 0.95, 0.96), foam);
     // A smooth, shining surface where it is water; foam is rough.

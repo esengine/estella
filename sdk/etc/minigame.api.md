@@ -8970,6 +8970,7 @@ sea: boolean
 seaColor: Color
 seaLevel: number
 seaOpacity: number
+seaShallowColor: Color
 seaShallowDepth: number
 seaWaveLength: number
 seaWaveSteepness: number
