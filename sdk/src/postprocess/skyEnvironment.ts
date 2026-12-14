@@ -47,6 +47,8 @@ export interface SkyEnvironmentInput {
     eye?: { x: number; y: number; z: number };
     /** The air's Rayleigh coefficients per kilometre, from its Air Colour and Air Density ({@link skyAirOf}); the Earth's when left out. */
     air?: readonly [number, number, number];
+    /** The haze's colour ({@link skyHazeOf}); white when left out. */
+    haze?: readonly [number, number, number];
 }
 
 // The constants of the effect's own shader (sources/atmosphere.ts): kilometres, per kilometre.
@@ -71,17 +73,21 @@ function skyHorizonY(altitude: number, ground = R_E): number {
     return -Math.sqrt(altitude * (ground + radius)) / radius;
 }
 const EARTH_AIR = airBetaOf(undefined, 1);
+/** The haze's colour, the effect's Haze Colour. */
+const WHITE_HAZE: readonly [number, number, number] = [1, 1, 1];
+let HAZE: readonly [number, number, number] = WHITE_HAZE;
 /**
  * The Rayleigh coefficients of the sky being worked out: set from its input by the two ways in ({@link skyRadianceAt},
  * {@link skyPanorama}) for every march under them, and put back after, so the march's functions need not carry it.
  */
 let BETA_R: readonly [number, number, number] = EARTH_AIR;
 function withAir<T>(input: SkyEnvironmentInput, run: () => T): T {
-    const before = BETA_R, groundBefore = R_E, topBefore = R_A;
+    const before = BETA_R, hazeBefore = HAZE, groundBefore = R_E, topBefore = R_A;
     BETA_R = input.air ?? EARTH_AIR;
+    HAZE = input.haze ?? WHITE_HAZE;
     R_E = groundOf(input.params('u_skyGroundKm')) / airScaleOf(input.params);
     R_A = R_E + (SKY_ATMOSPHERE_RADIUS_KM - SKY_GROUND_RADIUS_KM);
-    try { return run(); } finally { BETA_R = before; R_E = groundBefore; R_A = topBefore; }
+    try { return run(); } finally { BETA_R = before; HAZE = hazeBefore; R_E = groundBefore; R_A = topBefore; }
 }
 const BETA_M = 0.021;
 const H_R = 8;
@@ -264,16 +270,16 @@ function scatter(dir: readonly number[], sun: readonly number[], alt: number, ha
         const sg = Math.exp(-(BETA_R[1] * ol[0] + kM * ol[1] + BETA_O[1] * ol[2]));
         const sb = Math.exp(-(BETA_R[2] * ol[0] + kM * ol[1] + BETA_O[2] * ol[2]));
         const grey = (sr + sg + sb) / 3, hazeHere = BETA_M * haze * dM;
-        gR += toEyeR * (sr + grey) * 0.5 * (BETA_R[0] * dR + hazeHere);
-        gG += toEyeG * (sg + grey) * 0.5 * (BETA_R[1] * dR + hazeHere);
-        gB += toEyeB * (sb + grey) * 0.5 * (BETA_R[2] * dR + hazeHere);
+        gR += toEyeR * (sr + grey) * 0.5 * (BETA_R[0] * dR + hazeHere * HAZE[0]);
+        gG += toEyeG * (sg + grey) * 0.5 * (BETA_R[1] * dR + hazeHere * HAZE[1]);
+        gB += toEyeB * (sb + grey) * 0.5 * (BETA_R[2] * dR + hazeHere * HAZE[2]);
         rR += toEyeR * sr * dR; rG += toEyeG * sg * dR; rB += toEyeB * sb * dR;
         mR += toEyeR * sr * dM; mG += toEyeG * sg * dM; mB += toEyeB * sb * dM;
     }
     const kMs = BETA_M * haze * phaseM;
-    out[0] = (rR * BETA_R[0] * phaseR + mR * kMs + gR * SKY_GLOW) * SUN_I;
-    out[1] = (rG * BETA_R[1] * phaseR + mG * kMs + gG * SKY_GLOW) * SUN_I;
-    out[2] = (rB * BETA_R[2] * phaseR + mB * kMs + gB * SKY_GLOW) * SUN_I;
+    out[0] = (rR * BETA_R[0] * phaseR + mR * kMs * HAZE[0] + gR * SKY_GLOW) * SUN_I;
+    out[1] = (rG * BETA_R[1] * phaseR + mG * kMs * HAZE[1] + gG * SKY_GLOW) * SUN_I;
+    out[2] = (rB * BETA_R[2] * phaseR + mB * kMs * HAZE[2] + gB * SKY_GLOW) * SUN_I;
 }
 
 interface CloudParams {
@@ -834,6 +840,12 @@ export function skyAirOf(effect: BlendedEffect): [number, number, number] {
     return airBetaOf(color, skyParamsOf(effect)('u_airDensity'));
 }
 
+/** The haze's colour as the effect resolves it: its Haze Colour, as the shader is handed it. */
+export function skyHazeOf(effect: BlendedEffect): [number, number, number] {
+    const c = effect.colors.get('u_hazeColor');
+    return c ? [c.r, c.g, c.b] : [1, 1, 1];
+}
+
 /** Toward the sun as the effect places it: the first directional light when it follows one, else its own azimuth and elevation. */
 export function skySunOf(params: (name: string) => number, light: [number, number, number] | null): [number, number, number] {
     if (params('u_followSun') > 0.5 && light) return light;
@@ -862,7 +874,7 @@ export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
         r(input.sun[0], 0.004), r(input.sun[1], 0.004), r(input.sun[2], 0.004),
         r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(airScaleOf(P), 0.0001), r(P('u_skyGroundKm'), 0.01), r(P('u_groundAlbedo'), 0.01), r(P('u_groundShade'), 0.01),
         Number(input.linear), Number(lowerVisible), Number(upperVisible),
-        ...(input.air ?? EARTH_AIR).map((beta) => r(beta, 0.0002)),
+        ...(input.air ?? EARTH_AIR).map((beta) => r(beta, 0.0002)), ...(input.haze ?? WHITE_HAZE).map((c) => r(c, 0.01)),
     ];
     if (lowerVisible || upperVisible) {
         const anchor = skyCloudAnchor(input);

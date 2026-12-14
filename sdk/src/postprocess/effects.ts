@@ -683,6 +683,10 @@ registerEffect({
         // its low sun red. Another world's air scatters other light: a green sky, a red sky with a blue sunset. Its channels are how
         // strongly each is scattered, blue being 1 on Earth; the sun is reddened by what the air takes from it, so sunsets follow.
         { name: 'u_airColor', label: 'Air Colour', defaultValue: { r: AIR_COLOR_EARTH[0], g: AIR_COLOR_EARTH[1], b: AIR_COLOR_EARTH[2], a: 1 } },
+        // The colour of the dust and droplets in the air (Mie), which light the sky round the sun and make its glow. White passes the sun's
+        // light on as it is, reddened on the Earth. Under an air of another colour that light is the air's opposite, and over the sky it goes
+        // grey: a green air leaves the sun magenta. Gold dust turns it back to warm.
+        { name: 'u_hazeColor', label: 'Haze Colour', defaultValue: { r: 1, g: 1, b: 1, a: 1 } },
     ],
     textures: [
         { name: 'u_cloudMask', label: 'Cloud Mask (tileable coverage, linear, repeat)' },

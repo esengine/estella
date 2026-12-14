@@ -188,11 +188,11 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
             vec3 attn = toEye * fromSun;
             sumR += attn * dens.x;
             sumM += attn * dens.y;
-            sumG += toEye * mix(fromSun, vec3(dot(fromSun, vec3(1.0 / 3.0))), 0.5) * (betaR * dens.x + BETA_M * haze * dens.y);
+            sumG += toEye * mix(fromSun, vec3(dot(fromSun, vec3(1.0 / 3.0))), 0.5) * (betaR * dens.x + u_hazeColor.rgb * (BETA_M * haze * dens.y));
         }
         viewTransmission *= stepTransmission;
     }
-    return (sumR * betaR * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;
+    return (sumR * betaR * phaseR + sumM * u_hazeColor.rgb * (BETA_M * haze * phaseM) + sumG * SKY_GLOW) * SUN_I;
 }`;
 const CLOUD_FIELD_GLSL = `float cloudShadowFade(float sunHeight) {
     return smoothstep(${CLOUD_SHADOW_MIN_SUN_HEIGHT}, ${CLOUD_SHADOW_FULL_SUN_HEIGHT}, sunHeight);
@@ -1222,6 +1222,7 @@ ${CLOUD_SHADOW_PARAMS.join(String.fromCharCode(10))}
 #pragma param u_cloudEvolve float default(0) range(0,100000000)
 #pragma param u_airDensity float default(1) range(0,8)
 #pragma param u_airColor color default(${AIR_COLOR_EARTH_PARAM})
+#pragma param u_hazeColor color default(1,1,1,1)
 ${SKY_LEVEL_PARAMS}
 #pragma lights
 
@@ -1533,7 +1534,7 @@ void main() {
             float radii = 2.0 * asin(min(length(sunDelta) * 0.5, 1.0)) / max(sunR, 1e-5);
             vec3 glowPixel = sunGlowProjection(worldSun, sunR);
             float aureole = sunGlowAureole(radii, glowPixel.xy, glowPixel.z);
-            col += directSunTransmission(SKY_ALT, dir, haze) *
+            col += directSunTransmission(SKY_ALT, dir, haze) * u_hazeColor.rgb *
                 (aureole * (1.0 - disc) * u_sunGlow * u_sunBrightness * celestialVisibility * visibleSun);
         }
     }

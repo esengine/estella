@@ -25,6 +25,8 @@ moon and stars.
 | `u_overcast` | Overcast | 0 | 1 is a sky with no break. A Weather component drives it. |
 | `u_groundAlbedo` | Ground Albedo | 0.2 | Light the ground returns into the scene lighting when Light the Scene is on. |
 | `u_haze` | Haze | 1 | Mie scattering: more is a whiter, glarier sky and a redder sunset. |
+| `u_airColor`, `u_airDensity` | Air Colour / Air Density | Earth's / 1 | What the air scatters (Rayleigh) and how much of it there is: a green or a red sky for another world. The sun's light loses what the air scatters, so it turns the opposite colour. |
+| `u_hazeColor` | Haze Colour | White | The colour of the dust round the sun: its glow and the bright sky about it. Under an air that is not the Earth's, white haze shows the sun's leftover colour against the sky and reads as grey; a gold haze under a green air is warm again. |
 | `u_altitude` | Altitude | 0.1 | Camera height above the ground, kilometres. |
 | `u_sunSize`, `u_sunBrightness` | Sun Size / Sun Brightness | 1 / 40 | Sun disc size and brightness. |
 | `u_moon`, `u_stars` | Moon / Stars | 1 / 1 | Moon and star brightness. |

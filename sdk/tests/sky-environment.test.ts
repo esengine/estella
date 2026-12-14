@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, vi } from 'vitest';
-import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, skyAirOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
+import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, skyAirOf, skyHazeOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
 import { projectIrradianceSH, samplePanorama } from '../src/lightmap/environmentAtlas';
 import { panoramaDirection } from '../src/lightmap/panorama';
 import { evalIrradianceSH } from '../src/lightmap/sh';
@@ -89,6 +89,23 @@ describe('sky environment', () => {
 
         const thin = skyAirOf(effect([['u_airDensity', 0.25]], []));
         expect(at({ ...clear(), air: thin }, [0, 1, 0])[2]).toBeLessThan(at(clear(), [0, 1, 0])[2]!);
+    });
+
+    it('takes the colour of its haze round the sun, where a green air leaves the sky its own opposite, and hardly across from it', () => {
+        const colour = (entries: [string, { r: number; g: number; b: number; a: number }][]) =>
+            ({ enabled: true, uniforms: new Map<string, number>(), textures: new Map<string, string>(), colors: new Map(entries) });
+        expect(skyHazeOf(colour([]))).toEqual([1, 1, 1]);
+        const air = skyAirOf(colour([['u_airColor', { r: 0.35, g: 1, b: 0.75, a: 1 }]]));
+        const haze = skyHazeOf(colour([['u_hazeColor', { r: 1, g: 0.87, b: 0.34, a: 1 }]]));
+        const green = { ...clear(22), air }, gold = { ...green, haze };
+        expect(at({ ...green, haze: [1, 1, 1] }, [0, 0.4, 1])).toEqual(at(green, [0, 0.4, 1]));
+        const toward: [number, number, number] = [0, 0.4, 1], across: [number, number, number] = [0, 0.4, -1];
+        const warmth = (sky: typeof green, dir: [number, number, number]) => { const c = at(sky, dir); return c[0]! / c[2]!; };
+        expect(warmth(gold, toward) / warmth(green, toward)).toBeGreaterThan(1.4);
+        expect(warmth(gold, across) / warmth(green, across)).toBeLessThan(1.1);
+        expect(skyEnvironmentKey(gold)).not.toBe(skyEnvironmentKey(green));
+        // Put back after, as the air is.
+        expect(at(clear(), [0, 1, 0])).toEqual(at({ ...clear(), haze: [1, 1, 1] }, [0, 1, 0]));
     });
 
     it('is a blue sky by day, bluer overhead than at the horizon', () => {
