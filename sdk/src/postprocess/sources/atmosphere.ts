@@ -396,8 +396,8 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
             for (int part = 0; part < parts; ++part) {
                 float finish = !split || part == 2 ? end : (part == 0 ? first : last);
                 float segmentLength = split ? finish - begin : ds;
-                if (segmentLength <= 0.0) continue;
-                float tau = planetOpticalDepth(planetRay, begin, segmentLength);
+                // Chosen here rather than skipped: D3D's compiler (ANGLE on Windows) took a minute to structure the march when it skipped.
+                float tau = segmentLength > 0.0 ? planetOpticalDepth(planetRay, begin, segmentLength) : 0.0;
                 float segmentTransmit = exp(-tau);
                 if (part == 0) nearOpacity = fogOpacity(tau, segmentTransmit);
                 else if (part == 2) farOpacity = stepTransmit * fogOpacity(tau, segmentTransmit);
@@ -1894,14 +1894,25 @@ void main() {
     float depth = readFogDepth(v_texCoord);
     vec4 geometry;
     float surfaceDepth;
-    if (skyFogLayers(v_texCoord, depth, geometry, surfaceDepth)) {
-        vec3 surface = surfaceDepth < 1.0 ? fogLayer(geometry.rgb, geometry.a, surfaceDepth, false) : geometry.rgb;
-        vec3 sky = fogLayer(max(src.rgb - geometry.rgb, vec3(0.0)), 1.0 - geometry.a, 1.0, true);
-        fragColor = compositeSkyFog(surface, geometry.a, sky, src.a);
-        return;
+    bool layered = skyFogLayers(v_texCoord, depth, geometry, surfaceDepth);
+    if (!layered && u_skyGeometryOnly > 0.5) { fragColor = geometry; return; }
+    // fogLayer is called from one place, in a loop over the layers: D3D's compiler (ANGLE on Windows) inlines every call,
+    // and with its march written out three times the program took a minute or more to link, fogged nothing meanwhile and
+    // held every pass fused after it.
+    vec3 surface = layered ? geometry.rgb : src.rgb;
+    vec3 sky = vec3(0.0);
+    int layers = layered ? 2 : 1;
+    for (int i = 0; i < 2; ++i) {
+        if (i >= layers) break;
+        bool skyLayer = layered && i == 1;
+        if (layered && i == 0 && surfaceDepth >= 1.0) continue;
+        vec3 colour = skyLayer ? max(src.rgb - geometry.rgb, vec3(0.0)) : surface;
+        float coverage = skyLayer ? 1.0 - geometry.a : (layered ? geometry.a : 1.0);
+        float at = skyLayer ? 1.0 : (layered ? surfaceDepth : depth);
+        vec3 fogged = fogLayer(colour, coverage, at, skyLayer || (!layered && depth >= 1.0));
+        if (skyLayer) sky = fogged; else surface = fogged;
     }
-    if (u_skyGeometryOnly > 0.5) { fragColor = geometry; return; }
-    fragColor = vec4(esFitHDRTarget(fogLayer(src.rgb, 1.0, depth, depth >= 1.0)), src.a);
+    fragColor = layered ? compositeSkyFog(surface, geometry.a, sky, src.a) : vec4(esFitHDRTarget(surface), src.a);
 }
 #pragma end
 
