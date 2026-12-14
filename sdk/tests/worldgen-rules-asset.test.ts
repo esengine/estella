@@ -56,7 +56,7 @@ describe('plants in a world rules file', () => {
         const r = withPlants();
         r.plants.stump = { parts: [{ mesh: 'stump.esmesh' }], drawDistance: 500 };
         const settings = r.plants.oak.interaction = {
-            activationDistance: 1100, radius: 160, height: 900, bend: 0, health: 3,
+            activationDistance: 1100, radius: 160, height: 900, rootRadius: 220, bend: 0, health: 3,
             fallSeconds: 0, fallAngle: 80, lieSeconds: 5, felledKind: 'stump',
             yields: 3, harvestedKind: 0, regrowSeconds: 60,
         };

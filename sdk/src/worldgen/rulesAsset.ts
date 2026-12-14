@@ -109,7 +109,7 @@ function plantInteraction(value: unknown, where: string): PlantInteractionDef {
     const o = value as Record<string, unknown>;
     const result: PlantInteractionDef = {};
     for (const key of ['activationDistance', 'radius', 'height', 'bend', 'health', 'fallSeconds',
-        'fallAngle', 'lieSeconds', 'regrowSeconds', 'yields'] as const) {
+        'fallAngle', 'rootRadius', 'lieSeconds', 'regrowSeconds', 'yields'] as const) {
         if (o[key] !== undefined) result[key] = num(o[key], `${where}.${key}`, 0);
     }
     if (result.yields !== undefined && !Number.isInteger(result.yields)) fail(`${where}.yields`, 'a whole count');

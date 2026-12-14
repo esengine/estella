@@ -47,6 +47,8 @@ export interface PlantInteractionDef {
     fallSeconds?: number;
     /** How far it comes down, in degrees. Default 85: a crown takes the ground before a trunk does. */
     fallAngle?: number;
+    /** Radius of an open root in mesh units. Lower the pivot as the tree tips to keep the rim buried. Default 0 keeps the pivot fixed. */
+    rootRadius?: number;
     /** Seconds it lies before it sinks away. Default 30. */
     lieSeconds?: number;
     /** The kind it leaves when felled, a stump: an index into the kinds, or a plant's name in `WorldRules.plants`. Absent leaves nothing. */

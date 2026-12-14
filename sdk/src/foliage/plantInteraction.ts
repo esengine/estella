@@ -140,6 +140,9 @@ interface Falling {
     elapsed: number;
     seconds: number;
     lie: number;
+    sinkDepth: number;
+    rootRadius: number;
+    depth: number;
     angle: number;
     axisX: number; axisZ: number;
     restRotation: Quat;
@@ -657,6 +660,9 @@ export class PlantInteraction {
         }
         this.falling_.add({
             root, visual, elapsed: 0, seconds, lie: interaction?.lieSeconds ?? 30,
+            sinkDepth: (interaction?.height || 1) * plant.scale * Math.abs(frame.worldScale.y),
+            rootRadius: (interaction?.rootRadius ?? 0) * plant.scale * Math.max(Math.abs(frame.worldScale.x), Math.abs(frame.worldScale.z)),
+            depth: 0,
             // A little short of flat: its crown takes the ground first, not its trunk.
             angle: (interaction?.fallAngle ?? 85) * Math.PI / 180,
             // Up crossed with where it falls.
@@ -680,7 +686,12 @@ export class PlantInteraction {
                 this.emit('landed', f.plant);
             }
             const after = f.elapsed - f.seconds - f.lie;
-            const sink = after > 0 ? dt * (f.plant.scale / SINK_SECONDS) : 0;
+            // Only the part of this step inside the sinking interval moves the trunk.
+            const sinking = Math.min(SINK_SECONDS, Math.max(0, after));
+            // A rim point a radius from the pivot rises by r * sin(angle).
+            const depth = f.rootRadius * Math.abs(Math.sin(a)) + sinking * f.sinkDepth / SINK_SECONDS;
+            const sink = depth - f.depth;
+            f.depth = depth;
             this.poseFall(f.root, rotation, sink);
             if (f.visual) this.poseFall(f.visual.pivot, rotation, sink);
             if (after > SINK_SECONDS) this.endFall(f);

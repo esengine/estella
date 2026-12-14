@@ -279,6 +279,7 @@ height: number | undefined
 lieSeconds: number | undefined
 radius: number | undefined
 regrowSeconds: number | undefined
+rootRadius: number | undefined
 yields: number | undefined
 ```
 

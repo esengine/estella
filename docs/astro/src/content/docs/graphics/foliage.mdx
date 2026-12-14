@@ -266,6 +266,11 @@ plants.on((event) => { if (event.type === 'landed') spawnDust(event.plant); });
 A felled plant comes down as an entity with its own meshes and a kinematic body rotating about its foot, so it blocks
 what it lies across. Its placement is removed at once, including from the far version.
 
+For a trunk with an open base, set `interaction.rootRadius` to the radius of the bottom rim in mesh units.
+The pivot lowers as the trunk tips to keep that rim buried. Leave it at zero for a fixed pivot.
+Use `fallAngle` in degrees to set where the crown meets the ground. After `lieSeconds`, the trunk sinks
+by its scaled `height` over 1.5 seconds. The collision capsule follows the same motion.
+
 **Persistence.** A plant's state is keyed by the plant, not its cell, so a felled tree stays felled when its chunk is
 released and regrown. `saveState()` returns all of it as plain data, including regrowth timers; `loadState(state)`
 restores it, before or after cells are grown. A generated world's plants are identified by their place in its plan; a

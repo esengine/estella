@@ -466,6 +466,38 @@ describe.skipIf(!HAS_WASM)('plants that can be touched', () => {
             expect(s.receipts.size).toBe(0);
         });
 
+        it('keeps an open root below the ground as it tips, without drifting while at rest', async () => {
+            const s = await scene();
+            await s.field([{ ...TREE, interaction: { fallSeconds: 1, fallAngle: 60, rootRadius: 200, lieSeconds: 1 } }],
+                [0, 0, 0, 0, 0, 1.25]);
+            s.plants().fell(one(s), { x: 1, z: 0 });
+            const root = proxies(s)[0]!;
+            const y = () => s.world.get(root, Transform).position.y;
+            const start = y();
+            s.plants().step(0.5);
+            expect(start - y()).toBeCloseTo(250 * Math.sin(Math.PI / 12));
+            s.plants().step(1);
+            expect(start - y()).toBeCloseTo(250 * Math.sin(Math.PI / 3));
+            s.plants().step(0.4);
+            expect(start - y()).toBeCloseTo(250 * Math.sin(Math.PI / 3));
+        });
+
+        it('sinks a large trunk by its scaled height only after it finishes lying still', async () => {
+            const s = await scene();
+            await s.field([{ ...TREE, interaction: { height: 900, radius: 160, fallSeconds: 1, lieSeconds: 1 } }],
+                [0, 0, 0, 0, 0, 1.25]);
+            expect(s.plants().fell(one(s), { x: 1, z: 0 })).toBe(true);
+            const root = proxies(s)[0]!;
+            const y = () => s.world.get(root, Transform).position.y;
+            const start = y();
+            s.plants().step(1.9);
+            expect(y()).toBeCloseTo(start);
+            s.plants().step(0.85);
+            expect(start - y()).toBeCloseTo(900 * 1.25 / 2);
+            s.plants().step(0.8);
+            expect(s.world.valid(root)).toBe(false);
+        });
+
         it('does not fell what is not standing, nor hurt what has no health', async () => {
             const s = await scene();
             await s.field([{ ...TREE, interaction: { ...TREE.interaction, health: 0 } }, STUMP], [0, 0, 0, 0, 0, 1]);
