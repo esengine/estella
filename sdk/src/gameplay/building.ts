@@ -628,13 +628,15 @@ export class Builder {
         this.world_.update(root, Transform, (t) => { t.position = { ...aim.snap.pose.position }; t.rotation = { ...aim.snap.pose.rotation }; });
         linkPiece(this.world_, root);
         this.reserve(root, aim.snap);
-        this.last_ = null;
+        this.clearAim_();
         return root;
     }
 
     /** Takes `piece` down, and the ground it reserved with it. */
     remove(piece: Entity): void {
         removePiece(this.world_, piece, this.zones_?.() ?? null);
+        // The previous socket or blocker may no longer exist.
+        if (this.last_) this.clearAim_();
     }
 
     /** Reserves a set-down piece's footprint in the world's zones, so what a generated world places stays off it. */

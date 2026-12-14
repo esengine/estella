@@ -174,13 +174,33 @@ describe('holding a build piece', () => {
         const builder = new Builder(world, { prepare } as unknown as PrefabServer, () => null, { canPlace });
         const piece = (id: number) => ({
             spawn: vi.fn(() => {
-                addFloor(world, id, { x: 0, y: 0, z: 0 });
-                return { root: id, entities: new Map() };
+                const root = id;
+                id += 10;
+                addFloor(world, root, { x: 0, y: 0, z: 0 });
+                return { root, entities: new Map() };
             }),
             release: vi.fn(),
         }) as unknown as PreparedSpawnable;
         return { builder, world, prepare, piece };
     }
+
+    it('retires the preview on placement and invalidates an aim when its support is removed', async () => {
+        const { builder, world, prepare, piece } = kit();
+        prepare.mockResolvedValue(piece(10));
+        await builder.hold('floor');
+        builder.aim({ x: 0, y: 0, z: 0 });
+        const base = builder.place()!;
+        expect(base).toBe(20);
+        expect(world.setEntitySelfActive).toHaveBeenLastCalledWith(10, false);
+        expect(builder.aimed).toBeNull();
+        expect(builder.aim({ x: 200, y: 0, z: 0 })?.snap.target).toBeTruthy();
+        builder.remove(base);
+        expect(world.setEntitySelfActive).toHaveBeenLastCalledWith(10, false);
+        expect(builder.aimed).toBeNull();
+        expect(builder.place()).toBeNull();
+        expect(builder.aim({ x: 200, y: 0, z: 0 })?.clear).toBe(true);
+        expect(world.setEntitySelfActive).toHaveBeenLastCalledWith(10, true);
+    });
 
     it('checks game rules during preview and again before spawning', async () => {
         let stocked = false;
