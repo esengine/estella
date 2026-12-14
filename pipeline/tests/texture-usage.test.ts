@@ -12,6 +12,31 @@ import type { AssetEntry } from '../src/assets/assetDb';
 const entry = (uuid: string, path: string, type: string): AssetEntry => ({ uuid, path, type });
 
 describe('texturesDrawnIn3D', () => {
+  it("finds what a generated world's plants draw, which no scene names, and leaves a ground's layers to ship whole", async () => {
+    const entries = [
+      entry('rules', 'assets/planet/xeno.esworld', 'world-rules'),
+      entry('layer', 'assets/ground/rust.esterrainlayer', 'terrain-layer'),
+      entry('leafMat', 'assets/flora/tree/tree.esmaterial', 'material'),
+      entry('leaves', 'assets/flora/tree/leaves.png', 'texture'),
+      entry('bark', 'assets/flora/tree/bark.png', 'texture'),
+      entry('card', 'assets/flora/tree/far.png', 'texture'),
+      entry('albedo', 'assets/ground/rock.png', 'texture'),
+      entry('normal', 'assets/ground/rock_normal.png', 'texture'),
+      entry('mask', 'assets/ground/rock_mask.png', 'texture'),
+      entry('hud', 'assets/ui/hud.png', 'texture'),
+    ];
+    const files: Record<string, unknown> = {
+      'assets/planet/xeno.esworld': { plants: { tree: {
+        parts: [{ mesh: 'assets/flora/tree/tree.esmesh', material: 'assets/flora/tree/tree.esmaterial', texture: 'assets/flora/tree/bark.png' }],
+        far: [{ mesh: 'assets/flora/tree/far.esmesh', texture: '@uuid:card' }],
+      } } },
+      'assets/ground/rust.esterrainlayer': { albedo: 'assets/ground/rock.png', normal: 'assets/ground/rock_normal.png', mask: '@uuid:mask', tile: 380 },
+      'assets/flora/tree/tree.esmaterial': { shader: 'builtin:model', properties: { u_leafMap: 'leaves.png' } },
+    };
+    const drawn = await texturesDrawnIn3D('/p', entries, async (f) => JSON.stringify(files[f]));
+    expect([...drawn].sort()).toEqual(['bark', 'card', 'leaves']);
+  });
+
   it.each(['MeshRenderer', 'Mesh2D'])('finds textures drawn directly and through materials on %s', async type => {
     const entries = [
       entry('scene', 'assets/scenes/main.esscene', 'scene'),

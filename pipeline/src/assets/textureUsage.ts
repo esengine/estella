@@ -25,6 +25,7 @@ import { readMaterialProperty } from '../../../sdk/src/render/materialProperty';
 import type { MaterialAssetData } from '../../../sdk/src/render/material';
 import { runWithConcurrency } from '../../../sdk/src/util/runWithConcurrency';
 import { mapGroomAssetRefs } from '../../../sdk/src/groom/groomFormat';
+import { mapWorldRuleAssetRefs } from '../../../sdk/src/worldgen/rulesAsset';
 
 const SCAN_IO_CONCURRENCY = 48;
 
@@ -41,7 +42,7 @@ interface MaterialBindings {
 
 /**
  * The uuids of the textures drawn by meshes and grooms in scenes and prefabs,
- * directly or through their materials. @p read supplies a document's text (the project file
+ * and by a generated world's plants, directly or through their materials. @p read supplies a document's text (the project file
  * by default).
  */
 export async function texturesDrawnIn3D(
@@ -111,6 +112,22 @@ export async function meshTextureRoles(
       }
       return ref;
     });
+  }), SCAN_IO_CONCURRENCY);
+
+  // A generated world's plants are drawn on meshes too, though no scene names their pictures: their parts name a material and a texture
+  // in the world's rules. (A terrain layer's pictures are not: the ground reads their pixels to pack its layer arrays, and they ship whole.)
+  const rules = entries.filter((e) => e.type === 'world-rules');
+  await runWithConcurrency(rules.map(doc => async () => {
+    let document: unknown;
+    try { document = JSON.parse(await read(doc.path)); }
+    catch { return; }
+    const visit = (ref: string): string => {
+      const target = resolve(ref, doc.path);
+      if (target && addrType(target.type) === 'texture') draw(target.uuid, 'surface');
+      else if (target?.type === 'material') materials.add(target);
+      return ref;
+    };
+    mapWorldRuleAssetRefs(document, visit);
   }), SCAN_IO_CONCURRENCY);
 
   const files = new Map<AssetEntry, Promise<MaterialBindings | null>>();
