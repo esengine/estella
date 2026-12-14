@@ -68,7 +68,7 @@ export const OUTCROP_HABITS: Record<OutcropForm, Form> = {
     pile: { build: [1, 0.45, 0.85], kind: 'boulder', count: 7, most: 16, merge: 0.04, says: 'boulders heaped on each other, each still its own stone' },
     arch: { build: [1, 0.72, 0.4], kind: 'crag', count: 1, most: 1, merge: 0.5, says: 'a wall of rock the weather has gone through' },
     overhang: { build: [1, 0.8, 0.7], kind: 'crag', count: 1, most: 1, merge: 0.5, says: 'a cap of rock reaching out past the foot it stands on' },
-    stack: { build: [0.42, 1, 0.42], kind: 'crag', count: 5, most: 8, merge: 0.3, says: 'stones one on another, waisted where the soft bed wore' },
+    stack: { build: [0.42, 1, 0.42], kind: 'crag', count: 5, most: 8, merge: 0.3, says: 'soft beds worn to a pillar under a wider cap of hard rock' },
     wall: { build: [1, 0.62, 0.3], kind: 'crag', count: 6, most: 10, merge: 0.3, says: 'a face of cliff with its back to the hill: buttresses parted by joints, ledged along its beds, flat on top, with what fell from it at its foot' },
 };
 
@@ -219,13 +219,21 @@ function layOut(p: OutcropParams, form: Form, [w, h, d]: Vec3): OrganicPart[] {
             ];
         }
         case 'stack': {
-            // Tiers from the foot up, narrowest part way and wider again under the cap: a soft bed wears faster than the hard one over it.
-            const parts: OrganicPart[] = [], tier = h / count;
-            for (let i = 0; i < count; i++) {
-                const t = count === 1 ? 0 : i / (count - 1);
-                const girth = (1 - 0.3 * Math.sin(Math.PI * Math.min(1, t * 1.25)) + (i === count - 1 ? 0.1 : 0)) * span(i, 1, 0.9, 1.06);
-                parts.push(stone([w * girth, tier * 1.9, d * girth * span(i, 2, 0.85, 1)], [span(i, 3, -0.07, 0.07) * w, tier * (i + 0.5), span(i, 4, -0.07, 0.07) * d], [span(i, 5, -6, 6), span(i, 6, 0, 360), span(i, 7, -6, 6)], i % 2 === 1 && kind === 'crag' ? 'boulder' : kind));
+            // A pillar of soft beds under a cap of hard rock. The cap is the widest of it and flat; the bed under it, which wore while the cap
+            // kept the rain off what is below, is the narrowest; the foot spreads where what came down lies against it. Tiers all one width
+            // with the cap the same again read as boxes stacked, and from afar the cap alone, a box hanging over the trees.
+            const parts: OrganicPart[] = [], tiers = Math.max(1, count - 1);
+            const capH = h * 0.18, tier = (h - capH * 0.7) / tiers;
+            // Few tiers are each tall, and a narrow one is a long neck: they are worn back less.
+            const waist = 0.4 * Math.min(1, (tiers - 1) / 3);
+            for (let i = 0; i < tiers; i++) {
+                const t = (i + 0.5) / tiers;
+                // Hard and soft beds by turns: the soft ones are worn back, so the pillar is notched rather than turned.
+                const girth = (0.86 - waist * Math.pow(t, 1.4) + (i === 0 ? 0.06 : 0)) * (i % 2 === 1 ? 0.88 : 1.04) * span(i, 1, 0.94, 1.04);
+                parts.push(stone([w * girth, tier * 1.6, d * girth * span(i, 2, 0.85, 1)], [span(i, 3, -0.05, 0.05) * w, tier * (i + 0.5), span(i, 4, -0.05, 0.05) * d], [span(i, 5, -5, 5), span(i, 6, 0, 360), span(i, 7, -5, 5)], i % 2 === 1 && kind === 'crag' && tier * 1.6 < w * 1.2 ? 'boulder' : kind));
             }
+            // The cap is a slab broken off unevenly, longer one way than the other and set down tilted, not a disc turned on the pillar.
+            parts.push(stone([w * span(tiers, 1, 0.9, 1), capH, d * span(tiers, 2, 0.68, 0.86)], [span(tiers, 3, -0.06, 0.06) * w, h - capH * 0.5, span(tiers, 4, -0.06, 0.06) * d], [span(tiers, 5, -10, 10), span(tiers, 6, 0, 360), span(tiers, 7, -10, 10)], 'shard'));
             return parts;
         }
         case 'wall': {

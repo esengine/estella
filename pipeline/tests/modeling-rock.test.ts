@@ -180,6 +180,22 @@ describe('rock of several stones', () => {
         expect(solidAt(over, [150, 380, 0])).toBe(true);
     });
 
+    it('stands a stack under a cap wider than the worn bed beneath it, not stones of one width piled', () => {
+        // Tiers all one width with the cap the same again read as boxes stacked, and from afar as a box hanging in the air.
+        const ratios = [1, 2, 3, 4, 5, 6].map((seed) => {
+            const P = form('stack', { size: [800, 2400, 800], count: 5, seed }).poly.positions;
+            const top = Math.max(...P.map((p) => p[1]));
+            const width = (from: number, to: number): number => {
+                const at = P.filter((p) => p[1] > from * top && p[1] < to * top);
+                const span = (k: number) => Math.max(...at.map((p) => p[k]!)) - Math.min(...at.map((p) => p[k]!));
+                return (span(0) + span(2)) / 2;
+            };
+            return width(0.86, 0.97) / width(0.6, 0.76);
+        });
+        for (const ratio of ratios) expect(ratio).toBeGreaterThan(1.15);
+        expect(ratios.reduce((a, b) => a + b) / ratios.length).toBeGreaterThan(1.3);
+    });
+
     it('is the same outcrop for the same numbers and at every detail the same size', () => {
         expect(form('pile').poly.positions).toEqual(form('pile').poly.positions);
         expect(form('pile', { seed: 9 }).poly.positions).not.toEqual(form('pile').poly.positions);
