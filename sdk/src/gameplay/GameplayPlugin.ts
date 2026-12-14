@@ -88,6 +88,23 @@ interface ControllerFeel {
 
 const feels = new WeakMap<World, Map<Entity, ControllerFeel>>();
 
+/**
+ * Sprint state used by the third-person camera and HUD. Active means the
+ * controller requested sprint speed, even if a wall stopped the character.
+ * Exhaustion lasts until the sprint input is released. Swimming and disabled
+ * controllers report unavailable.
+ * @experimental
+ */
+export function thirdPersonSprintState(world: World, entity: Entity): 'idle' | 'active' | 'exhausted' | 'unavailable' {
+    const controller = world.has(entity, ThirdPersonController) ? world.get(entity, ThirdPersonController) : null;
+    return sprintState(controller, feels.get(world)?.get(entity));
+}
+
+function sprintState(controller: ThirdPersonControllerData | null, feel: ControllerFeel | undefined) {
+    if (!controller?.enabled || (controller.sprintSpeed ?? 0) <= 0 || feel?.move.mode === 'swim') return 'unavailable';
+    return feel?.sprinting ? 'active' : feel?.exhausted ? 'exhausted' : 'idle';
+}
+
 function feelOf(world: World, entity: Entity): ControllerFeel {
     let byEntity = feels.get(world);
     if (!byEntity) { byEntity = new Map(); feels.set(world, byEntity); }
@@ -257,17 +274,6 @@ export function requestMotion(
             }
         }
 
-        // A sprint draws on the bar while it lasts; run dry, it is a run until the key is let go.
-        let sprinting = sprintSpeed > 0 && (virtualSprint || (dodgeDown && feel.dodgeHeld >= SPRINT_HOLD)) && !feel.exhausted
-            && Math.hypot(stick.x, stick.y) > 0;
-        if (sprinting && !spendStamina(world, entity, (data.sprintCost ?? 0) * dt)) {
-            feel.exhausted = true;
-            sprinting = false;
-        }
-        feel.sprinting = sprinting;
-        const topSpeed = sprinting ? sprintSpeed : data.moveSpeed;
-        if (sprintSpeed > 0 && animator && world.has(entity, Animator)) animator.setBool(entity, TPC_SPRINT, sprinting);
-
         const character = world.get(entity, CharacterController3D) as CharacterController3DData;
         // Where it is and how it moves (movement.ts): in water to the chest it swims, whatever its animation says.
         const tuning = thirdPersonTuning(data);
@@ -287,6 +293,20 @@ export function requestMotion(
         // The velocity asked for last step, in the frame it stands in: what the turns below are worked out from.
         const current = into(frame, character.velocity);
         const swimming = moveModeOf(feel.move, env, tuning) === 'swim';
+        // Swimming uses its own speed. Only charge for a sprint when the
+        // controller can apply it, and publish that decision to the animator.
+        const amount = Math.min(1, Math.hypot(stick.x, stick.y));
+        let sprinting = !swimming && sprintSpeed > 0 && amount > 0 && !feel.exhausted
+            && (virtualSprint || (dodgeDown && feel.dodgeHeld >= SPRINT_HOLD));
+        if (sprinting && !spendStamina(world, entity, (data.sprintCost ?? 0) * dt)) {
+            feel.exhausted = true;
+            sprinting = false;
+        }
+        if ((sprintSpeed > 0 || feel.sprinting) && animator && world.has(entity, Animator)) {
+            animator.setBool(entity, TPC_SPRINT, sprinting);
+        }
+        feel.sprinting = sprinting;
+        const topSpeed = sprinting ? sprintSpeed : data.moveSpeed;
         // Which of the two states the character's movement: the stick, or the
         // animation that declared itself in charge. Chosen HERE and not by the
         // animator, which states a request and never a position.
@@ -298,7 +318,6 @@ export function requestMotion(
         if (byAnimation) {
             // The speed asked of the animator comes up to the stick's at the controller's own rates, so a gait changes
             // over the time the character takes to reach it rather than in one frame.
-            const amount = Math.min(1, Math.hypot(stick.x, stick.y));
             // Asked to turn back the way she came, she slows while she comes round; anything short of a right angle
             // she runs through at full speed, or every touch of the stick would be a stumble. Full speed up to
             // across, none straight back.
@@ -354,7 +373,6 @@ export function requestMotion(
         const jumpDown = controllerJumpHeld(input, blocked);
         const jumpPressed = !blocked && (input.isKeyPressed('Space') || (jumpDown && !feel.jumpWasDown));
         feel.jumpWasDown = jumpDown;
-        const amount = Math.min(1, Math.hypot(stick.x, stick.y));
         const way = outOf(frame, direction);
         const result = stepMovement(feel.move, {
             move: way, speed: swimming ? tuning.swimSpeed : topSpeed * amount,
@@ -649,7 +667,7 @@ export function updateCameras(
         }
 
         // The view asked for (aim, build, carry, drive...), eased into from where the last one left the eye.
-        const sprinting = feels.get(world)?.get(data.target)?.sprinting ?? false;
+        const sprinting = sprintState(controller, feels.get(world)?.get(data.target)) === 'active';
         const goal = thirdPersonFraming(data, sprinting);
         const framing = feel.framing === null ? goal : blendFraming(feel.framing, goal, dampFactor(data.viewDamping ?? 0, dt));
         feel.framing = framing;

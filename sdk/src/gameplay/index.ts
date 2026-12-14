@@ -105,6 +105,7 @@ export {
 export {
     GameplayPlugin,
     gameplayPlugin,
+    thirdPersonSprintState,
     requestMotion,
     observeMotion,
     updateCameras,

@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import {
-    ThirdPersonController, requestMotion, type ThirdPersonControllerData,
+    ThirdPersonController, requestMotion, thirdPersonSprintState, setWaterQuery, type ThirdPersonControllerData,
     Stamina, canSpendStamina, spendStamina, regenerateStamina, type StaminaData,
     Health, Damage, applyDamage, tickHealth, type HealthData,
     MeleeAttack, GameplayPlugin, DODGE_KEY, TPC_DODGE, TPC_SPRINT,
@@ -207,6 +207,52 @@ describe('a jump forgives both ways', () => {
 });
 
 describe('the dodge key taps to dodge and holds to sprint', () => {
+    it('stops charging for a sprint when swimming takes over and resumes on land', () => {
+        const world = player({ virtualSprint: 'run', sprintSpeed: 8, swimSpeed: 3, swimChest: 1 }, {});
+        world.get(PLAYER, Transform).worldPosition = { x: 0, y: 0, z: 0 };
+        const animator = animatorSpy(), input = new InputState();
+        input.noteKeyDown('KeyW');
+        input.setVirtualSource({}, 'run', 1);
+        requestMotion(world, input, DT, animator);
+        expect(asked(world).z).toBeCloseTo(-8);
+        const before = { ...world.get(PLAYER, Stamina) };
+        setWaterQuery(world, () => ({ depth: -1, normal: [0, 1, 0] }));
+        requestMotion(world, input, DT, animator);
+        expect(asked(world).z).toBeCloseTo(-3);
+        expect(world.get(PLAYER, Stamina)).toEqual(before);
+        expect(animator.bools.get(TPC_SPRINT)).toBe(false);
+        expect(thirdPersonSprintState(world, PLAYER as Entity)).toBe('unavailable');
+        setWaterQuery(world, null);
+        requestMotion(world, input, DT, animator);
+        expect(thirdPersonSprintState(world, PLAYER as Entity)).toBe('active');
+        expect(asked(world).z).toBeCloseTo(-8);
+    });
+
+    it('distinguishes an armed sprint, actual sprint, exhaustion and release', () => {
+        const world = player({ virtualSprint: 'run', sprintSpeed: 8 }, { current: .1 });
+        const input = new InputState(), button = {};
+        const state = () => thirdPersonSprintState(world, PLAYER as Entity);
+        input.setVirtualSource(button, 'run', 1);
+        requestMotion(world, input, DT);
+        expect(state()).toBe('idle');
+        input.noteKeyDown('KeyW');
+        requestMotion(world, input, DT);
+        expect(state()).toBe('active');
+        requestMotion(world, input, DT);
+        expect(state()).toBe('exhausted');
+        regenerateStamina(world, 2);
+        requestMotion(world, input, DT);
+        expect(state()).toBe('exhausted');
+        input.removeVirtualSource(button);
+        requestMotion(world, input, DT);
+        expect(state()).toBe('idle');
+        input.setVirtualSource(button, 'run', 1);
+        requestMotion(world, input, DT);
+        expect(state()).toBe('active');
+        world.get(PLAYER, ThirdPersonController).enabled = false;
+        expect(state()).toBe('unavailable');
+    });
+
     it('dodges the moment it goes down when there is no sprint', () => {
         const world = player();
         const animator = animatorSpy();

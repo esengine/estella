@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
     ThirdPersonController, ThirdPersonCamera, updateCameras, observeMotion, requestMotion, pickLockTarget,
-    Health, Damage, GameplayPlugin, LOCK_KEY, DODGE_KEY,
+    Health, Damage, GameplayPlugin, LOCK_KEY, DODGE_KEY, setWaterQuery,
     type ThirdPersonControllerData, type ThirdPersonCameraData, type DamagePayload,
 } from '../src/gameplay';
 import { CharacterController3D, type CharacterController3DData } from '../src/physics3d/Physics3DComponents';
@@ -149,6 +149,23 @@ describe('locked onto a foe', () => {
 });
 
 describe('the field of view', () => {
+    it('drops sprint widening in water even with the sprint key held', () => {
+        const world = scene({ sprintFov: 7, fovDamping: 0 });
+        world.insert(CAMERA, Camera, { fov: 60 });
+        Object.assign(world.get(PLAYER, ThirdPersonController), { swimSpeed: 3, swimChest: 1 });
+        world.get(PLAYER, Transform).worldPosition = { x: 0, y: 0, z: 0 };
+        const held = keys([DODGE_KEY, 'KeyW']);
+        const step = () => {
+            requestMotion(world, held, DT);
+            updateCameras(world, held, noWall, DT);
+        };
+        for (let i = 0; i < 30; i++) step();
+        expect(world.get(CAMERA, Camera).fov).toBeCloseTo(67);
+        setWaterQuery(world, () => ({ depth: -1, normal: [0, 1, 0] }));
+        step();
+        expect(world.get(CAMERA, Camera).fov).toBeCloseTo(60);
+    });
+
     it('widens while the character sprints and narrows back, keeping the one the game set', () => {
         const world = scene({ sprintFov: 7, fovDamping: 5 });
         world.insert(CAMERA, Camera, { fov: 60 });
