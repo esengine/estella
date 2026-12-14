@@ -20,7 +20,7 @@ import { faceUvs } from './modelUv';
 import { adjustWeights, bindMatrices, computeWeights, computeWornWeights, drapeRig, resolveJoints, shapeDeltas, tailRig, type ControllerIk, type RigGoal, type RigJoint, type RigSpring, type SkinWeights } from './rig';
 import type { NormalBakeReport } from './normalBake';
 import type { StainParams } from './stain';
-import { buildPolyMesh, expandModelSource, validateModelSource, writtenStepReports, type ModelSource, type StepReport } from './modelSource';
+import { buildPolyMesh, expandModelSource, ModelBuildError, validateModelSource, writtenStepReports, type ModelSource, type StepReport } from './modelSource';
 import { treeLeafPicture, treeLook, type TreeBark } from './tree';
 import { bakeTreeFar } from './treeFar';
 import { rockGrainOf, type RockGrain } from './rockGrain';
@@ -344,7 +344,8 @@ export function treeFarMaterialDoc(source: ModelSource, tree: { bare?: boolean; 
 
 /** The source a rock's material is written from: its own, with the grain of its stone (@p texture, as the material names it) laid over it. */
 export function rockMaterialSource(source: ModelSource, grain: RockGrain, texture: string): ModelSource {
-    return { ...source, material: { ...source.material, detail: { texture, size: grain.size, strength: grain.strength, bump: grain.bump } } };
+    const tuned = source.material?.detail;
+    return { ...source, material: { ...source.material, detail: { texture, size: grain.size, strength: tuned?.strength ?? grain.strength, bump: tuned?.bump ?? grain.bump } } };
 }
 
 /** The furthest a tree's vertex is moved by the wind, as a share of its height: what the Tree shader stops at. */
@@ -401,7 +402,7 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
                 ...(maps.color ? { u_emissiveMap: maps.color } : {}),
             } : {}),
             ...(maps.normal ? { u_normalMap: maps.normal } : {}),
-            ...(material?.detail ? { u_detailMap: material.detail.texture, u_detailSize: material.detail.size, u_detailStrength: material.detail.strength ?? 0.5, u_detailBump: material.detail.bump ?? 0.5 } : {}),
+            ...(material?.detail?.texture ? { u_detailMap: material.detail.texture, u_detailSize: material.detail.size, u_detailStrength: material.detail.strength ?? 0.5, u_detailBump: material.detail.bump ?? 0.5 } : {}),
             ...(occlusion ? {
                 u_occlusionMap: occlusion,
                 u_occlusionStrength: typeof source.normalBake?.occlusion === 'object' ? source.normalBake.occlusion.strength ?? 1 : 1,
@@ -610,7 +611,10 @@ export function bakeModel(raw: unknown): BakedModel {
     // A rock is given the grain of its stone, unless its source laid a grain of its own over it.
     const stoneOf = (s: { op: string; parts?: unknown }): Record<string, unknown> | undefined => s.op === 'rock' ? s : s.op === 'organic' && Array.isArray(s.parts) ? (s.parts as Record<string, unknown>[]).find((part) => part.shape === 'rock') : undefined;
     const rockStep = source.steps.map((s) => stoneOf(s as { op: string; parts?: unknown })).find((s) => s);
-    const grain = rockStep && !source.material?.detail ? rockGrainOf(rockStep as Record<string, unknown>, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2])) : null;
+    const grain = rockStep && !source.material?.detail?.texture ? rockGrainOf(rockStep as Record<string, unknown>, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2])) : null;
+    if (source.material?.detail && !source.material.detail.texture && !grain) {
+        throw new ModelBuildError('material.detail without a texture tunes the grain a rock is given, and this model has no rock: give it a texture and a size', null, null, null);
+    }
     return {
         poly: mesh,
         data: unwrapped,

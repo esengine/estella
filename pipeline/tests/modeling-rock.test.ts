@@ -348,6 +348,20 @@ describe("the grain of a rock's stone", () => {
         expect(bakeModel({ version: 1, material: { detail: { texture: 'assets/mine.png', size: 50 } }, steps: [{ op: 'rock', size: 300 }] }).grain).toBeUndefined();
         expect(bakeModel({ version: 1, steps: [{ op: 'box', size: 1 }] }).grain).toBeUndefined();
     });
+
+    it('is tuned by a strength and a bump the source gives alone, which a rebake keeps', () => {
+        const source = { version: 1, material: { detail: { strength: 0.8, bump: 1.2 } }, steps: [{ op: 'rock', size: 300, kind: 'slab' }] };
+        const m = bakeModel(source);
+        expect(m.grain).toMatchObject({ kind: 'slab' });
+        const doc = modelMaterialDoc(rockMaterialSource(source as never, m.grain!, 'slab_grain.png'), true, {})!;
+        expect(doc.properties).toMatchObject({ u_detailMap: 'slab_grain.png', u_detailSize: m.grain!.size, u_detailStrength: 0.8, u_detailBump: 1.2 });
+        // One of the two alone leaves the other as the stone's.
+        const half = modelMaterialDoc(rockMaterialSource({ version: 1, material: { detail: { bump: 1.5 } }, steps: [] }, m.grain!, 'slab_grain.png'), true, {})!;
+        expect(half.properties).toMatchObject({ u_detailStrength: m.grain!.strength, u_detailBump: 1.5 });
+        // With no rock there is no grain to tune, and half a picture is no picture.
+        expect(() => bakeModel({ version: 1, material: { detail: { strength: 0.8 } }, steps: [{ op: 'box', size: 100 }] })).toThrow(/has no rock/);
+        expect(() => bakeModel({ version: 1, material: { detail: { texture: 'assets/mine.png' } }, steps: [{ op: 'rock', size: 300 }] })).toThrow(/material.detail must be/);
+    });
 });
 
 describe('how a stone has weathered', () => {

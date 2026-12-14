@@ -114,8 +114,9 @@ export interface ModelMaterial {
      * Grain that repeats, for what is large: a grey picture of a surface by project path, laid over the model again every `size` units of
      * the scene from the three sides of the world. A model has one picture of its own, and on a rock the size of a house that is a blur
      * from beside it. `strength` (0..1, default 0.5) is how much it varies the colour, `bump` (0..2, default 0.5) how much it tilts the light.
+     * On a rock, `strength` and `bump` alone (no `texture`, no `size`) tune the grain the rock is given instead of laying another.
      */
-    detail?: { texture: string; size: number; strength?: number; bump?: number };
+    detail?: { texture?: string; size?: number; strength?: number; bump?: number };
 }
 
 export interface ModelAttachment {
@@ -610,9 +611,11 @@ function validatePlain(raw: unknown): ModelSource {
             }
             if (key === 'detail') {
                 const d = value as { texture?: unknown; size?: unknown; strength?: unknown; bump?: unknown } | null;
-                if (!d || typeof d !== 'object' || typeof d.texture !== 'string' || !(/\.(png|jpg|jpeg|webp)$/i.test(d.texture) || isTextureRecipePath(d.texture)) || !(isNum(d.size) && d.size > 0)
+                // Without a texture and a size it only tunes the grain a rock is given (modelBake.ts says where there is none).
+                const tuning = !!d && typeof d === 'object' && d.texture === undefined && d.size === undefined;
+                if (!d || typeof d !== 'object' || (!tuning && (typeof d.texture !== 'string' || !(/\.(png|jpg|jpeg|webp)$/i.test(d.texture) || isTextureRecipePath(d.texture)) || !(isNum(d.size) && d.size > 0)))
                     || (d.strength !== undefined && !(isNum(d.strength) && d.strength >= 0 && d.strength <= 1)) || (d.bump !== undefined && !(isNum(d.bump) && d.bump >= 0 && d.bump <= 2))) {
-                    throw new ModelBuildError('material.detail must be { texture: a project path to a grey picture or its recipe, size: scene units one repeat covers, strength?: 0..1, bump?: 0..2 }', null, null, null);
+                    throw new ModelBuildError('material.detail must be { texture: a project path to a grey picture or its recipe, size: scene units one repeat covers, strength?: 0..1, bump?: 0..2 }, or on a rock { strength?, bump? } alone to tune its grain', null, null, null);
                 }
                 continue;
             }
