@@ -381,6 +381,20 @@ export class WorldGens {
 }
 
 /** The resource the plugin installs. @experimental */
+/**
+ * How many chunks at most span a layer's draw distance. A chunk is a set of draws the renderer looks at one by one each frame, whether or
+ * not it is in view, so a layer drawn a kilometre out in chunks of eighty metres was hundreds of sets a frame for a handful of plants each.
+ */
+export const CHUNKS_PER_REACH = 6;
+
+/**
+ * The side of a layer's chunks: its `chunkSize`, or a sixth of its draw distance where that is larger. Only how placements are grouped to
+ * stream and draw changes with it, never where they stand. @experimental
+ */
+export function layerChunkSize(layer: Pick<PlacementLayer, 'chunkSize' | 'drawDistance'>): number {
+    return Math.max(layer.chunkSize ?? 64, Math.ceil(layer.drawDistance / CHUNKS_PER_REACH));
+}
+
 export const WorldGenRes = defineResource<WorldGens>(new WorldGens(), 'WorldGens');
 
 /**
@@ -1003,7 +1017,7 @@ export class WorldGenPlugin implements Plugin {
         // Where the layer is wanted round: the world's streaming sources, put in the face's plane on a planet.
         const sourcesFor = face ? (reach: number) => (): Iterable<ChunkSource> => face.sourcesOnFace(streamingSourcesOf(app), reach) : null;
         for (const layer of rules.layers) {
-            const size = layer.chunkSize ?? 64;
+            const size = layerChunkSize(layer);
             const extent: [number, number, number, number] | null = bounds
                 ? [Math.floor(bounds[0] / size), Math.floor(bounds[1] / size), Math.ceil(bounds[2] / size), Math.ceil(bounds[3] / size)] : null;
             const nearId = layerIdOf(entity, layer.id, unit.key);
@@ -1041,7 +1055,7 @@ export class WorldGenPlugin implements Plugin {
             }
             // A far cell is as many chunks wide as the shortest span a far version is shown over allows: the far versions are one draw a kind a cell, and a ring
             // of ground cover a few chunks wide would otherwise be thousands of them.
-            const farSide = Math.min(Math.max(Math.floor(built.plants.span / size), 1), 2);
+            const farSide = Math.max(Math.min(Math.max(Math.floor(built.plants.span / size), 1), 2), Math.ceil(built.plants.reach / CHUNKS_PER_REACH / size));
             const fsize = size * farSide;
             const fextent: [number, number, number, number] | null = bounds
                 ? [Math.floor(bounds[0] / fsize), Math.floor(bounds[1] / fsize), Math.ceil(bounds[2] / fsize), Math.ceil(bounds[3] / fsize)] : null;

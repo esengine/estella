@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 export {
-    WorldGen, WorldZone, PlacedObject, ZoneShapeKind, WorldSurface, WorldGens, WorldGenRes, WorldGenPlugin, worldGenPlugin,
+    WorldGen, WorldZone, PlacedObject, ZoneShapeKind, WorldSurface, WorldGens, WorldGenRes, WorldGenPlugin, worldGenPlugin, layerChunkSize, CHUNKS_PER_REACH,
     type WorldGenData, type WorldZoneData, type PlacedObjectData, type WorldGenStatus,
 } from './worldgenPlugin';
 export {
