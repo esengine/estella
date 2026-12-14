@@ -476,6 +476,8 @@ export interface BuildAimOptions {
 
 /** How a {@link Builder} shows what it holds. */
 export interface BuilderOptions {
+    /** Optional side-effect-free game rule checked on a clear preview and again before spawning. Charge costs only after place() succeeds. */
+    canPlace?: () => boolean;
     /** The tint of a piece that may go where it is aimed; its alpha is how see-through. */
     clearTint?: { r: number; g: number; b: number; a: number };
     /** The tint of one that may not. */
@@ -506,6 +508,7 @@ export class Builder {
     private readonly blockedTint_: { r: number; g: number; b: number; a: number };
     private readonly turnStep_: number;
     private readonly zones_: (() => BuildZones | null) | null;
+    private readonly canPlace_: BuilderOptions['canPlace'];
 
     constructor(private readonly world_: World, private readonly prefabs_: PrefabServer,
                 private readonly queries_: () => BuildQueries | null,
@@ -514,6 +517,7 @@ export class Builder {
         this.blockedTint_ = options.blockedTint ?? { r: 1, g: 0.3, b: 0.25, a: 0.45 };
         this.turnStep_ = options.turnStep ?? Math.PI / 12;
         this.zones_ = options.zones ?? null;
+        this.canPlace_ = options.canPlace;
     }
 
     /** The see-through copy of what is held, or 0. */
@@ -579,7 +583,8 @@ export class Builder {
             snap.pose.position = { x: snap.pose.position.x + lift.x, y: snap.pose.position.y + lift.y, z: snap.pose.position.z + lift.z };
         }
         const blockers = blockersAt(snap.pose);
-        const aim: BuildAim = { snap, clear: blockers.length === 0 && (footing?.fits ?? true), blockers, ...(footing ? { footing } : {}) };
+        const clear = blockers.length === 0 && (footing?.fits ?? true) && (this.canPlace_?.() ?? true);
+        const aim: BuildAim = { snap, clear, blockers, ...(footing ? { footing } : {}) };
         world.update(this.ghost_, Transform, (t) => { t.position = { ...snap.pose.position }; t.rotation = { ...snap.pose.rotation }; });
         world.update(this.ghost_, BuildGhost, (g) => { g.blocked = !aim.clear; });
         this.tint_(aim.clear ? this.clearTint_ : this.blockedTint_);
@@ -613,6 +618,12 @@ export class Builder {
     place(): Entity | null {
         const aim = this.last_;
         if (!this.prepared_ || !aim || !aim.clear) return null;
+        if (this.canPlace_ && !this.canPlace_()) {
+            this.last_ = { ...aim, clear: false };
+            this.world_.update(this.ghost_, BuildGhost, (g) => { g.blocked = true; });
+            this.tint_(this.blockedTint_);
+            return null;
+        }
         const { root } = this.prepared_.spawn();
         this.world_.update(root, Transform, (t) => { t.position = { ...aim.snap.pose.position }; t.rotation = { ...aim.snap.pose.rotation }; });
         linkPiece(this.world_, root);

@@ -166,12 +166,12 @@ function addFloor(world: any, id: number, at: Vec3) {
 }
 
 describe('holding a build piece', () => {
-    function kit() {
+    function kit(canPlace = () => true) {
         const world = makeWorld();
         world.getComponentTypes = () => [];
         world.setEntitySelfActive = vi.fn();
         const prepare = vi.fn<PrefabServer['prepare']>();
-        const builder = new Builder(world, { prepare } as unknown as PrefabServer, () => null);
+        const builder = new Builder(world, { prepare } as unknown as PrefabServer, () => null, { canPlace });
         const piece = (id: number) => ({
             spawn: vi.fn(() => {
                 addFloor(world, id, { x: 0, y: 0, z: 0 });
@@ -181,6 +181,24 @@ describe('holding a build piece', () => {
         }) as unknown as PreparedSpawnable;
         return { builder, world, prepare, piece };
     }
+
+    it('checks game rules during preview and again before spawning', async () => {
+        let stocked = false;
+        const { builder, prepare, piece } = kit(() => stocked);
+        const floor = piece(10);
+        prepare.mockResolvedValue(floor);
+        await builder.hold('floor');
+        const hit = { x: 50, y: 0, z: 100 };
+        expect(builder.aim(hit)?.clear).toBe(false);
+        stocked = true;
+        expect(builder.aim(hit)?.clear).toBe(true);
+        stocked = false;
+        expect(builder.place()).toBeNull();
+        expect(builder.aimed?.clear).toBe(false);
+        expect(floor.spawn).toHaveBeenCalledTimes(1);
+        stocked = true;
+        expect(builder.aim(hit)?.clear).toBe(true);
+    });
 
     it('hides a missed aim and prevents a placement at the previous hit', async () => {
         const { builder, world, prepare, piece } = kit();

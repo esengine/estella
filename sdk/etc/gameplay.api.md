@@ -113,6 +113,7 @@ static prototype: Builder
 ## BuilderOptions — interface @experimental
 ```
 blockedTint: { r: number; g: number; b: number; a: number; } | undefined
+canPlace: (() => boolean) | undefined
 clearTint: { r: number; g: number; b: number; a: number; } | undefined
 turnStep: number | undefined
 zones: (() => BuildZones | null) | undefined
