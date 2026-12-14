@@ -1090,7 +1090,8 @@ export class WorldGenPlugin implements Plugin {
             if (plants && rendering) {
                 const by = new Map<number, Plant[]>();
                 for (const p of placements) {
-                    if (p.interactive !== null || p.plant === null) continue;
+                    // A plant's interactive entity carries its id, while the plant batch supplies its only visual.
+                    if (p.plant === null) continue;
                     const k = plants.kindAt(p.plant, p.x, p.z);
                     if (k < 0) continue;
                     let list = by.get(k);

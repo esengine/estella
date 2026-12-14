@@ -447,12 +447,16 @@ async function boot(startup: GameStartup): Promise<void> {
        * and guessing that from frame counts breaks on the first enemy in the
        * way. Named entities only, and only the names asked for.
        */
-      probe(names: string[] = []): {
+      probe(names: string[] = [], groundReach = 0): {
         scene: string | null;
         transitioning: boolean;
-        at: Record<string, { x: number; y: number; z?: number; w?: number; h?: number; text?: string }>;
+        at: Record<string, { x: number; y: number; z?: number; w?: number; h?: number; text?: string; groundY?: number }>;
       } {
-        const at: Record<string, { x: number; y: number; z?: number; w?: number; h?: number; text?: string }> = {};
+        const at: Record<string, { x: number; y: number; z?: number; w?: number; h?: number; text?: string; groundY?: number }> = {};
+        // Sample both above and below the joint, so an ankle sunk into a slope is observable too.
+        const ground = groundReach > 0 && Number.isFinite(groundReach)
+          ? app.getResourceByName('Physics3D') as import('esengine/physics3d').Physics3DQueries | null | undefined
+          : null;
         for (const name of names) {
           const entity = app.world.findEntityByName(name);
           if (entity === null || !app.world.has(entity, Transform)) continue;
@@ -463,6 +467,10 @@ async function boot(startup: GameStartup): Promise<void> {
           // z as well: a 3D driver asking where something is cannot be answered
           // by the plane, and a character walking a ramp moves in all three.
           at[name] = { x: p.x, y: p.y, z: p.z ?? 0 };
+          if (ground) {
+            const hit = ground.raycast({ x: p.x, y: p.y + groundReach, z: p.z ?? 0 }, { x: 0, y: -2 * groundReach, z: 0 });
+            if (hit) at[name]!.groundY = hit.y;
+          }
           const text = optionalRead(app, entity, 'Text');
           if (typeof text?.content === 'string') at[name].text = text.content;
           // A node's own size, for a claim about a value the game COMPUTED rather

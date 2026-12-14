@@ -35,6 +35,8 @@ export interface DrawCallbackOptions {
 
 /** @experimental */
 export interface OverScreenDrawOptions extends DrawCallbackOptions {
+    /** Draw in viewport pixels from the top left after the camera-space callbacks. */
+    readonly screenSpace?: boolean;
     /** Draw after absolute callbacks in the scene's render coordinates when the frame has an origin. */
     readonly renderSpace?: boolean;
     /** Whether the callback needs scene depth on the output surface. A function is queried before the scene renders. Defaults to true. */
@@ -48,6 +50,7 @@ export interface DrawRegistration<T> {
     readonly scene: string;
     readonly world?: World;
     readonly renderSpace: boolean;
+    readonly screenSpace: boolean;
     readonly usesSceneDepth: boolean | (() => boolean);
     readonly registry: ReturnType<World['getCppRegistry']> | undefined;
     release(): void;
@@ -68,10 +71,11 @@ class DrawCallbacks<T> {
 
     /** Capture the pass order once per change. A callback can release or replace itself while drawing. */
     dispatch(registry: NonNullable<ReturnType<World['getCppRegistry']>>, scenes: ReadonlySet<string> | null,
-             begin: () => void, draw: (fn: T) => void, renderSpace?: boolean): boolean {
+             begin: () => void, draw: (fn: T) => void, renderSpace?: boolean, screenSpace = false): boolean {
         const ordered = this.ordered_ ??= Array.from(this.entries);
         let started = false;
         for (const [key, entry] of ordered) {
+            if (entry.screenSpace !== screenSpace) continue;
             if (renderSpace !== undefined && entry.renderSpace !== renderSpace) continue;
             if (this.entries.get(key) !== entry || !drawsIn(entry, registry, scenes)) continue;
             if (!started) { begin(); started = true; }
@@ -100,7 +104,7 @@ class DrawCallbacks<T> {
 
     private readonly slots_ = new Map<DrawKey, Map<World | undefined, DrawKey>>();
 
-    register(name: DrawKey, fn: T, { world, scene = '', renderSpace = false, usesSceneDepth = true }: OverScreenDrawOptions = {}): () => void {
+    register(name: DrawKey, fn: T, { world, scene = '', renderSpace = false, screenSpace = false, usesSceneDepth = !screenSpace }: OverScreenDrawOptions = {}): () => void {
         let slots = this.slots_.get(name);
         if (!slots) this.slots_.set(name, slots = new Map());
         let key = slots.get(world) ?? slots.get(undefined);
@@ -118,7 +122,7 @@ class DrawCallbacks<T> {
         const slot = key ?? (world ? Symbol(label) : name);
         slots.set(world, slot);
         const entry: DrawRegistration<T> = {
-            name: label, fn, scene, world, renderSpace, usesSceneDepth,
+            name: label, fn, scene, world, renderSpace, screenSpace, usesSceneDepth,
             get registry() { return world?.getCppRegistry(); },
             release: () => {
                 if (this.entries.get(slot) !== entry) return;

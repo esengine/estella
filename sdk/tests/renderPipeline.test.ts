@@ -200,6 +200,20 @@ describe('RenderPipeline', () => {
         }
     });
 
+    it('draws pixel HUDs in a separate top-left viewport pass without changing camera handles', () => {
+        const seen: number[][] = [];
+        registerOverScreenDrawCallback('stick', (_, f) => seen.push(Array.from(f.viewProjection)), { screenSpace: true });
+        registerOverScreenDrawCallback('handles', (_, f) => seen.push(Array.from(f.viewProjection)));
+        const projection = new Float32Array(16); projection[12] = 7;
+        pipeline.beginFrame(0);
+        pipeline.renderCamera({ registry, viewProjection: projection, viewportPixels: { x: 0, y: 0, w: 800, h: 600 }, clearFlags: 3, elapsed: 0 });
+        pipeline.renderOverScreen();
+        expect(seen[0]).toEqual(Array.from(projection));
+        expect(seen[1]![0]).toBeCloseTo(2 / 800, 6);
+        expect(seen[1]![5]).toBeCloseTo(-2 / 600, 6);
+        expect(seen[1]!.slice(12)).toEqual([-1, 1, 0, 1]);
+    });
+
     it('draws the over-screen callbacks after the screen overlay, through the last screen camera', () => {
         const order: string[] = [];
         vi.mocked(Renderer.endScreenOverlay).mockImplementation(() => { order.push('overlay'); });

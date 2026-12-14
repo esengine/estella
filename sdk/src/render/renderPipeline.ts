@@ -327,10 +327,10 @@ export class RenderPipeline {
         if (!view || overScreenCallbacks.entries.size === 0 || !isDrawAPIReady() || !Renderer.hasDrawOverScreen()) return;
         const { viewProjection, viewport, relative, parallaxCenter } = view;
         const info = { width: viewport.w, height: viewport.h, parallaxCenter };
-        const draw = (frame: DrawFrameInfo, renderSpace?: boolean) => {
+        const draw = (frame: DrawFrameInfo, renderSpace?: boolean, screenSpace = false) => {
             const drew = overScreenCallbacks.dispatch(view.registry, view.activeScenes,
                 () => beginPresentedDraw(frame.viewProjection, frame.width, frame.height),
-                fn => fn(this.frameElapsed_, frame), renderSpace);
+                fn => fn(this.frameElapsed_, frame), renderSpace, screenSpace);
             if (drew) {
                 endPresentedDraw();
                 Renderer.drawOverScreen(viewport.x, viewport.y, viewport.w, viewport.h, target);
@@ -338,6 +338,15 @@ export class RenderPipeline {
         };
         draw({ viewProjection, ...info }, relative ? false : undefined);
         if (relative) draw({ ...relative, ...info }, true);
+        if (viewport.w > 0 && viewport.h > 0) {
+            for (const entry of overScreenCallbacks.entries.values()) {
+                if (!entry.screenSpace) continue;
+                const pixels = new Float32Array([2 / viewport.w, 0, 0, 0, 0, -2 / viewport.h, 0, 0,
+                    0, 0, -1, 0, -1, 1, 0, 1]);
+                draw({ ...info, viewProjection: pixels }, undefined, true);
+                break;
+            }
+        }
     }
 
     /** Whether a screen-level effect stack is on: it draws the whole screen, so a frame meant for a render target cannot hold it. */

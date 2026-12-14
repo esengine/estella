@@ -7941,6 +7941,7 @@ width: number | undefined
 ```
 renderSpace: boolean | undefined
 scene: string | undefined
+screenSpace: boolean | undefined
 usesSceneDepth: boolean | (() => boolean) | undefined
 world: World | undefined
 ```

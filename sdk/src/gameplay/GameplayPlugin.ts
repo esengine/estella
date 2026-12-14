@@ -149,10 +149,11 @@ function payForDashes(world: World): void {
 /** What the stick last asked of each character that walks by its animation: a ground direction, how hard (0..1), and the speed the animator is told, which follows it at the controller's rates. */
 const wishes = new Map<Entity, { x: number; z: number; amount: number; speed: number; back: boolean }>();
 
-/** The stick, from the keys a keyboard stands in for one with. */
-function readStick(input: InputState): { x: number; y: number } {
-    const x = (input.isKeyDown('KeyD') ? 1 : 0) - (input.isKeyDown('KeyA') ? 1 : 0);
-    const y = (input.isKeyDown('KeyW') ? 1 : 0) - (input.isKeyDown('KeyS') ? 1 : 0);
+/** Combine keyboard and optional analog input, keeping partial stick deflection. */
+function readStick(input: InputState, id?: string): { x: number; y: number } {
+    const stick = id ? input.getVirtual(id) : null;
+    const x = (stick?.x ?? 0) + (input.isKeyDown('KeyD') ? 1 : 0) - (input.isKeyDown('KeyA') ? 1 : 0);
+    const y = (stick?.y ?? 0) + (input.isKeyDown('KeyW') ? 1 : 0) - (input.isKeyDown('KeyS') ? 1 : 0);
     const length = Math.hypot(x, y);
     return length > 1 ? { x: x / length, y: y / length } : { x, y };
 }
@@ -194,12 +195,16 @@ function thirdPersonTuning(data: ThirdPersonControllerData): MoveTuning {
     };
 }
 
-/** The camera a controller reads forward from: the one it names, else any. */
-function basisFor(world: World, data: ThirdPersonControllerData): MoveBasis {
-    if (!data.cameraRelative) return WORLD_BASIS;
-    const named = data.camera && world.has(data.camera, ThirdPersonCamera)
+/** Movement, facing and lock-on share the named camera or the first fallback. */
+function controllerCamera(world: World, data: ThirdPersonControllerData): Entity | undefined {
+    return data.camera && world.has(data.camera, ThirdPersonCamera)
         ? data.camera
         : world.getEntitiesWithComponents([ThirdPersonCamera])[0];
+}
+
+function basisFor(world: World, data: ThirdPersonControllerData): MoveBasis {
+    if (!data.cameraRelative) return WORLD_BASIS;
+    const named = controllerCamera(world, data);
     if (named === undefined) return WORLD_BASIS;
     return cameraGroundBasis((world.get(named, ThirdPersonCamera) as ThirdPersonCameraData).yaw);
 }
@@ -217,17 +222,18 @@ export function requestMotion(
         const data = world.get(entity, ThirdPersonController) as ThirdPersonControllerData;
         if (!data.enabled) continue;
         const feel = feelOf(world, entity);
-        const stick = readStick(input);
+        const stick = readStick(input, data.virtualMove);
 
         // With a sprint, the dodge key is two things: held it sprints, and a tap goes out as a dodge when it is let
         // go. Read from the key's level, which every fixed step sees, rather than its edges.
         const sprintSpeed = data.sprintSpeed ?? 0;
         const dodgeDown = input.isKeyDown(DODGE_KEY);
+        const virtualSprint = data.virtualSprint ? input.getVirtual(data.virtualSprint).x > 0 : false;
         let dodgeAsked: boolean;
         if (sprintSpeed > 0) {
             dodgeAsked = !dodgeDown && feel.dodgeWasDown && feel.dodgeHeld < SPRINT_HOLD;
             if (dodgeDown) feel.dodgeHeld += dt;
-            else { feel.dodgeHeld = 0; feel.exhausted = false; }
+            else { feel.dodgeHeld = 0; if (!virtualSprint) feel.exhausted = false; }
         } else {
             dodgeAsked = input.isKeyPressed(DODGE_KEY);
         }
@@ -244,7 +250,7 @@ export function requestMotion(
         }
 
         // A sprint draws on the bar while it lasts; run dry, it is a run until the key is let go.
-        let sprinting = sprintSpeed > 0 && dodgeDown && feel.dodgeHeld >= SPRINT_HOLD && !feel.exhausted
+        let sprinting = sprintSpeed > 0 && (virtualSprint || (dodgeDown && feel.dodgeHeld >= SPRINT_HOLD)) && !feel.exhausted
             && Math.hypot(stick.x, stick.y) > 0;
         if (sprinting && !spendStamina(world, entity, (data.sprintCost ?? 0) * dt)) {
             feel.exhausted = true;
@@ -343,7 +349,7 @@ export function requestMotion(
         const amount = Math.min(1, Math.hypot(stick.x, stick.y));
         const way = outOf(frame, direction);
         const result = stepMovement(feel.move, {
-            move: way, speed: swimming ? tuning.swimSpeed : topSpeed,
+            move: way, speed: swimming ? tuning.swimSpeed : topSpeed * amount,
             swim: { x: way.x * amount, y: way.y * amount, z: way.z * amount },
             rise: (jumpDown ? 1 : 0) - (input.isKeyDown('ControlLeft') || input.isKeyDown('KeyC') ? 1 : 0),
             jumpPressed, jumpHeld: jumpDown, canJump: !driven, drive,
@@ -445,7 +451,7 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
 
         // Face where it is going, not where it was asked to go - and hold the
         // last heading when it stops, rather than snapping back to world forward.
-        if (speed < data.idleThreshold) continue;
+        if (data.faceCameraForward || speed < data.idleThreshold) continue;
         const wanted = facingYaw({ x: moved.x, y: 0, z: moved.z });
         world.update(entity, Transform, (t: TransformData) => {
             const front = modelFront(world, entity);
@@ -569,7 +575,10 @@ export function updateCameras(
         lastPointer.set(entity, { x: pointer.x, y: pointer.y });
         // Only while a button is held: a free pointer over the window is not
         // someone turning the camera.
-        const dragging = input.isMouseButtonDown(0) || input.isMouseButtonDown(2);
+        const controller = world.has(data.target, ThirdPersonController) ? world.get(data.target, ThirdPersonController) : null;
+        const drivesFacing = controller?.enabled && controller.faceCameraForward && controllerCamera(world, controller) === entity;
+        const dragging = (input.isMouseButtonDown(0) || input.isMouseButtonDown(2))
+            && !(controller?.virtualMove && input.getTouchCount());
         let { yaw, pitch } = data;
         const turned = !!previous && dragging && (pointer.x !== previous.x || pointer.y !== previous.y);
         if (previous && dragging) {
@@ -583,13 +592,12 @@ export function updateCameras(
         if (lockTarget) {
             const wanted = yawLookingAt({ x: 0, z: 0 }, along((world.get(lockTarget, Transform) as TransformData).position));
             if (wanted !== null) yaw += shortestAngleDelta(yaw, wanted) * dampFactor(data.lockTurnRate ?? 0, dt);
-        } else if ((data.recenterDelay ?? 0) > 0 && feel.idle >= (data.recenterDelay ?? 0)
+        } else if (!drivesFacing && (data.recenterDelay ?? 0) > 0 && feel.idle >= (data.recenterDelay ?? 0)
                    && world.has(data.target, CharacterController3D)) {
             // Left alone, the view swings round behind a target that is going somewhere.
             const moved = into(frame, (world.get(data.target, CharacterController3D) as CharacterController3DData).realVelocity);
             const going = Math.hypot(moved.x, moved.z);
-            const idle = world.has(data.target, ThirdPersonController)
-                ? (world.get(data.target, ThirdPersonController) as ThirdPersonControllerData).idleThreshold : 0;
+            const idle = controller?.idleThreshold ?? 0;
             if (going > Math.max(idle, 1e-6)) {
                 yaw += shortestAngleDelta(yaw, facingYaw({ x: moved.x, y: 0, z: moved.z })) * dampFactor(1.4, dt);
             }
@@ -599,6 +607,11 @@ export function updateCameras(
                 c.yaw = yaw; c.pitch = pitch;
                 if (c.lockTarget !== undefined || lockTarget) c.lockTarget = lockTarget;
             });
+        }
+
+        if (!lockTarget && drivesFacing) {
+            const facing = facingIn(frame, yaw - modelFront(world, data.target));
+            world.update(data.target, Transform, t => { t.rotation = facing; });
         }
 
         // The view asked for (aim, build, carry, drive...), eased into from where the last one left the eye.
@@ -685,9 +698,7 @@ export function updateCameras(
  * The foe a controller's camera is locked onto, or null: the character then faces it rather than where it walks.
  */
 function lockedFoe(world: World, data: ThirdPersonControllerData): Entity | null {
-    const camera = data.camera && world.has(data.camera, ThirdPersonCamera)
-        ? data.camera
-        : world.getEntitiesWithComponents([ThirdPersonCamera])[0];
+    const camera = controllerCamera(world, data);
     if (camera === undefined) return null;
     const lock = ((world.get(camera, ThirdPersonCamera) as ThirdPersonCameraData).lockTarget ?? 0) as Entity;
     return lock && lockable(world, lock) ? lock : null;

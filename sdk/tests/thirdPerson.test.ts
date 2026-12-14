@@ -103,6 +103,44 @@ function scene(yaw = 0, over: Partial<ThirdPersonControllerData> = {}) {
 const askedVelocity = (world: any) =>
     (world.get(PLAYER, CharacterController3D) as CharacterController3DData).velocity;
 
+it('keeps the camera heading while stationary or strafing from a virtual stick', () => {
+    const world = scene(90, { faceCameraForward: true, virtualMove: 'move' });
+    const input = { ...stubInput(), getVirtual: () => ({ x: 0.5, y: 0 }) };
+    updateCameras(world, input, null, 1 / 60);
+    const facing = () => q.rotate(world.get(PLAYER, Transform).rotation, { x: 0, y: 0, z: -1 });
+    expect(facing().x).toBeCloseTo(-1);
+    requestMotion(world, input, 1 / 60);
+    expect(askedVelocity(world).z).toBeCloseTo(-2);
+    world.get(PLAYER, CharacterController3D).realVelocity.z = -2;
+    observeMotion(world, null, 1 / 60);
+    expect(facing().x).toBeCloseTo(-1);
+    world.get(CAMERA, ThirdPersonCamera).yaw = 0;
+    updateCameras(world, input, null, 1 / 60);
+    expect(facing().z).toBeCloseTo(-1);
+});
+
+it('uses the same fallback camera for movement and facing when another camera follows the player', () => {
+    for (const selected of [0, 99, 3]) {
+        const world = scene(90, { faceCameraForward: true, camera: selected as never });
+        world.insert(3, Transform, transform());
+        world.insert(3, ThirdPersonCamera, camera({ yaw: -90 }));
+        const input = stubInput(['KeyW']);
+        requestMotion(world, input, 1 / 60);
+        updateCameras(world, input, null, 1 / 60);
+        const forward = q.rotate(world.get(PLAYER, Transform).rotation, { x: 0, y: 0, z: -1 });
+        expect(forward.x).toBeCloseTo(selected === 3 ? 1 : -1);
+        expect(askedVelocity(world).x).toBeCloseTo(forward.x * 4);
+    }
+});
+
+it('does not auto-recenter toward a strafe when facing the camera heading', () => {
+    const world = scene(0, { faceCameraForward: true });
+    world.get(CAMERA, ThirdPersonCamera).recenterDelay = 0.1;
+    world.get(PLAYER, CharacterController3D).realVelocity.x = 4;
+    updateCameras(world, stubInput(), null, 0.5);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBe(0);
+});
+
 describe('the stick is read in the camera ground plane', () => {
     it('walks along -Z with the camera behind the player', () => {
         const world = scene(0);

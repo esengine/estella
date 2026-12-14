@@ -604,6 +604,7 @@ coyoteTime: number | undefined
 deceleration: number
 dodgeCost: number | undefined
 enabled: boolean
+faceCameraForward: boolean | undefined
 idleThreshold: number
 jumpBuffer: number | undefined
 jumpCost: number | undefined
@@ -615,6 +616,8 @@ sprintCost: number | undefined
 sprintSpeed: number | undefined
 swimChest: number | undefined
 swimSpeed: number | undefined
+virtualMove: string | undefined
+virtualSprint: string | undefined
 ```
 
 ## ThirdPersonFraming — interface @experimental

@@ -43,6 +43,12 @@ export interface ThirdPersonControllerData {
     airControl: number;
     /** Read the stick in the camera's ground plane rather than the world's. */
     cameraRelative: boolean;
+    /** Face the following camera's ground heading even while idle or strafing. */
+    faceCameraForward?: boolean;
+    /** Optional virtual joystick input id. Positive Y moves forward. */
+    virtualMove?: string;
+    /** Optional virtual button input id for sprinting. */
+    virtualSprint?: string;
     /** The camera that defines "forward". 0 = the first ThirdPersonCamera found. */
     camera: Entity;
     /** Speed under which the animator is told the character is standing still. */
@@ -94,6 +100,9 @@ export const ThirdPersonController: ComponentDef<ThirdPersonControllerData> =
         jumpSpeed: 0,
         airControl: 0.3,
         cameraRelative: true,
+        faceCameraForward: false,
+        virtualMove: '',
+        virtualSprint: '',
         camera: 0 as Entity,
         idleThreshold: 8,
         rootMotion: false,
@@ -113,6 +122,9 @@ export const ThirdPersonController: ComponentDef<ThirdPersonControllerData> =
         entityFields: ['camera'],
         fields: {
             camera: { tooltip: 'Whose forward the stick is read against.' },
+            faceCameraForward: { tooltip: 'Face along the camera while stationary, backing up or strafing.' },
+            virtualMove: { tooltip: 'Virtual joystick input id. Leave empty for keyboard only.' },
+            virtualSprint: { tooltip: 'Virtual button input id for sprint.' },
             rotationSpeed: { unit: '°/s' },
             airControl: { min: 0, max: 1, step: 0.05, advanced: true },
             idleThreshold: { min: 0, step: 0.05, advanced: true },
