@@ -993,6 +993,8 @@ if (opts.command === 'bake-model') {
     path.join(PIPELINE, 'src', 'modeling', 'modelFiles.ts'), 'modelFiles.mjs');
   const { mod: meta, cleanup: cleanupMeta } = await loadPipeline(
     path.join(PIPELINE, 'src', 'assets', 'assetMeta.ts'), 'assetMeta.mjs');
+  const { mod: hand, cleanup: cleanupHand } = await loadPipeline(
+    path.join(PIPELINE, 'src', 'modeling', 'handProperties.ts'), 'handProperties.mjs');
   let ok = false;
   try {
     const dir = path.dirname(opts.source);
@@ -1005,7 +1007,11 @@ if (opts.command === 'bake-model') {
     });
     for (const file of baked.files) {
       const out = path.join(dir, file.name);
-      writeFileSync(out, file.bytes);
+      // What was set on the material by hand and the bake does not write stays (handProperties.ts).
+      if (file.name.endsWith('.esmaterial') && existsSync(out)) {
+        const doc = hand.withHandProperties(JSON.parse(Buffer.from(file.bytes).toString('utf8')), readFileSync(out, 'utf8'));
+        writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
+      } else writeFileSync(out, file.bytes);
       if ((await meta.adoptOrphan(out, file.importer)) === 'has-meta' && file.importer?.maxSize) {
         const sidecar = `${out}.meta`;
         const kept = JSON.parse(readFileSync(sidecar, 'utf8'));
@@ -1030,6 +1036,7 @@ if (opts.command === 'bake-model') {
   } finally {
     cleanup();
     cleanupMeta();
+    cleanupHand();
   }
   process.exit(ok ? 0 : 1);
 }

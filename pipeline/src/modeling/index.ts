@@ -10,6 +10,7 @@ export {
 } from './modelSource';
 export { organic, ORGANIC_DEFAULT_RESOLUTION, ORGANIC_MAX_RESOLUTION, type OrganicParams, type OrganicPart } from './organic';
 export { needsPreparing, prepareModeling } from './booleans';
+export { withHandProperties } from './handProperties';
 export { TREE_PICTURE_SIZE } from './treeLayout';
 export { tree, treeLeafPicture, treeNormalPicture, treeLook, treeParts, TREE_BARKS, TREE_SHAPES, type TreeBark, type TreeParams, type TreeShape } from './tree';
 export { rockGrainOf, rockGrainPicture, ROCK_GRAIN_IMPORT, ROCK_GRAIN_SIZE, type RockGrain } from './rockGrain';
