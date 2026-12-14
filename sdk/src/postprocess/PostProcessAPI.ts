@@ -39,7 +39,7 @@ type PostProcessCore = Required<Pick<NonNullable<EngineApi>,
     | 'postprocess_clearScreenPasses' | 'postprocess_setScreenUniformFloat'
     | 'postprocess_setScreenUniformVec4'>>
     & Pick<NonNullable<EngineApi>, 'postprocess_addComputePass' | 'postprocess_supportsCompute' | 'postprocess_addNativePass' | 'postprocess_setDisplayLut'
-        | 'postprocess_setUniformFloats' | 'renderer_getPendingShaders' | 'HEAPF32' | '_malloc' | '_free'>;
+        | 'postprocess_setUniformFloats' | 'renderer_getPendingShaders' | 'renderer_shaderReady' | 'HEAPF32' | '_malloc' | '_free'>;
 
 /** Guarded view of the core: after a wasm abort a call throws instead of reaching
  *  a dead module; a native host's bindings never abort. */
@@ -390,7 +390,8 @@ export class PostProcessAPI {
      */
     private engineStack_: PostProcessStack | null = null;
     private qualityFilter_: Readonly<QualityProfile> | null = null;
-    private readonly fusion_ = new PassFusion(this.volumeShaders, () => module?.renderer_getPendingShaders?.() ?? 0);
+    private readonly fusion_ = new PassFusion(this.volumeShaders, (shader) => (module?.renderer_shaderReady
+        ? module.renderer_shaderReady(shader) : (module?.renderer_getPendingShaders?.() ?? 0) === 0));
     private fusePasses_ = true;
     private readonly renderedSuns_ = new Map<Entity, [number, number, number] | null>();
 

@@ -342,6 +342,7 @@ export interface NativeEngineApi {
     renderer_setViewport?(x: number, y: number, w: number, h: number): void;
     renderer_setWorldUnitsPerMeter?(units: number): void;
     renderer_setYSortLayers?(mask: number): void;
+    renderer_shaderReady?(shaderHandle: number): boolean;
     renderer_shadowStatus?(entity: number, outPtr: number): number;
     renderer_snapshotMatchesCapture?(): boolean;
     renderer_submitAll?(registry: unknown, vpX: number, vpY: number, vpW: number, vpH: number): void;
@@ -837,6 +838,7 @@ export function createNativeEngineApi(
     bind('renderer_setViewport', 'es_renderer_setViewport', false);
     bind('renderer_setWorldUnitsPerMeter', 'es_renderer_setWorldUnitsPerMeter', false);
     bind('renderer_setYSortLayers', 'es_renderer_setYSortLayers', false);
+    bind('renderer_shaderReady', 'es_renderer_shaderReady', false);
     bind('renderer_shadowStatus', 'es_renderer_shadowStatus', false);
     bind('renderer_snapshotMatchesCapture', 'es_renderer_snapshotMatchesCapture', false);
     bind('renderer_submitAll', 'es_renderer_submitAll', true);

@@ -1016,6 +1016,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_setLightingDirect", ES_RENDER_BIND(renderer_setLightingDirect));
     emscripten::function("renderer_setAsyncShaderCompile", ES_RENDER_BIND(renderer_setAsyncShaderCompile));
     emscripten::function("renderer_getPendingShaders", ES_RENDER_BIND(renderer_getPendingShaders));
+    emscripten::function("renderer_shaderReady", ES_RENDER_BIND(renderer_shaderReady));
     emscripten::function("renderer_setPlanarReflectionQuality", ES_RENDER_BIND(renderer_setPlanarReflectionQuality));
     emscripten::function("renderer_setParticleDepthGrid", ES_RENDER_BIND(renderer_setParticleDepthGrid));
     emscripten::function("renderer_setQualityConstants", ES_RENDER_BIND(renderer_setQualityConstants));

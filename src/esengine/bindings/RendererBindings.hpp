@@ -62,6 +62,7 @@ void renderer_setTargetPoolIdleBudget(u32 megabytes);
 void renderer_setAsyncShaderCompile(bool on);
 /** How many shaders are still compiling in the background; a loading screen waits for it to reach 0. */
 u32 renderer_getPendingShaders();
+bool renderer_shaderReady(u32 shaderHandle);
 void renderer_setPlanarReflectionQuality(f32 scale, u32 maxSize, f32 updatesPerSecond, bool capAuthored);
 void renderer_setParticleDepthGrid(u32 texels);
 void renderer_setQualityConstants(f32 x, f32 y, f32 z, f32 w);

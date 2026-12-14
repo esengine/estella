@@ -898,7 +898,21 @@ std::string describeProgram(const char* fragmentSrc, usize vertexBytes, usize fr
             p = end + 1;
         }
     }
-    return "vs " + std::to_string(vertexBytes) + "B, fs " + std::to_string(fragmentBytes) + "B, defines [" + defines + "]";
+    // A few of its own uniforms name the shader where sizes and defines do not: u_seaColor is the sea, u_bloomThreshold the bloom.
+    std::string uniforms;
+    if (fragmentSrc) {
+        int named = 0;
+        for (const char* p = std::strstr(fragmentSrc, "uniform "); p && named < 4; p = std::strstr(p + 8, "uniform ")) {
+            const char* name = std::strstr(p, " u_");
+            const char* end = name ? std::strpbrk(name + 1, " ;[\n") : nullptr;
+            if (!name || !end || end - name > 40 || std::memchr(p, '\n', static_cast<usize>(name - p))) continue;
+            if (!uniforms.empty()) uniforms += ',';
+            uniforms.append(name + 1, static_cast<usize>(end - name - 1));
+            ++named;
+        }
+    }
+    return "vs " + std::to_string(vertexBytes) + "B, fs " + std::to_string(fragmentBytes) + "B, defines [" + defines + "]"
+        + (uniforms.empty() ? std::string() : ", uniforms [" + uniforms + "]");
 }
 
 }  // namespace

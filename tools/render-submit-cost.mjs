@@ -14,6 +14,7 @@
  *   node tools/render-submit-cost.mjs --only unique --count 8192        # one spread, more entities
  *   node tools/render-submit-cost.mjs --profile --top 40                # also sample the CPU, by function
  *   node tools/render-submit-cost.mjs --no-export --dir <package>       # an already exported package (A/B builds)
+ *   node tools/render-submit-cost.mjs --pending ...                     # also list the shader programs still compiling once it settled
  *
  * The synthetic scene is `--count` static entities in a grid, all in view, cycling the six closed built-in meshes, in
  * one of three material spreads: `shared` (one material, what an engine should merge), `mats64` (64 materials, a game),
@@ -34,7 +35,7 @@ import { ROOT } from './lib/repo.mjs';
 import { cpuSlowdown, slowCpu, slowdownLabel } from './lib/phoneCpu.mjs';
 import { gpuPassTotals } from './lib/gpuPassTotals.mjs';
 
-const ARGS = toolArgs({ scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
+const ARGS = toolArgs({ pending: false, scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
 const SCENE = ARGS.scene;
 /** How many times slower than this machine the page's CPU runs: a phone's 5 unless --slow says otherwise (lib/phoneCpu.mjs). */
 const SLOW = cpuSlowdown(ARGS.slow);
@@ -282,6 +283,13 @@ async function measure(browser, dir) {
       }
       return -1;
     });
+    // --pending: the shader programs still compiling once the scene settled (a compile that never ends holds back what waits for the queue).
+    if (ARGS.pending) {
+      const pending = await page.evaluate(() => window.__estellaCooked.pendingPrograms?.() ?? '(this package has no pendingPrograms)');
+      const lines = pending.trim() ? pending.trim().split(String.fromCharCode(10)) : [];
+      console.log(`         pending programs: ${lines.length ? lines.length : 'none'}`);
+      for (const line of lines) console.log(`           ${line}`);
+    }
     let auditTotal = null;
     if (AUDIT) {
       auditTotal = await page.evaluate(async () => {

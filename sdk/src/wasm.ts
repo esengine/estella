@@ -858,6 +858,7 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_setTargetPoolIdleBudget?(megabytes: number): void;
     renderer_setAsyncShaderCompile?(on: boolean): void;
     renderer_getPendingShaders?(): number;
+    renderer_shaderReady?(shaderHandle: number): boolean;
     renderer_setPlanarReflectionQuality?(scale: number, maxSize: number, updatesPerSecond: number, capAuthored: boolean): void;
     renderer_setParticleDepthGrid?(texels: number): void;
     renderer_setQualityConstants?(x: number, y: number, z: number, w: number): void;

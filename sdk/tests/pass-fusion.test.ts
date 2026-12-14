@@ -26,7 +26,7 @@ registerBasicEffectSources();
 
 const CAMERA = 7 as Entity;
 
-function core(pending: { count: number }) {
+function core(pending: { count: number; linked?: boolean }) {
     return {
         postprocess_init: vi.fn().mockReturnValue(true),
         postprocess_shutdown: vi.fn(),
@@ -41,6 +41,7 @@ function core(pending: { count: number }) {
         postprocess_setUniformVec4: vi.fn(),
         postprocess_setBypass: vi.fn(),
         renderer_getPendingShaders: vi.fn(() => pending.count),
+        renderer_shaderReady: vi.fn(() => pending.linked ?? pending.count === 0),
     };
 }
 
@@ -127,6 +128,15 @@ describe('adjacent effects drawn as one pass', () => {
         expect(added(mock)).toEqual(['colorGrade+sharpen_fs+filmGrain+vignette']);
     });
 
+    it('fuses once its own shader has linked, though another program is still compiling', () => {
+        pending.count = 1;
+        pending.linked = true;
+        frame(api, LOOK);
+        expect(added(mock)).toEqual(['colorGrade+sharpen_fs+filmGrain+vignette']);
+        pending.linked = undefined;
+        pending.count = 0;
+    });
+
     it('draws each effect as its own pass when fusion is off', () => {
         api.fusePasses = false;
         frame(api, LOOK);
@@ -135,7 +145,7 @@ describe('adjacent effects drawn as one pass', () => {
 
     it('does not read a sharpen through the passes before it when they read a picture drawn smaller', async () => {
         const { PassFusion } = await import('../src/postprocess/passFusion');
-        const fusion = new PassFusion(new Map(), () => 0);
+        const fusion = new PassFusion(new Map(), () => true);
         const stack = new PostProcessStack(api.state);
         stack.addPass('half', 1 as never, 0.5);
         for (const [name, effect] of [['colorGrade', 'colorGrade'], ['sharpen_fs', 'sharpen'], ['vignette', 'vignette']]) {
@@ -147,7 +157,7 @@ describe('adjacent effects drawn as one pass', () => {
 
     it('keeps sky-aware grading ahead of sharpening when a preceding shader supplies sky layers', async () => {
         const { PassFusion } = await import('../src/postprocess/passFusion');
-        const fusion = new PassFusion(new Map(), () => 0);
+        const fusion = new PassFusion(new Map(), () => true);
         const stack = new PostProcessStack(api.state);
         stack.addPass('authored sky', 99 as never);
         stack.addPass('fog composite', 1 as never);

@@ -1841,6 +1841,16 @@ u32 renderer_getPendingShaders() {
     return device ? device->pendingProgramCount() : 0u;
 }
 
+// Whether one shader's program has linked and may be drawn with: what waits for a program of its own asks this, not whether every
+// program in the background is done (one never drawn can stay unlinked for good on some drivers, and the queue then never empties).
+bool renderer_shaderReady(u32 shaderHandle) {
+    auto* device = g_device;
+    auto* resources = ctx().tryGet<resource::ResourceManager>();
+    if (!device || !resources) return false;
+    Shader* shader = resources->getShader(resource::ShaderHandle(shaderHandle));
+    return shader && device->programReady(shader->handle());
+}
+
 // Which layers the NEXT collect draws. Set per camera, before renderer_submitAll.
 void renderer_setCullingMask(u32 mask) {
     if (auto* frame = g_renderFrame) frame->setCullingMask(mask);

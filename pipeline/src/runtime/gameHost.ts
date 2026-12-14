@@ -1020,6 +1020,11 @@ async function boot(startup: GameStartup): Promise<void> {
         return app.hasResource(BakesRes) ? app.getResource(BakesRes).active : [];
       },
       recipes: () => textureRecipeStats(),
+      /** The shader programs still compiling, one a line (id and what it is): what a frame that waits on the compile queue waits for. */
+      pendingPrograms(): string {
+        const m = app.wasmModule as { renderer_getPendingProgramLabels?: () => string } | null;
+        return m?.renderer_getPendingProgramLabels?.() ?? '';
+      },
     };
     // Each behind its OWN export. They are different ABIs now: readying a
     // prepared cell ships, and deriving the same from live entities is the

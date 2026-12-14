@@ -24,7 +24,8 @@ export class PassFusion {
     private readonly names_ = new Map<string, Map<string, string>>();
     private waiting_ = false;
 
-    constructor(private readonly shaders_: Map<string, ShaderHandle>, private readonly pending_: () => number) {}
+    /** @param linked_ Whether a shader's program has linked: a fused pass waits for its own, not for every program still compiling. */
+    constructor(private readonly shaders_: Map<string, ShaderHandle>, private readonly linked_: (shader: ShaderHandle) => boolean) {}
 
     get waiting(): boolean {
         return this.waiting_;
@@ -101,7 +102,9 @@ export class PassFusion {
         }
         if (!shader) return null;
         if (!this.ready_.has(shader)) {
-            if (this.pending_() > 0) {
+            // Its members are drawn one by one until the program that combines them has linked. Waiting instead for the whole
+            // compile queue to empty held a fused pass back for good where one program no one draws never finished linking.
+            if (!this.linked_(shader)) {
                 this.waiting_ = true;
                 return null;
             }
