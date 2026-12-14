@@ -68,7 +68,7 @@ const floats = (mock: ReturnType<typeof core>, pass: string): Record<string, num
 
 describe('adjacent effects drawn as one pass', () => {
     let mock: ReturnType<typeof core>;
-    let pending: { count: number };
+    let pending: Parameters<typeof core>[0];
     let api: PostProcessAPI;
 
     beforeEach(() => {

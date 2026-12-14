@@ -257,10 +257,10 @@ it('keeps the camera heading while stationary or strafing from a virtual stick',
     expect(facing().x).toBeCloseTo(-1);
     requestMotion(world, input, 1 / 60);
     expect(askedVelocity(world).z).toBeCloseTo(-2);
-    world.get(PLAYER, CharacterController3D).realVelocity.z = -2;
+    world.insert(PLAYER, CharacterController3D, { ...world.get(PLAYER, CharacterController3D), realVelocity: { x: 0, y: 0, z: -2 } });
     observeMotion(world, null, 1 / 60);
     expect(facing().x).toBeCloseTo(-1);
-    world.get(CAMERA, ThirdPersonCamera).yaw = 0;
+    world.insert(CAMERA, ThirdPersonCamera, { ...world.get(CAMERA, ThirdPersonCamera), yaw: 0 });
     updateCameras(world, input, null, 1 / 60);
     expect(facing().z).toBeCloseTo(-1);
 });
@@ -281,8 +281,8 @@ it('uses the same fallback camera for movement and facing when another camera fo
 
 it('does not auto-recenter toward a strafe when facing the camera heading', () => {
     const world = scene(0, { faceCameraForward: true });
-    world.get(CAMERA, ThirdPersonCamera).recenterDelay = 0.1;
-    world.get(PLAYER, CharacterController3D).realVelocity.x = 4;
+    world.insert(CAMERA, ThirdPersonCamera, { ...world.get(CAMERA, ThirdPersonCamera), recenterDelay: 0.1 });
+    world.insert(PLAYER, CharacterController3D, { ...world.get(PLAYER, CharacterController3D), realVelocity: { x: 4, y: 0, z: 0 } });
     updateCameras(world, stubInput(), null, 0.5);
     expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBe(0);
 });

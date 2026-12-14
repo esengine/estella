@@ -4,7 +4,7 @@
  * @file    environmentLight.ts
  * @brief   Which Ambient light is a scene's environment.
  *
- * @details The frame decides this in RenderFrame.cpp: the first active Light that is
+ * @details The frame decides this in RenderFrameLights.cpp: the first active Light that is
  *          enabled, has intensity, is Ambient and names an environment the registry
  *          holds. A bake has to take the same light's sky, and an editor has to say
  *          which light that is and why the others lose — three readers of one rule,

@@ -18,7 +18,7 @@ static int g_failures = 0;
 
 namespace {
 
-/// What lightReachesLayer() in ShaderParser.cpp answers for a light whose shadowMap.y is `lane` and a sprite on `layer` (-1000 = no layer to test).
+/// What lightReachesLayer() in ShaderHeadersWGSL.cpp answers for a light whose shadowMap.y is `lane` and a sprite on `layer` (-1000 = no layer to test).
 bool reaches(f32 lane, i32 layer) {
     const f32 surface = layer == -1000 ? 0.0f : static_cast<f32>(layer) + SPRITE_LAYER_BIAS;
     if (lane < LIGHT_TILE_BITS || surface < 0.5f) return true;

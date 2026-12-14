@@ -152,8 +152,8 @@ describe('the field of view', () => {
     it('drops sprint widening in water even with the sprint key held', () => {
         const world = scene({ sprintFov: 7, fovDamping: 0 });
         world.insert(CAMERA, Camera, { fov: 60 });
-        Object.assign(world.get(PLAYER, ThirdPersonController), { swimSpeed: 3, swimChest: 1 });
-        world.get(PLAYER, Transform).worldPosition = { x: 0, y: 0, z: 0 };
+        world.insert(PLAYER, ThirdPersonController, { ...world.get(PLAYER, ThirdPersonController), swimSpeed: 3, swimChest: 1 });
+        world.insert(PLAYER, Transform, { ...world.get(PLAYER, Transform), worldPosition: { x: 0, y: 0, z: 0 } });
         const held = keys([DODGE_KEY, 'KeyW']);
         const step = () => {
             requestMotion(world, held, DT);

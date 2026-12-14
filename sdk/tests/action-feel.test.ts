@@ -209,7 +209,7 @@ describe('a jump forgives both ways', () => {
 describe('the dodge key taps to dodge and holds to sprint', () => {
     it('stops charging for a sprint when swimming takes over and resumes on land', () => {
         const world = player({ virtualSprint: 'run', sprintSpeed: 8, swimSpeed: 3, swimChest: 1 }, {});
-        world.get(PLAYER, Transform).worldPosition = { x: 0, y: 0, z: 0 };
+        world.insert(PLAYER, Transform, { ...world.get(PLAYER, Transform), worldPosition: { x: 0, y: 0, z: 0 } });
         const animator = animatorSpy(), input = new InputState();
         input.noteKeyDown('KeyW');
         input.setVirtualSource({}, 'run', 1);
@@ -249,7 +249,7 @@ describe('the dodge key taps to dodge and holds to sprint', () => {
         input.setVirtualSource(button, 'run', 1);
         requestMotion(world, input, DT);
         expect(state()).toBe('active');
-        world.get(PLAYER, ThirdPersonController).enabled = false;
+        world.insert(PLAYER, ThirdPersonController, { ...world.get(PLAYER, ThirdPersonController), enabled: false });
         expect(state()).toBe('unavailable');
     });
 

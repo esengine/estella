@@ -6,7 +6,7 @@
  *        From each texel's point on the light surface a line runs along its normal, both
  *        ways, to the nearest place on the dense surface facing the same way; the dense
  *        surface's normal there is written in the frame the mesh carries. That frame is
- *        the one MESH_TANGENTS reads the map in (perturbNormal in ShaderParser.cpp): the
+ *        the one MESH_TANGENTS reads the map in (perturbNormal in ShaderHeadersGLSL.cpp): the
  *        tangent made square to the interpolated normal, and the bitangent as
  *        cross(N, T) * w. The two must stay the same arithmetic, or the map bends light
  *        the wrong way with nothing to say so.

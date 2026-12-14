@@ -1,5 +1,5 @@
 """The split-sum environment BRDF of GGX (height-correlated Smith masking, alpha = roughness^2), integrated numerically, and the fit the
-shaders carry in its place: envBRDFApprox in src/esengine/resource/ShaderParser.cpp, in both languages.
+shaders carry in its place: envBRDFApprox in src/esengine/resource/ShaderHeadersGLSL.cpp, in both languages.
 
 It returns (A, B), the scale and bias of F0 over the hemisphere. Karis' analytic fit, which the engine carried before, is 21% low for a metal
 at roughness 0.5 seen head-on and 80% off at worst (the render lab's balls and cards found it); a table is the usual carrier, but it costs

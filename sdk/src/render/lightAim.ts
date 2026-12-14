@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    lightAim.ts
- * @brief   A light aims along its entity's forward; matches the engine's `lightForward` in RenderFrame.cpp.
+ * @brief   A light aims along its entity's forward; matches the engine's `lightForward` in RenderFrameLights.cpp.
  */
 
 import { q } from '../math/quat';

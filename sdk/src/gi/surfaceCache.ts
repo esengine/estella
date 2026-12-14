@@ -34,7 +34,7 @@ export interface SunLight {
 }
 
 /**
- * A point or spot light, as the frame lights with it (distanceFalloff and spotCone in ShaderParser.cpp): held at full out to `innerRadius`,
+ * A point or spot light, as the frame lights with it (distanceFalloff and spotCone in ShaderHeadersWGSL.cpp): held at full out to `innerRadius`,
  * then ramped to `reach` raised to `falloff`; or, with `metre` set, 1/d^2 in metres (`metre` world units to one) let go over the reach by
  * (1 - (d/reach)^4)^2. A spot is also cut to its cone by a smoothstep from the cosine of the outer half angle to the inner one.
  */

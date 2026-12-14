@@ -88,7 +88,7 @@ function engineSamplerUnits() {
   return { all, post };
 }
 
-/** The VSOut a fullscreen pass hands its fragment, from wgslPPVSOut in ShaderParser.cpp. */
+/** The VSOut a fullscreen pass hands its fragment, from wgslPPVSOut in ShaderCanonicalStages.cpp. */
 function postProcessVaryings() {
   const cpp = shaderParserSource();
   const body = /std::string wgslPPVSOut\(\)\s*\{([\s\S]*?)\n\}/.exec(cpp)?.[1] ?? '';
