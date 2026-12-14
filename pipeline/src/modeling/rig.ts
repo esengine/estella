@@ -963,8 +963,15 @@ export function timelineOf(animation: AnimationSource, joints: readonly RigJoint
     const tracks = joints.flatMap((joint, index) => {
         if (!turned.has(index) && !moved.has(index)) return [];
         const channels: { property: string; keyframes: Keyframe[] }[] = [];
-        const push = (property: string, values: number[]): void => {
-            channels.push({ property, keyframes: values.map((value, f) => ({ time: times[f]!, value, inTangent: 0, outTangent: 0, interpolation: 'linear' })) });
+        const push = (property: string, values: number[][]): void => {
+            // A held pose still has to key the limb when a blend returns to idle.
+            // Keep component times together, including a quaternion's constant axes.
+            const fixed = values.every(axis => axis.every(value => value === axis[0]));
+            const samples = fixed ? [0, frames - 1] : times.map((_, f) => f);
+            values.forEach((axis, k) => channels.push({
+                property: `${property}.${'xyzw'[k]}`,
+                keyframes: samples.map(f => ({ time: times[f]!, value: axis[f]!, inTangent: 0, outTangent: 0, interpolation: 'linear' })),
+            }));
         };
         if (turned.has(index)) {
             let last: Quat | null = null;
@@ -975,10 +982,10 @@ export function timelineOf(animation: AnimationSource, joints: readonly RigJoint
                 last = q;
                 return q;
             });
-            ['x', 'y', 'z', 'w'].forEach((c, k) => push(`rotation.${c}`, qs.map((q) => q[k]!)));
+            push('rotation', [0, 1, 2, 3].map(k => qs.map(q => q[k]!)));
         }
         if (moved.has(index)) {
-            ['x', 'y', 'z'].forEach((c, k) => push(`position.${c}`, poses.map((pose) => pose[index]!.offset[k]!)));
+            push('position', [0, 1, 2].map(k => poses.map(pose => pose[index]!.offset[k]!)));
         }
         return [{ type: 'property', name: joint.name, childPath: pathOf(index), component: 'Transform', channels }];
     });

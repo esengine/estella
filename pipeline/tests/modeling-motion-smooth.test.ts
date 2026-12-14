@@ -17,6 +17,26 @@ const reach = (target: [number, number, number], extra: Record<string, unknown> 
     name: 'r', duration: 1, loop: false, tracks: [{ joint: 'foot', reach: [[0, ...target]], ...extra }],
 });
 
+it('holds a standing limb at both ends of the clip and keeps all samples of a turning joint', () => {
+    const idle: AnimationSource = {
+        name: 'idle', duration: 4, tracks: [
+            { joint: 'thigh', rotate: [[0, -5, 0, 0]] },
+            { joint: 'hips', rotate: [[0, 0, 0, 0], [2, 0, 2, 0]] },
+        ],
+    };
+    const m = bake([idle]);
+    const { tracks } = timelineOf(idle, m.rig!.joints) as {
+        tracks: { name: string; channels: { keyframes: { time: number; value: number }[] }[] }[];
+    };
+    const thigh = tracks.find(t => t.name === 'thigh')!;
+    expect(thigh.channels).toHaveLength(4);
+    for (const c of thigh.channels) {
+        expect(c.keyframes.map(k => k.time)).toEqual([0, 4]);
+        expect(c.keyframes[0]!.value).toBe(c.keyframes[1]!.value);
+    }
+    for (const c of tracks.find(t => t.name === 'hips')!.channels) expect(c.keyframes).toHaveLength(121);
+});
+
 const gap = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
 const lengths = (p: Record<string, readonly number[]>): [number, number] => [gap(p.thigh!, p.shin!), gap(p.shin!, p.foot!)];
 
