@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import type { InputState } from '../input/input';
+import { pointerDragOrigin, type InputState } from '../input/input';
 
 const blockers = new WeakMap<InputState, Set<object>>();
 const suppressedJump = new WeakSet<InputState>();
+const panelDrags = new WeakSet<object>();
+
+// A drag begun in gameplay can resume. A press on a panel belongs to
+// the panel until release, even after the panel itself has closed.
+export function controllerDragOrigin(input: InputState, button: 0 | 2) {
+    const origin = pointerDragOrigin(input, button);
+    if (origin && isControllerInputBlocked(input) && input.isMouseButtonPressed(button)) panelDrags.add(origin);
+    return origin && panelDrags.has(origin) ? null : origin;
+}
 
 // A held jump is an ongoing request on the ground. Never turn the key used
 // by a dialog into a jump when gameplay gets focus back.

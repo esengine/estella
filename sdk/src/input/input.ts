@@ -218,7 +218,16 @@ export class InputState {
     }
 
     noteMouseDown(button: number): void {
-        if (!this.mouseButtons.has(button)) recordActionEdge(this, button, true);
+        if (!this.mouseButtons.has(button)) {
+            recordActionEdge(this, button, true);
+            if (button === 0 || button === 2) {
+                const press = this.getMousePosition();
+                if (button === 0) {
+                    mousePresses.set(this, press);
+                    primaryDrags.set(this, press);
+                } else secondaryDrags.set(this, press);
+            }
+        }
         if (button === 0) takePrimaryPointerCancellation(this);
         this.mouseButtons.add(button);
         this.mouseButtonsPressed.add(button);
@@ -618,6 +627,13 @@ export const Input = defineResource<InputState>(new InputState(), 'Input');
 
 const executionOwners = new WeakMap<InputState, Set<object>>();
 const mousePresses = new WeakMap<InputState, Vec2>();
+// Unlike the UI's frame-local press, a drag keeps its origin across frames.
+// A fresh object distinguishes a release and re-press at the same coordinates.
+const primaryDrags = new WeakMap<InputState, Vec2>();
+const secondaryDrags = new WeakMap<InputState, Vec2>();
+export function pointerDragOrigin(state: InputState, button: 0 | 2): Vec2 | undefined {
+    return state.isMouseButtonDown(button) ? (button === 0 ? primaryDrags : secondaryDrags).get(state) : undefined;
+}
 interface PositionedWheel {
     x: number;
     y: number;
@@ -729,7 +745,6 @@ export function inputEventCallbacks(state: InputState): InputEventCallbacks {
             state.mouseX = x;
             state.mouseY = y;
             if (inputRouter.dispatchPointerDown(button, x, y)) return;
-            if (button === 0 && !state.mouseButtons.has(0)) mousePresses.set(state, { x, y });
             state.noteMouseDown(button);
         },
         onPointerUp(button, x, y) {

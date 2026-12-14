@@ -12,7 +12,7 @@ import type { Entity } from '../types';
 import { Camera, Children, Transform, type ChildrenData, type TransformData } from '../ecs/component';
 import { ClearFlags, ProjectionType } from '../wasm/wasm.generated';
 import type { InputState, TouchPoint } from '../input/input';
-import { controllerJumpHeld, isControllerInputBlocked } from './controllerInput';
+import { controllerDragOrigin, controllerJumpHeld, isControllerInputBlocked } from './controllerInput';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
@@ -108,7 +108,8 @@ export function look(world: World, input: InputState, dt: number, touch: TouchLo
         let dx = 0, dy = 0;
         const locked = data.pointerLock && Device.state().pointerLocked;
         if (!blocked && data.pointerLock && !locked && input.isMouseButtonPressed(0)) void Device.pointerLock(true);
-        if (!blocked && (locked || (!data.pointerLock && input.isMouseButtonDown(0)))) {
+        const drag = controllerDragOrigin(input, 0);
+        if (!blocked && (locked || (!data.pointerLock && drag !== null && input.isMouseButtonDown(0)))) {
             const m = input.getMouseDelta();
             dx += m.x * data.lookSensitivity; dy += m.y * data.lookSensitivity;
         }

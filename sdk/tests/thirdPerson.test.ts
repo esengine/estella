@@ -20,7 +20,8 @@ import { Transform, type TransformData } from '../src/ecs/component';
 import { q } from '../src/math/quat';
 import { setGravityField } from '../src/physics3d/gravityField';
 import { isControllerInputBlocked, setControllerInputBlocked } from '../src/gameplay';
-import { InputState } from '../src/input/input';
+import { InputState, inputEventCallbacks } from '../src/input/input';
+import { createPrimaryPointer } from '../src/platform/primaryPointer';
 
 const PLAYER = 1;
 const CAMERA = 2;
@@ -105,6 +106,68 @@ function scene(yaw = 0, over: Partial<ThirdPersonControllerData> = {}) {
 const askedVelocity = (world: any) =>
     (world.get(PLAYER, CharacterController3D) as CharacterController3DData).velocity;
 
+it('keeps orbit deltas local to the world even when camera ids match', () => {
+    const game = scene(), preview = scene();
+    const input = new InputState(), other = new InputState();
+    input.noteMouseDown(0);
+    updateCameras(game, input, null, 1 / 60);
+    other.mouseX = 700;
+    updateCameras(preview, other, null, 1 / 60);
+    input.mouseX = 5;
+    updateCameras(game, input, null, 1 / 60);
+    expect(game.get(CAMERA, ThirdPersonCamera).yaw).toBeCloseTo(-1);
+});
+
+it('starts orbit at touch down and preserves the first same-frame motion', () => {
+    const world = scene(), input = new InputState();
+    const pointer = createPrimaryPointer(inputEventCallbacks(input));
+    updateCameras(world, input, null, 1 / 60);
+    pointer.start(3, 600, 200);
+    pointer.move(3, 605, 200);
+    updateCameras(world, input, null, 1 / 60);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBeCloseTo(-1);
+    expect(world.get(CAMERA, ThirdPersonCamera).pitch).toBe(0);
+});
+
+it('does not inherit a drag started on a panel, even when the next touch reuses its id', () => {
+    const world = scene(), input = new InputState(), bag = {};
+    const pointer = createPrimaryPointer(inputEventCallbacks(input));
+    setControllerInputBlocked(input, bag, true);
+    pointer.start(3, 600, 200);
+    updateCameras(world, input, null, 1 / 60);
+    input.clearFrameState();
+    setControllerInputBlocked(input, bag, false);
+    pointer.move(3, 640, 200);
+    updateCameras(world, input, null, 1 / 60);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBe(0);
+    pointer.cancel(3);
+    pointer.start(3, 400, 200);
+    pointer.move(3, 405, 200);
+    updateCameras(world, input, null, 1 / 60);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBeCloseTo(-1);
+});
+
+it('keeps both panel buttons captured and accepts a new right drag without replaying it', () => {
+    const world = scene(), input = new InputState(), map = {};
+    const events = inputEventCallbacks(input);
+    setControllerInputBlocked(input, map, true);
+    events.onPointerDown(0, 100, 200);
+    events.onPointerDown(2, 100, 200);
+    updateCameras(world, input, null, 1 / 60);
+    input.clearFrameState();
+    setControllerInputBlocked(input, map, false);
+    events.onPointerUp(0);
+    events.onPointerMove(150, 200);
+    updateCameras(world, input, null, 1 / 60);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBe(0);
+    events.onPointerUp(2);
+    events.onPointerDown(2, 400, 200);
+    events.onPointerMove(405, 200);
+    updateCameras(world, input, null, 1 / 60);
+    updateCameras(world, input, null, 1 / 60);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBeCloseTo(-1);
+});
+
 it('shares modal focus between movement and orbit without clearing raw UI input', () => {
     const world = scene(0, { virtualMove: 'move', jumpSpeed: 5 });
     const input = new InputState(), bag = {}, map = {};
@@ -113,6 +176,7 @@ it('shares modal focus between movement and orbit without clearing raw UI input'
     input.noteMouseDown(0);
     input.setVirtualSource({}, 'move', 1, 0);
     updateCameras(world, input, null, 1 / 60);
+    input.clearFrameState();
     setControllerInputBlocked(input, bag, true);
     setControllerInputBlocked(input, map, true);
     setControllerInputBlocked(input, bag, false);

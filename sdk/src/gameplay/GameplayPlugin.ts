@@ -16,7 +16,7 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { playModeOnly } from '../ecs/env';
 import { Input, inputCancellationVersion, type InputState } from '../input/input';
-import { controllerJumpHeld, isControllerInputBlocked } from './controllerInput';
+import { controllerDragOrigin, controllerJumpHeld, isControllerInputBlocked } from './controllerInput';
 import { Transform, type TransformData } from '../ecs/component';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import { Physics3D, Physics3DRuntime } from '../physics3d/Physics3DPlugin';
@@ -471,9 +471,6 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
     }
 }
 
-/** Per-camera pointer state, so a delta exists without the input layer keeping one. */
-const lastPointer = new Map<Entity, { x: number; y: number }>();
-
 /**
  * How far back the eye may sit before something solid is in the way. The probe
  * is a sphere so the eye stops short of a wall rather than touching it.
@@ -495,6 +492,9 @@ function clearDistance(
 
 /** What a camera remembers between frames: how far out the eye stands now, the widening it added, and how long the pointer has left it alone. */
 interface CameraFeel {
+    pointer?: { x: number; y: number };
+    primaryDrag?: object;
+    secondaryDrag?: object;
     distance: number | null;
     fovKick: number;
     idle: number;
@@ -581,13 +581,19 @@ export function updateCameras(
         }
 
         const pointer = input.getMousePosition();
-        const previous = lastPointer.get(entity);
-        lastPointer.set(entity, { x: pointer.x, y: pointer.y });
+        const primary = controllerDragOrigin(input, 0);
+        const secondary = controllerDragOrigin(input, 2);
+        const previous = primary && primary !== feel.primaryDrag ? primary
+            : secondary && secondary !== feel.secondaryDrag ? secondary : feel.pointer;
+        feel.primaryDrag = primary ?? undefined;
+        feel.secondaryDrag = secondary ?? undefined;
+        feel.pointer = { x: pointer.x, y: pointer.y };
         // Only while a button is held: a free pointer over the window is not
         // someone turning the camera.
         const controller = world.has(data.target, ThirdPersonController) ? world.get(data.target, ThirdPersonController) : null;
         const drivesFacing = controller?.enabled && controller.faceCameraForward && controllerCamera(world, controller) === entity;
-        const dragging = !blocked && (input.isMouseButtonDown(0) || input.isMouseButtonDown(2))
+        const dragging = !blocked && ((primary !== null && input.isMouseButtonDown(0))
+            || (secondary !== null && input.isMouseButtonDown(2)))
             && !(controller?.virtualMove && input.getTouchCount());
         let { yaw, pitch } = data;
         const turned = !!previous && dragging && (pointer.x !== previous.x || pointer.y !== previous.y);
@@ -755,7 +761,6 @@ export class GameplayPlugin implements Plugin {
         app.insertResource(Playthrough, { facts: {} });
         const attacks = this.attacks_;
         this.offDespawn_ = world.onDespawn((entity: Entity) => {
-            lastPointer.delete(entity);
             attacks.forget(entity);
             feels.get(world)?.delete(entity);
             cameraFeels.get(world)?.delete(entity);
@@ -925,7 +930,6 @@ export class GameplayPlugin implements Plugin {
         this.offDespawn_ = null;
         this.offViewModels_?.();
         this.offViewModels_ = null;
-        lastPointer.clear();
         this.attacks_.clear();
     }
 }

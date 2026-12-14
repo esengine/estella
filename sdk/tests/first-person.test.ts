@@ -176,6 +176,25 @@ describe.skipIf(!HAS_WASM)('a first-person player in the engine world', () => {
         expect(eye.position.y).toBeCloseTo(70);
     });
 
+    it('ignores a mouse drag begun on the panel until the next press', () => {
+        const { body } = player();
+        const input = new InputState(), events = inputEventCallbacks(input), touch = new TouchLook();
+        setControllerInputBlocked(input, touch, true);
+        events.onPointerDown(0, 100, 100);
+        look(world, input, 1 / 60, touch);
+        input.clearFrameState();
+        setControllerInputBlocked(input, touch, false);
+        events.onPointerMove(200, 100, 100, 0);
+        look(world, input, 1 / 60, touch);
+        expect(world.get(body, FirstPersonController).yaw).toBe(0);
+        input.clearFrameState();
+        events.onPointerUp(0);
+        events.onPointerDown(0, 200, 100);
+        events.onPointerMove(300, 100, 100, 0);
+        look(world, input, 1 / 60, touch);
+        expect(world.get(body, FirstPersonController).yaw).toBeCloseTo(-12);
+    });
+
     it('drops a look drag and buffered jump when a panel takes control', () => {
         const { body } = player({ touchLook: true, touchLookFrom: 0, jumpHeld: 0.2 });
         const input = new InputState(), pointer = createPrimaryPointer(inputEventCallbacks(input));
