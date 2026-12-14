@@ -236,6 +236,31 @@ function rejectStaleFroxelHistory(stack: object, effect: BlendedEffect | undefin
     lastFroxelSampling.set(stack, sampling);
 }
 
+/** How many frames in a row have to be whole before a view's exposure is the eye's, and how long it is waited for at most, in milliseconds. */
+const OPENING_WHOLE_FRAMES = 3;
+const OPENING_MOST_MS = 10_000;
+/** The views whose picture is still being put together: since when, and how many whole frames there have been in a row. Gone once it is whole. */
+const openingExposure = new WeakMap<object, { since: number; whole: number }>();
+const openedExposure = new WeakSet<object>();
+
+/**
+ * A view's first frames are drawn while its shaders compile and before its sky lights it. Metered then, the exposure was that of a dark scene, and
+ * was let down from there over seconds: a game opened washed out. Until the picture is whole the exposure is the one metered, frame by frame.
+ */
+function openExposure(api: PostProcessAPI, stack: object, effect: BlendedEffect | undefined): void {
+    if (!effect?.enabled) return;
+    if (!openedExposure.has(stack)) {
+        let opening = openingExposure.get(stack);
+        if (!opening) openingExposure.set(stack, opening = { since: performance.now(), whole: 0 });
+        opening.whole = api._pictureIncomplete() ? 0 : opening.whole + 1;
+        if (opening.whole > OPENING_WHOLE_FRAMES || performance.now() - opening.since > OPENING_MOST_MS) {
+            openingExposure.delete(stack);
+            openedExposure.add(stack);
+        }
+    }
+    effect.uniforms.set('u_exposureOpening', openedExposure.has(stack) ? 0 : 1);
+}
+
 function textureSignature(textures: ReadonlyMap<string, string>, resolved: ReadonlyMap<string, number> | undefined): string {
     let sig = '';
     for (const [name, ref] of textures) sig += name + '=' + ref + '@' + (resolved?.get(ref) ?? 0) + ';';
@@ -490,6 +515,8 @@ function applyBlendedEffects(
     }
     rejectStaleAtmosphereHistory(stack, effects, eye);
     rejectStaleFroxelHistory(stack, effects.get('froxelFog'), api.levelValues.froxelFogSlices);
+
+    openExposure(api, stack, effects.get('autoExposure'));
 
     // The rebuild below re-uploads the whole pass list + uniforms across the wasm
     // boundary; skip it when the resolved effect set is identical to last frame

@@ -632,6 +632,29 @@ describe('what the engine is told', () => {
         check(0);
     });
 
+    it('takes the exposure as metered until the picture has been whole for a few frames, then moves toward it for good', () => {
+        let incomplete = true;
+        api._pictureIncomplete = () => incomplete;
+        const bias = { u_bias: 0 };
+        const check = (opening: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            bias.u_bias += 0.01;
+            frame(api, ['autoExposure'], { autoExposure: bias });
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('ae_adapt', 'u_exposureOpening', opening);
+        };
+        for (let i = 0; i < 5; i++) check(1);
+        incomplete = false;
+        check(1);
+        check(1);
+        incomplete = true; // A shader asked for by what the others let be drawn.
+        check(1);
+        incomplete = false;
+        for (let i = 0; i < 3; i++) check(1);
+        check(0);
+        incomplete = true; // Later on a new shader is no reason to jump: the eye is open.
+        check(0);
+    });
+
     it('shares cloud coverage cuts between the sky and the fog that receives cloud shadows', () => {
         const check = (upper: number, reset: number) => {
             mock.postprocess_setUniformFloat.mockClear();

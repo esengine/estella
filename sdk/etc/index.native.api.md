@@ -9430,6 +9430,7 @@ ResourceDef<PostProcessAPI>
 
 ## PostProcessAPI — class @experimental
 ```
+@internal _pictureIncomplete: () => boolean
 _applyForCamera: (camera: Entity, origin?: Readonly<Vec3>) => void
 _applyScreenStack: () => void
 _beginRenderedFrame: () => void

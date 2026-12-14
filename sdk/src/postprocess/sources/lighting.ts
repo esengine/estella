@@ -2208,6 +2208,8 @@ void main() {
 #pragma param u_minEV float default(-4) range(-10,0)
 #pragma param u_maxEV float default(4) range(0,10)
 #pragma param u_historyValid float default(0) range(0,1)
+// 1 while the view's picture is still being put together: its exposure is the one just measured, not moved toward.
+#pragma param u_exposureOpening float default(0) ui(hidden)
 #pragma param u_feedback texture default(black)
 #pragma highprecision
 
@@ -2245,7 +2247,7 @@ void main() {
         float meanLog = (totals.x / totals.y) * EXPOSURE_LOG_SPAN + EXPOSURE_LOG_MIN;
         // The exposure that takes the scene's mean to 18% grey, plus what the author asked for.
         float target = clamp(log2(0.18) - meanLog + u_bias, u_minEV, u_maxEV);
-        if (measuredBefore) {
+        if (measuredBefore && u_exposureOpening < 0.5) {
             float rate = target > ev ? u_speedUp : u_speedDown;
             ev += (target - ev) * (1.0 - exp(-clamp(u_time.y, 0.0, 0.25) * rate));
         } else {

@@ -920,6 +920,9 @@ export class SkyEnvironment {
     /** The environment handle the frame is lighting with, 0 when none. */
     get environment(): number { return this.baked_?.environment ?? 0; }
 
+    /** Whether a sky is to light the scene and has not yet: one read back from the GPU arrives frames after it is drawn. */
+    get waiting(): boolean { return this.source_ !== null && this.baked_ === null; }
+
     update(module: ESEngineModule | null, input: SkyEnvironmentInput | null, now: number): void {
         const core = marshallingCore(module ?? nativeEngineApi());
         if (!core?.environment_create || !core.renderer_setSkyEnvironment) {

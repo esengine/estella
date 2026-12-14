@@ -406,6 +406,9 @@ export class PostProcessAPI {
         this.renderedSuns_.set(camera, sun);
     }
 
+    /** @internal Whether something the picture is made of is missing still: a shader being compiled, the sky's light. Set by the plugin. */
+    _pictureIncomplete: () => boolean = () => false;
+
     /** The selected sun from the previous rendered view, null for a view without one. */
     _renderedSunOf(camera: Entity): [number, number, number] | null | undefined {
         return this.renderedSuns_.get(camera);

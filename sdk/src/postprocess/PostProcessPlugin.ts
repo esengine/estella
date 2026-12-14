@@ -25,6 +25,7 @@ import { dynamicGISystem } from '../gi/dynamicGISystem';
 import { rainDropsSystem } from './rainDrops';
 import { wetGroundSystem } from './wetGround';
 import { Renderer } from '../render/renderer';
+import { pendingShaders } from '../render/shaderWarmup';
 
 /** Toward the sun from the first directional light that shines: the way the sky's shader finds it (the light's aim reversed). */
 function sunFromLights(lights: Iterable<[Entity, LightData, TransformData]>): [number, number, number] | null {
@@ -127,6 +128,7 @@ export class PostProcessPlugin implements Plugin {
             cloudSteps: api.levelValues.skyEnvironmentCloudSteps,
         }));
         this.skies_.set(app, sky);
+        api._pictureIncomplete = () => sky.waiting || pendingShaders(app) > 0;
         app.addSystemToSchedule(Schedule.PostUpdate, skyEnvironmentSystem(app, sky));
         app.addSystemToSchedule(Schedule.PostUpdate, probeCaptureSystem(app, () => sky.panorama, () => ({
             captureFace: api.levelValues.probeCaptureSize,
