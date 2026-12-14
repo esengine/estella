@@ -15,7 +15,8 @@ Estella 编辑器是一个 **Model Context Protocol（MCP）** 服务器。支�
 
 **窗口 → 连接 AI 工具…**（也可点击状态栏中的 AI 智能体标记，或设置中的 *连接 AI 工具…* 按钮）打开连接对话框。它列出本机安装的 Claude Code、Cursor、Claude Desktop 和 VS Code，每项带有 **连接** / **断开** 按钮。
 - **连接** 会在该工具自己的 MCP 配置中写入 `estella` 条目（文件中的其他条目保持不变），并开启 *允许 AI 代理连接*。该条目用编辑器自身的可执行文件（`ELECTRON_RUN_AS_NODE`）运行内置的 MCP 脚本，因此无需安装 Node.js，并附加到已打开的编辑器（`--attach`）。连接状态读取自配置文件，因此手动删除的条目会显示为未连接。无法解析的配置文件不会被修改。
-- **权限**——*只读* 或 *可修改*——在对话框中设置。它属于设置它的那个编辑器窗口，不会保存（每个编辑器都以只读启动），也不影响其他已打开的编辑器。编辑器在调用时决定权限，配置条目不携带任何权限，因此更改会立即作用于所有已连接的工具。
+- **skill** 随连接一起安装：Estella 的官方 skill 会复制到该工具加载个人 skill 的文件夹（Claude Code 为 `~/.claude/skills`，Cursor 为 `~/.cursor/skills`，VS Code 为 `~/.copilot/skills`），**断开** 时移除。编辑器更新后，该行会提示 skill 不是当前版本的，点 **更新** 即可替换。你自己的同名 skill 不会被覆盖。没有这种文件夹的工具用 `skill_guide` 读取（见 [Skill](#skill)）。
+- **权限**——*只读* 或 *可修改*——在对话框中设置，默认为 *只读*。选择会被记住，下次启动的编辑器沿用它；其他已打开的编辑器保持各自的权限。编辑器在调用时决定权限，配置条目不携带任何权限，因此更改会立即作用于所有已连接的工具。
 - **最近一次调用**（例如“最近一次调用：Claude Code，12 秒前”）确认某个工具确实在使用该连接。
 - **其它工具** 以 JSON、TOML 或命令形式给出条目（已填好路径），供对话框无法写入的工具（Windsurf、Zed、Codex 等）复制使用。
 
@@ -106,7 +107,11 @@ claude mcp add estella --env ESTELLA_MCP_ALLOW_WRITES=1 -- \
 | `list_editors` | 列出已打开的编辑器：pid、项目、端口，以及是否允许智能体修改项目。 |
 | `select_editor` | 接受 pid、端口，或项目名称/路径的一部分。此后会话只驱动该编辑器；之后打开的编辑器不会接管。所选编辑器关闭后，会话会再次询问。 |
 
-`--instance` 或 `ESTELLA_MCP_INSTANCE` 可在工具配置中固定选择。权限属于每个编辑器窗口，并以只读开始。连接对话框通过项目、进程 id 和端口标明其所属编辑器。
+`--instance` 或 `ESTELLA_MCP_INSTANCE` 可在工具配置中固定选择。权限属于每个编辑器窗口。连接对话框通过项目、进程 id 和端口标明其所属编辑器。
+
+## Skill
+
+skill 说明一类任务在这里从头到尾怎么做，以及 AI 在其中常犯的错误：每个任务的流程、可以照抄的完整小游戏、2D 与 3D 玩法、界面、动画、镜头、联机、性能、排错和导出。连接对话框会把它们装进能加载 skill 的工具；任何 MCP 客户端都可以用 `skill_guide` 读取，不带名称调用时列出全部。它们是普通的 `SKILL.md` 文件夹，位于已安装编辑器的 `resources/skills` 和仓库的 [`skills/`](https://github.com/esengine/estella/tree/master/skills)，也可以手动复制到其他工具的文件夹。[用 AI 做第一个游戏](/docs/zh-cn/agents/first-game/)列出了全部 skill。
 
 ## 工具分组
 
@@ -238,6 +243,7 @@ claude mcp add estella --env ESTELLA_MCP_ALLOW_WRITES=1 -- \
 
 ## 参见
 
+- [用 AI 做第一个游戏](/docs/zh-cn/agents/first-game/)——怎么跟它说，怎么一步步改。
 - [编辑器](/docs/zh-cn/editor/overview/)——该服务器驱动的编辑器。
 - [贡献点](/docs/zh-cn/extending/contribution-points/#agent-工具)——通过编辑器插件添加 Agent 工具。
 - [脚本](/docs/zh-cn/scripting/overview/)——从游戏代码使用场景与组件模型。

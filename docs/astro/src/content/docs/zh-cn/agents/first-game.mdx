@@ -1,0 +1,82 @@
+---
+title: 用 AI 做第一个游戏
+description: 从安装编辑器到玩上游戏——连接 AI 工具、允许修改、第一句话怎么说、怎么一步步改，以及 AI 做不好时先查什么。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+AI 工具通过编辑器的 MCP 服务器做游戏：它在编辑器里建场景、写脚本、运行游戏并截图检查，你在同一个窗口里看着它做，随时可以撤销或接手。
+
+## 准备
+
+<Steps>
+
+1. [安装编辑器](/docs/zh-cn/getting-started/installation/)并打开，用最新版本。
+
+2. 打开 **窗口 → 连接 AI 工具…**，在你用的工具上点 **连接**。它会写入 MCP 配置，并装上 Estella 的 skill（每类工作在这里怎么做的说明）。
+
+3. 在同一个对话框里把权限改成 **可修改**。默认是 **只读**：AI 能看项目、能截图，但看不到任何能修改项目的工具。
+
+4. 重启 AI 工具，或新开一个会话，让它读到新的配置和 skill。
+
+</Steps>
+
+以前连接过的工具，如果显示“已连接，但没有 Estella 的 skill”或“skill 不是当前版本的”，点 **更新**。
+
+## 第一句话
+
+告诉 AI 先读什么、做什么游戏、怎样算做完：
+
+```text
+用 Estella 编辑器的 MCP 工具做一个 3D 小游戏。
+先读 estella-workflow 和 estella-first-game 这两个 skill，照里面的 3D 例子建一个新项目，verify 通过后再改成下面的玩法：
+玩家在草地上跑，40 秒内收集 10 颗宝石，碰到巡逻的石头人就扣一条命，三条命用完就失败，按 R 重来。
+每加一个玩法就 verify 一次，并截图给我看。
+```
+
+做 2D 时把“3D”换成“2D”。`estella-first-game` 里有两个完整的小游戏，一个 2D、一个 3D，从脚本到场景都可以直接照抄运行。从能跑的游戏开始改，比让 AI 从空白开始写稳得多。
+
+<Aside type="tip">
+AI 没有自动读 skill 时，直接让它调用 `skill_guide`：`skill_guide { skill: "estella-first-game" }`。任何支持 MCP 的工具都能这样读。
+</Aside>
+
+## 一步一步改
+
+一次只提一件事，看过结果再提下一件：
+
+1. **玩法**：移动、得分、胜负、重来。
+2. **画面**：“让场景看起来更完整，先用 audit_look 检查缺什么。”
+3. **素材**：“给玩家画一张图”“做一棵树的模型”“加上拾取的音效”。
+4. **界面**：开始菜单、结算画面。
+5. **导出**：“导出成网页”“导出微信小游戏”。
+
+## 有哪些 skill
+
+| skill | 内容 |
+|---|---|
+| `estella-workflow` | 每个任务的流程：先写验收，再动手，保存，`verify` 通过为止 |
+| `estella-first-game` | 两个完整的小游戏，以及 three.js / canvas 写法在这里对应什么 |
+| `estella-2d-gameplay` · `estella-3d-gameplay` | 角色、碰撞、拾取、镜头、关卡 |
+| `estella-screen-ui` | HUD、菜单、按钮 |
+| `estella-animation` · `estella-camera` | 动画；镜头、震动、过场 |
+| `estella-multiplayer` | 联机与服务器 |
+| `estella-performance` · `estella-debugging` | 卡顿；出错时怎么查 |
+| `estella-shipping` | 导出到各平台 |
+
+新建的项目里还有一份 `AGENTS.md`，在项目文件夹里工作的 AI 会先读它。里面可以写你自己的约定，比如画风、操作方式、命名。
+
+## 做不好时先查什么
+
+| 现象 | 处理 |
+|---|---|
+| AI 说没有修改的工具 | 权限还是 **只读**，改成 **可修改** |
+| AI 完全没有 Estella 的工具 | 连接后没有重启 AI 工具；对话框底部的“最近一次调用”能看出有没有连上 |
+| AI 写了一个 three.js 网页 | 在话里写明“用 Estella 编辑器的 MCP 工具”，并让它先读 `estella-first-game` |
+| AI 说做完了，但游戏不对 | 让它把要求写进验收文件，`verify` 通过后再截图 |
+| 3D 画面发灰、发平 | 让它先用 `audit_look`，再用 `apply_look` |
+| 改坏了 | 在编辑器里按 Ctrl/⌘ + Z；**历史** 里可以撤销 AI 的整次运行 |
+
+## 参见
+
+- [连接智能体（MCP）](/docs/zh-cn/agents/mcp/)——手动配置、多个编辑器、工具分组、撤销与日志。
+- [快速上手](/docs/zh-cn/getting-started/quick-start/)——自己动手做第一个项目。

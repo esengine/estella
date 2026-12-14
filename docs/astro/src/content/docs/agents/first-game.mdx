@@ -1,0 +1,89 @@
+---
+title: A First Game with an AI Agent
+description: From installing the editor to playing the game - connect an AI tool, let it edit, what to say first, how to go on in steps, and what to check when the result is poor.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+An AI tool makes a game through the editor's MCP server: it builds the scene, writes the scripts, plays the game and checks
+its own screenshots in the editor, while you watch in the same window and can undo or take over at any time.
+
+## Setting up
+
+<Steps>
+
+1. [Install the editor](/docs/getting-started/installation/), the latest version, and open it.
+
+2. Open **Window → Connect AI Tools…** and press **Connect** on the tool you use. This writes its MCP config and installs
+   Estella's skills, which tell the agent how each kind of work is done here.
+
+3. In the same dialog set the permission to **Can edit**. It starts as **Read only**, where the agent can look at the project
+   and take screenshots but is not shown any tool that changes it.
+
+4. Restart the AI tool, or start a new session in it, so that it reads the new config and skills.
+
+</Steps>
+
+A tool connected earlier may say *Connected, without Estella's skills* or *with another version's skills*: press **Update**.
+
+## What to say first
+
+Say what to read, what to make, and when it is done:
+
+```text
+Make a small 3D game with the Estella editor's MCP tools.
+First read the estella-workflow and estella-first-game skills, build the 3D example in a new project, and once verify passes
+turn it into this: the player runs over a meadow and has 40 seconds to collect 10 gems; touching a patrolling golem costs a
+life, three lives lost is a loss, and R starts again.
+Run verify after each mechanic and show me a screenshot.
+```
+
+For 2D, say 2D. `estella-first-game` holds two whole small games, one 2D and one 3D, with every script and scene edit ready to
+copy and run. Changing a game that works is far steadier than having the agent write one from an empty page.
+
+<Aside type="tip">
+When the agent does not read the skills by itself, have it call `skill_guide { skill: "estella-first-game" }`. Every tool that
+speaks MCP can read them that way.
+</Aside>
+
+## Going on in steps
+
+Ask for one thing at a time, and look before the next:
+
+1. **Rules**: moving, scoring, winning, losing, starting again.
+2. **Look**: "Make the scene look finished; use audit_look first to see what it lacks."
+3. **Assets**: "Draw the player", "model a tree", "add a pickup sound".
+4. **Screens**: a start menu, a result screen.
+5. **Export**: "Export it as a web page", "export the WeChat mini-game".
+
+## The skills
+
+| Skill | What it covers |
+|---|---|
+| `estella-workflow` | The order of every task: acceptance first, build, save, then until `verify` passes |
+| `estella-first-game` | Two whole small games, and what three.js and canvas habits become here |
+| `estella-2d-gameplay` · `estella-3d-gameplay` | Characters, collision, pickups, cameras, levels |
+| `estella-screen-ui` | HUD, menus, buttons |
+| `estella-animation` · `estella-camera` | Motion; camera rigs, shakes, cutscenes |
+| `estella-multiplayer` | Online play and servers |
+| `estella-performance` · `estella-debugging` | A slow game; finding why something fails |
+| `estella-shipping` | Exporting to each platform |
+
+A new project also has an `AGENTS.md`, which an agent working in the project's folder reads first. Add your own rules to it:
+the art style, the controls, how things are named.
+
+## When the result is poor
+
+| What you see | What to do |
+|---|---|
+| The agent says it has no tool to change anything | The permission is still **Read only**: set **Can edit** |
+| The agent has no Estella tools at all | The AI tool was not restarted after connecting; *Last call* at the foot of the dialog shows whether one ever arrived |
+| It wrote a three.js web page | Say "with the Estella editor's MCP tools", and have it read `estella-first-game` first |
+| It says it is done and the game is wrong | Have it write the request into the acceptance file, and take the screenshot after `verify` passes |
+| The 3D picture is flat or grey | Have it use `audit_look`, then `apply_look` |
+| A change broke something | Ctrl/⌘ + Z in the editor; **History** can undo a whole agent run |
+
+## See also
+
+- [Connecting an Agent (MCP)](/docs/agents/mcp/) - manual setup, several editors, tool groups, undo and the log.
+- [Quick Start](/docs/getting-started/quick-start/) - make a first project by hand.

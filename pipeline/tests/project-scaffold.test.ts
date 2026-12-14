@@ -47,7 +47,16 @@ describe('creating a project', () => {
         expect(JSON.parse(readFileSync(path.join(root, 'project.esproject'), 'utf8')).name).toBe('My Game');
         expect(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).name).toBe('my-game');
         expect(readFileSync(path.join(root, '.gitignore'), 'utf8')).toContain('dist-*/');
+        expect(readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain('estella-workflow');
+        expect(readFileSync(path.join(root, 'CLAUDE.md'), 'utf8')).toBe('@AGENTS.md\n');
         expect(existsSync(path.join(root, 'src/main.ts'))).toBe(true);
+    });
+
+    it('keeps the AGENTS.md a template brings', async () => {
+        const t = template(path.join(dir, 'starters'), 'blank', {});
+        writeFileSync(path.join(t, 'AGENTS.md'), 'the template\'s own');
+        const root = await createFromTemplate(t, path.join(dir, 'games'), 'kept');
+        expect(readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toBe('the template\'s own');
     });
 
     it('names the project after its folder unless told otherwise, and leaves transient state behind', async () => {

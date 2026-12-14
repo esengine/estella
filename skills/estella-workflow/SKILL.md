@@ -23,12 +23,12 @@ wrong world, waiting for a game that is not moving, reporting success without lo
    ```
    One expectation per thing the task asked for. `op` is `== != > >= < <= ~=` (with `tolerance`), `exists`, `absent`,
    `changed`, `unchanged`; `changed` compares with the value when play began, before any input.
-3. **Build** with the tools (see the other Estella skills for each kind of work).
+3. **Build** with the tools (see the other Estella skills for each kind of work; `estella-first-game` is a whole small game to
+   copy), then `save_scene`. Scene edits are not on disk until then, and `verify` fails while any are unsaved.
 4. **Verify**: `verify { acceptance: "acceptance/<task>.json" }`. It checks that the scripts build, that the scene has no
    empty required field or dead reference, that nothing blocks a build, runs the game with your inputs, checks your
    expectations, fails on any error logged while it ran, and fails a game view that is one flat colour. Work until
    `pass` is true, fixing what each finding's `fix` says. Then look once with `screenshot { crop: "game" }`.
-5. **Save**: `save_scene`. Scene edits are not on disk until then.
 
 ## Two worlds
 

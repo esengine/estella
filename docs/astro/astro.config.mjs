@@ -207,6 +207,7 @@ export default defineConfig({
           translations: { 'zh-CN': 'AI 智能体' },
           collapsed: true,
           items: [
+            { label: 'A First Game with an AI Agent', translations: { 'zh-CN': '用 AI 做第一个游戏' }, slug: 'agents/first-game' },
             { label: 'Connecting an Agent (MCP)', translations: { 'zh-CN': '连接智能体 (MCP)' }, slug: 'agents/mcp' },
           ],
         },

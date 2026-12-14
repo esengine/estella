@@ -47,7 +47,9 @@ around it:
 Every call goes through the editor's command surface: each one is **one undo step**,
 you watch it happen in the window, and you can take the mouse back at any time. The
 editor starts **read-only**; an agent edits only after you allow it in
-*Window → Connect AI Tools…*, which also writes the client's MCP config for you.
+*Window → Connect AI Tools…*, which also writes the client's MCP config for you and
+installs Estella's skills in it. [A First Game with an AI Agent](https://estellaengine.com/docs/agents/first-game/)
+goes from there to a game you can play.
 
 **The tools are not all loaded at once.** A session starts with the everyday ones
 only, about fifty: read and edit the scene, play and step the game, open and save,

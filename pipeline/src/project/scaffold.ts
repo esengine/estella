@@ -56,6 +56,29 @@ Thumbs.db
 `;
 
 /**
+ * What an AI agent working in the project's folder is told first. Most read AGENTS.md by themselves, in every session, so
+ * it is kept to what is true of any project; the skills hold how the work is done.
+ */
+export const PROJECT_AGENTS_MD = `# Working on this project
+
+This is a game made with the Estella engine: \`project.esproject\` is its manifest, \`assets/\` its scenes, prefabs and
+art, \`src/\` its TypeScript.
+
+- Work through the Estella editor's MCP tools. If you have none, ask the person to open the project in the editor and use
+  *Window > Connect AI Tools...*, with the permission on *Can edit*.
+- Before the first change, read the \`estella-workflow\` skill, then the one for the work: \`estella-first-game\` (a whole
+  small game to copy, 2D and 3D), \`estella-2d-gameplay\`, \`estella-3d-gameplay\`, \`estella-screen-ui\`. If they are not
+  among your own skills, the \`skill_guide\` tool reads them and lists the rest.
+- Change scenes and prefabs with the tools, not by editing their files.
+- Components are declared in \`src/components.ts\`; systems are registered in \`src/main.ts\`. Game code imports from
+  \`esengine\`, not from three.js or another engine.
+- Done means \`save_scene\`, then \`verify\` passing, then one look at the game with \`screenshot\`.
+`;
+
+/** Claude Code reads CLAUDE.md; this has it read the one above. */
+const PROJECT_CLAUDE_MD = '@AGENTS.md\n';
+
+/**
  * Write the scaffold into an already-created project directory.
  *
  * Existing files are left alone: a template that ships its own on purpose keeps
@@ -75,6 +98,10 @@ export async function scaffoldProjectFiles(dest: string, name: string): Promise<
     }
     const gitignore = path.join(dest, '.gitignore');
     if (!existsSync(gitignore)) await writeFile(gitignore, PROJECT_GITIGNORE);
+    const agents = path.join(dest, 'AGENTS.md');
+    if (!existsSync(agents)) await writeFile(agents, PROJECT_AGENTS_MD);
+    const claude = path.join(dest, 'CLAUDE.md');
+    if (!existsSync(claude)) await writeFile(claude, PROJECT_CLAUDE_MD);
 }
 
 /** A directory of templates and the gallery group its entries belong to. */

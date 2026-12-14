@@ -81,5 +81,6 @@ node pipeline/bin/estella.mjs create 3d-starter ./my-game --name "My Game"
 node pipeline/bin/estella.mjs export ./my-game                   # web build without the editor
 ```
 
-`create` copies the template, sets the project name, and adds `package.json` and `.gitignore`. Opening the project once
+`create` copies the template, sets the project name, and adds `package.json`, `.gitignore`
+and `AGENTS.md` (what an AI agent working in the folder reads first). Opening the project once
 in the editor stages the SDK type declarations referenced by its `tsconfig.json`; exporting does not require this.

@@ -25,9 +25,14 @@ Settings) opens the connect dialog. It lists the installed Claude Code, Cursor, 
   (`ELECTRON_RUN_AS_NODE`), so Node.js need not be installed, and attaches to the open editor (`--attach`). The
   connection state is read from the config, so an entry removed by hand shows as disconnected. A config file that
   cannot be parsed is not modified.
-- **Permission** — *Read only* or *Can edit* — is set in the dialog. It belongs to the editor window it is set in, is
-  not saved (every editor starts read-only), and does not affect other open editors. The editor decides it at call
-  time and the config entries carry no permission, so a change applies to every connected tool immediately.
+- **Skills** come with the connection: Estella's official skills are copied into the folder the tool loads its own from
+  (Claude Code `~/.claude/skills`, Cursor `~/.cursor/skills`, VS Code `~/.copilot/skills`), and **Disconnect** takes them
+  out. After an editor update the row says they are another version's, and **Update** replaces them. A skill of your own
+  with the same name is never overwritten. A tool without such a folder reads them with `skill_guide`
+  ([Skills](#skills)).
+- **Permission** — *Read only* or *Can edit* — is set in the dialog and starts as *Read only*. The choice is remembered
+  for the next editor you start; another editor already open keeps its own. The editor decides it at call time and the
+  config entries carry no permission, so a change applies to every connected tool immediately.
 - **Last call** (for example "Last call: Claude Code, 12 s ago") confirms that a tool is actually using the
   connection.
 - **Other tools** lists the entry as JSON, TOML or a command, with paths filled in, for tools the dialog cannot write
@@ -130,7 +135,16 @@ and `select_editor` answers with the list of editors until one is selected.
 | `select_editor` | Takes a pid, a port, or part of a project name or path. The session then drives only that editor; an editor opened later does not take over. If the selected editor closes, the session asks again. |
 
 `--instance` or `ESTELLA_MCP_INSTANCE` fixes the choice in the tool's configuration. The permission belongs to each
-editor window and starts read-only. The connect dialog identifies its editor by project, process id and port.
+editor window. The connect dialog identifies its editor by project, process id and port.
+
+## Skills
+
+A skill is how one kind of task is done here from start to finish, with the mistakes agents make in it: the workflow of every
+task, a whole first game to copy, 2D and 3D gameplay, screen UI, animation, cameras, multiplayer, performance, debugging and
+shipping. The connect dialog installs them in the tools that load skills; every MCP client can read them with
+`skill_guide`, which lists them when called without a name. They are plain `SKILL.md` folders, in `resources/skills` of an
+installed editor and in [`skills/`](https://github.com/esengine/estella/tree/master/skills) of the repository, so they can
+also be copied by hand into another tool's folder. [A First Game with an AI Agent](/docs/agents/first-game/) lists them.
 
 ## Tool groups
 
@@ -318,6 +332,7 @@ The `editor:mcp:e2e` and `editor:mcp:editor-e2e` suites test the full loop.
 
 ## See also
 
+- [A First Game with an AI Agent](/docs/agents/first-game/) — what to say to it, and how to go on.
 - [The Editor](/docs/editor/overview/) — the editor this server drives.
 - [Contribution Points](/docs/extending/contribution-points/#agent-tools) — adding agent tools from an editor plugin.
 - [Scripting](/docs/scripting/overview/) — the scene and component model from game code.
