@@ -1,3 +1,4 @@
+---
 section: Fixed
 commits:
   - refactor(math): declare the scalar, vector and quaternion formulas once, and trim the comments in math and camera
