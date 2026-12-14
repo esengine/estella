@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    water2d.ts
- * @brief   Water2D: a sprite of a 2D water material whose surface ripples where a body breaks it.
- *
- * The ripples are the material's eight `u_ripple` slots, each (x, start time, height, y): a splash takes the slot that started
- * longest ago. Side-on water (Water 2D) ripples where a body crosses its surface line; top-down water (Water 2D Top, told by
- * its `u_shoreWidth`) rings where a body comes into it and in a wake behind one moving through it. A water entity draws
- * with an instance of its material of its own, made the first time it is seen in play.
+ * @brief   Water2D: ripples a 2D water material where bodies break it.
+ * @details Eight `u_ripple` slots of (x, start, height, y), oldest reused. Side-on ripples at the surface line,
+ *          top-down rings on entry and wakes. Each entity gets its own material instance in play.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

@@ -2,14 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    readback.ts
- * @brief   Polling loop for the engine's async GPU readback seam.
- *
- * The engine exposes readbacks as a poll contract (0 = pending, 1 = ready,
- * 2 = none/failed). Neither backend waits for the GPU when asked: WebGL2 reads
- * into a buffer behind a fence that passes once the frame is drawn, and WebGPU
- * maps a staging buffer — both answer on a later event-loop turn, so the loop
- * below yields a macrotask between polls. (A native GL host reads at once and
- * reports 1 on the first poll.) One awaited loop serves every backend.
+ * @brief   One polling loop for the engine's async GPU readback (0 pending, 1 ready, 2 failed).
+ * @details Neither backend blocks, so it yields a macrotask between polls.
  */
 
 /** Poll result: the readback landed and the engine buffers serve the pixels. */

@@ -19,14 +19,8 @@ export interface MeshResult {
 }
 
 /**
- * Loads `.esmesh` — geometry that goes to the GPU once and is drawn from there.
- *
- * The file describes its own channels, and that table crosses to the engine in
- * the file's own byte layout: this layer owns the format, the engine owns the
- * vertex layout it becomes, and neither restates the other.
- *
- * A `builtin:<id>` ref is the same geometry with no file under it — built here,
- * in the layout the model import writes, and uploaded down the identical path.
+ * Loads `.esmesh`, whose channel table goes to the engine in the file's own layout. A `builtin:<id>` ref is
+ * built here and uploaded the same way.
  */
 export class MeshAssetLoader implements AssetLoader<MeshResult> {
     readonly type = 'mesh';

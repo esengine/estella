@@ -2,21 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    sheetGrid.ts
- * @brief   How a sprite sheet is cut into cells — the one author for that stride.
- *
- * Three surfaces cut a sheet the same way and each had written the arithmetic
- * down: the flipbook's `.esanim`, the tileset's atlas, and the particle emitter's
- * `spriteColumns`/`spriteRows`. The stride is `margin + i * (cell + spacing)` in
- * all of them, and it is the kind of expression that is wrong by one for a long
- * time before anybody notices, because a sheet with no margin and no spacing —
- * which is most of them — hides every mistake in both terms.
- *
- * So it lives here, named for what it is rather than for whoever asked first.
- * `.esanim` keeps its own spellings as one-line delegates: this is the author,
- * those are the aliases.
- *
- * A cell is addressed row-major from 0, the way every one of those surfaces
- * already addresses it.
+ * @brief   How a sprite sheet is cut into cells: `margin + i * (cell + spacing)`, row-major from 0.
+ * @details Shared by flipbooks, tilesets and particle sprite grids.
  */
 
 import { uvRectFromPixels } from '../render/uvRect';

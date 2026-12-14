@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineAssetLoader.ts
- * @brief   The asset half of spine: two documents read, atlas pages acquired.
- *
- * @details It makes nothing, so it destroys nothing. The pages are taken through
- *          the acquisition door, which is what records them as the era's — and
- *          the native skeleton they end up in belongs to a runtime backend, not
- *          here: it is per Spine version, per App, and dies with the entities
- *          posing it.
+ * @brief   Reads the spine documents and acquires atlas pages. Skeletons belong to the runtime backend.
  */
 import type { AssetLoader, LoadContext } from '../AssetLoader';
 import { atlasPagePath } from '../../runtime/atlasPages';

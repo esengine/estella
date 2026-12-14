@@ -19,11 +19,8 @@ const warnedNotPackaged = new Set<string>();
 let probing = 0;
 
 /**
- * Run `fn` asking about refs that may well not be packaged, without the warning
- * for each one that is not. A video asks whether the cook demuxed an audio track
- * beside it (`<video>.m4a`), and a target that plays the video whole, as the
- * mobile hosts do, has none: said as a missing asset, the question failed every
- * video example's boot on Android and iOS. Synchronous, so the window closes with it.
+ * Run `fn` probing refs that may not be packaged, with no missing-asset warning (e.g. a video's optional audio
+ * track). Synchronous, so the quiet window closes with it.
  */
 export function probeRefs<T>(fn: () => T): T {
     probing++;
@@ -74,11 +71,8 @@ export interface AddressableManifestAsset {
     size: number;
     labels: string[];
     /**
-     * Content hash of the built bytes (XXH64, see contentHash.ts), the asset's
-     * *physical* identity.
-     * Populated by the import pipeline. Lets the runtime dedupe by content and
-     * treat `<contentHash>.<ext>` as an immutable, permanently-cacheable URL
-     * (changing a file yields a new hash → a new URL, never a stale cache).
+     * XXH64 of the built bytes (contentHash.ts): the asset's physical identity, for dedupe and for immutable
+     * `<contentHash>.<ext>` URLs.
      */
     contentHash?: string;
     /** GPU compressed formats this asset was encoded for (e.g. ['astc-4x4','etc2-rgba8']). */
@@ -88,11 +82,8 @@ export interface AddressableManifestAsset {
     /** A small copy of a texture a mesh draws, which texture streaming fetches first (`path` is its build path). */
     streamTail?: StreamTailInfo;
     /**
-     * How the texture is sampled and sliced — the runtime half of the `.meta`
-     * importer block, parsed at cook time rather than shipped raw: a packaged
-     * realm needs Data use, filter/wrap/sRGB and the 9-slice border, never the cook's own
-     * settings (maxSize, compression format). Absent when the asset is not a
-     * texture or its importer says nothing the renderer acts on.
+     * Runtime half of the `.meta` importer block, parsed at cook time: data use, filtering, wrap, sRGB, 9-slice.
+     * Absent for non-textures or importers with nothing the renderer acts on.
      */
     textureImport?: ParsedTextureImportSettings;
     /**
@@ -178,13 +169,8 @@ export function deriveManifestRevision(manifest: AddressableManifest): string {
 }
 
 /**
- * Delivery mode for an addressable group — the single typed source of truth for
- * what was historically a bare `bundleMode: string` scattered across the cook /
- * export / runtime sides.
- * - `local`  — ships in the main package, loaded eagerly (current default; the
- *              value `exportWeChat` emits today).
- * - `lazy`   — ships in a subpackage (e.g. a WeChat 分包), loaded on demand.
- * - `remote` — fetched from a remote / CDN URL on demand.
+ * Delivery mode of an addressable group: `local` ships in the main package, `lazy` in a subpackage loaded on
+ * demand, `remote` is fetched from a CDN.
  */
 export type BundleMode = 'local' | 'lazy' | 'remote';
 
@@ -430,13 +416,7 @@ export class ManifestModel {
         return this.indexes().files.get(path)?.asset ?? null;
     }
 
-    /**
-     * Build path of a `remote`-group asset by ANY of its keys — record key (uuid),
-     * address (logical source path, bare and `/`-rooted), or build path — or null
-     * when the ref is not a remote-delivered asset. Lets a resolver route scene
-     * `@uuid` refs to remote assets through the CDN (so they hot-update with the
-     * manifest), while local / lazy assets keep their normal resolution.
-     */
+    /** Build path of a `remote` asset by any of its keys (uuid, address, build path), or null when it is not remote. */
     remoteAssetPath(ref: string): string | null {
         const record = this.recordForRef(ref);
         return record?.remote ? record.asset.path : null;

@@ -2,21 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    glTextureUpload.ts
- * @brief   The bridge between a JS image source and the device's texture: the
- *          engine's upload conventions (orientation, color-space encoding,
- *          sampler state), and the only place a GL texture is created here and
- *          handed to the device.
- *
- * Extracted for the same reason {@link ./glTexParams} was — a second uploader
- * arrived (the open data context's shared canvas, re-uploaded every frame it is
- * on screen) and these three conventions are exactly the ones that go wrong
- * silently when they are written twice. A texture uploaded with the wrong
- * `UNPACK_FLIP_Y_WEBGL` is upside down; with the wrong internal format it is
- * subtly washed out in linear mode; with the wrong wrap it bleeds at the edge.
- * None of the three throws.
- *
- * Everything here acts on the CURRENTLY BOUND `TEXTURE_2D`, which is what lets
- * one function serve both a first upload and a re-upload into a live texture.
+ * @brief   Uploads a JS image to the device with the engine's orientation, color-space and sampler conventions.
+ * @details Acts on the bound TEXTURE_2D, so first upload and re-upload share it.
  */
 import { samplesAsSrgb } from '../ecs/env';
 import { glWrapMode, type TextureWrap } from './glTexParams';
@@ -39,16 +26,8 @@ export interface TextureSampling {
 }
 
 /**
- * Upload `source` into the bound texture.
- *
- * `flip` is for element and pixel sources only: an `ImageBitmap` bakes its
- * orientation at decode (Chromium/ANGLE ignore the pixel-store flag for
- * bitmaps), so its caller passes false — see `TextureLoader.createTextureFromImage`.
- *
- * `srgb` is the AUTHORED flag — whether the source stores sRGB-encoded color
- * (default) or authored-linear data such as a normal map. Whether that becomes
- * an sRGB internal format is this function's decision, not the caller's, so the
- * linear-pipeline rule lives in one place.
+ * Upload `source` into the bound texture. `flip` is for element and pixel sources; an ImageBitmap bakes its
+ * orientation at decode. `srgb` is the authored flag; the internal format is decided here.
  */
 export function uploadBoundTextureImage(
     gl: WebGL2RenderingContext,
@@ -131,16 +110,7 @@ export function findWebGL2Context(glObj: ESEngineModule['GL'] | undefined): WebG
     return null;
 }
 
-/**
- * Run `fn` with `texture` bound, and leave the unit bound to what it had.
- *
- * The device's context is not ours to leave changed: the device remembers what
- * each unit holds and skips a bind it thinks is already made. Binding here on the
- * unit it last made active (often 15, the per-instance records) made the device's
- * memory a lie: it kept skipping its own bind, every instanced mesh read this
- * texture as its transforms, and once the texture was freed they read nothing and
- * the whole scene drew black, for good.
- */
+/** Run `fn` with `texture` bound and restore the unit: the device skips binds it believes are current. */
 function withBoundTexture<R>(gl: WebGL2RenderingContext, texture: WebGLTexture, fn: () => R): R {
     const previous = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
     gl.bindTexture(gl.TEXTURE_2D, texture);

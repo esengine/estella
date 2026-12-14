@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  textureFormatReport.ts
- * @brief What the textures this realm loaded actually became on the GPU.
- *
- *        A cooked KTX2 that the device cannot sample is decoded to RGBA and
- *        uploaded — correctly, four times larger, and until now with nothing
- *        anywhere saying so. This is the ledger of those decisions, kept where
- *        they are taken (the loader) and therefore scoped to the realm that took
- *        them, so a report never outlives the textures it describes.
- *
- *        `deviceFormats` is the INPUT, not an outcome: the formats this machine
- *        samples at all. Empty with `deviceProbed` false means nobody could be
- *        asked yet — a different answer from "this device supports none", and
- *        collapsing them is how "0" reads as a fact instead of a silence.
+ * @brief What this realm's textures became on the GPU, including fallbacks to RGBA.
+ * @details `deviceProbed` false means the device has not been asked, not that it supports no format.
  */
 import type { CompressedTextureFormat, TextureUploadDecision } from './compressed';
 

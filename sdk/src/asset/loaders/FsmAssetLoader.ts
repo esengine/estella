@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    FsmAssetLoader.ts
- * @brief   Loads a `.esfsm` into the FSM store under every ref a component may
- *          spell it as, so a StateMachineAgent resolves it at runtime.
- *
- * The payload IS a runtime FsmDefinition (plus optional editor-only layout the
- * interpreter ignores) — no compile step of its own. Published by its slot
- * rather than by this loader: see registryAssets.ts.
+ * @brief   Loads a `.esfsm` (a runtime FsmDefinition) into the FSM store, published by its slot.
  */
 import type { AssetLoader, LoadContext, FsmResult, RegistryAssetLoader } from '../AssetLoader';
 import type { RegistryEra } from '../registryAssets';

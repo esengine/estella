@@ -1,16 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  optionalLoaders.ts — asset loaders an optional subsystem brings, held
- *        apart from the registry that installs them.
- *
- * `Assets` constructs every loader it knows, and a loader names its subsystem's
- * parser — so a project with no tilemap carried the tilemap parser because the
- * asset layer knew how to read one. The subsystem registers instead, when a
- * package imports its subpath.
- *
- * Keyed by subsystem, for the reason `entryPlugins` is: registration is a call
- * an entry and a subpath can both make.
+ * @file  optionalLoaders.ts — asset loaders an optional subsystem registers when its subpath is imported,
+ * so projects without it do not carry its parser.
  */
 import type { AssetLoader } from './AssetLoader';
 

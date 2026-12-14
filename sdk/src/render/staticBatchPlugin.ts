@@ -2,19 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    staticBatchPlugin.ts
- * @brief   Folds the meshes an author marked `StaticBatch` into a few larger ones, while the game runs.
- *
- * @details Run time, not export time, so the editor's Play, a web build, a mini game and a native
- *          app all draw the same thing. The marked entities stay exactly as authored — scripts can
- *          still find them, colliders still collide, the editor still picks them — and only their
- *          MeshRenderer is switched off; one entity per merged group draws them instead.
- *
- *          The contract is the usual one for static batching: a marked mesh does not move after the
- *          pass has seen it. Destroying one is supported (its group is rebuilt without it); moving
- *          one is not, and nothing here can notice.
- *
- *          A pass waits until entities stop arriving: a scene spawns over several frames, and merging
- *          what has arrived so far would leave a batch per frame instead of a batch per room.
+ * @brief   Merges meshes marked `StaticBatch` at run time, so every target draws the same.
+ * @details Entities stay as authored with MeshRenderer off. Destroying one rebuilds its group; moving one is not
+ *          detected. A pass waits until spawning stops.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';

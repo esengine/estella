@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    audioRecipe.ts
- * @brief   A clip that is a recipe: a sound's or a piece of music's source (`.essound`, `.esmusic`) shipped in place of its samples and
- *          made where it is loaded.
- *
- * @details A package that ships a minute of music ships a megabyte of it, compressed; one that ships how the music is played ships a
- *          few kilobytes and pays for the playing once, on the device. Whoever loads a clip asks here for any path that is a recipe,
- *          and is handed the bytes of a `.wav`, which every audio backend already reads. What makes one is not in the core:
- *          importing `esengine/sound` installs it, so a game with no recipe does not carry the synthesis.
- *
- *          A recipe may play recordings of the project (a sampled instrument, a sample layer). The maker says which, they are read
- *          here, and what was made is kept in the platform's content cache under all it was made from: the source, those files'
- *          own bytes, and the maker's revision. A change in any of them is another key. See textureRecipe.ts, which this follows.
+ * @brief   Clips shipped as recipes (`.essound`, `.esmusic`) and synthesised on the device into `.wav` bytes.
+ * @details The maker is installed by `esengine/sound`, keeping synthesis out of the core. Output is cached by
+ *          source, sample bytes and maker revision, as textureRecipe.ts does.
  */
 import { contentHashHex } from './contentHash';
 import { platformReadCacheFile, platformWriteCacheFile } from '../platform';

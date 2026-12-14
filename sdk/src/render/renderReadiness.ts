@@ -9,11 +9,7 @@
  */
 
 /**
- * A claim that some content's render programs are ready.
- *
- * Two facts, never one: the digest says WHICH programs, so a claim cannot cover
- * content it was not made about, and the epoch says those programs still exist.
- * The device generation guards the act of claiming, not the claim.
+ * A claim that some content's render programs are ready: the digest says which, the epoch that they still exist.
  *
  * @experimental
  */
@@ -26,11 +22,7 @@ export interface RenderReadinessStamp {
 }
 
 /**
- * The outcome of trying to ready some content's render programs.
- *
- * `applicable: false` is the honest answer where there is no renderer, and must
- * never be spelled as a claim that succeeded. `stamp: null` is a debt: it can be
- * attempted again, and until one succeeds nothing is ready.
+ * The outcome of readying programs: `applicable: false` with no renderer, `stamp: null` when it can be retried.
  *
  * @experimental
  */

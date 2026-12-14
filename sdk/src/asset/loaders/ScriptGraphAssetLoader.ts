@@ -2,21 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ScriptGraphAssetLoader.ts
- * @brief   Loads a `.esgraph` and publishes the compiled graph on its slot, so a
- *          ScriptGraphAgent naming it resolves at runtime.
- *
- * The payload IS the runtime definition — the compile here only indexes it (pins
- * resolved, wires turned into lookups), which is why it happens once per era and
- * not once per name.
- *
- * It also PREPARES what the graph may spawn. A spawn node hands the new entity
- * to the next node on the wire, so it cannot wait for a load; the wait belongs
- * here, where the graph itself is being loaded. Acquired through the context, so
- * the prefab is owned by this era and given back when it retires.
- *
- * The graphs it CALLS are acquired the same way, and the acquisition IS where
- * their signature comes from: a caller's pins are the callee's declaration, so
- * one door hands back both the ownership and the shape.
+ * @brief   Loads a `.esgraph`, compiles it once per generation and publishes it on its slot.
+ * @details Prefabs it may spawn and graphs it calls are acquired here, since spawn nodes cannot wait; a
+ *          callee's declaration gives the caller's pins.
  */
 import type { AssetLoader, LoadContext, RegistryAssetLoader, ScriptGraphResult } from '../AssetLoader';
 import type { RegistryEra } from '../registryAssets';

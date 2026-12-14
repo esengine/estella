@@ -47,11 +47,7 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
         const buildPath = ctx.catalog.getBuildPath(path);
         const document = ctx.sourceAddressOf?.(path) ?? path;
         const json = parseTiledMapDocument(await ctx.loadText(buildPath), document);
-        // External .tsj tilesets resolve relative to the map, through the same
-        // text channel as the map itself.
-        // An external `.tsj` is not something this map holds — no runtime object
-        // — but folding it in decides what the map IS, so a change to it has to
-        // reach this map. That is a source acquisition.
+        // An external `.tsj` shapes what this map is, so it is read as a source dependency.
         const readSource = ctx.readSource;
         if (!readSource) {
             throw new Error(
@@ -84,10 +80,7 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
                 textureHandle = lease.value.handle;
                 atlasSize = { width: lease.value.fullWidth ?? lease.value.width, height: lease.value.fullHeight ?? lease.value.height };
             } catch (e) {
-                // Loud, with the fix: a dead tileset texture makes every tile that
-                // uses it invisible (the renderer drops handle-0 slots), while the
-                // map's collision still generates — an invisible-but-solid level is
-                // the single most confusing failure this loader can produce.
+                // Loud: a dead tileset texture draws nothing while collision still generates, an invisible solid level.
                 log.error('tilemap',
                     `"${path}": tileset "${ts.name}" image failed to load `
                     + `("${ts.image}") — its tiles will NOT render `
@@ -107,10 +100,7 @@ export class TilemapAssetLoader implements AssetLoader<TilemapResult> {
         const published: PublishedTilemap = { source: {
             tileWidth: mapData.tileWidth,
             tileHeight: mapData.tileHeight,
-            // Carry every parsed field the runtime cache/plugin consume — the loader
-            // previously dropped orientation/animations/properties/collision, so isometric
-            // asset-loaded maps rendered flat, tile animations never ran, and tilemaps had
-            // no physics collision (the B2-1 gap).
+            // Pass through every field the runtime consumes (orientation, animations, properties, collision).
             orientation: mapData.orientation,
             hexSideLength: mapData.hexSideLength,
             staggerAxis: mapData.staggerAxis,

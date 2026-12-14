@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    asset/spineImportSettings.ts
- * @brief   The `.meta` importer block → a spine asset's culling contract.
- *
- * One parser, because there is one source: the importer block the asset
- * inspector edits and the cook copies into the ship manifest.
- *
- * A contract is a rectangle AND the atlas it was promised against, and the type
- * says so rather than leaving them two optional fields. A spine asset is a
- * PAIR — an atlas decides how its regions were trimmed and so what geometry the
- * attachments end up with — so a rectangle with no atlas beside it is a promise
- * about nothing in particular. Recording the atlas at authoring time is also
- * what makes the promise stop applying when somebody re-points the skeleton at
- * a different one, which is the direction this has to fail in.
+ * @brief   Parses the `.meta` importer block into a spine asset's culling contract.
+ * @details A contract is a rectangle and the atlas it was promised against, so re-pointing the atlas voids it.
  */
 
 /** A rectangle in the skeleton's own space, as the `.meta` stores it. */

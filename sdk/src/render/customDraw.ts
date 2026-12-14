@@ -182,9 +182,7 @@ export function getDrawCallbacks(): ReadonlyMap<DrawKey, DrawRegistration<DrawCa
 // =============================================================================
 // Over-screen draw callbacks
 // =============================================================================
-//
-// Run once a frame AFTER the screen overlay, through the last camera's view: over
-// the scene, the post chain and the screen's UI alike, as an editor's handles must be.
+// Run after the screen overlay, so editor handles draw over the scene, post and UI.
 
 /** @internal */
 export const overScreenCallbacks = new DrawCallbacks<DrawCallback>('over-screen ');
@@ -204,11 +202,7 @@ export function getOverScreenDrawCallbacks(): ReadonlyMap<DrawKey, DrawRegistrat
 // =============================================================================
 // Pre-scene draw callbacks
 // =============================================================================
-//
-// These run BEFORE the scene's sprites are flushed (see RenderPipeline), so what
-// they draw is occluded by scene entities — the seam an editor underlay (grid,
-// world-space guides) needs. The post-scene `DrawCallback`s above draw on top.
-// Callbacks receive the camera's pixel viewport so they can derive aspect / zoom.
+// Run before the sprites flush, so scene entities occlude them (grid, guides). Given the camera viewport.
 
 export interface PreSceneDrawInfo {
     /** Camera viewport width in pixels (drives aspect). */

@@ -2,24 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    discoverAssets.ts
- * @brief   Unified asset discovery from scene/prefab data.
- *
- * Each component may reference assets in three ways: a custom
- * `discoverAssets` callback, declared `assetFields`, or paired
- * `skeletalFields`. This module walks a SceneData and buckets every
- * such ref by asset type. A `discoverAssets` callback is authoritative:
- * when present, `assetFields` are not walked for discovery (they still
- * drive the editor's asset pickers and ref rewrites) — the callback may
- * deliberately exclude values, e.g. FSM/BT agents skip plain
- * code-registered names that only look like asset refs.
- *
- * Refs in serialized data may be either a concrete path
- * (`"assets/player.png"`, legacy) or a UUID reference
- * (`"@uuid:xxxxxxxx-..."`, produced by the meta-driven pipeline).
- * An optional `refResolver` callback translates a ref to its
- * current path before bucketing. Without a resolver the ref is
- * passed through unchanged — works for legacy scenes that still
- * store paths directly.
+ * @brief   Buckets every asset ref in scene and prefab data by type.
+ * @details From a component's `discoverAssets` callback (authoritative when present), else `assetFields` and
+ *          `skeletalFields`. `refResolver` maps `@uuid:` refs to paths.
  */
 
 import { getComponent, type FieldAssetDiscovery } from '../ecs/component';
@@ -40,14 +25,7 @@ export type SkeletalAssetRef = SpineAssetRef;
 
 export interface SceneAssetRefs {
     byType: Map<string, Set<string>>;
-    /**
-     * The same buckets keyed by the RAW serialized ref (pre-resolution).
-     * Loaders whose registry is keyed by what the COMPONENT carries (anim
-     * clips: `SpriteAnimator.clip` / Animator states hold the serialized ref)
-     * must be driven by the raw ref, so load-time aliasing can bind the raw
-     * ref to the resolved registration — a realm whose resolver returns
-     * absolute URLs would otherwise register under keys no component uses.
-     */
+    /** The same buckets by raw serialized ref, for registries keyed by what the component carries (anim clips). */
     rawByType: Map<string, Set<string>>;
     /**
      * Resolved path → the RAW ref it came from (first spelling wins; several refs

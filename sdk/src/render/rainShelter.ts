@@ -2,16 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  rainShelter.ts
- * @brief A roof, an awning or a tree crown that keeps the ground under it dry, for the 2D rain.
- *
- * @details The 3D rain finds what stands over a place by drawing the scene from straight above. A 2D scene has no "above" to draw it from, so the
- *          sprite that covers says so: `RainShelter` goes on it, and the ground it covers (its rectangle, or the ellipse inside it) is dry. How dry
- *          follows how much of that ground can be SEEN: an opaque roof shows the roof, which the rain falls on, and the same roof faded by a
- *          `CoverFade` to show the room has a room that is dry. So one roof carries both components and the rain stops as the room appears.
- *
- *          Every frame the shelters are painted into a small texture that covers the view, each one's dryness in its alpha, and a `rain2d` effect
- *          reads that. A shelter costs a rectangle or a few strips of one draw, not a test in the shader on every pixel, so a village of roofs
- *          costs what a hut does.
+ * @brief 2D rain cover: a `RainShelter` sprite keeps its ground dry as far as the ground is hidden.
+ * @details Fading the roof with `CoverFade` lets rain stop as the room appears. Shelters are painted into a small
+ *          view texture read by `rain2d`.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

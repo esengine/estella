@@ -4,31 +4,12 @@ import { assetRefId, localAssetPathWithoutSuffix, normalizeAssetPathSeparators }
 import { registeredAssetFields } from './registeredAssetFields';
 
 /**
- * Resolve a document-relative path against the referencing file's path — a Tiled
- * tileset image (`"../textures/tileset.png"`), an external `.tsj` source, a material's
- * sibling shader — collapsing `./` and `../` and preserving a URL scheme+authority.
- *
- * This is a dependency-free leaf so it can be shared by BOTH the runtime tilemap loader
- * AND the editor's asset-dependency scan / cook: a tilemap's tileset dependencies must
- * resolve identically wherever they're walked (discover-what-to-ship vs load-it), or the
- * cook embeds one path and the runtime asks for another (the single-file playable then
- * 404s a tileset it did ship, or never shipped it at all).
+ * Resolve a document-relative path against the referencing file, keeping any URL scheme and authority. Shared
+ * by the runtime and the editor's dependency scan so they agree on every path.
  */
 /**
- * Whether `ref` is already a LOGICAL project path rather than one relative to the
- * document carrying it.
- *
- * The cook rewrites a map's document-relative refs into logical ones
- * (`"../textures/x.png"` → `"assets/textures/x.png"`, see `rewriteTilemapRefs`),
- * because a cooked payload has no directory structure left to be relative to. That
- * only worked while such a map was loaded by `@uuid` — a base path with no
- * directory, so joining was a no-op. Load the same map by its cooked FILE path (a
- * native app reads files, not uuids) and joining doubles the prefix, which is how
- * "assets/textures/tileset.png" became "assets/assets/textures/tileset.png" and
- * every tile went invisible.
- *
- * So the shape the cook emits is recognized here, in the one place both sides
- * share.
+ * Whether `ref` is already a logical project path (as the cook rewrites map refs), which must not be joined
+ * onto the document's directory again.
  */
 export function isLogicalAssetRef(ref: string): boolean {
     return ref.startsWith('/') || ref.startsWith('assets/');
@@ -178,12 +159,7 @@ function joinDocumentPath(basePath: string, child: string, relativeBase: boolean
     const end = child.search(/[?#]/);
     const relativePath = end < 0 ? child : child.slice(0, end);
     const suffix = end < 0 ? '' : child.slice(end);
-    // Preserve a URL scheme+authority (e.g. "estella://project", "http://host")
-    // before normalizing: the "//" after the scheme must survive, but the segment
-    // walk below drops empty parts — which would collapse "estella://" to
-    // "estella:/" and break the fetch. The editor Play realm resolves assets to
-    // absolute estella:// URLs, so a Tiled map's relative tileset image ("../x.png")
-    // is joined against such a base.
+    // Keep the scheme and authority: the segment walk would collapse "estella://" to "estella:/".
     const origin = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/]*/i.exec(base)?.[0] ?? '';
     const pathPart = base.slice(origin.length);
     const prefix = (origin || pathPart.startsWith('/')) ? origin + '/' : '';

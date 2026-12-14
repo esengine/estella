@@ -2,17 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    assetGroups.ts
- * @brief   The project's asset-delivery configuration model + resolver.
- *
- * `.esengine/asset-groups.json` is the SINGLE authored source for *which assets
- * ship where*: any folder can be marked a delivery group (local / subpackage /
- * remote-CDN), decoupling the delivery decision from a magic folder NAME. Build
- * profiles carry the CDN root per environment (dev / prod). This module is the
- * pure model + resolver shared by BOTH the cook (staging + manifest) and the
- * editor Play realm (its addressable manifest) — one implementation, so the two
- * can never disagree about what group an asset is in.
- *
- * Pure and dependency-free (no fs / DOM); the fs load lives in the cook / editor.
+ * @brief   Asset delivery config (`.esengine/asset-groups.json`) and its resolver.
+ * @details Shared by the cook and editor Play so both agree on every asset's group. Pure: no fs or DOM.
  */
 import type { BundleMode } from './AddressableManifest';
 
@@ -120,15 +111,8 @@ export function resolveAtlas(
 }
 
 /**
- * The delivery group an asset belongs to, in priority order:
- *   1. An explicit `config.groups` entry whose `folder` is (the longest) prefix
- *      of the asset's path — the modern, name-decoupled configuration.
- *   2. The legacy folder-name convention (`subpackages/<name>/` → lazy,
- *      `remote/<name>/` → remote) — kept as a zero-config default / back-compat.
- *   3. `main` / `local` — the eagerly-shipped default.
- *
- * Pure: `config` is the parsed document (or null when the project has none).
- * The SINGLE resolver the cook and the editor Play realm both call.
+ * The delivery group of an asset: the longest `config.groups` folder prefix, else the `subpackages/<name>/` or
+ * `remote/<name>/` folder convention, else `main`.
  */
 export function resolveAssetGroup(
     projectRelPath: string,

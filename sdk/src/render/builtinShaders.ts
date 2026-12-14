@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    builtinShaders.ts
- * @brief   Built-in .esshader templates — the engine's stock material starting points.
- * @details Each template carries a `#pragma fragment wgsl` twin so it compiles
- *          on the WebGPU backend. Twins run under the canonical fragment-only
- *          contract: `fs_main(v : VSOut)` with v.v_color / v.v_texCoord
- *          (+ v.v_worldPos on Lit), the batch textures as t0..t7 / s0..s7,
- *          params as mc.<name>, texture params as <name> + <name>_s, and the
- *          frame clock as tc.u_time / tc.u_viewport.
+ * @brief   Built-in `.esshader` material templates, each with a WGSL twin.
+ * @details Twins use `fs_main(v : VSOut)`, batch textures t0..t7 / s0..s7, params `mc.<name>`, texture params
+ *          `<name>` + `<name>_s`, and the frame clock `tc.u_time` / `tc.u_viewport`.
  */
 
 import { deriveGroundBlend } from './groundBlendShader';
@@ -32,16 +28,8 @@ export interface BuiltinShaderTemplate {
 }
 
 /**
- * The `properties` a new material of this template starts with: every declared non-texture
- * param at its shader default.
- *
- * Derived rather than listed, because a hand-kept copy is a second place to remember. Five
- * of the seven templates carried `defaults: {}` — their parameter vocabulary existed only
- * inside the shader string, so a material made from Dissolve came out with no `u_progress`
- * in it, and nothing anywhere named that word to whoever went looking for the slider.
- *
- * A texture param is skipped: its default is a name the engine resolves (`white`,
- * `flatnormal`), and storing that as a property would make it look like an asset ref.
+ * A new material's starting `properties`: every non-texture param at its shader default. Texture params are
+ * skipped, since their default names an engine texture rather than an asset.
  */
 function templateDefaults(source: string): Record<string, unknown> {
     const out: Record<string, unknown> = {};
@@ -174,11 +162,8 @@ void main() {
 #pragma end
 `;
 
-// Mist, smoke, dust, spray: particles the scene's light falls on. The stock particle is its picture times its colour and nothing else, so
-// its white is 1 whatever the hour: beside sunlit water (several times that) a cloud of it is grey, and laid over the water it paints it out;
-// at night it glows. This one is lit as a thing in the world, where it is (PARTICLE_WORLD gives a particle its world position; its quad
-// faces the eye), by the sun, the sky and the lamps, shadows and all. A puff has no side to be lit from: u_translucency is how much of the
-// light goes through it, 1 a mist lit alike from behind and in front, 0 a card facing the eye. In a flat scene it is lit by its layer.
+// Particles lit by the sun, sky and lamps with shadows (mist, smoke, spray), so they do not read grey beside lit
+// water or glow at night. u_translucency: 1 lit alike from both sides, 0 a card facing the eye.
 const PARTICLE_LIT = `#pragma shader "Lit Particle"
 #pragma version 300 es
 #pragma domain Lit
@@ -619,10 +604,8 @@ export const MODEL = `#pragma shader "Model"
 #pragma param u_iridescence float default(0) range(0,1) ui(slider)
 #pragma param u_iridescenceIor float default(1.3) range(1,2.5) ui(slider)
 #pragma param u_iridescenceThickness float default(400) range(0,1200) ui(slider)
-// Wet ground: a map laid over the world's ground (X and Z) that says where it is damp and where water stands. Red is standing water
-// (0 dry to 1 a puddle), green dampness; where it reads above zero the surface darkens, grows smoother and, in a puddle, goes flat and
-// mirror-like, which a Planar Reflection on the same mesh then shows. Wetness is the master amount: 0 leaves the surface alone and
-// pays one comparison. The map starts at Origin, in world X and Z, and is Size wide and deep; outside it the ground is dry.
+// Wet ground from a world XZ map over Origin..Size: red is puddle depth, green dampness. Wet areas darken and
+// smooth, puddles go flat and mirror-like. u_wetness 0 costs one comparison.
 #pragma param u_wetness float default(0) range(0,1) ui(slider) group(Wetness)
 #pragma param u_wetMask texture default(black) texel(data) group(Wetness)
 #pragma param u_wetOrigin vec2 default(0,0) group(Wetness)
@@ -631,12 +614,8 @@ export const MODEL = `#pragma shader "Model"
 #pragma param u_wetDarken float default(0.4) range(0,1) ui(slider) group(Wetness)
 #pragma param u_wetRoughness float default(0.3) range(0,1) ui(slider) group(Wetness)
 // <detail>
-// Detail that repeats: a rock the size of a house has one picture of its own, a few centimetres to the texel, and seen from beside it
-// that is a blur. u_detailMap is a grey picture of a surface (its red: 0.5 changes nothing, lighter and darker are the grain) laid over
-// the model again and again, every u_detailSize world units, from the three sides of the world so nothing stretches and no uv is
-// needed. It varies the colour by u_detailStrength and, read as a height, tilts the light by u_detailBump. It fades out where a tile
-// is smaller than a few pixels, so at a distance the model's own picture is all there is and nothing shimmers. Size 0 is off and costs
-// one comparison. It is laid by where the surface is in the world: for what stands still.
+// A tiled grey grain laid triplanar in world space every u_detailSize units, varying colour and bump
+// so large models stay sharp up close. Fades out at distance; size 0 is off. For static geometry.
 #pragma param u_detailMap texture default(flatnormal) texel(data) group(Detail)
 #pragma param u_detailSize float default(0) range(0,100000) unit(length) group(Detail)
 #pragma param u_modelDetailPhaseS vec4 default(0,0,0,0) ui(hidden)
@@ -679,23 +658,16 @@ out vec4 fragColor;
 #endif
 
 ${NORMAL_SPECULAR_AA_GLSL}
-// Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019, as Filament spells it).
-// Where the vertex normal turns quickly across a pixel — a bevel, a curved rail, a
-// bolt-head — the highlight is the sum of many normals the pixel cannot resolve, and
-// shading it with ONE normal makes it sparkle from frame to frame. The turn rate is the
-// screen-space derivative of the normal; it widens the lobe by that variance, so the
-// sparkle becomes a steady, slightly rougher highlight. Taken from the vertex normal, not
-// the perturbed one: a normal map's detail is the texture filter's to average.
+// Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019): widen the lobe by the screen-space variance
+// of the vertex normal so highlights on bevels do not sparkle. Normal-map detail is left to filtering.
 float specularAA(highp vec3 dndx, highp vec3 dndy, float roughness) {
     float kernel = normalSpecularKernel(dndx, dndy);
     float alpha = roughness * roughness;
     return sqrt(sqrt(clamp(alpha * alpha + kernel, 0.0, 1.0)));
 }
 
-// Base colour rides the draw itself (slot 0 x vertex colour) — glTF's baseColor
-// is what a MeshRenderer already carries. Emission is added AFTER lighting (it is light
-// this surface makes) and occlusion scales only the ambient term.
-// Metal-roughness packing is glTF's: roughness in green, metal in blue.
+// Base colour rides the draw (slot 0 x vertex colour). Emission is added after lighting, occlusion scales
+// only ambient; metal-roughness packing is glTF's (G rough, B metal).
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -915,10 +887,8 @@ const TOON = `#pragma shader "Toon"
 // A picture that holds places in the shade: white leaves a place to the light, darker (red) keeps it shaded longer.
 #pragma param u_shadeMap texture default(white) texel(data)
 #pragma param u_shadeMapStrength float default(0.5) range(0,1) ui(slider)
-// A face's shadow as a picture rather than as its geometry: each texel says how far round from the front a lamp may go (0 ahead,
-// 1 behind) before that place falls into shade, for a lamp on the mesh's +X side; a lamp on the other side reads it mirrored in u,
-// so the face's uv must be symmetric. With u_faceSides 1 the two sides are drawn apart (red for +X, green for -X, blue how much
-// of the place is face) and the uv may be laid out any way. The head's heading comes from the mesh as posed. u_faceStrength 0 leaves the face to its normals.
+// Face shadow map: each texel is how far round from the front a lamp may go before it shades. With u_faceSides 0
+// the +X side is mirrored for -X (symmetric uv); with 1, R/G are the two sides and B the face mask.
 #pragma param u_faceMap texture default(white) texel(data)
 #pragma param u_faceSoftness float default(0.02) range(0.001,0.3) ui(slider)
 #pragma param u_faceStrength float default(0) range(0,1) ui(slider)

@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AssetRegistry.ts
- * @brief   Maps stable asset UUIDs to file paths + importer settings.
- *
- * Scene / prefab JSON stores asset references as `"@uuid:<uuid-v4>"` strings.
- * At load time the registry answers "which path does this UUID point to?" so
- * the loader can fetch the bytes. Renaming a file on disk therefore never
- * breaks a ref — the UUID (baked into the `.meta` sidecar) stays stable;
- * only the path moves, and the registry is rebuilt from the new filesystem
- * layout on next scan.
- *
- * The registry itself is pure data — it has no I/O. Populate it from an
- * `AssetManifest` (produced at build time or scanned by a host-side tool)
- * via `loadManifest()` / `addEntries()`. The asset system consults it
- * through `resolveRef()` / `uuidToPath()`.
+ * @brief   Maps stable asset UUIDs (`@uuid:<v4>`) to file paths and importer settings, so renames break no ref.
+ * @details Pure data: populate with `loadManifest()` / `addEntries()`.
  */
 
 /** Prefix that distinguishes a UUID ref from a raw path in serialized data. */
@@ -46,17 +35,7 @@ export interface AssetManifest {
     entries: AssetEntry[];
 }
 
-/**
- * True if `ref` is an asset UUID reference. Accepts two forms:
- *   - canonical: `"@uuid:xxxxxxxx-xxxx-..."`
- *   - bare:     `"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"`
- *
- * The bare form exists because earlier prefabs in the repo (pre-Phase 1
- * of the resource refactor) wrote UUIDs as plain strings. The migration
- * script rewrites those to the canonical form, but until it runs the
- * loader must accept both. UUID_V4_REGEX is strict enough that no plain
- * asset path can collide (paths have slashes / extensions).
- */
+/** True for an asset UUID ref: `"@uuid:<v4>"`, or the bare UUID that older prefabs stored. */
 export function isUuidRef(ref: unknown): ref is string {
     if (typeof ref !== 'string') return false;
     if (ref.startsWith(UUID_REF_PREFIX)) {
@@ -130,15 +109,7 @@ export class AssetRegistry {
         return this.byUuid_.size;
     }
 
-    /**
-     * Register a single entry. If an entry with the same UUID already
-     * exists the newer one replaces it (typical use: the host scanned
-     * the filesystem again after a rename).
-     *
-     * Throws if the entry is malformed (missing uuid / path, or UUID
-     * shape wrong). Prefer a noisy failure at load time over silent
-     * miss-resolutions later.
-     */
+    /** Register one entry; a same-uuid entry is replaced. Throws on a malformed entry. */
     addEntry(entry: AssetEntry): void {
         if (!entry || typeof entry !== 'object') {
             throw new Error('AssetRegistry.addEntry: entry must be an object');

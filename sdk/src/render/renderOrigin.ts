@@ -2,14 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    renderOrigin.ts
- * @brief   The point a frame is drawn relative to, so a world far from zero keeps its precision on the GPU.
- *
- * @details Single floats hold a position well only near zero: at 50 km from it a step is 4 mm, and the vertices of a mesh there jitter as the
- *          camera moves. The renderer takes every world position from an origin near the camera before it reaches the GPU, and the camera's
- *          view-projection is built for the same origin, so the picture is the same and the numbers in it are small. The origin is the
- *          camera's position rounded to `step`, and it stays where it is until the camera is further than `step` from it: shadow maps, the
- *          light grid and other caches that are laid out on the world's grid step only when it does, not with every frame. Off (step 0) it is
- *          zero, which changes nothing.
+ * @brief   The camera-near origin positions are rebased to, so far worlds keep float precision on the GPU.
+ * @details Rounded to `step` and moved only when the camera is further than `step`, so grid caches stay valid.
+ *          Step 0 turns it off.
  */
 import type { World } from '../ecs/world';
 

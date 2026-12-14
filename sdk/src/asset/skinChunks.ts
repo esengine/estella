@@ -1,16 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  skinChunks.ts — a skinned mesh made ready for the GPU skinning path.
- *
- *        Three steps: the joints a vertex is moved by are cut to the influence limit and
- *        their weights made to sum to one again; a skin with more bones than one draw may carry is split into chunks, each a
- *        run of triangles whose vertices are moved by at most that many (a vertex two chunks share is written into both);
- *        and the skin channels are narrowed, the joint indices to a byte (a chunk never names more than 256 bones) and the
- *        weights to a byte or, at high precision, to two.
- *
- *        Pure and idempotent over its own output: a mesh already chunked is chunked again from the joints its chunks name,
- *        so an export for a platform with a smaller bone budget re-splits what the import wrote.
+ * @file  skinChunks.ts — prepares a skinned mesh for GPU skinning: limit and renormalise influences, split into
+ * chunks within the bone budget, and narrow joints and weights. Pure and idempotent over its own output.
  */
 import {
     MESH_MAX_BONES, MeshChannel, MeshChannelType, componentBytes, decodeMesh, encodeMesh, packChannels,

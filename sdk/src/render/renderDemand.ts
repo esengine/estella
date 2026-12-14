@@ -2,20 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  renderDemand.ts
- * @brief Drawing only the frames that can look different: a still screen costs the game's logic and nothing else.
- *
- * A card table, a puzzle between moves, a menu: for most of a session such a game's picture does not change, and the GPU draws it sixty times a
- * second anyway, which is the heat and the battery. With render-on-demand on, a frame is drawn when
- *  - something asked for it ({@link RenderDemand.request}) or is holding the screen live ({@link RenderDemand.hold}: a tween, a video, a
- *    particle burst, anything the engine cannot see move on its own);
- *  - the player did something (a key, a button, a finger, the pointer moved, the wheel turned);
- *  - the surface changed size, camera views changed, or entities were created or destroyed;
- *  - the SDK submitted material changes since the last screen frame;
- *  - shaders are compiling, material bakes need a frame, or scene producers are preparing renderable data.
- * and for `tailFrames` frames after the last of those, so what settles over a few frames (an exposure adapting, a blend finishing) does.
- *
- * Use `request` and `hold` for script changes and animations outside the automatically tracked inputs.
- * That is why this is opt-in; a game that turns it on states which of its screens are still.
+ * @brief Render-on-demand: draw only frames that can look different.
+ * @details A frame draws on request or hold, input, resize, view or entity changes, material edits or pending
+ *          shaders and bakes, then for `tailFrames` more. Opt-in: scripts request what is not tracked.
  */
 import type { InputState } from '../input/input';
 

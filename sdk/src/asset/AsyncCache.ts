@@ -28,11 +28,8 @@ export class AsyncCache<T> {
     private failed_ = new Map<string, FailedEntry>();
 
     /**
-     * @param dispose_ Optional releaser for a value whose load finishes AFTER
-     *   its getOrLoad already timed out — the caller got the timeout rejection,
-     *   so that late value has no owner and would otherwise leak (e.g. a GL
-     *   texture created past the deadline). NOT called for
-     *   invalidate()/clearAll(), whose in-flight results still reach the caller.
+     * @param dispose_ Releases a value whose load finishes after its getOrLoad timed out, which nobody owns.
+     *     Not called for invalidate()/clearAll().
      */
     constructor(private dispose_?: (value: T) => void) {}
 
@@ -138,13 +135,8 @@ export class AsyncCache<T> {
     }
 
     /**
-     * Drop every record of `key` — resolved value, failure cooldown, and
-     * any in-flight loader. Used by hot-reload when the underlying bytes
-     * changed on disk and the next `getOrLoad` must fetch fresh.
-     *
-     * Returns true if any record was removed. Doesn't release whatever
-     * resource the cached value points to — that's the caller's concern
-     * (see `Assets.invalidate` for the resource-aware variant).
+     * Drop the value, failure cooldown and in-flight load of `key`, so the next load fetches fresh. Does not release
+     * the value. Returns true if a record existed.
      */
     invalidate(key: string): boolean {
         const hadCached = this.cache_.delete(key);

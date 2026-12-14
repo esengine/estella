@@ -19,10 +19,7 @@ export class FontAssetLoader implements AssetLoader<FontResult> {
     readonly extensions = ['.bmfont', '.fnt', '.ttf', '.otf', '.woff', '.woff2'];
 
     async load(path: string, ctx: LoadContext): Promise<FontResult> {
-        // Two genuinely different things share the `font` asset type: a bitmap
-        // font is a pre-baked page + metrics (a C++ resource, drawn by
-        // BitmapText), an outline font is a file the platform's text stack
-        // rasterizes on demand (used by Text). They diverge here and nowhere else.
+        // A bitmap font is a baked page plus metrics (BitmapText); an outline font is a file the platform rasterizes.
         const document = ctx.sourceAddressOf?.(path) ?? path;
         const file = ctx.catalog.getBuildPath(path);
         const staged = getAssetTypeEntry(path);

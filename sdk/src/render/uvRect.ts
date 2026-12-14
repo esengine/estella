@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    render/uvRect.ts
- * @brief   A rectangle of a picture, in pixels, as the UV window a sprite shows.
- *
- * Texture space has v growing UP: v = 0 is the image's LAST row, v = 1 its first.
- * Pixel rectangles (an atlas packer, a sheet grid, an image editor) are measured
- * from the TOP. The conversion between the two lives here once — written out by
- * hand it comes out upside down, and a quad that shows the whole picture never
- * says so.
+ * @brief   Converts a top-origin pixel rectangle to a sprite's UV window, where v grows up.
  */
 
 /** The window `Sprite.uvOffset` / `uvScale` (and `UIVisual`'s) take. */

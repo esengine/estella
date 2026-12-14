@@ -2,17 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  Offscreen preview of posed skeletal geometry, owned by its handle.
- *
- *        Unlike a material ball, what is drawn here is not in any scene: the
- *        caller poses a skeleton itself and hands over the batches, which the
- *        engine copies and replays through the one skeletal path a frame's own
- *        geometry takes.
- *
- *        Everything names the handle. There is no current preview, no mode and
- *        no begin/end pair to get wrong, so two previews in flight cannot reach
- *        each other whatever order their calls arrive in — and a render CONSUMES
- *        what was handed over, so a frame that fails cannot draw last frame's
- *        pose again underneath the next one.
+ * The caller poses a skeleton and hands over batches; a render consumes them, so nothing stale is redrawn.
  */
 import type { ESEngineModule } from '../wasm';
 import { awaitReadback, imageFromHeapReadback, isRgbaImageSize, READBACK_READY } from './readback';

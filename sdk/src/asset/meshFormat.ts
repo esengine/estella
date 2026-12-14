@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  .esmesh — GPU-resident geometry on disk.
- *
- *        Self-describing: the channel table is written out rather than implied by
- *        a mask, so a file states its own strides and offsets and a reader needs
- *        no table of its own. Adding a channel is then an append to the vocabulary
- *        below, not a format version — and a mesh without normals stays a file
- *        without normals instead of one carrying zeroes.
+ * Self-describing: the channel table is written out, so a new channel is not a format version.
  */
 
 /** Magic 'ESMH', little-endian. */

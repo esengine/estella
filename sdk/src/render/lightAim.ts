@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    lightAim.ts
- * @brief   A light aims along its entity's forward.
- * @details Where a light points is its Transform's rotation, the same fact a
- *          camera's orientation is — so a light turns with its parent, a rotate
- *          gizmo aims it, and an animation track can swing it. Naming a direction
- *          instead is a way IN, and this is the one place on this side of the
- *          boundary that says which direction "no rotation" means; the engine's is
- *          `lightForward` in RenderFrame.cpp.
+ * @brief   A light aims along its entity's forward; matches the engine's `lightForward` in RenderFrame.cpp.
  */
 
 import { q } from '../math/quat';

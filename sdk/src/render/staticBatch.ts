@@ -2,22 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    staticBatch.ts
- * @brief   Many static meshes that share a material, folded into a few larger ones.
- *
- * @details The renderer already draws the SAME geometry many times as one instanced
- *          draw. What it cannot do is draw DIFFERENT geometry as one: each mesh is its
- *          own buffer range, so a level assembled from fifty distinct props pays fifty
- *          draws per material. A static batch is the answer a tool can give — bake each
- *          part's world transform into its vertices, concatenate, and draw the result once.
- *
- *          Three jobs, kept apart so each can be tested without a GPU:
- *            - {@link mergeMeshes}   the geometry: transforms and concatenates decoded meshes;
- *            - {@link planStaticBatches}  the grouping: who may share a draw, in which cells;
- *            - the plugin (staticBatchPlugin.ts)  the world: reads entities, uploads, hides.
- *
- *          What it costs is memory, not correctness: the merged mesh holds a copy of every
- *          part's vertices, and a part that stood for a hundred instances is now a hundred
- *          copies. {@link StaticBatchGroup} reports both numbers so the trade is visible.
+ * @brief   Folds static meshes sharing a material into fewer draws by baking world transforms into vertices.
+ * @details {@link mergeMeshes} does geometry, {@link planStaticBatches} grouping, staticBatchPlugin.ts the world.
+ *          The cost is memory: each part is copied.
  */
 import type { AssetsData } from '../asset/AssetPlugin';
 import { MeshChannel, MeshChannelType, meshTriangleCount, type MeshChannelDesc, type MeshData } from '../asset/meshFormat';
@@ -123,12 +110,8 @@ const determinant3 = (m: ArrayLike<number>): number =>
     m[0]! * (m[5]! * m[10]! - m[6]! * m[9]!) - m[4]! * (m[1]! * m[10]! - m[2]! * m[9]!) + m[8]! * (m[1]! * m[6]! - m[2]! * m[5]!);
 
 /**
- * Concatenates `parts` into one mesh relative to the given world origin.
- *
- * Every part must carry the same vertex layout (the planner groups by it); positions and
- * tangents go through the world matrix, normals through its inverse transpose. A mirrored part
- * (negative determinant) has its winding reversed and its tangent handedness flipped, so it
- * still faces the way it did.
+ * Concatenate `parts` into one mesh relative to the origin; all share one vertex layout. Mirrored parts get
+ * their winding and tangent handedness flipped.
  */
 export function mergeMeshes(parts: readonly BatchPart[], origin?: { x: number; y: number; z: number }): MeshData {
     if (parts.length === 0) throw new Error('mergeMeshes needs at least one part');

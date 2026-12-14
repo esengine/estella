@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    JsonAssetLoader.ts
- * @brief   A game's own data — level tables, tuning, dialogue — as an asset.
- *
- * Everything else an engine loads is loaded FOR a subsystem: a texture becomes a
- * GPU handle, a locale table merges into a catalog. This one hands the parsed
- * document straight back, because the subsystem is the game.
- *
- * Being an asset rather than a `fetch` is the whole point: it resolves `@uuid:`
- * refs and manifest paths like every other type, so a file that moves does not
- * break a save; it is cached and reference-counted, so two systems asking for
- * the same table parse it once; it can live in a lazy subpackage or a remote
- * group; and hot update can replace it in a shipped game. A hand-rolled fetch of
- * a project path gets none of that — and worse, it works in the editor (which
- * serves the whole project) and 404s in the build (which ships only assets).
+ * @brief   A game's own data (levels, tuning, dialogue) as an asset.
+ * @details Unlike a fetch it resolves refs, caches, ships in groups and hot updates.
  */
 import type { AssetLoader, LoadContext, JsonResult } from '../AssetLoader';
 

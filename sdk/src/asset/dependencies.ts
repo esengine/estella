@@ -2,32 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    dependencies.ts
- * @brief   What one asset's preparation took, and what it merely read.
- *
- * @details A dependency graph is a PROJECTION of what actually happened, never a
- *          second source of fact. So an edge is not something a loader declares
- *          beside its work — it is recorded by the door the loader went through
- *          to do the work, and a loader that took nothing produces no edges no
- *          matter what it says.
- *
- *          Two kinds, and the difference matters:
- *
- *          `owned` — the preparation acquired a runtime resource and holds it.
- *          A receipt proves it, the era gives it back, and the child cannot go
- *          away underneath the parent.
- *
- *          `source` — the preparation READ another asset's content to decide
- *          what to produce (an external `.tsj` folded into a `.tmj`). Nothing is
- *          held: the parent owns no runtime object for it, and destroying
- *          anything on its behalf would be wrong. It is causality, not
- *          ownership — the reason the parent must be rebuilt when it changes.
- *
- *          A source edge exists iff changing that content may invalidate the
- *          parent's semantic value. Reading a log setting or an editor
- *          preference during a load is not a dependency.
- *
- *          Source reads can form cycles. Rebuilds group those readers together.
- *          Owned acquisitions check the concrete slots and generations before waiting.
+ * @brief   What one asset's preparation acquired (`owned`, held and released with it) or read (`source`).
+ * @details Edges are recorded by the door the loader used, never declared. A change to a source rebuilds the
+ *          reader; source cycles rebuild together.
  */
 import type { AssetLease } from './AssetLease';
 import { AssetScope } from './AssetLease';
@@ -256,14 +233,8 @@ export function preparationFailureReason(error: unknown): unknown {
 }
 
 /**
- * The recorder behind one preparation: everything it acquires lands here, so
- * neither the era's ownership nor the graph's edges depend on a loader
- * remembering to report anything.
- *
- * It is also the preparation's TRANSACTION. An acquisition made on the way to a
- * value that never arrives has no owner — the era that would have held it does
- * not exist, and no caller was ever handed a receipt for it — so a preparation
- * either commits what it took onto what it produced, or gives all of it back.
+ * Records everything one preparation acquires, and is its transaction: commit onto the produced value, or give
+ * it all back.
  */
 export class DependencyRecorder {
     private readonly edges_: DependencyReceipt[] = [];

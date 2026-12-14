@@ -21,13 +21,7 @@ interface AssetPluginState {
 }
 
 /**
- * The asset loader a system receives from `Res(Assets)`.
- *
- * `@beta`, and the evidence says so: of its members the certified corpus calls
- * four, and a third of the rest is the host wiring a runtime in — resolvers,
- * registries, the manifest, device-loss recovery — which is the embedding contract
- * rather than anything a game writes.
- *
+ * The asset loader a system receives from `Res(Assets)`. Much of it is the host's embedding contract.
  * @beta
  */
 export type AssetsData = AssetsClass;
@@ -93,16 +87,10 @@ export class AssetPlugin implements Plugin {
                 app.hasResource(Localization) ? app.getResource(Localization) : null,
         });
 
-        // Lazily acquire the Basis transcoder for KTX2 textures the same way
-        // physics/spine acquire their modules — only when a compressed texture is
-        // actually loaded. The closure defers to app.sideModules,
-        // which the realm sets before any asset load.
+        // The Basis transcoder is acquired only when a KTX2 texture loads; the realm sets app.sideModules first.
         assets.getTextureLoader().setTranscoderProvider(() => basisTranscoderFor(app.sideModules));
 
-        // Install the ref counter so scene spawning records live World IDs,
-        // and wire it to world despawns so entries don't
-        // outlive their entities. Tools / debug UI read it via
-        // `assets.getRefCounter()`.
+        // The ref counter records live World IDs on spawn and drops them on despawn.
         installAssets(app, assets);
         const state: AssetPluginState = { created: assets,
             current: () => app.hasResource(Assets) ? app.getResource(Assets) : null, released: false };

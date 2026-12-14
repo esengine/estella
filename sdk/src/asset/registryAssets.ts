@@ -2,25 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    registryAssets.ts
- * @brief   The identity of an asset a component names by REF rather than by handle.
- *
- * @details Two asset models had one ownership vocabulary between them. A sprite
- *          holds `texture = 17`: the field names an exact instance, so its owner
- *          holds a receipt for that generation. A `SpriteAnimator` holds
- *          `clip = "walk.esanim"`: the field names an asset, and every lookup
- *          asks a registry which object that name means NOW. Such a holder never
- *          had a generation to own — give it one and the moment a hot update
- *          republishes, ownership says one era while the component uses another.
- *
- *          So what it owns is the SLOT: the stable name, however many eras pass
- *          under it. An era owns what it acquired for itself and nothing else —
- *          publication belongs to the slot, which is what makes it impossible
- *          for a retiring era to unpublish the newer one that replaced it.
- *
- *          A lookup identity is (asset TYPE, logical name). Bare names would
- *          have two kinds of asset sharing one entry the moment a project's own
- *          registry-backed type answered to a name an engine one already used —
- *          today that is only prevented by the file extensions differing.
+ * @brief   Ownership of assets a component names by ref (e.g. `clip = "walk.esanim"`).
+ * @details Such a holder owns the slot, the (type, name) identity, not one generation. Publication belongs to
+ *          the slot, so a retiring generation cannot unpublish its replacement.
  */
 import { leaseBinding, leaseDependencies, leaseOwner, type BindingLease } from './leaseBindings';
 import type { AssetLease, AssetScope } from './AssetLease';
@@ -189,12 +173,8 @@ export class RegistryAssetSlots {
     }
 
     /**
-     * Replace the current era with a freshly prepared one, atomically.
-     *
-     * A failed prepare leaves the slot exactly as it was — holders keep working
-     * with the era they have rather than losing it to a bad download. Answers
-     * false when nothing holds this name, and when what came back is no longer
-     * the answer to any live question.
+     * Atomically replace the generation; a failed prepare leaves holders on the old one. False when nothing holds
+     * the name or the result is stale.
      */
     async republish<T>(kind: RegistryAssetKind<T>, type: string, name: string): Promise<boolean> {
         const key = assetPairKey(type, name);

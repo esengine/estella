@@ -49,13 +49,7 @@ export function setTextureParams(
     Renderer.setTextureParams(textureId, minFilter, magFilter, wrapS, wrapT);
 }
 
-/**
- * The texture's 9-slice border, in texture pixels from each edge. A property of
- * the IMAGE — every `UIVisual` set to NineSlice reads it, so a frame is sliced
- * once at import rather than re-typed on every entity that uses it. Normally
- * applied by the asset pipeline at load; call it directly to re-slice a texture
- * already resident (an authoring tool editing the border live).
- */
+/** The texture's 9-slice border in texels, shared by every NineSlice `UIVisual`. Set at load; call to re-slice. */
 export function setTextureSliceBorder(
     textureId: number,
     left: number,

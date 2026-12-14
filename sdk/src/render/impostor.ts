@@ -2,16 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    impostor.ts
- * @brief   Takes the pictures an Impostor draws from: one atlas per kind of mesh, by cameras of the engine's own.
- *
- * @details The renderer draws an impostor's card (MeshPlugin); this takes its pictures. A copy of the mesh is set up out of the way on
- *          a layer nothing else is on, and `frames` x `frames` orthographic cameras look at it from the directions of a hemi-octahedral
- *          grid, each drawing into its own cell of one render target. They are ordinary cameras, so the pictures are the mesh as the
- *          scene's lights show it, with its material and textures, on every backend the engine draws with. One frame later the
- *          cameras and the copy go and the atlas is handed to every entity of that kind.
- *
- *          The directions are the renderer's own (src/esengine/renderer/draw/ImpostorFrames.hpp); a test on each side holds the two to
- *          the same numbers.
+ * @brief   Renders impostor atlases with the engine's own cameras, so they show the mesh as the scene lights it.
+ * @details A copy on a private layer is shot from a hemi-octahedral grid and removed a frame later. Directions
+ *          match ImpostorFrames.hpp; a test on each side holds them.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';

@@ -1,18 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * Compressed-texture loading (KTX2 / Basis Universal).
- *
- * Decoded textures stay GPU-compressed in VRAM (4–8× smaller than RGBA8), the key
- * constraint on mobile. The actual transcode is done by a wasm side-module behind
- * the {@link BasisTranscoder} seam; this module owns the device
- * capability probe, the format choice, and the WebGL upload — all testable without
- * the wasm.
- *
- * Upload is JS-direct (`gl.compressedTexImage2D`) to mirror the existing
- * `TextureLoader` PNG path, and because WebGL compressed-texture extensions must be
- * enabled JS-side via `getExtension`. The C++ `GfxDevice::compressedTexImage2D`
- * entry backs the non-WebGL2 fallback path instead.
+ * @file    compressed.ts
+ * @brief   KTX2 / Basis textures that stay compressed in VRAM: device probe, format choice, WebGL upload.
+ * @details Transcoding sits behind the {@link BasisTranscoder} seam. Upload is JS-side because the extensions
+ *          must be enabled there; `GfxDevice::compressedTexImage2D` backs the non-WebGL2 path.
  */
 import type { ESEngineModule } from '../wasm';
 import { unwrapRestagedPath } from '../assetTypes';
@@ -97,10 +89,7 @@ export interface BasisTranscoder {
 // Device capability probe
 // =============================================================================
 
-// Minimal shapes for the extension constants we read — robust to lib.dom not
-// typing every getExtension overload (some omit the ETC one). The ASTC/ETC
-// extensions expose their sRGB variants on the same object; S3TC splits sRGB
-// into a separate extension (WEBGL_compressed_texture_s3tc_srgb).
+// Extension constants, typed here because lib.dom omits some. S3TC keeps sRGB in a separate extension.
 interface AstcExt {
     readonly COMPRESSED_RGBA_ASTC_4x4_KHR: number;
     readonly COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR: number;
@@ -173,12 +162,8 @@ export function chooseEngineTargetFormat(
 }
 
 /**
- * Best available target in {@link TARGET_PREFERENCE} order. null = none.
- * With `srgb` (linear pipeline) a format only qualifies when its sRGB variant is
- * uploadable — S3TC needs the separate s3tc_srgb extension; ASTC/ETC2 sRGB ride
- * the same extension as their UNORM twins. The transcoded block data is
- * identical either way; only the sampling interpretation differs, which is why
- * "can this be uploaded" IS whether an internalformat exists for it.
+ * First uploadable target in {@link TARGET_PREFERENCE} order, or null. With `srgb` the format needs an sRGB
+ * variant (S3TC's is a separate extension).
  */
 export function chooseTargetFormat(
     support: CompressedTextureSupport, srgb = false,

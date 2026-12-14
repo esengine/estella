@@ -2,17 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  windField.ts
- * @brief The air moving things leave behind: a `WindWake` body's wake and a `WindBurst`'s pressure front, which plants answer a moment later.
- *
- * @details A contact (`FoliageContact`, `SwayPusher`) parts plants while it is beside them. A fast body does more: it shoves the air, and a plant
- *          it passed is pushed over, springs back past upright and rings down after it has gone; a blast's front reaches a plant only when it has
- *          travelled that far. Both are a shove at a known moment, so the plant's answer is a damped spring's response to it — a function of the
- *          time since the shove alone, worked out where the plant is drawn, with nothing kept from one frame to the next.
- *
- *          A wake leaves a pass every half radius it travels (where, when, its velocity, its reach); a burst is a centre, a moment, a speed, a
- *          strength and a reach. The newest `WIND_PASSES` passes and `WIND_FRONTS` fronts still ringing are written each frame to every material
- *          that declares them: the `Foliage` shader reads them on the ground (x, z) and `sprite-sway` in the picture's plane (x, y). `windLean`
- *          is the same arithmetic on the CPU, for whatever leans a plant there.
+ * @brief Wakes and blasts that plants answer as damped springs, computed from time since the shove.
+ * @details Newest `WIND_PASSES` and `WIND_FRONTS` go to material uniforms; `windLean` is the CPU form.
  */
 import type { App } from '../app/app';
 import type { Entity, Vec3 } from '../types';

@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  fogOfWar.ts
- * @brief The fog of war of a 2D scene: ground a `SightViewer` has never seen is dark, ground it has seen and left is remembered, ground in view is clear.
- *
- * @details `FogOfWar` goes on an entity with a `Transform` and names the world rectangle the fog covers (centred on the entity) and how many texels a
- *          side the maps are. Each frame every viewer's field of view is found by casting rays against the same walls `SightViewer` is stopped by,
- *          and painted twice: into a map of where anyone sees NOW (cleared each frame) and into one of where anyone has EVER seen (never cleared).
- *          A `fog2d` effect reads both. The same field is marked into a grid on the CPU, which is what survives a lost graphics device, and what
- *          `exploredToString` / `exploredFromString` save and restore: a save file keeps what the player has found.
- *
- *          One rectangle, one pair of maps: the world has to fit in `width` by `height`. A larger world wants a fog that is paged by chunk, which this is not.
+ * @brief 2D fog of war over one `FogOfWar` rectangle: unseen is dark, seen is remembered, in view is clear.
+ * @details Viewer fields are painted into a current and an explored map read by the `fog2d` effect, and marked
+ *          on a CPU grid that survives device loss and saves as `exploredToString`. Not paged for large worlds.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

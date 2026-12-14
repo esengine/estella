@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    asset/textureImportSettings.ts
- * @brief   The `.meta` importer block → {@link TextureImportSettings}.
- *
- * One parser, because there is one source: the importer block the asset
- * inspector edits, which the cook copies verbatim into the ship manifest. The
- * editor reads it from its own asset database and the runtime from the
- * AssetRegistry, but they must agree on what it MEANS — a second reader is how
- * "works in the editor, not in the build" gets born.
+ * @brief   The one parser of the `.meta` importer block into {@link TextureImportSettings}, for editor and runtime.
  */
 
 export type TextureUse = 'colour' | 'data';
@@ -90,16 +84,8 @@ export function atlasTextureSettingsKey(settings?: ParsedTextureImportSettings):
 }
 
 /**
- * Index settings by EVERY spelling a scene may name the asset with — its uuid
- * bare and `@uuid:`-prefixed, its authored path with and without a leading
- * slash, and the staged path a content-addressed cook renamed it to.
- *
- * One asset, several names, and which name a component carries is the project's
- * choice: the meta-driven pipeline writes `@uuid:`, hand-authored and ported
- * scenes hold paths. A lookup that indexes only one of them works on whichever
- * projects happen to use that spelling and silently drops the settings for the
- * rest — so the spelling fan-out is done ONCE, here, rather than guessed at by
- * each realm's asset source.
+ * Index settings by every spelling a scene may use (uuid bare or `@uuid:`, authored path with or without the
+ * leading slash, staged path), so no realm has to guess.
  */
 export function indexTextureImportSettings(
     assets: Iterable<{

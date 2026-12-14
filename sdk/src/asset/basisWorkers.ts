@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  basisWorkers.ts — KTX2 transcoding on worker threads.
- *
- * A 2048² texture takes tens of milliseconds to transcode, and a scene loading a
- * few hundred of them spent that serially on the main thread: Bistro sat 24 s on
- * "Loading assets" with six loads in flight and one thread doing all the work.
- * Each worker instantiates the same basis side module and runs the same
- * {@link transcodeKtx2Levels}, built from its source text so there is one loop.
+ * @file    basisWorkers.ts
+ * @brief   KTX2 transcoding on worker threads, so scene loads are not serialised on the main thread.
+ * @details Each worker instantiates the basis module and runs {@link transcodeKtx2Levels} from its source text.
  */
 import type { BasisLevelOptions, BasisTranscoder, TranscodeResult } from './compressed';
 import { FORMAT_CODE, RGBA_CODE, transcodeKtx2Levels, type BasisWasmModule } from './basisTranscoder';
@@ -107,15 +103,8 @@ function workerCount(): number {
 }
 
 /**
- * The realm's KTX2 transcoder: on workers where the host can hand over the
- * module's source and has workers, and on the main thread, a texture per turn of
- * the frame's budget, where it has not (a mini-game) or they failed. Workers
- * that fail once (a CSP refusing blob workers, a module that will not start)
- * send that load and every later one to the main thread.
- *
- * The workers are the host's: they stop when it is disposed, which is what an App
- * does on quit. A realm that starts a game over and over would otherwise keep
- * every earlier game's workers, each with a WebAssembly memory of its own.
+ * The realm's KTX2 transcoder: on the host's workers, or on the main thread (one texture per turn) where there
+ * are none or they failed once. Disposing the host stops the workers.
  */
 export function basisTranscoderFor(host: SideModuleHost | null | undefined): Promise<BasisTranscoder | null> {
     if (!host) return Promise.resolve(null);

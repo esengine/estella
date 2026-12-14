@@ -2,16 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  power.ts
- * @brief When the device is short of power or hot, the engine draws less: a frame cap and a ceiling on the quality level, taken off again when it recovers.
- *
- * @details A long session on a phone is heat and battery, and the frame is where both are spent. The engine already has the means (a frame cap, quality
- *          levels, render-on-demand); what was missing was something that notices the device and uses them. The device backend reports a {@link PowerState}
- *          (the battery's level and whether it is charging, and the thermal pressure where the platform says it), a {@link PowerPolicy} says when that is
- *          "saving" and what saving does, and the quality system applies it. Everything is off unless the game names a policy: a game that never asks for
- *          this draws exactly as it did.
- *
- *          What a platform cannot report is null, and a null never triggers anything: a browser with no battery API saves nothing for battery and loses
- *          nothing else. Saving never raises a cap or a level, only lowers it, and takes its own lowering off when the reason is gone.
+ * @brief When the device is low on power or hot, apply a frame cap and quality ceiling, and lift them after.
+ * @details Off unless the game names a {@link PowerPolicy}; an unreported reading is null and triggers nothing.
  */
 import type { PowerState } from '../device/types';
 

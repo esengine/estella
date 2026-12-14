@@ -2,16 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  blobShadow.ts
- * @brief A soft dark disc on the ground under a thing: the cheapest shadow there is, and often the one a phone can afford.
- *
- * A real shadow is a map drawn from the light and read back by every pixel; a blob shadow is one disc of vertex colour lying on the ground,
- * drawn once, with no map, no light and no extra pass. It says "this stands here" and "this is this high" (the disc fades and shrinks as the
- * thing leaves the ground), which is most of what a shadow tells a player. It is NOT the light's shadow: it does not stretch with the sun, fall
- * across steps, or land on a wall.
- *
- * The component goes on the thing that casts. A disc is made for it (an entity of its own, never saved with the scene) and put on the ground
- * under it each frame. The ground is a height (`groundY`), or a function of where the thing stands ({@link setBlobShadowGround}) for a ground
- * that is not flat.
+ * @brief A soft disc on the ground under a thing: the cheapest shadow, not the light's shadow.
+ * @details The disc is an unsaved entity placed at `groundY` or by {@link setBlobShadowGround}; it fades and
+ *          shrinks with height.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

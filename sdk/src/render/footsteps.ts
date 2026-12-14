@@ -2,16 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  footsteps.ts
- * @brief What a body leaves behind it as it walks: a ring spreading on water, a print in mud, each fading as it ages.
- *
- * @details `Footsteps` goes on what walks. Every `stride` world units it travels it takes a step, alternating left and right of its heading, and what
- *          the step makes depends on what it stands on: `StepSurface` goes on a sprite (the pond, the mud flat, the snow) and its covered ground, the
- *          rectangle of the sprite or the ellipse inside it, is that surface. On water a step is a ring that grows and fades; on a print surface it is
- *          a footprint that stays a while and fades; anywhere else it is nothing, unless the walker says `onBareGround`.
- *
- *          A step is a sprite of its own, spawned and despawned by this system and never saved. With no texture named, the rings and the prints are drawn
- *          once into two small textures: a ring, and a disc that the print's oval is cut from. Name a texture for either and that is used instead.
- *          Prints are a sprite below the walker (`layer`), so they need a layer between the ground and the characters. It runs in play only.
+ * @brief Rings on water and prints on soft ground left behind a walker. Play only.
+ * @details `Footsteps` steps every `stride`; `StepSurface` sprites define water or print ground. Each step is an
+ *          unsaved sprite that fades; prints need a layer between ground and characters.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

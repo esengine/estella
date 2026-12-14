@@ -2,17 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    meshCollision.ts
- * @brief   The CPU-side triangles of a loaded mesh, kept for whoever needs shape
- *          rather than pixels.
- * @details Geometry goes to the GPU and the bytes are let go, which is right for
- *          drawing and useless for colliding: a physics world, a navmesh bake and
- *          a precise pick all need the triangles themselves. The decode already
- *          produces them, so this keeps the positions and the indices — nothing
- *          else — under the handle everything references the mesh by.
- *
- *          Positions only: a collider does not care what colour a vertex is, and
- *          keeping the full interleaved buffer would hold several times as much
- *          for no reader.
+ * @brief   Positions and indices of loaded meshes, kept by handle for physics, navmesh baking and picking.
  */
 
 /** One mesh's triangles, in the model space its vertices were authored in. */

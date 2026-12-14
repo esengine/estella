@@ -21,13 +21,7 @@ export interface DeviceQualityInfo {
 export { MOST_WATER_WAVES } from './qualitySettings/index';
 
 export interface QualityProfile extends QualitySettingValues {
-    /**
-     * Post-process effects this level leaves out, each named by its effect type (`ssr`, `taa`, `depthOfField`,
-     * `lightShafts`, `autoExposure` …), compared without regard to case. An effect is all of its passes: a
-     * multi-pass effect is skipped whole, however its passes are named. The expensive ones are the ones a weak
-     * device has no use for — they are measured per effect (`fx-cost` in the editor checks) — so what a level
-     * skips follows from what a frame on that device can afford.
-     */
+    /** Post effects this level skips, by effect type, case-insensitive; multi-pass effects are skipped whole. */
     skipEffects: readonly string[];
 }
 
@@ -246,14 +240,10 @@ const PRESSURE = 1.1;
 const HEADROOM = 0.8;
 
 /**
- * @experimental Whether resolution should go down, may come back up, or stay, from smoothed readings (-1 = not known)
- * and the frame budget. Pure.
+ * Whether resolution should drop, recover or stay, from smoothed readings (-1 unknown). Pure. A high GPU time is
+ * pressure; a low one counts as headroom only if the frame itself fit.
  *
- * A GPU reading over the budget is pressure on its own word. A small one is not headroom on its own word: a timer
- * can cover less than the frame (a tile renderer has not drawn when the pass is stamped), so what a low reading may
- * do is decided with the frame itself. A frame that came late although its own run fitted the budget waited on the
- * GPU or the display, and resolution is the lever for that; one whose run did not fit is the CPU's, and resolution
- * would buy nothing.
+ * @experimental
  */
 export function judgeFrames(avg: Readonly<Required<QualitySample>>, budgetMs: number): FrameVerdict {
     const gpuKnown = avg.gpuMs > 0;

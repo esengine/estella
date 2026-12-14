@@ -2,16 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  swayPush.ts
- * @brief Grass that parts as something walks through it: a `SwayPusher` is a body the plants of a sway material lean away from.
- *
- * @details The wind (the `sprite-sway` template) leans a plant by a gust that travels across the world. A body walking through the plants needs the
- *          other half: each plant leaning AWAY from it, more the nearer it stands, and standing up again as it goes. The sway shader takes the bodies
- *          as eight uniforms (where each is, how far it reaches, how hard it pushes) and works the lean out per pixel, so a plant is parted by exactly
- *          the bodies near it and no plant is a component or an entity of its own. This system picks the eight pushers nearest the camera each frame
- *          and writes them to every material that declares them, so a field of grass and a hundred creatures cost eight values.
- *
- *          More than eight bodies near the camera at once: the farthest go unpushed, which a player sees as grass that did not part for a creature at
- *          the edge of the screen. It runs in play only; in the editor a scene is left as authored.
+ * @brief Plants of a sway material lean away from `SwayPusher` bodies. Play only.
+ * @details The eight pushers nearest the camera are written to material uniforms each frame.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

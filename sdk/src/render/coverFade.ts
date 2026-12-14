@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  coverFade.ts
- * @brief A roof or a tree crown that thins out while something stands under it, so the player is never hidden by the thing they walked into.
- *
- * @details Top-down games draw a roof OVER the floor it covers, and the player walking in is then behind it. The usual answer is to fade the roof;
- *          this is that, as two components and no code. `CoverFade` goes on the sprite that covers (its own rectangle, or the ellipse inside it, is
- *          the covered ground); `CoverFadeTarget` goes on whatever should never be hidden. While a target stands inside the covered ground the sprite
- *          eases down to `opacity`, and eases back when it leaves. The sprite's own authored alpha is what it eases from and back to.
- *
- *          The covered ground is read from the sprite's size, pivot and the entity's scale, not its rotation: a roof is axis-aligned in a top-down
- *          view, and a rotated crown is a circle either way. It runs in play only; in the editor a scene is left as authored.
+ * @brief Fades a roof or crown while a `CoverFadeTarget` stands under it.
+ * @details Ground covered is the sprite's rect or ellipse from size, pivot and scale (rotation ignored); it
+ *          eases to `opacity` and back to the authored alpha. Play only.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

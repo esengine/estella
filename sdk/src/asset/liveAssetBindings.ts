@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    liveAssetBindings.ts
- * @brief   Which live components are bound to one asset value, right now.
- *
- * @details Derived when it is asked for, never maintained. `sprite.texture = h`
- *          is an ordinary field write, so a registry kept alongside the World
- *          would be a second source of truth that game code silently
- *          invalidates. Asset replacement is rare enough to pay for the walk.
- *
- *          The walk is over `component.assetFields` — the same declaration that
- *          drives discovery, cook inclusion and `@uuid` resolution. A
- *          hand-written list of components would answer for the ones its author
- *          remembered: the built-in rebinder knew two of the seven fields that
- *          carry a texture, and no plugin or project component at all.
+ * @brief   Which live components are bound to one asset value, derived on demand from `assetFields`.
+ * @details Never maintained: component writes would silently invalidate a side registry.
  */
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';

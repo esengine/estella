@@ -2,16 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    textureRecipe.ts
- * @brief   A texture that is a recipe: a picture's source (an `.esimage`) shipped in place of its pixels and drawn where it is loaded.
- *
- * @details A package that ships a picture ships every pixel of it; one that ships how the picture is drawn ships a few hundred bytes
- *          and pays for the drawing once, on the device. Whoever reads an image (the texture loader, a ground reading its layers)
- *          asks here for any path that is a recipe. What draws one is not in the core: importing `esengine/image` installs it, so a
- *          game with no recipe does not carry the raster.
- *
- *          A recipe may need other files of the project: a picture it lays in, a font, the recipe it is a map of. The drawer says
- *          which, they are read here, and a drawn picture is kept in the platform's content cache under all it was drawn from: the
- *          source, those files' own bytes, and the drawer's revision. A change in any of them is another key.
+ * @brief   Pictures shipped as recipes (`.esimage`) and drawn on the device where they are loaded.
+ * @details The drawer is installed by `esengine/image`, keeping the raster out of the core. Output is cached by
+ *          source, dependency bytes and drawer revision.
  */
 import { contentHashHex } from './contentHash';
 import { platformReadCacheFile, platformWriteCacheFile } from '../platform';

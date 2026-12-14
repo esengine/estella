@@ -32,11 +32,8 @@ import { createTextureFromPixels, textureFilterCode, textureWrapCode, type Textu
 import { isTextureRecipePath, renderTextureRecipe } from '../textureRecipe';
 
 /**
- * Decode a texture ref to raw RGBA pixels on the current platform. Set by a
- * caller that fetches through a channel `TextureLoader`'s URL-based `<img>`
- * decode can't reach — e.g. the runtime scene loader, whose asset providers
- * pre-decode from `estella://` / WeChat package files / inlined data-URLs. When
- * set, non-KTX2 textures upload through this instead of `loadImage(url)`.
+ * Decode a texture ref to RGBA on a channel URL-based `<img>` decode cannot reach (`estella://`, package files,
+ * data URLs). When set, non-KTX2 textures use it.
  */
 export type TexturePixelDecoder = (
     path: string,
@@ -181,14 +178,7 @@ export class TextureLoader implements AssetLoader<TextureResult> {
     readonly extensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.ktx2'];
 
     private module_: ESEngineModule | null;
-    /**
-     * Basis transcoder for KTX2 assets. Either injected directly via
-     * {@link setTranscoder} (tests / embedded realms) or acquired lazily on the
-     * first KTX2 load via {@link setTranscoderProvider} — AssetPlugin wires the
-     * provider to `app.sideModules.acquire('basis')`, so the basis wasm is only
-     * fetched when a project actually uses compressed textures (self-gating, like
-     * physics / spine).
-     */
+    /** Basis transcoder, injected or acquired on the first KTX2 load, so the wasm is fetched only when used. */
     private transcoder_: BasisTranscoder | null = null;
     private transcoderProvider_: (() => Promise<BasisTranscoder | null>) | null = null;
     private transcoderPending_: Promise<BasisTranscoder | null> | null = null;
@@ -493,10 +483,7 @@ export class TextureLoader implements AssetLoader<TextureResult> {
         this.holdSource_(source);
         this.sourcesByKey_.set(key, source);
         this.recordFormat_(source, decision);
-        // Path identity in the C++ pool: after the last release the texture can
-        // survive as an evictable cache entry (budget permitting) and the next
-        // load revives it by this key instead of re-fetching + re-decoding.
-        // Optional-chained: minimal test mocks may not model the pool surface.
+        // After the last release the pool may keep the texture evictable and revive it by this key.
         const rm = this.resourceManager_();
         rm.registerTextureWithPath?.(result.handle, this.poolKey(key, rm));
         return result;
@@ -742,14 +729,7 @@ export class TextureLoader implements AssetLoader<TextureResult> {
         return { ...texture, decision: compressedUploadDecision(target, false, blockAligned) };
     }
 
-    /**
-     * Decode `src` into a GPU-uploadable source. When `createImageBitmap` is
-     * available we bake the vertical orientation into the bitmap here via
-     * `imageOrientation`, NOT later via `UNPACK_FLIP_Y_WEBGL`: Chromium/ANGLE
-     * silently ignore that pixel-store flag for `ImageBitmap` sources, so relying
-     * on it uploads every texture upside-down. The raw `<img>` fallback keeps the
-     * flag (it works for element/pixel sources) — see {@link createTextureFromImage}.
-     */
+    /** Decode `src` for upload, baking orientation into an ImageBitmap (the flip flag is ignored for bitmaps). */
     private async loadImage(src: string, flip: boolean, maxEdge = 0, revision?: number, full?: { width: number; height: number }): Promise<PlatformImage | ImageBitmap> {
         // A revision is asked for by URL so that an edited file is read again, not served from the cache.
         let url = src;

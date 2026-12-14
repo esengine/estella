@@ -1,22 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * Content hashing for asset identity (content-addressed identity).
- *
- * XXH64 — a fast, well-distributed 64-bit non-cryptographic hash — is the single
- * canonical definition backing {@link AddressableManifest}'s `contentHash` field.
- * The hash is an asset's *physical* identity: computed at build time over the
- * built bytes, it lets the pipeline dedupe identical content and treat
- * `<contentHash>.<ext>` as an immutable, permanently-cacheable URL — change a byte
- * → new hash → new URL, never a stale cache.
- *
- * Pure and dependency-free (BigInt, no Node/DOM APIs) so the build-time cook and
- * the runtime (e.g. integrity re-check of a CDN download) share ONE implementation
- * — no hand-mirrored second copy to drift. BigInt keeps the 64-bit arithmetic
- * exact and deterministic across engines; build-time hashing is not hot enough for
- * the 32-bit-emulation complexity to earn its risk. Output is canonical XXH64,
- * anchored on the official `XXH64("") == 0xEF46DB3751D8E999` vector, so external
- * `xxhsum`-family tooling can verify our artifacts.
+ * @file    contentHash.ts
+ * @brief   XXH64 content hash behind `contentHash`, shared by the cook and the runtime integrity check.
+ * @details Canonical XXH64 (`XXH64("") == 0xEF46DB3751D8E999`), so `xxhsum` tools can verify it. BigInt, no deps.
  */
 
 const MASK = (1n << 64n) - 1n;

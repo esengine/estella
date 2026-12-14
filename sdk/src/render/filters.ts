@@ -2,10 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { Material, type ShaderHandle } from './material';
 
-// Fragment-only .esshader on the reflected #pragma param seam. The 5x4 color
-// matrix ships as four row vec4s + an offset vec4 (MaterialConstants params are
-// at most vec4 — a mat4 uniform could never cross setMaterialUniform, so the old
-// raw-GLSL form of this filter was unusable by construction).
+// The 5x4 colour matrix ships as four row vec4s and an offset vec4, since material params are at most vec4.
 const COLOR_MATRIX_ESSHADER = `#pragma shader "ColorMatrixFilter"
 #pragma version 300 es
 #pragma domain Unlit

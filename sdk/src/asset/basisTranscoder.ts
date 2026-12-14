@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * Runtime side of the Basis Universal KTX2 transcoder.
- *
- * Loads the standalone `basis` wasm module (built like spine/physics) and adapts
- * its C API to the {@link BasisTranscoder} seam consumed by the texture loader.
- * Marshalling mirrors the physics module: copy the KTX2 bytes into the module's
- * heap, transcode into a module-allocated buffer, copy the result back out.
+ * @file    basisTranscoder.ts
+ * @brief   Adapts the `basis` wasm module to the {@link BasisTranscoder} seam for KTX2 textures.
  */
 import type { BasisLevelOptions, BasisTranscoder, TranscodeResult, RgbaResult } from './compressed';
 import { CompressedTextureFormat } from './compressed';
@@ -119,13 +115,7 @@ export async function createBasisTranscoder(factory: BasisModuleFactory): Promis
     return new BasisTranscoderImpl(await loadBasisModule(factory));
 }
 
-/**
- * Adapt an already-instantiated basis module (acquired through the realm's
- * {@link SideModuleHost}.acquire('basis')) to the {@link BasisTranscoder} seam.
- * Inits the transcoder tables (idempotent) and wraps the module — the bridge the
- * texture loaders use so KTX2 assets transcode on demand, the same way physics /
- * spine modules are acquired.
- */
+/** Wrap an instantiated basis module as a {@link BasisTranscoder}, initialising its tables (idempotent). */
 export function transcoderFromModule(mod: BasisWasmModule): BasisTranscoder {
     mod._es_basis_init();
     return new BasisTranscoderImpl(mod);

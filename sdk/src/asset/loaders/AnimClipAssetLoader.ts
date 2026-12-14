@@ -2,12 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AnimClipAssetLoader.ts
- * @brief   Loads a `.esanim` into the sprite-animation registry, under every ref
- *          a component may spell it as.
- *
- * A clip is named by ref, not held by handle, so what an owner owns is the SLOT
- * (see registryAssets.ts). The frame textures belong to the ERA that baked them
- * in — nothing else can say when they stop being needed.
+ * @brief   Loads a `.esanim` into the sprite-animation registry under every ref spelling.
+ * @details The owner holds the slot (registryAssets.ts); frame textures belong to the generation.
  */
 import type { AssetLoader, LoadContext, AnimClipResult, RegistryAssetLoader } from '../AssetLoader';
 import type { RegistryEra } from '../registryAssets';

@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    imageDecode.ts
- * @brief   The single image-decode path for every texture provider (editor,
- *          play realm, preview, spine). Routing all of them through one module
- *          keeps premultiply / colorspace / orientation identical, so the
- *          edit/play/ship paths can't drift — that drift is the texture-flip
- *          class of bug. Vertical orientation is baked via `imageOrientation`,
- *          NEVER `UNPACK_FLIP_Y_WEBGL`, which Chromium/ANGLE silently ignore for
- *          `ImageBitmap` sources (uploads every texture upside-down otherwise).
+ * @brief   The one image-decode path for every texture provider, so edit, play and ship cannot drift.
+ * @details Orientation is baked by `imageOrientation`; Chromium ignores UNPACK_FLIP_Y_WEBGL for ImageBitmap.
  */
 import { platformCreateCanvas } from '../platform/base';
 import { imageSizeAtEdge, readCanvasPixels } from '../platform/imagePixels';
@@ -37,10 +32,7 @@ export function decodeImageBitmap(
     src: ImageBitmapSource | PlatformImage,
     flip: boolean,
 ): Promise<ImageBitmap> {
-    // The one honest DOM cast in the decode path: `createImageBitmap`'s lib.dom
-    // signature lists DOM sources only, but every host that HAS createImageBitmap
-    // (web/editor/desktop) hands us a real HTMLImageElement — PlatformImage merely
-    // erases its DOM brand. Native decodes via loadImagePixels and never reaches here.
+    // lib.dom lists only DOM sources, but every host with createImageBitmap passes a real HTMLImageElement.
     return createImageBitmap(src as ImageBitmapSource, imageBitmapOptions(flip));
 }
 

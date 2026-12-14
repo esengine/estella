@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    drawBudget.ts
- * @brief   Where a frame's draws went, pass by pass, held against the level's draw call budget.
- *
- * @details The device counts every draw it issues (`render.gpu.draws`); the scene's and the overlay's
- *          lists count theirs after batching (`batch.draws`), and the passes that draw the scene again
- *          count their own (shadow maps, the depth prepass, planar reflections, motion vectors, the
- *          cover pass). What none of them claims — post-processing, a blit, the editor's grid — is
- *          `other`, so the shares always add up to the device's total and a pass nobody counts is still
- *          seen. The per-pass counters are published only while the frame profiler is on; without them
- *          everything but the lists is `other`.
+ * @brief   A frame's draw calls pass by pass, against the quality level's budget.
+ * @details What no pass claims is `other`, so shares add up to the device total. Per-pass counters need the
+ *          profiler on.
  */
 
 /** A part of the frame, by what drew it. @experimental */

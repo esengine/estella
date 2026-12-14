@@ -163,12 +163,8 @@ export interface LoadContext {
     loadText(path: string): Promise<string>;
     loadBinary(path: string): Promise<ArrayBuffer>;
     /**
-     * Decode a texture ref to top-first RGBA pixels through the platform's ONE
-     * decode path (a runtime-injected pixel decoder when present, else the
-     * shared fetch→ImageBitmap route). For loaders that COMPOSE textures — the
-     * tilemap loader folding an image-collection tileset into a grid atlas —
-     * rather than uploading refs 1:1. Optional: minimal providers may lack it;
-     * consumers fail loud.
+     * Decode a texture ref to top-first RGBA through the platform's one decode path, for loaders that compose
+     * textures. Optional; consumers fail loudly without it.
      */
     decodePixels?(path: string): Promise<{ width: number; height: number; pixels: Uint8Array }>;
     /** Upload raw top-first RGBA as a texture (TextureLoader.loadFromPixels).
@@ -186,12 +182,8 @@ export interface LoadContext {
         width: number, height: number, pixels: Uint8Array, flipY: boolean,
     ): Promise<AssetLease<TextureResult>>;
     /**
-     * Read another asset's content because it shapes what this one becomes — a
-     * `.tsj` folded into a `.tmj`. Takes the REF, not a build path: what is
-     * recorded is the identity an invalidation will name.
-     *
-     * Nothing is held; what is recorded is that this asset must be rebuilt when
-     * that content changes. A log setting read during a load is not one.
+     * Read another asset whose content shapes this one (a `.tsj` folded into a `.tmj`). The ref is recorded so a
+     * change to it rebuilds this asset; nothing is held.
      */
     readSource?(ref: string): Promise<string>;
     /** Binary content that shapes this asset, tracked with the same source identity as {@link readSource}. */
@@ -216,6 +208,9 @@ export interface LoadContext {
      */
     getLocalization(): import('../i18n/Localization').LocalizationAPI | null;
 }
+
+/** A {@link LoadContext} before the engine's resource manager exists. @internal */
+export type AssetLoadServices = Omit<LoadContext, 'resourceManager'> & { resourceManager: LoadContext['resourceManager'] | null };
 
 /**
  * A loader whose asset lives in a REGISTRY under its ref: what a component
@@ -248,12 +243,8 @@ export interface AssetLoader<T> {
     /** Set instead of `load`/`unload` when the asset is published by name. */
     registry?: RegistryAssetLoader<T>;
     /**
-     * Sever any residency identity the loader's subsystem keeps for `path`
-     * (hot reload: the source bytes changed, so a warm-cache entry must never
-     * be revived). Called by `Assets.invalidate` for every registered loader,
-     * whether or not the Assets-level cache held the path — the subsystem
-     * cache can outlive it. Returns true if anything was dropped. Optional:
-     * loaders whose results carry no out-of-Assets residency omit it.
+     * Sever residency the loader's subsystem keeps for `path` after its bytes changed, whether or not the Assets cache
+     * held it. Returns true if anything was dropped.
      */
     invalidate?(path: string): boolean;
 }

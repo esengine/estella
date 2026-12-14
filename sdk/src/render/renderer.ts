@@ -46,16 +46,8 @@ export interface RenderStats {
 }
 
 /**
- * How a frame reaches the engine. The web marshals through the wasm heap; the
- * native (embedded-Dawn) core takes the typed arrays as they are. One `Renderer`
- * façade over two backends — the shape the ResourceManager and the memory
- * provider already take — so the frame ORCHESTRATION (cameras, viewports, clear
- * flags, pre-flush draws) is one implementation on both platforms instead of one
- * per host.
- *
- * Only the frame lives here. Render targets, capture and the editor-side queries
- * remain wasm-only below, and simply do nothing on a native build until they
- * grow their own bindings.
+ * How a frame reaches the engine (wasm heap on web, typed arrays on native), so orchestration is written once.
+ * Render targets, capture and editor queries stay wasm-only.
  */
 export interface RendererBackend {
     init(width: number, height: number): void;
@@ -164,12 +156,9 @@ export interface ShadowStatus {
 }
 
 /**
- * What the light cap did to one light last frame, and what it did overall.
- * @experimental
+ * What the light cap did last frame. `accepted: false` comes with its reason.
  *
- * `accepted` false comes with the reason beside it: the cap logged a COUNT and
- * dropped the rest, so which light went dark was a question only deleting lights
- * could answer.
+ * @experimental
  */
 export interface LightStatus {
     accepted: boolean;
@@ -187,12 +176,9 @@ export interface LightStatus {
 }
 
 /**
- * What a view decided about one object's level, read back from where the decision
- * was made. @experimental
+ * The level a view chose for an object, read back rather than recomputed so it matches the frame.
  *
- * Never recomputed by a reader: the whole point of carrying `unbiased` is that an
- * explanation of a level has to be the frame's own, and a second selector written
- * beside this one would be free to disagree with the picture on screen.
+ * @experimental
  */
 /** How a view shades its meshes. @experimental */
 /** `clusters`: clay with each cluster of a Cluster LOD mesh in a colour of its own, so the level of detail every part of
@@ -910,10 +896,8 @@ export const Renderer = {
     },
 
     /**
-     * Draws `material` through `shader` (a PostProcess-domain shader, compiled) into the rect `x, y, w, h` of render target `target`,
-     * before the next frame's scene: a surface baked into a texture. The shader takes the
-     * material's values by name (params and textures it shares with the material's own shader), and `a` and `b` as its params `u_bakeA`
-     * and `u_bakeB`. Returns a ticket for {@link Renderer.bakeState}, 0 without a renderer that bakes.
+     * Bakes `material` through a PostProcess shader into a rect of render target `target` before the next frame,
+     * with `a` and `b` as `u_bakeA` / `u_bakeB`. Returns a {@link Renderer.bakeState} ticket, 0 if unsupported.
      * @experimental
      */
     bakeMaterial(material: number, shader: number, target: RenderTargetHandle, x: number, y: number, w: number, h: number,
@@ -981,14 +965,8 @@ export const Renderer = {
     },
 
     /**
-     * Layers (bits 0..31) that resolve their contents by the depth buffer instead
-     * of paint order — the 2.5D opt-in. Opaque draws (blend mode None) in such a
-     * layer write depth and occlude whatever is behind them whatever order they
-     * were drawn in; blended ones test without writing and stay back-to-front. A
-     * layer that also y-sorts keeps y-sorting (see `layerOrderOf`).
-     *
-     * The live twin of the `depthLayers` app option, so an editor can apply the
-     * project setting to a running view without rebooting the realm.
+     * Layers (bits 0..31) resolved by depth instead of paint order: opaque draws write depth, blended ones only test.
+     * The live form of the `depthLayers` app option.
      */
     setDepthLayers(mask: number): void {
         backend?.setDepthLayers(mask);
@@ -1084,12 +1062,9 @@ export const Renderer = {
     },
 
     /**
-     * Show `level` for `entity` in `view` instead of the level that view chose;
-     * `null` goes back to choosing. @experimental
+     * Show `level` for `entity` in `view`; `null` returns to automatic. View state only.
      *
-     * View state, never component state: a group is authored policy and reads the
-     * same everywhere. The choice goes on being made underneath, so leaving a
-     * preview obeys the selector again. Pass the owning world to target its view explicitly.
+     * @experimental
      */
     setLodPreview(view: number, entity: number, level: number | null, world?: LodWorld): void {
         if (!world) {
@@ -1118,12 +1093,10 @@ export const Renderer = {
     },
 
     /**
-     * Outline `entities` in `view`, as an editor shows its selection; an empty list clears it. @experimental
+     * Outline `entities` in `view` as an editor selection (empty clears). Skinned meshes and devices without float
+     * targets are not outlined.
      *
-     * A selection outline drawn by the engine: the selected meshes once more into a mask, and one screen pass
-     * that rings it, faint where something stands in front. Its cost does not grow with the meshes' detail. Skinned
-     * meshes are not outlined, nor is anything on a device without float targets. An editor sets it through
-     * EditorViewShading.selection, which reaches the engine before the frame draws.
+     * @experimental
      */
     setViewSelection(view: number, entities: readonly number[]): void {
         backend?.setViewSelection?.(view, entities);
@@ -1145,24 +1118,18 @@ export const Renderer = {
     },
 
     /**
-     * Colour one skinned entity in `view` by how much a joint moves each of its vertices;
-     * `null` stops. @experimental
+     * Colour a skinned entity in `view` by one bind-matrix joint's weights; `null` stops.
      *
-     * `joint` is an index into the mesh's own bind matrices, the order its joint channel
-     * uses. View state like the shading beside it: the same entity drawn through another
-     * view keeps its look.
+     * @experimental
      */
     setViewSkinWeights(view: number, entity: number | null, joint = 0): void {
         backend?.setViewSkinWeights(view, entity ?? 0, entity === null ? -1 : joint);
     },
 
     /**
-     * What the light cap did to `entity` last frame, or null before any frame has
-     * collected lights. @experimental
+     * What the light cap did to `entity` last frame, or null before lights were collected.
      *
-     * Read back rather than derived: a reader working out which lights were
-     * dropped by taking the tail of a list would be a second cap, agreeing with
-     * the frame only until either sorted differently.
+     * @experimental
      */
     lightStatus(entity: number): LightStatus | null {
         return backend?.lightStatus(entity) ?? null;

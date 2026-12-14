@@ -2,24 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    shaderReflect.ts
- * @brief   What a `.esshader`'s `#pragma param` lines declare, read from the source.
- * @details Parses the same param grammar the engine's C++ ShaderParser does, but only the
- *          declaration metadata (name / type / default / range / ui hint / display name).
- *          The engine remains the single source of the std140 layout + GLSL codegen; this is
- *          the static view of the declarations, for everything that needs to know a shader's
- *          parameter vocabulary without compiling one.
- *
- *          Three things read it, which is why it lives here rather than in the editor where
- *          it started: the Material inspector builds its parameter panel from it, the built-in
- *          templates derive their material defaults from it (so the defaults cannot drift from
- *          the shader that consumes them), and `Material.setUniform` uses it to tell a caller
- *          that the name it just wrote is not one this shader has — a value the engine would
- *          otherwise drop without a word.
- *
- *          Grammar (matches ShaderParser):
- *            #pragma param <name> <type> [default(csv)] [range(min,max)] [ui(hint)] [texel(data)] [unit(length|perLength)] [group(Name)]
- *            (<type> `textureArray` reads as a `texture` param with `layered` set)
- *            #pragma domain <Unlit|Lit|PostProcess|UI>
+ * @brief   Reads the `#pragma param` declarations of a `.esshader`, matching the C++ ShaderParser's grammar.
+ * @details Used by the Material inspector, template defaults and `setUniform` warnings. Grammar:
+ *          `#pragma param <name> <type> [default(csv)] [range(min,max)] [ui()] [texel()] [unit()] [group()]`
  */
 
 import { worldUnitScale } from '../ecs/worldUnits';

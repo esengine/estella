@@ -2,23 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    compositeBatch.ts
- * @brief   A model built from many parts, drawn in a few draws, that still moves as a whole.
- *
- * @details A static batch bakes each part's WORLD transform into its vertices, so a merged
- *          mesh is nailed to where the parts stood: a ship, a train or a moving platform
- *          assembled from planks, rails and props cannot use it. A composite batch bakes
- *          each part relative to the composite's ROOT instead, and draws the result from an
- *          entity parented to that root. Rigid motion and uniform resizing of the root reuse
- *          those draws without rebuilding the placements.
- *
- *          Two ways to fold a part, chosen per mesh:
- *            - a mesh repeated `instanceMin` times or more (deck planks, rail posts) stays one
- *              resident mesh and is drawn as the placements of one `MeshInstances` set, which
- *              holds a copy of nothing;
- *            - every other part is merged, by draw state, into chunks: cells of the root's own
- *              space, so adding or removing a part re-merges the one chunk it is in.
- *
- *          This module is the arithmetic and the plan; compositeBatchPlugin.ts is the world.
+ * @brief   The plan for drawing a many-part model in few draws while it still moves as a whole.
+ * @details Parts are baked relative to the composite root. A mesh repeated `instanceMin` times becomes one
+ *          instanced set; the rest merge by draw state into root-space cells. compositeBatchPlugin.ts applies it.
  */
 import { planStaticBatches, worldMatrix, type StaticBatchCandidate } from './staticBatch';
 

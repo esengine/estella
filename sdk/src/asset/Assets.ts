@@ -5,17 +5,14 @@ import type { Backend } from './Backend';
 import { manifestBackend } from './manifestBackend';
 import { applyAtlasFrame, Catalog, type AtlasFrameInfo } from './Catalog';
 import { ManifestModel, type AddressableManifest, type AddressableManifestAsset, type AddressableAssetType } from './AddressableManifest';
-import { diffManifests, type AssetChange, type UpdatePlan, type UpdateFile } from './hotUpdate';
-import { pathWithinRemoteRoot, physicalAssetFiles, remoteAssetUrl } from './physicalAssetFiles';
-import { contentHashHex } from './contentHash';
-import { encodeUtf8 } from '../util/utf8';
-import { getPlatform, isPlatformInitialized } from '../platform/base';
-import { contentCacheFor, type CacheVersion, type ContentCacheReport, type CacheCleanupResult } from '../platform/contentCache';
-import { platformLoadSubpackage, platformGetStorageItem, platformSetStorageItem, platformRemoveStorageItem, platformWriteCacheFile } from '../platform';
+import { type AssetChange, type UpdatePlan } from './hotUpdate';
+import { pathWithinRemoteRoot, remoteAssetUrl } from './physicalAssetFiles';
+import { type ContentCacheReport, type CacheCleanupResult } from '../platform/contentCache';
+import { platformLoadSubpackage } from '../platform';
 import type {
     AssetLoader, LoadContext, TextureResult, SpineResult,
     MaterialResult, FontResult, AudioResult, AnimClipResult,
-    TilemapResult, TilesetResult, TimelineResult, PrefabResult,
+    AssetLoadServices, TilemapResult, TilesetResult, TimelineResult, PrefabResult,
     LocaleResult, FsmResult, BtResult, AnimatorControllerResult, JsonResult,
 } from './AssetLoader';
 import { AsyncCache, RetryableAssetError } from './AsyncCache';
@@ -27,12 +24,11 @@ import { atlasBindingSettings, atlasPageBinding, bindingFile, bindingRecord, man
 import { atlasTextureSettingsKey, type ParsedTextureImportSettings } from './textureImportSettings';
 import { SceneTextureImports, SceneTextureInputs } from './sceneTextureImports';
 import { SCENE_HANDLE_TYPES, emptySceneAssetValue, isSceneHandleType, type SceneHandleType } from './sceneHandleTypes';
-import { TextureContent, textureContentName, type ESEngineModule } from '../wasm';
-import type { CppResourceManager } from '../wasm';
-import { requireResourceManager, getResourceManager, evictTextureDimensions, textureRefill } from '../wasm/resourceManager';
+import { TextureContent, type ESEngineModule } from '../wasm';
+import { requireResourceManager, getResourceManager, evictTextureDimensions } from '../wasm/resourceManager';
 import type { TextureImportSettingsResolver } from './loaders/TextureLoader';
 import type { TextureFormatReport } from './textureFormatReport';
-import { logicalTextureKey, TextureLoader, textureResidencyKey } from './loaders/TextureLoader';
+import { TextureLoader, textureResidencyKey } from './loaders/TextureLoader';
 import { AssetRefLedger, type AssetRefLease, type LoadGeneration } from './AssetRefLedger';
 import { ManifestBindingHistory } from './ManifestBindingHistory';
 import { optionalAssetLoaders } from './optionalLoaders';
@@ -86,8 +82,10 @@ import { log } from '../util/logger';
 import { disposeAll } from '../util/disposeAll';
 import { createAbort, type AbortHandle } from '../util/abort';
 import { normalizeConcurrency, runWithConcurrency } from '../util/runWithConcurrency';
-import { recoverDevice, getDeviceStatus, DeviceStatus } from '../render/renderer';
 import type { MaterialAssetData } from '../render/material';
+import { AssetUpdater, type ApplyUpdateResult, type CheckForUpdateOptions, type UpdateStatus } from './assetUpdater';
+import { DeviceRecovery } from './deviceRecovery';
+export type { AssetDownloadFailure, ApplyUpdateResult, CheckForUpdateOptions, UpdateStages, UpdateStatus } from './assetUpdater';
 
 /**
  * One asset generation ending: which ref, what kind of asset it was, and what
@@ -113,75 +111,9 @@ export interface AssetInvalidation {
  *  dropped cache entries, or `applyUpdate` replaced the content behind a ref. */
 export type InvalidateListener = (event: AssetInvalidation) => void;
 
-/** Input to {@link Assets.checkForUpdate}. */
-export interface CheckForUpdateOptions {
-    /** Url of the candidate (remote) manifest JSON — diffed against the active one. */
-    manifestUrl: string;
-    /** CDN root the candidate's `remote`-group assets are served from; remembered
-     *  and applied by {@link Assets.applyUpdate}. Defaults to the current root. */
-    remoteRoot?: string;
-}
-
-/** One asset {@link Assets.applyUpdate} could not deliver: `fetch` (download
- *  failed) or `integrity` (bytes' content hash ≠ the manifest's). */
-export interface AssetDownloadFailure {
-    path: string;
-    /** `packed`: the update's manifest packs the asset, and an update downloads assets one by one. */
-    reason: 'fetch' | 'integrity' | 'packed';
-}
-
-/**
- * How far an update got. Each is its own answer: an update can be running in this
- * session and still be gone on the next launch, which a single `ok` cannot say.
- */
-export interface UpdateStages {
-    /** Every changed asset downloaded and matched its content hash. */
-    verified: boolean;
-    /** This session runs on the new manifest, and its asset graph has settled on it. */
-    applied: boolean;
-    /** The next launch starts on it: stored, and read back. Null without a persistence key. */
-    persisted: boolean | null;
-    /** Every changed remote asset is in the disk cache, so the next launch reads them
-     *  without the network. Null where the platform keeps no cache. */
-    cached: boolean | null;
-}
-
-/** Outcome of {@link Assets.applyUpdate} — atomic: `ok` only when every changed
- *  asset downloaded + verified and the manifest was swapped. On failure nothing
- *  is applied (`updated: 0`) and `failed` lists why (rollback). */
-export interface ApplyUpdateResult {
-    ok: boolean;
-    /** Assets with new payloads or settings in the committed manifest. */
-    updated: number;
-    failed: AssetDownloadFailure[];
-    stages: UpdateStages;
-    /** The revision this session runs on afterwards. */
-    revision: string | null;
-    /** The changed assets the cache refused, by url: what the next launch fetches again. */
-    uncached: string[];
-    /** Why nothing was attempted: no update staged (none checked, or another apply took it). */
-    reason?: 'nothing-staged';
-}
-
-/** What {@link Assets.updateStatus} reports. */
-export interface UpdateStatus {
-    /** The revision this session runs on. */
-    revision: string | null;
-    /** The revision the next launch starts on, when an update was persisted. */
-    persistedRevision: string | null;
-    /** The update {@link Assets.checkForUpdate} staged, and what applying it downloads. */
-    staged: { revision: string | null; assets: number; bytes: number } | null;
-    applying: boolean;
-}
-
 interface ManifestBindingSource { key: string; type: string; ref: string; path: string; page?: AddressableManifestAsset }
 
 /** The manifest + root staged by checkForUpdate, awaiting applyUpdate. */
-interface PendingUpdate {
-    model: ManifestModel;
-    manifestJson: AddressableManifest;
-    remoteRoot: string | null;
-}
 
 /** One native reference acquired by decoding or reviving a texture. */
 interface TextureLoad extends LoadGeneration {
@@ -312,13 +244,7 @@ const GROUP_ASSET_CHANNELS: ReadonlyMap<string, GroupAssetChannel> = new Map(Obj
     probeVolume: scopedGroupChannel('probeVolume', b => b.probeVolumes),
 } satisfies Record<SceneHandleType | 'spine', GroupAssetChannel>));
 
-/**
- * Describes one asset a scene / prefab referenced that couldn't be
- * materialized into a usable handle. The caller of preloadSceneAssets
- * uses this to surface editor UI ("missing asset") or to abort the
- * load entirely — instead of the old behaviour of silently storing
- * `texture: 0` and hoping the renderer notices.
- */
+/** One asset a scene or prefab referenced that could not be turned into a usable handle. */
 export interface MissingAsset {
     /** The original serialized ref (`"@uuid:..."` or a plain path). */
     ref: string;
@@ -340,7 +266,6 @@ function warnFailedLoads(failed: readonly MissingAsset[], where?: string): void 
     log.warn('asset', `${where ? `${where}: ` : ''}${failed.length} asset(s) failed to load`, failed);
 }
 
-type AssetLoadServices = Omit<LoadContext, 'resourceManager'> & { resourceManager: CppResourceManager | null };
 
 interface SceneAssetAcquisition {
     readonly type: string;
@@ -388,20 +313,8 @@ export type AssetRefResolver = (ref: string) => string | null;
 type RecordingContext = LoadContext & { recorder: DependencyRecorder; textureInputs: SceneTextureInputs };
 
 /**
- * The asset server: one typed loader per asset type, over one ref vocabulary.
- *
- * Every `ref` a loader takes is one of two spellings, and both land on the same
- * file:
- *
- *  - a **project-root-relative path** — `'assets/textures/player.png'`. Relative
- *    to the project root, NOT to the assets folder, so it carries the `assets/`
- *    segment: it is the path the Content Browser shows, the key the cook's
- *    manifest is built on, and what the backend appends to its base url. A ref
- *    that drops the root resolves just the same and 404s, because nothing lives
- *    at the project root.
- *  - an **`@uuid:` ref** — what the editor serializes into scenes and prefabs so
- *    renaming or moving the file breaks nothing. Not hand-written; the realm's
- *    resolver turns it back into the path above before any fetch.
+ * The asset server: one typed loader per asset type. A ref is a project-root-relative path
+ * (`'assets/textures/player.png'`) or an `@uuid:` ref written by the editor; both reach the same file.
  */
 /**
  * A path-addressed release had more than one generation to choose from, so it
@@ -420,15 +333,6 @@ function warnAmbiguousRelease_(key: string): void {
 
 const streamingDefaults = new WeakMap<Assets, () => number>();
 
-
-interface MeshRecoverySource {
-    readonly owner: Assets;
-    readonly loader: MeshAssetLoader;
-    pending?: Promise<boolean>;
-}
-
-/** The device reports a pool-wide list of mesh handles. Their source data belongs to individual loaders. */
-const meshOwnersByPool = new WeakMap<CppResourceManager, Map<number, MeshRecoverySource>>();
 
 /** @internal The owning App supplies its current quality level until this Assets leaves its resource slot. */
 export function bindTextureStreamingStart(assets: Assets, provider: () => number): () => void {
@@ -462,22 +366,6 @@ export class Assets {
     private readonly manifestBindings_ = new ManifestBindingHistory();
     /** CDN root that `remote`-group assets resolve against; see {@link setRemoteRoot}. */
     private remoteRoot_?: string;
-    /** Applies run one after another: two at once would each commit, and one that
-     *  finishes after a newer check would clear the newer candidate. */
-    private applyChain_: Promise<unknown> = Promise.resolve();
-    private applying_ = 0;
-    /** The update staged by {@link checkForUpdate}, consumed by {@link applyUpdate}. */
-    private pendingUpdate_: PendingUpdate | null = null;
-    /** Storage key {@link applyUpdate} persists the active manifest under; set by
-     *  {@link restorePersistedUpdate}. Null → persistence off. */
-    private persistKey_: string | null = null;
-    /** The revision this package shipped, read when persistence is armed at boot. */
-    private shippedRevision_: string | null = null;
-    private cacheOwner_: string | null = null;
-    private cacheRollback_: CacheVersion | null = null;
-    private cacheLaunch_: CacheVersion | null = null;
-    private cacheLaunchRollback_: CacheVersion | null = null;
-    private activeUpdate_: PendingUpdate | null = null;
     private getAudio_: () => import('../audio/Audio').AudioAPI | null;
     private getSpriteAnimation_: () => import('../animation/SpriteAnimator').SpriteAnimationAPI | null;
     private getLocalization_: () => LocalizationAPI | null;
@@ -513,10 +401,6 @@ export class Assets {
         }
     }
 
-    private ownsRecovery_(rm: CppResourceManager, epoch: number): boolean {
-        return getResourceManager() === rm && this.resetEpoch_ === epoch && !this.releasing_;
-    }
-
     private genericCache_ = new Map<string, PreparedAssetCache>();
     /** Per-asset reference counts for the generic caches, keyed `type:path`.
      *  Same contract as textures: every load*() increments, every release*()
@@ -544,15 +428,8 @@ export class Assets {
     /** The edge a mesh texture is first loaded at while texture streaming is on; 0 loads it whole. */
     private streamingStartEdge_: number | (() => number) = 0;
 
-    /**
-     * Geometry built at run time rather than loaded (a static batch), by handle. It has no file to be replayed
-     * from, so the data itself is kept: a device loss puts it back from here.
-     */
-    private builtMeshes_ = new Map<number, MeshData>();
-    private borrowedMeshes_ = new Set<number>();
-    private meshOwners_?: Map<number, MeshRecoverySource>;
-    private builtTextures_ = new Set<number>();
-    private textureOwner_: CppResourceManager | null = null;
+    private readonly recovery_: DeviceRecovery;
+    private readonly updater_: AssetUpdater;
 
     private constructor(options: AssetsOptions) {
         this.transport_ = options.backend;
@@ -572,14 +449,39 @@ export class Assets {
             resourceManager: () => {
                 const rm = getResourceManager();
                 if (!rm) return requireResourceManager();
-                this.textureOwner_ ??= rm;
-                if (rm !== this.textureOwner_) throw new Error('Resource manager changed while loading a texture');
+                this.recovery_.claimTextureManager(rm);
                 return rm;
             },
         });
         this.spineLoader_ = new SpineAssetLoader();
 
         this.registerBuiltinLoaders();
+
+        const self = this;
+        this.recovery_ = new DeviceRecovery({
+            textures: this.textureLoader_,
+            get epoch() { return self.resetEpoch_; },
+            get releasing() { return self.releasing_; },
+            get boundResourceManager() { return self.loadContext_?.resourceManager; },
+            assertLoading: epoch => this.assertLoading_(epoch),
+            loadContext: () => this.getLoadContext_(),
+            textureBinding: ref => this.textureBinding_(ref),
+            meshLoader: () => {
+                const loader = this.getLoader<MeshResult>('mesh');
+                return loader instanceof MeshAssetLoader ? loader : null;
+            },
+            meshPath: handle => this.pathForHandle('mesh', handle),
+        });
+        this.updater_ = new AssetUpdater({
+            backend: this.backend,
+            transport: this.transport_,
+            get manifest() { return self.manifestModel_; },
+            get remoteRoot() { return self.remoteRoot_; },
+            setManifest: manifest => this.setManifest(manifest),
+            setRemoteRoot: url => this.setRemoteRoot(url),
+            mountSubpackage: group => this.mountSubpackage_(group),
+            activate: (model, plan, remoteRoot) => this.activateUpdate_(model, plan, remoteRoot),
+        });
     }
 
     static create(options: AssetsOptions): Assets {
@@ -616,21 +518,7 @@ export class Assets {
      * registered under. A blank path is not this layer's to fetch.
      */
     texturesAwaitingReupload(): { handle: number; content: TextureContent; path: string }[] {
-        return this.owedTextureEntries_().map(row => row.content === TextureContent.Asset
-            ? { ...row, path: bindingFile(logicalTextureKey(row.path)) } : row);
-    }
-
-    private owedTextureEntries_(): { handle: number; content: TextureContent; path: string }[] {
-        const raw = requireResourceManager().texturesAwaitingReupload?.() ?? '';
-        if (!raw) return [];
-        return raw.split('\n').map((line) => {
-            const [handle, content, ...path] = line.split('|');
-            return {
-                handle: Number(handle),
-                content: Number(content) as TextureContent,
-                path: path.join('|'),
-            };
-        });
+        return this.recovery_.texturesAwaitingReupload();
     }
 
     /**
@@ -650,10 +538,8 @@ export class Assets {
     }
 
     /**
-     * Say that a material or texture will be drawn on meshes made at run time, before loading it. A scene's MeshRenderers
-     * are found when the scene loads; plants a world grows, and anything else built in code, are not in any scene, so
-     * their textures were loaded at their files' size even where texture streaming starts mesh textures small. Noted
-     * here, a material's textures and a texture start small and are streamed from there like a scene's.
+     * Declare that a material or texture will be drawn on meshes built at run time, before loading it, so its
+     * textures start small under texture streaming like a scene mesh's.
      *
      * @experimental
      */
@@ -697,73 +583,8 @@ export class Assets {
      * Held textures are restored by their producers. A native file with no registered
      * producer can still be loaded by path. Unheld GPU cache entries can be discarded.
      */
-    async reuploadTexturesAfterDeviceLoss(): Promise<number> {
-        const rm = getResourceManager();
-        if (!rm?.adoptTextureContent || (this.textureOwner_ && this.textureOwner_ !== rm)) return 0;
-        this.textureOwner_ = rm;
-        const epoch = this.resetEpoch_;
-        const active = () => this.ownsRecovery_(rm, epoch);
-
-        const pass = {};
-        let restored = 0;
-        let discardCold = false;
-        for (const { handle, content, path: poolKey } of this.owedTextureEntries_()) {
-            if (!active()) break;
-            if (content === TextureContent.Asset && poolKey && typeof rm.trimTextureCache === 'function'
-                && rm.getTextureRefCount?.(handle) === 0) {
-                discardCold = true;
-                continue;
-            }
-            const refill = textureRefill(handle);
-            if (refill) {
-                try {
-                    if (await refill(pass) && active()) {
-                        evictTextureDimensions(handle);
-                        restored++;
-                    }
-                } catch (e) {
-                    if (active()) log.warn('assets', `Device recovery: refilling texture ${handle} (${textureContentName(content)}) failed`, e);
-                }
-                continue;
-            }
-            const path = logicalTextureKey(poolKey);
-            if (content !== TextureContent.Asset || !path) {
-                // Let go of since the ledger was read: the refills before it are awaited, and a producer that made its content again
-                // meanwhile (a field of grass whose ground was made again) released the old texture and withdrew its refill. Nobody
-                // will draw it, so there is nothing to warn of: a meadow's cells logged hundreds of these after every lost device.
-                if (rm.getTextureRefCount?.(handle) === 0) {
-                    rm.forgoTextureContent?.(handle);
-                    continue;
-                }
-                log.warn('assets', `Device recovery: texture ${handle} (${textureContentName(content)})`
-                    + ' has no provider to refill it; it stays blank');
-                rm.forgoTextureContent?.(handle);
-                continue;
-            }
-            if (poolKey !== path && this.textureLoader_.poolKey(path, rm) !== poolKey) continue;
-            const cut = path.lastIndexOf(':');
-            const ref = cut < 0 ? path : path.slice(0, cut);
-            const flip = cut < 0 || path.slice(cut + 1) === 'f';
-            try {
-                const source = this.textureBinding_(ref);
-                const resident = rm.getTextureDimensions?.(handle);
-                const edge = resident ? Math.max(resident.width, resident.height) : 0;
-                const fresh = await this.textureLoader_.loadDetached(source.path, this.getLoadContext_(), flip, source.settings, edge);
-                try {
-                    if (active() && rm.adoptTextureContent(handle, fresh.handle)) {
-                        evictTextureDimensions(handle);
-                        restored++;
-                    }
-                }
-                finally { if (getResourceManager() === rm) rm.releaseTexture(fresh.handle); }
-            } catch (e) {
-                if (active()) log.warn('assets', `Device recovery: re-upload failed for ${ref}`, e);
-            }
-        }
-        // A file can be reacquired during a refill. Trim by current ownership so a new handle keeps its path.
-        if (discardCold && active()) rm.trimTextureCache();
-        log.info('assets', `Device recovery: ${restored} texture(s) re-uploaded`);
-        return restored;
+    reuploadTexturesAfterDeviceLoss(): Promise<number> {
+        return this.recovery_.reuploadTextures();
     }
 
     /**
@@ -771,83 +592,20 @@ export class Assets {
      * travels with them: the engine never knew one, and this layer does.
      */
     meshesAwaitingRematerialization(): number[] {
-        const raw = requireResourceManager().meshesAwaitingRemat?.() ?? '';
-        return raw ? raw.split(',').map(Number).filter((h) => h > 0) : [];
+        return this.recovery_.meshesAwaitingRematerialization();
     }
 
     /** Every live mesh and whether its geometry is on the device. */
     meshRealizations(): { handle: number; realized: boolean }[] {
-        const raw = requireResourceManager().meshRealizations?.() ?? '';
-        if (!raw) return [];
-        return raw.split(',').map((row) => {
-            const [handle, realized] = row.split(':');
-            return { handle: Number(handle), realized: realized === '1' };
-        });
+        return this.recovery_.meshRealizations();
     }
 
     /**
-     * Replays each owed mesh from its source, into the handle it already has.
-     *
-     * A missing provenance is a CONTRACT VIOLATION, not a mesh that turns out to
-     * be unrecoverable: the engine only owes what a producer declared
-     * replayable, so an absent path means this layer lost the record.
-     *
-     * @return How many came back. The rest stay owed.
+     * Replays each owed mesh into its existing handle. A missing source is a contract violation, since only
+     * replayable producers are owed. @return How many came back; the rest stay owed.
      */
-    async rematerializeMeshesAfterDeviceLoss(): Promise<number> {
-        const rm = getResourceManager();
-        if (!rm) return 0;
-        const epoch = this.resetEpoch_;
-        const owners = meshOwnersByPool.get(rm);
-        let restored = 0;
-        for (const handle of this.meshesAwaitingRematerialization()) {
-            if (!this.ownsRecovery_(rm, epoch)) break;
-            const source = owners?.get(handle);
-            if (!source) {
-                log.error('assets', `Device recovery: mesh ${handle} is declared replayable and has no recorded source`);
-                continue;
-            }
-            try {
-                source.pending ??= Promise.resolve().then(() => source.owner.replayMesh_(rm, handle, source))
-                    .finally(() => { delete source.pending; });
-                const replayed = await source.pending;
-                if (!this.ownsRecovery_(rm, epoch)) break;
-                if (replayed) restored++;
-                else if (owners?.get(handle) === source) log.error('assets', `Device recovery: could not restore mesh ${handle}`);
-            } catch (e) {
-                if (!this.ownsRecovery_(rm, epoch)) break;
-                log.error('assets', `Device recovery: replaying mesh ${handle} failed`, e);
-            }
-        }
-        log.info('assets', `Device recovery: ${restored} mesh(es) rematerialized`);
-        return restored;
-    }
-
-    private async replayMesh_(rm: CppResourceManager, handle: number, source: MeshRecoverySource): Promise<boolean> {
-        const epoch = this.resetEpoch_;
-        const owned = () => this.ownsRecovery_(rm, epoch) && this.meshOwners_?.get(handle) === source;
-        if (!owned()) return false;
-        const { loader } = source;
-        const built = this.builtMeshes_.get(handle);
-        if (built) return loader.uploadData(built, handle) !== 0;
-        const path = this.pathForHandle('mesh', handle);
-        if (!path) return false;
-        return loader.rematerialize(handle, path, this.getLoadContext_(),
-            () => owned() && this.pathForHandle('mesh', handle) === path);
-    }
-
-    private rememberMeshOwner_(handle: number, loader: MeshAssetLoader): void {
-        if (!this.meshOwners_) {
-            const rm = this.loadContext_?.resourceManager ?? getResourceManager();
-            if (!rm) return;
-            this.meshOwners_ = meshOwnersByPool.get(rm) ?? new Map();
-            meshOwnersByPool.set(rm, this.meshOwners_);
-        }
-        if (this.meshOwners_.get(handle)?.owner !== this) this.meshOwners_.set(handle, { owner: this, loader });
-    }
-
-    private forgetMeshOwner_(handle: number): void {
-        if (this.meshOwners_?.get(handle)?.owner === this) this.meshOwners_.delete(handle);
+    rematerializeMeshesAfterDeviceLoss(): Promise<number> {
+        return this.recovery_.rematerializeMeshes();
     }
 
     /**
@@ -856,47 +614,18 @@ export class Assets {
      * the device is whole — false while the context is not back yet, or while
      * content is still owed, so a caller retries.
      */
-    async recoverFromDeviceLoss(): Promise<boolean> {
-        const rm = getResourceManager();
-        const epoch = this.resetEpoch_;
-        if (!rm || this.releasing_ || (this.textureOwner_ && this.textureOwner_ !== rm)) return false;
-        if (!recoverDevice()) return false;
-        await this.reuploadTexturesAfterDeviceLoss();
-        if (!this.ownsRecovery_(rm, epoch)) return false;
-        await this.rematerializeMeshesAfterDeviceLoss();
-        if (!this.ownsRecovery_(rm, epoch)) return false;
-        const whole = getDeviceStatus() === DeviceStatus.Live;
-        if (!whole) {
-            const owed = this.texturesAwaitingReupload().length + this.meshesAwaitingRematerialization().length;
-            log.warn('assets', `Device recovery: ${owed} texture(s)/mesh(es) have not come back`);
-        }
-        return whole;
+    recoverFromDeviceLoss(): Promise<boolean> {
+        return this.recovery_.recover();
     }
 
     /** The decoded geometry behind a mesh handle this realm loaded, or null when nothing here can name it. */
-    async readMeshData(handle: number): Promise<MeshData | null> {
-        const path = this.pathForHandle('mesh', handle);
-        const source = this.meshOwners_?.get(handle);
-        if (!path || source?.owner !== this) return null;
-        try {
-            return await source.loader.readSource(path, this.getLoadContext_());
-        } catch (e) {
-            log.warn('assets', `Reading the geometry of ${path} failed`, e);
-            return null;
-        }
+    readMeshData(handle: number): Promise<MeshData | null> {
+        return this.recovery_.readMeshData(handle);
     }
 
     /** Uploads geometry built at run time. Returns its handle, or 0 when the engine refused it. */
     createMesh(data: MeshData): number {
-        this.assertLoading_();
-        const loader = this.getLoader<MeshResult>('mesh');
-        if (!(loader instanceof MeshAssetLoader)) return 0;
-        const handle = loader.uploadData(data);
-        if (handle !== 0) {
-            this.builtMeshes_.set(handle, data);
-            this.rememberMeshOwner_(handle, loader);
-        }
-        return handle;
+        return this.recovery_.createMesh(data);
     }
 
     /**
@@ -906,25 +635,12 @@ export class Assets {
      * or refuses the indices (one names a vertex `source` does not have); give it back with {@link releaseBuiltMesh}.
      */
     borrowMesh(source: number, indices: Uint32Array): number {
-        this.assertLoading_();
-        const loader = this.getLoader<MeshResult>('mesh');
-        if (!(loader instanceof MeshAssetLoader) || !this.builtMeshes_.has(source)) return 0;
-        const handle = loader.borrowData(source, indices);
-        if (handle !== 0) this.borrowedMeshes_.add(handle);
-        return handle;
+        return this.recovery_.borrowMesh(source, indices);
     }
 
     /** Gives back geometry {@link createMesh} or {@link borrowMesh} made. */
     releaseBuiltMesh(handle: number): void {
-        if (this.borrowedMeshes_.delete(handle)) {
-            const loader = this.getLoader<MeshResult>('mesh');
-            if (loader instanceof MeshAssetLoader) loader.releaseData(handle);
-            return;
-        }
-        if (!this.builtMeshes_.delete(handle)) return;
-        const loader = this.meshOwners_?.get(handle)?.loader ?? this.getLoader<MeshResult>('mesh');
-        this.forgetMeshOwner_(handle);
-        if (loader instanceof MeshAssetLoader) loader.releaseData(handle);
+        this.recovery_.releaseBuiltMesh(handle);
     }
 
     /**
@@ -933,23 +649,13 @@ export class Assets {
      * in). Returns its handle, to give a material (`Material.setUniform(m, 'u_map', { textureId })`) or a `MeshRenderer.texture`; give it back with
      * {@link releaseBuiltTexture} when done. The asset realm also releases it during {@link releaseAll}.
      */
-    async createTexture(image: { width: number; height: number; pixels: Uint8Array }, options: { srgb?: boolean; flipY?: boolean } = {}): Promise<number> {
-        if (image.pixels.length !== image.width * image.height * 4) throw new Error(`createTexture: ${image.width} by ${image.height} is ${image.width * image.height * 4} bytes of RGBA, and ${image.pixels.length} were given`);
-        const epoch = this.resetEpoch_;
-        this.assertLoading_(epoch);
-        const { handle } = this.textureLoader_.uploadPixels(image.width, image.height, image.pixels,
-            options.flipY ?? true, TextureContent.Retained, options.srgb ?? true);
-        // Teardown must already own the upload when it runs, while the pool is still live.
-        if (handle !== 0) this.builtTextures_.add(handle);
-        await Promise.resolve();
-        this.assertLoading_(epoch);
-        return handle;
+    createTexture(image: { width: number; height: number; pixels: Uint8Array }, options: { srgb?: boolean; flipY?: boolean } = {}): Promise<number> {
+        return this.recovery_.createTexture(image, options);
     }
 
     /** Gives back a texture {@link createTexture} made. */
     releaseBuiltTexture(handle: number): void {
-        if (!this.builtTextures_.delete(handle)) return;
-        this.textureLoader_.releaseHandle(handle);
+        this.recovery_.releaseBuiltTexture(handle);
     }
 
     private async loadTextureVariant_(ref: string, flip: boolean, inputs = this.sceneTextureImports_.current): Promise<TextureResult> {
@@ -1031,11 +737,8 @@ export class Assets {
     }
 
     /**
-     * Try to revive an evictable texture from the C++ pool's residency cache.
-     * Returns null on a miss — or when the resource-manager surface doesn't
-     * support residency (minimal test mocks). Gated on invalidateTexturePath
-     * too: reviving without the ability to sever a path on hot reload could
-     * hand out stale bytes, so both must be present or neither is used.
+     * Revive an evictable texture from the pool's residency cache, or null. Requires `invalidateTexturePath` too,
+     * or a hot reload could revive stale bytes.
      */
     private reviveResidentTexture_(cacheKey: string): TextureResult | null {
         const rm = requireResourceManager();
@@ -1067,13 +770,7 @@ export class Assets {
         return this.textureCache_.get(this.textureCacheKey_(path, true))?.value;
     }
 
-    /**
-     * The load path behind a LIVE handle (`kind` = the asset slot type:
-     * 'texture' | 'material' | 'font' | …), or null when this realm never
-     * loaded such a handle. The reverse of ref resolution — the live "Game"
-     * inspector uses it to show WHICH asset a World component's handle-valued
-     * slot is wearing (a raw handle number names nothing to a human).
-     */
+    /** The load path behind a live handle of `kind` ('texture', 'material', …), or null if this realm never loaded it. */
     pathForHandle(kind: string, handle: number): string | null {
         const path = this.handlePaths_.get(kind)?.get(handle);
         return path === undefined ? null : bindingFile(path);
@@ -1121,7 +818,7 @@ export class Assets {
             this.handlePaths_.set(kind, paths);
         }
         paths.set(handle, path);
-        if (loader instanceof MeshAssetLoader) this.rememberMeshOwner_(handle, loader);
+        if (loader instanceof MeshAssetLoader) this.recovery_.adoptMesh(handle, loader);
     }
 
     /** {@link acquireSpine} without the receipt, for a caller that will let the
@@ -1269,15 +966,7 @@ export class Assets {
         return this.loadTyped('prefab', ref);
     }
 
-    /**
-     * Load a `.json` data asset — a game's own table, tuning or dialogue file.
-     *
-     * `T` is what the caller expects the document to be; nothing validates it,
-     * so this is `JSON.parse`'s guarantee, not a schema's. What the asset system
-     * adds over fetching the file yourself is everything around the parse: ref
-     * resolution (`@uuid:` and manifest paths), one parse per file, group /
-     * subpackage delivery, and hot update.
-     */
+    /** Load a `.json` data asset with ref resolution, caching, group delivery and hot update. `T` is not validated. */
     async loadJson<T = unknown>(ref: string): Promise<JsonResult<T>> {
         return this.loadTyped('json', ref);
     }
@@ -1299,10 +988,8 @@ export class Assets {
     }
 
     private atlasFrameIn_(catalog: Catalog, ref: string, path?: string): AtlasFrameInfo | null {
-        // Raw ref first: atlas frames register under every ref SPELLING
-        // (`@uuid:…`, logical, "/"-rooted). The resolved path is the fallback —
-        // for packed frames it is the shared PAGE path, which cannot key
-        // per-frame data.
+        // Raw ref first: atlas frames register under every ref spelling, while a packed frame's resolved path is the
+        // shared page.
         return catalog.getAtlasFrame(ref) ?? catalog.getAtlasFrame(path ?? this.resolveLoadPath_(ref));
     }
 
@@ -1512,13 +1199,10 @@ export class Assets {
         this.loadContext_ = null;
     }
 
-    /** The load url for a manifest asset. A `remote`-group asset resolves to its
-     *  `<root>/<path>` CDN url when a root is set; every other case (local / lazy
-     *  group, or a remote group with no CDN root — same-origin realms like editor
-     *  Play) resolves through the normal resolver + Catalog. The single remote/local
-     *  routing rule shared by {@link loadGroup} and {@link fetchAndVerify_}, so a
-     *  loadGroup'd asset and the same asset reached by a scene `@uuid` ref (via
-     *  {@link resolveLoadPath_} → {@link remoteAssetPath_}) never resolve two ways. */
+    /**
+     * The load url of a manifest asset: `<remoteRoot>/<path>` for a `remote` group with a root, else resolver plus
+     * Catalog. The one routing rule for `loadGroup` and scene refs.
+     */
     private manifestAssetUrl_(path: string, isRemote: boolean, root: string | undefined = this.remoteRoot_): string {
         return isRemote && root ? remoteAssetUrl(path, root) : this.resolveLoadPath_(path);
     }
@@ -1529,156 +1213,58 @@ export class Assets {
         return this.manifestAssetUrl_(asset.path, remote);
     }
 
-    private planUpdate_(model: ManifestModel, nextRoot: string | null): UpdatePlan {
-        return diffManifests(this.manifestModel_, model, { current: this.remoteRoot_, next: nextRoot });
-    }
-
     /**
      * Fetch a candidate manifest and diff it against the active one WITHOUT
      * applying anything — the "is there an update, and how big?" query. The
      * returned plan lists both payloads to download and assets that can reuse
      * their bytes. The candidate is staged for {@link applyUpdate}.
      */
-    async checkForUpdate(options: CheckForUpdateOptions): Promise<UpdatePlan> {
-        const text = await this.backend.fetchText(this.backend.resolveUrl(options.manifestUrl));
-        const json = JSON.parse(text) as AddressableManifest;
-        const model = ManifestModel.fromJson(json);
-        const remoteRoot = options.remoteRoot ?? this.remoteRoot_ ?? null;
-        const plan = this.planUpdate_(model, remoteRoot);
-        this.pendingUpdate_ = { model, manifestJson: json, remoteRoot };
-        await this.protectCacheVersions_();
-        return plan;
+    checkForUpdate(options: CheckForUpdateOptions): Promise<UpdatePlan> {
+        return this.updater_.checkForUpdate(options);
     }
 
     /**
-     * Apply the update staged by the last {@link checkForUpdate}, ATOMICALLY.
-     * Phase 1 downloads AND integrity-verifies every changed (content-addressed)
-     * asset — bytes are hashed and checked against the manifest's `contentHash`,
-     * so a corrupted / tampered CDN response is caught. Only if ALL succeed does
-     * phase 2 commit: swap the active manifest + root, rebind live handles (via
-     * `onInvalidate`), and persist. If any asset fails to download or fails its
-     * hash check, NOTHING is swapped — the old manifest stays active (rollback)
-     * and the failures are returned. No-op with nothing staged.
+     * Apply the update staged by {@link checkForUpdate}, atomically: download and verify every changed asset, then
+     * swap the manifest, rebind and persist. Any failure swaps nothing. No-op with nothing staged.
      */
-    async applyUpdate(onProgress?: (loaded: number, total: number) => void): Promise<ApplyUpdateResult> {
-        this.applying_++;
-        const run = this.applyChain_.then(async () => {
-            try { return await this.applyStaged_(onProgress); }
-            finally { this.activeUpdate_ = null; }
-        });
-        this.applyChain_ = run.catch(() => {});
-        try {
-            return await run;
-        } finally {
-            this.applying_--;
-        }
+    applyUpdate(onProgress?: (loaded: number, total: number) => void): Promise<ApplyUpdateResult> {
+        return this.updater_.applyUpdate(onProgress);
     }
 
-    private async applyStaged_(onProgress?: (loaded: number, total: number) => void): Promise<ApplyUpdateResult> {
-        const pending = this.pendingUpdate_;
-        const revision = (): string | null => this.manifestModel_?.revision() ?? null;
-        const none: UpdateStages = { verified: false, applied: false, persisted: false, cached: false };
-        if (!pending) {
-            log.warn('asset', 'applyUpdate() called with no pending update — call checkForUpdate first');
-            onProgress?.(0, 0);
-            return { ok: false, updated: 0, failed: [], stages: none, revision: revision(), uncached: [], reason: 'nothing-staged' };
-        }
-        // Against what runs NOW, not what ran when it was checked: an apply that
-        // finished in between moved the base, and its assets need no second download.
-        const plan = this.planUpdate_(pending.model, pending.remoteRoot);
-        const downloads = plan.downloadFiles;
-        const root = pending.remoteRoot ?? undefined;
-        this.activeUpdate_ = pending;
-        await this.protectCacheVersions_();
-
-        // Phase 1 — download + verify EVERY changed asset WITHOUT touching the
-        // active manifest. Content-addressed, so these are brand-new urls (nothing
-        // is overwritten); any failure here leaves the old manifest active = rollback.
-        const failed: AssetDownloadFailure[] = [];
-        const uncached: string[] = [];
-        let cacheable = false;
-        let done = 0;
-        onProgress?.(0, downloads.length);
-        const tasks = downloads.map((c) => async (): Promise<void> => {
-            const got = await this.fetchAndVerify_(c, pending.model, root);
-            if (got.failure) failed.push({ path: c.path, reason: got.failure });
-            if (got.cache !== 'unsupported' && got.cache !== undefined) cacheable = true;
-            if (got.cache === 'failed') uncached.push(got.url);
-        });
-        await runWithConcurrency(tasks, RuntimeConfig.preloadConcurrency, () => {
-            onProgress?.(++done, downloads.length);
-        });
-
-        if (failed.length > 0) {
-            log.warn('asset', `applyUpdate: ${failed.length}/${downloads.length} asset(s) failed — update rolled back (manifest unchanged)`);
-            return { ok: false, updated: 0, failed, stages: none, revision: revision(), uncached: [] };
-        }
-
-        const rollback = this.cacheVersion_(this.manifestModel_, this.remoteRoot_, 'rollback');
-        // Protect both sides durably BEFORE committing: a crash may still boot
-        // the old persisted manifest until the new one has been stored.
-        const previousRollback = this.cacheRollback_;
+    private activateUpdate_(model: ManifestModel, plan: UpdatePlan, remoteRoot: string | null): () => Promise<void> {
         const changed = [...plan.changedAssets, ...plan.reconfiguredAssets];
-        let previousSources: ManifestBindingSource[];
-        this.cacheRollback_ = rollback;
-        try {
-            await this.protectCacheVersions_(this.cacheVersion_(pending.model, root, 'current'));
-            previousSources = this.rememberManifestBindings_([...changed, ...plan.removedAssets]);
-            this.setManifest(pending.model);
-        } catch (err) {
-            this.cacheRollback_ = previousRollback;
-            throw err;
-        }
-        if (pending.remoteRoot != null) this.setRemoteRoot(pending.remoteRoot);
+        const previousSources = this.rememberManifestBindings_([...changed, ...plan.removedAssets]);
+        this.setManifest(model);
+        if (remoteRoot != null) this.setRemoteRoot(remoteRoot);
         const outgoing = this.manifestBindings_.heldValues(changed, this.textureRefs_, this.genericRefs_);
         const nextTypes = new Map(changed.map(c => [c.key, c.type]));
         const metadataOnly = new Set(plan.reconfiguredAssets.map(c => c.key));
         for (const source of previousSources) {
             const { key } = source;
-            // A frame can move or change sampler while siblings still use the previous upload.
-            // Its binding is refreshed below. Retire the GPU page only when its bytes actually leave.
+            // A frame can move while siblings still use the previous upload: retire the page only when its bytes leave.
             const page = source.page;
             if (page && (metadataOnly.has(key)
-                || (page.contentHash && pending.model.assetByPath(page.path)?.contentHash === page.contentHash))) continue;
+                || (page.contentHash && model.assetByPath(page.path)?.contentHash === page.contentHash))) continue;
             const sameFile = nextTypes.get(key) === source.type
                 && sceneBindingBase(this.handleLoadKey_(source.type, source.ref)) === sceneBindingBase(source.path);
             this.endManifestResidency_(source, sameFile);
         }
-        // A newer check staged while this one downloaded stays staged.
-        if (this.pendingUpdate_ === pending) this.pendingUpdate_ = null;
-        for (const c of changed) {
-            const values = outgoing.get(c.key);
-            if (values) {
-                for (const { value: oldValue, profile } of values.values()) {
-                    const bindingRef = this.replacementBinding_(c.type, c.key, profile);
-                    this.fireInvalidate_({ ref: c.key, type: c.type, oldValue, ...(bindingRef && { bindingRef }) });
+        return async () => {
+            for (const c of changed) {
+                const values = outgoing.get(c.key);
+                if (values) {
+                    for (const { value: oldValue, profile } of values.values()) {
+                        const bindingRef = this.replacementBinding_(c.type, c.key, profile);
+                        this.fireInvalidate_({ ref: c.key, type: c.type, oldValue, ...(bindingRef && { bindingRef }) });
+                    }
+                } else {
+                    this.fireInvalidate_({ ref: c.key, type: c.type });
                 }
-            } else {
-                this.fireInvalidate_({ ref: c.key, type: c.type });
             }
-        }
-        for (const c of changed) this.fireSourceChanged_(c.key);
-        if (changed.length) this.track_(this.rebuildChangedFiles_(changed.map(c => c.key)));
-        // The update is applied when the asset graph agrees with the manifest —
-        // not when the manifest was swapped. Bindings converge on a frame, which
-        // an app that is not ticking would never reach from here.
-        await this.assetGraphSettled();
-        const persisted = this.persistActiveManifest_(pending.manifestJson);
-        // Until storage accepts the new manifest, the previous next-launch
-        // version AND its rollback must remain pinned across subsequent updates.
-        if (persisted === true) {
-            this.cacheLaunch_ = this.cacheVersion_(pending.model, root, 'retained');
-            this.cacheLaunchRollback_ = rollback ? { ...rollback, reason: 'retained' } : null;
-        }
-        await this.protectCacheVersions_().catch(e => log.warn('asset', 'updated content is protected but its cache index could not be refreshed', e));
-        if (persisted !== true) {
-            log.warn('asset', persisted === false
-                ? 'applyUpdate: the update runs now, but was not stored — the next launch starts on the previous version'
-                : 'applyUpdate: no persistence key (restorePersistedUpdate was never called), so the next launch starts on what shipped');
-        }
-        return {
-            ok: true, updated: changed.length, failed: [], revision: revision(), uncached,
-            stages: { verified: true, applied: true, persisted, cached: cacheable ? uncached.length === 0 : null },
+            for (const c of changed) this.fireSourceChanged_(c.key);
+            if (changed.length) this.track_(this.rebuildChangedFiles_(changed.map(c => c.key)));
+            // Applied means the asset graph agrees with the manifest; a ticking app is not needed to get there.
+            await this.assetGraphSettled();
         };
     }
 
@@ -1718,183 +1304,36 @@ export class Assets {
 
     /** Which revision runs, which one the next launch starts on, and what is staged. */
     updateStatus(): UpdateStatus {
-        const pending = this.pendingUpdate_;
-        const plan = pending ? this.planUpdate_(pending.model, pending.remoteRoot) : null;
-        return {
-            revision: this.manifestModel_?.revision() ?? null,
-            persistedRevision: this.persistedRevision_(),
-            staged: plan ? {
-                revision: plan.toRevision, assets: plan.downloadFiles.length, bytes: plan.totalBytes,
-            } : null,
-            applying: this.applying_ > 0,
-        };
-    }
-
-    private cacheVersion_(model: ManifestModel | null, root: string | undefined, reason: CacheVersion['reason']): CacheVersion | null {
-        if (!model) return null;
-        const urls = new Set<string>();
-        for (const { group, asset } of model.entries()) {
-            if (model.bundleMode(group) !== 'remote') continue;
-            for (const file of physicalAssetFiles(asset)) {
-                if (!root && !/^https?:\/\//i.test(file.path)) continue;
-                const url = this.backend.resolveUrl(remoteAssetUrl(file.path, root));
-                if (/^https?:\/\//i.test(url)) urls.add(url);
-            }
-        }
-        const keys = [...urls];
-        return { revision: model.revision() ?? contentHashHex(encodeUtf8(JSON.stringify(keys))), reason, keys };
-    }
-
-    private async protectCacheVersions_(current?: CacheVersion | null): Promise<void> {
-        if (!isPlatformInitialized()) return;
-        const cache = contentCacheFor(getPlatform());
-        if (cache.capability() !== 'managed') return;
-        this.cacheOwner_ ??= `assets:${this.persistKey_ ?? this.remoteRoot_ ?? 'package'}`;
-        this.cacheLaunch_ ??= this.cacheVersion_(this.manifestModel_, this.remoteRoot_, 'retained');
-        const versions = [current ?? this.cacheVersion_(this.manifestModel_, this.remoteRoot_, 'current'),
-            this.cacheRollback_, this.cacheLaunch_, this.cacheLaunchRollback_];
-        for (const update of [this.pendingUpdate_, this.activeUpdate_]) if (update) {
-            versions.push(this.cacheVersion_(update.model, update.remoteRoot ?? undefined, 'pending'));
-        }
-        await cache.protect(this.cacheOwner_, versions.filter((v): v is CacheVersion => v !== null));
+        return this.updater_.updateStatus();
     }
 
     /** Disk cache statistics, distinct from texture/audio residency budgets.
      * A scan reconciles interrupted writes/deletes; unknown files stay pinned. */
-    async diskCacheReport(rescan = false): Promise<ContentCacheReport> {
-        if (!isPlatformInitialized()) return { capability: 'unavailable', usedBytes: null, indexBytes: null,
-            protectedBytes: null, reclaimableBytes: null, entries: [], versions: [] };
-        // Keep in-memory protection even at quota: requiring an index write
-        // before showing/cleaning a full disk would make it impossible to free.
-        await this.protectCacheVersions_().catch(e => log.warn('asset', 'cache protection is active but its index could not be stored', e));
-        return { ...await contentCacheFor(getPlatform()).report(rescan), owner: this.cacheOwner_ ?? undefined };
+    diskCacheReport(rescan = false): Promise<ContentCacheReport> {
+        return this.updater_.diskCacheReport(rescan);
     }
 
     /** Preview by default; execution recomputes LRU against current protections. */
-    async cleanDiskCache(budgetBytes: number, execute = false): Promise<CacheCleanupResult> {
-        if (!Number.isSafeInteger(budgetBytes) || budgetBytes < 0) throw Error('cache budget must be a non-negative safe integer');
-        await this.diskCacheReport();
-        if (!isPlatformInitialized()) return { report: await this.diskCacheReport(), budgetBytes,
-            candidates: [], releaseBytes: 0, remainingBytes: null, budgetMet: null, removed: [], failed: [] };
-        const result = await contentCacheFor(getPlatform()).cleanup(budgetBytes, execute);
-        result.report.owner = this.cacheOwner_ ?? undefined;
-        return result;
+    cleanDiskCache(budgetBytes: number, execute = false): Promise<CacheCleanupResult> {
+        return this.updater_.cleanDiskCache(budgetBytes, execute);
     }
 
     /** Keep an older downloaded build, independently of the rolling rollback. */
-    async retainDiskCacheVersion(revision: string, retain = true): Promise<ContentCacheReport> {
-        await this.diskCacheReport();
-        if (!isPlatformInitialized() || !this.cacheOwner_) throw Error('cache management unavailable');
-        const cache = contentCacheFor(getPlatform());
-        await cache.retainVersion(this.cacheOwner_, revision, retain);
-        return { ...await cache.report(), owner: this.cacheOwner_ };
-    }
-
-    /** Download one changed asset's bytes from its delivery source (remote → CDN
-     *  url against `root`, else the normal resolved path) and verify the content
-     *  hash. Null on success, else the failure reason. Uses the PENDING manifest +
-     *  root — phase 1 runs before the swap. */
-    private async fetchAndVerify_(
-        c: UpdateFile, model: ManifestModel, root: string | undefined,
-    ): Promise<{ url: string; failure?: AssetDownloadFailure['reason']; cache?: 'stored' | 'failed' | 'unsupported' }> {
-        const mode = model.bundleMode(c.group);
-        const remote = mode === 'remote';
-        // An export with hot update configured does not pack; a manifest that does
-        // was built for a package that is not updated, and is refused rather than
-        // fetched as files that do not exist.
-        if (c.kind === 'pack') return { url: c.path, failure: 'packed' };
-        // The candidate supplies a staged path. Resolving it against the active
-        // manifest would send a move from CDN to package back to the old CDN.
-        const path = remote ? remoteAssetUrl(c.path, root) : c.path;
-        const url = this.transport_.resolveUrl(path);
-        try {
-            if (mode === 'lazy') await this.mountSubpackage_(c.group);
-            const buf = await this.transport_.fetchBinary(url);
-            if ((c.kind === 'streamTail' && c.size > 0 && buf.byteLength !== c.size)
-                || (c.contentHash && contentHashHex(new Uint8Array(buf)) !== c.contentHash)) {
-                return { url, failure: 'integrity' };
-            }
-            // Verified, content-addressed bytes go to the disk cache keyed by the
-            // immutable CDN url, so the next launch reads them offline. A refused
-            // write does not fail the update; it is reported as not cached.
-            return { url, cache: remote ? await platformWriteCacheFile(url, buf) : undefined };
-        } catch {
-            return { url, failure: 'fetch' };
-        }
+    retainDiskCacheVersion(revision: string, retain = true): Promise<ContentCacheReport> {
+        return this.updater_.retainDiskCacheVersion(revision, retain);
     }
 
     /**
-     * Remember a storage key under which {@link applyUpdate} persists the active
-     * manifest, and immediately restore any manifest a prior run persisted there —
-     * so a returning player boots straight onto the updated content, even offline.
-     * Returns true if a persisted manifest was found and made active. Call at
-     * boot, before the first scene loads.
+     * Persist future updates under `key` and restore one a prior run stored, so boot works offline. Returns true if
+     * one was made active. Call before the first scene loads.
      */
     restorePersistedUpdate(key: string): boolean {
-        this.persistKey_ = key;
-        // What this package shipped: an update stored against any other package is
-        // older than what the player now has installed.
-        this.shippedRevision_ = this.manifestModel_?.revision() ?? null;
-        const raw = platformGetStorageItem(key);
-        if (!raw) return false;
-        try {
-            const parsed = JSON.parse(raw) as { manifest: AddressableManifest; remoteRoot?: string | null; base?: string | null; cacheRollback?: CacheVersion | null };
-            if (parsed.base === undefined || parsed.base !== this.shippedRevision_) {
-                log.info('asset', `a stored update (${parsed.manifest?.revision ?? '?'}) was made for another package `
-                    + `(${parsed.base ?? 'unknown'}, this one ships ${this.shippedRevision_ ?? 'none'}) — starting on what shipped`);
-                platformRemoveStorageItem(key);
-                return false;
-            }
-            this.setManifest(parsed.manifest);
-            if (parsed.remoteRoot) this.setRemoteRoot(parsed.remoteRoot);
-            if (parsed.cacheRollback && typeof parsed.cacheRollback.revision === 'string'
-                && Array.isArray(parsed.cacheRollback.keys) && parsed.cacheRollback.keys.every(k => typeof k === 'string')) {
-                this.cacheRollback_ = { ...parsed.cacheRollback, reason: 'rollback' };
-                this.cacheLaunchRollback_ = { ...this.cacheRollback_, reason: 'retained' };
-            }
-            void this.protectCacheVersions_().catch(e => log.warn('asset', 'cache protection could not be persisted', e));
-            return true;
-        } catch (e) {
-            log.warn('asset', 'failed to restore persisted manifest', e);
-            return false;
-        }
-    }
-
-    /** True once stored and read back; a store can drop a write without throwing.
-     *  Null with no persistence key. */
-    private persistActiveManifest_(json: AddressableManifest): boolean | null {
-        if (!this.persistKey_) return null;
-        const value = JSON.stringify({ manifest: json, remoteRoot: this.remoteRoot_ ?? null, base: this.shippedRevision_, cacheRollback: this.cacheRollback_ });
-        try {
-            platformSetStorageItem(this.persistKey_, value);
-            return platformGetStorageItem(this.persistKey_) === value;
-        } catch (e) {
-            log.warn('asset', 'failed to persist updated manifest', e);
-            return false;
-        }
-    }
-
-    private persistedRevision_(): string | null {
-        const raw = this.persistKey_ ? platformGetStorageItem(this.persistKey_) : null;
-        if (!raw) return null;
-        try {
-            return (JSON.parse(raw) as { manifest?: AddressableManifest }).manifest?.revision ?? null;
-        } catch {
-            return null;
-        }
+        return this.updater_.restorePersistedUpdate(key);
     }
 
     /**
-     * Preload an explicit list of refs (`@uuid:` or paths) through the typed
-     * loaders, warming every cache with bounded concurrency and progress.
-     * This is the streaming prefetch primitive: point it at the next area's
-     * assets while gameplay continues, and the eventual real loads hit warm
-     * caches (or revive resident textures) instead of the network.
-     *
-     * Asset types come from the manifest, catalog or project index when known,
-     * falling back to file-extension matching against registered loaders. Refs whose
-     * type can't be determined or that fail to resolve or load are reported
-     * in `failed`. A thrown progress callback or an asset realm reset rejects the batch.
+     * Warm the caches for `refs` with bounded concurrency. Types come from the manifest, catalog or extension;
+     * refs that fail are reported in `failed`. A throwing progress callback or realm reset rejects the batch.
      */
     async preload(
         refs: ReadonlyArray<string>,
@@ -2106,10 +1545,7 @@ export class Assets {
             });
         };
 
-        // Build task thunks instead of starting the promises eagerly — the
-        // worker pool below calls them one at a time per slot so a scene
-        // with hundreds of assets doesn't saturate the network or tie up
-        // image decoders all at once.
+        // Thunks, not started promises: the pool below bounds concurrent fetches and decodes.
         const tasks: Array<() => Promise<void>> = [];
         /**
          * One task per path. The receipt is recorded only when the acquire
@@ -2504,12 +1940,8 @@ export class Assets {
     }
 
     /**
-     * Release a material obtained via {@link loadMaterial}, addressed by its
-     * handle (materials are tracked by handle, not ref, in the scene manager).
-     * Routes through the shared refcount + cache path so a material shared by
-     * two scenes survives until its last owner releases it, and the cache never
-     * hands the next load a destroyed handle. Destroying the handle directly
-     * (bypassing this) would strand a dead handle in the material cache.
+     * Release a material from {@link loadMaterial} by handle. Always release through here: destroying the handle
+     * directly strands it in the cache.
      */
     releaseMaterial(handle: number): void {
         const path = this.handlePaths_.get('material')?.get(handle);
@@ -2622,7 +2054,7 @@ export class Assets {
         const handle = (era.value as { handle?: unknown } | null)?.handle;
         if (typeof handle === 'number' && era.loader.fieldBinding !== 'source') {
             this.handlePaths_.get(type)?.delete(handle);
-            if (type === 'mesh') this.forgetMeshOwner_(handle);
+            if (type === 'mesh') this.recovery_.forgetMesh(handle);
         }
         disposeAll([
             () => era.loader.unload?.(era.value),
@@ -2631,26 +2063,8 @@ export class Assets {
     }
 
     /**
-     * Drop every internal cache entry for `ref` so the next `loadTexture` /
-     * `loadMaterial` / ... fetches fresh bytes. Call this when the source
-     * file changed on disk (hot reload).
-     *
-     * Any GPU handle that was already handed out stays valid and keeps
-     * rendering — that's the caller's concern to release. The next load
-     * produces a brand-new handle from the updated bytes; the old handle
-     * is evicted from the cache but not freed, so currently-rendering
-     * entities don't flicker.
-     *
-     * If any cache held `ref`, invokes every listener registered via
-     * `onInvalidate` with the original ref. Listeners that throw are
-     * caught and logged — one bad subscriber can't prevent other
-     * subscribers from observing the invalidation.
-     *
-     * What was BUILT from `ref` ends too. The plan is read BEFORE anything is
-     * dropped, and walked deepest-first with each group awaiting the one before
-     * it: a parent re-prepared too early acquires the era it already had.
-     *
-     * Returns true if any cache held `ref` itself.
+     * Drop cached entries for `ref` after its source changed, rebuild what was built from it (deepest first) and
+     * notify {@link onInvalidate}. Handles already given out stay valid. Returns true if `ref` was cached.
      */
     invalidate(ref: string): boolean {
         return this.invalidateMany([ref]).has(ref);
@@ -2712,11 +2126,8 @@ export class Assets {
     }
 
     /**
-     * Resolves when every propagation started so far has landed.
-     *
-     * The ASSET graph only. What reads it — a component bound to a handle — is
-     * the second barrier, and it moves on a frame rather than here: see the
-     * live-binding coordinator's `settled`.
+     * Resolves when every propagation started so far has landed in the asset graph. Component rebinding happens a
+     * frame later (the live-binding coordinator's `settled`).
      *
      * @internal
      */
@@ -2963,15 +2374,7 @@ export class Assets {
         }
     }
 
-    /**
-     * Subscribe to cache invalidations. The listener fires once per
-     * successful `invalidate(ref)` call with the original ref (not the
-     * resolved path). Returns an unsubscribe function.
-     *
-     * Typical use: a scene-graph controller or renderer that holds cached
-     * handles for assets — subscribe to re-bind / re-load on hot reload
-     * so stale GPU handles stop being rendered.
-     */
+    /** Subscribe to cache invalidations, called with the original ref. Returns an unsubscribe function. */
     onInvalidate(listener: InvalidateListener): () => void {
         this.invalidateListeners_.add(listener);
         return () => {
@@ -3161,13 +2564,11 @@ export class Assets {
                     const generations = this.genericRefs_.drain();
                     disposeAll(generations, ({ value }) => this.retire_(value));
                 },
-                () => disposeAll([...this.borrowedMeshes_], handle => this.releaseBuiltMesh(handle)),
-                () => disposeAll([...this.builtMeshes_.keys()], handle => this.releaseBuiltMesh(handle)),
-                () => disposeAll([...this.builtTextures_], handle => this.releaseBuiltTexture(handle)),
+                ...this.recovery_.releaseSteps(),
                 () => this.refCounter_?.clear(),
             ], dispose => dispose());
         } finally {
-            this.meshOwners_ = undefined;
+            this.recovery_.forgetOwners();
             this.surfaceUses_.clear();
             this.handlePaths_.clear();
             this.entityScopes_ = new EntityAssetScopes(this.leaseForBinding.bind(this));
@@ -3184,12 +2585,9 @@ export class Assets {
     }
 
     /**
-     * What the textures this realm loaded became on the GPU, and which compressed
-     * formats the device samples at all. @experimental
+     * What this realm's textures became on the GPU, and which compressed formats the device samples.
      *
-     * The upload half; what the BUILD shipped is the cook's own record. A realm
-     * that plays source images still answers `deviceFormats` — the capability a
-     * cooked payload would meet here.
+     * @experimental
      */
     textureFormatReport(): TextureFormatReport {
         return this.textureLoader_.formatReport();
@@ -3280,28 +2678,16 @@ export class Assets {
     }
 
     /**
-     * The load path a ref resolves to — resolver plus addressable Catalog,
-     * the same two steps every typed load performs. This is the key a loader
-     * registers a data asset under, so runtime stores keyed by registration
-     * path (FSM/BT/timeline/tilemap via `resolveAssetKey`) must look up with
-     * THIS: `resolveRef` alone diverges once the Catalog carries mappings.
+     * The path a ref resolves to (resolver, then Catalog): the key loaders register data assets under, so
+     * registry lookups must use it rather than `resolveRef`.
      */
     resolveLoadPath(ref: string): string {
         return this.resolveLoadPath_(ref);
     }
 
     /**
-     * Canonical path-resolution for all typed load methods.
-     * Runs the AssetRefResolver first so `@uuid:...` refs map to their real
-     * project path, then applies the addressable Catalog for any further
-     * indirection. If the resolver returns null (unknown UUID), we fall back
-     * to the Catalog on the original ref — the loader will 404 with a clear
-     * error rather than silently succeeding on a nonsense URL.
-     *
-     * Historically each load method called `this.catalog.resolve(ref)`
-     * directly, which completely bypassed the AssetRefResolver. Editors that
-     * serialized asset refs as `@uuid:...` could never resolve them at load
-     * time — textures silently rendered white. This helper closes that gap.
+     * Path resolution for every typed load: the AssetRefResolver, then the Catalog. An unknown UUID falls back to
+     * the raw ref so the loader fails visibly.
      */
     private resolveLoadPath_(ref: string): string {
         if (sceneBindingBase(ref) !== ref) return bindingFile(ref);
@@ -3309,13 +2695,7 @@ export class Assets {
         // non-URL ref into one (the play realm prefixes an origin), so a ref that
         // has nothing to resolve has to say so before resolution, not after.
         if (isBuiltinAssetRef(ref)) return ref;
-        // A `remote`-group asset (per the active addressable manifest) resolves to
-        // its CDN url — so a scene @uuid ref to a remote asset loads from, and
-        // hot-updates with, the CDN, not just loadGroup'd DLC assets. Gated on a
-        // remote root being set, so same-origin realms (editor Play, a build with
-        // no CDN) keep their normal resolver + base-prefixing untouched. It is
-        // the one step that carries a REVISION, which is why identity stops
-        // short of it.
+        // Remote assets resolve to their CDN url, so they hot-update. It carries a revision, so identity stops short of it.
         const remote = this.remoteAssetPath_(ref);
         if (remote != null) return remote;
         // Deliberately NOT assetIdentity_: for a remote-group asset that answers
@@ -3595,11 +2975,7 @@ export class Assets {
     }
 
     /**
-     * What THIS realm publishes for a ref-bound asset — the answer a runtime
-     * lookup reads, and the only copy of it.
-     *
-     * By the ref as spelled or the path it resolves to: a slot answers to both,
-     * so a lookup site need not know which spelling a scene serialized.
+     * What this realm publishes for a ref-bound asset, by the ref as spelled or the path it resolves to.
      *
      * @internal
      */
@@ -3699,10 +3075,8 @@ export class Assets {
     }
 
     /**
-     * Every asset of this realm whose CURRENT era took `ref` — the reverse of
-     * {@link dependenciesOf}, walked from the eras so there is no table to keep.
-     * By canonical identity: a receipt says what the acquisition ASKED for (a
-     * `@uuid:` ref, a document-relative path) and a change names a file.
+     * Every asset whose current generation took `ref`, by canonical identity (the reverse of
+     * {@link dependenciesOf}).
      *
      * @internal
      */
@@ -3713,10 +3087,7 @@ export class Assets {
     }
 
     /**
-     * Every asset of this realm that ACQUIRED this one — the edge to follow once
-     * the walk is past the file that changed. A source read is NOT one: those
-     * bytes are exactly as their reader read them, and what ended here is this
-     * asset's own generation.
+     * Every asset that acquired this one: the edge to follow past the changed file. Source reads are not edges.
      *
      * @internal
      */

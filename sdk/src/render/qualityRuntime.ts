@@ -107,12 +107,8 @@ export function installQuality(app: App, config: QualityConfig, authoredMsaa: nu
         check();
         powerTimer = setInterval(check, 5000);
     }
-    // The interval is the platform clock's, edge to edge, so it holds what the display made the loop wait; the frame's
-    // own run is the loop's reading of it, and the GPU's is the renderer's. A native run also holds the wait for a
-    // swapchain image, which grows with the GPU's load: left in, a GPU that is behind reads as a CPU that is. And it
-    // misses the driver's own CPU work in the present that follows the run (a GLES swap, Adreno's Vulkan present): left
-    // out, a frame the driver's CPU held up reads as one the GPU did, and resolution is lowered for nothing — with no GPU
-    // timer to say otherwise, which is the case on those very devices.
+    // Interval is edge to edge on the platform clock. Swapchain wait is excluded from the run (it grows with GPU load)
+    // and present-time CPU work is included, or CPU stalls read as GPU ones.
     const stop = app.onFrameEnd(() => {
         const pipeline = app.pipeline;
         const screenFrame = pipeline?.completedScreenFrames ?? 0;

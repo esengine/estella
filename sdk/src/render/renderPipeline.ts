@@ -197,11 +197,8 @@ export class RenderPipeline {
     }
 
     /**
-     * Register geometry a plugin draws into the SCREEN overlay rather than into a
-     * camera — the sibling of {@link addPreFlushCallback}, separate for the same
-     * reason the two collects are: a callback that ran in both would put the same
-     * glyph in each list. Runs between the overlay's collect and its pass.
-     * An owner scopes both drawing and retention to its current registry for the lifetime of the app.
+     * Draw plugin geometry into the screen overlay, between the overlay's collect and its pass. An owner scopes it
+     * to its current registry.
      */
     addScreenOverlayCallback(
         cb: PassCallback,
@@ -211,13 +208,7 @@ export class RenderPipeline {
         return this.screenOverlayCallbacks_.add(cb, still, owner);
     }
 
-    /**
-     * Run what plugins registered to draw just before the frame flushes (glyph
-     * quads, today). {@link submitScene} calls this in the middle of its own
-     * sequence; a host that owns its render loop in C++ — the native one — calls
-     * it directly at the same point, between collecting the scene and flushing,
-     * so text lands in the same frame either way.
-     */
+    /** Run plugin pre-flush draws (glyph quads). The native host calls this between collect and flush. */
     runPreFlushCallbacks(registry: { _cpp: CppRegistry }, viewProjection?: Float32Array): void {
         for (const entry of this.preFlushCallbacks_.entries) {
             if (drawsIn(entry, registry._cpp)) entry.draw(registry, viewProjection);

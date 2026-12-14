@@ -2,19 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  sight.ts
- * @brief What a viewer can see in a 2D scene: the walls that block a line, and the things that are hidden while a wall stands between.
- *
- * @details A lit sprite behind a wall is already dark, because the wall's `ShadowCaster2D` shadows the light that would show it. Everything that
- *          is not lit is not: an enemy drawn unlit, its health bar, a pickup glowing on its own. So the same walls are read again here as a
- *          test on the CPU, `segmentBlocked`, and two components use it. `SightViewer` is an eye (the player); `SightTarget` goes on a sprite that
- *          should not be seen unless some viewer has a clear line to it, and eases to `hiddenOpacity` while none does. The viewer's own `radius`
- *          is how far it sees (0: as far as the line is clear).
- *
- *          A caster that contains the viewer or the target blocks nothing for that pair: standing in a bush you see out of it, and a thing in a
- *          wall's own footprint is seen from outside. The test is segment against edge, so its cost is viewers times targets times the edges near
- *          the line, which is what a few hundred targets and a village of walls cost on a phone. It runs in play only.
- *
- *          A sprite carries one fade: do not put a `SightTarget` and a `CoverFade` on the same sprite.
+ * @brief 2D line of sight: a `SightTarget` fades out while no `SightViewer` has a clear line to it. Play only.
+ * @details Same walls as `ShadowCaster2D`; a caster containing either end blocks nothing for that pair. Do not put
+ *          both `SightTarget` and `CoverFade` on a sprite.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

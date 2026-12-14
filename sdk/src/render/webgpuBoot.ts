@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/**
- * @file  Getting a WebGPU device before the module exists.
- *
- *        The wasm side reads `Module.preinitializedWebGPUDevice` synchronously,
- *        so the device has to be acquired first — and acquiring it is the same
- *        four steps wherever a host boots the engine: is it asked for, is there
- *        an adapter, which optional features does it offer, and where do its
- *        validation errors go. A host that writes those out itself gets a
- *        different subset right, and the ones it misses surface as a texture
- *        that never loaded or a pass that silently drew nothing.
- */
+/** @file  Acquires the WebGPU device before the wasm module exists, the same way for every host. */
 import { engineWebGPUFeatures } from './webgpuFeatures';
 
 /** What a project asks for. `auto` takes WebGPU where the machine has it. */
@@ -58,11 +48,7 @@ const gpuOf = (): GpuLike | undefined =>
     (globalThis.navigator as unknown as { gpu?: GpuLike } | undefined)?.gpu;
 
 /**
- * A device for `requested`, or null to fall back to WebGL2 — a project that asks
- * for WebGPU still runs on a browser without it, which is the only behaviour a
- * shipped game can have. `onError` takes Dawn's uncaptured validation messages,
- * which are dropped in silence without a listener.
- *
+ * A device for `requested`, or null to fall back to WebGL2. `onError` receives uncaptured validation errors.
  * @beta
  */
 export async function acquireWebGPUDevice(

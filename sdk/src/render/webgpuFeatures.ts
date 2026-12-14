@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/**
- * @file  What the engine needs a WebGPU device to be created with.
- *
- *        A feature the adapter offers is unusable until the device asked for it,
- *        and the refusal arrives late and quietly: `createTexture` throws, the
- *        asset loader logs a warning, and the frame draws the white placeholder.
- *        So every host that acquires a device asks the same question here rather
- *        than each remembering its own list.
- */
+/** @file  The optional features a WebGPU device is created with; unrequested ones fail late and silently. */
 
 /** Optional device features the engine uses when the adapter has them. */
 export const ENGINE_WEBGPU_FEATURES = [

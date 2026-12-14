@@ -2,20 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    textureStreaming.ts
- * @brief   Holds each mesh texture at the size its views need, within the quality level's budget.
- *
- * @details The renderer says, for every texture a scene view drew a mesh with, how many texels across it needs for a texel to be about
- *          a pixel there (MeshPlugin, read through `renderer_takeTextureWants`). Four times a second this turns that into a size per
- *          texture — the next power of two above the need, never below `minEdge` nor above the file — and moves the textures that are
- *          the wrong size: decoded again from their file at the new size and put behind the same handle, so every material and
- *          renderer holding the handle sees it at once. A texture grows as soon as it is needed bigger and shrinks only after it has
- *          been needed smaller for a while, so a camera passing by does not make it go back and forth.
- *
- *          What it streams: textures decoded from a file that only meshes draw. A texture a sprite, a UI element, a tilemap, a particle
- *          or a trail also draws is put back at its size, since nothing measures what those need. A mesh texture is loaded no larger
- *          than 256 texels on a side to begin with (Assets.setTextureStreamingStart); a web build ships a small copy beside it
- *          (pipeline streamTail.ts), which is what is fetched then, so the file itself is downloaded only once a view needs more. A
- *          KTX2 file is cut at a level and not decoded again.
+ * @brief   Holds each mesh-only texture at the size its views need, within the quality budget.
+ * @details Four times a second sizes follow the renderer's texel wants (power of two, >= `minEdge`), growing at
+ *          once and shrinking late, behind the same handle. Textures other passes draw stay full size.
  */
 import type { App, Plugin } from '../app/app';
 import { PluginInstallations } from '../app/pluginInstallations';

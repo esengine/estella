@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    materialGraph.ts
- * @brief   Material Graph → `.esshader` compiler (REARCH_MATERIAL §4.4, P5).
- * @details A material graph is a **visual frontend that generates a `.esshader`**, not a parallel
- *          pipeline: `compileMaterialGraph` emits GLSL whose backend is the same ShaderParser
- *          path (`compileEsshader` → MaterialConstants block + sampler units + variants). Const /
- *          texture nodes become `#pragma param`s, so a graph's inputs are ordinary, reflected,
- *          editable material parameters — one reflection model for hand-written and graph shaders
- *          alike. The vertex stage is fixed (2D bakes the transform into the batch vertices); the
- *          programmable surface is the fragment, which this compiler builds by topologically
- *          walking the node DAG from the output.
- *
- * @beta   Pre-1.0: the material-graph node set and serialized shape may still change.
+ * @brief   Compiles a material graph into a `.esshader`, so graphs share the ShaderParser path and reflection.
+ * @details Const and texture nodes become params; only the fragment stage is programmable.
+ * @beta   The node set and serialized shape may change.
  */
 
 /** A node's GLSL output type. Determines how it combines and how it promotes to fragColor. */
@@ -109,11 +101,8 @@ interface Emitted {
 }
 
 /**
- * Compile a material graph into a `.esshader` source string (assembled by the engine's
- * ShaderParser like any hand-written shader). Emits BOTH stage languages — the GLSL fragment
- * and its `#pragma fragment wgsl` twin — from one DAG walk, so a graph material runs on
- * either backend. Throws on a missing node/input, a cycle, an unknown node type, or an
- * output root that isn't an `output` node.
+ * Compile a graph into `.esshader` source with GLSL and WGSL fragments. Throws on missing nodes or inputs,
+ * cycles, unknown node types or a root that is not `output`.
  */
 export function compileMaterialGraph(source: MaterialGraph, resolve?: SubgraphResolver): string {
   const graph = resolve ? flattenSubgraphs(source, resolve) : source;
@@ -664,11 +653,8 @@ export function subgraphRefs(graph: MaterialGraph): string[] {
 }
 
 /**
- * Replace every `subgraph` node with the nodes of the graph it names, so the compiler only ever sees
- * plain nodes. An unconnected input becomes a literal (the subgraph's default, or the using node's
- * `in_<name>`); a connected one is the wire itself. Ids and explicit param names are prefixed with the
- * using node's id, so one subgraph used twice makes two independent copies — not one shared param.
- * Throws on a missing subgraph, a subgraph that contains itself, or nesting past 8 levels.
+ * Inline every `subgraph` node; ids and param names are prefixed by the using node so copies are independent.
+ * Throws on a missing or self-containing subgraph, or nesting past 8.
  */
 export function flattenSubgraphs(graph: MaterialGraph, resolve: SubgraphResolver, stack: readonly string[] = []): MaterialGraph {
   if (!graph.nodes.some((n) => n.type === 'subgraph')) return graph;
@@ -776,13 +762,8 @@ export interface ExtractedSubgraph {
 }
 
 /**
- * Turn the nodes @p ids into a subgraph, and put one node using it in their place.
- *
- * Every wire from outside into the selection becomes an input (one per source node, named after the
- * slot it fed), and the one selected node that something outside reads becomes the result. Throws if
- * there is not exactly one such node — a subgraph has one result — or if the selection holds the
- * output. A node's own param names carry over unchanged; the subgraph node prefixes them, so a
- * material that set `u_tint` now finds it as `<node>_u_tint`.
+ * Replace the nodes `ids` with one subgraph node: outside wires become inputs and the single externally read
+ * node the result. Throws unless there is exactly one, or if the selection holds the output.
  */
 export function extractSubgraph(g: MaterialGraph, ids: readonly string[], ref: string, name = 'Subgraph'): ExtractedSubgraph {
   const chosen = new Set(ids);

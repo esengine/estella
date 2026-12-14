@@ -109,10 +109,8 @@ function ortho(l: number, r: number, b: number, t: number): Float32Array {
 
 export const TextureAtlas = {
     /**
-     * Draws `sources` (texture handles) onto one new canvas and returns where each landed. Call it
-     * from a `Schedule.Update` system, not a draw callback. Null while the renderer is not up yet;
-     * throws when a handle has no size or the textures do not fit. Keep the sources alive: a device
-     * loss draws the canvas again from them.
+     * Draw `sources` (texture handles) onto one atlas canvas and return each placement. Call from a Update system.
+     * Null before the renderer is up; throws on unsized or oversized input. Keep sources alive for device loss.
      * @experimental
      */
     pack(sources: readonly number[], options: TextureAtlasOptions = {}): TextureAtlasHandle | null {

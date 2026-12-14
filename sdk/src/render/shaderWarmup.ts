@@ -45,11 +45,9 @@ export function isShaderWarming(app: App): boolean {
 }
 
 /**
- * Tells {@link warmShaders} that part of the scene is still being made while `busy` answers true: a ground whose pages are being painted, a field
- * whose cells are being grown. What is made later draws with shaders nothing has asked for yet, and a warm-up that stopped at the first quiet
- * frames opened on a scene that then filled in. A number is how much is left to make (pages, cells: whatever the maker counts in), which
- * a loading screen can show going down; true is one thing of no size. Render on demand also draws while that work is outstanding.
- * Returns what takes the hold away.
+ * Keep {@link warmShaders} and render-on-demand going while `busy` reports work (true, or a remaining count) that
+ * will need new shaders. Returns the release.
+ *
  * @experimental
  */
 export function holdShaderWarmup(app: App, busy: () => boolean | number): () => void {
@@ -107,11 +105,9 @@ export async function waitForShaderCompiles(
 }
 
 /**
- * Draws the app's frames out of sight until its shaders have finished compiling, so what is shown first is complete.
+ * Draw frames out of sight until shaders (and {@link holdShaderWarmup} work) are done, for a loading screen.
+ * Frames advance the world 0.1 ms, only so the renderer requests the variants.
  *
- * The frames advance the world by a tenth of a millisecond each: they exist to make the renderer ask for the shaders the scene needs (a variant is
- * only asked for when something first draws with it), not to play the game. Meant for a loading screen, before the first visible frame.
- * It also waits for what {@link holdShaderWarmup} says is still being made.
  * @experimental
  */
 export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): Promise<ShaderWarmup> {
@@ -147,11 +143,7 @@ export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): 
             options.onProgress?.(pending, left);
             // Quiet is nothing compiling AND nothing still being made that will ask for more.
             quiet = pending === 0 && left === 0 ? quiet + 1 : 0;
-            // The browser compiles between tasks. If nothing is being made
-            // and the driver has made no progress, polling the queue is enough:
-            // drawing the same incomplete scene at 125 Hz competes with it.
-            // Probe with another real frame at least every 96 ms, including on
-            // backends that advance their queue only at frame boundaries.
+            // The browser compiles between tasks: while nothing progresses, poll the queue and redraw at most every 96 ms.
             unchanged = left === 0 && pending > 0 && pending === previous ? unchanged + 1 : 0;
             await sleep(8);
             const polls = unchanged > 1 ? 11 : 0;

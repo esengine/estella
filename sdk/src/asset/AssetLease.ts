@@ -3,11 +3,7 @@
 /**
  * @file    AssetLease.ts
  * @brief   The receipt for one acquisition, and a scope that holds several.
- *
- * @details A path answers "which asset do I want?". A lease answers "which
- *          instance do I actually hold?" — and only the second one can be given
- *          back correctly once `invalidate()` has made two generations of the
- *          same path live at the same time.
+ * @details A lease names the instance held, so it can be released correctly while two generations of one path live.
  */
 
 import { disposeAll } from '../util/disposeAll';
@@ -73,10 +69,7 @@ export function ownedAssetLease<T>(key: string, generation: number, value: T, di
 /**
  * @brief Everything one owner acquired, released together.
  *
- * @details Holds receipts rather than paths, so unloading releases what was
- *          actually acquired — not what the manifest says this owner would
- *          acquire if it loaded today. A failed acquisition produced no lease,
- *          so there is nothing to release and nothing to guess about.
+ * @details Holds receipts, not paths, so it releases what was actually acquired.
  */
 export class AssetScope {
     private leases_: AssetLease[] = [];

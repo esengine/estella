@@ -11,11 +11,7 @@ import { Material, type MaterialHandle, type ShaderHandle } from './material';
 // Outline/Glow Shader (single-pass, samples 8 neighbors)
 // =============================================================================
 
-// Authored as fragment-only .esshader (the canonical 2D vertex stage is injected,
-// so attribute locations, u_projection, and the batch samplers all follow the
-// engine conventions) with #pragma param reflection — the same modern seam as the
-// builtin templates. The old raw GLSL ES 1.00 pair had no u_projection source and
-// no attribute bindings, and its loose uniforms bypassed the material system.
+// Fragment-only .esshader with `#pragma param`, on the canonical 2D vertex stage.
 const OUTLINE_ESSHADER = `#pragma shader "SpriteOutlineFilter"
 #pragma version 300 es
 #pragma domain Unlit

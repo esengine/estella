@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  vectorPath.ts
- * @brief Polygons, polylines and strokes as geometry a MeshRenderer draws.
- *
- * A path is a list of points. {@link buildPathGeometry} turns it into the triangles of its fill (ear clipping, holes allowed) and of its
- * stroke (a width, a join at every corner, a cap at each end), with an optional feathered edge standing in for anti-aliasing where the
- * quality level draws without multisampling. The result is a {@link MeshRendererGeometry}: a MeshRenderer draws it, sorts it with every other
- * renderable, batches it, and a scene saves it the way it saves any mesh geometry, so a path costs no renderer of its own.
- *
- * Pure: no engine, no DOM. Curves are flattened here ({@link cubicBezier}, {@link quadraticBezier}, {@link circlePoints}) into the points a
- * stroke and a fill take.
+ * @brief Polygons, polylines and strokes as MeshRenderer geometry. Pure.
+ * @details {@link buildPathGeometry} triangulates fill (with holes) and stroke (joins, caps, optional feather).
+ *          Curves are flattened here.
  */
 import type { MeshRendererGeometry } from '../ecs/component';
 import type { Vec2 } from '../types';

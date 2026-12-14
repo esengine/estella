@@ -77,12 +77,8 @@ export interface CookedAtlasInfo {
 }
 
 /**
- * Derive a CatalogEntry's atlas fields from a cook-manifest atlas record.
- * Frame pixels are image-space (y from the page TOP); uv is emitted for
- * flipY-uploaded textures (v origin = image bottom), matching the
- * Sprite/UIVisual `uvOffset`/`uvScale` convention. `pagePath` is the page's
- * fetch identity — the same string every frame of the page shares, so texture
- * loading can collapse them onto one GPU texture.
+ * Atlas fields of a CatalogEntry from a cook record. Frame pixels are top-origin, uv is for flipY uploads;
+ * `pagePath` is shared by all frames of a page so they use one GPU texture.
  */
 export function atlasCatalogFields(
     atlas: CookedAtlasInfo,

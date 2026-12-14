@@ -2,15 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    entityAssetScopes.ts
- * @brief   Resources owned by an entity in one World, registry and asset realm.
- *
- * @details A runtime entity can have no scene; a persistent entity leaves its
- *          scene and keeps rendering. Somebody
- *          has to owe a release for what it is still bound to, and the two
- *          answers that existed were both wrong: the scene's scope is about to
- *          be given back, and the app's never ends while an entity's does.
- *
- *          Despawn, registry departure and asset reset all retire that ownership.
+ * @brief   Assets owned by an entity in one World and realm, for entities that outlive or never had a scene.
+ * @details Despawn, registry departure and asset reset retire the ownership.
  */
 import type { Entity } from '../types';
 import type { World } from '../ecs/world';
@@ -53,7 +46,7 @@ export class EntityAssetScopes {
 
     constructor(readonly leaseForBinding: FieldLeaseLookup = scopeFieldLease) {}
 
-    /** @internal The immutable import settings used to load this scope in this asset realm. */
+    /** @internal The import settings this scope was loaded with. */
     recordTextureInputs(scope: AssetScope, inputs: SceneTextureInputs): void { this.inputsByScope_.set(scope, inputs); }
 
     /** @internal Capture a preparation's inputs before its receipts are handed off. */

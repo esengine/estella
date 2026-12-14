@@ -27,14 +27,8 @@ export function bindAppAssetReferences(app: App, assets: Assets, current: AssetS
 }
 
 /**
- * Bind a World to the asset layer of its App — one call on every core (web,
- * packaged, native). Two things a world needs from it:
- *   * references are dropped when an entity goes;
- *   * an asset PATH written into an engine-backed component at run time
- *     (`cmds.spawn().insert(Sprite, { texture: 'assets/hero.png' })`) is loaded
- *     and replaced by its handle, through the same preload and resolve a scene
- *     file goes through, and held while an entity field uses it.
- * `current` is read at notification time, so a replaced Assets is the one used.
+ * Bind a World to its App's asset layer: drop references when entities go, and load asset paths written into
+ * engine components at run time. `current` is read per notification, so a replaced Assets is used.
  */
 export function bindAssetReferenceTracking(
     world: World, assets: Assets, current: AssetSource, sceneScope?: (entity: Entity) => AssetScope | null,
@@ -57,10 +51,7 @@ export function bindAssetReferenceTracking(
     world.setAssetFieldResolver((entity, component, authored, currentFields) => {
         const source = sources.get(world);
         const live = source?.current();
-        // A core with no resource manager (a headless server, a test world) loads
-        // nothing: asking it to turned every authored path into a failed load with
-        // an Error behind it — 6000 a scene in the scale suite, where the JS heap
-        // budget then failed and a worker ran out of memory.
+        // Without a resource manager (headless server, test world) nothing is loaded, rather than failing every path.
         if (!live || !getResourceManager()) return;
         return resolveAssetFields(world, live, entity, component, authored, currentFields, activeAssets, source?.sceneScope?.(entity));
     });

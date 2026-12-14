@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  groundBlendShader.ts
- * @brief The Model shader, for a rock, a kerb or a foundation that has to stand in the ground rather than on it.
- *
- * @details Where the surface comes close to what stands behind it, it gives way to the picture of that very pixel, so whatever
- *          the ground is drawn with, its layers, its light and its shadows are what the seam fades into, with nothing baked and
- *          nothing to keep in step. The same closeness can bring a second layer up the surface (dirt climbing a rock), and a
- *          vertex colour's red can paint that layer by hand. How close is measured as height above what is behind, not along the
- *          view, so the band does not widen and narrow as the camera tilts. Height is along the world's up, or away from the
- *          centre of the planet the camera is nearest to.
- *
- *          Derived from Model, so a material moved onto it keeps every map and param it had. Such a material is drawn after a copy
- *          of the opaque scene is taken, which is the whole of its cost.
+ * @brief The Model shader for rocks and foundations that blend into the ground behind them.
+ * @details Blends to the opaque scene by height above it (world up, or planet radial), with an optional second
+ *          layer and vertex-red painting. Costs one opaque scene copy.
  */
 import { modelWithoutDetail, modelLine } from './modelDetail';
 import { PERIODIC_NOISE2D_GLSL, SCENE_COPY_GLSL } from './shaderLib';

@@ -32,13 +32,7 @@ export interface BuiltinMeshTemplate {
      * sees; a flat one stays two-sided, or a ground plane disappears from below.
      */
     closed: boolean;
-    /**
-     * The geometry, with its lightmap UV set (`TexCoord1`) already unwrapped: a
-     * bake lays its charts out by that set and the runtime samples the atlas
-     * through it, so both must read the same one, and the template is where it is
-     * made. Without it the renderer has no UV to read a baked atlas by, and a
-     * baked built-in mesh draws as if nothing had been baked.
-     */
+    /** The geometry with `TexCoord1` already unwrapped: the bake lays out and the runtime samples lightmaps by it. */
     build(): MeshData;
 }
 

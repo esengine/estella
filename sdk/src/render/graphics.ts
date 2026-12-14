@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    graphics.ts
- * @brief   Graphics: a retained vector drawing, tessellated once and drawn as often as asked.
- *
- * @details A Graphics records paths and shapes the way a 2D canvas is drawn (a line style, a fill, `moveTo`, `lineTo`, curves, arcs,
- *          rectangles, circles, polygons) and turns them into triangles with the engine's path tessellator (`buildPathGeometry`):
- *          fills of any outline, concave ones included, and strokes with a join at every corner and a cap at each open end. The
- *          triangles are built once, the first time they are drawn after a change, and `flush()` draws them through `Draw.triangles`,
- *          batched with the frame's other shapes. `flush({ x, y, rotation, scale, alpha })` draws the same drawing somewhere else,
- *          turned, scaled or faded, so one shape stands for any number of copies on screen with nothing rebuilt and no texture made:
- *          a hit flash fading out is one Graphics drawn with a falling alpha, not a drawing a frame.
- *
- *          A fill painted between `beginFill` and `endFill` covers every outline drawn in it, a path as much as a rectangle; the line
- *          style strokes what is drawn while it is set. A path takes the style in force when it ends: a new `moveTo`, a change of
- *          style, a shape, `closePath` or a draw ends it.
+ * @brief   A retained 2D vector drawing, tessellated once and flushed any number of times with a transform.
+ * @details Canvas-like calls (line style, fill, paths, shapes). A path takes the style in force when it ends.
  */
 import type { Color, Vec2 } from '../types';
 import { Draw, DRAW_COPY_STRIDE, drawFrameNumber, type DrawTrianglesBuffer } from './draw';

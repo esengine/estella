@@ -32,7 +32,7 @@ const SKIP = /(^|\/)(node_modules|dist|build|third_party|\.git)\/|\.generated\.|
  * states a contract and may need a few more.
  */
 /** Directories whose old comments are already cleaned up, so they are held whole. */
-const CLEAN = ['sdk/src/math/', 'sdk/src/camera/'];
+const CLEAN = ['sdk/src/math/', 'sdk/src/camera/', 'sdk/src/asset/', 'sdk/src/render/'];
 
 const MAX_INLINE_LINES = 3;
 const MAX_DOC_LINES = 4;

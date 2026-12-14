@@ -2,16 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  treeShader.ts
- * @brief The Model shader, for a tree that stands in the wind.
- *
- * @details A tree moves three ways at once: the whole of it leans with a gust, most at its top; each limb rides up and down in its own
- *          time; and its leaves flutter. A mesh says which of these a vertex takes in its second uv, where a tree holds no lightmap:
- *          x is how high up the tree it is (0..1, and 2 more on what flutters), y which limb off the trunk it is on (a whole number)
- *          plus how far along that limb's swing it is (under 1). The `tree` step of a model writes both.
- *
- *          Every amount is a share of the tree's own height, so one material sways a sapling and an oak alike, at any scale a scene is
- *          built in. A tree's place in the world sets its time, so a wood does not nod as one. Derived from Model: a material moved
- *          onto it keeps every map and param it had.
+ * @brief The Model shader for trees in wind: trunk lean, limb bob and leaf flutter.
+ * @details Second uv: x is height 0..1 (+2 for fluttering parts), y is limb number plus its swing share. Amounts
+ *          scale with tree height; written by the `tree` model step.
  */
 import { modelWithoutDetail } from './modelDetail';
 import { TREE_GUST_SCALE, TREE_TIMING_WAVES, VEGETATION_WIND_PARAMS } from './vegetationWind';

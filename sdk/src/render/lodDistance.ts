@@ -2,20 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    lodDistance.ts
- * @brief   A rule that says a distance, as the screen size a LODGroup is told.
- *
- * @details A LODGroup's thresholds are fractions of the screen's height, measured
- *          on the bounding sphere of the geometry it actually draws. A rule a
- *          person writes is a distance — "draw this out to 600 m" — so something
- *          turns one into the other, and it has to use the sphere the engine will
- *          measure: the half-diagonal of the box that holds every level of the
- *          group (`lod::boundingSphere` over `gatherLodLevels`).
- *
- *          A guessed radius is how a chunk comes to vanish in front of the player.
- *          A chunk of a world is as big as what stands in it: a 192 m square with
- *          one group of rocks in a corner has a sphere of a few metres, and a
- *          threshold worked out for the square's own diagonal culled it at a few
- *          percent of the distance its rule named.
+ * @brief   Turns a LOD distance into the screen fraction a LODGroup is told.
+ * @details Uses the sphere the engine measures (`lod::boundingSphere` over the group's levels), not a chunk size.
  */
 
 /** The field of view the distances are meant in. A narrower one draws further, as a zoom should. */

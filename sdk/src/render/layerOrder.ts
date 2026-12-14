@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    layerOrder.ts
- * @brief   How a sorting layer resolves the draws inside it — the JS mirror of
- *          the engine's `DrawList::layerOrder` (src/esengine/renderer/draw).
- *
- * The renderer decides this from two bitmasks and nothing else. Anything that has
- * to AGREE with what was drawn — the editor's picking, a gizmo that ranks
- * overlapping entities, a future runtime hit-test — has to ask the same question
- * of the same two masks, or it answers about a different image than the one on
- * screen. One rule, mirrored once, rather than each caller's idea of "on top".
+ * @brief   JS mirror of `DrawList::layerOrder`, so picking and gizmos agree with what was drawn.
  */
 
 /** How one sorting layer resolves the draws inside it. */
@@ -32,13 +25,7 @@ export function layerVisibleToCamera(layer: number, mask: number): boolean {
     return bit === 0 || (bit & mask) !== 0;
 }
 
-/**
- * The one answer for @p layer, from two masks that are two spellings of the same
- * question. Y-sort is a depth PROJECTED from world Y and depth is the real thing,
- * so a layer declaring both has said two contradictory things: y-sort wins, which
- * is what the engine does, so a project that had it renders as it did. Layers
- * outside 0..31 have no bit and are therefore painter-ordered.
- */
+/** The order of `layer` from the two masks; y-sort wins over depth, and layers outside 0..31 are painter-ordered. */
 export function layerOrderOf(layer: number, ySortMask: number, depthMask: number): LayerOrder {
     const bit = layerBit(layer);
     if ((ySortMask & bit) !== 0) return LayerOrder.YSort;
@@ -47,14 +34,8 @@ export function layerOrderOf(layer: number, ySortMask: number, depthMask: number
 }
 
 /**
- * How far in FRONT a draw sits within its layer — larger is nearer the viewer,
- * so ranking by this descending is "topmost first".
- *
- * The camera looks down -z, so a larger z is nearer; under y-sort the projected
- * depth is world Y inverted (lower on screen = nearer). Painter layers still
- * answer by z because the engine's sort key tie-breaks on it, and a scene that
- * puts one sprite in front of another with z means it — this is exactly the
- * ordering a person sees.
+ * Larger is nearer the viewer within a layer: z, or inverted world Y under y-sort. Painter layers tie-break on z
+ * as the engine's sort key does.
  */
 export function layerFrontness(order: LayerOrder, worldY: number, worldZ: number): number {
     return order === LayerOrder.YSort ? -worldY : worldZ;
@@ -70,13 +51,8 @@ export function clampDrawOrder(order: number): number {
 }
 
 /**
- * The identity a draw presents to the frame once any enclosing `SortingGroup` has had
- * its say — the JS mirror of `RenderFrame::buildSortingGroups` and `pushBatchDraw`.
- *
- * @param groups  Enclosing groups, OUTERMOST first, disabled ones already dropped.
- *
- * The outermost group owns what the frame sees: nothing outside lands between two
- * members, which separate by their own order — or the block's, one nesting in.
+ * The identity a draw presents under enclosing `SortingGroup`s, mirroring `RenderFrame::buildSortingGroups`.
+ * @param groups Outermost first, disabled ones dropped; the outermost owns what the frame sees.
  */
 export function sortingIdentity(
     groups: ReadonlyArray<{ layer: number; order: number }>,
@@ -116,16 +92,8 @@ export interface DrawRank {
 }
 
 /**
- * Positive when @p a ended up in FRONT of @p b — the order the frame resolved,
- * for anything that has to answer "which of these is on top" outside the renderer.
- *
- * The sorting layer normally decides, because a higher layer is simply painted
- * later. Two DEPTH layers are the exception, and not a special case bolted on: a
- * depth layer resolves per PIXEL, so an opaque draw nearer the camera occludes what a
- * later layer puts over it — that is the whole point of the 2.5D opt-in, and it is
- * what a paired pixel check proves (near sprite in the LOWER layer, still in
- * front). Ranking those two by layer would answer with the sprite that the depth
- * buffer rejected.
+ * Positive when `a` ended up in front of `b`. Sorting layer decides, except between two depth layers, which
+ * resolve per pixel so a nearer draw in a lower layer wins.
  */
 export function compareDrawRank(a: DrawRank, b: DrawRank): number {
     if (a.order === LayerOrder.Depth && b.order === LayerOrder.Depth) {

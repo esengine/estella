@@ -2,18 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    compositeBatchPlugin.ts
- * @brief   Draws the parts under a `CompositeBatch` root in a few draws that follow the root wherever it goes.
- *
- * @details The parts stay as authored: scripts find them, colliders collide, the editor picks them; only their
- *          MeshRenderer is switched off, and entities parented to the root draw them instead (see compositeBatch.ts
- *          for how a part is folded). The holders follow rigid motion and uniform scale changes of the root.
- *          A change in the root's scale ratios rechecks which placements its holders can represent.
- *
- *          The pass looks again twice a second. A part added under the root, removed, switched to another mesh or
- *          placed somewhere else in it re-plans the composite, and only the chunks whose members changed are merged
- *          again; an instanced set is rewritten, which copies placements, not vertices. A part that keeps moving
- *          inside the root (a door, a wheel) is let go after a few looks and draws itself, so it never costs a
- *          merge per frame.
+ * @brief   Draws the parts under a `CompositeBatch` root from holders parented to the root.
+ * @details Parts keep their components, only MeshRenderer is off. Changes are rechecked twice a second and only
+ *          affected chunks re-merge; a part that keeps moving is let go to draw itself.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';

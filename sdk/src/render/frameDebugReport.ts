@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    frameDebugReport.ts
- * @brief   One captured frame as a frame debugger shows it, and one replayed draw,
- *          built inside the game's own realm and carried out as plain data.
- *
- * The editor's viewport, its Play realm and a device running a debug build all
- * answer the frame debugger through these two functions, so a capture reads the
- * same wherever it was taken.
+ * @brief   A captured frame and a replayed draw as plain data, for the editor, Play realm and devices alike.
  */
 import type { App } from '../app/app';
 import { Assets } from '../asset/AssetPlugin';
@@ -81,12 +76,8 @@ function deviceLoss(device: DeviceHealth): string | null {
 }
 
 /**
- * Capture @p app's next whole frame; null when it drew nothing. @p pathOf turns an
- * asset's load path into the one its reader knows it by.
- *
- * Throws when the GPU device is lost, and says whether it was lost before the
- * capture began or while it ran: a capture that finds the device already gone
- * says nothing about the frame, and one that loses it points at the frame.
+ * Capture the next whole frame; null if it drew nothing. `pathOf` maps load paths to the reader's. A lost device
+ * throws, saying whether the loss preceded the capture or happened during it.
  */
 export async function captureFrameReport(
     app: App, nextFrame: NextFrame, pathOf: (path: string) => string | null = (p) => p,

@@ -40,15 +40,7 @@ export function isTextureRef(v: UniformValue): v is TextureRef {
     return typeof v === 'object' && v !== null && '__textureRef' in v;
 }
 
-/**
- * Decompose a non-texture uniform value into an arity (1–4) and packed
- * float values. Shared by the material-registration serializer (in this
- * file) and the per-draw uniform path in draw.ts, which previously had
- * their own parallel branches that drifted in subtle ways.
- *
- * Each serializer adds its own texture tag. Both use arities 1 to 4 for
- * numeric values, with unused components padded to zero.
- */
+/** Splits a non-texture uniform into arity 1–4 and zero-padded floats, shared with draw.ts. */
 type PackedFloats = readonly [1 | 2 | 3 | 4, number, number, number, number];
 // Textures store their id, slot and whether that slot was explicit after the texture tag.
 type PackedUniform = PackedFloats | readonly [0, number, number, number, 0];
@@ -284,13 +276,9 @@ function detachTextureReceipt(handle: MaterialHandle, name: string, value: Textu
 }
 // Reverse index parent -> instances, so editing a base material re-flushes its instances.
 const childrenOf = new Map<MaterialHandle, Set<MaterialHandle>>();
-// What each compiled shader DECLARES, by handle. Recorded where the source enters the
-// engine (compileShader), so every route to a shader — a `.esmaterial`'s file, a built-in
-// template, a compiled material graph, a post-process effect — is covered by one door.
-// A shader built from raw GLSL (createShader) declares nothing and gets no entry: no
-// vocabulary, no verdict.
+// Params each compiled shader declares, recorded in compileShader so every route is covered. Raw GLSL has none.
 const declaredParams = new Map<ShaderHandle, Map<string, ShaderParam['type']>>();
-/** The features used to compile a program, plus its variant compiler when the source is owned by an asset. */
+/** A compiled program's features, plus its variant compiler when an asset owns the source. */
 interface ShaderProgram {
     features: readonly string[];
     origin?: { declared: ReadonlySet<string>; compile(features: string[]): ShaderHandle };
@@ -377,16 +365,7 @@ function shaderOf(handle: MaterialHandle): ShaderHandle | undefined {
     return data?.ownShader ?? data?.shader;
 }
 
-/**
- * Say so when a param name is not one the shader declares.
- *
- * The engine drops an unknown param without a word — MaterialStore keys the std140 layout
- * by the reflected name, so a value under any other name has nowhere to land. That makes a
- * typo the most expensive kind of mistake here: the call succeeds, the value is stored, and
- * the effect never happens. `Material.setUniform(m, 'u_amount', x)` against a shader whose
- * slider is `u_progress` reads as a broken shader, and spelling is the last thing anyone
- * checks. Naming what the shader DOES declare turns that into a one-line fix.
- */
+/** Warn when a param name is not declared by the shader: the engine drops it silently. Lists what is declared. */
 function warnUndeclared(shader: ShaderHandle | undefined, name: string): void {
     const declared = shader !== undefined ? declaredParams.get(shader) : undefined;
     if (!declared || declared.has(name)) return;
@@ -772,12 +751,8 @@ export const Material = {
     },
 
     /**
-     * Replace the complete local parameter/render-state snapshot and flush once.
-     * Missing fields restore base defaults or remove an instance override, so
-     * future parent edits keep propagating. If supplied, the program lease is
-     * transferred to the material and replaces its program in the same update.
-     * When supplied, textureLeases transfers ownership of the complete edited
-     * texture set. Receipts remain held until replacement, Reset or material release.
+     * Replace the whole local parameter and render-state snapshot; missing fields fall back to the base or parent.
+     * A supplied program lease and texture leases transfer to the material.
      */
     applyState(material: MaterialHandle, state: Omit<MaterialOptions, 'shader'> & { program?: { handle: ShaderHandle; lease: AssetLease } },
                textureLeases?: ReadonlyMap<string, TextureLease>): void {
@@ -1063,12 +1038,8 @@ export const Material = {
     },
 
     /**
-     * Creates a material instance: it inherits @p source's
-     * shader, render state and parameters, and stores only the diffs you later set on it.
-     * Editing the parent propagates to every non-overriding instance. Use this for cheap
-     * variants ("the same material, but red") instead of duplicating the whole material.
-     * @param source Parent material (a base material or another instance)
-     * @returns New instance handle
+     * Creates an instance that inherits `source` and stores only its own overrides, so parent edits propagate.
+     * @param source A base material or another instance.
      */
     createInstance(source: MaterialHandle): MaterialHandle {
         const sourceData = materials.get(source);
@@ -1103,11 +1074,8 @@ export const Material = {
     },
 
     /**
-     * Exports material to serializable asset data. An instance with a parent
-     * path writes its overrides; a standalone export includes inherited state.
-     * @param material Material handle
-     * @param shaderPath Shader file path for asset reference
-     * @returns Material asset data
+     * Exports a material as asset data: overrides for an instance with a parent path, else its full state.
+     * @param shaderPath Shader file path for the asset reference.
      */
     toAssetData(material: MaterialHandle, shaderPath: string, parentPath?: string): MaterialAssetData | null {
         const data = materials.get(material);

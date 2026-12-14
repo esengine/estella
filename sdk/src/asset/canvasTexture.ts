@@ -2,21 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    canvasTexture.ts
- * @brief   A texture whose content is a live canvas, re-uploaded on demand.
- *
- * Every other texture in the engine is uploaded once from a file. This one is
- * drawn by something else while the game runs — today the open data context's
- * shared canvas, which is a second JS runtime the main domain cannot read any
- * other way — so its content has to be re-taken, and the handle it is behind
- * must not change when it is (a component holding the handle keeps holding it).
- *
- * It rides the same seam a file texture does: the upload bridge hands a GL
- * texture to the device and every take writes into whatever texture the device
- * holds, with the SAME conventions (orientation, color space, sampling) as
- * `TextureLoader` — see {@link ./glTextureUpload}. What differs is only what a
- * moving image needs:
- * no mipmaps (a chain regenerated every frame is pure waste), clamped wrap
- * (nothing tiles a leaderboard), and `update()`.
+ * @brief   A texture re-taken from a live canvas, behind a handle that never changes.
+ * @details Same upload conventions as TextureLoader (glTextureUpload.ts); no mipmaps, clamped, `update()`.
  */
 import { TextureContent, type ESEngineModule } from '../wasm';
 import { withMalloc } from '../wasm/wasmScratch';
@@ -44,14 +31,7 @@ export interface CanvasTexture {
     destroy(): void;
 }
 
-/**
- * Wrap `source` in an engine texture and take its content once.
- *
- * Null where there is no WebGL2 context to upload through (the native backend,
- * a host still booting) — an answer, not a failure. Takes the App because the
- * module behind it is engine-internal, and a service that samples someone
- * else's canvas has an App and should need nothing more.
- */
+/** Wrap `source` in an engine texture and take its content once. Null where there is no WebGL2 context. */
 export function createCanvasTexture(
     app: App | null | undefined,
     source: GlImageSource,

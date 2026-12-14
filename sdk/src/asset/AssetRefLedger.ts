@@ -3,23 +3,8 @@
 /**
  * @file    AssetRefLedger.ts
  * @brief   Who still holds an asset, per generation, with a receipt per acquire.
- *
- * @details A cache key is not an identity. `invalidate()` mints a new
- *          generation of the same key while the previous one still has holders,
- *          so a key-addressed release cannot know which one the caller was
- *          handed — it can only guess, and guessing frees somebody else's
- *          asset while leaving the caller's with nobody able to free it.
- *
- *          So an acquire hands back a LEASE: the receipt for that one
- *          acquisition. Releasing means giving the receipt back, not naming a
- *          path and hoping. The generation id is minted here rather than taken
- *          from the value, because a loader may hand out an `===` equal value
- *          for a later generation and two eras must never merge.
- *
- *          One implementation, because there were two: textures kept handles
- *          and generic assets kept loader entries, and only the texture one had
- *          been taught about generations. The kind of resource is the caller's
- *          business; the accounting is not.
+ * @details `invalidate()` mints a new generation while the old one has holders, so release takes the lease
+ *          returned by acquire, not a key. The ledger mints generation ids itself.
  */
 
 /** The receipt for one acquisition. Give it back to release exactly that one. */
@@ -178,12 +163,8 @@ export class AssetRefLedger<T> {
     }
 
     /**
-     * Drop the oldest value-only acquisition for `key`. Older callers without
-     * a recorded path claim fall back to the first live generation.
-     *
-     * The compatibility door for callers that only knew a path. Exact while a
-     * key has ONE generation — every key never invalidated; `ambiguous` says it
-     * had to guess. See {@link release}.
+     * Drop the oldest acquisition of `key`, for callers that only know a path. Exact while the key has one
+     * generation; `ambiguous` says it guessed. See {@link release}.
      */
     releaseOldest(key: string): { value: T; exhausted: boolean; ambiguous: boolean } | undefined {
         const generations = this.byKey_.get(key);

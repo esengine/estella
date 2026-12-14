@@ -262,11 +262,8 @@ export interface DrawAPI {
     end(): void;
 
     /**
-     * Draws a line between two points.
-     * @param from Start point
-     * @param to End point
-     * @param color RGBA color
-     * @param thickness Line thickness in pixels (default: 1)
+     * Draws a line.
+     * @param thickness Pixels (default 1).
      */
     line(from: Vec2, to: Vec2, color: Color, thickness?: number): void;
 
@@ -291,60 +288,44 @@ export interface DrawAPI {
 
     /**
      * Draws a filled or outlined rectangle.
-     * @param position Center position
-     * @param size Width and height
-     * @param color RGBA color
-     * @param filled If true draws filled, if false draws outline (default: true)
+     * @param position Center.
+     * @param filled Default true.
      */
     rect(position: Vec2, size: Vec2, color: Color, filled?: boolean): void;
 
     /**
      * Draws a rectangle outline.
-     * @param position Center position
-     * @param size Width and height
-     * @param color RGBA color
-     * @param thickness Line thickness in pixels (default: 1)
+     * @param position Center.
+     * @param thickness Pixels (default 1).
      */
     rectOutline(position: Vec2, size: Vec2, color: Color, thickness?: number): void;
 
     /**
      * Draws a filled or outlined circle.
-     * @param center Center position
-     * @param radius Circle radius
-     * @param color RGBA color
-     * @param filled If true draws filled, if false draws outline (default: true)
-     * @param segments Number of segments for approximation (default: 32)
+     * @param filled Default true.
+     * @param segments Default 32.
      */
     circle(center: Vec2, radius: number, color: Color, filled?: boolean, segments?: number): void;
 
     /**
      * Draws a circle outline.
-     * @param center Center position
-     * @param radius Circle radius
-     * @param color RGBA color
-     * @param thickness Line thickness in pixels (default: 1)
-     * @param segments Number of segments for approximation (default: 32)
+     * @param thickness Pixels (default 1).
+     * @param segments Default 32.
      */
     circleOutline(center: Vec2, radius: number, color: Color, thickness?: number, segments?: number): void;
 
     /**
-     * Draws a textured quad.
-     * @param position Center position
-     * @param size Width and height
-     * @param texture Pass the loaded texture object (skipped while unavailable) or a numeric device ID.
-     * Do not pass the asset's numeric handle on its own.
-     * @param tint Color tint (default: white)
+     * Draws a textured quad centred at `position`.
+     * @param texture The loaded texture object (skipped while unavailable) or a device ID, not an asset handle.
+     * @param tint Default white.
      */
     texture(position: Vec2, size: Vec2, texture: DrawTexture, tint?: Color): void;
 
     /**
-     * Draws a rotated textured quad.
-     * @param position Center position
-     * @param size Width and height
-     * @param rotation Rotation angle in radians
-     * @param texture Pass the loaded texture object (skipped while unavailable) or a numeric device ID.
-     * Do not pass the asset's numeric handle on its own.
-     * @param tint Color tint (default: white)
+     * Draws a rotated textured quad centred at `position`.
+     * @param rotation Radians.
+     * @param texture The loaded texture object (skipped while unavailable) or a device ID, not an asset handle.
+     * @param tint Default white.
      */
     textureRotated(position: Vec2, size: Vec2, rotation: number, texture: DrawTexture, tint?: Color): void;
 
@@ -420,18 +401,9 @@ export interface DrawAPI {
     drawMesh(geometry: GeometryHandle, shader: ShaderHandle, transform: Float32Array): void;
 
     /**
-     * Draws a custom mesh with a material.
-     *
-     * A material whose shader was compiled from a `.esshader` (Material.compileShader)
-     * draws through the reflected MaterialConstants path: its `#pragma param` values and
-     * render state come straight from the engine material store, the shader positions
-     * itself via the injected FrameConstants (and params), and `transform` is unused —
-     * this path runs on every backend. A raw-GLSL material (Material.createShader) uses
-     * the legacy loose-uniform stream with `u_projection`/`u_model` and `transform`
-     * (identity when omitted).
-     * @param geometry Geometry handle
-     * @param material Material handle
-     * @param transform Transform matrix (4x4, column-major) — legacy raw-GLSL path only
+     * Draws a mesh with a material. A `.esshader` material uses its params and positions itself, ignoring
+     * `transform`, on every backend. A raw-GLSL material gets `u_projection` / `u_model`.
+     * @param transform Column-major 4x4, raw-GLSL only.
      */
     drawMeshWithMaterial(geometry: GeometryHandle, material: MaterialHandle, transform?: Float32Array): void;
 }

@@ -1,17 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Asking the engine what it drew.
- *
- *        One answer for both backends, from the side that holds the pixels — a
- *        host that reads the page instead gets the DISPLAY's answer, colour
- *        managed on a wide-gamut machine, so a frame painting rgb(0,255,0) reads
- *        back as rgb(58,254,32) with nothing rendered wrong.
- *
- *        GL reads what is on the canvas now, at once. WebGPU books the copy for the
- *        end of its own frame, so the caller has to let a frame happen: that is what
- *        `advance` is for, and it is the whole difference between the backends. A
- *        render target's read ({@link captureTargetPixels}) lands later on both.
+ * @file  Reads back the engine's own pixels on both backends, unaffected by display colour management.
+ * WebGL reads the canvas at once; WebGPU copies at the end of a frame, so the caller passes `advance`.
  */
 import { awaitReadback, READBACK_READY } from './readback';
 import { withScratch } from '../wasm/wasmScratch';
@@ -46,13 +37,8 @@ export function canCaptureFramePixels(module: ESEngineModule): boolean {
 }
 
 /**
- * Engine pixels from the WebGL canvas or the next completed swapchain frame.
- *
- * The request is issued before `advance` runs. For a WebGL canvas the request
- * reads immediately, so draw the desired frame before calling this function.
- * A swapchain capture waits for the next draw, which `advance` can provide.
- * Returns null when readback is unavailable, refused, or does not complete.
- *
+ * Engine pixels from the canvas or the next swapchain frame. WebGL reads immediately, so draw first; a swapchain
+ * capture waits for the draw `advance` provides. Null when unavailable.
  * @beta
  */
 export async function captureFramePixels(

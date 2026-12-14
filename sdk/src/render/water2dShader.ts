@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    water2dShader.ts
- * @brief   2D water: side-on, a sprite whose top edge is a moving surface, the picture behind it bent and tinted below;
- *          and top-down, a sprite seen from above whose shape is the water.
- *
- * The surface rests `u_headroom` below the sprite's top edge (room for the waves) and moves with two sines and up to eight
- * ripples, each a packet spreading both ways from where something broke the surface (Water2D writes them). Below it: the
- * scene behind, bent; a tint that deepens with depth; the scene above, mirrored about the surface near it; a foam line.
+ * @brief   2D water shaders, side-on (a moving surface) and top-down, refracting and tinting what is behind.
  */
 
 /** Ripple slots a water material carries: `u_ripple0` .. `u_ripple7`, each (x, start time, height, y); side-on water reads no y. */
