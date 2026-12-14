@@ -214,6 +214,7 @@ describe('a Foliage that changes its material', () => {
         const parent = Material.create({ shader: 1, uniforms: {
             u_colorMap: Material.tex(10), u_colorMapStrength: 0.7, u_colorMapFrom: 0.3,
             u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, u_palette: Material.tex(11), u_paletteOn: 1,
+            u_paletteStrength: 0.42,
         } });
         const change = (patch: Partial<typeof Foliage._default>) =>
             app.world.set(entity, Foliage, { ...app.world.get(entity, Foliage), ...patch });
@@ -231,6 +232,9 @@ describe('a Foliage that changes its material', () => {
         expect(uniform('u_colorMap')).toEqual(Material.tex(20));
         expect(uniform('u_colorMapStrength')).toBe(0.4);
         expect(uniform('u_palette')).toEqual(Material.tex(21));
+        expect(uniform('u_paletteStrength')).toBe(0.42);
+        Material.setUniform(parent, 'u_paletteStrength', 0.25);
+        expect(uniform('u_paletteStrength')).toBe(0.25);
 
         change({ colorMap: 0, palette: 0 });
         await frames(app, 2);
@@ -239,6 +243,7 @@ describe('a Foliage that changes its material', () => {
         expect(uniform('u_colorMapFrom')).toBe(0.3);
         expect(uniform('u_colorMapArea')).toEqual({ x: -10, y: -10, z: 20, w: 20 });
         expect(uniform('u_palette')).toEqual(Material.tex(11));
+        expect(uniform('u_paletteStrength')).toBe(0.25);
         Material.setUniform(parent, 'u_colorMapStrength', 0.9);
         expect(uniform('u_colorMapStrength')).toBe(0.9);
 

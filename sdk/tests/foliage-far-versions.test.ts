@@ -10,6 +10,7 @@ import { buildFoliageCell, type CellSurroundings, type FoliageCellSpec } from '.
 import { MeshChannel, MeshChannelType, packChannels } from '../src/asset/meshFormat';
 import type { MeshData } from '../src/asset/meshFormat';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
+import { reflectEsshader } from '../src/render/shaderReflect';
 
 const plants: Plant[] = Array.from({ length: 1000 }, (_, i) => ({ x: i, y: 0, z: 0, yaw: 0, scale: 1, phase: ((i * 0.6180339887) % 1), shade: 1 }));
 const around: CellSurroundings = { ground: null, flatY: 0, water: null, zones: null };
@@ -205,6 +206,16 @@ describe('the head of a mesh plant that turns to the eye', () => {
 });
 
 describe('what a blade of grass and a leaf are given to be shaped and lit by', () => {
+    it('preserves full palette colour by default and blends only the tip before the height gradient', async () => {
+        const { FOLIAGE_SHADER_TEMPLATE: shader } = await import('../src/foliage/foliageShader');
+        expect(shader.defaults).toHaveProperty('u_paletteStrength', 1);
+        const strength = reflectEsshader(shader.source).params.find(p => p.name === 'u_paletteStrength');
+        expect(strength).toMatchObject({ type: 'float', default: [1], range: { min: 0, max: 1 }, ui: 'slider' });
+        const mix = shader.source.indexOf('tip = mix(tip, paletteTip, clamp(u_paletteStrength, 0.0, 1.0))');
+        expect(mix).toBeGreaterThan(shader.source.indexOf('if (u_paletteOn > 0.5)'));
+        expect(mix).toBeLessThan(shader.source.indexOf('mix(u_baseColor.rgb, tip,'));
+    });
+
     it('keeps flat leaves by default and filters leaf normals and transmission before cutting the silhouette', async () => {
         const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
         const { source, defaults } = FOLIAGE_SHADER_TEMPLATE;

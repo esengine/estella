@@ -42,6 +42,8 @@ const FOLIAGE = `#pragma shader "Foliage"
 // mesh and one material in many colours, in the shares the strip gives each.
 #pragma param u_palette texture default(white)
 #pragma param u_paletteOn float default(0) range(0,1) ui(slider)
+// Blend each plant's palette sample with the material tip, including when a field overrides the strip.
+#pragma param u_paletteStrength float default(1) range(0,1) ui(slider)
 // A texture over the plant (leaves, bark), and whether it is used at all: grass is drawn from the two colours and wants none.
 #pragma param u_albedo texture default(white)
 #pragma param u_useTexture float default(0) range(0,1) ui(slider)
@@ -616,7 +618,8 @@ void main() {
     if (u_paletteOn > 0.5) {
         // Not the number plants thin by, or the far field would be the strip's first colours: one drawn from it. A texel's centre, so two colours never blend.
         float across = float(textureSize(u_palette, 0).x);
-        tip = textureLod(u_palette, vec2((floor(fract(v_color.g * 13.7 + 0.31) * across) + 0.5) / across, 0.5), 0.0).rgb;
+        vec3 paletteTip = textureLod(u_palette, vec2((floor(fract(v_color.g * 13.7 + 0.31) * across) + 0.5) / across, 0.5), 0.0).rgb;
+        tip = mix(tip, paletteTip, clamp(u_paletteStrength, 0.0, 1.0));
     }
     vec3 albedo = mix(u_baseColor.rgb, tip, clamp((height - u_tipFrom) / (1.0 - u_tipFrom), 0.0, 1.0));
     float alpha = 1.0;
