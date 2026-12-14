@@ -2,17 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  timeOfDay.ts
- * @brief Where the sun and the moon are at an hour of the day, and what that does to the light, the fog and the sky.
- *
- * @details The sun is placed by the astronomy that fits in four lines — an hour angle, a latitude and a declination — so a
- *          day has the right shape (a long arc in summer, a low one in winter, sunrise toward the east) with three numbers a
- *          person can understand. Everything else is the same idea as the weather: MULTIPLIERS of what the scene already
- *          says (the sun at its strength times a curve, the fog's colour times how dark it is) so the same hour fits any
- *          scene. The moon stands opposite the sun and is the directional light's aim while the sun is down.
- *
- *          The state is applied in two places, as the weather's is: to the lights (in play mode, from the weather
- *          system, which owns the lights so the two scale one number and not each other's last answer) and to the
- *          effects the volumes resolve.
+ * @brief Sun and moon position from hour, latitude and declination, applied as multipliers on light, fog and sky.
  */
 import type { BlendedEffect, Rgba } from './volumeBlending';
 import { getEffectDef } from './effects';
@@ -74,12 +64,11 @@ function direction(elevation: number, azimuth: number): [number, number, number]
 }
 
 /**
- * The sun's place at an hour: its elevation and its azimuth from +Z toward +X, in radians.
- *
- * @param hour        Solar time, 0..24; 12 is noon.
- * @param latitude    Degrees; where on the planet. Positive is north.
- * @param declination Degrees, -23.5..23.5: the season. Positive is summer in the north.
- * @param north       Degrees the world is turned from compass north (+Z) toward +X.
+ * The sun's elevation and azimuth (+Z toward +X) in radians.
+ * @param hour        Solar time 0..24.
+ * @param latitude    Degrees, north positive.
+ * @param declination Degrees, -23.5..23.5.
+ * @param north       World heading of compass north in degrees.
  */
 export function sunPosition(hour: number, latitude: number, declination: number, north: number): { elevation: number; azimuth: number } {
     const phi = latitude * RAD;
@@ -181,12 +170,8 @@ function scaled(c: Rgba, k: number): Rgba {
 }
 
 /**
- * Applies the hour to what the volumes blended: the sky takes the sun's place, the fog is lit as the day is, the exposure
- * is kept readable.
- *
- * @details In the editor the scene's lights are not moved by the clock, so the effects that follow "the scene's sun" are
- *          told where the clock's sun is instead; in play they follow the light, which the clock has moved.
- * @returns Whether height fog now uses the clock's sun directly for the editor preview.
+ * Apply the hour to the blended effects. In the editor, where lights are not moved, effects get the clock's sun.
+ * @returns Whether height fog uses the clock's sun directly.
  */
 export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: TimeOfDayState, drive: number, lightsApplied: boolean): boolean {
     let previewFogUsesClockSun = false;

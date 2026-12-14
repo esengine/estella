@@ -109,10 +109,8 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     // or a neighbour's geometry. The ceiling is the bandwidth budget.
     float worldPerTexel = max(length(worldFromDepth(cuv + vec2(1.0 / float(size.x), 0.0), d) - P), 1e-6);
     float radiusTexels = clamp(u_radius / worldPerTexel, 2.0, 96.0);
-    // A surface too far off for this pass to measure is left open, faded out and not cut. Two things say so. Its radius is under a texel or two: its
-    // samples are then the texels beside it, where the radius was clamped up to a size it was never asked for. And one step of the depth buffer there
-    // is longer than the bias that keeps a flat surface from shading itself: the samples then vote occluded at random, differently each frame, and
-    // the surface boils (a planet seen from space, whose near face is still a few texels to the radius).
+    // Fade out surfaces too far to measure: radius under a couple of texels, or a depth step longer than the bias,
+    // which would boil.
     float depthStep = length(worldFromDepth(cuv, min(d + 1.0 / 16777216.0, 1.0)) - P);
     float reach = smoothstep(1.0, 2.5, u_radius / worldPerTexel) * (1.0 - smoothstep(0.25, 1.0, depthStep / max(u_bias * u_radius, 1e-6)));
     if (reach <= 0.0) return 1.0;
@@ -514,17 +512,13 @@ bool ssrSurface(ivec2 c, ivec2 size, out SsrSurface s) {
     s.P = P; s.V = V; s.N = N; s.cuv = cuv; s.d = d; s.rough = rough; s.puddle = puddle; s.weight = weight;
     return true;
 }
-/// A direction off the surface, drawn from the GGX lobe its roughness gives over the normals the eye can see (Heitz 2018), new each
-/// frame: a polished surface (and standing water) reflects along the mirror direction exactly. The lobe's long tail is left out (Stachowiak
-/// 2015): its few far rays are most of the noise and little of the light. The lobe is the surface's own, however wide: through the
-/// depth pyramid a scattered ray costs what a parallel one does.
+/// Sample the GGX visible normal distribution (Heitz 2018), new each frame; the long tail is cut (Stachowiak
+/// 2015). Polished surfaces reflect exactly.
 vec3 ssrSampleDirection(vec3 N, vec3 V, float rough, vec2 pixel) {
     vec3 R = reflect(-V, N);
     if (rough < 0.06) return R;
-    // One draw for each 2 x 2 of pixels: their rays leave side by side, so their steps read the pyramid side by side and the cache keeps
-    // them (a draw a pixel costs a sixth more of the trace, measured at 4K). Each frame draws again, and the neighbours' rays and the frames before spread what is left of the blur.
-    // A hash, not the interleaved gradient: that one's pattern lines up from tile to tile, and the rays it draws would lay their hits
-    // out in a grid. Each frame moves every tile's draw on along the R2 sequence, so the frames together cover the lobe evenly.
+    // One draw per 2x2 pixels for cache coherence (saves a sixth of the trace at 4K), hashed and advanced on the R2
+    // sequence so frames cover the lobe.
     vec2 tile = floor(pixel * 0.5);
     vec3 h3 = fract(vec3(tile.xyx) * vec3(0.1031, 0.1030, 0.0973));
     h3 += dot(h3, h3.yzx + 33.33);
@@ -831,10 +825,8 @@ void main() {
     if (prev.w <= 0.0 || any(lessThan(back, vec2(0.0))) || any(greaterThan(back, vec2(1.0)))) return;
     vec3 past;
     if (!ssrHistory(back, ssrHistoryDepth(prevVP, prev, perspective), past)) return;
-    // Held to what is about the pixel now, so a reflection that moved or was uncovered does not leave a ghost: within so many spreads
-    // of the mean of the 3 x 3 about it (variance clipping, Salvi 2016). Not between its least and most: a rough surface's rays are
-    // noisy, a bright one lands now here, now there, and a box spanned by its neighbours would drag the settled history up to it.
-    // So many: one and a quarter for a polished surface, whose rays are the answer; three for a rough one, whose frames add up.
+    // Variance-clip history to the 3x3 (Salvi 2016), 1.25 sigma when polished, 3 when rough; min/max would let noisy
+    // fireflies drag it.
     vec2 px = 1.0 / vec2(textureSize(u_texture, 0));
     vec3 mean = vec3(0.0), square = vec3(0.0);
     float count = 0.0;
@@ -848,10 +840,8 @@ void main() {
     mean /= max(count, 1.0);
     vec3 spread = sqrt(max(square / max(count, 1.0) - mean * mean, 0.0)) * mix(1.25, 3.0, smoothstep(0.04, 0.25, current.a));
     vec3 lo = mean - spread, hi = mean + spread;
-    // Only as far as the surface moved on the picture. A still view's history is this same point's reflection, and clipping it to
-    // one frame's neighbours wipes out what only some of its rays find: on a glossy floor beside a box, the wall behind the box that
-    // a few of each pixel's rays reach went missing from the reflection whenever a frame's 3 x 3 happened to have none. Past half a
-    // pixel (a temporal anti-aliasing shift is less) the view has moved, and from two the history is held to the neighbours fully.
+    // Clip only as far as the surface moved: a still view's history is the same reflection, and clipping would erase
+    // rarely hit detail.
     float moved = length((back - v_texCoord) * vec2(size));
     vec3 history = mix(past, clamp(past, lo, hi), smoothstep(0.5, 2.0, moved));
     // A rough surface's ray is one sample of its lobe, and the frames add up. A polished one's is the answer but for the start each
@@ -963,12 +953,8 @@ void main() {
     float lit = sunLit ? sunVisibility(P, tiles.x, tiles.y) : 1.0;
     vec4 written = texelFetch(u_sceneAlbedo, min(c, textureSize(u_sceneAlbedo, 0) - ivec2(1)), 0);
     if (written.a > 0.5 && sunLit) {
-        // The sun's diffuse light on this point, as the lit pass added it: colour times intensity times N.L, through the map.
-        // Taken as its share of the pixel's brightness rather than subtracted channel by channel: effects earlier in the
-        // chain (ambient occlusion above all) have already scaled the picture, so the sun's light as the lit pass added it
-        // can be more than is left of it here, and a subtraction would take the red out of skin first and leave it cyan.
-        // Facing taken from the normal the surface shaded with (its normal map, its smoothing), not the one the depth
-        // buffer gives: a facet the depth calls turned to the sun may have been shaded as turned away, and lit by the sky.
+        // Remove the sun's share of the lit pixel (by ratio, since AO may have scaled it), facing by the shaded normal
+        // rather than depth facets.
         Surface sf = readSurface(c);
         vec3 Ns = sf.known ? sf.normal : N;
         vec3 sun = written.rgb * lightColor.rgb * (lightColor.a * max(dot(Ns, L), 0.0) * lit);
@@ -1060,12 +1046,8 @@ float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float sla
     vec4 qL = u_projection * vec4(L, 0.0);
     float orthoDepthScale = u_camera.w > 0.5 ? 0.0 : contactOrthographicDepthScale();
     float occluded = 0.0;
-    // A sample is in front of the picture, in the thin layer just under a surface (a blocker), or deeper than a wall is thick
-    // (behind something, which may be a thin thing far in front and no blocker at all). A step can jump the layer: a ray
-    // meets a surface seen edge-on a hair inside it and is already deep, and one that entered a thick thing through a side
-    // the picture does not show only meets the layer on its way out. So whenever two samples in a row are on opposite sides
-    // of it, the gap between them is halved to look for it. Through a surface the depth is continuous and the layer is
-    // there; round an outline the depth breaks, the layer is not, and a thing merely in front casts nothing.
+    // Depth layers can be stepped over, so when two samples straddle a thin blocker, bisect between them; a broken
+    // outline casts nothing.
     float last = 0.0;        // the sample before this one
     bool lastDeep = false;
     float entered = -1.0;    // where the ray first went behind anything since it was last in front
@@ -1149,10 +1131,8 @@ bool contactSetup(ivec2 c, float d, ivec2 size, out vec4 lightDir, out vec4 ligh
     if (dot(N, viewDirection(P)) < 0.0) N = -N;
     facing = smoothstep(0.02, 0.25, dot(N, L));
     if (facing <= 0.0) return false;
-    // What stands between a point and the sun stands above the plane the point lies in, on the side the sun is. A ray leaving a
-    // rounded thing toward the sun goes behind the thing's own near side as the picture sees it (an arm, a leg, a post thinner
-    // than u_thickness): that surface lies below the plane, and a convex thing does not shadow the side of it that faces the
-    // light. Counted, it laid a stripe along every facet of a curved surface lit from behind.
+    // Only surfaces above the point's plane on the sun side occlude; counting a convex body's own near side striped
+    // curved surfaces.
     return true;
 }
 
@@ -1495,15 +1475,8 @@ void main() {
     /** The SSR's depth pyramid laid out in the one texture the trace reads. */
     createSsrDepthAtlas(): ShaderHandle { return ssrDepthAtlas(); },
     /**
-     * Screen-space reflections, in four passes after the depth pyramid (Stochastic Screen-Space Reflections, Stachowiak 2015). TRACE,
-     * at half size: each pixel sends one ray off its surface, the mirror direction for a polished one and, for a rougher one, a
-     * direction drawn from its GGX lobe over the normals the eye can see, a different one each frame; the ray is clipped to what the
-     * picture shows and crosses the screen through the pyramid of nearest depths (Hi-Z, Uludag 2014), skipping every cell it is in
-     * front of all of, and the first pixel whose surface it reaches, by less than `u_thickness` behind it, is the hit. A ray that finds
-     * nothing takes the environment the surface's own shading reflects. RESOLVE: each pixel takes the rays of its neighbours on the
-     * same surface, as far round as its roughness spreads them. TEMPORAL: what this pixel saw last frame, carried with the surface,
-     * held to the range of colours about it now, and blended in, the more the rougher it is. APPLY: laid over the picture by the share
-     * a surface reflects, a Schlick Fresnel times its gloss.
+     * Stochastic SSR (Stachowiak 2015): half-size GGX trace through a Hi-Z pyramid, neighbour resolve, temporal
+     * clamp, Fresnel apply. Misses use the environment.
      */
     createSsrTrace(): ShaderHandle { return ssrPass('trace'); },
     createSsrResolve(): ShaderHandle { return ssrPass('resolve'); },
@@ -1697,27 +1670,12 @@ void main() {
         return Material.compileShader(source);
     },
     /**
-     * Contact shadows: the small, sharp shadows a shadow map is too coarse to hold — a lamp's foot on the ground, a
-     * fold of cloth, the crack under a door. From each pixel a short ray is marched toward the sun in the depth buffer; a
-     * step that lands just behind what the buffer shows is a surface standing between this point and the light. It is
-     * laid over the finished picture, so what it takes away is the light the sun put there and nothing else: the sun's
-     * diffuse share of the pixel (the surface's own colour times the sun's, by how squarely it faces it, where the sun's
-     * shadow map lets it through). The sky, the ambient and the other lights stay, so a shadowed point is as bright as a
-     * point turned away from the sun, not darker, and a point the shadow map has already put in shadow loses nothing twice.
-     * A surface that wrote no colour of its own falls back to darkening the picture, by what the shadow map left lit.
+     * Contact shadows: a short depth-buffer march toward the sun that removes only the sun's diffuse share, never
+     * doubling the shadow map. Surfaces with no colour darken by lit share.
      */
     /**
-     * Contact shadows: the small, sharp shadows a shadow map is too coarse to hold — a lamp's foot on the ground, a
-     * fold of cloth, the crack under a door. From each pixel a short ray is marched toward the sun in the depth buffer; a
-     * step that lands just behind what the buffer shows is a surface standing between this point and the light. It is
-     * laid over the finished picture, so what it takes away is the light the sun put there and nothing else: the sun's
-     * diffuse share of the pixel (the surface's own colour times the sun's, by how squarely it faces it, where the sun's
-     * shadow map lets it through). The sky, the ambient and the other lights stay, so a shadowed point is as bright as a
-     * point turned away from the sun, not darker, and a point the shadow map has already put in shadow loses nothing twice.
-     * A surface that wrote no colour of its own falls back to darkening the picture, by what the shadow map left lit.
-     *
-     * Two passes: the march, at the size the quality level gives it (`contactShadowResolution`), writes how much of each
-     * pixel's light is blocked; the laying over, at full size, reads that back from the march's pixels on the same surface.
+     * Contact shadows in two passes: the march at the quality level's size, then a same-surface upsample that removes
+     * the sun's diffuse share of blocked pixels.
      */
     createContactShadows(): ShaderHandle { return contactShadowsPass('apply'); },
     /** Contact shadows, pass 1 of 2: how much of each pixel's sun is blocked, at the march's size. */
@@ -2060,13 +2018,7 @@ void main() {
 `;
         return Material.compileShader(source);
     },
-    /**
-     * Auto exposure, pass 1 of 3: how bright is the picture, in a few texels. Each texel of this
-     * small target averages the LOG of the luminance over a block of the scene — the log, because
-     * the eye judges brightness by ratio, and an average of raw values is decided by whatever
-     * lamp or sun is in view. Visible samples below 2^-12 are measured at that floor.
-     * The meter and apply pass only distinguish clear depth from covered pixels. Both depth encodings use the same clear value.
-     */
+    /** Auto exposure pass 1: average log luminance over blocks, floored at 2^-12. */
     createAutoExposureMeasure(): ShaderHandle {
         const source = `#pragma shader "PP Auto Exposure Measure"
 #pragma version 300 es

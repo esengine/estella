@@ -2,12 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    cloudShafts.ts
- * @brief   The sky's clouds, handed to the fog so its beams stand where the clouds let the sun through.
- *
- * @details The fog walks the air against the shadow map, which knows nothing of the clouds: they are drawn by the sky, kilometres up. The sky's
- *          cloud layers (coverage, height, thickness, wind) are copied onto the fog each frame, so its shader can march the sun's ray up through
- *          the same density the dome draws. Only a sky whose clouds cast shadows is followed: those are fixed to the world, and a cloud that rides
- *          with the camera has no place a shaft could stand.
+ * @brief   Copies the sky's cloud layers onto the fog so sun shafts follow cloud gaps.
+ * @details Only skies whose clouds cast world-fixed shadows.
  */
 import { getEffectDef } from './effects';
 import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudExtinction, cloudShadowsEnabled, skyCloudCoverage, skyCloudOvercast } from './cloudShadowParams';

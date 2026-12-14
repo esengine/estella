@@ -2,21 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    waterfall.ts
- * @brief   Water falling from a lip: sheets thrown out at a speed and pulled down by gravity until they meet the ground or water.
- *
- * @details A river's surface is a field over the ground and cannot stand on end, so where a river comes to a cliff it stops. A `Waterfall`
- *          is what goes on from there: put the entity at the lip, facing the way the water leaves it (its forward), and the sheets are the
- *          path a thing thrown level at `speed` takes (only the entity's turn about the vertical aims it: keep it upright and unscaled), built as the entity's own MeshRenderer so a material on it can be anything. With no
- *          material it takes the stock Waterfall shader (waterfallShader.ts). Each sheet ends where it meets the ground, or water that is
- *          not the water it left, or `maxDrop` under the lip, whichever is first; it is made again when its fields, the entity's place or the ground change. The
- *          terrain and the water are asked by name: with neither, a fall is `maxDrop` high.
- *
- *          What a vertex carries for a material: uv.x across the sheet (0 to 1), uv.y the seconds the water there has been falling, colour
- *          red the share of the fall done (0 at the lip, 1 at the foot), green a number of the sheet's own (so sheets do not move as one),
- *          and alpha 0 at the sheet's two edges.
- *
- *          The sheet is all a fall draws. What belongs at a place on it (the mist at its foot, the sound of it) is a child entity
- *          with a `WaterfallAnchor`, kept on the middle of the fall at a share of the way down wherever the fall lands.
+ * @brief   Sheets falling from a lip under gravity until they meet ground, water or `maxDrop`.
+ * @details Built as the entity's MeshRenderer. uv = (across, seconds falling); colour r = fall share, g = sheet
+ *          id, a = 0 at edges. `WaterfallAnchor` children follow the fall.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/bitmap-font.ts
- * @brief   Bitmap fonts (`.fnt`) as a glyph source for `Text`.
- *
- * A `.fnt` is a page image the artist drew plus a table saying where each glyph sits on it. The page is already
- * a texture the engine holds, so a bitmap font needs nothing the dynamic glyph atlas does: no rasterizing, no
- * packing, no second copy of the pixels. It answers the atlas's one question — "where is this glyph, and how does
- * it advance" — straight from the table, with the page's own texture handle as the page id. Everything downstream
- * of the atlas (wrapping, alignment, the layout box, Shrink, shadow, the outline stamps) then works on a bitmap
- * font exactly as it does on a system one.
- *
- * Metrics stay in the font's own pixels, and the layout scales them by `fontSize / font.size` — the scale a
- * bitmap-font label has always had in Cocos.
- *
- * This file holds no component and touches no engine: the parser is pure and the registry is a map.
+ * @brief   `.fnt` bitmap fonts as a glyph source for `Text`, using the page texture directly. Pure.
+ * @details Metrics are font pixels, scaled by `fontSize / font.size`.
  */
 import type { GlyphEntry } from './glyph-atlas';
 import { noteFontsChanged } from './font-revision';

@@ -905,11 +905,8 @@ function* surfDistance(field: WaterField, rivers: Float32Array, texel: number, s
     if (spread > 0 && surfLength > 0) {
         const strength = Math.min(spread, 1) * surfLength;
         const rows = rowsAStep(nx, SWEPT_A_STEP);
-        // Accumulate the phase lag across the next wavelength towards open
-        // water. For a fixed wavelength c/cDeep = sqrt(tanh(k * depth)).
-        // Limit the excess slowness where the crest has already collapsed.
-        // Reuse still before writing the river mask. Never read a normal
-        // from the field being modified, even when the job spans frames.
+        // Accumulate phase lag one wavelength toward open water, c/cDeep = sqrt(tanh(k * depth)), capped past the break.
+        // Reuse `still` before writing the river mask, and never read normals from the field being written.
         const lag = field.still;
         const samples = 8, step = surfLength / (samples * Math.max(texel, 1e-6));
         for (let j = 0; j < nz; j++) {

@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/glyph-rasterizer.ts
- * @brief   Canvas2D glyph rasterizer → SDF, the real GlyphRasterizer for the
- *          dynamic atlas. Works on web AND WeChat (both expose
- *          a 2D canvas + getImageData; the legacy text path already relied on
- *          this). Any font / CJK / emoji, since glyphs are drawn on demand.
- *
- * Testability: the Canvas2D draw/measure is a platform stub under happy-dom, so
- * rasterize() is verified at render time. The pure pixel transforms
- * (extractAlpha, sdfToAtlasRgba) + the C++ sdfFromAlpha are unit-tested.
+ * @brief   Canvas2D glyph rasterizer producing SDF tiles, for web and WeChat.
  */
 import type { ESEngineModule } from '../../wasm';
 import { platformCreateCanvas } from '../../platform';
@@ -82,13 +75,8 @@ export interface CanvasGlyphRasterizerOptions {
 type Canvas2D = PlatformCanvas;
 type Ctx2D = PlatformCanvas2DContext;
 
-// SDF supersampling: rasterize + distance-transform at 2× the stored
-// resolution, then box-downsample — magnified glyphs stop showing the source
-// grid as edge wobble. One-time per glyph; atlas memory is unchanged. 2 and not
-// more: at 12× magnification 2× and 4× look the same on the densest CJK glyph
-// (1× loses its counters), and 4× costs 4 times the pixels to draw and transform,
-// which a phone pays in the frame a new character appears. The native rasterizer
-// uses the same number (native/host/media/glyph_raster.cpp).
+// Rasterize at 2x and downsample so magnified glyphs do not wobble; 4x looks the same and costs more. The native
+// rasterizer uses the same factor (native/host/media/glyph_raster.cpp).
 const SDF_SUPERSAMPLE = 2;
 
 export class CanvasGlyphRasterizer implements GlyphRasterizer {

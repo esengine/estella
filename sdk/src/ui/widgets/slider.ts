@@ -51,13 +51,7 @@ export interface SliderHandle {
     dispose(): void;
 }
 
-/**
- * Horizontal slider composed of a track, a fill bar, and a handle thumb.
- * State + input live in the {@link UISlider} component and its behavior
- * system: pointer drag (press-capture on the track), arrow keys / Home / End
- * while focused, and value→visual sync for any writer — this handle, a
- * binding, or the editor inspector.
- */
+/** Horizontal slider (track, fill, thumb) over {@link UISlider}: drag, keys and any writer. */
 export function createSlider(opts: SliderOptions): SliderHandle {
     const { world, events } = opts;
     const min = opts.min ?? 0;

@@ -32,10 +32,7 @@ export const TextVerticalAlign = {
 export type TextVerticalAlign = (typeof TextVerticalAlign)[keyof typeof TextVerticalAlign];
 
 /**
- * What a run too big for its box does. Needs a box: `Clip` and `Ellipsis` drop the
- * lines past the box height, and trim a line past the box width. Trimming is
- * whole-glyph — text does not go through a scissor, so a partial glyph is not
- * something this can draw.
+ * What overflowing text does: `Clip` and `Ellipsis` drop lines past the height and trim by whole glyph.
  *
  * @public
  */
@@ -72,13 +69,7 @@ export type TextRenderMode = (typeof TextRenderMode)[keyof typeof TextRenderMode
  */
 export interface TextData {
     content: string;
-    /**
-     * Localization key. Non-empty ⇒ `content` is DERIVED: every frame the
-     * text-localization system resolves the key through the app's Localization
-     * resource (opt-in plugin) and writes the result into `content`, so a
-     * `setLocale` re-flows every bound label. Empty (default) or no
-     * Localization resource ⇒ `content` stands as authored.
-     */
+    /** Localization key: when set, `content` is rewritten every frame from the Localization resource. */
     i18nKey: string;
     /**
      * A font asset the game SHIPS (`.ttf` / `.otf` / `.woff`). When set it wins
@@ -134,20 +125,7 @@ export interface TextData {
     underline?: boolean;
     richText: boolean;
     renderMode: TextRenderMode;
-    /**
-     * Draw layer, for a text with NO layout box — a label standing in the world
-     * rather than inside a Canvas. It is read the same way Sprite.layer and
-     * ShapeRenderer.layer are, so a label can be put in front of (or behind) the
-     * world content around it.
-     *
-     * Ignored under a UINode: inside a Canvas the UI render order decides, and a
-     * second knob there would let a text sort against its own panel.
-     *
-     * It exists because world text was pinned to layer 0 with no way off it, so
-     * any ShapeRenderer or Sprite that also sat on layer 0 and drew later simply
-     * covered it — a board hiding its own pieces, a name tag behind the character
-     * it names — with nothing in the component to reach for.
-     */
+    /** Draw layer for world text with no layout box, like Sprite.layer; ignored under a UINode. */
     layer: number;
     /**
      * Width of the layout box for a text with NO `UINode` — 0 (the default) means no box, and the entity origin

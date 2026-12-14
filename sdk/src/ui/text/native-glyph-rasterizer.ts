@@ -2,18 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/native-glyph-rasterizer.ts
- * @brief   The platform's own glyph source, for a device with no 2D canvas to
- *          draw text on — the embedded-Dawn native host.
- *
- * The Canvas2D rasterizer measures and draws a glyph, then converts the alpha
- * coverage to an SDF through the engine's wasm heap. A native host has neither a
- * canvas nor a wasm heap, so the whole of that runs on its side of the seam
- * (its font stack + the engine's own `sdfFromAlpha`, compiled native) and this
- * class only carries the request across: same {@link GlyphRasterizer} contract,
- * same tile format, so the atlas, the layout and the batching above it are the
- * ONE implementation both platforms run.
- *
- * Mirrors how `createNativeResourceManager` backs the shared Assets channel.
+ * @brief   The native host's glyph source behind the same {@link GlyphRasterizer} contract.
  */
 import { platformRasterizeGlyph } from '../../platform';
 import type { GlyphRasterizer, RasterGlyph } from './glyph-atlas';

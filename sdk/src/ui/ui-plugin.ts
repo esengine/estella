@@ -2,16 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/ui-plugin.ts
- * @brief   UIPlugin — the single declarative UI pipeline.
- *
- * Composes the separate concept plugins (layout, mask, safe-area, text,
- * interaction, behavior, controller, drag, focus, text-input, render-order) into one
- * plugin so the app's plugin list carries a single UI entry instead of ten
- * hand-ordered ones. System *execution* order is still defined declaratively by
- * each system's runAfter/runBefore labels; composition only fixes *build* order
- * so resources exist before their readers (UIInteraction inserts UIEvents before
- * UIBehavior reads it at build). The concept plugins stay individually exported
- * for granular/advanced wiring (e.g. a layout-only test harness).
+ * @brief   UIPlugin composes the concept plugins in a build order that creates resources before readers.
+ * @details System order stays in runAfter/runBefore.
  */
 import type { App, Plugin } from '../app/app';
 import type { Entity } from '../types';

@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/controller/ui-controller.ts
- * @brief   UIController — a shared, named enum-state ("pages") scoped to a UI root.
- *
- * A controller is a named state that MANY descendant elements subscribe to —
- * one enum on the UI root, arbitrarily many geared leaves. Expressed as a plain
- * TS-side `defineComponent` (same class as StateMachineAgent / TimelinePlayer /
- * the physics joints — no C++ struct, serializes through the prefab/scene path). A
- * controller is deliberately a *dumb enum*, not an FSM: it names a set of `pages`
- * and holds the `current` one. Deciding *when* to switch pages is someone else's
- * job — game code calling {@link setControllerPage}, the `$interaction` driver,
- * or a data-driven `.esfsm` (the same layering as `.esfsm → timeline.play`).
- * Many descendant {@link UIGear}s reference one controller by name and snap/tween
- * their properties as `current` changes; the resolution walks self → ancestors so
- * a controller can live on the UI root while gears live on the leaves.
+ * @brief   UIController: a named page enum on a UI root that descendant {@link UIGear}s follow.
+ * @details Deliberately not an FSM; code, the interaction driver or `.esfsm` decide when to switch.
  */
 import { defineComponent } from '../../ecs/component';
 import { walkParentChain } from '../util/helpers';

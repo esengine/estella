@@ -2,30 +2,14 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/controller/ui-gear.ts
- * @brief   UIGear — declarative "per-page value" bindings from a controller.
- *
- * Per-page overrides for ANY reflected field — not a fixed visual trio. Each
- * {@link GearBinding} says: "while controller C is on
- * page P, this component field should hold value V." One entity can carry many
- * bindings, each pointing at a different (controller, field) — so a single
- * element's colour follows the interaction controller while its position follows
- * a tab controller. The addressing mirrors Timeline's PropertyTrack (a `component`
- * name + a dot-path `property`) so both drive fields through the same reflection
- * writer. `pages` is a sparse map keyed by page name: a page with no entry leaves
- * the field untouched (the gear "doesn't care" on that page), and page names —
- * not indices — key it so reordering a controller's pages never misaligns values.
+ * @brief   UIGear: per-page values for any reflected field, addressed like a Timeline PropertyTrack.
+ * @details Pages are keyed by name; a missing page leaves the field alone.
  */
 import { defineComponent } from '../../ecs/component';
 import type { Color, Vec2, Vec3 } from '../../types';
 import type { EasingType } from '../../animation/Easing';
 
-/**
- * A per-page value. Numbers, colours, and vectors interpolate when the binding
- * has a `tween`; strings, booleans (and anything else) always snap — e.g. a
- * `Text.content` gear that swaps the label per page. Colours/vectors are the
- * whole-field shape (e.g. `UIVisual.color` → a Color), matching how the inspector
- * and serialization store them.
- */
+/** A per-page value: numbers, colours and vectors tween; everything else snaps. */
 export type GearValue = number | boolean | string | Color | Vec2 | Vec3;
 
 export interface GearTween {

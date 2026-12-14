@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    view-pool.ts
- * @brief   Entity recycler for virtualized lists.
- *
- * A ViewPool keeps idle item entities around instead of despawning them,
- * so scrolling through a 10 000-row list only ever has ~(viewport items)
- * active. When an item scrolls off-screen, it is released back to the
- * pool; when a new item scrolls on, one is acquired from the pool (or a
- * fresh one is created).
- *
- * Visibility is toggled through an injected `setVisible` hook; this keeps
- * ViewPool decoupled from the UIVisual component shape.
+ * @brief   Recycles item entities for virtualized lists, toggling visibility through an injected hook.
  */
 
 import type { Entity } from '../../types';
@@ -37,40 +28,11 @@ export interface ViewPoolTemplate<TData = unknown> {
 
 export interface ViewPoolOptions {
     world: World;
-    /**
-     * Hook called on acquire/release to toggle item visibility. Default:
-     * noop (ViewPool tracks free/used state without touching the entity).
-     *
-     * Typical implementation toggles `UIVisual.enabled` on the entity
-     * and its UI-visible descendants. Passed as a hook so ViewPool does
-     * not depend on the UI primitives.
-     */
+    /** Toggle item visibility on acquire and release; default does nothing. */
     setVisible?: (world: World, entity: Entity, visible: boolean) => void;
 }
 
-/**
- * Pool of reusable item entities, keyed by item type.
- *
- * @example
- * ```ts
- * const pool = new ViewPool({
- *   world,
- *   setVisible: (w, e, v) => w.insert(e, UIVisual, { ...w.get(e, UIVisual), enabled: v }),
- * });
- *
- * pool.setTemplate('default', {
- *   factory: (w, parent) => createRow(w, { parent, height: 40 }),
- *   binder: (row, data: Player, i) => setText(row.meta.name, data.name),
- * });
- *
- * // when an item scrolls on-screen:
- * const entity = pool.acquire('default', contentEntity);
- * pool.bind('default', entity, players[i], i);
- *
- * // when it scrolls off:
- * pool.release('default', entity);
- * ```
- */
+/** Pool of reusable item entities, keyed by item type: `setTemplate`, then `acquire`, `bind` and `release`. */
 export class ViewPool {
     private readonly world_: World;
     private readonly setVisible_: (

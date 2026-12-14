@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/layout/layout.ts
- * @brief   Layout concept — the Yoga-backed layout driver.
- *
- * Owns the PreUpdate `UILayoutSystem` (drives the C++ Yoga pass via
- * `uiLayout_update` + `transform_update`) plus the PostUpdate late pass
- * that re-solves after scroll/list mutations. Co-located with the
- * `flex`/`safe-area` schemas in this module.
+ * @brief   The Yoga layout driver: a PreUpdate pass and a PostUpdate late pass after list mutations.
  */
 import type { App, Plugin } from '../../app/app';
 import { registerComponent, type AnyComponentDef } from '../../ecs/component';

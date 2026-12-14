@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    screen-layout.ts
- * @brief   The one screen-space fact every consumer of it reads.
- *
- * @details Screen UI is laid out in a pixel domain decided by the design
- *          resolution, the viewport, the scale mode and the device — and by
- *          nothing else. No camera position, no camera projection, no world
- *          units. A camera moving must not move a HUD, and the only way to
- *          guarantee that is for the coordinates never to have come from one.
- *
- *          Two rects, not one. The VIEWPORT box is the whole framebuffer and is
- *          what the overlay projects; the SAFE box is the part a layout should
- *          keep its content inside. Merging them shrinks a full-screen fade into
- *          the notch-safe rect, which is not what a fade is.
+ * @brief   Screen UI's pixel domain, from design resolution, viewport, scale mode and device, never a camera.
+ * @details VIEWPORT is the whole framebuffer; SAFE is where content belongs.
  */
 import { defineResource } from '../../ecs/resource';
 import { computeEffectiveOrthoSize, type CanvasScale } from '../../camera/uiLayoutRect';

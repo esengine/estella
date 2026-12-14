@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    gtao.ts
- * @brief   Ground-truth ambient occlusion: the occlusion pass of the `gtao` effect.
- * @details The `ssao` effect asks, of a ring of nearby points, how many stand above the surface; this asks what a person
- *          standing on the surface would see. For a few slice planes through the pixel it finds the highest the horizon
- *          climbs on each side (a march over the depth buffer) and integrates the visible arc under it, cosine-weighted by
- *          the surface's own normal (Jimenez et al., "Practical Realtime Strategies for Accurate Indirect Occlusion"). The
- *          result has no tuning constant standing in for a bias, which is the visible difference: a flat floor stays white
- *          and a crease darkens by how closed it actually is. Both effects use the same blur and depth-aware composite.
+ * @brief   Ground-truth ambient occlusion (Jimenez et al.): horizons per slice, cosine-weighted by the normal.
+ * @details Shares blur and composite with `ssao`.
  */
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
@@ -55,10 +50,8 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     vec3 up = normalize(worldFromDepth(cuv + vec2(0.0, 1.0 / float(size.y)), d) - P);
     float worldPerTexel = max(length(worldFromDepth(cuv + vec2(1.0 / float(size.x), 0.0), d) - P), 1e-6);
     float radiusTexels = clamp(u_radius / worldPerTexel, 3.0, 128.0);
-    // A surface too far off for this pass to measure is left open, faded out and not cut. Two things say so. Its radius is under a texel or two: its
-    // samples are then the texels beside it, where the radius was clamped up to a size it was never asked for. And one step of the depth buffer there
-    // is longer than the bias that keeps a flat surface from shading itself: the samples then vote occluded at random, differently each frame, and
-    // the surface boils (a planet seen from space, whose near face is still a few texels to the radius).
+    // Fade out surfaces too far to measure: radius under a couple of texels, or a depth step longer than the bias,
+    // which would boil.
     float depthStep = length(worldFromDepth(cuv, min(d + 1.0 / 16777216.0, 1.0)) - P);
     float reach = smoothstep(1.5, 3.5, u_radius / worldPerTexel) * (1.0 - smoothstep(0.25, 1.0, depthStep / max(0.1 * u_radius, 1e-6)));
     if (reach <= 0.0) return 1.0;

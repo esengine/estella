@@ -24,11 +24,8 @@ export const agxEffects = {
     agxLookHigh: agxLookHighTexture,
     agxLookLow: agxLookLowTexture,
     createAgx(): ShaderHandle {
-        // AgX, the view transform Blender uses, from the data Blender ships (agxTables.ts): the colour to FilmLight E-Gamut, a log2 encode over
-        // -12.47393 .. +12.5260688 stops, the 57^3 table read tetrahedrally (as Blender's configuration says), and the display's own encode.
-        // The contrast looks ("Medium High Contrast" is 1.2) are Blender's too: the colour first goes through the luminance-compensation
-        // table, into the inset Rec.2020 gamut AgX's log is taken in, takes its contrast about 0.4 there, and comes back. 1 is AgX Base and
-        // skips all of that. It writes display-linear, so it goes last and the project's output transform stays "none".
+        // AgX as Blender ships it: E-Gamut log2, the 57^3 table read tetrahedrally, optional contrast looks. Outputs
+        // display-linear, so it goes last with the output transform "none".
         return Material.compileShader(viewTransformShaderSource('PP AgX', [
             '#pragma param u_contrast float default(1) range(0.5,2)',
             '#pragma param u_lut texture default(white)',
@@ -46,10 +43,7 @@ const float LOG_SPAN = 25.0;
 vec3 encodeLog(vec3 e) { return clamp((log2(max(e, vec3(1e-10))) - LOG_LOW) / LOG_SPAN, 0.0, 1.0); }
 vec3 decodeLog(vec3 t) { return exp2(t * LOG_SPAN + LOG_LOW); }
 
-// A table is read by tetrahedral interpolation, which is what Blender's configuration names for these tables. Trilinear interpolation is
-// exact on a table's nodes and not between them, and these tables bend fast: inside a cell the grey axis of the cube is not an edge of the
-// interpolation, so a neutral input came out tinted. A tetrahedron has it for an edge. From the cell's low corner it walks along the axes,
-// the one with the biggest fraction first, four nodes in all.
+// Tetrahedral interpolation, as Blender specifies: trilinear tinted neutrals because grey is not an edge of it.
 void tetraCell(vec3 t, int size, out ivec3 n0, out ivec3 n1, out ivec3 n2, out ivec3 n3, out vec3 f) {
     vec3 p = clamp(t, 0.0, 1.0) * float(size - 1);
     ivec3 i0 = ivec3(min(floor(p), vec3(float(size - 2))));

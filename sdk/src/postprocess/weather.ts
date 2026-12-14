@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  weather.ts
- * @brief What a weather IS — a handful of scales and levels — and how it reaches the picture.
- *
- * @details A weather is not a set of effect parameters: a project's fog density is in its own units and its sun is as
- *          bright as its author made it. A preset therefore speaks in MULTIPLIERS of what the scene already says (the sun
- *          at a quarter of its strength, the fog five times as thick) and in a few absolute levels where a number means
- *          the same everywhere (how hard it rains, how wet the ground is). The same preset then fits any scene.
- *
- *          The state is blended between two presets by a transition's progress, and applied in two places: to the lights
- *          (the component's own, in play mode only — see weatherSystem) and, after the volumes have blended, to the
- *          effects that result.
+ * @brief Weather presets as multipliers and absolute levels, blended and applied to lights and effects.
  */
 import type { BlendedEffect, Rgba } from './volumeBlending';
 import { getEffectDef, uniformInUnits } from './effects';
@@ -134,11 +125,8 @@ define(WEATHER_STORM, 'storm', {
 });
 
 /**
- * Adds a weather of the project's own, and returns the id it answers to.
- *
- * @details A preset names only what it changes; the rest is neutral. Registering a name again replaces it, so a
- *          project can retune a built-in one. A custom id is for code (`weatherTo`, a component's `preset` value) — the
- *          Inspector's dropdown lists the built-ins.
+ * Register or replace a project weather (unnamed fields neutral) and return its id. The Inspector lists only
+ * built-ins.
  *
  * @beta
  */

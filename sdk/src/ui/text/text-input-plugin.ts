@@ -104,12 +104,8 @@ export class TextInputPlugin implements Plugin {
         const world = app.world;
         const localTransform = createLocalTransformReader(world);
 
-        // The editable text renders through the shared SDF glyph
-        // atlas — a child Text entity (drawn by textPlugin) + a child UIVisual
-        // caret quad, composited over the entity's background UIVisual. No more
-        // per-entity Canvas2D rasterization / texture upload. `measureRenderer`
-        // owns an atlas used only to position the caret (measureWidth); its glyph
-        // advances match the child Text's atlas (same font config).
+        // Editable text is a child Text entity plus a caret quad over the background; `measureRenderer` only measures
+        // caret positions.
         const childrenOf = new Map<Entity, FieldChildren>();
         let fieldLifetime: symbol | undefined;
         // A later authored write, even to the same value in the same frame, transfers ownership.
@@ -492,10 +488,7 @@ export class TextInputPlugin implements Plugin {
                     if (currentFocused !== null) activateEditor(currentFocused);
                 }
 
-                // Click-to-caret: a pointer press inside the focused field moves
-                // the caret to the character boundary nearest the pointer (runs
-                // after the focus change above, so it overrides the restored caret
-                // on the same click that focused the field).
+                // A press in the focused field moves the caret to the nearest character boundary, after the focus change.
                 if (currentFocused !== null && world.has(currentFocused, UIInteraction)) {
                     const inter = world.get(currentFocused, UIInteraction) as UIInteractionData;
                     if (inter.justPressed) {
@@ -511,10 +504,7 @@ export class TextInputPlugin implements Plugin {
             { name: 'TextInputFocusSystem' }
         ), { runAfter: [SystemLabel.Focus], activeWhen: [TextInput] });
 
-        // Render system — composite the input from SDF child entities (a child
-        // Text drawn by textPlugin + a child caret quad) over the entity's
-        // background UIVisual. Tree-DFS render order layers bg < text < caret. No
-        // Canvas2D, no per-entity texture.
+        // Composite the input from child entities: background < text < caret by tree order.
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem(
             [],
             () => {
@@ -558,11 +548,7 @@ export class TextInputPlugin implements Plugin {
                     const ti = world.get(entity, TextInput) as TextInputData;
                     const ch = ensureChildren(entity, ti, box);
                     ensureBackground(entity, ti, ch);
-                    // While focused, the editing surface is the single source of
-                    // truth — caret moves, native shift/Ctrl-A selection, and the
-                    // live IME preedit all land there — so a focused field renders
-                    // the surface's value + selection; a blurred field renders its
-                    // committed component value.
+                    // While focused, the editing surface is the truth (caret, selection, IME preedit).
                     const editing = focused === entity;
                     const state = editing && editor ? editor.read() : null;
                     const val = state ? state.value : ti.value;
@@ -581,11 +567,8 @@ export class TextInputPlugin implements Plugin {
                     const innerW = Math.max(0, w - 2 * ti.padding);
                     const vCenter = Math.max(0, (h - ti.fontSize) / 2);
 
-                    // caret + a single highlight rect, placed the same way for both
-                    // field kinds: single-line scrolls horizontally and centers
-                    // vertically; multiline stacks lines from the top (no h-scroll)
-                    // and positions the caret on its \n-broken line. A selection that
-                    // spans multiple visual lines shows the caret only for now.
+                    // Caret and one highlight rect: single-line scrolls horizontally, multiline stacks from the top. Multi-line
+                    // selections show only the caret.
                     let caretX: number, caretTop: number, scrollX: number, ao: number;
                     let sshow = false, sx = 0, stop = 0, sw = 0;
                     if (ti.multiline) {

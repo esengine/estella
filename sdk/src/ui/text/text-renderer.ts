@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/text-renderer.ts
- * @brief   High-level SDF text drawing: owns the dynamic glyph
- *          atlas and turns a string into batched glyph quads via the engine.
- *
- * `drawTextWith` is the pure orchestration (inject atlas + a submit sink → unit-
- * testable, incl. the per-page grouping that a string spanning multiple atlas
- * pages requires). `TextRenderer` wires it to the real Canvas2D rasterizer +
- * engine page store + submitTextBatch.
+ * @brief   SDF text drawing: `drawTextWith` is the pure part, `TextRenderer` wires atlas and engine.
  */
 import { createTextCullGeometry, textClipPlanes, clipTextGeometry, type TextCullGeometry } from './text-culling';
 import type { CppRegistry, ESEngineModule } from '../../wasm';
@@ -83,33 +77,14 @@ const OUTLINE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
     [-1, 1], [0, 1], [1, 1],
 ];
 
-/**
- * An outline width in text px as the edge shift the SDF shader applies, or 0 when
- * these glyphs are coverage rather than distance (no edge to shift).
- *
- * A glyph is rasterized at the atlas's renderSize and drawn at fontSizePx, so one
- * atlas texel covers fontSizePx/renderSize text px; the atlas encodes `spread`
- * texels into half its range. Both conversions are in the value, which therefore
- * says the same thing at every font size and every zoom.
- *
- * Asking for more than the spread cannot dilate further — the field simply stops
- * there — so an over-wide request degrades to the widest real outline instead of
- * flooding the glyph's cell: capped here at the field's reach (0.5), and the shader
- * keeps the edge half a screen pixel inside that, which only it can measure.
- */
+/** Outline width in text px as an SDF edge shift (0 for coverage glyphs), capped at the field's reach. */
 function outlineBias(atlas: GlyphAtlas, fontSizePx: number, widthPx: number): number {
     const perTexel = atlas.distancePerTexel;
     if (perTexel <= 0 || fontSizePx <= 0) return 0;
     return Math.min(widthPx * (atlas.renderSize / fontSizePx) * perTexel, 0.5);
 }
 
-/**
- * A blurred shadow is the glyphs stamped around a ring, which is the same shape
- * the outline already takes — one mechanism for "spread these glyphs out", not
- * two. Two rings plus the centre approximate a Gaussian closely enough at the
- * sizes UI text uses. Unlike the outline, a blur wants a SOFTER edge rather than
- * a moved one, which the single distance the vertices carry cannot express.
- */
+/** A blurred shadow stamps glyphs around two rings plus the centre. */
 const SHADOW_RING: ReadonlyArray<readonly [number, number, number]> = [
     // [x, y, radius fraction] — the inner ring carries most of the mass.
     [0, 0, 0],
@@ -160,14 +135,7 @@ export function tapAlpha(target: number, n: number): number {
     return 1 - Math.pow(1 - Math.min(1, Math.max(0, target)), 1 / n);
 }
 
-/**
- * How far a laid-out block sits from `originX`. `layoutText` already aligned each
- * line — within the box width when there is one, within the widest line when there
- * is not — so this only has the boxless job: anchoring the whole block against the
- * origin, left edge / centre / right edge.
- *
- * @param boxWidth the layout box's width; 0 ⇒ boxless, the origin IS the box
- */
+/** Offset of a boxless block from `originX`: its left, centre or right edge. @param boxWidth 0 means boxless */
 export function textBlockOffsetX(
     align: number | undefined, boxWidth: number, blockWidth: number,
 ): number {
@@ -176,28 +144,15 @@ export function textBlockOffsetX(
 }
 
 /**
- * How far a laid-out block sits from `originY`, once vertical alignment and
- * half-leading are applied.
- *
- * Split out because the boxless case was wrong in a way only arithmetic shows:
- * `rectTextBox` hands the boxed path an origin already carrying the baseline
- * (`-0.8em`), and the boxless path started from a bare 0. Middle therefore
- * centred the block on a baseline rather than on the entity, and every world
- * label sat 0.8em high — half a square, on a chessboard.
- *
- * @param boxHeight  the layout box's height; 0 ⇒ boxless, the origin IS the box
- * @param lineHeight the laid block's height
+ * Offset of a block from `originY` with vertical alignment and half-leading.
+ * @param boxHeight 0 means boxless. @param lineHeight The block's height.
  */
 export function textBlockOriginY(
     originY: number, boxHeight: number, lineHeight: number, fontSizePx: number,
     verticalAlign: number | undefined, lineHeightPx: number | undefined, ascent = DEFAULT_ASCENT,
 ): number {
     let y = originY;
-    // Boxless: the entity origin is a zero-height box, so it gets the same
-    // baseline the boxed path already receives from rectTextBox. Applied for
-    // every alignment, not only the ones that then shift — otherwise Top means
-    // "baseline on the origin" while Middle means "block centred on it", and the
-    // three do not sit on one ladder.
+    // Boxless text gets the baseline rectTextBox gives boxed text, so Top, Middle and Bottom line up.
     if (boxHeight <= 0) y -= fontSizePx * ascent;
     // Shift the block down (y-up) by the slack between box and content. With a
     // zero-height box the slack is -blockHeight, which anchors the block to the origin.
@@ -205,12 +160,7 @@ export function textBlockOriginY(
         const slack = boxHeight - lineHeight;
         y -= verticalAlign === 1 ? slack / 2 : slack; // 1 middle, 2 bottom
     }
-    // Half-leading. A lineHeight above 1em adds space around the text, and that
-    // space belongs half above the first baseline and half below the last — the
-    // caller hands us a baseline a flat 0.8em under the line top, which puts all
-    // of it below. The block then rides (lineHeight - 1em)/2 too high inside its
-    // own box: at the default 1.2, every centred label sits 0.1em above where it
-    // should, which on a 60px label is a visible 6px.
+    // Half-leading: move the block down by (lineHeight - 1em) / 2 so it sits centred in its box.
     return y - Math.max(0, ((lineHeightPx ?? fontSizePx * 1.2) - fontSizePx) / 2);
 }
 
@@ -260,12 +210,8 @@ function pageChunks(glyphs: readonly LaidGlyph[]): Array<[number, readonly LaidG
 }
 
 /**
- * The outline of laid-out coverage glyphs: each glyph's own cell grown by
- * @p widthPx (text px), placed over the glyph's box grown by the same amount.
- * The radius is asked in rasterized texels, halved to 0.5-texel steps so labels
- * of one size share cells. A quad cut from no glyph (an underline bar) is solid,
- * and grows by simply being drawn larger. Null when any glyph cannot be grown —
- * the caller then has one fallback for the whole label, never a mixed ring.
+ * Outline coverage glyphs by growing each cell by `widthPx` (radius in 0.5-texel steps so labels share cells);
+ * quads without glyphs just grow. Null if any glyph cannot grow.
  */
 export function outlineGlyphs(atlas: GlyphAtlas, glyphs: readonly LaidGlyph[], widthPx: number): LaidGlyph[] | null {
     const out: LaidGlyph[] = [];
@@ -375,12 +321,8 @@ export function drawTextWith(atlas: GlyphAtlas, sink: GlyphBatchSink, p: DrawTex
     // Split oversized pages once, before emitting effects.
     const chunks = pageChunks(layout.glyphs);
 
-    // Emit the glyph set once per page, recolored + offset. All passes are SDF
-    // glyphs in the same atlas/layer, so they batch and draw in submit order —
-    // shadow + outline first (behind), fill last (on top).
-    // A font with its outline baked into the page is read through two lenses (see BmFont.outlineInAlpha): Mask for everything
-    // that is a shape — shadow, the outline ring — and Fill for the glyph. The page's own colours never show, so the ring is
-    // whatever colour the outline asks for, and without an outline there is no ring at all.
+    // Passes per page in draw order: shadow and outline behind, fill on top. A baked-outline font reads Mask for
+    // shapes and Fill for the glyph (BmFont.outlineInAlpha).
     const baked = bitmapFontOf(p.fontFamily)?.outlineInAlpha === true;
     const emitChunks = (set: ReadonlyArray<readonly [number, readonly LaidGlyph[]]>, color: RGBA, dx: number, dy: number,
                         bias = 0, useGlyphColors = false, mode?: TextGlyphMode): void => {
@@ -426,11 +368,8 @@ export function drawTextWith(atlas: GlyphAtlas, sink: GlyphBatchSink, p: DrawTex
     // The second behind the first, as CSS draws the first-listed shadow on top.
     drawShadow(p.shadow2);
     drawShadow(p.shadow);
-    // Outline: the glyphs grown by the width, drawn once behind the fill. On a
-    // distance-field atlas the shader grows them (the edge it reads is moved), so
-    // the shape survives any width. A coverage atlas has no distance to move, so
-    // it places each glyph grown into its own cell (GlyphAtlas.outlined) — a ring,
-    // where stamping eight offset copies drew the label eight more times.
+    // SDF atlases grow glyphs in the shader; coverage atlases use grown cells (GlyphAtlas.outlined), not eight
+    // stamps.
     const outlineColor = p.outline ? decoration(p.outline.color) : null;
     if (baked) {
         // The page has the ring already: it is drawn, not grown, so the width only says whether there is one.
@@ -559,13 +498,8 @@ export class SdfTextRenderer {
     }
 
     /**
-     * Draw a line of text. `transform` is the entity's column-major world mat4;
-     * glyph local positions (baseline y=0, y-up) are transformed at submit.
-     *
-     * The tessellated geometry is local-space (transform-independent), so it is
-     * cached per entity keyed by the layout signature + atlas generation: a static
-     * label re-submits its cached quads with the current transform each frame
-     * instead of re-laying-out and re-tessellating every glyph.
+     * Draw one line with the entity's world matrix. Local geometry is cached per entity by layout and atlas
+     * generation.
      */
     drawText(
         p: DrawTextParams,

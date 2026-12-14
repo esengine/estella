@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planetLevels.ts
- * @brief   Level plots on a planet's ground: where a base stands, the ground is brought to one height and blends back to its own at the edge.
- *
- * @details A level is a circle or a turned box on the sphere, given by the direction of its middle from the centre, a target height above the
- *          radius and an edge that fades over `falloff` world units. It is laid over what the planet's provider answers, sample by sample, by
- *          `levelPlanetHeights`, which is the only place a level touches a height: the pages, the colliders, the queries and the worlds placed on
- *          the ground all read the provider, so a levelled provider (`levelledPlanetProvider`) gives every one of them the same ground. A worker that
- *          loads the provider's own module is handed the levels with it and wraps it the same way.
+ * @brief   Level plots on a planet: circles or boxes brought to a height, fading over `falloff`.
+ * @details Applied only by `levelPlanetHeights` over the provider, so pages, colliders and queries agree; workers
+ *          receive the levels.
  */
 import type { PlanetProvider, PlanetRegion, PlanetSamples } from './planetProvider';
 import { direction, nodeRect, type SphereNode } from './sphere';

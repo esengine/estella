@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/behavior/dialog.ts
- * @brief   UIDialog — data-driven modal dismissal.
- *
- * The component lives on the dialog's backdrop root; its open state IS the
- * root's `UINode.display` (no shadow state to desync). The system owns the two
- * standard dismissal affordances — Escape and a click on the backdrop scrim —
- * so a dialog instantiated from a prefab behaves without any code hookup.
- * `createDialog` composes this; the panel swallows clicks with its own
- * Interactable, so only true scrim clicks dismiss.
+ * @brief   UIDialog: dismissal by Escape or backdrop click; open state is the root's `UINode.display`.
  */
 import { defineSystem, type SystemDef } from '../../ecs/system';
 import { Res } from '../../ecs/resource';

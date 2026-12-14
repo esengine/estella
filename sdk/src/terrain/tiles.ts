@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    tiles.ts
- * @brief   An area's ground kept as tiles (`.esterrain`): a coarse overview always in memory, and full-detail tiles read near where
- *          they are looked at and let go, least recently used first, past a budget.
- *
- * @details Tiles share their edge samples, so tile (tx, tz) of `tileSamples` a side covers the area's samples
- *          [tx (tileSamples - 1), (tx + 1)(tileSamples - 1)] along x and the same along z. A page as coarse as the overview or coarser is
- *          made from it alone; a finer one uses it wherever a tile is missing. A height where no tile is in memory is not known yet (null),
- *          as with a provider: collision and queries try again once it is.
+ * @brief   Tiled area ground (`.esterrain`): an overview always resident, detail tiles LRU under a budget.
+ * @details Tiles share edge samples. Heights with no tile loaded are null until it arrives.
  */
 import { normalizeLegacyPaint, normalizeLegacyPaintBanks, paintWeights, sampleSplat, sampleSplatBanks, sampleSplatPair } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeInitialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';

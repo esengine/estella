@@ -103,13 +103,7 @@ function computedSize(read: 'getUINodeComputedWidth' | 'getUINodeComputedHeight'
 }
 
 
-/**
- * Whether the pointer passes through @p entity because of `UINode.pointerEvents`:
- * the nearest node, itself first, whose value is not Auto decides — None lets the
- * pointer through, Receive takes it back (CSS `pointer-events: auto` written on a
- * child). The rule the engine's layout applies; this is it for code that asks
- * between layouts.
- */
+/** Whether `UINode.pointerEvents` lets the pointer through: the nearest non-Auto ancestor-or-self decides. */
 export function isPointerBlockedInTree(world: Pick<World, 'has' | 'get' | 'valid'>, entity: Entity): boolean {
     const decided = (e: Entity): boolean | null => {
         if (!world.has(e, UINode)) return null;

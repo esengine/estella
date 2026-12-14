@@ -34,11 +34,8 @@ export interface ButtonOptions {
     /** Label text. Omit to skip spawning a child label entity. */
     text?: string | TextInit;
     /**
-     * Map of state name (e.g. "normal", "hover", "pressed", "disabled")
-     * to its visual override. The `$interaction` driver writes the four
-     * canonical state names; callers may add more (e.g. "loading") and
-     * flip them manually via `setButtonState`. Omit to default to the
-     * active theme's control roles ({@link themeButtonStates}).
+     * State name to visual override. The driver writes the four canonical names; add others and set them with
+     * `setButtonState`. Defaults to the theme's.
      */
     states?: Record<string, ButtonStateVisual>;
     /** Tween time for color/scale state changes. Default 0 (snap). */

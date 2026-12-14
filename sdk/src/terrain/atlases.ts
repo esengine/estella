@@ -31,12 +31,8 @@ export function releasePageAtlases(textures: readonly number[], targets: readonl
 const TARGET_FLAGS = 2;
 
 /**
- * A complete set of blank atlases (heights, paint, and optionally paint2). A refused allocation releases the incomplete set.
- * The device keeps no copy: a page is made from the source whenever it is wanted, so after a loss `forget` drops them all and they are
- * made again. That leaves the atlases the blank storage they come back with, which is their content, and pays the device for them.
- *
- * `drawn` asks for atlases the GPU can draw pages into: render targets, which take uploads as well. A device that keeps a target
- * through a loss hands it back blank without telling its owner, so whoever draws into these watches the device's generation.
+ * A full set of blank atlases; a refused allocation releases the partial set. After device loss `forget` drops
+ * all pages to be remade. `drawn` asks for render targets; watch the device generation.
  */
 export function createPageAtlases(app: App, count: number, size: number, forget: () => void, pairedPaint = false, drawn = false): PageAtlases {
     const heightOf = (i: number): number => pairedPaint && i === 1 ? 2 * size : size;

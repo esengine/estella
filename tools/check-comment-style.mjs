@@ -34,6 +34,7 @@ const SKIP = /(^|\/)(node_modules|dist|build|third_party|\.git)\/|\.generated\.|
 /** Directories whose old comments are already cleaned up, so they are held whole. */
 const CLEAN = [
     'sdk/src/math/', 'sdk/src/camera/', 'sdk/src/asset/', 'sdk/src/render/',
+    'sdk/src/water/', 'sdk/src/terrain/', 'sdk/src/postprocess/', 'sdk/src/ui/',
     ...['RenderFrame', 'RenderFrameLights', 'RenderFrameOcclusion', 'RenderFrameShadow', 'RenderFrameMaterialBake',
         'RenderFramePreview', 'RenderFrameBatchShader', 'Frustum'].map((n) => `src/esengine/renderer/frame/${n}.cpp`),
     'src/esengine/resource/Shader',

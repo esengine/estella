@@ -5,10 +5,8 @@ import type { BrushShape, BrushCurve } from './sculpt';
 export const brushShapeId: Record<BrushShape, number> = { circle: 0, square: 1, diamond: 2 };
 export const brushCurveId: Record<BrushCurve, number> = { smooth: 0, linear: 1, spherical: 2, tip: 3 };
 
-// The footprint belongs to the material instance drawing the selected ground. It is
-// applied after lighting and after reading baked pages, never to the pages themselves.
-// u_sculptFrame carries the frame-relative center in xy when z is set by the terrain toolkit.
-// The paint region uses frame coordinates too. Mode 1 keeps its interior and mode 2 keeps its exterior.
+// The brush footprint is applied after lighting on the material instance, never into pages. Frame coordinates;
+// mode 1 keeps the interior, 2 the exterior.
 export const BRUSH_PARAMS = `#pragma param u_sculptBrush vec4 default(0,0,0,0)
 #pragma param u_sculptFrame vec4 default(0,0,0,0)
 #pragma param u_sculptRegion vec4 default(0,0,0,0)

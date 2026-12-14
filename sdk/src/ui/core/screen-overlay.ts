@@ -2,28 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    screen-overlay.ts
- * @brief   How the screen domain reaches pixels this frame — read by the draw
- *          and by the pointer, which is why it is a published value.
- *
- * @details {@link ScreenLayout} says WHERE a screen element is; this says how
- *          that place becomes a framebuffer pixel. They are different facts and
- *          only this one can vary with the surface presenting it.
- *
- *          Render and pick must not merely agree — they must read the SAME
- *          matrix. Two derivations that are equal today drift the moment either
- *          side gains a case, and the symptom (a HUD that looks right and clicks
- *          somewhere else) is worse to diagnose than one that never drew.
- *
- *          In a shipped frame the projection is {@link screenProjection} over the
- *          whole surface: no camera, no world. The editor's design view is the
- *          one place it is anything else — there the screen box is shown IN the
- *          scene, zoomed and panned like the content it will sit over. That is a
- *          value this carries, not a branch the renderer takes.
- *
- *          A frame with NO camera still presents: the surface and the design fit
- *          are the whole of it (gated by `ui-screen-no-camera`). Needing a camera
- *          for the projection, the viewport or the mask would put one back in the
- *          screen's path by a side door.
+ * @brief   How screen space reaches pixels this frame, published so draw and pick read one matrix.
+ * @details No camera in a shipped frame; the editor's design view zooms the box within the scene.
  */
 import { defineResource } from '../../ecs/resource';
 

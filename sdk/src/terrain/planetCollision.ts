@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planetCollision.ts
- * @brief   The planet's ground as collision geometry: the finest nodes round everything that moves, each cut into a grid of triangles.
- *
- * @details Each of the cube's six faces is a layer of procedural chunks (residency/chunks.ts) whose chunks are the finest nodes: a chunk is one node's
- *          square of the face, its place the node's ix and iz, so a layer's "world" is the face in node units and every mover is put there by
- *          where its direction from the centre falls on the face. A mover near an edge falls on both faces and is wanted by both. Every tile samples
- *          the same provider at the same directions the drawn ground does, so the ground stood on is the ground seen; two tiles that share an edge
- *          share its samples. A planet's transform carries a position only: a turned or scaled planet's collision stands where it would be unturned.
+ * @brief   Collision triangles for the finest planet nodes around movers.
+ * @details Each cube face is a chunk layer in node units; movers near an edge want both faces. Tiles sample the
+ *          drawn provider. Only the planet's position is honoured.
  */
 import type { App } from '../app/app';
 import type { Entity, Vec3 } from '../types';

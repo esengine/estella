@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/controller/bind-page.ts
- * @brief   bindControllerPage — drive a controller's page from a Signal.
- *
- * The data-layer bridge into a controller: a reactive value (see binding/signal)
- * that names the current page, applied now and on every change. This is the
- * declarative path to a data-driven tab bar / view switcher — set the signal, the
- * controller switches page, and every geared element reflows. Mirrors `bind`
- * (seed + subscribe + auto-dispose on despawn); the target is a controller's
- * `current` rather than a plain component field, so it goes through
- * {@link setControllerPage} instead of a raw insert.
+ * @brief   bindControllerPage: drive a controller's page from a Signal.
  */
 import type { World } from '../../ecs/world';
 import type { Entity } from '../../types';

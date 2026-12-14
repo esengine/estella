@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    scroll.ts
- * @brief   Adopt scene-authored UIScroll nodes into live ScrollContainers.
- *
- * The ScrollView widget builds its parts and its behaviour together, in code.
- * A scene can only describe the parts — a clipped box with an oversized child —
- * so until now the behaviour had no way in, and a ScrollView placed in the
- * editor scrolled only if game code went looking for it. This system is the way
- * in: every entity carrying UIScroll gets a ScrollContainer wired to the same
- * input path the widget uses, and loses it when the component goes away.
+ * @brief   Turns scene-authored UIScroll nodes into live ScrollContainers, and removes them with the component.
  */
 import { defineSystem } from '../../ecs/system';
 import { Query } from '../../ecs/query';

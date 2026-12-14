@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    pages.ts
- * @brief   The ground's height, slope and paint in pages: one per quadtree node, made from the source and kept in two atlas textures.
- *
- * @details A page is a node's square sampled `PAGE_TEXELS` times along each side (two samples to a cell of its patch), with one sample
- *          more past each edge so the slope at the edge is known and a filtered read there stays inside the page. Its three images:
- *            - heights: red and green the height over the source's range, high byte then low (read texel by texel and blended in the
- *              shader, as a filtered pair of bytes is no number); blue and alpha the normal's x and z (filtered);
- *            - paint and paint2: the weights of layers 1 to 4 and 5 to 8 (filtered).
- *          Pages are made as the tree asks for them, coarse ones first, within a time budget a frame, and the least recently drawn give
- *          their slot up when the atlas is full. A node whose page is not made yet is drawn by an ancestor's.
+ * @brief   Height, slope and paint pages, one per quadtree node, in atlas textures.
+ * @details PAGE_TEXELS samples a side plus one past each edge. Heights: RG height (16-bit), BA normal xz; paint
+ *          and paint2 are layer weights. Built coarse first within a budget, LRU evicted.
  */
 import { FieldSource, ModifiedSource, type LayerWeights, type TerrainRegionSamples, type TerrainSource } from './source';
 import { encodeGroundNormalAxis } from './groundNormal';

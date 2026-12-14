@@ -2,14 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/core/content-rect.ts
- * @brief   `ContentRect` — the rectangle world content occupies, and how renderers follow it.
- *
- * A `Sprite` has a size and pivot, a `Text` a box and a box pivot, and an entity that draws nothing has neither. `ContentRect` is the
- * one rectangle for all of them: write it, and the sprite and text on the same entity follow ({@link applyContentRect}); a clip
- * mask takes its box from it (C++, `RenderFrameMask`); a pointer can be tested against it ({@link contentRectContains}).
- *
- * It is for content placed by its `Transform` (an imported scene, a hand-built HUD). `UINode` remains the engine's box layout; an
- * entity with both keeps the layout's box for clipping.
+ * @brief   `ContentRect`, the world-content rectangle that sprites, text, clipping and hit tests follow.
+ * @details For Transform-placed content; with a `UINode` the layout box still clips.
  */
 import { defineBuiltin, Sprite, Transform } from '../../ecs/component';
 import type { ContentRectData } from '../../ecs/component.generated';

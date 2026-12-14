@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    effectSources.ts
- * @brief   Where the post-process effects' shader sources are looked up, held apart from the effects that name them.
- *
- * @details An effect's definition (its label, its parameters) is small and every package carries it; its shaders are most of the
- *          bytes, and a game that uses three effects should not ship thirty. The sources are installed in groups — see
- *          `sources/` — by the package subpath a game imports or the content asks for, the way a tilemap's parser is. A factory
- *          asks this registry when a pass is compiled, so a group nobody installed costs nothing until an effect from it is used,
- *          and then says which subpath to import rather than failing in a shader compiler.
+ * @brief   Registry of effect shader sources, installed by subpath groups so unused shaders are not shipped.
  */
 
 type Factory = (...args: never[]) => unknown;

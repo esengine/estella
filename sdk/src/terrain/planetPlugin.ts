@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planetPlugin.ts
- * @brief   The `Planet` component: ground on a sphere, drawn as six quadtrees round the eye, from a provider a game names.
- *
- * @details The same machinery as flat ground (terrainPlugin.ts) with a sphere under it: the tree is cut by the eye's distance to each node (sphere.ts), a
- *          node is the one shared patch drawn as an instance, its page (heights, normals, paint) is made from the provider by direction (planetPages.ts) into
- *          the one atlas, and the Planet shader (planetShader.ts) puts every vertex of the patch on the sphere. From the ground the finest nodes are under the
- *          eye; from space the whole planet is a handful of coarse ones, so a planet seen from far off and from underfoot is one thing.
- *
- *          The planet entity is its centre and stands unrotated and unscaled: its children are the nodes, placed in its space. The first slice draws the ground;
- *          collision, the layers' textures, the sea and the sky of a round world are the next ones.
+ * @brief   The `Planet` component: six quadtrees around the eye drawn with a shared patch.
+ * @details Pages come from a provider (planetPages.ts), vertices are placed by planetShader.ts. The entity is the
+ *          centre, unrotated and unscaled.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';

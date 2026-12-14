@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    zoneBake.ts
- * @brief   A zone's bake as a message a worker can take, and the field it sends back.
- *
- * @details Baking a zone is computation, and on the main thread it is frames not drawn however finely it is sliced: at the editor's
- *          frame rate the water took seconds more to appear than the work itself. The main thread keeps the one part that asks the scene
- *          (the ground's height at each texel, {@link WaterField.groundsUnder}); the rest runs on a worker from plain data. A lake or an
- *          exclusion volume crosses as its outline and placement, a custom body with the mesh its shape is made from, and each is rebuilt
- *          there by the same arithmetic. The worker's script is this file's {@link bakeZone} (zoneBakeWorker.ts).
+ * @brief   A zone bake as a worker message and its returned field.
+ * @details The main thread samples ground heights; the rest runs on a worker (zoneBakeWorker.ts).
  */
 import { WaterField, type WaterFieldParts, type ZoneBody, type ZoneExclusion, type ZoneGrid, type ZoneLake } from './zoneField';
 import { placedSpace, type Placement } from './zonePlacement';

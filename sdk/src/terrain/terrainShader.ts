@@ -1390,10 +1390,8 @@ vec3 tnOctDecode(vec2 e) {
 }
 `;
 
-// Ground painted by up to eight layers (layers.ts), each an albedo, a normal map and a mask (occlusion, roughness, height) in three
-// texture arrays, their weights read from the Terrain's two paint atlases. Where layers meet the higher one shows; near the eye each is
-// read without repeat; on a slope it is projected from the sides as well, so a cliff is not stretched. A node whose surface is baked
-// (the Terrain's virtualTexture) reads it from its page instead: two texture reads in place of the layers'.
+// Up to eight painted layers from texture arrays, height-blended, triplanar on slopes, without repeat near the eye.
+// Baked nodes (virtualTexture) read their surface page instead.
 const TERRAIN_LAYERS = `#pragma shader "Terrain Layers"
 #pragma version 300 es
 #pragma domain Lit
@@ -1669,12 +1667,8 @@ ${SCENE_LOG_DEPTH_GLSL}
 
 `;
 
-// A node's surface baked into its page of the Terrain's surface atlas (the Terrain's virtualTexture): what Terrain Layers would make of
-// each point of the node before lighting it, drawn once over a square of texels and read back by every frame after. Drawn through the
-// ground's own material (Renderer.bakeMaterial), so the same params say the same thing. u_bakeA: the node's corner relative to
-// its pattern origin, its size, and which half (0 the colour and roughness, 1 the normal and occlusion); u_bakeB: its page's corner in the height
-// and paint atlases, its representative view distance (zero in an orthographic view), and the surface page's side in texels.
-// The square carries a texel of border all round, so a page read bilinearly at its edge meets its neighbour.
+// Bakes a node's unlit surface into its page with the ground's own material. u_bakeA: corner, size, half.
+// u_bakeB: page corner, view distance (0 orthographic), side. One texel of border.
 const TERRAIN_SURFACE_BAKE = `#pragma shader "Terrain Surface Bake"
 #pragma version 300 es
 #pragma domain PostProcess

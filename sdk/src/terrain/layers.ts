@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    layers.ts
- * @brief   A terrain layer (`.esterrainlayer`): one kind of ground (grass, a path's dirt, sand, rock) as the textures an artist made for it,
- *          and how they are laid; and the layers of a terrain packed into the texture arrays its shader reads.
- *
- * @details A layer names up to three textures, read as data and laid by world position:
- *            - albedo: the colour (sRGB);
- *            - normal: a tangent-space normal map, green up (the OpenGL convention);
- *            - mask: red the ambient occlusion, green the roughness, blue the height (where two layers meet, the higher shows).
- *          A texture a layer leaves out is made up: white albedo, a flat normal, and a mask from the layer's occlusion, roughness and
- *          albedo luminance (half height without albedo). The layers are packed at one size (the largest of their textures, to a power of two within `maxSize`), the tint
- *          multiplied into the albedo and the normal's strength into its slope, so the shader reads three arrays and nothing per layer
- *          but its tile.
+ * @brief   A `.esterrainlayer` (albedo, normal, mask maps) and the packing of layers into texture arrays.
+ * @details Missing maps are synthesised. All layers share one power-of-two size within `maxSize`, with tint and
+ *          normal strength baked in.
  */
 import type { AssetLoader, LoadContext } from '../asset/AssetLoader';
 import { resolveIndexedProjectRef } from '../asset/documentRef';

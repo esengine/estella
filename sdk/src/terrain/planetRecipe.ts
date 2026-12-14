@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planetRecipe.ts
- * @brief   A planet's ground written down as data: steps of shape and rules of paint, read by the engine's own generator.
- *
- * @details A planet's provider is code a game registers, so a planet could only be seen once a game ran: an editor showed nothing, and a tool
- *          that writes files could not make one. A recipe (a `.planet.json` file a Planet names in `recipe`) is the same ground as data. Its
- *          steps add up to the height in order, each a function of a direction from the centre: broad noise, ridged ranges, craters, terraces
- *          and dunes, each kept to where its `where` says (between heights, under a noise). Its paint rules put layers 1 to 3 where their own
- *          `where` holds (heights, slopes, a noise); layer 0 has what is left.
- *
- *          Lengths are world units, or the recipe's `unit` of them (100 in a project of a hundred units a metre writes metres), as a land
- *          source's are. The sampler below holds everything it uses inside it, so the same function is the worker's: a recipe's provider sends
- *          its text and the recipe to the worker pool, and a planet is made off the main thread wherever it is opened.
+ * @brief   A planet's ground as data (`.planet.json`): height steps and paint rules.
+ * @details Lengths are world units or the recipe's `unit`. The sampler is self-contained so workers run the same
+ *          function.
  */
 
 import { lakeTangents, type PlanetLake, type PlanetProvider, type PlanetRegion, type PlanetSamples } from './planetProvider';

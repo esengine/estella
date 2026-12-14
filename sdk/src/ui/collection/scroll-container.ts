@@ -45,14 +45,7 @@ export function rubberBandInverse(shown: number, view: number): number {
     return Math.sign(shown) * (view * r) / (0.55 * (1 - r));
 }
 
-/**
- * Scroll state for a virtualized view. Clamps offset to the legal range
- * `[0, contentSize - viewportSize]` and notifies listeners on any change.
- *
- * The ScrollContainer itself has no input knowledge; a system pushes
- * wheel / drag deltas into `scrollBy`. Consumers that need to react
- * (e.g. a ListView) subscribe via `onScroll`.
- */
+/** Scroll offset clamped to `[0, content - viewport]` with change listeners; input is pushed in by a system. */
 export class ScrollContainer {
     private viewportSize_: Vec2;
     private contentSize_: Vec2;

@@ -2,21 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  skyEnvironment.ts
- * @brief The Sky Atmosphere as the scene's environment: the light the sky sends down, and what a surface sees of it.
- *
- * @details With Sky Atmosphere's **Light the Scene** on, the dome the effect draws is worked out here too, on the CPU, by the
- *          same expressions (single scattering through the air, the cloud slab marched against the same noise), as a small
- *          panorama of radiance. That panorama is made into an environment the way an imported `.hdr` is (nine irradiance
- *          coefficients and a prefiltered octahedral reflection, lightmap/environmentAtlas) and handed to the frame as its sky
- *          environment, which every Ambient light that names no environment of its own then lights with: its colour and
- *          intensity scale it, as they scale an imported one.
- *
- *          The sun's disc is left out: the directional light the sky follows is the sun's direct light, and counting the disc
- *          in the environment as well would light the scene twice from it. A night sky's moon and stars are left out for
- *          the same kind of reason (they are points, and the nine coefficients cannot hold them); its glow is kept.
- *
- *          A sky that changes (a sun that moves, a weather coming in, clouds drifting) is worked out again, at most once a
- *          second, and only when what it is made from has moved by more than can be seen in its light.
+ * @brief Sky Atmosphere as the scene environment: the same dome computed on the CPU into SH and reflections.
+ * @details Sun disc, moon and stars are omitted (the sun light already lights). Recomputed at most once a second
+ *          and only for visible change.
  */
 import { getEffectDef, uniformInUnits } from './effects';
 import { BETA_O, ozoneDensity, ozoneDepth } from './skyOzone';

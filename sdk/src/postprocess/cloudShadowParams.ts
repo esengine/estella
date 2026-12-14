@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    cloudShadowParams.ts
- * @brief   The params by which a sky draws the sun's cloud shadow map, as the atmosphere's sun reads its clouds' shadow.
- *
- * @details A sky that declares them is asked by the engine, before the scene, for what of the sun is left under its clouds across a
- *          square round the camera (`u_cloudShadowPass` 1, where the square's tile lies in the target, and the matrix from the square
- *          back to the world); the sun's light is then
- *          dimmed by it where each surface is shaded. The sky's own light and a surface's emission are not, as they are not under a
- *          real cloud. `u_castCloudShadows` says the sky casts any; `u_cloudShadowExtentKm` how far the square reaches each way.
+ * @brief   Params by which a sky draws the sun's cloud shadow map.
+ * @details Only the sun is dimmed, not sky light or emission.
  */
 export const CLOUD_MIN_COVERAGE = 0.01;
 export const CLOUD_DEFAULT_COVERAGE = 0.45;

@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    groundEdit.ts
- * @brief   A handle on one area terrain's ground that a tool can change: strokes in, the drawn ground, its queries and its collision follow.
- *
- * @details The ground an area draws is a field of heights and up to two splatmaps (source.ts). A handle changes those arrays in place with
- *          the brushes of sculpt.ts and has the terrain make again only the pages the stroke reached. A stroke is bracketed by
- *          {@link GroundEdit.begin} and {@link GroundEdit.end}, and `end` returns what changed as a {@link GroundPatch} that
- *          {@link GroundEdit.apply} lays down either way, which is what an editor's undo is made of. Nothing here writes a file: the
- *          arrays are what {@link GroundEdit.heightmapPixels} and {@link GroundEdit.splatmapPixels} hand over to be saved.
+ * @brief   Brush strokes on an area terrain's arrays, with patches for undo.
+ * @details Only touched pages are remade. `begin` / `end` bracket a stroke; `end` returns a {@link GroundPatch}.
+ *          Saving is the caller's, from the pixel getters.
  */
 import { paintKernel, touchesPaintSelection, type TerrainPaintSettings } from './weightBrush';
 import type { Heightfield } from './heightfield';

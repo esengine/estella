@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-// The general 4x4 inverse lives in the math layer beside the projections it
-// undoes; re-exported here because this module is where the UI already reaches
-// for it.
+// Re-exported for UI call sites.
 import { invertMatrix4 } from '../../math/mat4';
 import { q } from '../../math/quat';
 import type { Vec2, Vec3 } from '../../types';
@@ -113,21 +111,7 @@ export function rayPlaneHit(ray: WorldRay, point: Vec3, normal: Vec3, range: 'li
 /** The plane 2D content lives on, and the one a caller with no depth in mind means. */
 const Z_NORMAL: Vec3 = { x: 0, y: 0, z: 1 };
 
-/**
- * Where a screen point lands on the world plane at @p planeZ.
- *
- * @details A screen point is a RAY, not a position. Orthographically the ray's
- *          x/y are constant along its length, which is why taking z = 0 worked
- *          and why every 2D caller can keep calling this unchanged. Under a
- *          perspective camera they are not constant, and the same call would
- *          answer with wherever the near plane happened to be — off by more the
- *          further the content sits from z = 0.
- *
- *          So the ray is intersected with the plane, which is one implementation
- *          with the orthographic case as its degenerate form rather than two
- *          branches that have to agree. `planeZ` defaults to the 2D plane, so a
- *          caller that has no depth in mind keeps getting the 2D answer.
- */
+/** Where a screen point's ray meets the plane at `planeZ` (default 0, the 2D plane), for either projection. */
 export function screenToWorld(
     screenX: number, screenY: number,
     inverseVP: Float32Array,
@@ -182,14 +166,8 @@ export function isProjectable(p: ProjectedPoint): boolean {
 }
 
 /**
- * Where a world point lands on screen — the inverse of {@link screenToWorld}, and
- * it takes the same third dimension.
- *
- * @details A point off the z = 0 plane projects to a different place than its
- *          shadow on it: nearer content is larger and further from the centre.
- *          Dropping @p wz would put an entity's outline, gizmo and screen rect
- *          where the entity is NOT drawn. No default: which plane a point sits on
- *          is the caller's fact, not this function's guess.
+ * Project a world point to screen, the inverse of {@link screenToWorld}. `wz` has no default: the caller knows
+ * the plane.
  */
 export function projectWorldPoint(
     wx: number, wy: number, wz: number,

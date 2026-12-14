@@ -2,21 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/layout/anchor.ts
- * @brief   Anchor presets — authoring shortcuts over a UINode's CSS box fields.
- *
- * The box model is CSS (position + inset + margin), so an anchor is NOT stored
- * state: a preset is a derived view that maps to/from the inset/margin/position
- * fields. Keeping the box fields the single source of truth (rather than a
- * redundant anchor enum, as RectTransform engines store) is what makes a preset
- * and the live layout impossible to desync.
- *
- * Each axis resolves independently to one of {@link AnchorAxis}: Start pins the
- * near edge, End the far edge, Stretch pins both edges with the size set to
- * `auto` so the insets drive it, and Center leaves both insets AND both margins
- * `auto` — the engine reads that combination as "centre this out-of-flow node in
- * the parent box", the one anchor a pivot-less CSS box can't express through
- * Yoga alone (Yoga's abspos centring keys off the parent's `justifyContent`, so
- * it can't differ per sibling).
+ * @brief   Anchor presets as a derived view of position, inset and margin; never stored.
+ * @details Start, End, Stretch (auto size) and Center (auto insets and margins, which the engine centres).
  */
 import { auto, isAuto, px, type Dimension } from '../core/dimension';
 import { UIPositionType, type UINodeData } from '../core/ui-node';

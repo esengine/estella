@@ -67,14 +67,7 @@ export interface DropdownHandle<T> {
     dispose(): void;
 }
 
-/**
- * Dropdown: a button showing the current selection that opens a popup with
- * clickable option rows. State + behavior live in the {@link UIDropdown}
- * component and its system: click toggles the popup, a click anywhere else
- * closes it, arrow keys step the selection while focused, and the label
- * follows `selectedIndex` for any writer. The factory adds the generic-type
- * mapping (`options: T[]` + `optionToLabel`) on top.
- */
+/** Dropdown over {@link UIDropdown}, mapping `options: T[]` through `optionToLabel`. */
 export function createDropdown<T>(opts: DropdownOptions<T>): DropdownHandle<T> {
     const { world, events } = opts;
     const labelOf = opts.optionToLabel ?? ((o: T) => String(o));

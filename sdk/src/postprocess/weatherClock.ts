@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  weatherClock.ts
- * @brief Where a Weather and a TimeOfDay are at any moment of a run: functions of the time since the run began, not sums of frames.
- *
- * @details A run begins with the fields a component had then (`start`); `weatherAt` and `hourAt` answer for any `t` seconds into it, in any
- *          order, so a game can be shown at minute four without playing the three before, a cutscene can scrub, and the same `t` is the same
- *          sky on every machine. The rule is the one the weather always had: a transition in hand finishes over what is left of its duration,
- *          then each entry of the sequence holds for `hold` seconds and turns to the next over `duration`.
+ * @brief Weather and TimeOfDay as functions of time since the run began, so any moment can be sought.
  */
 import { meanWeatherWind, weatherPresetId, WEATHER_NONE } from './weather';
 

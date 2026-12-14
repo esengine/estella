@@ -2,28 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    placement.ts
- * @brief   What moving a UI node by hand means: the one answer an editor's
- *          viewport, its inspect-while-playing overlay and a game share.
- *
- * @details A UI node's place is the layout's output, so a drag cannot write its
- *          Transform: the next layout pass puts it back. What a drag can change
- *          is the input the layout reads, and which input depends on how the node
- *          is placed:
- *
- *          - Absolute: its insets (and the margins that would fight them) move by
- *            the drag, each side in its own unit, as {@link uiAbsoluteMove} says.
- *          - Flow (Relative): the flow owns its position, so a drag picks its slot
- *            among the siblings it flows with, as an auto
- *            layout reorders a child dragged within its box. {@link uiFlowSlot}.
- *
- *          The two pure functions take boxes and fields and return a slot or a
- *          patch, so the editor's document and a running world apply the same
- *          answer to their own data. {@link moveUINodeBy} and
- *          {@link moveUINodeToward} apply it to a live world.
- *
- *          The pure helpers take y-up boxes with centers and half extents.
- *          Absolute inset edits use the parent's layout coordinates so the
- *          written values have the units the layout engine expects.
+ * @brief   What dragging a UI node means, shared by the editor, its play overlay and games.
+ * @details Absolute nodes move their insets; flow nodes change their slot among siblings. Pure parts take y-up
+ *          boxes.
  */
 import type { Entity } from '../../types';
 import { Parent, Children, Transform } from '../../ecs/component';
@@ -63,11 +44,8 @@ export type UIInsetFields = Pick<UINodeData,
 export type UIPlacement = 'absolute' | 'flow';
 
 /**
- * The field patch that moves an Absolute node by (`dx`, `dy`) layout pixels, y up.
- *
- * Each set side moves in its own unit (a right anchor stays a right anchor); an
- * all-`auto` axis is pinned at its near edge. An `auto` margin holds a centre
- * anchor against the move, so a moving axis sets it to 0.
+ * The patch moving an Absolute node by (`dx`, `dy`) layout pixels, y up; set sides keep their unit, auto margins
+ * on moving axes go to 0.
  *
  * @experimental
  */
@@ -162,9 +140,7 @@ export function moveUINodeBy(world: World, entity: Entity, dx: number, dy: numbe
 }
 
 /**
- * Move a flow node to the slot among its siblings that `point` falls in. Use
- * `'parent'` for a y-up point in the parent's layout coordinates. The world
- * applies the new sibling order to layout, hit testing and drawing alike.
+ * Move a flow node to the sibling slot containing `point` (`'parent'`: y-up parent coordinates).
  * @returns whether the order changed
  *
  * @experimental

@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/core/compose.ts
- * @brief   Composition sugar over the Layer-1 primitives: build full component
- *          literals from sparse inits, and spawn a UI entity in one call.
- *
- * Lives in core (not widgets) because everything that assembles UI needs it —
- * widget factories, the text-input plugin, and behavior systems that build
- * transient subtrees (a dropdown popup). Pure over L1 components only.
+ * @brief   Builds component literals and spawns UI entities over the Layer-1 primitives.
  */
 import {
     Transform,

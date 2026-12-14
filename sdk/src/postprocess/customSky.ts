@@ -2,25 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    customSky.ts
- * @brief   A sky a project writes itself, drawn behind the scene and, when it asks, lighting it.
- *
- * @details The author writes one function, the sky's radiance along a direction, in GLSL and WGSL. Around it this builds a
- *          post-process effect that draws it where nothing else was drawn, as Sky Atmosphere does, and that can draw the
- *          same function as a small panorama for the engine to read back: that panorama is made into the scene's
- *          environment (its diffuse light and its reflections) exactly as Sky Atmosphere's is, at most once a second. So a
- *          stylised sky lights the scene with the light it shows, under a real-time Sky Light.
- *
- *          The function is `skyRadiance(dir, sun, sunColor, env)`: `dir` and `sun` unit world directions (the sun is the
- *          first directional light, or straight up without one), `sunColor` that light's linear colour times intensity, and `env`
- *          1 while the panorama is drawn — when a sun disc should be left out, since the directional light is the sun's
- *          direct light there. It returns linear radiance, before exposure. The effect's own params are uniforms like any
- *          effect's: in GLSL by name, in WGSL as `mc.<name>`; the time is `u_time.x` / `tc.u_time.x`. In a perspective view
- *          `esSkyPixel` is the square root of the solid angle covered by a scene pixel, in radians.
- *
- *          A sky with clouds can shade the ground under them, as Sky Atmosphere's do: with `groundShadow` the author writes a
- *          second function, `skyShadow(world, sun)`, how much of the sun's light is left at a world position (1 is all of it).
- *          The engine draws it into the sun's cloud shadow map before the scene (see `CLOUD_SHADOW_PARAMS`), and the sun's light
- *          is dimmed by it where each surface is shaded: the sky's own light and a surface's emission are not.
+ * @brief   A project-written sky: `skyRadiance(dir, sun, sunColor, env)` in GLSL and WGSL, returning linear HDR.
+ * @details Drawn behind the scene and, at most once a second, into the environment (`env` 1: omit the sun disc).
+ *          With `groundShadow`, `skyShadow(world, sun)` shades the ground under clouds.
  */
 
 import type { ShaderHandle } from '../render/material';

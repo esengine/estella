@@ -2,22 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/sdf.ts
- * @brief   TS wrapper over the engine's C++ signed-distance-field generator
- *          (exact EDT with antialiased-coverage sub-texel seeding). The
- *          dynamic glyph atlas rasterizes a glyph to alpha via Canvas2D, then
- *          calls this to get an SDF that stays crisp at any scale and
- *          supports cheap outline/shadow.
+ * @brief   Wrapper over the engine's C++ SDF generator.
  */
 import type { ESEngineModule } from '../../wasm';
 import { withScratch } from '../../wasm/wasmScratch';
 
-/**
- * Convert a tight `width*height` alpha coverage buffer to a single-channel SDF.
- * 128 encodes the edge; >128 inside, <128 outside, with `spread` pixels mapped
- * to half the byte range. Returns a fresh `width*height` Uint8Array, or `null`
- * when the engine build lacks the binding (caller falls back to a plain-alpha
- * atlas).
- */
+/** Alpha coverage to SDF: 128 is the edge, `spread` px map to half the range. Null when the engine lacks it. */
 export function sdfFromAlpha(
     module: ESEngineModule,
     alpha: Uint8Array,

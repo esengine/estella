@@ -2,19 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    floating.ts
- * @brief   A body that floats: the water holds it up and carries it along, through forces on its rigid body.
- *
- * @details `Floating` goes on an entity that has a `RigidBody3D` (and a collider), and the forces come from asking the water's surface
- *          ({@link Waters.sample}) where it is under a few points of the body. It touches nothing a renderer owns: the surface is the
- *          CPU's own, so a server, a test or a build that draws nothing floats things the same.
- *
- *          At each sample point the share of it under water (`wet`: 0 at the surface, 1 from `radius` down) gives
- *            - a buoyant force against gravity of `mass * g * buoyancy * wet / points` (so `buoyancy` is the ratio of the water's density
- *              to the body's, and a body of 2 floats half under), applied AT the point so waves tip it and a body weighted to one side
- *              leans; and
- *            - a drag of `mass * drag * wet / points` against the point's velocity relative to the water, which is what brings it to
- *              rest in still water and carries it along with a river's current.
- *          The forces are applied each fixed step, before the world is stepped, and Jolt keeps them for that step only.
+ * @brief   Buoyancy and current drag on a rigid body, from the CPU water surface ({@link Waters.sample}).
+ * @details Per sample point, `wet` (0 at the surface, 1 `radius` down) scales a buoyant force
+ *          `mass * g * buoyancy * wet / points` and a drag against the water, each fixed step.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';

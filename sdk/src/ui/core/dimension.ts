@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/core/dimension.ts
- * @brief   Dimension — a CSS-style length (value + unit) for the runtime UI box
- *          model.
- *
- * One field can be pixels, a percentage of the parent, or content-driven (auto),
- * replacing the old size/offset/`-1`-sentinel scheme. The on-wire shape matches
- * the C++ `Dimension` struct serialized by the EHT codegen (`{ value, unit }`,
- * `unit` an integer); these helpers give it a typed, ergonomic authoring API.
+ * @brief   Dimension, a CSS-like length (px, percent, auto) matching the C++ struct `{ value, unit }`.
  */
 
 /** How a {@link Dimension}'s `value` is interpreted. Mirrors the C++ u8 unit.

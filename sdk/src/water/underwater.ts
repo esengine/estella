@@ -2,19 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    underwater.ts
- * @brief   Seeing from under the water: the effect that fogs the world by how much water the light crossed, lights it with the sun through the waves, and the system that says when.
- *
- * @details The effect is the water's own: its definition and shader are registered here, with the rest of the water module, so a build with no water carries
- *          none of it. For each pixel it asks whether the pixel's place on the camera's near plane is under the surface (so a lens half in the water
- *          has a waterline across it, soft by `u_band`), and for those that are:
- *            - the light has crossed the submerged part of the distance from the eye to what it came from, and
- *              the water takes it out colour by colour (red first: the same absorption and density the surface's material draws with) and gives back
- *              its own colour, which dims with the depth where the ray starts;
- *            - what the camera sees is lit by the sun through the waves: a web of bright threads on what faces the sun and is not in shadow, from the
- *              pattern the surface draws (render/waterCaustics.ts), less the further the sun's light went through the water to reach it;
- *            - and the water between the camera and what it sees scatters the sun toward it: the same pattern marched along the ray, 24 steps, each
- *              step in light where the shadow map says the sun reaches it, which is what makes shafts.
- *          The post-process volumes ask the world's water module for each view's optical state at its eye.
+ * @brief   The underwater effect: absorption and scatter along the view, sun caustics and marched light shafts.
+ * @details Applies per pixel where the near plane is below the surface (a soft waterline at `u_band`); the
+ *          post-process volumes ask the water module for each view's state.
  */
 import type { App, Plugin } from '../app/app';
 import type { Entity, Vec3 } from '../types';
@@ -232,12 +222,8 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     }
     vec3 col = colour * transmit + coverage * scatter * (skyLight + direct) * gathered;
 
-    // Shafts: the sun scattered toward the eye by the water along the ray, wherever the shadow map says it gets in and in the pattern the waves throw.
-    // The light of open, even water has an answer without walking the ray: what reaches a point s along it came down through
-    // (depth + s * descent) / slant of water and comes back through s of it, colour by colour, so the sum is one exponential's
-    // integral. The walk is only asked how much of that the shadows and the waves' pattern leave (the same weights with and without
-    // them), so water with nothing in it has no grain from the walk's jitter, and the light goes blue with depth as the rest of the
-    // water does: summed with one extinction for all three colours it stayed the sun's own colour, and deep water looked brown.
+    // Sun scattered along the ray. The open-water sum is analytic (one exponential per colour); the march only finds
+    // the share shadows and waves leave, so there is no jitter grain and light bluens with depth.
     if (sunny && u_shaftStrength > 0.0) {
         float span = min(len, u_shaftRange);
         float sink = -dot(lightUp, dir);

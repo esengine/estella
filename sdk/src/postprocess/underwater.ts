@@ -2,15 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    underwater.ts
- * @brief   What a camera under water sees: the state the water module resolves for a view, and the effect the volumes add.
- *
- * @details Being under water is not authored into a volume: it is a fact about where the camera is. The water module reports it (the camera is this
- *          deep under a surface whose water absorbs like this and glows like that) and this adds an `underwater` effect to whatever the volumes
- *          resolved. The water's surface supplies the optical properties a scene leaves unspecified.
- *          Explicit material and volume overrides apply to individual properties.
- *
- *          The effect itself (its shader and its definition) is registered by the water module: a build with no water has no state to report
- *          and carries none of it.
+ * @brief   Adds the `underwater` effect from the water module's state for a camera below a surface.
+ * @details Material and volume overrides win per property; without the water module nothing is added.
  */
 import type { World } from '../ecs/world';
 import { worldUnitScale } from '../ecs/worldUnits';

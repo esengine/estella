@@ -2,26 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/core/ui-visual.ts
- * @brief   UIVisual — the single UI visual component.
- *
- * Merges the former low-level `UIRenderer` (what the renderer drew) and the
- * high-level `Image` (Simple/Sliced/Tiled/Filled intent that used to be copied
- * into a UIRenderer every frame). One component authored directly; the C++
- * `UIElementPlugin` reads it and derives the sampled UV inline (Tiled by
- * box/tileSize, Filled by fillAmount) — the deferred Image→UIRenderer copy is
- * gone. Geometry comes from the sibling {@link UINode}. Mirrors the C++
- * `UIVisual` builtin.
+ * @brief   UIVisual, the one UI visual; C++ derives UVs for tiled and filled modes. Geometry is the UINode's.
  */
 import { defineBuiltin } from '../../ecs/component';
 import type { Color, Vec2, Vec4 } from '../../types';
 
-// Draw mode (None = invisible but render-order/hit-participating; SolidColor;
-// Image with a uvOffset/uvScale sub-region; NineSlice via sliceBorder; Tiled
-// every tileSize px; Filled = cropped to fillAmount along fillMethod/fillOrigin),
-// the Filled fill mode (linear X/Y crops; clockwise Radial360/90/180 sweeps) and
-// its anchor edge. All single-sourced from the C++ ES_ENUMs via the generated
-// module; FillMethod/FillOrigin keep their public names as aliases of the C++
-// UIFillMethod/UIFillOrigin.
+// Draw modes (None still takes part in order and hit tests), fill methods and origins, from the C++ ES_ENUMs.
 import {
     UIVisualType,
     UIVisualFit,

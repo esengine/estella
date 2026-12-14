@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/layout/rect-anchors.ts
- * @brief   `RectAnchors` — a piece of world content pinned to the edges (or the centre) of its parent's rectangle, and the system that keeps it there.
- *
- * `UINode` is the engine's flexbox layout, for UI that is laid out. Content placed by its `Transform` and sized by a `ContentRect` (an
- * imported scene, a hand-built HUD) is not: its box does not depend on its siblings, but it often wants to follow its parent, or the screen.
- * This is that, as data: each axis is stretched (both edges pinned: the size follows the parent), pinned to one edge, or centred with an
- * offset, with margins in layout units or as a fraction of the parent.
- *
- * A node whose parent has no `ContentRect` aligns to the screen: the layout box of the UI camera's domain (`ScreenLayout`), which is
- * centred on the world origin. Parents are aligned before the children that depend on their size, in the editor's edit mode as well as in play, so a
- * scene shows laid out as it will run.
- *
- * How often it runs is `alignMode`: ONCE (the first time), ON_RESIZE (when it is enabled, when its own settings change, and whenever the screen
- * changes), ALWAYS (every frame). Changing a setting re-aligns it whatever the mode.
+ * @brief   `RectAnchors`: pins Transform-placed content (sized by ContentRect) to its parent or the screen.
+ * @details Each axis stretched, pinned or centred; parents first; in edit mode too. `alignMode` sets how often.
  */
 import type { App, Plugin } from '../../app/app';
 import { defineComponent, registerComponent, Transform } from '../../ecs/component';

@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/text-input-view.ts
- * @brief   Pure derivation of *what a text field shows* — the glyph string, the
- *          masked substring before an index (whose width places the caret /
- *          selection edges), and the normalized selection range. Kept pure (no
- *          ECS, DOM or engine) so the placeholder / password / selection rules
- *          are unit-testable; the input plugin feeds it the effective value +
- *          selection, which — while a field is focused — come straight from the
- *          hidden textarea (the single source of truth for editing: caret moves,
- *          IME preedit, and native shift/Ctrl-A selection all land there).
+ * @brief   Pure derivation of what a text field shows: string, caret prefix and selection range.
  */
 
 import type { LocalizationAPI } from '../../i18n/Localization';
@@ -61,13 +54,7 @@ export interface FieldSelection {
     hasRange: boolean;
 }
 
-/**
- * Normalize a textarea selection (`selectionStart`, `selectionEnd`, direction)
- * into an ordered range + caret index, all clamped to `[0, len]`. The caret sits
- * at the focus end: the start for a backward (shift-left / shift-up) selection,
- * the end otherwise — matching where a native input parks the blinking caret.
- * Pure.
- */
+/** Textarea selection as an ordered range plus caret at the focus end, clamped to `[0, len]`. Pure. */
 export function fieldSelection(selStart: number, selEnd: number, backward: boolean, len: number): FieldSelection {
     const a = Math.max(0, Math.min(selStart, len));
     const b = Math.max(0, Math.min(selEnd, len));
@@ -132,9 +119,7 @@ export function caretLineCol(value: string, caret: number): { line: number; col:
     return { line: lines.length - 1, col: last.text.length, lineStart: last.start };
 }
 
-/** Per-line column span of a selection `[lo, hi]` over the `\n`-broken value:
- *  one entry per visual line that has selected text, giving the column range to
- *  highlight on that line. Used to draw one highlight rect per line. Pure. */
+/** The highlighted column range of each line the selection `[lo, hi]` touches. Pure. */
 export function lineSelections(value: string, lo: number, hi: number): Array<{ line: number; from: number; to: number }> {
     const a = Math.max(0, Math.min(Math.min(lo, hi), value.length));
     const b = Math.max(0, Math.min(Math.max(lo, hi), value.length));
@@ -151,18 +136,8 @@ export function lineSelections(value: string, lo: number, hi: number): Array<{ l
 }
 
 /**
- * How far into the inner box a line of `textW` starts, for `align` in `innerW`.
- *
- * A single-line field realizes its alignment through this offset rather than
- * through its child Text's own `align`, because the text layout aligns WITHOUT a
- * clamp: a value wider than the box would be centred and overflow both edges,
- * fighting the horizontal scroll that exists to keep the caret in view. Clamped
- * at zero, a field holds its alignment while the value is short and behaves
- * exactly as a left-aligned one once the value fills the box.
- *
- * It lives here because three things have to agree about it — where the glyphs
- * are drawn, where the caret and selection rect go, and which character a click
- * lands on. Align is 0 left / 1 center / 2 right, matching TextAlign.
+ * Start offset of an aligned line (0 left, 1 center, 2 right), clamped at zero so long values scroll. Glyphs,
+ * caret and hit tests share it.
  */
 export function alignOffset(align: number, innerW: number, textW: number): number {
     const slack = Math.max(0, innerW - textW);

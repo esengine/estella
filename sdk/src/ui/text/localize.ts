@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/localize.ts
- * @brief   The Text ↔ Localization binding: a Text whose `i18nKey` is set gets
- *          its `content` written from the app's Localization catalogs.
- *
- * Runs as a frame system (TextPlugin registers it, gated on the Localization
- * resource being present — the plugin is opt-in). A frame-scan with a
- * diff-write is deliberately the whole design: UI labels number in the tens,
- * a no-param `t()` is one map lookup, and writing only on change keeps the
- * text renderer's caches cold — while `setLocale`/`addCatalog` re-flow every
- * bound label on the very next frame with zero extra bookkeeping.
+ * @brief   Writes `content` of Texts with an `i18nKey` from the Localization resource, only on change.
  */
 import type { Entity } from '../../types';
 import type { LocalizationAPI } from '../../i18n/Localization';

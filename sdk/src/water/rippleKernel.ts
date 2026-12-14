@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    rippleKernel.ts
- * @brief   The convolution kernels that give the ripple grid water's dispersion: a short wave runs at its own speed, not the long one's.
- *
- * @details Small waves on water travel as gravity and surface tension say: omega^2 = g k + (sigma / rho) k^3 (deep water). The plain wave
- *          equation runs every length at one speed, so a drop spreads as one ring that keeps its shape, like a drum; on water it spreads as
- *          a train of rings, the short ones out in front, and a moving body leaves a wedge of crests (Kelvin's) rather than a cone. Stepping
- *          the grid by h' = 2h - h_ - dt^2 omega^2(k) h needs the operators |k| and |k|^3 on the grid: radially symmetric kernels whose
- *          spectra are those (iWave's idea, Tessendorf 2004), here fitted by least squares over the disc of wave numbers the grid holds,
- *          windowed toward the grid's limit so the square stencil does not show, and summing to nothing so still water stays still.
- *
- *          One kernel set is used by the GPU passes (rippleGpu.ts, written into the shader as constants) and by RippleField, the CPU
- *          reference the passes are checked against cell for cell.
+ * @brief   Convolution kernels giving the ripple grid water's dispersion, omega^2 = g k + (sigma / rho) k^3.
+ * @details |k| and |k|^3 fitted by least squares over the grid's wave numbers (iWave, Tessendorf 2004), shared by
+ *          rippleGpu.ts and RippleField.
  */
 
 /** A kernel: its radius, and its weight at each offset (i, j) with 0 <= i <= j <= radius (the rest by symmetry). */

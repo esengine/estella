@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/behavior/scrollbar.ts
- * @brief   Auto-fading overlay scrollbar thumbs for scroll containers.
- *
- * Every attached ScrollContainer (list views, scroll views) gets lazy thumb
- * entities per scrollable axis: they appear while the offset moves, then fade
- * out after a short idle — the modern overlay convention, no layout impact
- * (Absolute, out of flow) and no input surface (not interactable). Thumbs are
- * theme-tagged (`text` role, alpha preserved) so they re-skin live.
+ * @brief   Fading overlay scrollbar thumbs: out of flow, not interactable, theme-tagged.
  */
 import { defineSystem, type SystemDef } from '../../ecs/system';
 import { Res, Time, type TimeData } from '../../ecs/resource';

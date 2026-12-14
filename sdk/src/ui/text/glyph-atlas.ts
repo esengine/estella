@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/glyph-atlas.ts
- * @brief   Runtime dynamic glyph atlas — the cache + multi-page
- *          packer that turns "I need glyph X" into "here is its atlas rectangle".
- *
- * Design: the atlas is SDF-agnostic. It deals only in upload-ready bitmaps; the
- * injected {@link GlyphRasterizer} owns rasterization AND any SDF conversion, and
- * the injected {@link AtlasPageStore} owns the GPU texture pages. Both are
- * interfaces so the orchestration is unit-testable (mock both) and the real
- * Canvas2D + engine implementations stay thin and swappable (e.g. a plain-alpha
- * rasterizer fallback).
- *
- * Because SDF is resolution-independent, each glyph is rasterized ONCE at a fixed
- * `sdfRenderSize`; the display size scales the quad at draw time. The cache key
- * therefore carries no display size — only (font, codepoint, style).
+ * @brief   Dynamic multi-page glyph atlas with injected rasterizer and page store.
+ * @details SDF glyphs are rasterized once at `sdfRenderSize`, so the cache key has no display size.
  */
 import { ShelfPacker, type Packer } from '../../util/shelfPack';
 import { log } from '../../util/logger';
@@ -73,11 +62,8 @@ export function blankDistanceTexel(range: number): readonly [number, number, num
 
 export interface AtlasPageStore {
     /**
-     * Allocate a blank `size`×`size` page; return an opaque page id (e.g. a texture
-     * handle). `paint` draws every glyph placed on the page so far into a blank
-     * page-sized RGBA buffer — how a page that lost its pixels gets them back.
-     * `blank` is the texel every part of the page no glyph covers holds, both when it is made and before `paint` refills it
-     * (all zero when not given): a distance page's gaps carry the field's scale, see blankDistanceTexel.
+     * Allocate a page and return its id. `paint` redraws every glyph into a blank buffer after pixel loss; `blank`
+     * fills uncovered texels (see blankDistanceTexel).
      */
     createPage(size: number, paint: (pixels: Uint8Array) => void, distance?: boolean,
                blank?: readonly [number, number, number, number]): number;
@@ -160,16 +146,8 @@ interface GlyphIdentity {
 const DILATE_LEVELS = [255, 224, 192, 160, 128, 96, 64, 32, 1];
 
 /**
- * Grow a coverage glyph by @p radius texels: every texel takes the strongest
- * coverage within the radius, faded over its last texel so the ring's edge is
- * antialiased like the glyph's own. The tile gains `margin` texels on every side
- * for the ring to grow into. Pure.
- *
- * This is the outline a coverage glyph can have. A distance-field glyph is grown
- * by moving the edge the shader reads (see text-renderer outlineBias); a coverage
- * one has no distance to move, and stamping copies of it around a circle draws
- * the glyph several times rather than drawing a ring — fine for a hairline, eight
- * ghosts at the widths a game label asks for.
+ * Dilate a coverage glyph by `radius` texels with an antialiased edge, growing the tile by `margin`: the outline
+ * for coverage atlases. Pure.
  */
 export function dilateCoverage(alpha: Uint8Array, width: number, height: number, radius: number): {
     alpha: Uint8Array; width: number; height: number; margin: number;
@@ -549,14 +527,8 @@ export class GlyphAtlas {
     }
 
     /**
-     * @p entry's glyph grown by @p radius rasterized px — the shape its outline
-     * is drawn with, in one pass, on an atlas of coverage glyphs. Placed and cached
-     * like the glyph itself (one cell per glyph, size and radius), with metrics in
-     * the same units: its box is the glyph's, `margin` larger on every side.
-     *
-     * Null on a distance-field atlas (the shader grows those, see outlineBias), for
-     * a glyph this atlas did not place (a bitmap font's), and when the glyph cannot
-     * be produced — the caller keeps its own fallback for all three.
+     * The outline shape of a coverage glyph, cached like the glyph, its box `margin` larger per side. Null on SDF
+     * atlases, unplaced glyphs or failure.
      */
     outlined(entry: GlyphEntry, radius: number): GlyphEntry | null {
         if (this.sdf || !(radius > 0)) return null;

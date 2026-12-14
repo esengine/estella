@@ -1,17 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  ui/text/measure-text.ts — public text measurement.
- *
- * Answers "how wide/tall does this string render?" without spawning a Text
- * entity, for layout that must size to content up front — e.g. a ListView row
- * that grows with a wrapped chat bubble (`itemHeight(index)`).
- *
- * Metrics come from the SAME source the glyph atlas draws advances from, so a
- * measured wrap matches the rendered one: a hidden Canvas2D context on the web,
- * the platform's own glyph rasterizer on a device. Word-wrapping reuses
- * {@link wrapByMeasure}, the one wrap algorithm the renderer uses. Only a host
- * with neither (headless/logic-only) falls back to an average-glyph estimate.
+ * @file  ui/text/measure-text.ts
+ * @brief Text measurement without an entity, with the renderer's metrics and wrap; an estimate only headless.
  */
 import { DEFAULT_LINE_HEIGHT, RuntimeConfig } from '../../defaults';
 import { platformHasGlyphRasterizer, platformRasterizeGlyph } from '../../platform';

@@ -200,10 +200,7 @@ export class UIInteractionPlugin implements Plugin {
              layoutGen: UILayoutGenerationData) => {
                 events.drain();
 
-                // Every Interactable carries its pointer state from the frame it
-                // appears, not from the first time a pointer reaches it — a query
-                // over UIInteraction otherwise missed every control nobody had
-                // touched yet. Checked only when the world's structure changed.
+                // Give every Interactable its pointer state when it appears, checked only on structural change.
                 const structure = world.getWorldVersion();
                 if (structure !== ensuredAtVersion) {
                     ensuredAtVersion = structure;

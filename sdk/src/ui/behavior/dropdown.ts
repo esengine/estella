@@ -2,17 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/behavior/dropdown.ts
- * @brief   UIDropdown — data-driven select control.
- *
- * The component holds the display labels + `selectedIndex` + the button-label
- * entity ref; the system owns the popup lifecycle (click toggles it, a click
- * anywhere else closes it), row selection, keyboard stepping while focused,
- * and the label sync — the single writer, so `setSelectedIndex`, a binding,
- * the editor inspector, and pointer selection all behave identically. A
- * prefab-placed dropdown is fully functional without code.
- *
- * The popup is a transient runtime subtree, rebuilt on each open with fresh
- * theme colors and tagged with ThemeStyle roles for live re-theming.
+ * @brief   UIDropdown: popup, selection, keyboard and label sync, working from a prefab with no code.
  */
 import { defineSystem, type SystemDef } from '../../ecs/system';
 import { RuntimeOnly } from '../../ecs/component';

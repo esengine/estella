@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  planetShader.ts
- * @brief The Planet built-in shader: ground on a sphere, from the pages of its quadtree nodes, painted by four layer colours.
- *
- * Every node is the one shared patch (terrain/patch.ts) as flat ground is, and its instance says which node it is: the tint holds the page's corner in the
- * atlas (x and y), the depth below the root and the face (z: depth + 1 + 16 * face), and the node's place on its face (w: ix * 2048 + iz + 1, exact in a float for up to eleven levels
- * a side). The model is the node's box in the planet's space, which is only what culling reads. The vertex stage works the point out from that: the direction
- * on the cube face, pushed out to the radius plus the page's height; it hands the fragment stage the page and the face to find its normal and paint by.
+ * @brief The Planet shader: the shared patch placed on the sphere and painted from node pages.
+ * @details Instance tint: atlas corner (xy), depth and face (z = depth + 1 + 16 * face), node (w = ix * 2048 +
+ *          iz + 1). The model is the node box, for culling only.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { ORTHOGRAPHIC_LOD_DISTANCE_GLSL } from '../render/lodDistance';

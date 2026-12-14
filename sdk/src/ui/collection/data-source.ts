@@ -22,7 +22,7 @@ export type Unsubscribe = () => void;
 export interface DataSource<T = unknown> {
     getCount(): number;
     getItem(index: number): T;
-    /** Defaults to `'default'`. Used to route items to the matching template. */
+    /** Routes items to their template; defaults to `'default'`. */
     getItemType?(index: number): string;
     /** Stable identity to support future reorder-aware diffing. */
     getItemId?(index: number, item: T): string | number;

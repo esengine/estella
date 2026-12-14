@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/theme/theme-style.ts
- * @brief   ThemeStyle — a runtime-only tag that records which semantic color
- *          {@link ThemeColors} role each of an entity's themeable properties uses.
- *
- * It is the missing link for live re-theming: widgets bake a theme's colors into
- * `UIVisual`/`Text`/their `$interaction` colour gears at construction, so without recording the
- * *role* there is no way to re-resolve them when the theme changes. A widget tags
- * the entities it themes (via {@link markThemed}); `applyThemeToWorld` re-resolves
- * the tags against the active theme. Role tags are authoring data and persist
- * into prefabs/scenes — an editor-placed widget must re-theme like a
- * code-constructed one.
+ * @brief   ThemeStyle: records each themed property's colour role so widgets can re-theme, also from prefabs.
  */
 import { defineComponent } from '../../ecs/component';
 import type { World } from '../../ecs/world';

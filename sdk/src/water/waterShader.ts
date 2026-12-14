@@ -202,16 +202,8 @@ fn waterSwashLift(shore : f32, height : f32, depth : f32) -> f32 {
     if (depth < mc.u_zoneRange.w * 0.99) { share = 0.18; }
     return share * height * (1.0 - smoothstep(0.0, 1.0, -shore / (mc.u_surfLength * 0.2)));
 }`;
-// Where the water ahead of a breaker's crest goes as its lip goes over. It is laid along the profile of a plunging wave: from the crest
-// forward and down round the outside of a tube to the lip's tip, then back along the inside of the tube, down its back wall to its
-// foot, and out to where the water lay. over is how far the lip has gone, 0 a face only hollowed and 1 a lip come right round; the
-// tube's width is what makes the crest's height with the lip's thickness. The water it is made of is all that lies within a third of
-// the surf's length ahead of the crest, the flat water in front of the wave with its face, spread evenly along the profile: a curve
-// drawn with the few points the face alone has is a row of corners, and the flat water needs none of its own.
-// The water is carried to the profile no faster than the lip goes over (w): the profile is hollow from the first, and a wave only
-// beginning to break given the whole of it showed the underside of the water through triangles of the mesh turned over.
-// leaned is how far the water here is carried on by the lean, leanedCrest the crest's. xy: how much further on, how far up; zw: which way
-// the surface faces there, in the same two directions (on, up): out from the tube's middle round its outside, in toward it round its inside.
+// The plunging-lip profile, outside of the tube to the lip tip and back inside, fed by the water within a third of
+// the surf length ahead of the crest. `over` is the curl 0..1. Returns xy offset (on, up) and zw facing.
 const WATER_CURL_GLSL = `vec4 waterCurl(float ahead, float height, float crest, float over, float leaned, float leanedCrest) {
     if (ahead <= 0.0 || over <= 0.0 || crest <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
     float skin = 0.15 * crest, r = (crest - 0.94 * skin) / 1.94;
@@ -326,11 +318,8 @@ export const WAVE_FIELD_OVERSAMPLE = 2;
 /** A band fades in from three to six cells per wavelength. */
 export const WAVE_FADE_CELLS = 3;
 
-// The waves as the wave field holds them (waveField.ts): a stack of square levels about the eye, each twice the one inside it, laid as
-// tiles of the surface atlas (u_rippleMap) from its corner, u_waveField.w to a row. u_waveField: (atlas u a level is wide, atlas v a level
-// is high, levels, levels to a row); u_waveFieldAt: (the eye x and z the field was baked about, level 0's texel in world units, texels
-// along a level's side); u_waveFieldPhase.xy: a vertex of the mesh, whose lattice every level's texel centres lie on;
-// u_waveFieldPhase.z: the index of the shared calm tile, or past the last level if no calm tile is needed.
+// The wave field (waveField.ts): square levels about the eye, each double the last, as tiles of u_rippleMap.
+// u_waveField (tile u, tile v, levels, per row); u_waveFieldAt (eye xz, texel, side); u_waveFieldPhase (xy, calm)
 const WATER_MESH_MODE_GLSL = `#ifdef WATER_STATIC_MESH
 const bool waterManagedSurface = false;
 #else
@@ -425,11 +414,8 @@ void main() {
             height += u_waveHeight * SET[i].z * e * fade;
         }
     }
-    // What stands in the water makes of the waves (waveletGrid.ts): each band's headings at their amplitudes, less the open sea's, with the
-    // same shape and bent place as the waves summed above. Near the eye the live grid, past it the zone's settled one where it has been
-    // baked; nothing past them, fading out over the last tenth. Alpha: how tall the swell stands here over the open sea's, the square root of
-    // its energy over the open sea's in the bands this level holds (1 where nothing acts), which the Water fragment calms the small
-    // ripples the wind raises by: behind a breakwater the water is still, not only lower.
+    // What obstacles make of the waves (waveletGrid.ts): per-band headings minus open sea, from the live grid or the
+    // baked one. Alpha is swell height over open sea, which calms wind ripples.
     float moreHeight = 0.0;
     vec2 more = vec2(0.0);
     float share = 1.0;
@@ -618,12 +604,8 @@ vec2 rippleSlope(vec2 p, vec2 local, float time, vec4 px) {
     return slope * (u_rippleStrength * gust);
 }
 
-/// The slope of the water's surface at p (d height / d x, d height / d z) and how near the waves are to a crest, 0 to 1.
-/// The set's waves, each a peaked sine (exp(sin - 1)) whose crests are narrower than its troughs. Summed per pixel, not read from the wave
-/// field: a far pixel lies only in a coarse level, whose texel is many times what the pixel spans across, and the crests seen low toward
-/// the horizon would be filtered out (waveField.ts). The field holds the heights the mesh is lifted by.
-// One of them: xy its slope, without its height; z its crest. fold gains how the chop squeezes the water along its heading (waves.ts
-// waveChopAt), without the chop or the height: d (x) d times the turn of e cos theta, k a unit of the bent place.
+/// Surface slope and crest-ness from the set's peaked sines, per pixel since coarse field levels would filter
+/// distant crests away. fold accumulates the chop's squeeze (waves.ts waveChopAt).
 vec3 peakedWave(vec2 at, vec2 along, float k, float run, float far, float turnCos, float turnSin, float perLength, float perRun, float share,
                 inout vec3 fold) {
     vec2 d = vec2(along.x * turnCos + along.y * turnSin, along.y * turnCos - along.x * turnSin);
@@ -680,10 +662,8 @@ vec2 detailSlope(vec2 p, vec2 local, float time, vec4 px) {
     return slope;
 }
 
-/// The slope of the surface at p and how near it is to a crest: the waves, amp times as high as u_waveHeight says, and the ripples they carry,
-/// calm of their strength, flattened with distance.
-/// What stands in the water makes of the waves at p (waveletGrid.ts), as the wave field holds it: xy the slope it adds, z how tall the swell
-/// stands over the open sea's. Outside the grid nothing, and the open sea's swell.
+/// Slope and crest-ness of the waves plus ripples, flattened with distance. The wavelet term gives xy slope and z
+/// swell height over open sea; outside the grid, the open swell.
 vec3 waveletSlope(vec2 p, vec4 px) {
     if (!waterManagedSurface || u_waveletRect.w < 0.5) return vec3(0.0, 0.0, 1.0);
     vec2 rel = (p - u_waveletRect.xy) / u_waveletRect.z;
@@ -822,11 +802,8 @@ vec2 surfaceSlope(vec2 wp, vec2 waterPoint, vec2 zonePoint, vec2 local, vec2 hig
     return slope;
 }`;
 
-// A horizontal body of water: waves that travel, the scene seen through it bent and tinted by how much water lies in front of it, the sky
-// and the lights reflected off it, and foam where it meets what it lies on and on the crests. It reads the picture of the opaque scene
-// behind it and how far each pixel of that is from the eye, which the frame takes before it draws a material that declares them, so
-// the depth of the water at a pixel is what is measured, not a number the author guessed. Where the device cannot hold the distances
-// (no float target) it falls back to `u_fallbackDepth` as the depth everywhere.
+// A horizontal water body: travelling waves, refraction with depth tint, sky and light reflections, shore and crest
+// foam. Reads the opaque scene and its distances; without float targets uses `u_fallbackDepth`.
 /** How much of the light a world unit of water takes out (times each colour's absorption), at the engine's reference of 100 units a
  *  metre: 0.6 a metre, clear coastal sea water (ten metres of it keep about 7% of red, 58% of green and 74% of blue under the default absorption). What the Water shader's `u_density` defaults to, and what a reader of it falls back to. */
 export const WATER_DENSITY = 0.006;
@@ -890,10 +867,8 @@ const WATER = `#pragma shader "Water"
 // mirrors seen straight on (water's 0.0204).
 #pragma param u_bodyShading float default(0.25) range(0,1) ui(slider) group(Colour)
 #pragma param u_reflectance float default(0.0204) range(0,0.2) ui(slider) group(Surface)
-// How hard it rains on the water (the weather, or the rain effect while it rains: render/precipitation.ts). Its rings near the eye are a
-// grid of their own the GPU steps (rippleGpu.ts, as the zone's ripples), copied beside the zone's into u_rippleMap at u_rainRippleRect: red
-// their height in world units; u_rainRippleSize the window's side, u_rainRippleTexel one texel of it. Past the grid the rain only roughens
-// the surface.
+// Rain strength (render/precipitation.ts). Near rings are a GPU grid copied into u_rippleMap at
+// u_rainRippleRect; beyond it rain only roughens the surface.
 #pragma param u_rain float default(0) range(0,4) ui(hidden)
 #pragma param u_rainRippleOn float default(0) range(0,1) ui(hidden)
 #pragma param u_rainRippleOrigin vec2 default(0,0) ui(hidden)
@@ -911,10 +886,8 @@ const WATER = `#pragma shader "Water"
 #pragma param u_foamColor color default(0.95,0.97,1,1) group(Foam)
 #pragma param u_foamWidth float default(120) range(0,2000) ui(slider) unit(length) group(Foam)
 #pragma param u_foamCrest float default(0.5) range(0,1) ui(slider) group(Foam)
-// White water where the chop squeezes the surface toward a fold (the zone's Wave Chop): how much of it shows, and how much of its area
-// the surface must have lost there before it starts (0.2: where it keeps 80%; wholly white where it keeps 60%). Both build on the foam's bubbles.
-// And how much foam a breaking crest leaves behind it, a second it stays wholly white: the foam about the eye keeps it, carried by the
-// current and fading by half every few seconds (foamGrid.ts), so a crest that has broken trails white water. 0 leaves none.
+// Whitecaps where chop compresses the surface, from u_whitecaps' threshold, and the trail a breaking crest leaves
+// (foamGrid.ts). 0 leaves none.
 #pragma param u_whitecaps float default(1) range(0,1) ui(slider) group(Foam)
 #pragma param u_whitecapSqueeze float default(0.2) range(0.01,0.5) ui(slider) group(Foam)
 #pragma param u_whitecapTrail float default(1) range(0,20) ui(slider) group(Foam)
@@ -1026,10 +999,8 @@ ${CAUSTIC_PARAMS}
 #pragma param u_rippleTexel float default(0.0156) range(0,1) ui(hidden)
 #pragma param u_sceneColor texture default(white) ui(hidden)
 #pragma param u_sceneDepthMap texture default(white) texel(data) ui(hidden)
-// What the foam is made of: a tiled texture whose red says how much foam a texel holds where foam is wanted (bubbles, threads, a web),
-// u_foamTile world units to a repeat, sliding u_foamFlow world units a second. Read as coverage, so the foam the shore, crests and ripples
-// ask for thins out through the texture's own pattern instead of dimming evenly; the default white keeps the foam exactly as computed.
-// Declared after every other texture, on purpose: the material units above it were full, and this one takes a unit the water never reads.
+// Foam coverage texture, tiled every u_foamTile and sliding u_foamFlow; white keeps the computed foam. Declared
+// last to take a texture unit water never reads.
 #pragma param u_foamMap texture default(white) texel(data) group(Foam)
 // How much the foam's surface stands up from the water for the light: 1 is a layer four hundredths of a ripple thick, 0 lights it flat.
 #pragma param u_foamRelief float default(1) range(0,4) ui(slider) group(Foam)
@@ -1107,10 +1078,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     local.y += rest + (waterWaveHeight(p, u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(ripPoint, cell)) * lifted;
     // The chop carries the water toward the crests; the shading reads the waves where it rested (v_texCoord), so it needs no undoing.
     local.xz += waterChop(p, u_time.x, cell) * (zone.z * field.w * lifted);
-    // A breaker leans as it comes to break: its water is carried toward the shore by as much as it stands, so its face steepens to a
-    // wall and its back draws out, where a wave only lifted is the same hump all the way in. None far from breaking (under half the
-    // height the depth would break), all of it at the break and on as a bore; and never so much that the face folds over a steep wave
-    // (its slope is some ten heights to a length). The shading reads the surf where it rested, as it does under the chop.
+    // A wave near breaking leans toward shore so its face steepens, capped so it cannot fold over. Shading reads the
+    // resting surf.
     if (surfMost > 0.0 && field.x > 0.0 && u_zoneOn > 0.5 && zone.y < u_zoneRange.w * 0.99) {
         float e = max(cell, u_surfLength * 0.05);
         vec2 toSea = vec2(waterZoneSurf(zonePoint + vec2(e, 0.0)) - waterZoneSurf(zonePoint - vec2(e, 0.0)),
@@ -1122,12 +1091,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             float near = smoothstep(0.5, 1.0, surfMost * clamp(pow(u_surfLength / (2.0 * d), 0.25), 1.0, 1.5) / (0.78 * d));
             float leaned = surf > 0.0 ? min(1.0, 0.09 * u_surfLength / surf) * near * surf : 0.0;
             local.xz -= seaward * (leaned * lifted);
-            // And as it breaks its lip goes over. Where the wave stands taller than the depth will carry, the water ahead of its
-            // crest is laid along a plunging wave's profile (waterCurl): hollowed first, then the crest thrown forward as a lip that
-            // comes round into a tube, and inshore of the break the shape dies away as the bore takes over. How far over it is, and
-            // how tall, are the crest's own, read where the crest is and not here: every place along one profile has to agree what
-            // the profile is. Only on a mesh fine enough to hold it (two cells to the crest's height at the least): on a coarser
-            // one a fold is a few long triangles through each other.
+            // Past breaking depth the water ahead of the crest follows the plunging profile (waterCurl), judged at the crest so
+            // the whole profile agrees. Only on meshes with two cells across the crest height.
             float celerity = sqrt(u_waveGravity * u_surfLength / 6.2831853) * u_surfSpeed;
             float beat = fract(waterZoneSurf(zonePoint) / u_surfLength + celerity * u_time.x / u_surfLength);
             if (u_breakerCurl > 0.0 && beat > 0.65) {
@@ -1473,13 +1438,8 @@ vec2 waterFoamNoise(vec2 p) {
     vec2 c = waterFoamHash(i + vec2(0.0, 1.0)), d = waterFoamHash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-// How much of the swell's foam shows where it is \`c\` thick (0 to 1). Sea foam is white with round holes where its bubbles burst: as it
-// thins the holes grow and run together, and what is left is rounded bands and clumps, never thin lines (cell walls drawn as threads read as
-// lightning). So the foam is a density that falls toward each bubble's middle (the distance to the nearest of a jittered cell's points),
-// two sizes of bubble one inside the other, bent by noise and patchy at a larger scale; the foam shows where that density is more than
-// 1 - c, softly, and a little short of opaque. \`size\` world units a bubble cell, drifting with the foam. Where a cell is smaller than a
-// pixel can show (\`pixel\` world units), the density becomes its average, so far foam is an even film rather than a shimmer, and the
-// bubbles are not worked out at all once they would be wholly averaged away; nor where the foam is too thin to show.
+// Foam lace at thickness c: two sizes of jittered bubbles bent by noise, so thinning foam opens into holes, not
+// lines. Cells below pixel average out, and thin foam is skipped.
 float waterFoamLace(vec2 p, float time, float size, float pixel, float c) {
     float shows = smoothstep(0.02, 0.2, c) * 0.92;
     if (shows <= 0.0) return 0.0;
@@ -1715,11 +1675,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         return;
 #endif
     } else {
-        // The surface: the long waves, then the ripples they carry, flattened with distance so the far water is calm rather than aliased.
-        // The zone's water at this pixel: how far in from the shore, how deep, how high the waves, the current. The open sea past the region has it all in
-        // uniforms, and every read below is one a pixel there does not pay for (these maps have no mips, so a read at level 0 may sit in a branch).
-        // Subtract the split origins before adding a pixel's local offset. Forming
-        // an absolute float position first would round small lakes into bands.
+        // Long waves then ripples, flattened with distance; past the region everything comes from uniforms. Subtract split
+        // origins before adding the local offset, or small lakes band.
         vec2 zoneFrame = (u_renderOrigin.xz - u_zoneOrigin) + (u_renderOriginLow.xz - u_zoneOriginLow);
         vec2 zonePoint = uvWaves
             ? v_texCoord + (u_tileZoneOffset.z > 0.5 ? u_tileZoneOffset.xy : u_origin - u_zoneOrigin)
@@ -1762,10 +1719,8 @@ ${SCENE_LOG_DEPTH_GLSL}
             // The zone's surface: the mesh's normal is up (the hook lifts the vertices and leaves it alone, but for a breaker's lip).
             Ngeo = normalize(v_worldNormal);
             lipOver = 1.0 - smoothstep(-0.25, 0.15, Ngeo.y);
-            // The zone's uv runs along x and z, so the ripples' slope needs no tangent frame: it is turned by the turn that takes up to
-            // the mesh's normal (none at all but where a breaker's lip has turned it). A frame worked out from how the pixels lie across
-            // the surface (perturbNormal) is one answer a triangle on water the hook has lifted under an up normal, and each triangle of
-            // a steep face showed as a facet with a straight edge.
+            // The zone uv runs along x and z, so the slope is rotated onto the mesh normal; derivative tangent frames facet
+            // lifted water.
             vec3 lying = normalize(vec3(-slope.x, 1.0, -slope.y)), axis = vec3(Ngeo.z, 0.0, -Ngeo.x);
             N = normalize(lying * Ngeo.y + cross(axis, lying) + axis * (dot(axis, lying) / max(1.0 + Ngeo.y, 1e-3)));
         }
@@ -1794,10 +1749,8 @@ ${SCENE_LOG_DEPTH_GLSL}
             behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
         }
         float column0 = max(behindDist - waterDist, 0.0);
-        // Past the shore only the surf's film is water: over ground no lower than the water, within its height of the rest level (further off
-        // it is the mesh stretched between two waters' heights); the depth test cuts it where the ground rises above it. Asked here, before the
-        // waves and the light are worked out for it: a shader that may discard late is not let test depth early, and what leaves here does not pay for them.
-        // The surface is held as high as the surf's sheet ever stands there (waterSwashLift): swashLift is that height, surf.x the sheet's now.
+        // Past the shore only the surf film is water. Tested before shading so early depth works; surface held at
+        // waterSwashLift.
         float swashLift = shoreDist < 0.0 && zoneRead ? waterSwashLift(shoreDist, u_surfHeight * u_waveHeight * zone.z * zone.w * waterZoneStill(zonePoint), zone.y) : 0.0;
         float sheetMost = max(surf.x, swashLift);
         bool film = abs(P.y - zone.x) <= sheetMost + u_waveHeight * zone.z + 1e-3;
@@ -1924,10 +1877,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         float murk = 1.0 - dot(transmit, vec3(1.0 / 3.0));
         vec3 scatterColor = mix(shallowColor, deepColor, 1.0 - exp(-water * u_density * u_deepening));
 
-        // Foam: along the shore, where the water is shallow, broken by noise that moves; and on the crests of the waves.
-        // Foam and edge softness belong to this surface point, before refraction.
-        // An opaque receiver gives the depth under this pixel even at a grazing angle.
-        // Keep the incidence floor only for the estimated depth where the scene copy has no receiver.
+        // Shore and crest foam belong to the surface point before refraction; the incidence floor applies only to the
+        // estimated depth.
         float vertical = haveDepth && straightDepth.g < 0.5
             ? max(dot(P - farPoint, Ngeo), 0.0)
             : column0 * max(incidence, 0.15);
@@ -1984,13 +1935,8 @@ ${SCENE_LOG_DEPTH_GLSL}
                 // A bore's white water is foam as the swell's is: a sheet behind its front, thinning into bands and clumps of bubbles
                 // toward the next one, not an even white.
                 if (surf.z > 0.0) {
-                    // Its bubbles are the surf's own size, a twentieth of a breaker's length: the swell's, sized by the sea's ripples, are
-                    // blots a stride across to someone standing in the surf.
-                    // And it is drawn out the way the water runs, up the beach and back: read nearer the shore than it lies by four tenths
-                    // of the way, a bubble is two thirds longer across the shore than along it, and thinning foam trails in streaks. By the
-                    // distance to the shore, which is the same all along a crest, so the pattern does not shear where the shore turns; and
-                    // only over the last breaker and a half, past which the way to the shore is too rough a guess to move a pattern by
-                    // (it drew rings round every kink in it).
+                    // Surf-sized bubbles, stretched along the run of the water by reading nearer shore, only within 1.5 breakers
+                    // where the shore direction is reliable.
                     vec2 laceAt = wp - toSea * (min(shoreDist, u_surfLength * 1.5) * 0.4);
                     float cell = min(u_rippleLength * 0.8, u_surfLength * 0.05);
                     float cover = surf.y * (0.75 + 0.25 * breakup);
@@ -2059,10 +2005,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         if (below) foam *= 0.2;
         // Ground the sheet has left has no water on it to foam (its waterline is where the sheet stands now, not here).
         if (bare > 0.0) { foam = 0.0; surfFoam = 0.0; }
-        // Foam stands on the water: a layer some hundredths of a ripple thick where it is a sheet, thinning to nothing at its holes and
-        // its edge. Its surface slopes as its cover changes, and the light it takes changes with that slope: lit flat it is white paper
-        // laid on the sea. The slope is the cover's own, from one pixel to the next, turned into the world's by how the world lies across
-        // those pixels; held to a steep bank's, since a hole's edge a pixel wide would otherwise be a cliff.
+        // Foam has thickness: its slope is its cover's screen-space gradient, capped to a steep bank so hole edges are not
+        // cliffs.
         if (foam > 0.0 && !below && u_foamRelief > 0.0) {
             vec2 ax = px.xy, ay = px.zw;
             float det = ax.x * ay.y - ax.y * ay.x;

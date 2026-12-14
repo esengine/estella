@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    groundQuery.ts
- * @brief   What the ground says at a world point, from the ground's own data: the same answers on the main thread and on a worker.
- *
- * @details A terrain answers three questions at a point: how high, which way it faces, how it is painted. They are the ground's surface (the lattice of
- *          triangles, surface.ts) and its source (the field or the noise), shifted by where the terrain stands. Everything here is a function of that data
- *          alone, so a worker given the data (`GroundData`) answers as the terrain does, and what a world is laid out from does not depend on which of them
- *          was asked.
+ * @brief   Height, normal and paint at a world point from ground data alone, identical on main thread and worker.
  */
 import { FieldSource, ModifiedSource, NoiseSource, type FieldSourceData, type LayerWeights, type NoiseParams, type TerrainSource } from './source';
 import { TerrainSurface } from './surface';

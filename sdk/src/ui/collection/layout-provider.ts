@@ -9,17 +9,7 @@ export interface Rect {
     height: number;
 }
 
-/**
- * Abstract layout math for a virtualized list. Implementations answer
- * three questions for a list of fixed-size items:
- *
- * - how big is the total content?
- * - where does item `i` sit inside that content?
- * - which index range is visible in the given viewport?
- *
- * Variable-height items can be added later via an optional
- * measure callback; this revision assumes fixed-size items.
- */
+/** Layout math for a virtualized list of fixed-size items: content size, item position and visible range. */
 export interface LayoutProvider {
     getContentSize(count: number): Vec2;
     getItemRect(index: number): Rect;
@@ -100,11 +90,8 @@ export interface MeasuredLinearLayoutOptions {
 }
 
 /**
- * A linear list whose items vary along the main axis (e.g. chat bubbles that grow
- * with their wrapped text). Item offsets are prefix-summed and cached; the cache
- * rebuilds when the item count changes or {@link invalidate} is called (a data or
- * measurement change — the ListView invalidates on both). `mainSizeOf` is the
- * app's measure hook, so the list stays measurement-agnostic.
+ * A linear list of varying item sizes, measured by `mainSizeOf`, with cached prefix sums until
+ * {@link invalidate}.
  */
 export class MeasuredLinearLayoutProvider implements LayoutProvider {
     private readonly dir_: 'row' | 'column';

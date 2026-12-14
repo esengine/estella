@@ -2,17 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    list-view.ts
- * @brief   createListView — the ergonomic widget factory over the collection core.
- *
- * A one-call, data-driven, virtualized list/grid that composes the existing
- * primitives (DataSource + LayoutProvider + ViewPool + ListView + ScrollContainer
- * + UIMask) — matching the createButton/createDialog factory-and-handle shape.
- *
- * Items are positioned by UINode Absolute inset (not Transform, which the UI
- * layout owns); the content frame is translated by the scroll offset; a
- * Scissor UIMask on the viewport clips. Wheel and drag/touch scrolling (with
- * a kinetic fling) are handled by the behavior plugin once the viewport is a
- * hovered raycast target.
+ * @brief   createListView: a one-call virtualized list or grid over the collection primitives.
+ * @details Items are placed by UINode insets; scrolling comes from the behavior plugin.
  */
 import type { Entity, Vec2 } from '../../types';
 import type { World } from '../../ecs/world';
@@ -117,13 +108,7 @@ class LayoutBoundListView<T> extends ListView<T> {
     }
 }
 
-/**
- * The per-frame runtime a list view plugs into: the tick registry that drives
- * virtualization and the scroll input hookup. The composed `uiPlugin` (and the
- * granular `uiBehaviorPlugin`) satisfy this — passed explicitly so the factory
- * works against whichever plugin instance owns the app, never a module
- * singleton.
- */
+/** The per-frame runtime a list view plugs into (`uiPlugin` or `uiBehaviorPlugin`), passed explicitly. */
 export interface ListViewHost {
     registerListView(list: ListView<unknown>): void;
     unregisterListView(list: ListView<unknown>): void;
@@ -246,19 +231,9 @@ function placeByInset(world: World, entity: Entity, rect: Rect): void {
 }
 
 /**
- * Build a virtualized list (or grid) in one call.
- *
- * @example
- * const list = createListView<Player>({
- *   world, parent, viewportSize: { x: 320, y: 480 },
- *   data: arrayDataSource(players),
- *   layout: { itemHeight: 56 },
- *   item: {
- *     create: (w, parent) => spawnUIEntity({ world: w, parent, node: { height: px(56) } }),
- *     bind: (e, p) => setText(e, p.name),
- *   },
- * });
- * list.data.append([newPlayer]);   // auto-refreshes
+ * Build a virtualized list or grid.
+ * @example const list = createListView<Player>({ world, parent, viewportSize: { x: 320, y: 480 },
+ *     data: arrayDataSource(players), layout: { itemHeight: 56 }, item: { create, bind } });
  */
 export function createListView<T>(opts: CreateListViewOptions<T>): ListViewHandle<T> {
     const { world, host, viewportSize } = opts;

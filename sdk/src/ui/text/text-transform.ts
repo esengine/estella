@@ -58,12 +58,8 @@ export function composeTRS(out: Float32Array, t: Vec3, q: Quat, s: Vec3): Float3
 }
 
 /**
- * Place a text block inside a UINode box. The entity Transform sits at the box's
- * pivot (UI layout positions the pivot), so glyph local positions (baseline y=0,
- * y-up) are offset to the box's top-left; the box width is the wrap/align area
- * and `boxHeight` lets the renderer apply vertical alignment. Top-vertical by
- * default: the first line's baseline is one ascent below the box top
- * (ascent ≈ fontSize × 0.8). Pure.
+ * Place a text block in a UINode box: offset from the pivot to the top-left, first baseline one ascent
+ * (0.8 * fontSize) below the top. Pure.
  */
 export function rectTextBox(
     pivotX: number, pivotY: number, width: number, height: number, fontSizePx: number, ascent = DEFAULT_ASCENT,

@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    screen-fade.ts
- * @brief   The screen faded to a colour: a Fade track and a cutscene's fade to black.
- *
- * @details A `ScreenFade` on any entity says how far the screen is faded (`amount`, 0 to 1) and to what `color`. A
- *          timeline fades in or out by keying `amount` on an ordinary property track; a script sets it. The strongest
- *          fade there is is drawn as one screen-filling colour over everything, 2D and 3D alike: a canvas of its own,
- *          made while there is a fade and gone when there is none, that does not take the pointer.
+ * @brief   `ScreenFade`: the strongest one fades the whole screen on its own overlay canvas.
  */
 import type { App } from '../../app/app';
 import type { Color, Entity } from '../../types';

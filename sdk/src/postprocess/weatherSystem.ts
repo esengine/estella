@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  weatherSystem.ts
- * @brief Runs the scene's Weather and TimeOfDay: advances them, and puts them on the lights.
- *
- * @details Only the lights are written to — the effects are read from `currentWeather()` and `currentTimeOfDay()` by the
- *          volume system a step later, which is what lets the editor preview the post-process half of a weather or an hour
- *          without the scene's own lights being changed (and saved) by it. The lights are rewritten only in play mode, from
- *          the strengths they were authored with, and put back when the weather and the clock go. One system owns both
- *          because both scale the same lights: each from what the author set, neither from the other's last answer.
+ * @brief Advances Weather and TimeOfDay and writes the lights (play mode only, restored after).
+ * @details Effects read the current state a step later, so the editor previews without changing lights.
  */
 import { defineSystem } from '../ecs/system';
 import { Res, Time, type TimeData } from '../ecs/resource';

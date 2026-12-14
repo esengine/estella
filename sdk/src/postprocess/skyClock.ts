@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    skyClock.ts
- * @brief   How far the clouds have drifted and changed: what the wind has done so far, added up frame by frame.
- *
- * @details A place worked out as speed times the time since the start moves the whole sky at once when the speed changes, by as much as the
- *          game has been running. So this keeps the sum instead: a storm blowing up speeds the clouds from where they are, the wind can
- *          swing round, a volume can bring a stronger one, and none of it moves a cloud. It follows the game's clock, so a paused game has a
- *          still sky and the same steps make the same clouds. Sky, its ground shadow and the fog's shafts all read this one sum.
+ * @brief   Accumulated cloud drift and evolution, so changing the wind never jumps the sky.
  */
 import { getEffectDef } from './effects';
 import type { BlendedEffect } from './volumeBlending';

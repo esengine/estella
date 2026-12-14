@@ -465,10 +465,7 @@ export { signal, derived, type Signal, type ReadonlySignal } from './binding/sig
 export { bind } from './binding/bind';
 export { bindWidgetValue } from './binding/two-way';
 
-// Property Path Utilities — the engine's generic reflection writer, which UI
-// gears drive fields through. It lives in core now (nothing about it is UI, and
-// core actions like `property.set` need it); re-exported here for the UI's own
-// call sites.
+// Property path utilities live in core; re-exported for UI call sites.
 export {
     getNestedProperty,
     setNestedProperty,

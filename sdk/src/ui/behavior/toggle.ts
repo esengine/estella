@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/behavior/toggle.ts
- * @brief   UIToggle — data-driven on/off state.
- *
- * A group makes them exclusive: UIToggleGroup on a common ancestor.
- *
- * The component IS the state (`isOn` + the check-indicator entity ref); the
- * system flips it on click and is the single writer of the check visual. Any
- * writer — the pointer, `setValue`, a binding, the editor inspector — shows
- * the indicator and fires `change` identically, so a prefab-placed toggle
- * works without code.
+ * @brief   UIToggle on/off state, exclusive under a UIToggleGroup; the system writes the check visual.
  */
 import { defineComponent } from '../../ecs/component';
 import { defineSystem, type SystemDef } from '../../ecs/system';

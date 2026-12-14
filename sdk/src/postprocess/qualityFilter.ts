@@ -5,13 +5,8 @@ import { qualityEffectScale, qualityEffectUniforms } from '../render/qualitySett
 import { effectOfPass, effectPassNames, effectRegistryRevision, getEffectDef } from './effects';
 
 /**
- * Whether a quality level lets a pass of the chain run.
- *
- * A level names the effects it leaves out by TYPE; a pass is named by the effect's definition (its type, or the
- * names of its sub-passes), so this asks the registry which passes an effect is rather than guessing from the
- * name — a guess that reads `autoExposure` as a prefix finds none of `ae_measure`, `ae_adapt`, `ae_apply`.
- * An entry no effect answers to is kept as a prefix of the pass name, which is what the list meant before
- * effects were named by type.
+ * Whether a level lets a pass run. Levels name effect types, resolved to their pass names through the registry;
+ * unknown entries match as a pass-name prefix.
  */
 export function qualityPassAllowed(profile: Readonly<QualityProfile> | null, passName: string): boolean {
     if (profile === null) return true;
@@ -53,10 +48,8 @@ function passAllowed(profile: Readonly<QualityProfile>, passName: string): boole
 }
 
 /**
- * Whether a quality level runs an effect, by the effect's type (`'ssao'`, `'bloom'`): the one answer a game's settings screen,
- * a tool or the engine itself should read, rather than each looking through `skipEffects`. The list is not the whole rule:
- * a level with post-processing off runs none, and one that smooths with temporal anti-aliasing runs TAA whatever it skips
- * and never FXAA. An effect made of several passes runs when any of them does. `null` is no level in force: everything runs.
+ * Whether a level runs an effect: post-processing off runs none, TAA smoothing forces TAA and drops FXAA, and a
+ * multi-pass effect runs if any pass does. `null` runs everything.
  *
  * @experimental
  */

@@ -764,10 +764,8 @@ void main() {
         return Material.compileShader(source);
     },
     sharpenStage(): EffectStage {
-        // The fragment version of the compute `sharpen`, for a device with no compute stage (WebGL2): the same arithmetic on the same five taps, so the two
-        // draw the same picture. Each pixel is pushed away from the mean of its four neighbours by `u_intensity`, and held to the range those neighbours and
-        // the pixel span, widened by `u_limit`: a flat area has nothing to push against and an edge cannot overshoot past what is on either side of it, which
-        // is what a plain unsharp mask gets wrong. It runs on the chain's own (HDR) values.
+        // Fragment form of the compute `sharpen`: unsharp against the 4-neighbour mean, clamped to the local range
+        // widened by `u_limit`, on HDR values.
         return {
             params: [
                 '#pragma param u_intensity float default(0.5) range(0,2)',

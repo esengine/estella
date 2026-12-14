@@ -2,22 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    rainDrops.ts
- * @brief   The 3D rain's falling drops and snow's flakes: in the world, drawn on the GPU from nothing but their number and the time.
- *
- * @details A drop has no state to step. Its place is a hash of its number spread over a box round the eye, moved by how far rain has
- *          fallen (and the wind carried it) since the start, wrapped into the box: so the drops stay where they are in the world as the
- *          eye moves through them, and every frame's are known at once in the vertex stage, the same on every backend, with nothing for
- *          the CPU to do but say the time. Each is a quad stretched along its velocity by how far it falls while the shutter is open,
- *          turned to face the eye; seen along its fall (looking straight up or down) it is a dot, not a line. They are drawn in the
- *          scene with its depth, so what stands nearer hides them.
- *
- *          Where the frame has the map of what stands over each place (the rain effect draws one, for keeping ground under a roof dry),
- *          a drop ends at the highest surface under it: rain stops on a roof, on the ground, on a leaf, and none falls under an awning.
- *
- *          The rain effect (the 'rain' volume effect, or the weather's) says how much falls (u_intensity), how fast (u_speed), how far
- *          the wind leans it (u_wind, toward where the sky's clouds go), how long the streaks are (u_streakLength) and their colour.
- *          Its snowfall (u_snowfall) falls the same way as flakes: soft round ones a metre a second, swaying, the wind carrying them
- *          further. The effect itself draws the wet ground, the puddles and the splashes; what falls is drawn here.
+ * @brief   3D rain and snow drawn entirely in the vertex stage from drop index and time, wrapped around the eye.
+ * @details Streaks follow velocity, are depth-tested, and stop at the rain cover map under roofs.
  */
 import type { App } from '../app/app';
 import type { Entity, Vec3 } from '../types';

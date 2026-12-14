@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    scroll-view.ts
- * @brief   createScrollView — a clipped, scrollable panel for arbitrary content.
- *
- * The non-virtualized sibling of createListView: a Scissor-masked viewport
- * whose content frame is translated by a ScrollContainer (wheel + drag/touch
- * with kinetic fling, driven by the behavior plugin). Parent anything under
- * `content`; sizes are explicit because scroll math needs them up front.
+ * @brief   createScrollView: a clipped, scrollable, non-virtualized panel. Sizes are explicit.
  */
 import type { Entity, Vec2 } from '../../types';
 import type { World } from '../../ecs/world';

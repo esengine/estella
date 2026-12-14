@@ -40,13 +40,7 @@ export interface ProgressHandle {
     dispose(): void;
 }
 
-/**
- * Linear progress bar. Two entities: a track (background) and a fill child
- * that stretches over the track as a {@link UIVisualType.Filled} visual —
- * `setValue` writes `fillAmount`, so the bar is a render-time crop with no
- * per-frame layout pass, and a sprite fill reveals (not stretches). Direction
- * selects the fill axis/origin.
- */
+/** Linear progress bar: a track and a filled child; `setValue` writes `fillAmount`, cropping without layout. */
 export function createProgress(opts: ProgressOptions): ProgressHandle {
     const { world } = opts;
     const direction = opts.direction ?? 'right';

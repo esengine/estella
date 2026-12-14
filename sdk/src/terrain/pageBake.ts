@@ -2,31 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  pageBake.ts
- * @brief A heightfield ground's pages drawn on the GPU: the heights, slopes and paint of a node, sampled from the field by a shader
- *        straight into the page atlases (pages.ts), where the CPU sampled them one at a time and uploaded the bytes.
- *
- * @details The field is one texture (its heights in 24 bits of red, green and blue; how much of the grass the rain took, in alpha) and the
- *          splatmaps two more. The Terrain Page Bake shader reads them texel by texel and does what `makePage` does: the height at each
- *          of a page's samples, flat or curved between the field's samples; the slope across the same terrain-space radius at
- *          every level; and the paint, from the splatmaps or by height and slope, through the
- *          ground's layers. The pages a frame asks for are drawn a row of the atlas at a time (Renderer.bakeMaterial): one draw into
- *          the heights atlas, one into the paint atlas and one for the second paint, over the slots of that row from the first asked
- *          for to the last. What each page is (its place on its level's grid, its level and any staging slot) is in a
- *          small texture a slot wide, and a texel finds its page by where it is drawn; a slot nothing asked for is left as it was.
- *          What a page costs the main thread is then a few bytes written, where a draw of its own was a tenth of a millisecond.
- *
- *          A sample's place is its whole-number index on the level's grid times the level's step, so the sample two neighbouring pages
- *          share is worked out from the same numbers in both and comes out the same to the bit: the ground has no skirts, and pages
- *          that disagreed at their shared edge by one step of height would open a crack. A page made here and one made by `makePage`
- *          can disagree by that step (single precision here, double there), so a ground is made by one of them at a time.
- *
- *          What is laid over the ground (a plot levelled, a bed cut) is code, which no shader runs. The samples a modifier can reach
- *          are worked out on the CPU, those alone, and handed to the draw in a staging texture (`pageOverride`); the shader takes a
- *          height or slope from there when present and from the field otherwise. Every page sharing a sample gets the same
- *          height and slope, including when a modifier changes the ground within the slope's radius.
- *
- *          The box of a page (its least and most height) is not read back: it comes from the field's own least and most over blocks
- *          of samples, which holds the curved ground too, as that never stands above or below the samples about it.
+ * @brief Heightfield pages drawn on the GPU into the page atlases, matching `makePage`.
+ * @details Shared edge samples come from the same index * step, so there are no cracks; GPU and CPU pages differ
+ *          in precision, so a ground uses one. Code modifiers are staged via `pageOverride`.
  */
 import type { App } from '../app/app';
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';

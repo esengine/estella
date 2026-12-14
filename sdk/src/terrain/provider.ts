@@ -2,16 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    provider.ts
- * @brief   Ground made by a generator a game names: one function of the world's position, versioned, the same on every machine.
- *
- * @details A provider samples the ground over a region it is handed: a world, a seed, a generator version, a corner in world units, a
- *          spacing and a count. Every region is the same function read at other points, so two regions that share an edge share its
- *          samples, a coarse page and a fine one agree where their samples coincide, and the order regions are asked in changes nothing.
- *          The client draws from it, the server answers from it, and what stands on the ground is placed by it: one source.
- *
- *          A version names an algorithm for good. A saved world keeps the version it was made with; a provider that changes its algorithm
- *          adds a version and keeps the old one, and a terrain asking for a version its provider does not have fails, loudly, rather than
- *          growing other ground under what was built on it. The engine's own noise is the provider `estella:noise`, version 1.
+ * @brief   A named, versioned generator of ground over a region, the one source for client, server and placement.
+ * @details Regions are pure reads of one function, so edges and levels agree. A changed algorithm adds a version;
+ *          a missing version fails. `estella:noise` is version 1.
  */
 import type { TerrainSource } from './source';
 import { NoiseSource, type NoiseParams } from './source';

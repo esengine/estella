@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    subsurface.ts
- * @brief   Screen-space subsurface scattering: light that enters a surface and leaves it somewhere nearby.
- * @details A surface that scatters light (skin, wax, marble, a leaf) shows the lit picture blurred along the surface, and each
- *          colour blurred by a different amount: red travels far, blue barely. This is that blur, separable (an x pass and a y
- *          pass), run on the finished picture over the pixels a material marked as scattering.
- *
- *          The mark is the scene colour's alpha: a material with `u_subsurface` above zero draws opaque pixels at 0.996 instead of 1,
- *          which is invisible on screen and survives every pass between the scene and this one (and a multisample edge average).
- *          The second pass writes alpha 1 again, so nothing downstream sees the mark. A pixel that is not marked is passed
- *          through, and a marked pixel gathers only from marked neighbours on the same surface: a depth step stops the blur, which is
- *          what keeps an ear from bleeding into the wall behind it.
- *
- *          Limits worth knowing: it blurs the lit colour, speculars included, so a sharp highlight on a scattering surface is
- *          softened with it; and the width belongs to the effect, not the material, so every scattering material in view shares it.
+ * @brief   Separable screen-space subsurface blur, wider for red, over pixels marked by scene alpha 0.996.
+ * @details Stops at depth steps. It blurs speculars too, and the width is the effect's, not the material's.
  */
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';

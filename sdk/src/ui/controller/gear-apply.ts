@@ -2,20 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/controller/gear-apply.ts
- * @brief   The systems that turn controller pages into applied field values.
- *
- * Two systems:
- *
- *   • InteractionControllerDriverSystem — writes the `$interaction` controller's
- *     `current` page from pointer state (via `driverStateFor`), so a button
- *     built from UIController + gears gets normal/hover/pressed/disabled for free.
- *   • GearApplySystem — for every UIGear binding, resolves its controller's page,
- *     looks up the page's value, and writes it to the target field, snapping or
- *     tweening. It runs in edit mode too (not play-gated): setting a controller's
- *     `current` in the editor immediately previews that page, for free.
- *
- * The read/write/lerp helpers are pure and exported so unit tests (and a future
- * editor preview path) can exercise the value logic without a World.
+ * @brief   Writes the `$interaction` page from pointer state and applies UIGear values, tweening.
+ * @details Runs in edit mode too, previewing the authored page.
  */
 import { defineSystem, type SystemDef } from '../../ecs/system';
 import { getComponent, Parent } from '../../ecs/component';
@@ -89,15 +77,7 @@ const DRIVER_OWNED_PAGES: ReadonlySet<string> = new Set([
     '', 'normal', 'hover', 'pressed', 'disabled', 'focused',
 ]);
 
-/**
- * Pure derivation: choose the interaction page a hit-test pass implies.
- * Extracted so unit tests can cover the branching without a World.
- *
- * `focusVisible` is `:focus-visible`, not "has focus": a pointer press moves focus
- * too, and a control that keeps a focus look after being clicked reads as stuck —
- * the pointer is long gone and the button is still lit until you click elsewhere.
- * See {@link FocusManagerState.focusVisible}.
- */
+/** The interaction page a hit-test implies. `focusVisible`, not focus, so a clicked control does not look stuck. */
 export function driverStateFor(
     enabled: boolean,
     interaction: UIInteractionData | null,
@@ -111,11 +91,8 @@ export function driverStateFor(
 }
 
 /**
- * Writes the `$interaction` controller's page from Interactable + UIInteraction.
- * Only touches entities that actually declare a `$interaction` controller, only
- * to a page the controller lists — so a controller with a custom page set (say
- * no "disabled") is never forced into a page it doesn't have — and never while
- * `current` holds a user-managed page outside {@link DRIVER_OWNED_PAGES}.
+ * Write `$interaction` only where declared, only to listed pages, and never over a user page outside
+ * {@link DRIVER_OWNED_PAGES}.
  */
 export function createInteractionControllerDriverSystem(world: World): SystemDef {
     return defineSystem([Res(FocusManager)], (focus: FocusManagerState) => {
@@ -160,11 +137,7 @@ interface BindingTx {
 export function createGearApplySystem(world: World): SystemDef {
     const tracker = new EntityStateMap<{ ref: unknown; txs: Array<BindingTx | null> }>();
 
-    // A frame in which nothing a gear reads has changed does the same nothing as the last one, so it is not run. Everything the
-    // pass depends on is tracked: the controllers' pages (UIController), the bindings (UIGear), where each node hangs (Parent, which
-    // is how a controller is found), and what exists and carries which component (the world's structural version, which covers a
-    // target component arriving later). A tween in flight is the one thing that moves without any of those changing, so it keeps
-    // the pass running until it settles. A world without change tracking (a test double) runs every frame as it always did.
+    // Skipped when nothing a gear reads has changed (pages, bindings, parents, structure) and no tween is running.
     const canSkip = typeof world.enableChangeTracking === 'function' && typeof world.anyChangedSince === 'function'
         && typeof world.getWorldTick === 'function' && typeof world.getWorldVersion === 'function';
     if (canSkip) {

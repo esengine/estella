@@ -2,12 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    sculpt.ts
- * @brief   Brush strokes on an area's ground: raise, lower, smooth and flatten its heights, and paint its layers.
- *
- * @details Pure arithmetic over the arrays the ground is made of (a heightfield, and up to two splatmaps), so an editor tool and a
- *          test drive the same code. Positions are in the terrain's own space (its entity at the origin); a brush reaches `radius`
- *          from its centre, at full strength over the inner `1 - falloff` of that and easing to nothing at the edge.
- *          Heights are the field's 0 to 1, so an amount in world units is divided by the span the field is read over.
+ * @brief   Pure brush strokes (raise, lower, smooth, flatten, paint) on heightfield and splatmap arrays.
+ * @details Terrain space; full strength inside `1 - falloff` of the radius. Heights are 0..1 of the field's span.
  */
 import type { Heightfield } from './heightfield';
 import type { Splat } from './source';

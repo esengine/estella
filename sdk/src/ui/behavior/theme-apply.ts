@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/behavior/theme-apply.ts
- * @brief   Live re-theming: re-resolve every {@link ThemeStyle}-tagged entity's
- *          role bindings against the active theme.
- *
- * This is what makes {@link switchTheme} restyle already-constructed widgets, not
- * just future ones — the piece a colors-baked-at-construction model otherwise
- * can't express. Lives here (not in `theme/`) because it touches the widgets'
- * `$interaction` colour gears (behavior state) plus `UIVisual`/`Text` (core);
- * `theme/` is cross-cutting and may not import up into behaviors.
+ * @brief   Live re-theming of {@link ThemeStyle} entities. Here because `theme/` may not import behaviors.
  */
 import type { World } from '../../ecs/world';
 import { writeProjection } from '../../ecs/componentProjection';
@@ -23,13 +16,7 @@ import { INTERACTION_CONTROLLER } from '../controller/ui-controller';
 import { UIGear, type GearBinding } from '../controller/ui-gear';
 import { TextInput, type TextInputData } from '../text/text-input';
 
-/**
- * Re-resolve every {@link ThemeStyle} entity's role bindings and write the active
- * theme's colors into its `UIVisual`/`Text`/`$interaction` colour gear pages. The
- * existing **alpha is preserved** — only the hue re-themes — so a dimmed
- * `disabled` state keeps its transparency, and a caller's translucency survives
- * a swap.
- */
+/** Write the active theme's colours into every {@link ThemeStyle} entity, keeping each alpha. */
 export function applyThemeToWorld(world: World): void {
     const colors = themeColors(world);
     for (const entity of world.getEntitiesWithComponents([ThemeStyle])) applyEntityTheme(world, entity, colors);

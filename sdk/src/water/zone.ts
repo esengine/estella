@@ -2,22 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    zone.ts
- * @brief   A water zone: every body of water in a region baked into one field, which one surface is drawn from.
- *
- * @details Bodies of water drawn each as a mesh of its own are separate surfaces, and where a river runs into a lake or the sea they meet
- *          along a seam: two heights, two sets of waves, a shore foaming across the river's mouth, a ribbon's edge showing over the lake.
- *          So a body of water is not drawn: it is an INPUT. A zone gathers the bodies over its region and bakes them into a grid, each
- *          texel holding what the water is there:
- *            - the height of its surface (a lake's level, the height of a river's curve at its nearest place, the sea's level);
- *            - the signed distance to the nearest shore (positive on the water): where the surface is cut and where it foams;
- *            - how high its waves stand there (a body's own height, calmed toward its shore and as the water shallows);
- *            - how it flows (a river's current), and how deep it is over the ground.
- *          Where two bodies meet their values are blended by how far inside each the texel is, so a river is at its lake's level where it runs
- *          into it, its current fades into the still water, and its banks run on into the lake's shores with no seam; the sea gives way to
- *          the bodies over it. One mesh following the camera reads the field and is the whole surface, and {@link WaterField.sample} answers
- *          the CPU from the same numbers.
- *
- *          The field is in the world's own frame on the xz plane: bodies may be turned about their up, not tilted.
+ * @brief   Every water body in a region baked into one field that one surface is drawn from, so no seams.
+ * @details Per texel: surface height, signed shore distance, wave height, current and depth, blended where
+ *          bodies meet. {@link WaterField.sample} answers from the same data. Bodies may only yaw.
  */
 import { defineComponent, type ComponentDef } from '../ecs/component';
 

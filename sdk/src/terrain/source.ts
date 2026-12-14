@@ -2,16 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    source.ts
- * @brief   Where the ground's height and paint come from: a field over an area, or noise that goes on for ever.
- *
- * @details The terrain draws from height pages (pages.ts) and answers the CPU (what stands on it, what floats over it) from the same
- *          numbers, so both ask one source. Positions are in the terrain's own space (its entity at the origin), heights in world units
- *          above it.
- *            - An area is a heightfield (a heightmap, or noise made once and worn by rain) over `sizeX` by `sizeZ`, painted by its splatmap
- *              or by height and slope, with dirt where the rain ran.
- *            - An infinite ground is noise read at any (x, z), so it never ends and the same seed is the same ground everywhere. Rain cannot
- *              be run over ground that has no edge, so its wear is the noise's own: each octave is damped where the octaves under it are
- *              already steep, which leaves smooth valleys between sharp ridges and gullies down the slopes.
+ * @brief   Where ground height and paint come from: an area heightfield or endless noise.
+ * @details Pages and CPU queries read the same source. Endless noise fakes erosion by damping octaves on steep
+ *          slopes.
  */
 import { normalizeLegacyPaint, paintWeights, sampleSplatBanks } from './paint';
 import { noiseValue, type NoiseSlope } from './noise';
@@ -53,11 +46,8 @@ export interface TerrainRegionOptions {
 }
 
 /**
- * Region samples: heights and optional banks of four weights per sample. `paint`
- * covers layers 1–4 and `paint2` covers 5–8. When either is supplied, an omitted
- * bank contributes zero. When both are omitted, pages sample the source's paint.
- * A zero byte in `paintMask` also delegates paint for that sample. The region may
- * supply a fallback, otherwise the source's point paint is used.
+ * Region samples: heights and optional weight banks (`paint` layers 1-4, `paint2` 5-8); a missing bank is zero.
+ * With neither, or a zero `paintMask` byte, paint comes from the source.
  */
 export interface TerrainRegionSamples {
     heights: Float32Array;

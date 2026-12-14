@@ -2,14 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/controller/ai-builtins.ts
- * @brief   The .esfsm / .esbt → UIController bridge.
- *
- * Registers `ui.setPage` on the shared AI registry so data-driven behavior can
- * switch a controller's page with no code — the logic-layer half of the layering
- * `.esfsm (logic) → UIController (state) → UIGear (presentation)`, exactly the
- * shape of the built-in `timeline.play` / `spriteAnim.play` glue. Registered from
- * the UI side (ui → ai, one direction) so the `ai` module never learns about UI;
- * idempotent and namespaced, so game-registered names always win.
+ * @brief   Registers `ui.setPage` so `.esfsm` / `.esbt` can switch controller pages; ui depends on ai, not the
+ *          reverse.
  */
 import { aiRegistry } from '../../ai/fsm/AiContext';
 import { setControllerPage } from './ui-controller';
@@ -26,10 +20,7 @@ export function ensureControllerAiRegistrations(): void {
     ensureVisibilityAction();
     if (aiRegistry.hasAction('ui.setPage')) return;
     aiRegistry.registerAction('ui.setPage', {
-        // Declaring the two halves is what turns the editor's single text box into
-        // two dropdowns; the canonical `"controller:page"` string is unchanged, so
-        // every `.esfsm` already on disk keeps working (registry.ts projects
-        // between the two forms).
+        // Two declared halves give the editor two dropdowns; the stored "controller:page" string is unchanged.
         params: [
             { name: 'controller', type: 'enum', optionsSource: 'uiController' },
             { name: 'page', type: 'enum', optionsSource: 'uiControllerPage' },
@@ -43,13 +34,7 @@ export function ensureControllerAiRegistrations(): void {
     });
 }
 
-/**
- * Show/hide a UI subtree — the most common wire there is (a button opens a
- * panel). It drives `UINode.display`, the CSS-box switch Yoga and the renderer
- * both honour, NOT the `Disabled` tag: nothing in the render path reads Disabled
- * today, so a verb built on it would look right in the inspector and change
- * nothing on screen.
- */
+/** Show or hide through `UINode.display`, which layout and rendering honour; `Disabled` is not read by rendering. */
 function ensureVisibilityAction(): void {
     if (aiRegistry.hasAction('ui.setVisible')) return;
     aiRegistry.registerAction('ui.setVisible', {

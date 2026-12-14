@@ -2,16 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/layout.ts
- * @brief   Pure text layout + glyph-quad vertex building for the SDF text path
- *          (TS-centric). Given the glyph atlas (which supplies
- *          per-glyph atlas UVs + metrics), turn a string into positioned quads
- *          and then into the interleaved vertex/index buffers `submitTextBatch`
- *          expects. No Canvas/GL here, so it is fully unit-testable.
- *
- * Conventions: local space, baseline at y = 0, y-up (glyph tops are positive y);
- * positions are pre-transform (the entity world matrix is applied at submit).
- * Glyph metrics from the atlas are in renderSize px; everything scales by
- * displaySize / atlas.renderSize (SDF is resolution-independent).
+ * @brief   Pure SDF text layout and quad building.
+ * @details Local space, baseline at y = 0, y up; atlas metrics scale by displaySize / renderSize.
  */
 import { TEXT_ASCENT_RATIO } from '../util/constants';
 import type { GlyphAtlas, GlyphEntry } from './glyph-atlas';
@@ -276,11 +268,8 @@ export function measurePrefixWidths(
 }
 
 /**
- * Greedy word-wrap using an arbitrary width `measure` (display px). Breaks at
- * spaces; a token wider than the line (long word, or CJK runs with no spaces) is
- * broken character-by-character. The single source of wrap truth — the
- * atlas-backed {@link wrapLine} and the Canvas2D-backed `measureText` both call
- * it, so measured heights match rendered wraps.
+ * Greedy wrap by any width measure, breaking at spaces and inside over-long tokens. Shared by rendering and
+ * `measureText`.
  */
 export function wrapByMeasure(
     text: string, measure: (s: string) => number, maxWidth: number,
@@ -352,15 +341,7 @@ export function wrapLine(
     return wrapMeasured(text, s => append(0, s), maxWidth, append);
 }
 
-/**
- * The largest whole-pixel font size, at most the one asked for, at which the text fits its box: no taller than
- * `boxHeight` and no wider than `boxWidth` (each only when given). Line height and letter spacing scale with the
- * size, as they do for a label the author sized by hand. Never below 1px: a box too small for anything shows
- * the smallest text rather than none.
- *
- * Fitting is assumed to get easier as type gets smaller, which holds for wrapping text (fewer, shorter lines) and
- * lets a binary search stand in for trying every size.
- */
+/** The largest whole-pixel size up to the requested one that fits the box, by binary search; at least 1px. */
 export function shrinkFontSize(
     text: string, atlas: GlyphAtlas, fontFamily: string, opts: MultilineTextOptions, style = 0,
 ): number {
@@ -499,13 +480,7 @@ export function layoutText(
     return { glyphs, images, lines: laidLines, width: contentWidth, lineHeight: lines.length * lineHeight };
 }
 
-/**
- * Lay out a single line of rich text: `<b>`, `<i>`, `<color=#rrggbb[aa]>`,
- * `<font size=N>` runs (parsed by parseRichText) become glyphs carrying per-run
- * color + size + bold/italic style, and `<img>` runs become inline image boxes.
- * Each run scales by its own fontSize / atlas.renderSize; all share the baseline
- * (y = 0). Pure → unit-testable.
- */
+/** Lay out one rich-text line (`<b>`, `<i>`, `<color>`, `<font size>`, `<img>`) on a shared baseline. Pure. */
 export function layoutRichLine(
     content: string,
     atlas: GlyphAtlas,

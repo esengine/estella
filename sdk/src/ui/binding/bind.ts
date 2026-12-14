@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/binding/bind.ts
- * @brief   bind — drive a component field from a {@link ReadonlySignal}.
- *
- * The declarative replacement for the imperative "read the component, mutate the
- * field, insert it back" every UI-from-state update used to be. The field is set
- * immediately, then tracks the signal; the binding auto-disposes when the entity
- * despawns (and returns a manual dispose).
+ * @brief   `bind` drives a component field from a {@link ReadonlySignal} until the entity despawns.
  */
 import type { World } from '../../ecs/world';
 import type { Entity } from '../../types';

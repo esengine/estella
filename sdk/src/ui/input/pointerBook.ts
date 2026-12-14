@@ -2,17 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    pointerBook.ts
- * @brief   Which pointer is over what, and which pointer is holding what.
- *
- *          A finger is a pointer of its own, so two on-screen buttons can be
- *          held at once. Folding every finger onto the synthesized mouse made
- *          the SECOND finger's release let go of the FIRST one's button, which
- *          is what a player feels as "the last press cancels the others".
- *
- *          The policy lives here, apart from the raycast and the ECS writes it
- *          drives, so it can be exercised without a world: what a press over
- *          nothing means, when a release is a click, and when an entity stops
- *          being pressed while another finger still holds it.
+ * @brief   Which pointer is over and holding what, so multi-touch presses do not release each other.
+ * @details Pure policy, apart from raycasts and ECS writes.
  */
 import type { Entity, Vec2 } from '../../types';
 import { mousePressPoint, type InputState } from '../../input/input';

@@ -2,18 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    basins.ts
- * @brief   Where water would gather and how it would run off a piece of ground: basins with their spill levels and outlets, and the
- *          drainage down to the edge. For a game to decide its lakes, rivers and sea, not water that is drawn.
- *
- * @details One priority flood (Barnes et al., 2014) from the region's edge, lowest first. Each texel is reached from a neighbour no
- *          higher than it would drain to, so:
- *            - a texel reached from above its own ground is in a basin, filled to the level the flood stood at: the basin's spill
- *              level, where a lake there would run over, through its outlet;
- *            - the texel each one was reached from is where its water goes, so every texel drains along a tree to the edge, flats and
- *              basins included, and the accumulation along it (how many texels drain through each) is where rivers run;
- *            - with a sea level, low ground the flood reaches from the edge without climbing over it is sea; a basin below the sea that
- *              is walled off from it stays a basin (dry, or a lake at its own level).
- *          The answer depends only on the ground and the region, never on the order anything is asked.
+ * @brief   Where water would gather and run off a piece of ground, for a game to decide lakes, rivers and sea.
+ * @details One priority flood (Barnes et al., 2014) from the edge gives basins with spill levels, a drainage tree
+ *          with accumulation, and the sea below a given level. Order-independent.
  */
 import type { ZoneGrid } from './zone';
 

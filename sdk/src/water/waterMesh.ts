@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    waterMesh.ts
- * @brief   The geometry of a zone's water: rings of coarsening grids that follow the camera.
- *
- * @details It lies in the xz plane facing up, with the uv the position itself (so the Water shader's surface space is x and z, plus
- *          `u_origin`), and the vertex colour's red the number of the ring the vertex is in, in sevenths (`cell * 2^(red * 7)`
- *          is its cell size: the Water shader's vertex hook fades the waves a coarse ring cannot draw by it).
- *
- *          The surface is rings, each a grid of the same number of cells with twice the cell size of the one inside it and a hole where that one
- *          sits. Where two rings meet the coarse one has half the vertices along the edge, so the surfaces can part there by what the waves
- *          do between its vertices; the fade keeps that to waves the coarse ring can already draw.
+ * @brief   A zone's water surface: rings of coarsening grids around the camera in the xz plane.
+ * @details Vertex colour red is the ring number in sevenths (cell size `cell * 2^(red * 7)`) that fades waves
+ *          coarse rings cannot draw.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 

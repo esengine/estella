@@ -55,13 +55,7 @@ export interface ToggleHandle {
     dispose(): void;
 }
 
-/**
- * Compose a Toggle from a Button (interaction + visual states) plus a
- * separate child entity driven by `isOn` for the check-mark visual.
- * State + flipping live in the {@link UIToggle} component and its behavior
- * system — click, `setValue`, a binding, or the editor inspector all flip the
- * indicator and emit `change` identically.
- */
+/** Toggle: a button plus a check child driven by {@link UIToggle}. */
 export function createToggle(opts: ToggleOptions): ToggleHandle {
     const { world, events } = opts;
     const isOn = opts.isOn ?? false;

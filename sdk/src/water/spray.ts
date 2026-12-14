@@ -2,15 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    spray.ts
- * @brief   The spray a breaking wave throws: the water shed from its lip as it goes over, and what the lip's fall throws up.
- *
- * @details The surf is a function of place and time (waterShader.ts waterSurf): at any place a crest passes once a beat, and how hard
- *          it breaks there is known from the depth, and so is the shape of its lip (the Water shader's waterCurl). So a drop needs
- *          no state. Each place on a grid over the visible water throws its drops at the moment the lip's tip is over it: water shed from
- *          the tip, with the lip's speed, falling from the tip's height; and, where the lip has come down, water thrown up from
- *          the surface. A drop's place a time later is where a body so thrown would be: the vertex stage works that out from the zone's own bake,
- *          and a drop that has fallen back into the water is not drawn. Nothing is simulated or kept, and what is drawn is the same
- *          from the same clock.
+ * @brief   Spray thrown by breaking waves, computed statelessly from the surf function of place and time.
+ * @details Each grid place throws drops when the lip passes; the vertex stage works out their ballistic path.
  */
 import type { MeshData } from '../asset/meshFormat';
 import { MeshChannel, MeshChannelType, packChannels } from '../asset/meshFormat';
@@ -101,10 +94,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float length_ = u_surfLength, celerity = sqrt(u_waveGravity * length_ / 6.2831853) * u_surfSpeed;
     if (celerity <= 0.0) return;
     bool mist = u_sprayLook.x > 0.5;
-    // Most places have nothing in the air, and are told so by what costs least to ask: half the mist's are never used (a patch is
-    // a metre across, and as many patches as drops is twice the cloud for twice the price); a place further from the shore than
-    // the surf reaches has no breaker; and a place the lip is nowhere near in time has had its drops fall back. (The lip leads the
-    // crest by no more than its lean and its curl add to the tallest crest the zone could stand: a share of a length, lead.)
+    // Cheapest rejections first: unused mist halves, places past the surf, and drops already fallen.
     if (mist && j > 1.5) return;
     vec4 field = waterZoneField(zonePoint);
     if (field.x <= 0.0 || field.x > 4.0 * length_) return;

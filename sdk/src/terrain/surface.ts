@@ -2,14 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    surface.ts
- * @brief   The ground as one set of triangles: what is drawn near the eye, what is collided with and what a query answers.
- *
- * @details The ground is the lattice of `cellSize` cells in the terrain's space (a node at every multiple of the cell), each node as
- *          high as the source says there (an area's nodes past its edge take the edge's height), and each cell cut in two along the
- *          diagonal from its (1, 0) corner to its (0, 1) corner. That is the finest level the quadtree draws (a patch's vertices fall
- *          on the lattice and are cut the same way), the triangles collision is built from, and what `heightAt` and `normalAt` read, so
- *          all three agree to the GPU's 16-bit height encoding. Coarser levels farther from the eye are drawn coarser; nothing collides
- *          with them. The rule does not change with the camera, the order tiles are made in, or a reload.
+ * @brief   The finest triangle lattice, shared by drawing, collision and height queries.
+ * @details Cells split (1,0)-(0,1); nodes past an area edge take the edge height. Independent of camera and load
+ *          order.
  */
 import type { TerrainSource } from './source';
 import { copyCollisionPatchIndices, TERRAIN_PATCH_CELLS } from './patchTopology';

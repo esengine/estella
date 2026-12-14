@@ -2,21 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    wetGround.ts
- * @brief   How wet the ground about the eye is, and how much water stands on it: a map seen from above, stepped each frame.
- *
- * @details The rain effect's Wetness and Puddles say how wet the ground gets and how much of it stands under water. The ground takes
- *          time to get there: a shower wets it in spots that run together, it dries in patches when the rain stops, the puddles fill
- *          only while it rains and last longest in the low places, and the ground a parked car kept dry is still dry when the car
- *          leaves. This map holds that, a texel for each place on the topmost surface about the eye, over the reach of the rain's
- *          shelter map (its cover map, the scene drawn from straight above):
- *            r  how wet the surface is (0 dry to the effect's Wetness)
- *            g  how deep the water stands on it (world units; a centimetre covers the place), which runs downhill to the low places
- *            b  the surface's height over a level near the eye's (half floats hold little far from it), which tells a surface that has
- *               gone (or come) from the one the map has been wetting, and which way the water runs
- *            a  how far the place sits below the ground about it (-1 a crown, 1 a hollow), within a pool's reach: where water gathers.
- *          A place the map has not seen starts where the weather has settled, so a scene opens as wet as its rain says. The rain effect
- *          and the reflections effect read it (WET_MAP_GLSL) and draw the same wet ground and the same pools; past its reach they fall
- *          back to the weather's own values.
+ * @brief   A top-down wetness and puddle map around the eye, stepped each frame.
+ * @details r wetness, g water depth, b surface height, a hollowness. Read by the rain and reflections effects
+ *          (WET_MAP_GLSL).
  */
 import type { App } from '../app/app';
 import { defineSystem } from '../ecs/system';

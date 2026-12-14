@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planetPages.ts
- * @brief   A planet node's page: its heights, normals and paint, sampled from a provider by direction.
- *
- * @details The same three images a flat node's page holds (pages.ts), laid out the same way so the one atlas and the one page table serve both: a
- *          node's square of its face sampled `PAGE_TEXELS` times along each side with one more sample past each edge. What differs is the normal. Flat
- *          ground has one up for every sample; here up is the direction from the planet's centre, so the normal is stored in the frame at its own
- *          sample. Its x axis follows the face's u direction projected perpendicular to radial up, its y axis is up, and its z axis
- *          is perpendicular to both. The shader builds the same orthonormal frame and turns the normal back.
+ * @brief   A planet node's page, sampled by direction, laid out like flat pages.
+ * @details Normals are stored in each sample's tangent frame: x along face u, y radial up.
  */
 import { PAGE_SIDE, PAGE_TEXELS, decodedPageHeightBounds, encodePageHeight, pageHeightRange, type PageImage } from './pages';
 import { encodeGroundNormalAxis } from './groundNormal';

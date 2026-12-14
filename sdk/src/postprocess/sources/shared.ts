@@ -84,10 +84,7 @@ vec3 worldAt(ivec2 t, ivec2 size) {
     ivec2 q = clamp(t, ivec2(0), size - ivec2(1));
     return worldFromDepth(uvOfTexel(q, size), depthAt(q, size));
 }
-/// World distance along the view ray per unit of window depth, at THIS pixel.
-/// Use a screen-linear value before extrapolating a plane. Negative reciprocal
-/// view depth is linear across a perspective surface. Multiplying by the
-/// centre's view depth makes the delta dimensionless and keeps the centre at zero.
+/// World distance per unit of window depth at this pixel, extrapolated in screen-linear reciprocal view depth.
 float screenDepthDelta(float sampleDepth, float centreDepth) {
     if (u_perspectiveClipPlanes.z <= 0.5) return sampleDepth - centreDepth;
     float span = log2(u_perspectiveClipPlanes.y) - log2(u_perspectiveClipPlanes.x);
@@ -239,11 +236,8 @@ Surface readSurface(ivec2 t) {
 }`;
 
 /**
- * The frame's environment, sampled from an effect, in both languages: the same prefiltered octahedral atlas the
- * meshes reflect, at the sky's column or a reflection probe's. This is the engine's `envSampleColumn`, `envDirection`,
- * `reflectionDirection` and `envRadiance` as the mesh shaders spell them (ShaderParser.cpp), and the probe a point
- * reflects is the one `ReflectionStore::slotAt` gives the meshes — the atlas layout and that rule are what they share, so a
- * change to either is a change here too. The numbers it needs come from the frame's light block (`#pragma lights`)
+ * Environment sampling for effects (GLSL and WGSL), mirroring the engine's envRadiance and ReflectionStore's
+ * probe rule; change both together.
  */
 export const ENV_GLSL = `
 vec3 envDirection(vec3 d) {

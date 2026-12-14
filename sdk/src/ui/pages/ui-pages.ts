@@ -2,22 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui-pages.ts
- * @brief   Pages of a UI that exist only while someone wants them.
- *
- * A screen with a dozen pages, each a prefab of hundreds or thousands of entities, does not need all of them in the world at
- * once: the ones nobody has opened still cost the load their entities take to make, the memory they hold, and — hidden or not —
- * a share of every pass that walks the UI. `UIPages` keeps the pages as prefabs and makes one when it is first opened.
- *
- *   • A page is registered with the prefab it is made from, where it goes and what closing it does.
- *   • `open(id)` builds the page the first time (several callers asking at once share one build), switches it on, and answers a
- *     handle that finds the page's nodes by name — inside the page, so two pages may use the same name.
- *   • `close(id)` switches it off ("keep": the next open is instant) or takes its contents out of the world ("destroy": the
- *     memory comes back and the next open builds it again). Closing before the first build finishes cancels that open.
- *
- * Where a page goes is one of two things. A `parent` takes a new root added under it, last among its children. A `mount` is an
- * entity already in the scene: the page's contents are built under it, so the page keeps the place the mount has in the draw
- * order (a UI's overlays are above its screens because they come after them, and a page built later must not end up on top of
- * an overlay). The mount carries what the prefab's root would have carried; only the root's children are taken.
+ * @brief   UI pages kept as prefabs and built on first `open`; `close` keeps or destroys them.
+ * @details Under a `parent` as a new root, or under a `mount` to keep its draw order.
  */
 import { Children, getComponent, Name, Parent } from '../../ecs/component';
 import { mapEntityRefField } from '../../ecs/entityRefField';

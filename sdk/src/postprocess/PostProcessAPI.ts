@@ -341,20 +341,12 @@ function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string
 }
 
 /**
- * Per-App post-process API. Owns this App's `state` (stacks, camera bindings,
- * screen stack) and drives the shared C++ post-process pipeline via the module.
- * The wasm-call methods are shared on the prototype; only `state` is per-App.
- *
- * B2b-3a: a single default instance is exported to keep call sites unchanged;
- * B2b-3b flips this to a per-App `defineResource` injected into the pipeline.
+ * Per-App post-process API: owns `state` (stacks, camera bindings, screen stack) and drives the shared C++
+ * pipeline.
  */
 /**
- * The curve a frame applies on its way to the display — the pipeline's, not an
- * effect a stack happens to hold, so it runs once and last. `none` leaves values
- * alone, which is the exact round trip flat content wants; `aces` maps radiance
- * above 1 down a filmic shoulder, which is what a lit 3D scene needs; `neutral`
- * (Khronos PBR Neutral) rolls highlights off while keeping hue and saturation, so a
- * sunlit red stays red where `aces` walks it toward cream.
+ * The display curve, applied once and last: `none` is an exact round trip, `aces` filmic, `neutral` (Khronos PBR
+ * Neutral) keeps hue.
  *
  * @experimental
  */
@@ -574,12 +566,9 @@ export class PostProcessAPI {
     }
 
     /**
-     * What the scene target is ACTUALLY multisampled at, and the most this
-     * device can do. @experimental
+     * The scene target's actual multisampling and the device maximum; 0 when unknown.
      *
-     * Two numbers because a request and a capability are different facts: asking
-     * for 8 where the backend allows 1 is not a typo, and only saying both tells
-     * those apart. `0` means nothing here can answer.
+     * @experimental
      */
     msaaCapability(): { effective: number; max: number } {
         try {

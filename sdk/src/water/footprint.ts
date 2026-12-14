@@ -2,14 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    footprint.ts
- * @brief   The shape a mesh makes seen from above: what a custom body of water is the shape of (a fountain's bowl, a pool, a trough).
- *
- * @details The mesh's triangles are laid flat on its own xz plane. A point is inside where it is inside any of them, so a pool of any
- *          outline (an L, a ring round an island, a basin with a hole) is its own shape and not the hull round it. How far inside or
- *          outside is the distance to the nearest edge on the rim: an edge only one triangle has. Corners the mesh splits to give them
- *          more than one texture coordinate are joined first, so a seam is not taken for a rim. Only the triangles that face up are
- *          the shape: the surface water lies on. A closed mesh (a cylinder) seen from above is its top and its bottom laid one on the other,
- *          and every edge of its rim would be shared; its top alone has one.
+ * @brief   The top-down shape of a mesh, for custom water bodies.
+ * @details Up-facing triangles flattened onto xz; signed distance to rim edges (edges of one triangle), after
+ *          joining UV-split corners.
  */
 import { MeshChannel, MeshChannelType, type MeshData } from '../asset/meshFormat';
 import type { Point2 } from './shore';

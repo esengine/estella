@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/binding/signal.ts
- * @brief   Signal — a minimal reactive value, the source side of data binding.
- *
- * A signal holds a value and notifies subscribers when it changes; `bind` (see
- * `bind.ts`) drives a component field from one, replacing the imperative
- * get→mutate→insert loop that updating UI from game state used to require.
- * Push-based (subscribers run on `set`), so there is no per-frame polling.
+ * @brief   Signal, a push-based reactive value.
  */
 
 /** A read-only reactive value. */

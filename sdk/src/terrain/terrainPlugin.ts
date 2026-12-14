@@ -2,18 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    terrainPlugin.ts
- * @brief   Ground: a source of heights drawn as a CDLOD quadtree of one shared patch, its heights read from pages on the GPU.
- *
- * @details The `Terrain` component says what the ground is: an area (a heightmap, or noise worn by rain) or ground without end (noise
- *          read anywhere). Its source (source.ts) answers the CPU, and the GPU draws it in pages (pages.ts): each quadtree node
- *          (quadtree.ts) round the eye is the same small patch, placed and sized by its instance, whose vertices the Terrain shader
- *          lifts from the node's page and slides onto the coarser grid toward the end of their level's range, so neighbouring levels
- *          meet without a crack. The nodes are ordinary MeshRenderers of one mesh and one material, which the renderer draws as instanced
- *          runs; pages are made a few a frame, coarse first, and a node whose page is not ready is drawn by an ancestor's.
- *
- *          What is collided with and what `heightAt` answers is the surface (surface.ts): the finest level's triangles, the same
- *          wherever the eye is. Collision is built in tiles round what moves on the ground (a moving 3D body, a character) and handed
- *          to the physics world as collision geometry.
+ * @brief   The `Terrain` component: a CDLOD quadtree of one shared patch with heights read from GPU pages.
+ * @details Nodes are instanced MeshRenderers; pages are built coarse first. Collision tiles around movers and
+ *          `heightAt` use the finest surface (surface.ts).
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';

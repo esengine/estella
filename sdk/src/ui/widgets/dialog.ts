@@ -43,13 +43,8 @@ export interface DialogHandle {
 }
 
 /**
- * Modal dialog: a backdrop scrim (blocks clicks behind it) with a centered
- * panel child. Hidden by default; open state IS the backdrop root's
- * `UINode.display`, so hiding removes the whole subtree — including anything
- * the caller parents under `panelEntity` — from layout, rendering and input.
- *
- * Dismissal (Escape / scrim click) is data-driven by the {@link UIDialog}
- * component, so a dialog instantiated from a prefab behaves without code.
+ * Modal dialog: backdrop scrim and centred panel, hidden by default via `UINode.display`; {@link UIDialog}
+ * dismisses it, prefabs included.
  */
 export function createDialog(opts: DialogOptions): DialogHandle {
     const { world, events } = opts;

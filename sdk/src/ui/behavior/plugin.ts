@@ -48,13 +48,8 @@ import type { PrefabServer } from '../../prefab/prefabServer';
 const SCROLL_DRAG_THRESHOLD_PX = 5;
 
 /**
- * Wires the Layer 2 behavior systems — list views and scroll containers — and
- * owns the shared event bus. Interaction *state* (button hover/pressed pages)
- * lives in the controller layer: the `$interaction` UIController driver + gear
- * apply (see ui/controller).
- *
- * Depends on the existing hit-test system to have written UIInteraction
- * during PreUpdate; these systems run in Update and react to that data.
+ * Wires the behavior systems (list views, scroll containers) and owns the event bus. Interaction state lives in
+ * the controller layer; these react to UIInteraction from hit testing.
  */
 export class UIBehaviorPlugin implements Plugin {
     name = 'uiBehavior';
@@ -228,13 +223,8 @@ export class UIBehaviorPlugin implements Plugin {
         };
         app.world.onDespawn((entity) => dynamics.delete(entity));
 
-        // The hit-test flags only the single topmost interactable as hovered, so
-        // a wheel/drag over an interactive list row (a button, etc.) leaves the
-        // enclosing viewport un-hovered. Resolve the scroll target from the
-        // hovered hit by walking up (self-inclusive) to the nearest attached
-        // container; the first container found is the innermost, preserving
-        // nested-list arbitration. `dragOnly` keeps the drag path to drag-scroll
-        // containers.
+        // Only the topmost interactable is hovered, so walk up from it to the nearest (innermost) scroll container.
+        // `dragOnly` limits drags to drag-scroll containers.
         const scrollTargetOf = (hit: Entity, dragOnly: boolean): Entity | null => {
             if (dragOnly && world.has(hit, UIConsumesDrag)) return null;
             const eligible = (e: Entity): boolean => {

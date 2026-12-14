@@ -2,17 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    rain2d.ts
- * @brief   Rain for a scene with no depth: rings and puddles on the ground plane, and ground that stays dry under a roof.
- *
- * @details The 3D rain finds the ground by its depth and its shelter by a map of the scene seen from above. A 2D scene has neither: its sprites
- *          are blended and write no depth, and there is no "above" to look from. This rain lays its rings and puddles on the ground plane in
- *          WORLD units (found from the screen as the 2D mist finds them) and reads where it is dry from a mask: a small texture the rain-shelter
- *          system paints each frame over the view, a shelter's dryness in its alpha, however many shelters there are. A shelter's dryness is how
- *          much of the ground under it can be seen, so an opaque roof (which shows the roof, and the rain falls on that) is not dry, and one faded
- *          to show the room is.
- *
- *          It cannot tell a character from the ground it stands on by itself, so a sprite marked `RainUpright` is painted into the red channel of the
- *          same mask, and the rings, splashes, puddles and wet darkening are left off it. The falling streaks cross it: rain does fall on people.
+ * @brief   Rain for scenes without depth: rings and puddles on the ground plane, dry under `RainShelter`.
+ * @details `RainUpright` sprites are masked from ground effects; falling streaks cross everything.
  */
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';

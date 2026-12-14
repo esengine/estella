@@ -142,11 +142,8 @@ export interface EffectSubPass {
 }
 
 /**
- * An effect that is a compute shader over the picture rather than a draw. The WGSL is handed, at group 0: `@binding(0)` the image
- * so far (`texture_2d<f32>`), `@binding(1)` the image it writes (`texture_storage_2d<rgba16float, write>`), `@binding(2)` a uniform
- * block of the effect's `uniforms` as f32s in the order they are listed, `@binding(3)` the size (`vec4f(w, h, 1/w, 1/h)`),
- * `@binding(4)` the scene's depth (`texture_depth_2d`) and `@binding(5)` a linear clamp sampler; it declares the ones it uses and
- * an entry point named `main`. Only a device with a compute stage (WebGPU) runs it: on WebGL2 the effect is left out.
+ * A compute-shader effect (WebGPU only). Group 0: 0 input, 1 output (rgba16float), 2 uniforms as f32s in order,
+ * 3 size (w, h, 1/w, 1/h), 4 scene depth, 5 linear clamp sampler; entry `main`.
  */
 export interface ComputeEffectSource {
     source: string;
@@ -572,10 +569,8 @@ registerEffect({
     type: 'skyAtmosphere',
     label: 'Sky Atmosphere',
     factory: () => postProcessEffects.createSkyClouds(),
-    // The clouds (and the shadow they cast on the ground) are smooth and dear, so they are worked out at half size and the composite
-    // reads them back by the way a pixel's neighbours agree with it; the dome, sun, moon and stars, which have an edge, stay full size.
-    // Not smaller: at a quarter the march's per-pixel jitter grain is four pixels coarse, a checkerboard in the cloud and vertical streaks
-    // near the horizon, which a mean pixel difference against half size (0.04 of 255) did not show and the picture does.
+    // Clouds and their shadow are computed at half size and depth-aware upsampled; sky bodies stay full size. A
+    // quarter size shows jitter grain.
     multiPass: [
         {
             name: 'sky_clouds', factory: () => postProcessEffects.createSkyClouds(), scale: 0.5,
@@ -1077,10 +1072,7 @@ registerEffect({
         // The reflections effect draws the same pools when it is given the same two numbers.
         { name: 'u_puddles', label: 'Puddles', min: 0, max: 1, step: 0.01, defaultValue: 0.3, neutralValue: 0 },
         { name: 'u_puddleScale', label: 'Puddle Size', min: 40, max: 2000, step: 10, defaultValue: PUDDLE_NOISE.defaultSize, worldUnits: 1 },
-        // What the water does to what it wets: how much a porous surface darkens and how much its colour deepens (a smooth, sealed
-        // surface and a metal barely change), how rough the film of water is on wet ground and on a puddle, and how strongly the
-        // lights glint off it. Every light glints, the sun in its shadows; the film's reflection of the scene is the reflections
-        // effect's.
+        // How water changes wet surfaces: porous ones darken, film roughness on ground and puddles, and light glints.
         { name: 'u_wetDarken', label: 'Wet Darkening', min: 0, max: 1, step: 0.01, defaultValue: 0.45 },
         { name: 'u_wetSaturation', label: 'Wet Saturation', min: 0, max: 1, step: 0.01, defaultValue: 0.3 },
         { name: 'u_wetGloss', label: 'Film Roughness', min: 0.02, max: 1, step: 0.01, defaultValue: 0.2 },
@@ -1390,10 +1382,8 @@ registerEffect({
     ],
 });
 
-// A graded look read off a table by the picture as the display shows it: the last pass's, after the output transform and the transfer
-// function, which no effect in the chain can be (they run on scene values, before both). For a look authored against the finished image.
-// A look held to a few colours: every pixel becomes the nearest of a palette read from a strip image (N by 1, up to 64 colours), after an ordered
-// dither that spreads a gradient over neighbouring colours. For pixel art that must keep to one palette however the lights and the weather move.
+// A LUT or palette grade applied to the display-encoded image, after the output transform: for looks authored
+// against the final picture and pixel art that must keep its palette.
 registerEffect({
     type: 'palette',
     label: 'Palette',

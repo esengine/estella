@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    probeCapture.ts
- * @brief   A probe volume filled at run time: the room as a camera at its centre sees it now.
- *
- * @details The engine draws the scene from the volume's centre into six small faces, one a frame, packs them as RGBM and
- *          reads them back (RenderFrameProbeCapture.cpp). Here they are turned into a panorama — a pixel nothing was drawn
- *          on is the sky, taken from the sky the scene is lit with — projected to nine irradiance coefficients like any
- *          environment, and handed to the engine as a one-point grid the volume reads in place of its bake: a
- *          real-time Sky Light / Reflection Capture; the "interior environment" a hand-built renderer captures in a shed.
+ * @brief   A runtime reflection capture: six faces read back, made into a panorama, SH and a one-point probe grid.
+ * @details Empty pixels take the sky (RenderFrameProbeCapture.cpp).
  */
 
 import { defineSystem } from '../ecs/system';

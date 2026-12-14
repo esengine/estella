@@ -2,21 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    rippleGpu.ts
- * @brief   The water's ripples, stepped on the GPU: the wave equation of {@link RippleField} in passes over a float texture.
- *
- * @details The grid is a pair of RGBA16F targets the passes ping-pong between: red the height (world units), green the foam, blue the height
- *          one step before (the scheme's velocity). Each frame runs, as material bakes before the scene:
- *            - one INJECT pass: moves the window by whole cells (the contents shift with it), puts the frame's disturbances into the height
- *              and the step before alike (so each starts at rest and spreads), feeds and fades the foam;
- *            - as many STEP passes as the frame needs substeps of one fixed length (see {@link RippleField.step} for why it is fixed),
- *              each carrying the grid along the current first where the zone has one (a wake in a river drifts downstream);
- *            - a PACK pass when a readback slot is available: the height as 16 bits either side of rest in an RGBA8 target.
- *          The Water shader reads the last state for the height it lifts each vertex by, the slope it shades with and the foam: what is
- *          drawn and what is read back are one texture. The readback lands asynchronously; it is for what looks at the ripples (a
- *          float that bobs on a wake), not for physics, which the waves alone hold up (`Waters.sample`): the window follows the camera, so
- *          ripples are not the same on every machine and a server has none.
- *
- *          {@link RippleField} is the same arithmetic on the CPU, kept as the reference the GPU passes are checked against.
+ * @brief   {@link RippleField}'s wave equation stepped on the GPU in ping-pong RGBA16F passes.
+ * @details Per frame: inject (window shift, disturbances, foam), fixed-length steps, then a packed readback for
+ *          looks only, not physics. RippleField is the CPU reference.
  */
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { Renderer, deviceGeneration } from '../render/renderer';

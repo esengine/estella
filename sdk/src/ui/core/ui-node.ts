@@ -2,22 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/core/ui-node.ts
- * @brief   UINode — the CSS box-model layout primitive.
- *
- * The primary way to author UI geometry: every size is a {@link Dimension}
- * (px / percent / auto) fed straight into the single-pass Yoga solver. The
- * per-item flex properties (grow/shrink/basis/alignSelf/margin/min-max) live
- * here; container properties stay on {@link FlexContainer}. Mirrors the C++ `UINode`
- * builtin; `computed_size_` is C++-internal (not serialized). Construct lengths
- * with `px()/percent()/auto()`.
+ * @brief   UINode, the CSS box-model primitive laid out by Yoga; mirrors the C++ builtin.
  */
 import { defineBuiltin } from '../../ecs/component';
 import { auto, px, type Dimension } from './dimension';
 
-// Positioning scheme (Relative = in flex flow; Absolute = out of flow, placed by
-// `inset` against the parent box — covers the old RectTransform anchor/stretch
-// cases) and per-item cross-axis alignment override. Both single-sourced from
-// the C++ ES_ENUMs via the generated module.
+// Positioning (Relative in flow, Absolute by `inset`) and per-item cross-axis alignment, from the C++ ES_ENUMs.
 export { UIPositionType, UIDisplay, UIPointerEvents, AlignSelf } from '../../wasm/wasm.generated';
 
 export interface UINodeData {
@@ -62,13 +52,7 @@ export interface UINodeData {
 }
 
 /**
- * A layout box. Under a Canvas its size and position come from the flex layout
- * rather than from Transform, which the layout writes.
- *
- * `@beta`: anchors, insets and the theme tokens beside them are the newest part
- * of the UI, and the corpus reaches thirty-three of a hundred and fifteen UI
- * symbols.
- *
+ * A layout box; under a Canvas the flex layout writes its Transform.
  * @beta
  */
 export const UINode = defineBuiltin<UINodeData>('UINode', {

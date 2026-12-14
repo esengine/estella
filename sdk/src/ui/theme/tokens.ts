@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/theme/tokens.ts
- * @brief   ThemeTokens — semantic design tokens for the widget layer.
- *
- * Widgets read the palette and type scale of their owning world through
- * {@link getTheme}. Semantic roles such as surface, control and text let the
- * same widgets use either {@link DARK_TOKENS} or {@link LIGHT_TOKENS}.
- * {@link setTheme} sets a shared palette. The built-in default is dark.
+ * @brief   Semantic theme tokens (palette and type scale) with dark and light sets; the default is dark.
  */
 import type { Color } from '../../types';
 import type { World } from '../../ecs/world';
@@ -27,13 +22,7 @@ export interface ThemeColors {
     control: Color;
     controlHover: Color;
     controlActive: Color;
-    /**
-     * Keyboard focus. A ROLE of its own rather than a reuse of `controlHover`,
-     * because the two answer different questions — "the pointer is here" and "the
-     * keyboard is here" — and a user tabbing through a form has nothing but this to
-     * tell them where they are. Only ever shown for focus that arrived by keyboard
-     * (see FocusManagerState.focusVisible).
-     */
+    /** Keyboard focus, distinct from hover; shown only for keyboard-acquired focus. */
     controlFocus: Color;
     /** Slider / progress track. */
     track: Color;
@@ -74,7 +63,7 @@ export interface ThemeTokens {
 /** Shared type scale (the same across light/dark). */
 const TYPE_SCALE: ThemeType = { label: 14, body: 15, title: 20 };
 
-/** Built-in dark palette (mirrors the values the widgets used to hard-code). */
+/** The built-in dark palette. */
 export const DARK_TOKENS: ThemeTokens = {
     colors: {
         surface:        { r: 0.16, g: 0.16, b: 0.18, a: 1 },

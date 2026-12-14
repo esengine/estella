@@ -187,11 +187,8 @@ function containsPixel(viewport: Pick<UICameraData, 'vpX' | 'vpY' | 'vpW' | 'vpH
 }
 
 /**
- * What the GAME's pointer would hit at framebuffer pixel (@p screenGLX, @p screenGLY)
- * — the interaction system's own question, so anything that synthesises a click
- * (an automation driver) is refused exactly where a player's would land
- * elsewhere: a subtree under `pointerEvents: None` passes the pointer through.
- * Unlike {@link uiPickWorld}, the editor's selection pick, which sees everything.
+ * What the game's pointer would hit at a framebuffer pixel, honouring `pointerEvents`, unlike the editor's
+ * {@link uiPickWorld}.
  */
 export function uiHitAtScreen(
   world: PickableWorld, camera: UICameraData, overlay: ScreenOverlayData,

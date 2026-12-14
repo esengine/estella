@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    tiledGroundEdit.ts
- * @brief   Brushes on ground kept as tiles: a dab changes the tiles in memory under it and the overview with them, and a changed tile stays
- *          in memory until it is saved.
- *
- * @details A dab is run on a window of the area's samples copied out of the tiles it covers (one sample wider, for smoothing), with the
- *          same brushes as an area of one heightfield (sculpt.ts), and written back to every tile that holds each changed sample, so a
- *          seam two tiles share stays one height. Where a tile under the brush is not in memory yet, it is read and that dab is skipped,
- *          as only loaded ground can be edited.
+ * @brief   Brushes on tiled ground: a dab edits a copied window and writes back every tile sharing a sample.
+ * @details A dab over an unloaded tile reads it and is skipped.
  */
 import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, validPaintDab, type Brush, type BrushProfile, type Dirty } from './sculpt';
 import { BeforeTiles, clearChannel, groundGridBounds, usedChannels, put, type Piece } from './groundEdit';

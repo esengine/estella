@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planetQuery.ts
- * @brief   What the world asks of a planet: which way is up where something stands, how high the ground is under it, and what pulls it.
- *
- * @details A round world has no one up. Everything that stands, falls or aims on a planet asks it here: `up` is away from the centre of the planet
- *          the position is over, `altitude` the height above the radius, `groundHeight` the generator's own height at the direction (the ground
- *          itself, before any tile is built), and `gravity` how hard the nearest planet pulls. The planets themselves are kept by the Planet
- *          plugin; this file holds only the registry they are written into, so a system that needs to ask (physics, a character, a camera) does
- *          not carry the renderer.
+ * @brief   Up, altitude, ground height and gravity on a planet, without carrying the renderer.
  */
 import { defineResource } from '../ecs/resource';
 import type { Entity } from '../types';

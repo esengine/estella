@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/behavior/slider.ts
- * @brief   UISlider — data-driven slider state + input.
- *
- * The component IS the slider's state (min/max/step/value + its fill/handle
- * entity refs); the system is the single writer of the visuals, re-deriving
- * them whenever the value, range or visual targets change. Any writer — pointer
- * drag, keyboard, `handle.setValue`, a data binding, the editor inspector —
- * just writes `value`, and change events fire uniformly for all of them.
+ * @brief   UISlider: the component is the state, the system the only writer of the visuals.
  */
 import { defineComponent } from '../../ecs/component';
 import { defineSystem, type SystemDef } from '../../ecs/system';

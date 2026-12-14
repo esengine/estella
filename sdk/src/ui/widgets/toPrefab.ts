@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/widgets/toPrefab.ts
- * @brief   widgetToPrefab — turn an imperative widget builder into PrefabData.
- *
- * The widget factories (createButton, createSlider, …) are the single source of
- * a control's structure + default styling. Running one against a lightweight
- * recording World captures its spawn/insert/setParent calls as plain data, which
- * `extractPrefab` serialises into a shippable `.esprefab`. So the editor gets a
- * drop-in, themed control asset generated from the exact same code the runtime
- * uses — no hand-authored duplicate to drift.
+ * @brief   widgetToPrefab: runs a widget factory on a recording World to export it as an `.esprefab`.
  */
 import type { World } from '../../ecs/world';
 import type { Entity } from '../../types';

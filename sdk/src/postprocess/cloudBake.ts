@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  cloudBake.ts
- * @brief Sky Atmosphere's Baked Clouds: the cloud layer drawn into a panorama of the dome a strip a frame, and read back by direction.
- *
- * @details The cloud pass marches the layer for every pixel of the half-size picture, about half a million rays a frame at 1080p. With
- *          Baked Clouds on, the same march is run for the texels of a 512 x 512 panorama of the dome above the horizon (stereographic:
- *          `dir.xz / (1 + dir.y)`), one sixteenth of it a frame, and the cloud pass looks each sky pixel up in it: some sixteen thousand rays
- *          a frame, the whole dome new every sixteen. Clouds drift a few metres a second kilometres away, which a refresh of a quarter of a
- *          second does not show. The eight-bit panorama stores direct scattering in red and transmittance in alpha; the composite lights it.
- *          The cloud pass reads the panorama once it is whole and marches while it fills. Measured on
- *          Wilds at 3840 x 2160, ABBA: the cloud pass 3.9-4.4 ms marched, 1.2-2.1 ms baked, and 0.07 ms for the strip.
- *
- *          Planet skies and orthographic views use ray marching. A panorama has one origin and cannot represent parallel rays.
+ * @brief Baked Clouds: a dome panorama ray-marched a sixteenth per frame and looked up by direction.
+ * @details R is direct scattering, A transmittance. Planet skies and orthographic views still march, since a
+ *          panorama has one origin.
  */
 import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';

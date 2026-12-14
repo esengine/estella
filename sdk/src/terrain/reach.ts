@@ -2,14 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    reach.ts
- * @brief   Whether one place on the ground can be walked to from another, and by what way: a search over the ground itself, held to
- *          how steep a walker can climb.
- *
- * @details The ground is read where it is asked, a cell of `step` at a time, so it works on ground without end and on ground a modifier
- *          has just changed, with nothing baked first. A step between two cells is taken when the ground between them is no steeper
- *          than `maxSlope` (sampled along it, so a ridge narrower than a cell is not stepped over) and the caller does not refuse the
- *          place (deep water, a zone kept clear). The way found is pulled straight wherever a straight walk holds, so it reads as a
- *          route, not a staircase of cells. The search is bounded (`maxCells`), and says when it ran out rather than claiming no way.
+ * @brief   Walkable reachability over the live ground: a bounded search on `step` cells under `maxSlope`.
+ * @details Edges are sampled so ridges are not stepped over, the path is pulled straight, and running out of
+ *          `maxCells` is reported rather than "no way".
  */
 import { MinHeap } from '../ai/nav/minHeap';
 

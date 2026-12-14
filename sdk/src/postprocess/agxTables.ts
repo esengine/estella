@@ -2,19 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    agxTables.ts
- * @brief   The two tables of Blender's AgX, unpacked into the textures the AgX shader reads.
- *
- * @details Blender's view transform is a 57^3 table over the log2-encoded E-Gamut cube; its contrast looks first pass the colour
- *          through a 37^3 luminance-compensation table. Both are packed small by tools/gen-agx-lut.py (predicted from their
- *          neighbours, deflated) and decoded here, once, when the effect is built.
- *
- *          A table is laid out as an atlas of its slices, a grid of `size x size` tiles with the blue index picking the tile
- *          (column = b % columns, row = b / columns), the red index running along a tile's row and the green down it. A flat
- *          strip of `size` slices would be 57 x 57 = 3249 texels wide, past the 2048 that OpenGL ES 3.0 promises, so a grid keeps
- *          every dimension under 512. The shader reads it by texel (`texelFetch`), so no filter applies.
- *
- *          The look table's values keep 12 bits, and a byte holds 8, so it is two textures: the high eight bits in one, the low
- *          four (in the top of a byte) in the other.
+ * @brief   Blender's AgX view and look tables, decoded into atlas textures for the AgX shader.
+ * @details Packed by tools/gen-agx-lut.py. Grid atlases stay under 2048 wide; read with texelFetch; the 12-bit
+ *          look table is split into high and low textures.
  */
 import type { BuiltinTexture } from './effects';
 import { inflateRaw } from '../util/inflate';

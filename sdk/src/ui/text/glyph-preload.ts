@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/glyph-preload.ts
- * @brief   Putting glyphs on the atlas before they are shown, a few milliseconds a frame.
- *
- * A character costs the frame it first appears in. One is nothing; the first page
- * of a novel is hundreds, and on a phone that frame runs long. A game knows what it
- * is about to show, so it can spend that time on its loading screen instead, spread
- * over frames rather than in one.
- *
- * This holds only the walk: which character is next, and when the frame's budget is
- * spent. Producing a glyph is the sink's, so a preloaded glyph is the same atlas cell
- * the layout would have asked for (TextPlugin.preload).
+ * @brief   Walks characters onto the atlas within a per-frame budget, using the same cells layout will.
  */
 
 export interface GlyphPreloadOptions {

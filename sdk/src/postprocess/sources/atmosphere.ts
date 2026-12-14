@@ -1643,12 +1643,8 @@ void main() {
         return Material.compileShader(skyCloudsBakeSource());
     },
     /**
-     * Exponential height fog with the atmosphere's two tells: the sun's glow in the haze and a
-     * sky that thickens toward the horizon.
-     *
-     * Pass 2 of 2, the composite. The light the sun sends through the haze (through the shadow map, and the clouds' shafts) is the dear part
-     * and smooth, so the first pass walks it at half size and this one reads it back by how near each texel's ray is to the pixel's (see
-     * createHeightFogVolume); the haze itself, which is analytic, is drawn here at full size.
+     * Height fog composite (pass 2): upsamples the half-size sunlit haze by ray similarity and draws the analytic
+     * haze at full size.
      */
     createHeightFog(flatOnly = false): ShaderHandle {
         const planetScattering = flatOnly ? '' : `if (spherical) {
@@ -1742,10 +1738,8 @@ ${UPPER_CLOUD_LIGHT_GLSL}
 /// The fraction of sunlight transmitted by the cloud layers along the light ray.
 ${CLOUD_LIGHT_GLSL}
 
-/// The height of a point above the ground the fog lies on: world Y on a flat world, the distance above the sphere's surface on a planet (never below it: inside the planet the fog is the ground's, not an exponential of a depth).
-/// What the exponential density integrates to along a ray: the eye's density, the length,
-/// and the term for how fast the ray leaves the fog. Written so a level ray (no climb)
-/// needs no division, and so a long ray downward cannot overflow.
+/// Fog height is world Y, or distance above the planet's surface. The optical depth integral is written to handle
+/// level rays without division and long downward rays without overflow.
 ${OPTICAL_DEPTH_GLSL}
 ${flatOnly ? '' : PLANET_HEIGHT_FOG_GLSL}
 
@@ -2011,10 +2005,8 @@ ${UPPER_CLOUD_LIGHT_GLSL}
 /// How much of the sun reaches the air at @p world through the cloud layer, 1 being all of it: the sun's ray marched up through the slab.
 ${CLOUD_LIGHT_GLSL}
 
-/// The height of a point above the ground the fog lies on: world Y on a flat world, the distance above the sphere's surface on a planet (never below it: inside the planet the fog is the ground's, not an exponential of a depth).
-/// What the exponential density integrates to along a ray: the eye's density, the length,
-/// and the term for how fast the ray leaves the fog. Written so a level ray (no climb)
-/// needs no division, and so a long ray downward cannot overflow.
+/// Fog height is world Y, or distance above the planet's surface. The optical depth integral is written to handle
+/// level rays without division and long downward rays without overflow.
 ${OPTICAL_DEPTH_GLSL}
 
 /// The sun's light through the haze, where the shadow map says it gets through: the air between the camera and the surface is walked in steps,
@@ -2566,10 +2558,8 @@ void main() {
         return Material.compileShader(source);
     },
     createMist2d(): ShaderHandle {
-        // Fog that does not ask the depth buffer, because a 2D scene has none: sprites are blended, they write no depth, so the
-        // fogs that measure a distance see nothing to fog. This one is a layer of drifting noise laid over the ground in WORLD
-        // units, found from the screen by un-projecting at the near plane, which for an orthographic eye is the world's x and y.
-        // It sits over the finished picture, so what is lit shows through it: `u_glow` lets a lamp's light scatter in the haze.
+        // 2D scenes write no depth, so this is drifting noise in world units over the ground; `u_glow` scatters lamp
+        // light into it.
         const source = `#pragma shader "PP Mist 2D"
 #pragma version 300 es
 #pragma domain PostProcess

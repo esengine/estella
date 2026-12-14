@@ -2,20 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    foamGrid.ts
- * @brief   The foam the swell leaves where it loses its energy, on the GPU in the live wavelet window.
- *
- * @details Foam is what is left of a wave's energy where the wave gave it up: where it broke in the shallows, where a beach or anything
- *          else that stands in the water took it. The wavelet grid (waveletGrid.ts) carries the swell's energy by place and heading, and
- *          it travels conserved, through shoaling, turning and spreading alike; so where the energy flux of all its bands and headings
- *          converges (minus its divergence) is where it is lost, and how much. That, over the open sea's energy, is a rate (a share of the
- *          open sea's energy given up a second) and the foam's source; a cliff, which gives the swell back, loses none and leaves none.
- *
- *          The foam is a concentration on the cells of the live grid, stepped once a frame: carried by the zone's current, gone
- *          by half every u_foamSettings.x seconds, and fed by that source, the more the taller the waves are (full from u_foamSettings.z
- *          world units). A steep shore, which loses none of the swell's energy, still churns foam at its foot where the swell strikes it,
- *          wave by wave (u_foamSettings.w). Out on the open sea a crest the chop squeezes white (the Water shader's whitecaps, waves.ts
- *          waveChopAt) leaves its foam behind it as it runs on (u_whitecapTrail), so a broken crest trails white water. Land keeps the foam its water neighbours hold, so it lies up to the shoreline. The Water shader reads it from the
- *          surface atlas beside the ripples (RippleAtlas) and lays it as foam, through the same breakup and foam texture as the rest.
+ * @brief   Foam left where the swell loses energy, stepped on the GPU in the live wavelet window.
+ * @details The source is the convergence deficit of wave energy flux, plus striking waves on steep shores and
+ *          whitecap trails; foam drifts with the current, decays, and is read from the surface atlas.
  */
 import { Material } from '../render/material';
 import { Renderer } from '../render/renderer';

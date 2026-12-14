@@ -2,16 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    groundSkirt.ts
- * @brief   Soil banked round the foot of something that stands in the ground, so it does not meet the ground in a ruled line.
- *
- * @details A foundation, a pillar or a wall pushed into the ground is cut off where the two cross, and no shading hides that: the outline
- *          itself is a box in a field. Here the ground is left as it is and a bank of soil is laid over the crossing: a strip round the
- *          footprint that stands against the sides, falls away outward and ends under the ground, uneven along its length, with a few
- *          stones on it. The ground is asked where it is (a terrain or the nearest planet), so the bank follows a slope and goes round a
- *          foundation whose far side stands deep in the hill.
- *
- *          It is the mesh of the entity's own MeshRenderer, so its material can be anything. Ground Blend suits it: the low outer part
- *          gives way to the picture of the ground behind it, whatever that ground is drawn with.
+ * @brief   A soil bank round a footprint, hiding the straight line where something enters the ground.
+ * @details Built as the entity's MeshRenderer, following the ground; Ground Blend suits its outer edge.
  */
 import type { App } from '../app/app';
 import type { Entity, Quat, Vec3 } from '../types';

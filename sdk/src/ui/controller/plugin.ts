@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/controller/plugin.ts
- * @brief   UIControllerPlugin — wires the controller/gear systems.
- *
- * Runs the `$interaction` driver after the hit-test has written UIInteraction,
- * then the gear-apply pass after the driver so a pointer-driven page change lands
- * the same frame. Neither system is play-gated: in edit mode the driver is inert
- * (no UIInteraction is written outside play), while gear-apply still reflects each
- * controller's authored `current` page — that is the editor's live preview.
+ * @brief   UIControllerPlugin: driver after hit-test, then gear apply in the same frame.
  */
 import type { App, Plugin } from '../../app/app';
 import { Schedule } from '../../ecs/system';

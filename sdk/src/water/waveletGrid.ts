@@ -2,24 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    waveletGrid.ts
- * @brief   The swell meeting what stands in the water: a grid of wave amplitudes by place, heading and length over the visible water, stepped on the
- *          GPU, after Jeschke et al., "Water Surface Wavelets" (SIGGRAPH 2018).
- *
- * @details The summed waves (waves.ts) cross rocks and run up cliffs as if they were not there. Here each summed wave is a band, and each
- *          band keeps an amplitude per cell for each of `WAVELET_DIRECTIONS` headings, the first its own (so the open sea is that wave
- *          alone, at its height, and nothing else). Each frame the amplitudes move along their heading at the band's group velocity (half
- *          its phase speed, deep water). Where a cell is land the amplitude is gone; where a heading is traced back into land it came off
- *          that shore, from the heading the shore's normal mirrors into it, times how steep the shore is (a cliff gives it back, a beach takes
- *          it). Amplitude spreads across a heading's crests (D = c_g / 2k, which widens a shadow edge as the square root of the distance
- *          times the wave length, as diffraction does) and a little between headings. The window's edges take the open sea.
- *
- *          What the water is drawn with is the difference this makes, W(A) - W(open sea), W summing each heading's wave at its amplitude
- *          with the very shape and bent coordinates of the summed waves: 0 wherever nothing stood in the way, and inside the grid the
- *          surface the amplitudes describe. It is baked into the wave field (waveField.ts) beside the summed heights, and its slope into the
- *          channels the Water shader adds to its own.
- *
- *          Waters.sample reads the zone's settled grid back (waveletSurface): once settled it is the sea the zone's shores make, the same on
- *          every machine whatever the camera, and a floating body rides the difference as the water is drawn with it.
+ * @brief   Swell meeting obstacles: per-band, per-heading amplitudes on a GPU grid (Water Surface Wavelets,
+ *          SIGGRAPH 2018).
+ * @details The drawn difference W(A) - W(open sea) is zero where nothing stands. {@link Waters.sample} reads the
+ *          settled grid back, so floating bodies match on every machine.
  */
 import type { EngineApi } from '../ecs/bridge/engineApi';
 import { Material } from '../render/material';

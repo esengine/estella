@@ -2,18 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    waves.ts
- * @brief   The height of the water, in one formula the CPU and the Water shader share.
- *
- * @details A set of peaked sines (`exp(sin(theta) - 1)`: a crest narrower than its trough) spread about the wind, each with its own length,
- *          height and speed. The shader's `waterWaveHeight` and `waveSlope` are the same arithmetic in GLSL and WGSL, written out FROM the
- *          table below when the shader's source is assembled (waterShader.ts), so what a floating object reads here is what is drawn there
- *          and there is one place to change a wave.
- *
- *          Each wave is taken at a place bent off the true one (`waveBend`). Straight sines a few directions apart add up to crests
- *          that are long parallel lines, which is how a sea of them looked from above: scored with diagonal strokes, turning with the
- *          wind.
- *
- *          Everything here is in the body's own space: x and z along its surface, the height along its up.
+ * @brief   The wave height formula shared by CPU and shader, which is generated from this table.
+ * @details Peaked sines `exp(sin θ - 1)` spread about the wind, sampled at a bent position (`waveBend`) so crests
+ *          do not form long lines. Body space: x and z along the surface.
  */
 
 import { worldGravity, worldUnitsPerMeter } from '../ecs/worldUnits';
@@ -152,12 +143,8 @@ export function waveSlope(p: WaveParams, x: number, z: number, time: number, cel
 }
 
 /**
- * How the chop moves the water that rests at (x, z): each wave carries it `chop` times its height along the way the wave runs, most on
- * the wave's flanks and none on its crest or in its trough, toward the crest ahead (exp(sin) - 1 is the wave's height; its horizontal
- * motion is a quarter turn behind it, as a Gerstner wave's). The shader's `waterChop` and `waveSlopeFold` are the same arithmetic.
- *
- * @returns how far it moves along x and z, then the Jacobian of the move as rows (d/dx, d/dz of the x move; then of the z move), the
- *          identity added: where its determinant falls toward 0 the surface is squeezed to a fold.
+ * Gerstner-like horizontal chop at (x, z), matching the shader's `waterChop` / `waveSlopeFold`.
+ * @returns The x and z offset, then the move's Jacobian rows; its determinant nears 0 at a fold.
  */
 export function waveChopAt(p: WaveParams, x: number, z: number, time: number, cell = 0): [number, number, number, number, number, number] {
     const chop = p.chop ?? 0;

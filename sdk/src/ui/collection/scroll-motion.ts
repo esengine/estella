@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/collection/scroll-motion.ts
- * @brief   ScrollMotion — what a hand does to a scroll area, over a ScrollContainer and a KineticScroll.
- *
- * The container knows where the content is and how far past an end it is pulled; the kinetic model knows how fast it was going when
- * let go. This ties them into the gesture: grab, drag, let go, and what follows — a coast that carries on after a flick, a spring
- * that returns an over-pulled end, and a timed scroll to a place. It has no input or ECS knowledge, so the UI scroll system and any
- * other host (a world-space node scrolled by touch) drive the same motion.
+ * @brief   Drag, fling, rubber-band and timed scroll over a ScrollContainer and KineticScroll; no input or ECS.
  */
 import type { Vec2 } from '../../types';
 import { KineticScroll } from './kinetic-scroll';

@@ -2,11 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/plugin.ts
- * @brief   TextPlugin — renders the `Text` component via the dynamic glyph
- *          atlas. A pre-flush callback scans Text entities, places the text
- *          inside its UINode box (rendering never mutates layout) and draws
- *          batched glyph quads, layered with sibling UI elements. Two glyph
- *          pipelines — hinted bitmap vs SDF — routed per Text by
+ * @brief   TextPlugin: lays `Text` into its UINode box and draws glyph quads, bitmap or SDF per
  *          {@link resolveTextRenderMode}.
  */
 import type { App, Plugin } from '../../app/app';
@@ -70,20 +66,10 @@ export function resolveTextRenderMode(
 }
 
 /**
- * Pure: how many CSS pixels one unit of a DOMAIN covers, which is the size
- * bitmap glyphs must be rasterized at to land on screen pixels.
- *
- * It comes from the projection that will DRAW the text, not from the box the
- * text was laid out in: the editor's free-zoom view holds that box fixed on
- * purpose, so reading the span off it asks for design-sized glyphs and leaves the
- * projection to scale the result — which is soft text at every zoom but "fit".
- *
- * Two domains call this with their own projections. World text sharpens as the
- * camera zooms in, which is correct; screen text follows the overlay, which is
- * what keeps a 3D camera's field of view out of a HUD's glyphs.
- *
- * @param projScaleX element 0 of the projection: 2 / the span it shows.
- * @param vpW        the pixel width that span lands in.
+ * CSS pixels per domain unit, the size to rasterize bitmap glyphs at, read from the drawing projection so zoomed
+ * text stays sharp.
+ * @param projScaleX Projection element 0.
+ * @param vpW        Pixel width of that span.
  */
 export function projectionIsPerspective(viewProjection: ArrayLike<number> | undefined): boolean {
     if (!viewProjection || viewProjection.length < 16) return false;
@@ -360,30 +346,21 @@ export class TextPlugin implements Plugin {
             if (state && state.preloads.length > 0) this.stepPreloads(app, state.preloads);
         }, { name: 'TextGlyphPreloadSystem', runWhenPaused: true }));
 
-        // A Text node inside a UINode is a UI render node: ensure it carries a
-        // UIVisual (visualType None — not drawn as a quad) so the UI
-        // render-order pass assigns it a uiOrder and the SDF glyphs sort with
-        // sibling UI elements. Idempotent; runs before the PostUpdate order pass.
+        // A Text in a UINode gets a non-drawing UIVisual so it takes a render order among siblings.
         const ensureTextRenderNodes = (): void => {
             for (const e of world.getEntitiesWithComponents([Text, UINode])) {
                 ensureUIVisual(world, e as Entity);
             }
         };
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem([], ensureTextRenderNodes, { name: 'TextRenderNodeSystem', runWhenPaused: true }));
-        // A Text spawned in Update is not seen by the PreUpdate pass, so it would
-        // reach the order pass with no UIVisual, take no uiOrder, and be drawn at
-        // the base layer — under every panel — for its first frame. The late pass
-        // gives it one before the order is assigned.
+        // The late pass covers Texts spawned in Update, which would otherwise draw under every panel for a frame.
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], ensureTextRenderNodes, {
             name: 'TextRenderNodeLateSystem',
             runWhenPaused: true,
             runBefore: [SystemLabel.UIRenderOrder],
         }));
 
-        // Localized text: an `i18nKey` binds content to the Localization
-        // resource. Gated per frame on the resource so localizationPlugin
-        // stays opt-in and install order doesn't matter; without it, authored
-        // content stands (see ui/text/localize.ts for the resolve contract).
+        // `i18nKey` text updates only while the Localization resource exists (see localize.ts).
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem([], () => {
             if (!app.hasResource(Localization)) return;
             applyTextLocalization(world as unknown as TextWorldView, app.getResource(Localization));
@@ -905,13 +882,9 @@ export class TextPlugin implements Plugin {
 export const textPlugin = new TextPlugin();
 
 /**
- * Put the glyphs of @p text on the atlas before they are shown, so the frame that shows them does not pay for them. The first page of a
- * novel is hundreds of new characters, and they all land in one frame otherwise. Give it what is coming (a chapter, the next scene's
- * lines) on a loading screen and wait on `done`, or let it run behind the game: it spends `budgetMs` a frame.
- *
- * @param entity The Text that will show them, which says how they are drawn. It need not be visible.
- * @param text   Repeated characters cost nothing. Text in a rich-text size or an outline is another cell, and is made when it first shows.
- * @returns      Call `release()` when the text is over: the glyphs hold their atlas pages until then.
+ * Preload the glyphs of `text` onto the atlas, spending `budgetMs` a frame.
+ * @param entity The Text that will show them.
+ * @returns Call `release()` when done; the glyphs hold their pages until then.
  */
 export function preloadGlyphs(app: App, entity: Entity, text: string, options?: GlyphPreloadOptions): GlyphPreload {
     return textPlugin.preload(app, entity, text, options);

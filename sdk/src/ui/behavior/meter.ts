@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/behavior/meter.ts
- * @brief   A meter that says how much a blow took: health, stamina, a shield, a boss bar.
- *
- * @details The game writes one number, `value` (0..1). The fill shows it at once when it drops, and a ghost behind the fill (a
- *          second Filled visual, usually in the accent colour) keeps the old amount for a moment, then falls to the new one. Hits
- *          in quick succession keep the ghost up, so a combo reads as one big loss. When the value rises the fill climbs to it
- *          over `riseTime`, and the ghost never shows below the fill. Outside Play the fill and the ghost show the value as it is,
- *          so a meter is placed and judged in the editor at its real amount.
+ * @brief   A health-style meter: the fill drops at once, a ghost falls after it; rises take `riseTime`.
+ * @details Outside Play both show the value.
  */
 import { defineComponent } from '../../ecs/component';
 import { defineSystem, type SystemDef } from '../../ecs/system';

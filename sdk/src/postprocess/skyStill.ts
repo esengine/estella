@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  skyStill.ts
- * @brief A still sky (defineSkyEffect `still`) drawn into a panorama a strip a frame, and read back by direction.
- *
- * @details A sky written as noise is worked out for every pixel of the picture every frame: a nebula of some fifty noise lookups cost
- *          2.8 ms of a 6.5 ms frame at 2400 x 1080 on a desktop GPU, and a phone has a fraction of one. A sky that only changes when its params
- *          do is drawn instead into a 2048 x 1024 panorama of the whole sphere, an eighth of it a frame, and the sky pass reads it. The params are
- *          read when it is drawn; Brightness is applied where it is read. Until the panorama is whole, and wherever the quality level does not
- *          ask for it (stillSky), the sky is worked out as before.
+ * @brief A still sky baked into a 2048x1024 panorama an eighth per frame; live until complete.
  */
 import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';

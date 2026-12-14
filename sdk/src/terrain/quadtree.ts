@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    quadtree.ts
- * @brief   Which squares of ground to draw, and how finely: a CDLOD quadtree round the eye.
- *
- * @details Every node is one square drawn with the same patch of `cells` by `cells`, so a node at level L has cells 2^L times the finest.
- *          Each level has a range: a node closer to the eye than the level below's range is split into its four children, so the
- *          ground is finest where it is near and coarsens with distance, level by level. The Terrain shader moves each vertex in the
- *          outer part of its level's range onto the grid of the level above (geomorphing), so where two levels meet their edges are the
- *          same line: no crack, no skirt, and nothing pops as the eye moves.
+ * @brief   CDLOD quadtree around the eye: one patch per node, finer near, geomorphed so levels meet without cracks.
  */
 
 import { orthographicGroundPoint } from '../camera/orthographic';
@@ -136,7 +130,7 @@ export function boxDistance(x0: number, z0: number, size: number, y0: number, y1
     return Math.hypot(dx, heightRangeDistance(y0, y1, ey), dz);
 }
 
-/** The vertical part of the distance used to select and morph a patch. */
+/** The vertical part of the patch selection and morph distance. */
 export function heightRangeDistance(min: number, max: number, height: number): number {
     return Math.max(min - height, 0, height - max);
 }

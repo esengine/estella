@@ -130,15 +130,9 @@ const HEX_MASK_RATIO = 0.193;
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  layerSurfaceShader.ts
- * @brief The ground's layers as one piece of shader code, shared by every shader that draws ground from layer files (Terrain Layers, Planet).
- *
- * What a pixel of ground is made of, from its paint: each layer's weight (broken up by noise of its own and sharpened), the layers read
- * without repeat near the eye and on a wider tile far off, projected on the planes the ground faces, then blended by the layers' heights.
- * Only the four layers with the most weight at a pixel are read: past four the rest are a sliver of the blend, and reading all eight cost
- * every pixel of ground the textures of all eight.
- *
- * A shader that uses it declares the params `layerParams` writes (its own defaults keep its own look), puts `LAYER_SURFACE_GLSL` /
- * `LAYER_SURFACE_WGSL` in its fragment, and calls `tnLayers`. The vertex stage and the lighting stay the shader's own.
+ * @brief The shared shader code that turns layer paint into ground (Terrain Layers, Planet).
+ * @details Only the four heaviest layers per pixel are read, without tiling repeat, blended by height. A shader
+ *          declares `layerParams`, includes `LAYER_SURFACE_GLSL` / `_WGSL` and calls `tnLayers`.
  */
 
 /** The defaults a shader gives the shared params: how a ground drawn with it looks before a material says otherwise. */
@@ -430,10 +424,8 @@ ${TN_NEAR_FAR_GLSL}
 
 // What the layers make of a pixel: its colour, the slope its normal maps add, and its mask (occlusion, roughness, height).
 struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; };
-// paintA / paintB: the weights of layers 1 to 4 and 5 to 8. at: where the ground is, as its layers are laid (the top plane reads at.xz,
-// the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
-// plane is read (x, top, z), summing to one. eye: its distance, which softens each layer's repeat. toEye: the unit way to the eye (zero: no relief).
-// orthoFootprint: world units per pixel across its widest axis in a parallel view (zero for a perspective view or bake).
+// paintA/B: layer weights 1-4 and 5-8. at: layer position (top reads xz, sides zy and xy), dpx/dpy gradients.
+// planes: x/top/z shares. eye: distance. toEye: zero for no relief. orthoFootprint: 0 unless orthographic.
 TnSurface tnLayers(vec4 paintA, vec4 paintB, ${flatTerrain ? '' : 'vec3 at, '}${localRepeats ? 'vec3 localAt, ' : ''}vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
     float blendNoise = u_blendNoise * (1.0 - overviewSoftness);
     float sharpness = mix(u_sharpness, 1.0, overviewSoftness);

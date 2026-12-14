@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/core/events.ts
- * @brief   The UI's vocabulary over the engine's entity event channel.
- *
- * The queue itself is not UI-specific and lives in `entityEvents.ts` (so the
- * core binding layer and non-UI producers can speak it without importing
- * `ui/`); the names below are aliases of those very objects — one queue, one
- * resource, two spellings. What IS UI-specific is {@link UIEventType}: the set
- * of type strings the built-in widgets emit.
+ * @brief   UI names for the engine's entity event queue (entityEvents.ts), plus {@link UIEventType}.
  */
 // The queue class and the shared resource, under their UI-facing names — the
 // same objects, so `Res(UIEvents)` and `Res(EntityEvents)` resolve identically.

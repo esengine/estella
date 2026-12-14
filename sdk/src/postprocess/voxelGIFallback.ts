@@ -2,24 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    voxelGIFallback.ts
- * @brief   The Voxel GI effect for a device with no compute stage (WebGL2): the same cache, built by fragment passes.
- * @details The WebGPU effect keeps a world-space grid of voxels in a storage buffer and scatters the lit picture into it with atomics.
- *          A fragment shader can only write the texel it is running for, so the cache here is a texture and it is built the other way
- *          round: every texel of an atlas is a voxel, and it asks the picture what stands in it (it projects itself to the screen, looks
- *          at the depth buffer around where it lands, and takes the radiance and the facing of the pixels whose surface is inside it).
- *          What it held last frame is carried over, shifted when the window moved with the camera, and faded.
- *
- *          Three passes: `gi_voxels` (the atlas, which the engine keeps from frame to frame), `gi_gather` (rays marched through the
- *          atlas from each visible surface, on a reduced grid, blended with the last frames) and `gi_apply` (the gathered light over the
- *          picture, upsampled with the depth). The gather and the apply are the compute kernels' own, in GLSL.
- *
- *          The atlas is 2048 x 1024 half floats: 128 slices of 128 x 64 voxels laid out 16 across and 8 down, radiance and a sample
- *          count in the top half and facing and a count in the bottom. The last texel of the bottom half is not a voxel: it holds the
- *          window's origin (mod 1024, which half floats hold exactly) and the voxel size, which is how the next frame knows how far the
- *          window moved.
- *
- *          It is the same idea at a lower price, and says so: the gather samples the depth buffer around each voxel instead of
- *          being scattered into, so a surface seen at a grazing angle is thinner in the cache than in the compute version.
+ * @brief   Voxel GI on WebGL2: a texture atlas each voxel fills by sampling the depth buffer around itself.
+ * @details Passes `gi_voxels`, `gi_gather`, `gi_apply`. 2048x1024 atlas of 128x64x128 voxels; the last texel
+ *          holds the window origin. Grazing surfaces are thinner than in the compute version.
  */
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';

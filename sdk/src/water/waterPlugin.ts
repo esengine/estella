@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    waterPlugin.ts
- * @brief   Bodies of water, the zone they are baked into, the one surface drawn from it, and the surface they answer questions about.
- *
- * @details A `WaterBody` says what water is where: an ocean, a lake inside an outline, a river along a Spline, each with the height its waves
- *          stand to and how far in from its shore they calm. It is not drawn on its own: the bodies are inputs to a zone (zone.ts), which bakes
- *          them over its region into one field (the surface's height, the shore, the waves' height, the current) where rivers run into lakes and
- *          lakes into the sea with no seam. One mesh of rings following the camera reads the field and is every body's surface; the zone's
- *          `WaterZone` component (or, without one, a zone over every lake and river with its defaults) says where, how fine, the waves every
- *          body shares and the material.
- *
- *          The waves are the ones the Water shader draws: `waves.ts` is the same formula, and {@link Waters.sample} answers from the same field, so
- *          a floating object, a camera under the surface and a splash all read the surface that is on the screen.
+ * @brief   Water bodies, the zone they bake into, its one surface mesh, and surface queries.
+ * @details `WaterBody` (ocean, lake, river) feeds a zone field (height, shore, wave height, current). `waves.ts`
+ *          matches the shader, so {@link Waters.sample} answers for the surface on screen.
  */
 import { EditorView } from '../camera/EditorView';
 import { renderViewpoint } from '../camera/RenderViewpoint';
@@ -1603,10 +1595,8 @@ export class WaterPlugin implements Plugin {
         const distant = tiles.map((t) => waterTileIsDistant(layout, t, ox, oz, eye, lowY, highY, near, nearOnly));
         const tileKey = (t: (typeof tiles)[number], far: boolean): number => (((t.level * 1024 + t.z) * 1024 + t.x) * 4) + Number(far) + 2 * Number(!!t.morphLocked);
         const head = [ox, oz, lowY, highY, heightOrigin, Number(this.waters_.meshView > 0)].join(',');
-        // A moving view keeps the mesh it has while every tile it now needs is in it: the mesh is built from a selection wider than the view
-        // (WATER_TURN_SLACK) and with more of it near (WATER_NEAR_SLACK), so it is built again when the view turns past the one, the eye
-        // or a ripple window moves past the other, or the eye's move splits or joins a tile it sees. A tile the mesh holds as near where
-        // it may now be distant is still drawn right: the near program is the distant one and more.
+        // The mesh is built from a selection wider and nearer than the view, so it rebuilds only when the view moves past
+        // that margin.
         const holds = head === s.builtHead && !!s.builtTiles
             && tiles.every((t, i) => s.builtTiles!.has(tileKey(t, distant[i]!)) || s.builtTiles!.has(tileKey(t, false)));
         if (!holds) app.measureFrameScope('water.tiles', () => {

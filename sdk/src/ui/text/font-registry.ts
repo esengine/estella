@@ -2,26 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ui/text/font-registry.ts
- * @brief   Project fonts: the handle ↔ family-name map for shipped font files.
- *
- * The whole text pipeline — layout, the glyph atlas cache key, every rasterizer
- * — speaks ONE language for "which typeface": a family name string. A system
- * font already has one. A font the game ships does not, until the platform's
- * text stack is told about it (browser `FontFace`, the native host's font
- * table), and that registration needs a name to file it under.
- *
- * This module owns that name. The font asset loader mints one per font asset,
- * registers the bytes with the platform under it, and gets back a handle to
- * store in `Text.font`; the text plugin turns that handle back into the family
- * it passes down the pipeline. Nothing downstream of the plugin changes — which
- * is the point: shipped fonts are not a second text path, just another way to
- * arrive at a family name.
- *
- * Handles are allocated from a HIGH base so they can never be confused with the
- * C++ bitmap-font handles `BitmapText.font` holds: both live in the same
- * `font`-typed asset slot vocabulary, and a `.fnt` assigned to `Text.font`
- * must miss this table (falling back to `fontFamily`) rather than alias a
- * project font that happens to share a small integer.
+ * @brief   Handles for shipped font files, mapped to the family names the text pipeline speaks.
+ * @details Handles start high so they never alias C++ bitmap-font handles.
  */
 
 import { RuntimeConfig } from '../../defaults';

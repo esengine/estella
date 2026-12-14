@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    blueNoise.ts
- * @brief   The spatiotemporal blue-noise mask as a texture, and the GLSL that reads it.
- *
- * @details An effect that takes a few samples a pixel has to vary them from pixel to pixel, or its error is bands. What it varies them
- *          by decides where the error goes. A hash puts it at every frequency, a blur's low ones among them, which is blotches. An
- *          ordered pattern puts it in a grid. A blue-noise mask puts it at the high frequencies only, where a blur removes it; and
- *          this one (tools/gen-blue-noise.py has the measurements) is also even along time at each texel, so a temporal pass that
- *          averages eight frames is left an eighth of the error independent draws would leave it.
- *
- *          The texture is the mask's frames side by side: BLUE_NOISE_FRAMES tiles of BLUE_NOISE_SIZE texels, read by texel.
- *          An effect declares `u_blueNoise` and `u_temporalActive` (see BLUE_NOISE_PARAMS) and names `blueNoiseTexture` among its
- *          `builtinTextures`. The frame stands still unless a pass of the chain averages frames (`u_temporalActive`, which the
- *          engine sets for whoever declares it): noise that moves with nothing to average it is a picture that boils.
+ * @brief   The spatiotemporal blue-noise mask texture and the GLSL that reads it (tools/gen-blue-noise.py).
+ * @details Effects declare BLUE_NOISE_PARAMS; noise moves only while `u_temporalActive`, or the picture boils.
  */
 import type { BuiltinTexture } from './effects';
 import { BLUE_NOISE_DATA, BLUE_NOISE_FRAMES, BLUE_NOISE_SIZE } from './blueNoise.generated';

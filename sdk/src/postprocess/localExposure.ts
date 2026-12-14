@@ -2,19 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    localExposure.ts
- * @brief   Local exposure: each part of the picture exposed for itself, so a room and the window in it are both seen.
- * @details One exposure for the whole frame has to choose between a dark room and the bright patch the sun lays in it. This
- *          splits the log of the luminance in two: a base, how bright the surroundings of a pixel are, and the detail, how the pixel
- *          differs from them. The base is pulled toward middle grey (highlights and shadows each by a contrast of their own) and the
- *          detail is put back whole, so the room comes up and the patch comes down while an edge inside either keeps its contrast.
- *
- *          The base is the picture's log luminance at an eighth of its size, blurred with a filter that stops at an edge (a
- *          bilateral one: a neighbour counts by how near it is and by how like it is in brightness). A plain blur would spread a
- *          window's brightness over the wall beside it and the wall would be darkened in a band along the frame: a halo. The last
- *          pass reads the base for its own pixel the same way, from the four texels round it that are like the pixel.
- *
- *          It works on scene light, so it belongs before the tone mapping and after an auto exposure, whose middle grey it pulls
- *          toward. Limits worth knowing: lifting a shadow lifts its noise with it, and what bloom adds after this is not compressed.
+ * @brief   Local exposure: compress a bilateral-filtered base of log luminance, keep detail.
+ * @details Base at 1/8 size, edge-stopped to avoid halos. Runs on scene light before tone mapping; lifts noise,
+ *          and later bloom is uncompressed.
  */
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';

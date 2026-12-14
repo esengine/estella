@@ -2,21 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ripples.ts
- * @brief   The disturbance a thing makes in water: a wave equation on a grid, and the foam it leaves.
- *
- * @details A water zone that is asked to ripple keeps a square window of its surface, a few hundred world units across, as a grid of heights, and each
- *          step moves it by the wave equation (every cell is pulled toward the mean of its four neighbours, and carries the velocity it had), with a little
- *          damping so a ripple dies. A disturbance (a body entering, a body moving, a script's `disturb`) is a smooth bump put into the grid; it spreads
- *          as a ring at the wave speed. Beside the height the grid keeps a foam: fed where a disturbance was and where the water moves, and fading with time.
- *
- *          It is the CPU's, and a plain array: it runs wherever the app does, is the same on every backend, and can be read back. The window follows the camera
- *          (it is re-centred in whole cells and the contents shift with it), so a lake or an ocean of any size has ripples where they are seen, for the
- *          price of one grid. The Water shader reads it as a texture (`encode`) for the slope it adds to the waves' and for the foam.
- *
- *          The wave equation is stepped in substeps of one fixed length, short enough that the wave crosses at most half a cell in one (past that it would
- *          not be stable), and what is left of a frame carries to the next. The length must not change from one step to the next: the scheme reads the last
- *          step's height as a velocity, so a long step after a short one multiplies every wave by their ratio, and frames of uneven length grew a ripple
- *          without bound (a hitch every few frames took one past 1e29 in twelve seconds).
+ * @brief   CPU ripple and foam grid following the camera: a wave equation with damping, read as a texture.
+ * @details Substeps have one fixed length (at most half a cell of travel). It must not vary: the scheme reads the
+ *          last step as a velocity, and uneven steps grow ripples without bound.
  */
 
 import { RIPPLE_KERNEL_RADIUS, kernelIndex, rippleCoefficients, rippleKernel, rippleSponge, rippleSubstep } from './rippleKernel';
@@ -120,11 +108,8 @@ export class RippleField {
     }
 
     /**
-     * Steps the grid `dt` seconds on: ripples whose crests a wave eight cells long carries at `speed` (world units a second), every other
-     * length at the speed water gives it (gravity and surface tension: rippleKernel.ts), losing `damping` of their height a second, and
-     * the foam fading by `foamFade` a second. Each substep is the leapfrog h' = 2h - h_ - G * (a h + b L h), G the kernel whose spectrum is
-     * |k| and L the five-point Laplacian (so G * L h is |k|^3 h): omega^2 = g k + (sigma / rho) k^3. A band of cells along the window's edge
-     * damps what reaches it, so waves leave rather than reflect.
+     * Steps the grid `dt` seconds: ripples at `speed`, losing `damping` and foam fading by `foamFade` a second.
+     * Leapfrog h' = 2h - h_ - G * (a h + b L h), with G the |k| kernel. Edge cells absorb waves.
      */
     step(dt: number, speed: number, damping: number, foamFade: number): void {
         if (!(dt > 0)) return;

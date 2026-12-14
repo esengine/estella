@@ -2,25 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    waveField.ts
- * @brief   The waves of a water zone baked on the GPU into a stack of levels about the eye, which the Water shader reads instead of summing them.
- *
- * @details Each level is a square of `WAVE_FIELD_TEXELS` texels, its texel twice the one inside it, about the eye. A texel holds the height of
- *          the waves at its centre, the slope along x and z that what stands in the water adds to them (waveletGrid.ts) and how tall the swell
- *          stands there over the open sea's (1 where nothing acts), each frame, from the one table Waters.sample sums (waves.ts) and with the
- *          same arithmetic. A level holds only the waves a cell of WAVE_FIELD_OVERSAMPLE of its texels can hold (at
- *          least three such cells long, fading in to six), as the mesh fades what its cells cannot hold; so a vertex reads the level whose
- *          texel is its cell over that. The shading still sums the waves per pixel: a far pixel lies only in a coarse level, whose texel is
- *          many times what the pixel spans across, and seen low toward the horizon its crests would be filtered away.
- *
- *          The texels' centres lie on the surface mesh's own lattice: level 0's texel is the mesh's finest cell over WAVE_FIELD_OVERSAMPLE and a
- *          power of two, fine enough for the shortest wave summed, and every level is snapped to the mesh's origin. So a vertex of a ring of
- *          cell c reads the texel centred on it, in the level made for c: the height Waters.sample gives for that cell, not one blended
- *          between texels or levels. Nothing swims as the eye moves, since a level only ever moves by whole texels.
- *
- *          Levels too coarse for any wave share one calm tile. The shader still blends with them at their own distances.
- *          The remaining levels are tiles of the surface atlas (rippleGpu.ts RippleAtlas), four to a row, beside the ripple grids: the one texture a
- *          Water material has room for. What else comes to move the surface (a sea computed by its spectrum, waves bent round rocks) is
- *          written into the same levels, and every reader takes it from there.
+ * @brief   A zone's waves baked into square levels about the eye, read by the vertex shader.
+ * @details Each level doubles the texel and holds only waves it can resolve; texels sit on the mesh lattice so
+ *          vertices read exact heights and nothing swims. Levels live in the surface atlas.
  */
 import { Renderer } from '../render/renderer';
 import { Material } from '../render/material';

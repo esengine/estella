@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planetSea.ts
- * @brief   The sea of a planet: a sphere at the sea level, lit like any surface and seen through, in which the ground stands.
- *
- * @details The first slice of water on a round world. A flat world's water (water/) is a plane of waves lifted over a zone; a planet's sea is the sphere
- *          at `radius + seaLevel`, so the ground that dips below it is under water and the horizon curves away over it. It has a colour and an opacity
- *          and takes the sun and the sky as a shining surface does. Its waves are trains of slope that come in groups, with chop between them, laid over the sphere (so they stay where they are when the
- *          planet is moved), it is clearer and paler over a shallow bottom, read from the frame's depth, and it breaks white along the shore. It does not
- *          rise and fall: the sphere's mesh is far too coarse to carry a wave, and the flat water's displacement, ripples and caustics are not here.
+ * @brief   A planet's sea: a lit, translucent sphere at sea level with grouped wave slopes, chop and a shore foam line.
+ * @details No displacement, ripples or caustics.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { HASH13_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_DETAIL_VISIBILITY_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
@@ -340,10 +335,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     float gusts = 0.65 + 0.35 * sin((warp.x + 1.7 * warp.y) / (0.35 * L) * 2.2);
     highp vec3 N = normalize(up - slope * (0.22 * u_waveSteepness) - ripple * (0.12 * u_ripples * gusts));
     highp vec3 V = viewDirection(P);
-    // Seen from under the water: the sky comes through a window overhead (within the critical angle, some 49 degrees from straight up) and
-    // past it the surface mirrors the water below, dark. The underwater effect fogs it with the rest of what is seen down there.
-    // A sphere's sea is drawn from both sides. From over it, what faces away from the eye is the far side, hidden as a culled back face was; a
-    // sea a material puts on other geometry keeps its own faces.
+    // Under water: the sky shows through the critical-angle window and the rest mirrors the deep. From above, back
+    // faces of the sphere are culled; other geometry keeps its faces.
     if (u_planetCenter.w > 0.5 && dot(V, up) < 0.0 && u_seaEyeInside < 0.5) discard;
     if (u_planetCenter.w > 0.5 && dot(V, up) < 0.0) {
         float facing = -dot(V, up);

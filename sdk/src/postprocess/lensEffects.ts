@@ -26,16 +26,8 @@ vec3 flareHighlight(vec3 rgb) {
 
 export const lensEffects = {
     /**
-     * Motion blur: each pixel is smeared along the way it moved since the last frame.
-     *
-     * Where a pixel was comes from two places, as it does for temporal anti-aliasing. The camera's own move is
-     * exact for everything the camera moves past: un-project the pixel with the depth buffer and project it again
-     * with last frame's camera. A surface that moved by itself is not explained by that, so the frame's motion
-     * pass (`u_velocity`) is read where what it drew is the surface the scene shows. The streak is `u_intensity`
-     * of that distance — the shutter: 1 is a whole frame's exposure, 0.5 the half most cameras use — and never
-     * longer than `u_maxBlur` of the picture, so a cut or a teleport smears a little instead of the whole image.
-     * Taps are spread over the streak and shifted by a per-pixel noise, which turns the stepping into grain a
-     * temporal pass then averages away.
+     * Motion blur along each pixel's motion: camera reprojection from depth, or `u_velocity` for moving surfaces.
+     * `u_intensity` is the shutter, capped at `u_maxBlur`; taps are jittered.
      */
     createMotionBlur(): ShaderHandle {
         const source = `#pragma shader "PP MotionBlur"
