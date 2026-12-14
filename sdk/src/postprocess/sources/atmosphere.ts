@@ -95,7 +95,7 @@ vec3 planetSkyPosition(vec3 p) {
     vec3 centre = vec3(${prefix}X, ${prefix}Y, ${prefix}Z);
     vec3 centreLow = vec3(${prefix}XLow, ${prefix}YLow, ${prefix}ZLow);
     // Subtract the world origins before adding the small camera offset.
-    return (u_renderOrigin.xyz - centre) + (p + (u_renderOriginLow.xyz - centreLow));
+    return clamp(u_renderOrigin.xyz - centre, vec3(-1e30), vec3(1e30)) + (p + (u_renderOriginLow.xyz - centreLow));
 }
 vec3 skyEye() {
     return viewRayOrigin(vec2(0.5));
@@ -471,10 +471,10 @@ const FOG_PLANET_PRECISION_PARAMS = `#pragma param u_fogPlanetXLow float default
 const FOG_ALTITUDE_GLSL = `void planetFogFrame(vec3 entry, out vec3 high, out vec3 local) {
     vec3 centre = vec3(u_planetX, u_planetY, u_planetZ);
     vec3 origin = u_renderOrigin.xyz;
-    high = origin - centre;
-    // Recover the rounding error from subtracting the two high parts.
-    vec3 removed = origin - high;
-    vec3 remainder = (origin - (high + removed)) + (removed - centre);
+    high = clamp(origin - centre, vec3(-1e30), vec3(1e30));
+    // Recover the rounding error from subtracting the two high parts; the clamps stop it being simplified to zero.
+    vec3 removed = clamp(origin - high, vec3(-1e30), vec3(1e30));
+    vec3 remainder = (origin - clamp(high + removed, vec3(-1e30), vec3(1e30))) + (removed - centre);
     local = entry + (remainder + u_renderOriginLow.xyz
                     - vec3(u_fogPlanetXLow, u_fogPlanetYLow, u_fogPlanetZLow));
 }
@@ -486,9 +486,10 @@ float planetFogAnchorLength(vec3 v) {
     return scale * length(v / max(scale, 1e-20));
 }
 float planetFogSumRemainder(float a, float b, float sum) {
-    // Keep the rounded subtraction in place on backends that reassociate additions.
-    float fromB = clamp(sum - a, -1e30, 1e30);
-    return (a - (sum - fromB)) + (b - fromB);
+    // Clamp the rounded sum and what comes back out of it, for backends that reassociate additions.
+    float kept = clamp(sum, -1e30, 1e30);
+    float fromB = clamp(kept - a, -1e30, 1e30);
+    return (a - (kept - fromB)) + (b - fromB);
 }
 float planetFogLengthRemainder(vec3 v, float roundedLength) {
     vec3 a = abs(v);
@@ -525,8 +526,8 @@ vec2 planetFogRadialProjection(vec2 offset, vec3 high, float perpendicular) {
         // the perpendicular component. A float cosine has already rounded
         // away shallow angles at the edge of a large planet's shadow.
         float difference = -perpendicular * (perpendicular / (radial + offset.x));
-        float coarse = radial + difference;
-        float roundedAway = clamp(radial - coarse, -1e30, 1e30) + difference;
+        float coarse = clamp(radial + difference, -1e30, 1e30);
+        float roundedAway = (radial - coarse) + difference;
         // Project the radial length's residual onto the tangent distance.
         float radialLow = supplied ? u_fogAnchorLengthLow : planetFogLengthRemainder(high, radial);
         float radialError = radialLow * (radial / coarse);

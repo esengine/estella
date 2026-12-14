@@ -291,7 +291,9 @@ const RIPPLE_AT_GLSL = `vec2 rippleAt(vec2 uv, vec4 rect, float texel) {
     return rect.xy + clamp(uv, vec2(0.5 * texel), vec2(1.0 - 0.5 * texel)) * rect.zw;
 }
 vec2 rippleWindowPoint(vec2 local, vec2 high, vec2 low, vec2 windowHigh, vec2 windowLow) {
-    return local + ((high - windowHigh) + (low - windowLow));
+    // The clamp keeps the high parts cancelling first; reassociated, a far window rounds to half a metre.
+    vec2 apart = clamp(high - windowHigh, vec2(-1e30), vec2(1e30));
+    return local + (apart + (low - windowLow));
 }`;
 const RIPPLE_AT_WGSL = `fn rippleAtVertex(uv : vec2f, rect : vec4f, texel : f32) -> vec2f {
     return rect.xy + clamp(uv, vec2f(0.5 * texel), vec2f(1.0 - 0.5 * texel)) * rect.zw;

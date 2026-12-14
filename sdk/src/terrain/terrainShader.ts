@@ -789,7 +789,7 @@ const TERRAIN_WETNESS_PARAMS = `// Ground darkens and shines near the waterline.
 const TERRAIN_WETNESS_GLSL = `
 float tnWetness(float frameY) {
     if (u_wetBand <= 0.0) return 0.0;
-    float waterline = (u_wetLevel - u_renderOrigin.y) + u_terrainWetLevelBias;
+    float waterline = clamp(u_wetLevel - u_renderOrigin.y, -1e30, 1e30) + u_terrainWetLevelBias;
     return 1.0 - smoothstep(0.0, u_wetBand, frameY - waterline);
 }
 `;
@@ -797,7 +797,7 @@ float tnWetness(float frameY) {
 const TERRAIN_WETNESS_WGSL = `
 fn tnWetness(frameY : f32) -> f32 {
     if (mc.u_wetBand <= 0.0) { return 0.0; }
-    let waterline = (mc.u_wetLevel - frame.renderOrigin.y) + mc.u_terrainWetLevelBias;
+    let waterline = clamp(mc.u_wetLevel - frame.renderOrigin.y, -1e30, 1e30) + mc.u_terrainWetLevelBias;
     return 1.0 - smoothstep(0.0, mc.u_wetBand, frameY - waterline);
 }
 `;

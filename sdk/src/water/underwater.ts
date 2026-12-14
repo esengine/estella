@@ -163,7 +163,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     findSun(sunDir, sunColor, tiles);
     float shadowStrength = sunMeshShadowStrength(tiles);
     vec3 lightUp = u_managedSurface > 0.5 ? vec3(0.0, 1.0, 0.0) : up;
-    float restSurface = (u_causticLevel - u_renderOrigin.y) + (u_causticLevelLow - u_renderOriginLow.y);
+    float restSurface = clamp(u_causticLevel - u_renderOrigin.y, -1e30, 1e30) + (u_causticLevelLow - u_renderOriginLow.y);
     float lightSurface = u_managedSurface > 0.5 ? restSurface : planeOffset;
     float cosUp = dot(sunDir.xyz, lightUp);
     bool sunny = sunDir.w > 0.5 && cosUp > 0.0;
