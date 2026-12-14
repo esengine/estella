@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
 import { MeshChannel } from 'esengine';
-import { applyModelEdits, bakeModel, validateModelSource } from '../src/modeling';
+import { applyModelEdits, bakeModel, renderRigSheet, validateModelSource } from '../src/modeling';
 import { collectEdges, faceArea, faceNormal, type PolyMesh, type Vec3 } from '../src/modeling/polyMesh';
 import { buildPortrait, portraitDefaults, type PortraitParams } from '../src/modeling/portrait';
 
@@ -133,6 +133,28 @@ describe('a portrait fitted to a character', () => {
         const face = poly.faces.filter(f => f.tag !== 'body');
         expect(face.some(f => f.tag === 'hero.eyes')).toBe(true);
         expect(face.every(f => f.tag.startsWith('hero.') && f.v.every(i => poly.positions[i]![0] > 1))).toBe(true);
+    });
+
+    it('blinks over the iris without squashing the pupil, reflection or cheek', () => {
+        const model = bakeModel({ ...source({ eyeliner: 0.9, faceSoftness: 0.8 }), shapes: [{ name: 'Blink', blink: 'hero' }] });
+        const delta = model.shapes!.deltas[0]!;
+        const movement = (tag: string) => model.poly.faces.filter(f => f.tag === tag)
+            .flatMap(f => f.v.map(i => Math.hypot(delta[i * 3]!, delta[i * 3 + 1]!, delta[i * 3 + 2]!)));
+        for (const tag of ['eyes', 'catchlight', 'face', 'brow']) {
+            expect(Math.max(...movement(tag))).toBe(0);
+        }
+        for (const tag of ['lash', 'eyelid']) expect(Math.max(...movement(tag))).toBeGreaterThan(0);
+        expect(model.data.morph!.names).toEqual(['Blink']);
+        expect(model.shapes!.targetNormals!.get(0)!.size).toBeLessThan(model.poly.faces.length);
+        expect(model.shapes!.targetNormals!.get(0)!.size).toBeGreaterThan(0);
+        expect(model.data.morph!.deltas.every(Number.isFinite)).toBe(true);
+        const view = { views: ['front'] as const, panel: 192 };
+        const open = renderRigSheet(model, [], view);
+        const shut = renderRigSheet(model, [], { ...view, shape: 'Blink' });
+        expect(shut.rgba.some((value, i) => value !== open.rgba[i])).toBe(true);
+        expect(renderRigSheet(model, [], view).rgba.every((value, i) => value === open.rgba[i])).toBe(true);
+        expect(() => validateModelSource({ ...source(), shapes: [{ name: 'bad', blink: 'hero', moves: [] }] })).toThrow(/blink/);
+        expect(() => bakeModel({ ...source(), shapes: [{ name: 'bad', blink: 'missing' }] })).toThrow(/portrait/);
     });
 
     it('controls eye width, opening, spacing, tilt and brow height in the drawing plane', () => {

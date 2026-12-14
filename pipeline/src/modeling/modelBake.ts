@@ -77,7 +77,7 @@ export interface BakedModel {
     /** Present on a model of hair cards: the textures they read, and where its chains start if it swings. */
     hair?: { maps: HairMaps; chainRoots?: number[] };
     /** Present where a source has shapes: three offsets per surface vertex, for each. */
-    shapes?: { names: string[]; deltas: Float32Array[] };
+    shapes?: { names: string[]; deltas: Float32Array[]; targetNormals?: Map<number, Map<number, readonly Vec3[]>> };
     /**
      * Present on a fractured model: each piece as a mesh of its own, about its own middle, with where that middle is
      * in the model. Put back at their centres they are the model; let go, they are what it breaks into.
@@ -261,13 +261,15 @@ function morphOf(mesh: PolyMesh, shapes: NonNullable<BakedModel['shapes']>, sour
     shapes.deltas.forEach((d, s) => {
         const moved: PolyMesh = { ...mesh, positions: mesh.positions.map((p, v) => [p[0] + d[v * 3]!, p[1] + d[v * 3 + 1]!, p[2] + d[v * 3 + 2]!]) };
         const normals = cornerNormals(moved, smoothAngle);
+        const overrides = shapes.targetNormals?.get(s);
         for (let i = 0; i < count; i++) {
             const at = (s * count + i) * 6;
             const v = sourceOf[i]!;
             const [f, c] = cornerOf[i]!;
+            const target = overrides?.get(f) ?? normals[f]!;
             for (let k = 0; k < 3; k++) {
                 deltas[at + k] = d[v * 3 + k]!;
-                deltas[at + 3 + k] = normals[f]![c]![k]! - rest[f]![c]![k]!;
+                deltas[at + 3 + k] = target[c]![k]! - rest[f]![c]![k]!;
             }
         }
     });
@@ -439,7 +441,38 @@ export function bakeModel(raw: unknown): BakedModel {
     const cards = hasCards(mesh);
     const swing = cards && source.hairSway ? hairRig(mesh, source.hairSway) : null;
     if (swing) rig = { joints: swing.joints, skin: swing.skin, ik: [], goals: [] };
-    const shapes = source.shapes ? { names: source.shapes.map((s) => s.name), deltas: source.shapes.map((s) => shapeDeltas(mesh, s)) } : undefined;
+    const targetNormals = new Map<number, Map<number, readonly Vec3[]>>();
+    const deltas = source.shapes?.map((shape, index) => {
+        if ('moves' in shape) return shapeDeltas(mesh, shape);
+        const portrait = source.steps.find(step => step.id === shape.blink && step.op === 'portrait');
+        if (!portrait) throw new Error(`shape "${shape.name}" needs a portrait step named "${shape.blink}"`);
+        // Replay the same construction so transforms after the portrait apply
+        // to both poses. Topology-changing operations cannot reorder the lids.
+        const closed = buildPolyMesh({ ...source, steps: source.steps.map(step =>
+            step === portrait ? { ...step, closed: true } : step) }).mesh;
+        if (closed.positions.length !== mesh.positions.length || closed.faces.length !== mesh.faces.length ||
+            closed.faces.some((f, i) => f.v.length !== mesh.faces[i]!.v.length || f.v.some((v, j) => v !== mesh.faces[i]!.v[j]))) {
+            throw new Error(`shape "${shape.name}" changes topology between open and closed eyes`);
+        }
+        // Keep only the changed custom normals. Ordinary geometric normals
+        // already follow the displaced vertices in morphOf.
+        const overrides = new Map<number, readonly Vec3[]>();
+        closed.faces.forEach((face, i) => {
+            const rest = mesh.faces[i]!.cornerNormals;
+            if (rest && face.cornerNormals?.some((n, j) => n.some((x, k) => x !== rest[j]![k]))) {
+                overrides.set(i, face.cornerNormals);
+            }
+        });
+        if (overrides.size) targetNormals.set(index, overrides);
+        const delta = new Float32Array(mesh.positions.length * 3);
+        closed.positions.forEach((p, i) => {
+            for (let k = 0; k < 3; k++) delta[i * 3 + k] = p[k]! - mesh.positions[i]![k]!;
+        });
+        return delta;
+    });
+    const shapes = source.shapes && deltas ? {
+        names: source.shapes.map(s => s.name), deltas, ...(targetNormals.size ? { targetNormals } : {}),
+    } : undefined;
     const bake = source.normalBake;
     const size = bake?.size ?? DEFAULT_NORMAL_SIZE;
     // A mesh that moves takes no lightmap: a bake holds still. A normal map moves with it, and needs texels of its own all the same.

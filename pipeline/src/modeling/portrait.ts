@@ -48,6 +48,8 @@ export const portraitDefaults = {
 };
 
 export type PortraitParams = Partial<typeof portraitDefaults> & {
+    /** Internal target pose. The open and shut poses share every vertex. */
+    closed?: boolean;
     at?: Vec3;
     height?: number;
     tag?: string;
@@ -507,12 +509,22 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         reflection(-1.82, -1.14, 1.02, 0.94, blend(c(0.998, 0.992, 1), c(0.68, 0.88, 0.97), liner * 0.75), 14);
         reflection(-2.87, 0.18, 0.24, 0.23, c(0.87, 0.96, 1), 9);
         reflection(1.96, 2.08, 0.32, 0.31, c(0.91, 0.98, 1), 8);
+        // The upper lid travels farther. Leave the eye and its reflections in
+        // place, with a little overlap at the seam to cover the last sliver.
+        function rim(u: number, upper: boolean) {
+            if (!p.closed) return lid(u, upper);
+            const gap = lid(u, false) - lid(u, true);
+            return lid(u, true) + gap * (upper ? 0.81 : 0.76);
+        }
+        function lidSurface(x: number, d: number, w: number) {
+            return eyeDepth(x, d) + (p.closed ? 0.69 * (1 - w * w) : 0);
+        }
         for (const upper of [true, false]) {
             const sign = upper ? -1 : 1;
             function margin(u: number) {
                 const x = inner + span * u,
                     h = 0.035 + 0.965 * sin(Math.PI * u) ** 0.68;
-                return [x, lid(u, upper), h];
+                return [x, rim(u, upper), h];
             }
             // Spread the eyelid planes into the brow bone and cheek with a soft eased fold.
             panel(
@@ -521,8 +533,9 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 6,
                 (u, w) => {
                     const [x, b, h] = margin(u),
-                        d = b + sign * w * (0.75 + h * (upper ? 3.65 : 3.33));
-                    const z = (eyeDepth(x, b) - front(x, b)) * (1 - w * w * (3 - 2 * w));
+                        d = b + (lid(u, upper) - b) * w + sign * w * (0.75 + h * (upper ? 3.65 : 3.33));
+                    const z = p.closed ? (lidSurface(x, d, w) - front(x, d)) * (1 - w ** 5)
+                        : (eyeDepth(x, b) - front(x, b)) * (1 - w * w * (3 - 2 * w));
                     return [
                         x,
                         d,
@@ -552,11 +565,12 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                     const [x, b, h] = margin(u),
                         d =
                             b +
-                            sign * (w - 0.32) * h * (upper ? 0.83 + 1.73 * u : 0.23 + 0.31 * u) * (1 + q.eyeliner * 0.71);
+                            sign * (w - 0.32) * h * (upper ? 0.83 + 1.73 * u : 0.23 + 0.31 * u) * (1 + q.eyeliner * 0.71)
+                            * (p.closed ? 0.68 : 1);
                     return [
                         x,
                         d,
-                        eyeDepth(x, b) + 0.234 + 0.06 * sin(Math.PI * w) * h + liner * (front(x, d) - front(x, b) + 0.21),
+                        lidSurface(x, b, 0) + (p.closed && upper ? 0.88 : 0.234) + 0.06 * sin(Math.PI * w) * h + liner * (front(x, d) - front(x, b) + 0.21),
                     ];
                 },
                 (u, w) =>
@@ -574,12 +588,12 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             2,
             (u, w) => {
                 const x = inner + span - 2.5 + u * 5.63,
-                    y = lid(1 - 2.5 / span, true) - 0.31 * liner + 1.83 * u - 2.31 * u ** 3;
+                    y = rim(1 - 2.5 / span, true) - 0.31 * liner + 1.83 * u - 2.31 * u ** 3;
                 const taper = 1 - liner * 0.97 * (1 - min(1, u / 0.37)) ** 2;
                 return [
                     x,
                     y + (w - 0.33) * (1.63 - 0.56 * u) * (1 - u * 0.99) * (1 + 1.09 * liner) * taper,
-                    eyeDepth(inner + span - 2.5, 0.5 + y) + 1.35 * u + 0.17,
+                    lidSurface(inner + span - 2.5, 0.5 + y, 0) + 1.35 * u + 0.17,
                 ];
             },
             lash,
@@ -587,8 +601,8 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         );
         for (const [i, q] of [0.675, 0.739, 0.794, 0.84, 0.88, 0.913, 0.949].entries()) {
             const x = inner + q * span,
-                d = lid(q, true),
-                base = eyeDepth(x, d) + 0.32;
+                d = rim(q, true),
+                base = lidSurface(x, d, 0) + 0.32;
             panel(
                 'lash',
                 5,
@@ -596,7 +610,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 (u, w) => [
                     x + (0.67 + 0.36 * i) * u,
                     d -
-                        (1.78 + 0.86 * sin(3.2 * i) + 0.12 * i) * u ** 1.44 * (1 - 0.28 * liner) -
+                        (p.closed ? -0.87 : 1) * (1.78 + 0.86 * sin(3.2 * i) + 0.12 * i) * u ** 1.44 * (1 - 0.28 * liner) -
                         0.61 * (1 - u * 0.95) * (1 - w),
                     base + 1.4 * u,
                 ],

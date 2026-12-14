@@ -17,7 +17,7 @@
 import type { BakedModel } from './modelBake';
 import { treeLeafPicture } from './tree';
 import { boneLines, jointColor, morphedPositions, posedPositions, shapeWeightsAt, type AnimationSource, type PoseSolve, type PreviewGround } from './rig';
-import { add, boundsOf, collectEdges, cross, dot, faceNormal, normalize, paintAtVertices, selectFaces, sub, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
+import { add, boundsOf, collectEdges, cross, dot, faceNormal, normalize, paintAtVertices, scale, selectFaces, sub, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
 
 export const MODEL_VIEWS = {
     front: { right: [1, 0, 0], up: [0, 1, 0], toward: [0, 0, 1] },
@@ -263,8 +263,21 @@ export function renderRigSheet(model: BakedModel, animations: readonly Animation
     const overlayAt = (time: number): [Vec3, Vec3][] => [...(skeleton ? boneLines(rig!.joints, anim ?? null, time, solve) : []), ...groundLines()];
     const weightsAt = (time: number): number[] => (o.shape !== undefined ? names.map((n) => (n === o.shape ? 1 : 0)) : shapeWeightsAt(names, anim ?? null, time));
     const posed = (time: number): BakedModel => {
-        const shaped: PolyMesh = model.shapes ? { ...model.poly, positions: morphedPositions(model.poly, model.shapes.deltas, weightsAt(time)) } : model.poly;
-        return { ...drawn, poly: { ...drawn.poly, positions: rig ? posedPositions(shaped, rig.joints, rig.skin, anim ?? null, time, solve) : shaped.positions } };
+        const weights = weightsAt(time);
+        const shaped: PolyMesh = model.shapes ? { ...model.poly, positions: morphedPositions(model.poly, model.shapes.deltas, weights) } : model.poly;
+        let faces = drawn.poly.faces;
+        for (const [shape, overrides] of model.shapes?.targetNormals ?? []) {
+            const weight = weights[shape] ?? 0;
+            if (!weight) continue;
+            if (faces === drawn.poly.faces) faces = faces.slice();
+            for (const [i, target] of overrides) {
+                const face = faces[i]!;
+                const rest = model.poly.faces[i]!.cornerNormals!;
+                faces[i] = { ...face, cornerNormals: face.cornerNormals!.map((n, j) =>
+                    add(n, scale(sub(target[j]!, rest[j]!), weight))) };
+            }
+        }
+        return { ...drawn, poly: { ...drawn.poly, faces, positions: rig ? posedPositions(shaped, rig.joints, rig.skin, anim ?? null, time, solve) : shaped.positions } };
     };
     if (!anim) {
         return renderModelSheet(posed(0), o.views ?? DEFAULT_MODEL_VIEWS, panel, o.focus, o.wire === true, { overlay: overlayAt(0) });

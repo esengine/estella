@@ -615,13 +615,11 @@ export interface ShapeMove {
 }
 
 /** A shape the mesh can blend toward, for a face or a muscle: morph target `name`, moved by `weights` in a clip or a game. */
-export interface ShapeSource {
-    name: string;
-    moves: readonly ShapeMove[];
-}
+export type ShapeSource = { name: string; moves: readonly ShapeMove[] }
+    | { name: string; blink: string };
 
 /** Each shape's offsets, three per surface vertex. */
-export function shapeDeltas(mesh: PolyMesh, shape: ShapeSource): Float32Array {
+export function shapeDeltas(mesh: PolyMesh, shape: Extract<ShapeSource, { moves: unknown }>): Float32Array {
     const deltas = new Float32Array(mesh.positions.length * 3);
     // Outward by the surface around each vertex, which `push` needs and nothing else does.
     let normals: Vec3[] | null = null;
@@ -709,10 +707,14 @@ export function checkShapes(raw: unknown): string | null {
     const seen = new Set<string>();
     for (const [i, s] of (raw as Record<string, unknown>[]).entries()) {
         if (typeof s !== 'object' || s === null) return `shape ${i} must be an object`;
-        for (const key of Object.keys(s)) if (!['name', 'moves'].includes(key)) return `shape ${i} has an unknown field "${key}"; it takes name, moves`;
+        for (const key of Object.keys(s)) if (!['name', 'moves', 'blink'].includes(key)) return `shape ${i} has an unknown field "${key}"; it takes name and moves or blink`;
         if (typeof s.name !== 'string' || !s.name) return `shape ${i} needs a name`;
         if (seen.has(s.name)) return `there are two shapes called "${s.name}"`;
         seen.add(s.name);
+        if ('blink' in s) {
+            if ('moves' in s || typeof s.blink !== 'string' || !s.blink) return `shape "${s.name}" needs a portrait id for blink and no moves`;
+            continue;
+        }
         if (!Array.isArray(s.moves) || s.moves.length === 0) return `shape "${s.name}" needs moves`;
         for (const m of s.moves as Record<string, unknown>[]) {
             for (const key of Object.keys(m)) if (!['faces', 'near', 'translate', 'push', 'scale'].includes(key)) return `shape "${s.name}": a move has an unknown field "${key}"; it takes faces, near, translate, push, scale`;
