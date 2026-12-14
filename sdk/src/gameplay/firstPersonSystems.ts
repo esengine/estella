@@ -12,6 +12,7 @@ import type { Entity } from '../types';
 import { Camera, Children, Transform, type ChildrenData, type TransformData } from '../ecs/component';
 import { ClearFlags, ProjectionType } from '../wasm/wasm.generated';
 import type { InputState, TouchPoint } from '../input/input';
+import { controllerJumpHeld, isControllerInputBlocked } from './controllerInput';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
@@ -77,6 +78,10 @@ export class TouchLook {
     // The same id may have both an old release and a new press this frame.
     private readonly last_ = new WeakMap<TouchPoint, { x: number; y: number }>();
 
+    reset(input: InputState): void {
+        for (const point of input.touches.values()) this.last_.delete(point);
+    }
+
     /** How far the looking fingers moved since the last call. */
     delta(input: InputState, from: number): { x: number; y: number } {
         let dx = 0, dy = 0;
@@ -94,18 +99,20 @@ export class TouchLook {
 
 /** Once a frame: where the player is looking, and the body and the camera turned to match. */
 export function look(world: World, input: InputState, dt: number, touch: TouchLook): void {
+    const blocked = isControllerInputBlocked(input);
+    if (blocked) touch.reset(input);
     for (const entity of world.getEntitiesWithComponents([FirstPersonController, Transform])) {
         const data = world.get(entity, FirstPersonController) as FirstPersonControllerData;
         if (!data.enabled) continue;
 
         let dx = 0, dy = 0;
         const locked = data.pointerLock && Device.state().pointerLocked;
-        if (data.pointerLock && !locked && input.isMouseButtonPressed(0)) void Device.pointerLock(true);
-        if (locked || (!data.pointerLock && input.isMouseButtonDown(0))) {
+        if (!blocked && data.pointerLock && !locked && input.isMouseButtonPressed(0)) void Device.pointerLock(true);
+        if (!blocked && (locked || (!data.pointerLock && input.isMouseButtonDown(0)))) {
             const m = input.getMouseDelta();
             dx += m.x * data.lookSensitivity; dy += m.y * data.lookSensitivity;
         }
-        if (data.touchLook) {
+        if (!blocked && data.touchLook) {
             const t = touch.delta(input, data.touchLookFrom);
             dx += t.x * data.touchSensitivity; dy += t.y * data.touchSensitivity;
         }
@@ -138,6 +145,7 @@ export function look(world: World, input: InputState, dt: number, touch: TouchLo
 
 /** Before the physics step: what the player asks of the character, and the height it asks to be. */
 export function move(world: World, input: InputState, queries: Physics3DQueries | null, dt: number, gravity = 0): void {
+    const blocked = isControllerInputBlocked(input);
     for (const entity of world.getEntitiesWithComponents([FirstPersonController, CharacterController3D])) {
         const data = world.get(entity, FirstPersonController) as FirstPersonControllerData;
         if (!data.enabled) continue;
@@ -169,6 +177,7 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         const memory: MoveMemory = {
             mode: data.swimming ? 'swim' : character.isOnFloor ? 'ground' : 'air', airTime: data.airTime ?? 0, jumpBuffered: data.jumpHeld ?? 0, jumped: !!data.jumped,
         };
+        if (blocked) memory.jumpBuffered = 0;
         const tuning = tuningOf(data);
         const swimming = moveModeOf(memory, env, tuning) === 'swim';
 
@@ -181,7 +190,7 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
                 const top = { x: centre.x + up[0] * lift, y: centre.y + up[1] * lift, z: centre.z + up[2] * lift };
                 return queries.raycast(top, { x: up[0] * reach, y: up[1] * reach, z: up[2] * reach }) === null;
             };
-            const crouching = crouchAfter(data.crouching, wantsCrouch(input), data.crouching ? roomToStand() : true);
+            const crouching = blocked ? data.crouching : crouchAfter(data.crouching, wantsCrouch(input), data.crouching ? roomToStand() : true);
             if (crouching !== data.crouching) {
                 // Feet stay where they are: the centre moves by the change in half height, and the character is made again at the new height.
                 const half = crouching ? data.crouchHalfHeight : standHalf;
@@ -198,14 +207,14 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         }
         if (data.standHalfHeight <= 0) world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.standHalfHeight = standHalf; });
 
-        const stick = stickOf(input);
-        const sprint = input.isKeyDown('ShiftLeft') ? data.sprintMultiplier : 1;
+        const stick = blocked ? { x: 0, y: 0 } : stickOf(input);
+        const sprint = !blocked && input.isKeyDown('ShiftLeft') ? data.sprintMultiplier : 1;
         const walk = walkDirection(stick, data.yaw);
         const intent: MoveIntent = {
             move: turned({ x: walk.x, y: 0, z: walk.z }),
             speed: swimming ? data.swimSpeed * sprint : data.moveSpeed * (data.crouching ? data.crouchMultiplier : sprint),
-            swim: turned(swimWay(stick, data.yaw, data.pitch)), rise: upDown(input),
-            jumpPressed: input.isKeyPressed('Space'), jumpHeld: input.isKeyDown('Space'), canJump: !data.crouching,
+            swim: turned(swimWay(stick, data.yaw, data.pitch)), rise: blocked ? 0 : upDown(input),
+            jumpPressed: !blocked && input.isKeyPressed('Space'), jumpHeld: controllerJumpHeld(input, blocked), canJump: !data.crouching,
         };
         const result = stepMovement(memory, intent, env, tuning, dt);
         world.update(entity, CharacterController3D, (c: CharacterController3DData) => {

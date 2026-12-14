@@ -19,6 +19,8 @@ import {
 import { Transform, type TransformData } from '../src/ecs/component';
 import { q } from '../src/math/quat';
 import { setGravityField } from '../src/physics3d/gravityField';
+import { isControllerInputBlocked, setControllerInputBlocked } from '../src/gameplay';
+import { InputState } from '../src/input/input';
 
 const PLAYER = 1;
 const CAMERA = 2;
@@ -102,6 +104,39 @@ function scene(yaw = 0, over: Partial<ThirdPersonControllerData> = {}) {
 
 const askedVelocity = (world: any) =>
     (world.get(PLAYER, CharacterController3D) as CharacterController3DData).velocity;
+
+it('shares modal focus between movement and orbit without clearing raw UI input', () => {
+    const world = scene(0, { virtualMove: 'move', jumpSpeed: 5 });
+    const input = new InputState(), bag = {}, map = {};
+    input.noteKeyDown('KeyW');
+    input.noteKeyDown('Space');
+    input.noteMouseDown(0);
+    input.setVirtualSource({}, 'move', 1, 0);
+    updateCameras(world, input, null, 1 / 60);
+    setControllerInputBlocked(input, bag, true);
+    setControllerInputBlocked(input, map, true);
+    setControllerInputBlocked(input, bag, false);
+    expect(isControllerInputBlocked(new InputState())).toBe(false);
+    input.mouseX = 100;
+    updateCameras(world, input, null, 1 / 60);
+    requestMotion(world, input, 1 / 60);
+    expect(askedVelocity(world)).toEqual({ x: 0, y: 0, z: 0 });
+    expect(input.isKeyDown('KeyW')).toBe(true);
+    expect(input.getVirtual('move').x).toBe(1);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBe(0);
+    input.clearFrameState();
+    setControllerInputBlocked(input, map, false);
+    input.mouseX = 105;
+    updateCameras(world, input, null, 1 / 60);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBeCloseTo(-1);
+    requestMotion(world, input, 1 / 60);
+    expect(askedVelocity(world).z).toBeLessThan(0);
+    expect(askedVelocity(world).y).toBe(0);
+    input.noteKeyUp('Space');
+    input.noteKeyDown('Space');
+    requestMotion(world, input, 1 / 60);
+    expect(askedVelocity(world).y).toBe(5);
+});
 
 it('keeps the camera heading while stationary or strafing from a virtual stick', () => {
     const world = scene(90, { faceCameraForward: true, virtualMove: 'move' });

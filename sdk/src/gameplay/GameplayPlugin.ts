@@ -16,6 +16,7 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { playModeOnly } from '../ecs/env';
 import { Input, inputCancellationVersion, type InputState } from '../input/input';
+import { controllerJumpHeld, isControllerInputBlocked } from './controllerInput';
 import { Transform, type TransformData } from '../ecs/component';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import { Physics3D, Physics3DRuntime } from '../physics3d/Physics3DPlugin';
@@ -219,30 +220,31 @@ export function requestMotion(
     world: World, input: InputState, dt: number,
     animator: AnimatorControllerAPI | null = null,
 ): void {
+    const blocked = isControllerInputBlocked(input);
     for (const entity of world.getEntitiesWithComponents([ThirdPersonController, CharacterController3D])) {
         const data = world.get(entity, ThirdPersonController) as ThirdPersonControllerData;
         if (!data.enabled) continue;
         const feel = feelOf(world, entity);
         const cancellation = inputCancellationVersion(input);
-        if (feel.cancellation !== cancellation) {
+        if (blocked || feel.cancellation !== cancellation) {
             feel.cancellation = cancellation;
             feel.jumpWasDown = feel.dodgeWasDown = feel.exhausted = false;
             feel.dodgeHeld = feel.move.jumpBuffered = 0;
         }
-        const stick = readStick(input, data.virtualMove);
+        const stick = blocked ? { x: 0, y: 0 } : readStick(input, data.virtualMove);
 
         // With a sprint, the dodge key is two things: held it sprints, and a tap goes out as a dodge when it is let
         // go. Read from the key's level, which every fixed step sees, rather than its edges.
         const sprintSpeed = data.sprintSpeed ?? 0;
-        const dodgeDown = input.isKeyDown(DODGE_KEY);
-        const virtualSprint = data.virtualSprint ? input.getVirtual(data.virtualSprint).x > 0 : false;
+        const dodgeDown = !blocked && input.isKeyDown(DODGE_KEY);
+        const virtualSprint = !blocked && data.virtualSprint ? input.getVirtual(data.virtualSprint).x > 0 : false;
         let dodgeAsked: boolean;
         if (sprintSpeed > 0) {
             dodgeAsked = !dodgeDown && feel.dodgeWasDown && feel.dodgeHeld < SPRINT_HOLD;
             if (dodgeDown) feel.dodgeHeld += dt;
             else { feel.dodgeHeld = 0; if (!virtualSprint) feel.exhausted = false; }
         } else {
-            dodgeAsked = input.isKeyPressed(DODGE_KEY);
+            dodgeAsked = !blocked && input.isKeyPressed(DODGE_KEY);
         }
         feel.dodgeWasDown = dodgeDown;
 
@@ -251,7 +253,7 @@ export function requestMotion(
             // character has one at all, stays the animator graph's answer. An
             // empty Stamina refuses it before the graph hears of it.
             if (dodgeAsked && spendStamina(world, entity, data.dodgeCost ?? 0)) animator.setTrigger(entity, TPC_DODGE);
-            if (input.isKeyPressed(ATTACK_KEY) && spendStamina(world, entity, data.attackCost ?? 0)) {
+            if (!blocked && input.isKeyPressed(ATTACK_KEY) && spendStamina(world, entity, data.attackCost ?? 0)) {
                 animator.setTrigger(entity, TPC_ATTACK);
             }
         }
@@ -350,15 +352,15 @@ export function requestMotion(
         }
 
         // The vertical is ours only for a jump (0 is "walk"), and never while an animation drives.
-        const jumpDown = input.isKeyDown('Space');
-        const jumpPressed = input.isKeyPressed('Space') || (jumpDown && !feel.jumpWasDown);
+        const jumpDown = controllerJumpHeld(input, blocked);
+        const jumpPressed = !blocked && (input.isKeyPressed('Space') || (jumpDown && !feel.jumpWasDown));
         feel.jumpWasDown = jumpDown;
         const amount = Math.min(1, Math.hypot(stick.x, stick.y));
         const way = outOf(frame, direction);
         const result = stepMovement(feel.move, {
             move: way, speed: swimming ? tuning.swimSpeed : topSpeed * amount,
             swim: { x: way.x * amount, y: way.y * amount, z: way.z * amount },
-            rise: (jumpDown ? 1 : 0) - (input.isKeyDown('ControlLeft') || input.isKeyDown('KeyC') ? 1 : 0),
+            rise: blocked ? 0 : (jumpDown ? 1 : 0) - (input.isKeyDown('ControlLeft') || input.isKeyDown('KeyC') ? 1 : 0),
             jumpPressed, jumpHeld: jumpDown, canJump: !driven, drive,
             affordJump: () => spendStamina(world, entity, data.jumpCost ?? 0),
         }, env, tuning, dt);
@@ -573,7 +575,8 @@ export function updateCameras(
             along((world.get(lockTarget, Transform) as TransformData).position)) > range * 1.5))) {
             lockTarget = 0 as Entity;
         }
-        if (range > 0 && input.isKeyPressed(LOCK_KEY)) {
+        const blocked = isControllerInputBlocked(input);
+        if (!blocked && range > 0 && input.isKeyPressed(LOCK_KEY)) {
             lockTarget = lockTarget ? 0 as Entity : (pickLockTarget(world, data.target, data.yaw, range) ?? 0 as Entity);
         }
 
@@ -584,7 +587,7 @@ export function updateCameras(
         // someone turning the camera.
         const controller = world.has(data.target, ThirdPersonController) ? world.get(data.target, ThirdPersonController) : null;
         const drivesFacing = controller?.enabled && controller.faceCameraForward && controllerCamera(world, controller) === entity;
-        const dragging = (input.isMouseButtonDown(0) || input.isMouseButtonDown(2))
+        const dragging = !blocked && (input.isMouseButtonDown(0) || input.isMouseButtonDown(2))
             && !(controller?.virtualMove && input.getTouchCount());
         let { yaw, pitch } = data;
         const turned = !!previous && dragging && (pointer.x !== previous.x || pointer.y !== previous.y);

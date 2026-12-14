@@ -17,6 +17,7 @@ import { q } from '../src/math/quat';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 import { InputState, inputEventCallbacks } from '../src/input/input';
 import { createPrimaryPointer } from '../src/platform/primaryPointer';
+import { setControllerInputBlocked } from '../src/gameplay';
 
 describe('touch look across recycled finger ids', () => {
     it.each(['cancel', 'hide', 'end'])('never transfers look to a movement finger after %s', reason => {
@@ -173,6 +174,28 @@ describe.skipIf(!HAS_WASM)('a first-person player in the engine world', () => {
         const eye = world.get(cam, Transform);
         expect(eye.rotation.x).toBeCloseTo(Math.sin((12 * Math.PI / 180) / 2), 4);
         expect(eye.position.y).toBeCloseTo(70);
+    });
+
+    it('drops a look drag and buffered jump when a panel takes control', () => {
+        const { body } = player({ touchLook: true, touchLookFrom: 0, jumpHeld: 0.2 });
+        const input = new InputState(), pointer = createPrimaryPointer(inputEventCallbacks(input));
+        const touch = new TouchLook();
+        pointer.start(1, 500, 50);
+        look(world, input, 1 / 60, touch);
+        input.clearFrameState();
+        input.noteKeyDown('KeyW');
+        setControllerInputBlocked(input, touch, true);
+        pointer.move(1, 580, 50);
+        look(world, input, 1 / 60, touch);
+        move(world, input, null, 1 / 60);
+        expect(world.get(body, CharacterController3D).velocity.z).toBeCloseTo(0);
+        expect(world.get(body, FirstPersonController).jumpHeld).toBe(0);
+        setControllerInputBlocked(input, touch, false);
+        pointer.move(1, 600, 50);
+        look(world, input, 1 / 60, touch);
+        expect(world.get(body, FirstPersonController).yaw).toBe(0);
+        move(world, input, null, 1);
+        expect(world.get(body, CharacterController3D).velocity.z).toBeLessThan(0);
     });
 
     it('asks the character for a walk the way it faces, faster with sprint and slower crouched', () => {
