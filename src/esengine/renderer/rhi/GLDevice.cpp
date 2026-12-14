@@ -1952,9 +1952,8 @@ bool GLDevice::backendAdoptTexture(u32 id, u32 nativeId, TextureDesc& desc) {
     if (nativeId == 0) return false;
     // Imported WebGL textures already have their sampler applied by the uploader.
     // Record it once here so readers use the same state as the device.
-    GLint previous = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
-    glBindTexture(GL_TEXTURE_2D, nativeId);
+    // Left bound and cached: a GL query names a texture made in JS as 0, so restoring from one unbinds it under the cache.
+    bindTextureForEdit(nativeId);
     auto readWrap = [](GLenum axis) {
         GLint value = GL_REPEAT;
         glGetTexParameteriv(GL_TEXTURE_2D, axis, &value);
@@ -1964,7 +1963,6 @@ bool GLDevice::backendAdoptTexture(u32 id, u32 nativeId, TextureDesc& desc) {
     };
     desc.wrapS = readWrap(GL_TEXTURE_WRAP_S);
     desc.wrapT = readWrap(GL_TEXTURE_WRAP_T);
-    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous));
     setName(texture_names_, id, nativeId);
     return true;
 }

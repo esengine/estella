@@ -121,6 +121,12 @@ function withBoundTexture<R>(gl: WebGL2RenderingContext, texture: WebGLTexture, 
     }
 }
 
+/** Files a JS-made object as emscripten's own `glGen*` does: a binding query answers with `name`. */
+function nameInPool<T extends object>(pool: Record<number, T | null>, id: number, object: T): void {
+    (object as T & { name?: number }).name = id;
+    pool[id] = object;
+}
+
 /** What a texture handed to the device is, beyond its pixels. */
 export interface HandOverDesc {
     width: number;
@@ -153,7 +159,7 @@ export function handOverNewTexture(
         const rm = owner ?? requireResourceManager();
         const glObj = module.GL;
         id = glObj.getNewId(glObj.textures);
-        glObj.textures[id] = texture;
+        nameInPool(glObj.textures, id, texture);
         handle = desc.gpuBytes !== undefined && rm.registerExternalTextureSized
             ? rm.registerExternalTextureSized(id, desc.width, desc.height, desc.gpuBytes, desc.content)
             : rm.registerExternalTexture(id, desc.width, desc.height, desc.content);
@@ -247,7 +253,7 @@ export function nameExternalFramebuffer(module: ESEngineModule, framebuffer: Web
     const pool = module.GL?.framebuffers;
     if (!pool) return 0;
     const id = module.GL.getNewId(pool);
-    pool[id] = framebuffer;
+    nameInPool(pool, id, framebuffer);
     return id;
 }
 

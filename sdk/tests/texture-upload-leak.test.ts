@@ -76,3 +76,13 @@ it.each(['throw', 'invalid handle'])('reclaims a GL texture and its table entry 
     expect(table[9]).toBeUndefined();
     expect(gl.deleteTexture.mock.calls).toEqual([[tex]]);
 });
+
+it('names a handed-over texture as emscripten would, so a binding query finds it', () => {
+    const { gl, tex } = mockGl();
+    const table: Record<number, WebGLTexture> = {};
+    const module = { GL: { textures: table, getNewId: () => 9 } } as unknown as ESEngineModule;
+    const owner = { registerExternalTexture: () => 3 } as unknown as CppResourceManager;
+    handOverNewTexture(module, gl, () => {}, { width: 4, height: 4, content: TextureContent.AtlasPage }, owner);
+    expect((tex as WebGLTexture & { name?: number }).name).toBe(9);
+    expect(table[9]).toBe(tex);
+});
