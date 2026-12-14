@@ -305,7 +305,7 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
     const leafAt = (ox: number, oy: number, turn: number, long: number, wide: number, shade: number): void => {
         const ca = Math.cos(turn), sa = Math.sin(turn), reach = Math.ceil(long);
         // Most leaves are the tree's green and some have begun to turn: what keeps a crown from being one flat colour.
-        const turned = hue(), tint: readonly [number, number] = turned < 0.14 ? [0.97, 0.58] : turned < 0.32 ? [0.99, 0.8] : [1, 1];
+        const turned = hue(), tint: readonly [number, number] = turned < 0.1 ? [0.98, 0.74] : turned < 0.28 ? [0.99, 0.83] : [1, 1];
         for (let y = Math.floor(oy - reach); y <= oy + reach; y++) for (let x = Math.floor(ox - reach); x <= ox + reach; x++) {
             const px = x - ox, py = y - oy, along = (px * ca + py * sa) / long, across = (-px * sa + py * ca) / wide;
             if (along < -1 || along > 1) continue;
@@ -315,9 +315,9 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
             if (inside <= 0) continue;
             // Where a leaf lies over the one under it its rim is in that one's shade: what parts leaf from leaf in a solid mass.
             // Folded along its rib, each half tilted to it, and curling down toward its tip; the rib itself a pale line.
-            const fold = -0.45 * Math.max(-1, Math.min(1, across / Math.max(edge, 1e-6))), curl = 0.3 * along;
-            const rib = Math.abs(across) * wide < Math.max(0.6, wide * 0.07) ? 1.1 : 1;
-            put(x, y, shade * rib * (0.74 + 0.26 * Math.min(inside * 2.4, 1)) * (0.9 + 0.1 * (along + 1) / 2), Math.min(inside * wide * 0.6, 1), tint, fold * -sa + curl * ca, fold * ca + curl * sa);
+            const fold = -0.4 * Math.max(-1, Math.min(1, across / Math.max(edge, 1e-6))), curl = 0.3 * along;
+            const rib = Math.abs(across) * wide < Math.max(0.6, wide * 0.07) ? 1.05 : 1;
+            put(x, y, shade * rib * (0.82 + 0.18 * Math.min(inside * 2.4, 1)) * (0.9 + 0.1 * (along + 1) / 2), Math.min(inside * wide * 0.6, 1), tint, fold * -sa + curl * ca, fold * ca + curl * sa);
         }
     };
     if (leafLiesAlong(shape)) {
@@ -355,10 +355,16 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
     } else {
         // A tuft: leaves lying outward round a middle in rings, the inner over the outer as scales lie, close enough to leave no sky
         // inside it. Its heart is deeper than its rim, as the middle of a mass of leaves is.
-        for (const [count, out, long] of [[4, 0.03, 0.085], [8, 0.09, 0.09], [12, 0.17, 0.095], [16, 0.25, 0.095], [20, 0.33, 0.095]] as const) {
+        // Small for the mass they make: a crown is a hundred of these tufts, and a leaf as long as a hand on a tree as tall as a house
+        // reads as a paper flower.
+        for (const [count, out, long] of [[7, 0.03, 0.06], [14, 0.075, 0.062], [21, 0.125, 0.064], [27, 0.175, 0.066], [32, 0.225, 0.068], [36, 0.275, 0.07], [34, 0.325, 0.07]] as const) {
             for (let i = 0; i < count; i++) {
-                const a = (i / count) * Math.PI * 2 + r() * 0.5, d = span * out * (0.9 + 0.15 * r());
-                leafAt(cx + Math.cos(a) * d, cy + Math.sin(a) * d, a + (r() - 0.5) * 0.8, span * long * (0.9 + 0.25 * r()), span * 0.05 * (0.9 + 0.25 * r()), (0.74 + 0.6 * out) * (0.9 + 0.1 * r()));
+                const a = (i / count) * Math.PI * 2 + r() * 0.5;
+                // Sprigs and the gaps between them: a tuft as round as a plate makes a crown of plates.
+                const sprig = 0.5 + 0.5 * Math.sin(a * 5 + 1.3) * Math.cos(a * 3 - 0.6) + 0.25 * Math.sin(a * 9 + 2.1);
+                if (out > 0.2 && r() > 0.35 + sprig) continue;
+                const d = span * out * (0.9 + 0.14 * r()) * (1 + (out > 0.1 ? 0.3 * (sprig - 0.5) : 0));
+                leafAt(cx + Math.cos(a) * d, cy + Math.sin(a) * d, a + (r() - 0.5) * 0.9, span * long * (0.85 + 0.35 * r()), span * 0.029 * (0.9 + 0.25 * r()), (0.66 + 0.85 * out) * (0.82 + 0.22 * r()));
             }
         }
     }
@@ -430,8 +436,10 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
             const block = dots(u * 15 + 0.5 * noise(u, y, 6, 4, 76), y * 4, 15, 4, 77), gap = block.f2 - block.f1;
             const broken = gap < 0.12 ? (1 - gap / 0.12) * up : 0;
             const fibre = 0.06 * noise(u, y, 9, 36, 68) + 0.05 * noise(u, y, 33, 22, 69);
-            return 0.16 + up * (0.66 * (0.88 + 0.07 * block.which + 0.08 * noise(u, y, 3, 4, 78)) + fibre) * (1 - 0.3 * broken);
-        }, bark === 'smooth' ? 0.3 : bark === 'banded' ? 0.45 : 0.6);
+            // The furrow's floor is bark in shade and not black: its depth is the relief's to show, which the light then makes. Drawn near
+            // black it was dark in the sun too, and the trunk was a net of ink lines.
+            return 0.46 + up * (0.4 * (0.88 + 0.07 * block.which + 0.1 * noise(u, y, 3, 4, 78)) + fibre) * (1 - 0.3 * broken);
+        }, bark === 'smooth' ? 0.3 : bark === 'banded' ? 0.45 : 0.75);
     return { rgba, normal };
 }
 

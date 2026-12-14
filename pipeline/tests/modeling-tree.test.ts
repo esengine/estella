@@ -437,6 +437,29 @@ describe("a tree's picture and its relief", () => {
         expect(turned).toBeLessThan(leaves * 0.6);
     });
 
+    it('draws a furrow as bark in shade and leaves its depth to the relief', () => {
+        const p = treeLeafPicture(size, 'furrowed');
+        let least = 255, most = 0;
+        for (let y = 2; y < size * 0.12 - 2; y++) for (let x = 0; x < size; x++) { const tone = p[(y * size + x) * 4]!; least = Math.min(least, tone); most = Math.max(most, tone); }
+        // Near black it is dark in full sun as well, and the trunk is a net of ink lines.
+        expect(least).toBeGreaterThan(90);
+        expect(most - least).toBeGreaterThan(80);
+    });
+
+    it('gives a tuft an uneven rim, deeper at its heart', () => {
+        const big = 512, p = treeLeafPicture(big, 'furrowed', 'tuft'), cx = big / 2, cy = big * 0.6;
+        const rims: number[] = [];
+        for (let i = 0; i < 48; i++) {
+            const a = (i / 48) * Math.PI * 2; let rim = 0;
+            for (let d = 1; d < big * 0.38; d++) if (p[(Math.round(cy + Math.sin(a) * d) * big + Math.round(cx + Math.cos(a) * d)) * 4 + 3]! > 128) rim = d;
+            rims.push(rim);
+        }
+        rims.sort((a, b) => a - b);
+        expect(rims[42]! / rims[5]!).toBeGreaterThan(1.12);
+        const tone = (from: number, to: number) => { let sum = 0, n = 0; for (let y = 0; y < big; y++) for (let x = 0; x < big; x++) { const d = Math.hypot(x - cx, y - cy) / big, k = (y * big + x) * 4; if (d >= from && d < to && p[k + 3]! > 200) { sum += p[k]!; n++; } } return sum / n; };
+        expect(tone(0, 0.08)).toBeLessThan(tone(0.2, 0.32) * 0.92);
+    });
+
     it('has a relief laid the same way: flat where there is nothing, ridged on the bark, and each leaf folded', () => {
         const n = treeNormalPicture(size, 'furrowed', 'lobed'), p = treeLeafPicture(size, 'furrowed', 'lobed');
         const tilt = (k: number): number => Math.hypot(n[k]! - 128, n[k + 1]! - 128);
