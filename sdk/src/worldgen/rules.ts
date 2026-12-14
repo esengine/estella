@@ -105,10 +105,6 @@ export interface PlacementLayer {
     drawDistance: number;
     /** Past this, decoration that has a far version is drawn as it; the layer's draw distance when absent. */
     lodDistance?: number;
-    /**
-     * The side of the chunks the layer is streamed and drawn in (default 64). It is raised to a sixth of `drawDistance` where it is smaller:
-     * each chunk is looked at every frame in view or not, so a far-reaching layer in small chunks is many sets for a few plants each.
-     */
     chunkSize?: number;
     /**
      * How much further apart the far versions of this layer's plants are planned than the layer's `spacing` (default 1): a plant kind that keeps a quarter

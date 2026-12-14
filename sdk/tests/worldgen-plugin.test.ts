@@ -20,7 +20,6 @@ import { chunksOf } from '../src/residency/chunks';
 import { q } from '../src/math/quat';
 import {
     PlacedObject, WorldGen, WorldGenPlugin, WorldGenRes, WorldSurface, WorldZone, ZoneShapeKind, type PlacedObjectData,
-    layerChunkSize, CHUNKS_PER_REACH,
 } from '../src/worldgen/worldgenPlugin';
 import { registerWorldRules, type WorldRules } from '../src/worldgen/rules';
 import { WorldRulesAssetLoader } from '../src/worldgen/rulesAsset';
@@ -843,18 +842,5 @@ describe('authored zone lifetime', () => {
         expect(terrains.paint_).toBeNull();
         gens.zones('planet').delete('new');
         expect(retired).not.toHaveBeenCalled();
-    });
-});
-
-describe('the chunks a layer is drawn in', () => {
-    it('keep the authored side where it is at least a sixth of the draw distance', () => {
-        expect(layerChunkSize({ chunkSize: 32, drawDistance: 60 })).toBe(32);
-        expect(layerChunkSize({ drawDistance: 120 })).toBe(64);
-    });
-
-    it('grow to a sixth of a far-reaching draw distance, so a frame looks at a few dozen of them and not hundreds', () => {
-        expect(layerChunkSize({ chunkSize: 8000, drawDistance: 100000 })).toBe(Math.ceil(100000 / CHUNKS_PER_REACH));
-        const side = layerChunkSize({ chunkSize: 8000, drawDistance: 100000 });
-        expect(Math.ceil((2 * 100000) / side) ** 2).toBeLessThanOrEqual((2 * CHUNKS_PER_REACH + 1) ** 2);
     });
 });

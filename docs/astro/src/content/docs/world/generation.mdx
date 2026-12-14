@@ -178,9 +178,7 @@ Layers are passes run in order, large objects first.
 - Of two candidates whose groups would overlap, the higher priority stands.
 - Every candidate keeps clear of the footprints of earlier layers, so a fern does not grow through a trunk and a stone
   does not sit inside a boulder.
-- A layer is published in chunks of `chunkSize` out to `drawDistance`. A chunk is never smaller than a sixth of the draw
-  distance: the renderer looks at every chunk's draws each frame, in view or not, so a far-reaching layer in small chunks
-  costs many sets for a few plants each. Only how placements are grouped changes with it, never where they stand.
+- A layer is published in chunks of `chunkSize` out to `drawDistance`.
 - `occupies: false` makes a layer that later layers may overlap (ground cover).
 - `farSpacing` (default 1) plans the far versions of a layer's plants that much further apart. Ground cover whose far
   versions keep a quarter of the plants is planned at 2, so only a quarter of the candidates are evaluated.
