@@ -28,6 +28,11 @@ export interface PlanetPageCut {
     /** The coarsest coverage, kept resident as the eye travels between cuts. */
     roots: ReadonlyMap<string, SphereNode>;
     wanted: ReadonlyMap<string, SphereNode>;
+    /**
+     * The complete cuts between what is drawn and the target, the one that needs the fewest pages first: each can be drawn as soon as its
+     * pages are there, so pages asked for in this order give the ground under the eye its detail long before the far side has any.
+     */
+    stages: readonly ReadonlyMap<string, SphereNode>[];
 }
 
 export interface PlanetVisibleCut {
@@ -43,7 +48,7 @@ export interface PlanetPageCutCache {
         revision: number;
         allowFallback: boolean;
         view: PlanetPageSelection;
-        fallbacks: Map<number, ReadonlyMap<string, SphereNode>>;
+        fallbacks: Map<string, ReadonlyMap<string, SphereNode>>;
         cut: PlanetPageCut;
     };
 }
@@ -62,7 +67,7 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
     const targetRange = view.tree.range0 * view.share;
     // Only a fully resident target is independent of the eye. A streaming
     // fallback still has to be selected for the new view.
-    const fallbacks = sameView ? previous.fallbacks : new Map<number, ReadonlyMap<string, SphereNode>>();
+    const fallbacks = sameView ? previous.fallbacks : new Map<string, ReadonlyMap<string, SphereNode>>();
     if (sameTarget && samePages && previous.cut.ready === target && previous.cut.wanted.size === 0) {
         const cut = previous.cut.range0 === targetRange ? previous.cut : { ...previous.cut, range0: targetRange };
         cache.selection = { table, revision, allowFallback, view, fallbacks, cut };
@@ -83,6 +88,7 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
     const haveRoots = check(roots);
     let range0 = targetRange;
     let ready = target;
+    const stages: ReadonlyMap<string, SphereNode>[] = [];
     if (!check(target)) {
         ready = haveRoots ? roots : new Map();
         // A replacement atlas can wait for its target because another atlas is still drawn.
@@ -90,23 +96,34 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
             // Shrinking the range lets the far side fall back without hiding fine ground near the eye.
             // When ancestors have no reserved slots, keep room for every page of the next cut.
             const required = view.streamAncestors === false ? new Set([...roots.keys(), ...target.keys()]) : null;
-            for (const scale of FALLBACK_RANGES) {
-                const nextRange = targetRange * scale;
-                let candidate = fallbacks.get(scale);
+            const draws = (scale: number, finest: number): boolean => {
+                const nextRange = targetRange * scale, id = `${scale}:${finest}`;
+                let candidate = fallbacks.get(id);
                 if (!candidate) {
-                    const nodes = selectSphereNodes({ ...view.tree, range0: nextRange }, ...view.eye, view.levels, view.finest);
+                    const nodes = selectSphereNodes({ ...view.tree, range0: nextRange }, ...view.eye, view.levels, finest);
                     candidate = stitchableSphereCut(view.levels, nodeMap(nodes));
-                    fallbacks.set(scale, candidate);
+                    fallbacks.set(id, candidate);
                 }
-                if (!check(candidate, required === null)) continue;
-                if (required && new Set([...required, ...candidate.keys()]).size > table.capacity) continue;
+                if (!check(candidate, required === null)
+                    || (required && new Set([...required, ...candidate.keys()]).size > table.capacity)) {
+                    stages.unshift(candidate);
+                    return false;
+                }
                 ready = candidate;
                 range0 = nextRange;
-                break;
+                return true;
+            };
+            if (!FALLBACK_RANGES.some(scale => draws(scale, view.finest))) {
+                // Every cut above needs the finest patch under the eye, the last of a chain of pages from the root down.
+                // Until it is there the ground is drawn as fine as the chain has got.
+                const shortest = FALLBACK_RANGES[FALLBACK_RANGES.length - 1]!;
+                for (let finest = view.finest + 1; finest < view.levels - 1; finest++) if (draws(shortest, finest)) break;
             }
         }
     }
-    const cut = { levels: view.levels, target, ready, range0, roots, wanted };
+    // Nothing is drawn before every root is there.
+    if (!haveRoots) stages.unshift(roots);
+    const cut = { levels: view.levels, target, ready, range0, roots, wanted, stages };
     cache.selection = { table, revision, allowFallback, view, fallbacks, cut };
     return cut;
 }

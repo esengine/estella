@@ -6,7 +6,7 @@ import type { App } from '../src/app/app';
 import { Material } from '../src/render/material';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { PlanetPageJoins } from '../src/terrain/planetPageJoins';
-import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
+import { orderPageRequests, PAGE_SIDE, PageTable } from '../src/terrain/pages';
 import { PAGE_SHARE } from '../src/terrain/pageFit';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection } from '../src/terrain/planetPageCut';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
@@ -188,6 +188,32 @@ describe('planet page cuts', () => {
         expect(settled.wanted.size).toBe(0);
     });
 
+    it('draws the ground under the eye finer and finer while its pages arrive, long before the far side has its own', () => {
+        const table = new PageTable(2048);
+        const tree = { radius: 1_000_000, minHeight: 0, maxHeight: 0, leafSize: 4800, range0: 24000 };
+        const eye = [30_000, 1_000_300, 20_000] as const;
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const chosen = { tree, eye, levels, ...fitSphereRange(tree, eye, levels, 0, Math.floor(table.capacity * PAGE_SHARE), 1) };
+        const cache: PlanetPageCutCache = {};
+        const total = resolvePlanetPageCut(table, chosen, cache).wanted.size;
+        const drawn: { pages: number; finest: number }[] = [];
+        let pages = 0;
+        for (;;) {
+            const cut = resolvePlanetPageCut(table, chosen, cache);
+            const finest = Math.min(...[...cut.ready.values()].map(node => node.level));
+            if (cut.ready.size && finest < (drawn[drawn.length - 1]?.finest ?? Infinity)) drawn.push({ pages, finest });
+            const next = orderPageRequests(cut.wanted, new Set(), () => 0, cut.stages).next().value;
+            if (!next) break;
+            load(table, [next.node]);
+            pages++;
+        }
+        expect(drawn[0]).toEqual({ pages: FACES.length, finest: levels - 1 });
+        // Every level on the way down is drawn, and the finest is there for a small share of what the whole view takes.
+        expect(drawn.map(d => d.finest)).toEqual(Array.from({ length: levels }, (_, i) => levels - 1 - i));
+        expect(drawn[drawn.length - 1]!.pages).toBeLessThan(total / 3);
+        expect(pages).toBeLessThanOrEqual(total);
+    });
+
     it('queues only the target and roots while an earlier atlas is still displayed', () => {
         const table = new PageTable(PAGE_SIDE * 30);
         const tree = { radius: 1024, minHeight: 0, maxHeight: 20, leafSize: 32, range0: 400 };
@@ -226,7 +252,7 @@ describe('planet page cuts', () => {
         const cache: PlanetPageCutCache = {};
         resolvePlanetPageCut(table, chosen, cache);
         const fallback = [...roots.filter(node => node.face !== 2 && node.face !== 3), ...children(2), ...children(3)];
-        cache.selection!.fallbacks.set(0.875, new Map(fallback.map(node => [sphereNodeKey(node), node])));
+        cache.selection!.fallbacks.set('0.875:0', new Map(fallback.map(node => [sphereNodeKey(node), node])));
         load(table, [...roots, ...fallback]);
 
         const cut = resolvePlanetPageCut(table, chosen, cache);

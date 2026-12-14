@@ -43,9 +43,10 @@ export interface PlanetFacts {
 
 /**
  * What paints a planet's ground: given a direction from the centre and the paint the provider gave there (the weights of the planet's layers), the paint
- * to use. A generated world's biomes are one.
+ * to use. A generated world's biomes are one. `apart` is how far it is to the next direction asked, in world units, where that is known: a painter that
+ * reads the ground reads no more of it than points that far apart need.
  */
-export type PlanetPainter = (dx: number, dy: number, dz: number, base: readonly number[]) => readonly number[];
+export type PlanetPainter = (dx: number, dy: number, dz: number, base: readonly number[], apart?: number) => readonly number[];
 
 /** How a worker is made to paint a planet as the main thread's painter does: the plan of each face by a key, and what a worker makes it from. */
 export interface RemotePaint {

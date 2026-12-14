@@ -48,6 +48,8 @@ function surfaceTangent(axis: readonly [number, number, number], up: readonly [n
 /** How far apart the ground under a planet's placements is read, in metres (a world's WorldGen.groundStep says it in world units). */
 export const GROUND_STEP = 1.5;
 const TILE_CELLS = 32;
+/** Points along a side of what is read round one point asked alone: its cell, and the cell either side that a slope there is taken over. */
+const PATCH_POINTS = 4;
 
 /** A square of the planet's answer: its heights, its paint and its fields at a grid of points (one extra row and column each side). */
 interface Tile {
@@ -114,24 +116,58 @@ export class PlanetFace {
     /** The tiles of the planet's answer this face has read, newest last: a world is laid out from these, not from a call of the provider for each point it asks about. */
     private readonly tiles_ = new Map<string, Tile>();
 
-    /** The tile of the plane that holds (x, z), read from the provider in one call for all its points; null while the provider answers later. */
-    private tile(x: number, z: number): Tile | null {
-        const TILE_SIDE = this.side, TILE_STEP = this.step;
-        const tx = Math.floor(x / TILE_SIDE), tz = Math.floor(z / TILE_SIDE), key = `${tx},${tz}`;
-        const had = this.tiles_.get(key);
-        if (had) { this.tiles_.delete(key); this.tiles_.set(key, had); return had; }
+    /** True while the points asked are so far apart that a tile would be read for a few of its points; what was last read round one of them. */
+    private sparse_ = false;
+    private patch_: Tile | null = null;
+
+    /**
+     * Runs `read`, which asks about a point whose neighbours are asked about `apart` world units away. Points far apart are read alone, the few
+     * samples round each, where a tile for each was a thousand: the paint of a coarse page of the ground (81 points over a whole face) read ninety
+     * thousand samples for a page of four thousand, and the ground stayed at its coarsest for minutes.
+     */
+    spaced<T>(apart: number, read: () => T): T {
+        const was = this.sparse_;
+        const perTile = apart > 0 ? (this.side / apart) ** 2 : Infinity;
+        this.sparse_ = perTile * PATCH_POINTS ** 2 < (TILE_CELLS + 3) ** 2;
+        try { return read(); } finally { this.sparse_ = was; this.patch_ = null; }
+    }
+
+    /** The `n` points each way from point (i0, j0) of a tile, read in one call. They are a tile's own points, so both say the same. */
+    private read(tx: number, tz: number, i0: number, j0: number, n: number): Tile | null {
         const f = this.facts();
         if (!f?.sampleMany) return null;
-        // One more point than cells each way, and a point past each edge, so the neighbours' tiles agree at the join and a slope can be taken at the edge.
-        const n = TILE_CELLS + 3;
+        const side = this.side, step = this.step;
         const dirs = new Float32Array(n * n * 3);
         for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-            const d = this.directionAt(tx * TILE_SIDE + (i - 1) * TILE_STEP, tz * TILE_SIDE + (j - 1) * TILE_STEP);
+            const d = this.directionAt(tx * side + (i0 + i) * step, tz * side + (j0 + j) * step);
             dirs[(j * n + i) * 3] = d[0]; dirs[(j * n + i) * 3 + 1] = d[1]; dirs[(j * n + i) * 3 + 2] = d[2];
         }
         const got = f.sampleMany(dirs, n * n);
         if (!got) return null;
-        const tile: Tile = { x0: tx * TILE_SIDE - TILE_STEP, z0: tz * TILE_SIDE - TILE_STEP, n, heights: got.heights, paint: got.paint, fields: got.fields, fieldCount: f.fieldNames.length };
+        return { x0: tx * side + i0 * step, z0: tz * side + j0 * step, n, heights: got.heights, paint: got.paint, fields: got.fields, fieldCount: f.fieldNames.length };
+    }
+
+    /** What is read round the point asked alone, and answers for the points a step from it. */
+    private patch(x: number, z: number, tx: number, tz: number): Tile | null {
+        const step = this.step, had = this.patch_;
+        if (had) {
+            const u = (x - had.x0) / step, v = (z - had.z0) / step, end = PATCH_POINTS - 1 + 1e-6;
+            if (u >= -1e-6 && v >= -1e-6 && u <= end && v <= end) return had;
+        }
+        const i = Math.floor((x - tx * this.side) / step), j = Math.floor((z - tz * this.side) / step);
+        return this.patch_ = this.read(tx, tz, i - 1, j - 1, PATCH_POINTS);
+    }
+
+    /** The tile of the plane that holds (x, z), read from the provider in one call for all its points; null while the provider answers later. */
+    private tile(x: number, z: number): Tile | null {
+        const TILE_SIDE = this.side;
+        const tx = Math.floor(x / TILE_SIDE), tz = Math.floor(z / TILE_SIDE), key = `${tx},${tz}`;
+        const had = this.tiles_.get(key);
+        if (had) { this.tiles_.delete(key); this.tiles_.set(key, had); return had; }
+        if (this.sparse_) return this.patch(x, z, tx, tz);
+        // One more point than cells each way, and a point past each edge, so the neighbours' tiles agree at the join and a slope can be taken at the edge.
+        const tile = this.read(tx, tz, -1, -1, TILE_CELLS + 3);
+        if (!tile) return null;
         this.tiles_.set(key, tile);
         if (this.tiles_.size > worldgenLimits().tilesKept) this.tiles_.delete(this.tiles_.keys().next().value!);
         return tile;

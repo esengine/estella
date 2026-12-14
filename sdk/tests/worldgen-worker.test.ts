@@ -106,6 +106,54 @@ describe('a planet\'s pages made in a worker', () => {
     });
 });
 
+describe('the ground a page\'s paint reads', () => {
+    const provided = async () => {
+        const provider = await loader(providerSource);
+        const read = { samples: 0 };
+        const facts: PlanetFacts = {
+            centre: [0, -radius, 0], radius, gravity: 0, height: null, paint: null, layers: ['grass', 'dirt', 'snow', 'rock'], fieldNames: ['ecology.island', 'ecology.wild'], fieldsAt: null,
+            sampleMany: (directions, count) => { read.samples += count; return provider.sample({ world: 'w', seed: 9, version: 1, radius, directions, count }); },
+        };
+        return { read, face: new PlanetFace(2, () => facts) };
+    };
+
+    it('is a few samples a point where the points are far apart, and says what a whole tile says', async () => {
+        const { read, face } = await provided();
+        const whole = (await provided()).face;
+        const points = Array.from({ length: 81 }, (_, i) => ({ x: (i % 9) * 611.37 - 2400, z: Math.floor(i / 9) * 598.11 - 2300 }));
+        for (const { x, z } of points) {
+            const got = face.spaced(600, () => ({ ground: face.ground(x, z), paint: face.paintAt(x, z), fields: face.fieldsAt(x, z) }));
+            const want = { ground: whole.ground(x, z)!, paint: whole.paintAt(x, z), fields: whole.fieldsAt(x, z) };
+            expect(got.ground!.y).toBeCloseTo(want.ground.y, 9);
+            got.ground!.normal.forEach((n, k) => expect(n).toBeCloseTo(want.ground.normal[k]!, 9));
+            expect(got.paint).toEqual(want.paint);
+            got.fields!.forEach((f, k) => expect(f).toBeCloseTo(want.fields![k]!, 9));
+        }
+        expect(read.samples).toBe(81 * 16);
+    });
+
+    it('is a whole tile again where the points are near, and for what is laid out after', async () => {
+        const { read, face } = await provided();
+        for (let i = 0; i < 9; i++) face.spaced(2, () => face.ground(10 + i * 2, 10));
+        face.ground(20, 20);
+        expect(read.samples).toBe(35 * 35);
+    });
+
+    it('does not cost a coarse page more than the page itself', async () => {
+        const source = providerSource.replace('const heights', 'globalThis.__pageSamples = (globalThis.__pageSamples ?? 0) + count; const heights');
+        const paintRules = { ...rules, biomes: rules.biomes.map(biome => ({ ...biome, paint: [0, 0, 1, 0] })) };
+        const common = { node: { face: 2, level: 7, ix: 0, iz: 0 }, levels: 8, radius, minHeight: -10, maxHeight: 40, provider: { source, seed: 9, version: 1, world: 'w' } };
+        const counted = globalThis as unknown as { __pageSamples: number };
+        await page({ id: 1, type: 'page', ...common, paintKeys: null, specs: [] }, loader);
+        const plain = counted.__pageSamples;
+        counted.__pageSamples = 0;
+        const keys = [0, 1, 2, 3, 4, 5].map((f) => `sparse${f}`);
+        await page({ id: 2, type: 'page', ...common, paintKeys: keys, specs: keys.map((_k, f) => ({ ...spec(f), rules: paintRules, provider: common.provider })) }, loader);
+        expect(plain).toBeGreaterThan(4000);
+        expect(counted.__pageSamples).toBeLessThan(plain * 2);
+    });
+});
+
 describe('a planet\'s world planned in a worker', () => {
     it('places exactly what the main thread places, near and far, on any face', async () => {
         for (const face of [0, 2, 5]) {

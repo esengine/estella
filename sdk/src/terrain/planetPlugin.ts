@@ -1267,7 +1267,7 @@ export class PlanetPlugin implements Plugin {
                 centres.points.set(key, point);
             }
             return Math.hypot(point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
-        });
+        }, built.pageCut?.selection?.cut.stages);
     }
 
     /** Makes the wanted pages, coarse and near first, for as long as the frame can spare. */

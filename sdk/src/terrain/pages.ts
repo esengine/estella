@@ -646,13 +646,26 @@ export function pageRequestReserve(
     return Math.min(limit, inFlight - active);
 }
 
-/** Queue coarser pages first. Only measure and sort a level once it is reached. */
+/**
+ * Queue coarser pages first. Only measure and sort a level once it is reached. `stages` are sets of pages wanted before the rest,
+ * each in the same order within itself.
+ */
 export function* orderPageRequests<T extends { level: number }>(
     wanted: ReadonlyMap<string, T>, asked: ReadonlySet<string>, distanceTo: (node: T, key: string) => number,
+    stages: readonly ReadonlyMap<string, unknown>[] = [],
 ): Generator<{ key: string; node: T }, void> {
+    const given = new Set<string>();
+    for (const stage of stages) {
+        const pages = new Map<string, T>();
+        for (const key of stage.keys()) {
+            const node = wanted.get(key);
+            if (node !== undefined && !given.has(key)) { pages.set(key, node); given.add(key); }
+        }
+        yield* orderPageRequests(pages, asked, distanceTo);
+    }
     const levels = new Map<number, { key: string; node: T; distance: number }[]>();
     for (const [key, node] of wanted) {
-        if (asked.has(key)) continue;
+        if (asked.has(key) || given.has(key)) continue;
         let requests = levels.get(node.level);
         if (!requests) levels.set(node.level, requests = []);
         requests.push({ key, node, distance: 0 });

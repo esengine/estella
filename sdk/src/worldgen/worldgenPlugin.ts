@@ -706,10 +706,10 @@ export class WorldGenPlugin implements Plugin {
         // The ground is painted where the direction falls: by the plan of the face it is on. A worker paints it the same way from the same plans.
         if (data.paintGround) {
             const remote = facts()?.worker ? { get keys() { return faces.map((u) => plugin.planKey(built, u)); }, spec: (face: number) => plugin.planSpec(built, faces[face]!, facts()!) } : null;
-            built.planetPaint = (dx, dy, dz, base) => {
+            built.planetPaint = (dx, dy, dz, base, apart) => {
                 const unit = faces[faceOf(dx, dy, dz).face]!;
                 const at = unit.face.planeOf(dx, dy, dz);
-                return at ? unit.plan.paint(at.x, at.z, base) : base;
+                return at ? unit.face.spaced(apart ?? 0, () => unit.plan.paint(at.x, at.z, base)) : base;
             };
             registry.setPaint(entity, built.planetPaint, remote);
         }

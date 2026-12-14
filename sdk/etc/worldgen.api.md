@@ -236,6 +236,7 @@ paintAt: (x: number, z: number) => readonly number[] | null
 planeOf: (dx: number, dy: number, dz: number) => { x: number; z: number; } | null
 planet: () => PlanetFacts | null
 sourcesOnFace: (sources: Iterable<{ x: number; y?: number; z: number; }>, reach: number) => { x: number; z: number; }[]
+spaced: <T>(apart: number, read: () => T) => T
 step: number
 world: (x: number, y: number, z: number) => [number, number, number]
 worldNormal: (normal: readonly [number, number, number], x: number, z: number) => [number, number, number]

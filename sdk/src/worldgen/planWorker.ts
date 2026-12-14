@@ -202,10 +202,10 @@ export async function page(r: PageRequest, load: ProviderLoader = blobLoader): P
     if (r.paintKeys) {
         const keys = r.paintKeys;
         const made = await Promise.all(keys.map((k, f) => planFor(k, r.specs[f], load)));
-        painter = (dx, dy, dz, base) => {
+        painter = (dx, dy, dz, base, apart) => {
             const m = made[faceOf(dx, dy, dz).face]!;
             const at = m.face!.planeOf(dx, dy, dz);
-            return at ? m.plan.paint(at.x, at.z, base) : base;
+            return at ? m.face!.spaced(apart ?? 0, () => m.plan.paint(at.x, at.z, base)) : base;
         };
     }
     const src: PlanetPageSource = { provider, world: r.provider.world, seed: r.provider.seed, version: r.provider.version, radius: r.radius, levels: r.levels, minHeight: r.minHeight, maxHeight: r.maxHeight, ...(painter ? { paint: () => painter } : {}) };

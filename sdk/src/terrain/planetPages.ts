@@ -157,7 +157,7 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
         below = previous;
         if (j + 2 < n) positionRow(j + 2, below);
     }
-    if (painter) yield* applyPaintLattice(painter, dirs, given, paint);
+    if (painter) yield* applyPaintLattice(painter, dirs, src.radius, given, paint);
     return { heights, paint, paint2, ...decodedPageHeightBounds(min, max, range) };
 }
 
@@ -169,18 +169,21 @@ const PAINT_STRIDE = 8;
  * painter leaves the base alone contributes the texel's own base paint to the
  * interpolation, preserving slope colours and details between painter samples.
  */
-function* applyPaintLattice(painter: import('./planetQuery').PlanetPainter, dirs: Float32Array,
+function* applyPaintLattice(painter: import('./planetQuery').PlanetPainter, dirs: Float32Array, radius: number,
                             given: Float32Array | undefined, paint: Uint8Array): WorkJob<void> {
     const n = PAGE_SIDE;
     const cells = Math.floor((n - 3) / PAINT_STRIDE) + 1;
     const grid: (number[] | undefined)[] = new Array(cells * cells);
     let changed = false;
+    // A coarse page's points are far apart, and a painter that reads the ground can then read only what each of them needs.
+    const a0 = (n + 1) * 3, a1 = a0 + PAINT_STRIDE * 3;
+    const apart = Math.hypot(dirs[a1]! - dirs[a0]!, dirs[a1 + 1]! - dirs[a0 + 1]!, dirs[a1 + 2]! - dirs[a0 + 2]!) * radius;
     for (let b = 0; b < cells; b++) {
         for (let a = 0; a < cells; a++) {
             const i = 1 + a * PAINT_STRIDE, j = 1 + b * PAINT_STRIDE, k = j * n + i;
             const pixel = k * 4;
             const base = Array.from({ length: 4 }, (_, c) => given?.[pixel + c] ?? paint[pixel + c]! / 255);
-            const got = painter(dirs[k * 3]!, dirs[k * 3 + 1]!, dirs[k * 3 + 2]!, base);
+            const got = painter(dirs[k * 3]!, dirs[k * 3 + 1]!, dirs[k * 3 + 2]!, base, apart);
             const weights = [got[0] ?? 0, got[1] ?? 0, got[2] ?? 0, got[3] ?? 0];
             // Normalising an unchanged blend can differ by floating-point round-off.
             if (weights.every((weight, c) => Math.abs(weight - base[c]!) < 1e-6)) continue;
