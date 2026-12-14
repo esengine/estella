@@ -10,6 +10,7 @@
  *          maps that to a verb.
  *
  *          The distance is measured on the screen plane (x and y) by default, or on the ground (x and z) with `plane: 'xz'`, from each entity's world position.
+ *          Supply the origin's elevation above that plane to measure full 3D distance while keeping the projected coordinates.
  *          An entity switched off with `Disabled` is not found. The cost is one pass over the entities that carry the component, which is what a button
  *          press or a once-a-frame prompt can afford over the hundreds of things a village holds; a world of many thousands wants a spatial index of its own.
  */
@@ -36,6 +37,8 @@ export interface NearestOptions<D> {
     filter?(entity: Entity, data: D): boolean;
     /** Which two world axes the distance is measured on: the screen plane (default) or the ground. */
     plane?: 'xy' | 'xz';
+    /** Optional origin on the remaining axis (Y for XZ, Z for XY). Includes that axis in radius and ordering. */
+    elevation?: number;
 }
 
 /** The entities carrying `component`, within `options.radius` of `from` and passing `options.filter`, nearest first. */
@@ -50,7 +53,9 @@ export function nearestEntities<D>(
         if (world.has(entity, Disabled)) continue;
         const at = (world.get(entity, Transform) as TransformData).worldPosition;
         const y = ground ? at.z : at.y;
-        const distance = Math.hypot(at.x - from.x, y - from.y);
+        const dx = at.x - from.x, dy = y - from.y;
+        const distance = options.elevation === undefined ? Math.hypot(dx, dy)
+            : Math.hypot(dx, dy, (ground ? at.y : at.z) - options.elevation);
         if (distance > radius) continue;
         if (options.filter && !options.filter(entity, world.get(entity, component) as D)) continue;
         found.push({ entity, distance, x: at.x, y });

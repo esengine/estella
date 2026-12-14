@@ -126,6 +126,24 @@ describe('what is nearest', () => {
         expect(ground[0]).toMatchObject({ entity: e(2), distance: 3 });
     });
 
+    it('includes elevation in ground reach before limiting, without changing projected coordinates', () => {
+        const grove = fakeWorld([
+            { id: 1, at: [1, 120, 2], marker: { type: 'tree' } },
+            { id: 2, at: [4, 14, 2], marker: { type: 'tree' } },
+            { id: 3, at: [1, 10, 8], marker: { type: 'tree' } },
+        ]);
+        const from = { x: 1, y: 2 };
+        expect(nearestEntities(grove, Marker, from, { plane: 'xz', limit: 1 })[0]?.entity).toBe(e(1));
+        expect(nearestEntities(grove, Marker, from, { plane: 'xz', elevation: 10, limit: 1 }))
+            .toEqual([{ entity: e(2), distance: 5, x: 4, y: 2 }]);
+        expect(nearestMarkers(grove, from, { plane: 'xz', elevation: 10, radius: 5, type: 'tree' }))
+            .toEqual([{ entity: e(2), distance: 5, x: 4, y: 2 }]);
+    });
+
+    it('can include depth on XY, even when the origin depth is zero', () => {
+        expect(nearestMarkers(world, { x: 0, y: 0 }, { elevation: 0, radius: 6 }).map(f => f.entity)).toEqual([e(2)]);
+    });
+
     it('takes a filter on the component\'s data', () => {
         const trees = nearestEntities(world, Marker, { x: 0, y: 0 }, { filter: (_e, marker) => marker.type === 'tree' });
         expect(trees.map((f) => f.entity)).toEqual([e(2), e(3)]);

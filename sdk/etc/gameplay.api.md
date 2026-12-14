@@ -447,6 +447,7 @@ y: number
 
 ## NearestOptions — interface @experimental
 ```
+elevation: number | undefined
 filter: ((entity: Entity, data: D) => boolean) | undefined
 limit: number | undefined
 plane: "xy" | "xz" | undefined
