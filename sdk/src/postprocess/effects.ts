@@ -687,6 +687,9 @@ registerEffect({
         // light on as it is, reddened on the Earth. Under an air of another colour that light is the air's opposite, and over the sky it goes
         // grey: a green air leaves the sun magenta. Gold dust turns it back to warm.
         { name: 'u_hazeColor', label: 'Haze Colour', defaultValue: { r: 1, g: 1, b: 1, a: 1 } },
+        // The colour the ground gives the light back in, times Ground Albedo: what a shaded wall over a meadow or red sand is lit by from
+        // below. Lighting only, as the albedo is. White gives back the light's own colour, and shade over a coloured ground reads grey.
+        { name: 'u_groundColor', label: 'Ground Colour', defaultValue: { r: 1, g: 1, b: 1, a: 1 } },
     ],
     textures: [
         { name: 'u_cloudMask', label: 'Cloud Mask (tileable coverage, linear, repeat)' },

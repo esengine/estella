@@ -25,6 +25,8 @@ import { Aside } from '@astrojs/starlight/components';
 | `u_haze` | Haze | 1 | 米氏散射：越大天空越白、越刺眼，日落越红。 |
 | `u_airColor`、`u_airDensity` | Air Colour / Air Density | 地球 / 1 | 空气散射（瑞利散射）的颜色与浓度：可做出别的星球的绿色或红色天空。阳光会失去被空气散射掉的部分，因此偏向其互补色。 |
 | `u_hazeColor` | Haze Colour | 白 | 太阳周围尘埃的颜色，即光晕和它附近明亮的天空。空气颜色与地球不同时，白色霾会呈现阳光剩余的互补色，叠在天空上发灰；绿色空气配金色霾，光晕就恢复暖色。 |
+| `u_groundColor` | Ground Colour | 白 | 地面反光的颜色（乘以 Ground Albedo）：背光的墙和岩石从面前的草地或沙地得到的就是它。地面有颜色而这里用白色时，暗部会发灰。只影响光照。 |
+| `u_groundShade` | Shaded Side Bounce Loss | 0 | 背向太阳的面损失多少地面反光（它面前的地面在自己的影子里）。接近 1 时岩石背光面会发黑；0.4 仍比其他面暗，但看得清。 |
 | `u_altitude` | Altitude | 0.1 | 相机离地高度，单位为千米。 |
 | `u_sunSize`、`u_sunBrightness` | Sun Size / Sun Brightness | 1 / 40 | 太阳圆盘的大小与亮度。 |
 | `u_moon`、`u_stars` | Moon / Stars | 1 / 1 | 月亮与星星的亮度。 |

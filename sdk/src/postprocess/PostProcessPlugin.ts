@@ -16,7 +16,7 @@ import { EditorView } from '../camera/EditorView';
 import { linearColorSpace } from '../ecs/env';
 import type { Entity } from '../types';
 import { resolvedLightingSky } from './volumeSystem';
-import { SkyEnvironment, skyAirOf, skyHazeOf, skyParamsOf, skySunOf, skySunSetting } from './skyEnvironment';
+import { SkyEnvironment, skyAirOf, skyGroundOf, skyHazeOf, skyParamsOf, skySunOf, skySunSetting } from './skyEnvironment';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { noteCloudBakeFrame } from './cloudBake';
 import { noteSkyStillFrame, stillSkyKey } from './skyStill';
@@ -78,7 +78,7 @@ function skyEnvironmentSystem(app: App, sky: SkyEnvironment) {
             if (params('u_followSun') > 0.5 && renderedSun === undefined && Renderer.hasPrimarySun()) return;
             sky.update(app.wasmModule, {
                 sun: skySunOf(params, renderedSun === undefined ? sunFromLights(lights) : renderedSun),
-                params, air: skyAirOf(effect), haze: skyHazeOf(effect), linear: linearColorSpace(), eye: lighting.eye,
+                params, air: skyAirOf(effect), haze: skyHazeOf(effect), ground: skyGroundOf(effect), linear: linearColorSpace(), eye: lighting.eye,
             }, performance.now() / 1000);
         },
         { name: 'SkyEnvironmentSystem', runWhenPaused: true },

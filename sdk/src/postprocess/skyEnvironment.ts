@@ -49,6 +49,8 @@ export interface SkyEnvironmentInput {
     air?: readonly [number, number, number];
     /** The haze's colour ({@link skyHazeOf}); white when left out. */
     haze?: readonly [number, number, number];
+    /** The colour the ground gives its light back in ({@link skyGroundOf}); white when left out. */
+    ground?: readonly [number, number, number];
 }
 
 // The constants of the effect's own shader (sources/atmosphere.ts): kilometres, per kilometre.
@@ -73,9 +75,9 @@ function skyHorizonY(altitude: number, ground = R_E): number {
     return -Math.sqrt(altitude * (ground + radius)) / radius;
 }
 const EARTH_AIR = airBetaOf(undefined, 1);
+const WHITE: readonly [number, number, number] = [1, 1, 1];
 /** The haze's colour, the effect's Haze Colour. */
-const WHITE_HAZE: readonly [number, number, number] = [1, 1, 1];
-let HAZE: readonly [number, number, number] = WHITE_HAZE;
+let HAZE: readonly [number, number, number] = WHITE;
 /**
  * The Rayleigh coefficients of the sky being worked out: set from its input by the two ways in ({@link skyRadianceAt},
  * {@link skyPanorama}) for every march under them, and put back after, so the march's functions need not carry it.
@@ -84,7 +86,7 @@ let BETA_R: readonly [number, number, number] = EARTH_AIR;
 function withAir<T>(input: SkyEnvironmentInput, run: () => T): T {
     const before = BETA_R, hazeBefore = HAZE, groundBefore = R_E, topBefore = R_A;
     BETA_R = input.air ?? EARTH_AIR;
-    HAZE = input.haze ?? WHITE_HAZE;
+    HAZE = input.haze ?? WHITE;
     R_E = groundOf(input.params('u_skyGroundKm')) / airScaleOf(input.params);
     R_A = R_E + (SKY_ATMOSPHERE_RADIUS_KM - SKY_GROUND_RADIUS_KM);
     try { return run(); } finally { BETA_R = before; HAZE = hazeBefore; R_E = groundBefore; R_A = topBefore; }
@@ -635,7 +637,7 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     // into the horizon's own colour toward the horizon, as distant ground does through the haze between.
     const ground = new Float64Array(3);
     groundIrradiance(input, skyAbove, throughWeight > 0 ? through / throughWeight : 1, ground);
-    const albedo = clamp01(input.params('u_groundAlbedo'));
+    const albedo = groundAlbedoOf(input);
     const horizon = new Float64Array(3);
     const groundBlend = new Float64Array(height - belowHorizon);
     for (let y = belowHorizon; y < height; y++) {
@@ -650,7 +652,7 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
         for (let y = belowHorizon; y < height; y++) {
             const t = groundBlend[y - belowHorizon]!;
             const o = (y * width + x) * 3;
-            for (let k = 0; k < 3; k++) rgb[o + k] = mix(horizon[k]!, albedo * ground[k]!, t);
+            for (let k = 0; k < 3; k++) rgb[o + k] = mix(horizon[k]!, albedo[k]! * ground[k]!, t);
         }
     }
     if (orbit > 0) {
@@ -658,6 +660,12 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
         for (let i = 0; i < rgb.length; i++) rgb[i] = mix(rgb[i]!, orbital.rgb[i]!, orbit);
     }
     return { width, height, rgb };
+}
+
+/** What the ground gives back of each channel: its Ground Albedo in its Ground Colour. */
+function groundAlbedoOf(input: SkyEnvironmentInput): [number, number, number] {
+    const albedo = clamp01(input.params('u_groundAlbedo')), c = input.ground ?? WHITE;
+    return [clamp01(albedo * c[0]), clamp01(albedo * c[1]), clamp01(albedo * c[2])];
 }
 
 const LIMB_QUADRATURE = [
@@ -670,8 +678,8 @@ function orbitalSkyPanorama(input: SkyEnvironmentInput, width: number, height: n
     const horizon = Math.acos(skyHorizonY(altitude)) / Math.PI;
     const air = radius > R_A ? Math.acos(-Math.sqrt((radius - R_A) * (radius + R_A)) / radius) / Math.PI : horizon;
     const ground = new Float64Array(3);
-    const albedo = clamp01(input.params('u_groundAlbedo'));
-    if (albedo > 0) groundIrradiance(input, [0, 0, 0], 1, ground, 0);
+    const albedo = groundAlbedoOf(input);
+    if (albedo.some((c) => c > 0)) groundIrradiance(input, [0, 0, 0], 1, ground, 0);
     const light = new Float64Array(3);
     const haze = input.params('u_haze') * (1 + clamp01(input.params('u_overcast')) * 2);
     for (let y = 0; y < height; y++) {
@@ -702,9 +710,9 @@ function orbitalSkyPanorama(input: SkyEnvironmentInput, width: number, height: n
             const u = (x + 0.5) / width, index = (y * width + x) * 3;
             for (const { v, weight, path } of rays) {
                 skyRadianceAndClouds(panoramaDirection(u, v), input, light, path, true);
-                const bounce = v > horizon ? albedo : 0;
+                const lit = v > horizon ? 1 : 0;
                 for (let c = 0; c < 3; c++) {
-                    rgb[index + c]! += (light[c]! + bounce * ground[c]! * path.transmission[c]!) * weight;
+                    rgb[index + c]! += (light[c]! + lit * albedo[c]! * ground[c]! * path.transmission[c]!) * weight;
                 }
             }
         }
@@ -846,6 +854,12 @@ export function skyHazeOf(effect: BlendedEffect): [number, number, number] {
     return c ? [c.r, c.g, c.b] : [1, 1, 1];
 }
 
+/** The colour the ground gives its light back in, as the effect resolves it: its Ground Colour. */
+export function skyGroundOf(effect: BlendedEffect): [number, number, number] {
+    const c = effect.colors.get('u_groundColor');
+    return c ? [c.r, c.g, c.b] : [1, 1, 1];
+}
+
 /** Toward the sun as the effect places it: the first directional light when it follows one, else its own azimuth and elevation. */
 export function skySunOf(params: (name: string) => number, light: [number, number, number] | null): [number, number, number] {
     if (params('u_followSun') > 0.5 && light) return light;
@@ -874,7 +888,7 @@ export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
         r(input.sun[0], 0.004), r(input.sun[1], 0.004), r(input.sun[2], 0.004),
         r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(airScaleOf(P), 0.0001), r(P('u_skyGroundKm'), 0.01), r(P('u_groundAlbedo'), 0.01), r(P('u_groundShade'), 0.01),
         Number(input.linear), Number(lowerVisible), Number(upperVisible),
-        ...(input.air ?? EARTH_AIR).map((beta) => r(beta, 0.0002)), ...(input.haze ?? WHITE_HAZE).map((c) => r(c, 0.01)),
+        ...(input.air ?? EARTH_AIR).map((beta) => r(beta, 0.0002)), ...(input.haze ?? WHITE).map((c) => r(c, 0.01)), ...(input.ground ?? WHITE).map((c) => r(c, 0.01)),
     ];
     if (lowerVisible || upperVisible) {
         const anchor = skyCloudAnchor(input);

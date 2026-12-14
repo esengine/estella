@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, vi } from 'vitest';
-import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, skyAirOf, skyHazeOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
+import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, skyAirOf, skyGroundOf, skyHazeOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
 import { projectIrradianceSH, samplePanorama } from '../src/lightmap/environmentAtlas';
 import { panoramaDirection } from '../src/lightmap/panorama';
 import { evalIrradianceSH } from '../src/lightmap/sh';
@@ -106,6 +106,21 @@ describe('sky environment', () => {
         expect(skyEnvironmentKey(gold)).not.toBe(skyEnvironmentKey(green));
         // Put back after, as the air is.
         expect(at(clear(), [0, 1, 0])).toEqual(at({ ...clear(), haze: [1, 1, 1] }, [0, 1, 0]));
+    });
+
+    it('lights what faces down in the colour of the ground, and leaves the sky above as it was', () => {
+        const effect = (entries: [string, { r: number; g: number; b: number; a: number }][]) =>
+            ({ enabled: true, uniforms: new Map<string, number>(), textures: new Map<string, string>(), colors: new Map(entries) });
+        expect(skyGroundOf(effect([]))).toEqual([1, 1, 1]);
+        const ground = skyGroundOf(effect([['u_groundColor', { r: 1, g: 0.66, b: 0.5, a: 1 }]]));
+        const toward = (panorama: ReturnType<typeof skyPanorama>, y: number) => { const c = new Float32Array(3); samplePanorama(panorama, 0.1, y, 0.1, c); return c; };
+        const grey = skyPanorama(clear(), 32), coloured = skyPanorama({ ...clear(), ground }, 32);
+        const below = toward(grey, -1), tinted = toward(coloured, -1);
+        expect(below[0]).toBeGreaterThan(0);
+        for (const [c, k] of ground.entries()) expect(tinted[c]! / below[c]!).toBeCloseTo(k, 4);
+        expect([...toward(coloured, 1)]).toEqual([...toward(grey, 1)]);
+        expect([...skyPanorama({ ...clear(), ground: [1, 1, 1] }, 32).rgb]).toEqual([...grey.rgb]);
+        expect(skyEnvironmentKey({ ...clear(), ground })).not.toBe(skyEnvironmentKey(clear()));
     });
 
     it('is a blue sky by day, bluer overhead than at the horizon', () => {
