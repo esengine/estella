@@ -7169,6 +7169,13 @@
           "range": "0–2, step 0.01"
         },
         {
+          "key": "seaRipples",
+          "type": "number",
+          "default": "0",
+          "doc": "How choppy the small ripples over the waves are. They break the sun's glint into sparkles; 0 is glass between the waves.",
+          "range": "0–2, step 0.01"
+        },
+        {
           "key": "seaShallowDepth",
           "type": "number",
           "default": "800",
@@ -7228,6 +7235,7 @@
         "seaShallowColor.a",
         "seaWaveLength",
         "seaWaveSteepness",
+        "seaRipples",
         "seaShallowDepth"
       ]
     },
@@ -11108,6 +11116,24 @@
           "key": "cameraRelative",
           "type": "boolean",
           "default": "true"
+        },
+        {
+          "key": "faceCameraForward",
+          "type": "boolean",
+          "default": "false",
+          "doc": "Face along the camera while stationary, backing up or strafing."
+        },
+        {
+          "key": "virtualMove",
+          "type": "string",
+          "default": "empty",
+          "doc": "Virtual joystick input id. Leave empty for keyboard only."
+        },
+        {
+          "key": "virtualSprint",
+          "type": "string",
+          "default": "empty",
+          "doc": "Virtual button input id for sprint."
         },
         {
           "key": "camera",

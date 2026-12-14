@@ -1305,7 +1305,7 @@ function planetSeaSphericalBed(rebased) {
   // At X ≈ 993 the water ends at about Y = -118 on the far side of its radius-1000 sphere.
   // Only the submerged shelf can tint the water. Its depth is radial, about six units.
   return { id, doc, colorSpace: 'gamma', steps: 24, ...(rebased ? { originStep: 1000 } : {}),
-    expect: [{ x: 0.5, y: 0.8, rgb: [79, 140, 138], tol: 5 }],
+    expect: [{ x: 0.5, y: 0.8, rgb: [68, 134, 133], tol: 5 }],
     twins: { pairs: [[0.5, 0.2, 0.5, 0.5]], tol: 2 },
     about: 'Planet Sea colours submerged receivers by radial depth and ignores geometry past the far side of the sea sphere' };
 }
@@ -1431,8 +1431,8 @@ function planetSeaDistantFoam() {
     .map(pair => pair.map(pixel => pixel / (SIZE - 1)));
   return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 46, stepWaitMs: 10, softwareWatchdogMs: 120_000,
     expect: [
-      { x: 84 / (SIZE - 1), y: 112 / (SIZE - 1), rgb: [140, 163, 169], tol: 5 },
-      { x: 103 / (SIZE - 1), y: 194 / (SIZE - 1), rgb: [140, 163, 169], tol: 5 },
+      { x: 84 / (SIZE - 1), y: 112 / (SIZE - 1), rgb: [117, 144, 150], tol: 5 },
+      { x: 103 / (SIZE - 1), y: 194 / (SIZE - 1), rgb: [117, 144, 150], tol: 5 },
       { x: 0.88, y: 0.5, rgb: encodeLinear8([0.58, 0.25, 0.08]), tol: 5 },
     ],
     twins: { pairs, tol: 4 },

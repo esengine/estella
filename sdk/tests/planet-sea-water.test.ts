@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { planetSeaWavePhases } from '../src/terrain/planetSea';
 import { describe, it, expect } from 'vitest';
 import { PlanetRegistry, type PlanetFacts } from '../src/terrain/planetQuery';
 import { planetGravityAt } from '../src/water/floating';
@@ -37,5 +38,23 @@ describe('the sea of a planet as water', () => {
         expect(g[0]).toBeCloseTo(-9.81, 6);
         expect(Math.abs(g[1])).toBeLessThan(1e-9);
         expect(planetGravityAt(null, 0, 0, 0)).toBeNull();
+    });
+});
+
+describe('the small ripples of a planet\'s sea', () => {
+    it('stay where they are on the sea when the render origin moves', () => {
+        const L = 2000, at = { x: 120.5, y: -40.25, z: 77.125 };
+        const origins = [{ x: 0, y: 0, z: 0 }, { x: 35_000, y: -1_250, z: 90_000 }, { x: -700_000, y: 640_000, z: 12_345 }];
+        const centre = { x: 10, y: -1_000_000, z: 250 };
+        const cells = origins.map((o) => planetSeaWavePhases({ x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z }, L).ripples
+            .map((phase, i) => (['x', 'y', 'z'] as const).map((axis) => {
+                // A place on the sea as the shader has it, from the render origin, in cells of the layer's lattice.
+                const cell = Math.fround(L * Math.fround([0.06, 0.023, 0.0085][i]!));
+                return ((((at[axis] - o[axis]) / cell + phase[axis]) % 128) + 128) % 128;
+            })));
+        for (const other of cells.slice(1)) other.forEach((layer, i) => layer.forEach((v, k) => {
+            const gap = Math.abs(v - cells[0]![i]![k]!);
+            expect(Math.min(gap, 128 - gap)).toBeLessThan(1e-3);
+        }));
     });
 });

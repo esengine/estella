@@ -438,6 +438,7 @@ sea: boolean
 seaColor: Color
 seaLevel: number
 seaOpacity: number
+seaRipples: number
 seaShallowColor: Color
 seaShallowDepth: number
 seaWaveLength: number

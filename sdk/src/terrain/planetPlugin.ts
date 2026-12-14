@@ -123,6 +123,8 @@ export interface PlanetData {
     /** The longest of the sea's waves, crest to crest, in metres, and how steep they are (0 is a mirror). */
     seaWaveLength: number;
     seaWaveSteepness: number;
+    /** How choppy the small ripples over the sea's waves are: 0 is glass between them. */
+    seaRipples: number;
     /** How deep the sea is before its bottom is lost to its colour, in metres: shallower it is clearer and paler, and it breaks white at the shore. */
     seaShallowDepth: number;
     /** How hard the planet pulls what is on it, in metres a second squared at the surface; 0 pulls nothing. Bodies are pulled toward the centre of the nearest planet that pulls (physics3d/planetGravity.ts). */
@@ -148,7 +150,7 @@ export const Planet: ComponentDef<PlanetData> = /* @__PURE__ */ defineComponent<
     // Lengths at the reference 100 units a metre (ecs/worldUnits.ts), scaled to the project's: a 4 km planet with 1.5 m cells in either kind of project.
     radius: 400000, provider: '', recipe: '', world: '', generatorVersion: 1, seed: 1, cellSize: 150, detail: 1.5,
     layerColor0: /* @__PURE__ */ rgb(0.28, 0.46, 0.2), layerColor1: /* @__PURE__ */ rgb(0.45, 0.36, 0.24), layerColor2: /* @__PURE__ */ rgb(0.93, 0.95, 0.98), layerColor3: /* @__PURE__ */ rgb(0.4, 0.38, 0.36),
-    macroScale: 9000, macroVariation: 0.35, collision: true, collisionDistance: 6400, collisionLayer: 0, friction: 0.6, gravity: 0, sea: false, seaLevel: 0, seaColor: /* @__PURE__ */ rgb(0.06, 0.28, 0.42), seaOpacity: 0.82, seaShallowColor: { r: 0.17, g: 0.63, b: 0.69, a: 0 }, seaWaveLength: 3000, seaWaveSteepness: 0.5, seaShallowDepth: 800, layers: [] as string[], tintLayers: false,
+    macroScale: 9000, macroVariation: 0.35, collision: true, collisionDistance: 6400, collisionLayer: 0, friction: 0.6, gravity: 0, sea: false, seaLevel: 0, seaColor: /* @__PURE__ */ rgb(0.06, 0.28, 0.42), seaOpacity: 0.82, seaShallowColor: { r: 0.17, g: 0.63, b: 0.69, a: 0 }, seaWaveLength: 3000, seaWaveSteepness: 0.5, seaRipples: 0, seaShallowDepth: 800, layers: [] as string[], tintLayers: false,
 }, {
     // A planet's lengths are world units: its defaults were written in metres for a project of a unit a metre, and in a project of a hundred
     // a metre (the default) a new planet was forty metres across with centimetre cells.
@@ -176,6 +178,7 @@ export const Planet: ComponentDef<PlanetData> = /* @__PURE__ */ defineComponent<
         seaShallowColor: { category: 'Sea', tooltip: 'The colour of the water over a shallow bottom, where it is clear: turquoise over sand, darker deep down in the sea colour. With alpha 0 it is worked out from the sea colour.' },
         seaWaveLength: { min: 0.1, category: 'Sea', tooltip: 'The longest of the waves, crest to crest, in world units. Shorter trains ride on it.' },
         seaWaveSteepness: { min: 0, max: 2, step: 0.01, category: 'Sea', tooltip: 'How steep the waves are: 0 is a mirror.' },
+        seaRipples: { min: 0, max: 2, step: 0.01, category: 'Sea', tooltip: 'How choppy the small ripples over the waves are. They break the sun\'s glint into sparkles; 0 is glass between the waves.' },
         seaShallowDepth: { min: 0.01, category: 'Sea', tooltip: 'How deep the water is before its bottom is lost to its colour, in world units. Shallower, it is clearer and paler, and it breaks white along the shore.' },
         gravity: { min: 0, category: 'Physics', tooltip: 'How hard the planet pulls bodies toward its centre, in metres a second squared at the surface (9.81 is the Earth\'s). Needs 3D physics; the world\'s own gravity is taken off the bodies it pulls.' },
         layers: { category: 'Layers', tooltip: 'The terrain layers (.esterrainlayer, up to four) the ground is drawn with, in the order the paint weighs them, each read on the planes of the world\'s axes. Empty draws the four layer colours.' },
@@ -966,11 +969,12 @@ export class PlanetPlugin implements Plugin {
                  && last.centre.y === relative.y && last.centre.z === relative.z) return;
         sea.frame = { centre: relative, waveLength };
         const { material } = sea;
-        const { warpFoam, waves, fifthWave } = planetSeaWavePhases(relative, waveLength);
+        const { warpFoam, waves, fifthWave, ripples } = planetSeaWavePhases(relative, waveLength);
         Material.setUniform(material, 'u_planetCenter', { ...relative, w: 1 });
         Material.setUniform(material, 'u_seaWarpFoamPhase', warpFoam);
         Material.setUniform(material, 'u_seaWavePhase', waves);
         Material.setUniform(material, 'u_seaWavePhaseFifth', fifthWave);
+        ripples.forEach((phase, i) => Material.setUniform(material, `u_seaRipplePhase${i}`, phase));
     }
 
     private acquireSeaMesh(assets: AssetsData, cap: boolean): SeaMesh | null {
@@ -1049,6 +1053,7 @@ export class PlanetPlugin implements Plugin {
         Material.setUniform(sea.material, 'u_seaRadius', r);
         Material.setUniform(sea.material, 'u_waveLength', d.seaWaveLength);
         Material.setUniform(sea.material, 'u_waveSteepness', d.seaWaveSteepness);
+        Material.setUniform(sea.material, 'u_ripples', d.seaRipples);
         Material.setUniform(sea.material, 'u_shallowDepth', d.seaShallowDepth);
     }
 
@@ -1122,11 +1127,12 @@ export class PlanetPlugin implements Plugin {
             const last = lake.frame;
             if (!last || last.waveLength !== d.seaWaveLength || last.centre.x !== relative.x || last.centre.y !== relative.y || last.centre.z !== relative.z) {
                 lake.frame = { centre: relative, waveLength: d.seaWaveLength };
-                const { warpFoam, waves, fifthWave } = planetSeaWavePhases(relative, d.seaWaveLength);
+                const { warpFoam, waves, fifthWave, ripples } = planetSeaWavePhases(relative, d.seaWaveLength);
                 Material.setUniform(lake.material, 'u_planetCenter', { ...relative, w: 1 });
                 Material.setUniform(lake.material, 'u_seaWarpFoamPhase', warpFoam);
                 Material.setUniform(lake.material, 'u_seaWavePhase', waves);
                 Material.setUniform(lake.material, 'u_seaWavePhaseFifth', fifthWave);
+                ripples.forEach((phase, i) => Material.setUniform(lake.material, `u_seaRipplePhase${i}`, phase));
             }
             Material.setUniform(lake.material, 'u_seaColor', { x: c.r, y: c.g, z: c.b, w: 1 });
             Material.setUniform(lake.material, 'u_seaOpacity', d.seaOpacity);
@@ -1134,6 +1140,7 @@ export class PlanetPlugin implements Plugin {
             Material.setUniform(lake.material, 'u_seaRadius', lake.radius);
             Material.setUniform(lake.material, 'u_waveLength', d.seaWaveLength);
             Material.setUniform(lake.material, 'u_waveSteepness', d.seaWaveSteepness);
+            Material.setUniform(lake.material, 'u_ripples', d.seaRipples);
             Material.setUniform(lake.material, 'u_shallowDepth', d.seaShallowDepth);
         }
     }

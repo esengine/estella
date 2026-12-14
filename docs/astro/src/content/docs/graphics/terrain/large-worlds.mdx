@@ -49,7 +49,8 @@ is a handful of coarse nodes. The same ground is drawn from the surface and from
 | `gravity` | Pull toward the centre at the surface, in m/s² (9.81 is Earth's). 0 (default) pulls nothing. Requires 3D physics. |
 | `sea`, `seaLevel`, `seaColor`, `seaOpacity` | Whether the planet has a sea, its height above the radius (metres), its colour, and its opacity (0–1). |
 | `seaWaveLength`, `seaWaveSteepness` | Longest wave, crest to crest, in metres (shorter trains ride on it), and wave steepness (0 is a mirror). |
-| `seaShallowDepth` | Depth in metres at which the bottom is lost to the water colour. Shallower water is clearer and paler and breaks white along the shore. |
+| `seaRipples` | How choppy the small ripples over the waves are (0–2). They break the sun's glint into sparkles and the sky's reflection into streaks. 0 (default) is glass between the waves. |
+| `seaShallowDepth` | Depth in metres at which the bottom is lost to the water colour. Shallower water is clearer and paler; lines of foam run in over its inner fifth and break white at the shore. |
 
 The quality level's **Planet draw levels** (12 at High, 11 at Medium, 10 at Low) caps how many tree levels are drawn
 below a whole face. Collision and queries keep the authored `cellSize`.

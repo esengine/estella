@@ -11,7 +11,7 @@
  *          rise and fall: the sphere's mesh is far too coarse to carry a wave, and the flat water's displacement, ripples and caustics are not here.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
-import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_DETAIL_VISIBILITY_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import { HASH13_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_DETAIL_VISIBILITY_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import type { Vec3, Vec4 } from '../types';
 import { lakeTangents, type PlanetLake } from './planetProvider';
 
@@ -31,8 +31,20 @@ const SEA_WAVES = [
     return { ...wave, direction: wave.direction.map(value => Math.fround(value / length)) };
 });
 
+/**
+ * The small ripples over the waves: layers of noise on a lattice fixed to the sea, each drifting its own way. `size` is a lattice cell, as a
+ * share of the longest wave, and `drift` how many of them it goes in a second.
+ */
+const SEA_RIPPLES = [
+    { size: 0.06, strength: 1.0, drift: [0.21, 0.13, -0.17] },
+    { size: 0.023, strength: 0.75, drift: [-0.37, 0.19, 0.29] },
+    { size: 0.0085, strength: 0.55, drift: [0.33, -0.61, 0.47] },
+] as const;
+/** Cells after which a ripple's lattice repeats, so its phase at the render origin is a small number. */
+const SEA_RIPPLE_PERIOD = 128;
+
 /** Phases at the render origin in the sea's own coordinates, reduced before conversion to float uniforms. */
-export function planetSeaWavePhases(relativeCentre: Vec3, waveLength: number): { warpFoam: Vec4; waves: Vec4; fifthWave: number } {
+export function planetSeaWavePhases(relativeCentre: Vec3, waveLength: number): { warpFoam: Vec4; waves: Vec4; fifthWave: number; ripples: Vec4[] } {
     const length = Math.fround(Math.max(waveLength, 1e-3));
     const span = (scale: number): number => Math.fround(length * Math.fround(scale));
     const phase = (distance: number, period: number): number => ((distance % period) / period) * TAU;
@@ -48,6 +60,13 @@ export function planetSeaWavePhases(relativeCentre: Vec3, waveLength: number): {
         },
         waves: { x: first!, y: second!, z: third!, w: fourth! },
         fifthWave: fifth!,
+        ripples: SEA_RIPPLES.map(({ size }) => {
+            const cell = span(size), cells = (value: number): number => {
+                const at = (-value / cell) % SEA_RIPPLE_PERIOD;
+                return at < 0 ? at + SEA_RIPPLE_PERIOD : at;
+            };
+            return { x: cells(relativeCentre.x), y: cells(relativeCentre.y), z: cells(relativeCentre.z), w: 0 };
+        }),
     };
 }
 
@@ -153,6 +172,9 @@ function planetSeaSource(): string {
         const originPhase = index < 4 ? `u_seaWavePhase.${'xyzw'[index]}` : 'u_seaWavePhaseFifth';
         return `${number(strength)} * seaWave(q, vec3(${direction.join(', ')}), L * ${number(length)}, ${speed}, ${number(phase)} + ${originPhase}, dx, dy)`;
     }).join('\n        + ');
+    const ripples = SEA_RIPPLES.map(({ size, strength, drift }, index) =>
+        `seaRipple(q, L * ${number(size)}, u_seaRipplePhase${index}.xyz + vec3(${drift.join(', ')}) * u_time.x, ${number(strength)}, dx, dy, ripple, lace);`,
+    ).join('\n    ');
     return `#pragma shader "Planet Sea"
 #pragma version 300 es
 #pragma domain Lit
@@ -171,10 +193,15 @@ function planetSeaSource(): string {
 #pragma param u_seaWarpFoamPhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaWavePhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaWavePhaseFifth float default(0) ui(hidden)
+#pragma param u_seaRipplePhase0 vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_seaRipplePhase1 vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_seaRipplePhase2 vec4 default(0,0,0,0) ui(hidden)
 // The longest of the waves, crest to crest, in metres, and how steep they are (0 is a mirror).
 #pragma param u_waveLength float default(30) range(0.1,10000)
 #pragma param u_waveSteepness float default(0.5) range(0,2) ui(slider)
-// How deep the water is before the bottom is lost to its colour, in metres: shallower, it is clearer and paler, and it breaks white where it meets the ground.
+// How choppy the small ripples on them are: they break the sun's glint into sparkles and the sky's reflection into streaks. 0 is glass between the waves.
+#pragma param u_ripples float default(0) range(0,2) ui(slider)
+// How deep the water is before the bottom is lost to its colour, in metres: shallower, it is clearer and paler, and lines of foam run in over it and break white where it meets the ground.
 #pragma param u_shallowDepth float default(8) range(0.01,10000)
 #pragma param u_foam float default(0.7) range(0,1) ui(slider)
 // What stands behind the sea, where the frame has it: how far through the water the bottom is.
@@ -230,6 +257,28 @@ vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, vec3
     return way * (cos((dot(way, p) / crest) * ${TAU} + u_time.x * speed + phase) * keep);
 }
 
+${HASH13_GLSL}
+float seaCorner(highp vec3 cell) { return hash13(mod(cell, ${SEA_RIPPLE_PERIOD}.0)); }
+// Value noise (w, 0 to 1) and how it rises (xyz), on a lattice that repeats.
+vec4 seaNoise(highp vec3 x) {
+    highp vec3 i = floor(x);
+    vec3 f = x - i;
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float a = seaCorner(i), b = seaCorner(i + vec3(1.0, 0.0, 0.0)), c = seaCorner(i + vec3(0.0, 1.0, 0.0)), d = seaCorner(i + vec3(1.0, 1.0, 0.0));
+    float e = seaCorner(i + vec3(0.0, 0.0, 1.0)), g = seaCorner(i + vec3(1.0, 0.0, 1.0)), h = seaCorner(i + vec3(0.0, 1.0, 1.0)), k = seaCorner(i + vec3(1.0));
+    float k1 = b - a, k2 = c - a, k3 = e - a, k4 = a - b - c + d, k5 = a - c - e + h, k6 = a - b - e + g, k7 = -a + b + c - d + e - g - h + k;
+    return vec4(du * vec3(k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z, k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x, k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y),
+        a + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z);
+}
+// One layer of ripples, while the pixel can tell its cells apart. The lace is where the noise crosses its middle: thin lines that join up.
+void seaRipple(highp vec3 at, float cell, highp vec3 phase, float strength, vec3 dx, vec3 dy, inout vec3 slope, inout float lace) {
+    float keep = waterDetailVisibility(max(length(dx), length(dy)) / (cell * 2.0));
+    if (keep <= 0.01) return;
+    vec4 n = seaNoise(at / cell + phase);
+    slope += n.xyz * (strength * keep);
+    lace += (0.5 - abs(n.w - 0.5) * 4.0) * strength * keep;
+}
+
 float seaReceiverDepth(vec3 position, vec3 up, vec3 view, float through) {
     if (u_planetCenter.w < 0.5) return through * max(dot(up, view), 0.08);
     vec3 fromCenter = position - u_planetCenter.xyz;
@@ -262,9 +311,16 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Differentiate the two terms separately so adding them on a large sphere keeps the small warp gradients.
     highp vec3 dx = dFdx(p) + dFdx(warp), dy = dFdy(p) + dFdy(warp);
     vec3 slope = ${waves};
+    vec3 ripple = vec3(0.0);
+    // What the foam is torn by: lines over the water, 0 on the mean.
+    float lace = 0.0;
+    ${ripples}
     // Along the surface only: what of a slope points out of the sphere is height, not lean.
     slope -= up * dot(slope, up);
-    highp vec3 N = normalize(up - slope * (0.22 * u_waveSteepness));
+    ripple -= up * dot(ripple, up);
+    // Ripples come in patches, as gusts lay them.
+    float gusts = 0.65 + 0.35 * sin((warp.x + 1.7 * warp.y) / (0.35 * L) * 2.2);
+    highp vec3 N = normalize(up - slope * (0.22 * u_waveSteepness) - ripple * (0.12 * u_ripples * gusts));
     highp vec3 V = viewDirection(P);
     // Seen from under the water: the sky comes through a window overhead (within the critical angle, some 49 degrees from straight up) and
     // past it the surface mirrors the water below, dark. The underwater effect fogs it with the rest of what is seen down there.
@@ -295,17 +351,24 @@ ${SCENE_LOG_DEPTH_GLSL}
     if (bottom.a < 0.75 && bottom.g < 0.5) {
         float through = sceneDistance(bottom) - distanceToEye(P);
         // At a multisampled silhouette, the resolved receiver can be in front of the visible water samples.
-        float depth = through >= 0.0 ? seaReceiverDepth(P, up, V, through) : -1.0;
+        // Only just in front it is the shore itself, where the water has no depth left: taken for open sea it drew a dark line round every beach.
+        float band = max(u_shallowDepth * ${SEA_FOAM_DEPTH_FRACTION}, 1e-3);
+        float depth = through >= 0.0 ? seaReceiverDepth(P, up, V, through) : through > -0.5 * band ? 0.0 : -1.0;
         if (depth >= 0.0) {
-            float band = max(u_shallowDepth * ${SEA_FOAM_DEPTH_FRACTION}, 1e-3);
             shallow = exp(-depth / max(u_shallowDepth, 1e-3) * 2.2);
-            float edge = 1.0 - smoothstep(0.0, band, depth);
+            float offshore = min(depth / band, 1.0);
             // Resolve the variation where the pixel can see it and keep the mean foam farther away.
             vec3 foamDirection = vec3(${SEA_FOAM_DIRECTION.join(', ')});
             float foamScale = L * ${SEA_FOAM_LENGTH};
             float keep = seaCrestVisibility(foamDirection, foamScale * ${TAU}, dx, dy);
-            float surge = 0.6 + 0.4 * keep * sin(dot(q, foamDirection) / foamScale + u_seaWarpFoamPhase.w + u_time.x * 1.3);
-            foam = edge * surge * u_foam;
+            float surge = keep * sin(dot(q, foamDirection) / foamScale + u_seaWarpFoamPhase.w + u_time.x * 1.3);
+            // The water's own edge is white. Past it the foam is what each wave leaves as it runs in: a line with a sharp front toward the
+            // shore and a trail behind, fainter the deeper the water, torn into lace by the ripples.
+            float run = fract(sqrt(offshore) * 2.6 + u_time.x * 0.14 + 0.22 * surge);
+            float line = smoothstep(0.0, 0.07, run) * (1.0 - smoothstep(0.07, 0.45, run));
+            float body = max(1.0 - smoothstep(0.0, 0.055, offshore - 0.015 * surge), 0.72 * line * (1.0 - offshore));
+            float torn = smoothstep(0.3, 0.8, body + 0.34 * lace);
+            foam = mix(0.35 * (1.0 - smoothstep(0.0, 0.6, offshore)), torn, keep) * u_foam;
         }
     }
 #endif
