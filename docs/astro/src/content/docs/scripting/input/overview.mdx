@@ -89,6 +89,15 @@ const jump = defineSystem([Query(Mut(CharacterController2D)), Res(Input)], (play
 
 ## Touch gestures
 
+For a custom HUD, read `input.getTouchesStarted()` and `input.getTouchesEnded()` once per frame.
+Each list preserves event order even if the host recycles a finger ID within the frame.
+Hit-test each press at its original coordinates. To start dragging, call `input.getTouch(press.id, press)`
+in that frame. It returns `null` if that contact has already ended, even if another finger now has the same ID.
+Keep the returned point while `input.getTouch(point.id) === point`. Its coordinates update in place.
+On cancellation, drop the drag without triggering a release action.
+
+For a swipe that starts and ends between samples, the detector uses the frame duration to estimate speed.
+
 `GestureDetector` converts raw touches into tap, long-press, swipe and pinch callbacks. It is constructed over the
 `Input` resource and updated from a system:
 

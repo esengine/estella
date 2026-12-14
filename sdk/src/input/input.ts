@@ -10,7 +10,7 @@ import { InputBinding } from '../platform/listeners';
 import type { GamepadSnapshot, InputEventCallbacks } from '../platform/types';
 import { inputRouter } from './inputRouter';
 import { cancelPrimaryPointer, takePrimaryPointerCancellation } from './pointerCancellation';
-import { recordTouchEnd } from './touchEdges';
+import { appendTouchEdge, cancelTouchStart, clearTouchEdges, recordTouchEnd, touchPresses, touchReleases } from './touchEdges';
 import { recordActionEdge, discardActionEdges, clearActionEdges, beginFixedActionEdges, endFixedActionEdges, cancelActionEdges } from './actionEdges';
 import type { Vec2 } from '../types';
 import { RuntimeConfig } from '../defaults';
@@ -119,9 +119,8 @@ const ZERO_VIRTUAL: Vec2 = { x: 0, y: 0 };
 /**
  * This frame's raw input — the layer under {@link defineInputMap}'s named actions.
  *
- * `@beta`: per-frame touch state is reachable only as the raw `touches` /
- * `touchesStarted` / `touchesEnded` maps, so freezing it freezes two gaps in that
- * representation — no accessor for started/ended, and no write door at all.
+ * Use getTouchesStarted() and getTouchesEnded() for ordered edges. The raw
+ * maps index only the latest contact for each host id.
  *
  * @beta
  */
@@ -148,10 +147,6 @@ export class InputState {
     /** Fingers lifted this frame, at the position they lifted AT — a release is
      *  hit-tested where it happened, and the live `touches` no longer hold it. */
     touchesEnded = new Map<number, TouchPoint>();
-    /** @internal Earlier taps of a reused id that also ended this frame, oldest
-     *  first. `touchesEnded` keeps only the last gesture per id, so without these
-     *  a second tap within one frame overwrote the first and its click was lost. */
-    touchesEndedBefore: TouchPoint[] = [];
 
     // Fixed-timestep edge mirrors: render edges clear once per frame, but FixedUpdate runs 0..n steps a frame, so a
     // fixed system reading them drops or doubles presses. These fill with the render edges and clear per step
@@ -254,8 +249,10 @@ export class InputState {
     }
 
     /** The live point is updated in place until release or cancellation. A new
-     * contact gets a new object even when the host immediately reuses its id. */
-    getTouch(id: number): TouchPoint | null {
+     * contact gets a new object even when the host immediately reuses its id.
+     * Pass a press from getTouchesStarted() to match only that contact this frame. */
+    getTouch(id: number, press?: TouchPoint): TouchPoint | null {
+        if (press && this.touchesStarted.get(id) !== press) return null;
         return this.touches.get(id) ?? null;
     }
 
@@ -265,12 +262,12 @@ export class InputState {
 
     /** Fingers that went down this frame. */
     getTouchesStarted(): TouchPoint[] {
-        return [...this.touchesStarted.values()];
+        return [...touchPresses(this)];
     }
 
     /** Fingers that came up this frame, at the position they came up at. */
     getTouchesEnded(): TouchPoint[] {
-        return [...this.touchesEnded.values()];
+        return [...touchReleases(this)];
     }
 
     /** Retire a touch after a normal release, retaining its position and press edge. */
@@ -278,9 +275,7 @@ export class InputState {
         const point = this.touches.get(id) ?? { id, x: 0, y: 0 };
         recordTouchEnd(point, this.touchesStarted.get(id));
         this.touches.delete(id);
-        const earlier = this.touchesEnded.get(id);
-        if (earlier) this.touchesEndedBefore.push(earlier);
-        this.touchesEnded.set(id, point);
+        appendTouchEdge(this.touchesEnded, point);
     }
 
     // — Multi-touch —
@@ -320,9 +315,7 @@ export class InputState {
         this.soleTouch_ = down[0] ?? null;
         for (const id of down.slice(1)) {
             inputRouter.dispatchTouchCancel(id);
-            this.touches.delete(id);
-            this.touchesStarted.delete(id);
-            this.touchesEnded.delete(id);
+            cancelTouchStart(this, id);
             this.ignoredTouches_.add(id);
         }
     }
@@ -591,9 +584,8 @@ export class InputState {
         this.scrollDeltaY = 0;
         this.mouseDeltaX = 0;
         this.mouseDeltaY = 0;
-        this.touchesStarted.clear();
-        this.touchesEnded.clear();
-        this.touchesEndedBefore.length = 0;
+        clearTouchEdges(this.touchesStarted);
+        clearTouchEdges(this.touchesEnded);
     }
 
     /** Enter a fixed-timestep step: keyboard/mouse edge queries now read the fixed
@@ -798,7 +790,7 @@ export function inputEventCallbacks(state: InputState): InputEventCallbacks {
             if (inputRouter.dispatchTouchStart(id, x, y)) return;
             const point = { id, x, y };
             state.touches.set(id, point);
-            state.touchesStarted.set(id, { ...point });
+            appendTouchEdge(state.touchesStarted, { ...point });
         },
         onTouchMove(id, x, y) {
             if (executionOwners.has(state)) return;
@@ -824,9 +816,7 @@ export function inputEventCallbacks(state: InputState): InputEventCallbacks {
             if (executionOwners.has(state)) return;
             if (state.touchIgnored(id, true)) return;
             inputRouter.dispatchTouchCancel(id);
-            state.touches.delete(id);
-            state.touchesStarted.delete(id);
-            state.touchesEnded.delete(id);
+            cancelTouchStart(state, id);
             if (primary === true || (primary === undefined && state.touches.size === 0)) {
                 discardMouse(0);
                 cancelPrimaryPointer(state);

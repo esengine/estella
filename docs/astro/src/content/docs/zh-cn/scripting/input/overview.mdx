@@ -81,6 +81,15 @@ const jump = defineSystem([Query(Mut(CharacterController2D)), Res(Input)], (play
 
 ## 触摸手势
 
+自定义 HUD 可以每帧读取一次 `input.getTouchesStarted()` 和 `input.getTouchesEnded()`。
+即使系统在同一帧内复用触摸编号，两个列表也各自保留事件发生的顺序。
+用每次按下时的原始坐标判断命中了哪个按钮。要开始拖动，在当帧调用 `input.getTouch(press.id, press)`。
+如果这次触摸已经结束，即使另一根手指使用了相同编号，也会返回 `null`。
+只要 `input.getTouch(point.id) === point`，就可以继续读取这个触点实时更新的坐标。
+触摸取消时直接结束拖动，避免触发松手操作。
+
+如果一次滑动在两次采样之间完成，手势识别器会用当前帧的时长估算滑动速度。
+
 `GestureDetector` 将原始触摸转换为点击、长按、滑动与捏合回调。它基于 `Input` 资源构造，并在系统中更新：
 
 ```typescript

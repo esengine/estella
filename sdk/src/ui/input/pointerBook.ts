@@ -17,7 +17,7 @@
 import type { Entity, Vec2 } from '../../types';
 import { mousePressPoint, type InputState } from '../../input/input';
 import { takePrimaryPointerCancellation } from '../../input/pointerCancellation';
-import { touchEndPress } from '../../input/touchEdges';
+import { touchEndPress, touchReleases } from '../../input/touchEdges';
 
 /** One pointer this frame. `hovers` is false for a finger that is not down: a
  *  finger is over a control only while it touches the glass. */
@@ -64,7 +64,7 @@ export const MOUSE_POINTER = -1;
  */
 export function uiPointersOf(input: InputState): UiPointerSample[] {
     const pointers: UiPointerSample[] = [];
-    if (input.touches.size > 0 || input.touchesEnded.size > 0 || input.touchesEndedBefore.length > 0) {
+    if (input.touches.size > 0 || input.touchesEnded.size > 0) {
         const pushEnded = (t: { id: number; x: number; y: number }): void => {
             const pressAt = touchEndPress(t, input.touchesStarted.get(t.id));
             pointers.push({
@@ -72,21 +72,13 @@ export function uiPointersOf(input: InputState): UiPointerSample[] {
                 pressed: pressAt !== undefined, released: true, hovers: false, pressAt,
             });
         };
-        // Taps that a later gesture of the same id followed within this frame, in
-        // the order they happened, each a press and a release of its own.
-        for (const t of input.touchesEndedBefore) pushEnded(t);
+        // Release each old capture before a replacement can reuse its id.
+        for (const t of touchReleases(input)) pushEnded(t);
         for (const t of input.touches.values()) {
-            // A recycled id still owes the previous gesture its release before
-            // this gesture captures a control.
-            const ended = input.touchesEnded.get(t.id);
-            if (ended) pushEnded(ended);
             pointers.push({
                 id: t.id, x: t.x, y: t.y, down: true,
                 pressed: input.touchesStarted.has(t.id), released: false, hovers: true, pressAt: input.touchesStarted.get(t.id),
             });
-        }
-        for (const t of input.touchesEnded.values()) {
-            if (!input.touches.has(t.id)) pushEnded(t);
         }
         return pointers;
     }

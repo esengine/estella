@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { GestureDetector, type SwipeDirection } from '../src/input/gesture';
-import { InputState } from '../src/input/input';
+import { InputState, inputEventCallbacks } from '../src/input/input';
+import { createPrimaryPointer } from '../src/platform/primaryPointer';
 
 describe('GestureDetector', () => {
     let input: InputState;
@@ -11,6 +12,63 @@ describe('GestureDetector', () => {
     beforeEach(() => {
         input = new InputState();
         gesture = new GestureDetector(input);
+    });
+
+    it('finishes the old tap without retiring the replacement long press', () => {
+        const fingers = createPrimaryPointer(inputEventCallbacks(input));
+        gesture.onTap = vi.fn();
+        gesture.onLongPress = vi.fn();
+        fingers.start(3, 10, 20);
+        gesture.update(.016);
+        input.clearFrameState();
+        fingers.end(3);
+        fingers.start(3, 150, 30);
+        gesture.update(.016);
+        expect(gesture.onTap).toHaveBeenCalledWith(10, 20);
+        input.clearFrameState();
+        gesture.update(.5);
+        expect(gesture.onLongPress).toHaveBeenCalledWith(150, 30);
+    });
+
+    it('reports every release in order across reused ids and a cancelled replacement', () => {
+        const fingers = createPrimaryPointer(inputEventCallbacks(input));
+        const taps: number[] = [];
+        gesture.onTap = x => taps.push(x);
+        for (const [id, x] of [[1, 10], [2, 20], [2, 30], [1, 40]]) {
+            fingers.start(id, x, 0);
+            fingers.end(id);
+        }
+        fingers.start(1, 50, 0);
+        fingers.cancel(1);
+        gesture.update(.016);
+        expect(taps).toEqual([10, 20, 30, 40]);
+        expect(input.getTouchesStarted().map(t => t.x)).toEqual(taps);
+        expect(input.getTouchesEnded().map(t => t.x)).toEqual(taps);
+        input.clearFrameState();
+        expect(input.getTouchesStarted()).toEqual([]);
+        expect(input.getTouchesEnded()).toEqual([]);
+    });
+
+    it('uses the final host position even when no move arrived before release', () => {
+        const fingers = createPrimaryPointer(inputEventCallbacks(input));
+        gesture.onTap = vi.fn();
+        gesture.onSwipe = vi.fn();
+        fingers.start(0, 150, 200);
+        fingers.end(0, 50, 200);
+        gesture.update(.1);
+        expect(gesture.onTap).not.toHaveBeenCalled();
+        expect(gesture.onSwipe).toHaveBeenCalledWith('left', 1000);
+    });
+
+    it('associates a live drag only with its own press edge', () => {
+        const fingers = createPrimaryPointer(inputEventCallbacks(input));
+        fingers.start(7, 10, 0);
+        fingers.end(7);
+        fingers.start(7, 70, 0);
+        fingers.move(7, 80, 0);
+        const [tap, drag] = input.getTouchesStarted();
+        expect(input.getTouch(7, tap)).toBeNull();
+        expect(input.getTouch(7, drag)).toEqual({ id: 7, x: 80, y: 0 });
     });
 
     describe('tap', () => {
@@ -23,8 +81,7 @@ describe('GestureDetector', () => {
             gesture.update(0.016);
             input.clearFrameState();
 
-            input.touches.delete(0);
-            input.touchesEnded.set(0, { id: 0, x: 0, y: 0 });
+            input.endTouch(0);
             gesture.update(0.016);
 
             expect(onTap).toHaveBeenCalledWith(100, 100);
@@ -44,8 +101,7 @@ describe('GestureDetector', () => {
             gesture.update(0.016);
             input.clearFrameState();
 
-            input.touches.delete(0);
-            input.touchesEnded.set(0, { id: 0, x: 0, y: 0 });
+            input.endTouch(0);
             gesture.update(0.016);
 
             expect(onTap).not.toHaveBeenCalled();
@@ -66,8 +122,7 @@ describe('GestureDetector', () => {
             gesture.update(0.1);
             input.clearFrameState();
 
-            input.touches.delete(0);
-            input.touchesEnded.set(0, { id: 0, x: 0, y: 0 });
+            input.endTouch(0);
             gesture.update(0.016);
 
             expect(onSwipe).toHaveBeenCalledWith('right', expect.any(Number));

@@ -6377,7 +6377,6 @@ static prototype: InputRouter
 @internal cancelVirtualSources: () => void
 @internal forgetTouches: () => void
 @internal touchIgnored: (id: number, retiring?: boolean) => boolean
-@internal touchesEndedBefore: TouchPoint[]
 beginFixedStep: () => void
 clearFrameState: () => void
 clearVirtual: () => void
@@ -6392,7 +6391,7 @@ getGamepads: () => number[]
 getMouseDelta: () => { x: number; y: number; }
 getMousePosition: () => { x: number; y: number; }
 getScrollDelta: () => { x: number; y: number; }
-getTouch: (id: number) => TouchPoint | null
+getTouch: (id: number, press?: TouchPoint) => TouchPoint | null
 getTouchCount: () => number
 getTouches: () => TouchPoint[]
 getTouchesEnded: () => TouchPoint[]

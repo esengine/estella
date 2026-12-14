@@ -196,7 +196,21 @@ describe('the pointer set a frame of input makes', () => {
         expect(kinds(events, BUTTON_A)).toEqual(['press', 'release', 'click']);
         expect(kinds(events, BUTTON_B)).toEqual(['hoverEnter', 'press']);
         expect(book.pressedByPointer(3)).toBe(BUTTON_B);
-    });    it('clicks every tap of a reused id that lands and lifts within one frame', () => {
+    });
+
+    it('dispatches interleaved taps in release order even if the next contact cancels', () => {
+        const input = new InputState(), callbacks = inputEventCallbacks(input), book = new UiPointerBook();
+        for (const [id, x] of [[1, 10], [2, 150], [2, 20], [1, 160]]) {
+            callbacks.onTouchStart!(id, x, 0);
+            callbacks.onTouchEnd!(id);
+        }
+        callbacks.onTouchStart!(1, 50, 0);
+        callbacks.onTouchCancel!(1);
+        const events = book.step(uiPointersOf(input), screen, () => true);
+        expect(events.filter(e => e.kind === 'click').map(e => e.entity)).toEqual([BUTTON_A, BUTTON_B, BUTTON_A, BUTTON_B]);
+    });
+
+    it('clicks every tap of a reused id that lands and lifts within one frame', () => {
         const input = new InputState(), callbacks = inputEventCallbacks(input), book = new UiPointerBook();
         // Three whole taps on one id before the frame samples them: a slow frame on a phone, or a test host.
         callbacks.onTouchStart!(0, 10, 0); callbacks.onTouchEnd!(0);

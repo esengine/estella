@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import type { InputState } from './input';
+import type { InputState, TouchPoint } from './input';
+import { touchEndPress, touchReleases } from './touchEdges';
 
 export type SwipeDirection = 'left' | 'right' | 'up' | 'down';
 
@@ -14,7 +15,6 @@ const LONG_PRESS_MAX_MOVE = 10;
 interface TouchTrack {
     startX: number;
     startY: number;
-    startTime: number;
     elapsed: number;
     maxDist: number;
     longPressFired: boolean;
@@ -22,7 +22,7 @@ interface TouchTrack {
 
 export class GestureDetector {
     private input_: InputState;
-    private tracks_ = new Map<number, TouchTrack>();
+    private tracks_ = new WeakMap<TouchPoint, TouchTrack>();
     private prevPinchDist_ = 0;
 
     onTap: ((x: number, y: number) => void) | null = null;
@@ -35,47 +35,33 @@ export class GestureDetector {
     }
 
     update(dt: number): void {
-        this.processStarts_();
+        for (const point of touchReleases(this.input_)) {
+            const press = touchEndPress(point, this.input_.touchesStarted.get(point.id));
+            const track = this.tracks_.get(point) ?? (press && this.begin_(press));
+            if (track) this.finish_(track, point, dt);
+            this.tracks_.delete(point);
+        }
         this.processActive_(dt);
-        this.processEnds_();
         this.processPinch_();
     }
 
-    private processStarts_(): void {
-        for (const [id, touch] of this.input_.touchesStarted) {
-            this.tracks_.set(id, {
-                startX: touch.x,
-                startY: touch.y,
-                startTime: 0,
-                elapsed: 0,
-                maxDist: 0,
-                longPressFired: false,
-            });
-        }
-
-        if (this.input_.touchesStarted.size > 0 && this.input_.touches.size === 2) {
-            const ids = [...this.input_.touches.keys()];
-            const t0 = this.input_.touches.get(ids[0])!;
-            const t1 = this.input_.touches.get(ids[1])!;
-            this.prevPinchDist_ = Math.hypot(t1.x - t0.x, t1.y - t0.y);
-        }
+    private begin_(press: TouchPoint): TouchTrack {
+        return { startX: press.x, startY: press.y, elapsed: 0, maxDist: 0, longPressFired: false };
     }
 
-    private lastPositions_ = new Map<number, { x: number; y: number }>();
-
     private processActive_(dt: number): void {
-        for (const [id, track] of this.tracks_) {
-            const touch = this.input_.touches.get(id);
-            if (!touch) continue;
-
+        for (const touch of this.input_.touches.values()) {
+            let track = this.tracks_.get(touch);
+            if (!track) {
+                const press = this.input_.touchesStarted.get(touch.id);
+                if (!press) continue;
+                track = this.begin_(press);
+                this.tracks_.set(touch, track);
+                this.prevPinchDist_ = 0;
+            }
             track.elapsed += dt;
-            this.lastPositions_.set(id, { x: touch.x, y: touch.y });
-
-            const dx = touch.x - track.startX;
-            const dy = touch.y - track.startY;
-            const dist = Math.hypot(dx, dy);
-            if (dist > track.maxDist) track.maxDist = dist;
-
+            const dist = Math.hypot(touch.x - track.startX, touch.y - track.startY);
+            track.maxDist = Math.max(track.maxDist, dist);
             if (!track.longPressFired &&
                 track.elapsed >= LONG_PRESS_DURATION &&
                 track.maxDist < LONG_PRESS_MAX_MOVE &&
@@ -86,37 +72,22 @@ export class GestureDetector {
         }
     }
 
-    private processEnds_(): void {
-        for (const id of this.input_.touchesEnded.keys()) {
-            const track = this.tracks_.get(id);
-            if (!track) continue;
-
-            if (track.elapsed < TAP_MAX_DURATION && track.maxDist < TAP_MAX_DISTANCE) {
-                this.onTap?.(track.startX, track.startY);
-            } else if (track.maxDist >= SWIPE_MIN_DISTANCE) {
-                const last = this.lastPositions_.get(id);
-                const endX = last?.x ?? track.startX;
-                const endY = last?.y ?? track.startY;
-
-                const dx = endX - track.startX;
-                const dy = endY - track.startY;
-                const dist = Math.hypot(dx, dy);
-                const speed = track.elapsed > 0 ? dist / track.elapsed : 0;
-
-                if (dist >= SWIPE_MIN_DISTANCE && speed >= SWIPE_MIN_SPEED) {
-                    let direction: SwipeDirection;
-                    if (Math.abs(dx) > Math.abs(dy)) {
-                        direction = dx > 0 ? 'right' : 'left';
-                    } else {
-                        direction = dy > 0 ? 'down' : 'up';
-                    }
-                    this.onSwipe?.(direction, speed);
-                }
-            }
-
-            this.tracks_.delete(id);
-            this.lastPositions_.delete(id);
+    private finish_(track: TouchTrack, end: TouchPoint, dt: number): void {
+        const dx = end.x - track.startX;
+        const dy = end.y - track.startY;
+        const distance = Math.hypot(dx, dy);
+        if (track.elapsed < TAP_MAX_DURATION && Math.max(track.maxDist, distance) < TAP_MAX_DISTANCE) {
+            this.onTap?.(track.startX, track.startY);
+            return;
         }
+        // A touch that began and ended between samples has no active frame.
+        const duration = track.elapsed || dt;
+        if (distance < SWIPE_MIN_DISTANCE || duration <= 0) return;
+        const speed = distance / duration;
+        if (speed < SWIPE_MIN_SPEED) return;
+        const direction = Math.abs(dx) > Math.abs(dy)
+            ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+        this.onSwipe?.(direction, speed);
     }
 
     private processPinch_(): void {
@@ -143,7 +114,7 @@ export class GestureDetector {
     }
 
     reset(): void {
-        this.tracks_.clear();
+        this.tracks_ = new WeakMap();
         this.prevPinchDist_ = 0;
     }
 }
