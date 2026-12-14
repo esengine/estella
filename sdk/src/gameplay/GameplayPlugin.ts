@@ -625,7 +625,9 @@ export function updateCameras(
             }
             pivot = { x: pivot.x + right.x * side, y: pivot.y + right.y * side, z: pivot.z + right.z * side };
         }
-        const offset = outOf(frame, orbitOffset(yaw, pitch));
+        // Apply the view to the boom and its sight line together. Keep the player's orbit independent.
+        const viewPitch = framing.pitchOffset ? clampPitch(pitch + framing.pitchOffset, data.minPitch, data.maxPitch) : pitch;
+        const offset = outOf(frame, orbitOffset(yaw, viewPitch));
         // In at once, so nothing stands between; back out eased, so a pillar passed does not snap the view.
         const clear = clearDistance(queries, framed, pivot, offset);
         const distance = feel.distance === null || clear < feel.distance
@@ -645,7 +647,7 @@ export function updateCameras(
             t.position.z += (wanted.z - t.position.z) * k;
             // Looking back down the offset it sits along: pitch tips the eye
             // down when the camera is above, which is the negative turn about X.
-            const half = { p: -pitch * Math.PI / 360, y: yaw * Math.PI / 360 };
+            const half = { p: -viewPitch * Math.PI / 360, y: yaw * Math.PI / 360 };
             const cp = Math.cos(half.p), sp = Math.sin(half.p);
             const cy = Math.cos(half.y), sy = Math.sin(half.y);
             // The same look, stood in the target's frame (no turn on a flat world).

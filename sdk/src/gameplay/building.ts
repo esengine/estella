@@ -457,6 +457,7 @@ const PHYSICS_PARTS = /(Collider3D|RigidBody3D|CharacterController3D|Joint3D|Hit
  * on. @experimental
  */
 export class Builder {
+    private request_ = 0;
     private prepared_: PreparedSpawnable | null = null;
     private ghost_: Entity = 0 as Entity;
     private piece_: BuildPieceData | null = null;
@@ -485,7 +486,13 @@ export class Builder {
     /** Takes up a piece by its prefab: loads it, and shows a copy of it (hidden until aimed). Lets go of what was held. */
     async hold(prefab: string): Promise<void> {
         this.drop();
+        const request = this.request_;
         const prepared = await this.prefabs_.prepare(prefab);
+        // A new pick or leaving build mode can overtake a slow asset load.
+        if (request !== this.request_) {
+            prepared.release();
+            return;
+        }
         this.prepared_ = prepared;
         const { root, entities } = prepared.spawn({ scene: false });
         const world = this.world_;
@@ -512,11 +519,12 @@ export class Builder {
     /** Steps the held piece's turn: the next socket to fit by, or a further turn on the ground. */
     turn(steps = 1): void { this.turn_ += steps; }
 
-    /** Puts the held piece where it would go aiming at `point`, and answers where that is and whether it may; null where it fits nowhere. */
-    aim(point: Vec3, options: BuildAimOptions = {}): BuildAim | null {
+    /** Aim at a point and check placement. Pass null on a ray miss to hide the preview and discard its last placement. */
+    aim(point: Vec3 | null, options: BuildAimOptions = {}): BuildAim | null {
         const world = this.world_;
         const piece = this.piece_;
         if (!this.ghost_ || !piece) return null;
+        if (!point) return this.clearAim_();
         const up = options.up ?? gravityAt(world, point.x, point.y, point.z)?.up ?? null;
         const reach = options.reach ?? Math.max(piece.size.x, piece.size.z);
         const ignore = new Set<Entity>();
@@ -525,11 +533,7 @@ export class Builder {
         const blockersAt = (pose: BuildFrame) => (queries ? pieceBlockers(world, queries, pose, piece, ignore) : []);
         const snap = snapPiece(this.sockets_, piece.centre, builtSockets(world), point, reach, this.turn_, (c) => blockersAt(c.pose).length === 0)
             ?? (piece.grounded ? { pose: groundPose(point, up, this.turn_ * this.turnStep_), target: null, socket: -1 } : null);
-        if (!snap) {
-            world.setEntitySelfActive(this.ghost_, false);
-            this.last_ = null;
-            return null;
-        }
+        if (!snap) return this.clearAim_();
         const blockers = blockersAt(snap.pose);
         const aim: BuildAim = { snap, clear: blockers.length === 0, blockers };
         world.update(this.ghost_, Transform, (t) => { t.position = { ...snap.pose.position }; t.rotation = { ...snap.pose.rotation }; });
@@ -538,6 +542,12 @@ export class Builder {
         world.setEntitySelfActive(this.ghost_, true);
         this.last_ = aim;
         return aim;
+    }
+
+    private clearAim_(): null {
+        this.world_.setEntitySelfActive(this.ghost_, false);
+        this.last_ = null;
+        return null;
     }
 
     /** Sets the held piece down where it was last aimed, if it may go there: the real piece, joined to its neighbours. Holds on to it, to place again. */
@@ -582,6 +592,7 @@ export class Builder {
 
     /** Lets go of what is held. */
     drop(): void {
+        this.request_++;
         if (this.ghost_ && this.world_.valid(this.ghost_)) this.world_.despawn(this.ghost_);
         this.ghost_ = 0 as Entity;
         this.prepared_?.release();

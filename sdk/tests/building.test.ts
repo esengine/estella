@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { PrefabServer, PreparedSpawnable } from '../src/prefab/prefabServer';
 import {
-    BuildGhost, BuildPiece, BuildSocket, groundPose, linkPiece, mateFrame, matesOf, builtSockets, pieceBlockers, pieceBox, removePiece,
+    Builder, BuildGhost, BuildPiece, BuildSocket, groundPose, linkPiece, mateFrame, matesOf, builtSockets, pieceBlockers, pieceBox, removePiece,
     snapPiece, socketsFit, composeFrame, pieceZone, type BuildPieceData, type SocketSpec,
 } from '../src/gameplay/building';
 import { Children, Parent, Transform } from '../src/ecs/component';
@@ -162,6 +163,55 @@ function addFloor(world: any, id: number, at: Vec3) {
     });
     world.insert(id, Children, { entities: children });
 }
+
+describe('holding a build piece', () => {
+    function kit() {
+        const world = makeWorld();
+        world.getComponentTypes = () => [];
+        world.setEntitySelfActive = vi.fn();
+        const prepare = vi.fn<PrefabServer['prepare']>();
+        const builder = new Builder(world, { prepare } as unknown as PrefabServer, () => null);
+        const piece = (id: number) => ({
+            spawn: vi.fn(() => {
+                addFloor(world, id, { x: 0, y: 0, z: 0 });
+                return { root: id, entities: new Map() };
+            }),
+            release: vi.fn(),
+        }) as unknown as PreparedSpawnable;
+        return { builder, world, prepare, piece };
+    }
+
+    it('hides a missed aim and prevents a placement at the previous hit', async () => {
+        const { builder, world, prepare, piece } = kit();
+        prepare.mockResolvedValue(piece(10));
+        await builder.hold('floor');
+        const hit = { x: 50, y: 0, z: 100 };
+        expect(builder.aim(hit)?.clear).toBe(true);
+        expect(builder.aim(null)).toBeNull();
+        expect(world.setEntitySelfActive).toHaveBeenLastCalledWith(10, false);
+        expect(builder.aimed).toBeNull();
+        expect(builder.place()).toBeNull();
+        expect(builder.aim(hit)?.clear).toBe(true);
+        expect(world.setEntitySelfActive).toHaveBeenLastCalledWith(10, true);
+    });
+
+    it.each([false, true])('releases a late load after dropping the piece (replaced: %s)', async replace => {
+        const { builder, prepare, piece } = kit();
+        let complete!: (prepared: PreparedSpawnable) => void;
+        prepare.mockReturnValueOnce(new Promise<PreparedSpawnable>(resolve => { complete = resolve; }));
+        const late = piece(10);
+        const pending = builder.hold('floor');
+        if (replace) {
+            prepare.mockResolvedValueOnce(piece(20));
+            await builder.hold('wall');
+        } else builder.drop();
+        complete(late);
+        await pending;
+        expect(late.spawn).not.toHaveBeenCalled();
+        expect(late.release).toHaveBeenCalledTimes(1);
+        expect(builder.ghost).toBe(replace ? 20 : 0);
+    });
+});
 
 describe('a built base', () => {
     it('joins the sockets a piece lands on, and opens them when it goes', () => {

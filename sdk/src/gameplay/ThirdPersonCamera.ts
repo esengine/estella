@@ -34,6 +34,8 @@ export interface ThirdPersonView {
     targetOffset?: Vec3;
     /** Degrees added to the camera's field of view: narrower to aim (negative), wider to drive. */
     fov?: number;
+    /** Degrees added to the orbit pitch while this view is active. Positive looks down, within the camera's pitch limits. */
+    pitchOffset?: number;
 }
 
 /** The fields of the `ThirdPersonCamera` component. @experimental */
@@ -205,6 +207,8 @@ export interface ThirdPersonFraming {
     targetOffset: Vec3;
     /** Degrees added to the field of view. */
     fov: number;
+    /** Degrees added to the player's pitch, without moving the input orbit. */
+    pitchOffset?: number;
 }
 
 /**
@@ -221,6 +225,7 @@ export function thirdPersonFraming(data: ThirdPersonCameraData, sprinting: boole
         shoulder: view?.shoulder ?? data.shoulder ?? 0,
         targetOffset: { x: offset.x, y: offset.y, z: offset.z },
         fov: view?.fov ?? 0,
+        pitchOffset: view?.pitchOffset ?? 0,
     };
 }
 
@@ -232,5 +237,6 @@ export function blendFraming(from: ThirdPersonFraming, to: ThirdPersonFraming, k
         shoulder: mix(from.shoulder, to.shoulder),
         targetOffset: { x: mix(from.targetOffset.x, to.targetOffset.x), y: mix(from.targetOffset.y, to.targetOffset.y), z: mix(from.targetOffset.z, to.targetOffset.z) },
         fov: mix(from.fov, to.fov),
+        pitchOffset: mix(from.pitchOffset ?? 0, to.pitchOffset ?? 0),
     };
 }

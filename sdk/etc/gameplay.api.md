@@ -86,7 +86,7 @@ set: (zone: BuildZone) => void
 
 ## Builder — class @experimental
 ```
-aim: (point: Vec3, options?: BuildAimOptions) => BuildAim | null
+aim: (point: Vec3 | null, options?: BuildAimOptions) => BuildAim | null
 aimed: BuildAim | null
 drop: () => void
 ghost: number
@@ -609,6 +609,7 @@ swimSpeed: number | undefined
 ```
 distance: number
 fov: number
+pitchOffset: number | undefined
 shoulder: number
 targetOffset: Vec3
 ```
@@ -618,6 +619,7 @@ targetOffset: Vec3
 distance: number | undefined
 fov: number | undefined
 name: string
+pitchOffset: number | undefined
 shoulder: number | undefined
 targetOffset: Vec3 | undefined
 ```

@@ -187,6 +187,29 @@ describe('views', () => {
         expect((world.get(CAMERA, Camera) as { fov: number }).fov).toBeCloseTo(60, 5);
     });
 
+    it('tilts the boom and the sight line together without changing the player pitch', () => {
+        const world = scene({ pitch: 10, maxPitch: 30, views: [{ name: 'build', pitchOffset: 35 }], view: 'build', viewDamping: 0 });
+        for (let i = 0; i < 4; i++) updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).y).toBeCloseTo(3, 5);
+        expect((world.get(CAMERA, Transform) as TransformData).rotation.x).toBeCloseTo(-Math.sin(Math.PI / 12), 5);
+        expect(view(world).pitch).toBe(10);
+        view(world).view = '';
+        updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).y).toBeCloseTo(6 * Math.sin(Math.PI / 18), 5);
+    });
+
+    it('eases the pitch offset back to the current orbit after a view change', () => {
+        const world = scene({ views: [{ name: 'build', pitchOffset: 20 }], view: 'build', viewDamping: 5 });
+        updateCameras(world, keys(), noWall, DT);
+        view(world).view = '';
+        view(world).pitch = -5;
+        updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).y).toBeGreaterThan(0);
+        expect(eye(world).y).toBeLessThan(6 * Math.sin(15 * Math.PI / 180));
+        for (let i = 0; i < 180; i++) updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).y).toBeCloseTo(-6 * Math.sin(Math.PI / 36), 4);
+    });
+
     it('eases from one view to the next', () => {
         const world = scene({ views, viewDamping: 5 });
         updateCameras(world, keys(), noWall, DT);
