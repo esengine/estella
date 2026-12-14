@@ -56,6 +56,15 @@ export const Stamina: ComponentDef<StaminaData> = defineComponent<StaminaData>('
 });
 
 /**
+ * Preview the same rule as spendStamina without spending or delaying recovery.
+ * Any positive remainder allows one last action. Pass null for an actor without a pool.
+ * @experimental
+ */
+export function canSpendStamina(pool: Readonly<StaminaData> | null | undefined): boolean {
+    return pool == null || pool.current > 0;
+}
+
+/**
  * Take @p amount from @p entity's stamina for an action it asked for. False, and nothing taken, when the bar is empty:
  * the action is refused. An entity without Stamina pays nothing and is always allowed.
  *
@@ -64,7 +73,7 @@ export const Stamina: ComponentDef<StaminaData> = defineComponent<StaminaData>('
 export function spendStamina(world: World, entity: Entity, amount: number): boolean {
     if (!world.has(entity, Stamina)) return true;
     const pool = world.get(entity, Stamina) as StaminaData;
-    if (pool.current <= 0) return false;
+    if (!canSpendStamina(pool)) return false;
     if (amount <= 0) return true;
     world.update(entity, Stamina, (s: StaminaData) => {
         s.current = Math.max(0, s.current - amount);

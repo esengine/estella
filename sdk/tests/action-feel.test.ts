@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
     ThirdPersonController, requestMotion, type ThirdPersonControllerData,
-    Stamina, spendStamina, regenerateStamina, type StaminaData,
+    Stamina, canSpendStamina, spendStamina, regenerateStamina, type StaminaData,
     Health, Damage, applyDamage, tickHealth, type HealthData,
     MeleeAttack, GameplayPlugin, DODGE_KEY, TPC_DODGE, TPC_SPRINT,
     Hunter, staggerHunter, type HunterData,
@@ -267,8 +267,20 @@ describe('one bar pays for every costly action', () => {
         expect((world.get(PLAYER, Stamina) as StaminaData).current).toBeCloseTo(40 + 26 * 0.3, 5);
     });
 
+    it.each([0, 0.1, 6, 20])('previews an action without changing the pool at %s stamina', current => {
+        const world = player({}, { current, cooldown: 0.25 });
+        const pool = world.get(PLAYER, Stamina);
+        const allowed = canSpendStamina(pool);
+        expect(allowed).toBe(current > 0);
+        expect(pool.current).toBe(current);
+        expect(pool.cooldown).toBe(0.25);
+        expect(spendStamina(world, PLAYER as Entity, 6)).toBe(allowed);
+        expect(world.get(PLAYER, Stamina).current).toBe(Math.max(0, current - 6));
+    });
+
     it('costs nothing to a character without a bar', () => {
         const world = player();
+        expect(canSpendStamina(null)).toBe(true);
         expect(spendStamina(world, PLAYER as Entity, 1000)).toBe(true);
     });
 });

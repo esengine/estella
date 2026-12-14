@@ -80,6 +80,7 @@ export {
 
 export {
     Stamina,
+    canSpendStamina,
     spendStamina,
     regenerateStamina,
     type StaminaData,

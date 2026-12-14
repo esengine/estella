@@ -30,7 +30,7 @@ import { EventReader, EventWriter, type EventWriterInstance } from '../ecs/event
 import { Damage, Health, applyDamage, tickHealth, type DamagePayload, type HealthData } from './Health';
 import { MeleeAttack, MeleeAttacks, resolveMeleeHits, sweepMeleeWindows, type MeleeAttackData, type MeleeWindowSource } from './MeleeAttack';
 import { huntTargets, staggerHunter, hunterStrikeWindow } from './Hunter';
-import { Stamina, regenerateStamina, type StaminaData } from './Stamina';
+import { Stamina, canSpendStamina, spendStamina, regenerateStamina } from './Stamina';
 import { COMBAT_ATTACK_ACTIVE, COMBAT_INVULNERABLE, TPC_STAGGER, LOCK_KEY } from './vocabulary';
 import { PlatformerController2D, type PlatformerController2DData } from '../physics/PlatformerController2D';
 import { q } from '../math/quat';
@@ -48,7 +48,6 @@ import {
     yawQuaternion, yawOfQuaternion, WORLD_BASIS, DODGE_KEY, ATTACK_KEY,
     TPC_SPEED, TPC_GROUNDED, TPC_DODGE, TPC_ATTACK, TPC_JUMP, TPC_SPRINT, type MoveBasis,
 } from './ThirdPersonController';
-import { spendStamina } from './Stamina';
 import { modelFront } from './modelFront';
 import {
     ThirdPersonCamera, type ThirdPersonCameraData,
@@ -131,7 +130,7 @@ function refuseUnaffordableDashes(world: World): void {
         // Counted from before the step, so the first dash a character makes is paid for too.
         if (!paid.has(entity)) paid.set(entity, platformer.dashCount ?? 0);
         if (!platformer.dashPressed) continue;
-        if ((world.get(entity, Stamina) as StaminaData).current <= 0) {
+        if (!canSpendStamina(world.get(entity, Stamina))) {
             world.update(entity, PlatformerController2D, (p: PlatformerController2DData) => { p.dashPressed = false; });
         }
     }
