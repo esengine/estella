@@ -18,6 +18,17 @@ export function controllerDragOrigin(input: InputState, button: 0 | 2) {
     return origin && panelDrags.has(origin) ? null : origin;
 }
 
+/**
+ * Whether a primary or secondary press is held for gameplay. Sample every
+ * frame, including while blocked, so a press begun on a panel stays with it
+ * until release. A gameplay press can resume when the panel closes.
+ * @experimental
+ */
+export function isControllerMouseButtonDown(input: InputState, button: 0 | 2): boolean {
+    const drag = controllerDragOrigin(input, button);
+    return drag !== null && !isControllerInputBlocked(input) && input.isMouseButtonDown(button);
+}
+
 // A held jump is an ongoing request on the ground. Never turn the key used
 // by a dialog into a jump when gameplay gets focus back.
 export function controllerJumpHeld(input: InputState, blocked: boolean): boolean {

@@ -19,7 +19,7 @@ import {
 import { Transform, type TransformData } from '../src/ecs/component';
 import { q } from '../src/math/quat';
 import { setGravityField } from '../src/physics3d/gravityField';
-import { isControllerInputBlocked, setControllerInputBlocked } from '../src/gameplay';
+import { isControllerInputBlocked, isControllerMouseButtonDown, setControllerInputBlocked } from '../src/gameplay';
 import { InputState, inputEventCallbacks } from '../src/input/input';
 import { createPrimaryPointer } from '../src/platform/primaryPointer';
 
@@ -171,6 +171,27 @@ it('does not inherit a drag started on a panel, even when the next touch reuses 
     expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBeCloseTo(-1);
 });
 
+it.each([0, 2] as const)('shares panel capture with custom held actions on button %i without a camera', button => {
+    const input = new InputState(), panel = {};
+    input.noteMouseDown(button);
+    setControllerInputBlocked(input, panel, true);
+    expect(input.isMouseButtonDown(button)).toBe(true);
+    expect(isControllerMouseButtonDown(input, button)).toBe(false);
+    input.clearFrameState();
+    setControllerInputBlocked(input, panel, false);
+    expect(isControllerMouseButtonDown(input, button)).toBe(false);
+    input.noteMouseUp(button);
+    input.noteMouseDown(button);
+    expect(isControllerMouseButtonDown(input, button)).toBe(true);
+    input.clearFrameState();
+    setControllerInputBlocked(input, panel, true);
+    expect(isControllerMouseButtonDown(input, button)).toBe(false);
+    setControllerInputBlocked(input, panel, false);
+    expect(isControllerMouseButtonDown(input, button)).toBe(true);
+    input.noteMouseUp(button);
+    expect(isControllerMouseButtonDown(input, button)).toBe(false);
+});
+
 it('keeps both panel buttons captured and accepts a new right drag without replaying it', () => {
     const world = scene(), input = new InputState(), map = {};
     const events = inputEventCallbacks(input);
@@ -182,10 +203,12 @@ it('keeps both panel buttons captured and accepts a new right drag without repla
     setControllerInputBlocked(input, map, false);
     events.onPointerUp(0);
     events.onPointerMove(150, 200);
+    expect(isControllerMouseButtonDown(input, 2)).toBe(false);
     updateCameras(world, input, null, 1 / 60);
     expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBe(0);
     events.onPointerUp(2);
     events.onPointerDown(2, 400, 200);
+    expect(isControllerMouseButtonDown(input, 2)).toBe(true);
     events.onPointerMove(405, 200);
     updateCameras(world, input, null, 1 / 60);
     updateCameras(world, input, null, 1 / 60);
