@@ -16,6 +16,16 @@ import { BlendMode } from './blend';
 import { CoreApiBridge } from '../wasm/CoreApiBridge';
 import { handleWasmError } from '../wasm/wasmError';
 import { log } from '../util/logger';
+import { getResourceManager } from '../wasm/resourceManager';
+
+type DrawTexture = number | { readonly handle: number };
+
+function resolveTextureId(texture: DrawTexture): number | null {
+    if (typeof texture === 'number') return texture;
+    if (!texture.handle) return null;
+    // Device restoration can reassign the ID while the asset handle stays valid.
+    return getResourceManager()?.getTextureGLId(texture.handle) || null;
+}
 
 export { BlendMode } from './blend';
 
@@ -321,20 +331,22 @@ export interface DrawAPI {
      * Draws a textured quad.
      * @param position Center position
      * @param size Width and height
-     * @param textureHandle GPU texture handle
+     * @param texture Pass the loaded texture object (skipped while unavailable) or a numeric device ID.
+     * Do not pass the asset's numeric handle on its own.
      * @param tint Color tint (default: white)
      */
-    texture(position: Vec2, size: Vec2, textureHandle: number, tint?: Color): void;
+    texture(position: Vec2, size: Vec2, texture: DrawTexture, tint?: Color): void;
 
     /**
      * Draws a rotated textured quad.
      * @param position Center position
      * @param size Width and height
      * @param rotation Rotation angle in radians
-     * @param textureHandle GPU texture handle
+     * @param texture Pass the loaded texture object (skipped while unavailable) or a numeric device ID.
+     * Do not pass the asset's numeric handle on its own.
      * @param tint Color tint (default: white)
      */
-    textureRotated(position: Vec2, size: Vec2, rotation: number, textureHandle: number, tint?: Color): void;
+    textureRotated(position: Vec2, size: Vec2, rotation: number, texture: DrawTexture, tint?: Color): void;
 
     /**
      * Draws triangles with a colour a vertex, batched with the rest of the frame's shapes: a shape tessellated once (a path's
@@ -564,8 +576,10 @@ export const Draw: DrawAPI = {
         }
     },
 
-    texture(position: Vec2, size: Vec2, textureHandle: number, tint: Color = WHITE): void {
+    texture(position: Vec2, size: Vec2, texture: DrawTexture, tint: Color = WHITE): void {
         try {
+            const textureHandle = resolveTextureId(texture);
+            if (textureHandle === null) return;
             getModule().draw_texture(
                 position.x, position.y,
                 size.x, size.y,
@@ -663,8 +677,10 @@ export const Draw: DrawAPI = {
             indexCount ? vertexCount : 0, indexCount);
     },
 
-    textureRotated(position: Vec2, size: Vec2, rotation: number, textureHandle: number, tint: Color = WHITE): void {
+    textureRotated(position: Vec2, size: Vec2, rotation: number, texture: DrawTexture, tint: Color = WHITE): void {
         try {
+            const textureHandle = resolveTextureId(texture);
+            if (textureHandle === null) return;
             getModule().draw_textureRotated(
                 position.x, position.y,
                 size.x, size.y,

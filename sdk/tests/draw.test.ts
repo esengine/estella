@@ -21,6 +21,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Draw, initDrawAPI, shutdownDrawAPI, beginPresentedDraw, endPresentedDraw, BlendMode } from '../src/render/draw';
 import { Material, isTextureRef } from '../src/render/material';
 import type { ESEngineModule } from '../src/wasm';
+import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
+import type { CppResourceManager } from '../src/wasm';
 
 // =============================================================================
 // Mock WASM module for Draw API
@@ -531,6 +533,34 @@ describe('Draw API', () => {
     // =========================================================================
 
     describe('Draw.texture', () => {
+        afterEach(shutdownResourceManager);
+
+        it('resolves loaded textures again after device IDs change', () => {
+            const texture = { handle: 12 };
+            const getTextureGLId = vi.fn().mockReturnValueOnce(31).mockReturnValueOnce(77);
+            initResourceManager({ getTextureGLId } as unknown as CppResourceManager);
+            const size = { x: 32, y: 32 };
+            Draw.texture(size, size, texture);
+            Draw.textureRotated(size, size, 0.5, texture);
+            expect(getTextureGLId.mock.calls).toEqual([[12], [12]]);
+            expect(mock.draw_texture).toHaveBeenCalledWith(32, 32, 32, 32, 31, 1, 1, 1, 1);
+            expect(mock.draw_textureRotated).toHaveBeenCalledWith(32, 32, 32, 32, 0.5, 77, 1, 1, 1, 1);
+        });
+
+        it('skips unavailable assets but preserves an explicit device ID of zero', () => {
+            const size = { x: 32, y: 32 };
+            Draw.texture(size, size, { handle: 12 });
+            const getTextureGLId = vi.fn(() => 0);
+            initResourceManager({ getTextureGLId } as unknown as CppResourceManager);
+            Draw.texture(size, size, { handle: 0 });
+            Draw.textureRotated(size, size, 0, { handle: 12 });
+            expect(getTextureGLId.mock.calls).toEqual([[12]]);
+            expect(mock.draw_texture).not.toHaveBeenCalled();
+            expect(mock.draw_textureRotated).not.toHaveBeenCalled();
+            Draw.texture(size, size, 0);
+            expect(mock.draw_texture).toHaveBeenCalledWith(32, 32, 32, 32, 0, 1, 1, 1, 1);
+        });
+
         it('should pass all parameters to draw_texture', () => {
             Draw.texture(
                 { x: 100, y: 200 },

@@ -4311,8 +4311,8 @@ setBlendMode: (mode: BlendMode) => void
 setDepth: (depth: number) => void
 setDepthTest: (enabled: boolean) => void
 setLayer: (layer: number) => void
-texture: (position: Vec2, size: Vec2, textureHandle: number, tint?: Color) => void
-textureRotated: (position: Vec2, size: Vec2, rotation: number, textureHandle: number, tint?: Color) => void
+texture: (position: Vec2, size: Vec2, texture: DrawTexture, tint?: Color) => void
+textureRotated: (position: Vec2, size: Vec2, rotation: number, texture: DrawTexture, tint?: Color) => void
 triangles: (mesh: DrawTriangles | DrawTrianglesBuffer, options?: DrawTrianglesOptions) => void
 trianglesMany: (buffer: DrawTrianglesBuffer, copies: ArrayLike<number>, count?: number) => void
 withDepthState: (state: { test: boolean; write: boolean; dither?: 0 | 1; }, draw: () => void) => boolean
