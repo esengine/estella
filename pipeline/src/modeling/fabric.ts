@@ -10,6 +10,7 @@ interface Fabric extends Placed {
     closed?: boolean;
     thickness?: number;
     lining?: readonly number[];
+    smoothColor?: boolean;
     endColor?: readonly number[];
     hem?: number;
     trim?: readonly number[];
@@ -135,6 +136,9 @@ export function fabric(mesh: PolyMesh, p: Fabric): PolyMesh {
         const face = out.faces[mesh.faces.length + i]!;
         face.cornerUvs = uv[i]!;
         face.smooth = i < count * (p.thickness ? 2 : 1);
+        // Keep trim, side walls and solid lining out of the gradient.
+        if (p.smoothColor && end && face.smooth && (i < count || !lining)
+            && (!trim || i % count < v * u)) face.smoothColor = true;
         if (tint[i]) face.color = tint[i];
     }
     return out;

@@ -13,6 +13,15 @@ const surface = {
 const source = (...steps: ModelStep[]) => ({ version: 1, steps });
 
 describe('indexed control cage', () => {
+    it('blends paint across shared vertices only when requested, in preview and bake', () => {
+        const blended = bakeModel(source({ ...surface, smoothColor: true }));
+        expect(blended.report.vertices).toBeLessThan(bakeModel(source(surface)).report.vertices);
+        const { rgba, width } = renderModelSheet(blended, ['front'], 128);
+        const center = (64 * width + 64) * 4;
+        expect(rgba[center]).toBeGreaterThan(80);
+        expect(rgba[center + 2]).toBeGreaterThan(80);
+    });
+
     it('retains the shared edge at a color boundary and draws the supplied winding', () => {
         const model = bakeModel(source(surface));
         expect(model.poly.positions).toHaveLength(6);

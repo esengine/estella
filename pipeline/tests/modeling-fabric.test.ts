@@ -11,6 +11,17 @@ const grid = [
 const make = (p = {}) => ({ version: 1, steps: [{ id: 'cape', op: 'fabric', grid, divisions: [4, 3], tag: 'veil', ...p }] });
 
 describe('draped fabric from drawn sections', () => {
+    it('blends the panel gradient without bleeding into the hem, lining or rim', () => {
+        const panel = { endColor: [0, 0, 1], thickness: 0.01, hem: 0.04, trim: [1, 0, 0] };
+        const painted = (options: object) => bakeModel(make({ ...panel, ...options })).poly.faces
+            .filter(face => face.smoothColor);
+        expect(painted({})).toHaveLength(0);
+        expect(painted({ smoothColor: true })).toHaveLength(96);
+        const outer = painted({ smoothColor: true, lining: [0, 1, 0] });
+        expect(outer).toHaveLength(48);
+        expect(outer.every(face => face.color?.[2] === 1)).toBe(true);
+    });
+
     it('interpolates every control point and keeps UV landmarks at different resolutions', () => {
         for (const divisions of [[1, 1], [4, 3]]) {
             const { poly, report } = bakeModel(make({ divisions }));

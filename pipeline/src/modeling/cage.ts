@@ -39,7 +39,7 @@ export function checkColors(v: unknown): string | null {
 }
 
 export function cage(mesh: PolyMesh, p: Placed & {
-    vertices: Vec3[]; loops: number[][]; colors?: number[][]; smooth?: boolean;
+    vertices: Vec3[]; loops: number[][]; colors?: number[][]; smooth?: boolean; smoothColor?: boolean;
 }): PolyMesh {
     const { vertices, loops, colors } = p;
     if (!Array.isArray(vertices) || vertices.length < 3 || vertices.length > MAX_ENTRIES) {
@@ -68,6 +68,7 @@ export function cage(mesh: PolyMesh, p: Placed & {
         const area = faceArea(out, face);
         if (!Number.isFinite(area) || area === 0) throw new Error(`loops[${i}] must enclose a finite, non-zero area`);
         if (p.smooth !== undefined) face.smooth = p.smooth;
+        if (p.smoothColor) face.smoothColor = true;
         const color = colors?.[i];
         if (color) face.color = [color[0]!, color[1]!, color[2]!, color[3] ?? 1];
     }
