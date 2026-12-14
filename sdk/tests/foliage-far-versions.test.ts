@@ -293,7 +293,7 @@ describe('what a blade of grass and a leaf are given to be shaped and lit by', (
         const source = FOLIAGE_SHADER_TEMPLATE.source;
         expect(source).toContain('#pragma param u_groundNormal float default(0) range(0,1)');
         // After the back face is turned, so both sides of a blade end at the same up; in both languages.
-        expect(source).toContain('N = normalize(mix(N, vec3(0.0, 1.0, 0.0), u_groundNormal));');
-        expect(withWgslTwin(source)).toContain('N = normalize(mix(N, vec3f(0.0, 1.0, 0.0), mc.u_groundNormal));');
+        expect(source).toContain('N = normalize(mix(N, surfaceUp(P), u_groundNormal));');
+        expect(withWgslTwin(source)).toContain('N = normalize(mix(N, surfaceUp(P), mc.u_groundNormal));');
     });
 });

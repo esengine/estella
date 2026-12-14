@@ -140,6 +140,7 @@ travels across the world and a flutter is added on top.
 | `u_bladeFaceEye` | How far a grass blade turns its flat side toward the eye, so it is not a line when seen edge-on. |
 | `u_albedo`, `u_useTexture`, `u_alphaCutoff` | Leaf texture with alpha, cut out of a card. |
 | `u_rootOcclusion` | Share of environment light reaching a plant's root, rising to all at the tip (default 1: no dimming). Dims ambient and sky light only; the sun and other lights are unaffected. |
+| `u_groundNormal` | How far a plant is lit as the ground it stands on, 0 to 1. At 0 each blade is lit by its own flat, so half a meadow is dark facets among bright ones; 0.8 reads as one soft surface and, with `u_translucency`, glows against the sun. On a planet up is away from its centre. |
 | `u_tipFrom` | Height up the plant where the `palette` colour begins. |
 | `u_strandMinPx` | Minimum blade width in pixels; see above. |
 

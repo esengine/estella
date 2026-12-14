@@ -129,6 +129,7 @@ description: 植被参考——Foliage 散布组件及其格子、预算与区�
 | `u_bladeFaceEye` | 草叶将其平面转向视点的程度，使其在侧视时不成为一条线。 |
 | `u_albedo`、`u_useTexture`、`u_alphaCutoff` | 带 alpha 的叶片纹理，在面片上镂空出叶形。 |
 | `u_rootOcclusion` | 到达植物根部的环境光比例，向尖端升至全部（默认 1：不减弱）。只减弱环境光和天光；太阳和其他光源不受影响。 |
+| `u_groundNormal` | 植物按脚下地面受光的程度，0 到 1。为 0 时每片草叶按自身朝向受光，草地里一半是夹在亮叶间的暗面；0.8 时整片草地柔和连贯，配合 `u_translucency` 在逆光下透亮。在星球上，向上指背离球心的方向。 |
 | `u_tipFrom` | `palette` 颜色在植物上开始的高度。 |
 | `u_strandMinPx` | 草叶最小像素宽度，见上文。 |
 

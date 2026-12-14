@@ -11,6 +11,7 @@ import { WIND_FIELD_FRAME, WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL }
 import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_PLANE_PIXEL_GLSL, VIEW_PLANE_PIXEL_WGSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 import { AREA_MAP_GLSL } from '../render/areaMapShader';
 import { FOLIAGE_GUST_SCALE, VEGETATION_WIND_PARAMS } from '../render/vegetationWind';
+import { SURFACE_UP_GLSL, SURFACE_UP_PARAM } from '../render/planetUp';
 
 
 // A blade narrower on screen than u_strandMinPx pixels is drawn that wide and its coverage cut to the width it has (the thinning's
@@ -72,11 +73,11 @@ const FOLIAGE = `#pragma shader "Foliage"
 // geometric normal, without a lookup.
 #pragma param u_leafSurface texture default(flatnormal) texel(data)
 #pragma param u_leafRelief float default(0) range(0,2) ui(slider)
-// How far a plant is lit as the ground it stands on and not as itself: its normal turned toward straight up. Blades lit each by its own
+// How far a plant is lit as the ground it stands on and not as itself: its normal turned toward up, a planet's where it stands on one. Blades lit each by its own
 // flat are a thousand facets, half of them turned from the sun and dark over a bright ground; at 1 a meadow takes the light as one
 // surface, which is how a painted or stylised field reads. 0 leaves each plant its own shape, as a tree or a bush wants.
 #pragma param u_groundNormal float default(0) range(0,1) ui(slider)
-// The wind: how hard it blows, how fast it moves, where it comes from (degrees), how long a gust is (the lower, the longer), and how much flutter rides on it.
+${SURFACE_UP_PARAM}// The wind: how hard it blows, how fast it moves, where it comes from (degrees), how long a gust is (the lower, the longer), and how much flutter rides on it.
 // The gust is a rate per length, so unset it is as long in metres whatever a world unit is: about three metres from crest to crest.
 // How hard it blows and how far it flutters are how far a tip is moved, lengths: two centimetres and four millimetres unset, at any scale.
 #pragma param u_windStrength float default(2) range(0,20) ui(slider) unit(length)
@@ -577,6 +578,7 @@ out vec4 fragColor;
 #endif
 ${AREA_MAP_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
+${SURFACE_UP_GLSL}
 
 void main() {
     float leafTransmission = 1.0;
@@ -589,7 +591,7 @@ void main() {
         leafTransmission = leaf.a;
     }
     if (!gl_FrontFacing) N = -N;
-    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), u_groundNormal));
+    N = normalize(mix(N, surfaceUp(P), u_groundNormal));
     // Take derivatives before a cutout discards parts of the quad.
     vec2 mapDx, mapDy;
     if (u_colorMapStrength > 0.0) {

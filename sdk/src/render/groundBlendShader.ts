@@ -16,6 +16,7 @@
  */
 import { modelWithoutDetail, modelLine } from './modelDetail';
 import { PERIODIC_NOISE2D_GLSL, SCENE_COPY_GLSL } from './shaderLib';
+import { SURFACE_UP_GLSL, SURFACE_UP_PARAM } from './planetUp';
 
 /** The fade and the second layer, added to Model's params. */
 const PARAMS = `// How high above what stands behind it the surface has fully arrived, in world units. 0 leaves a hard edge.
@@ -30,9 +31,7 @@ const PARAMS = `// How high above what stands behind it the surface has fully ar
 #pragma param u_layer2Roughness float default(1) range(0,1) ui(slider)
 #pragma param u_layer2Tile float default(0) range(0,100000) ui(slider)
 #pragma param u_groundBlendLayerPhase vec4 default(0,0,0,0) ui(hidden)
-// The centre of the planet stood on, from the render origin; w is 1 on one and 0 where up is the world's.
-#pragma param u_groundBlendPlanet vec4 default(0,0,0,0) ui(hidden)
-// 1 lets a vertex colour's red paint the second layer, and stops the colour tinting the surface.
+${SURFACE_UP_PARAM}// 1 lets a vertex colour's red paint the second layer, and stops the colour tinting the surface.
 #pragma param u_vertexBlend float default(0) range(0,1) ui(slider)
 // How far up from what stands behind it the second layer reaches, as a distance field does. 0 keeps it off.
 #pragma param u_layerReach float default(0) range(0,100000) ui(slider)
@@ -42,9 +41,7 @@ const PARAMS = `// How high above what stands behind it the surface has fully ar
 const GLSL_HELPERS = `
 ${SCENE_COPY_GLSL}
 ${PERIODIC_NOISE2D_GLSL}
-highp vec3 groundBlendUp(highp vec3 at) {
-    return u_groundBlendPlanet.w > 0.5 ? normalize(at - u_groundBlendPlanet.xyz) : vec3(0.0, 1.0, 0.0);
-}
+${SURFACE_UP_GLSL}
 // The two world axes lying nearest across up: what is laid along the ground is read by them.
 highp vec2 groundBlendPlane(highp vec3 v, highp vec3 up) {
     highp vec3 a = abs(up);
@@ -59,7 +56,7 @@ const GLSL_SURFACE = `    float groundFade = 1.0;
     vec3 groundBehind = vec3(0.0);
 #ifdef MESH_NORMALS
     highp vec3 W = v_worldXYZ;
-    highp vec3 groundUp = groundBlendUp(W);
+    highp vec3 groundUp = surfaceUp(W);
     vec2 groundUv = sceneCopyUv(W);
     highp vec4 behindAt = sceneDepthAt(groundUv);
     if (behindAt.a < 0.75 && behindAt.g < 0.5 && texture(u_sceneColor, vec2(0.5)).a < 0.75) {
