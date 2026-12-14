@@ -134,6 +134,22 @@ Each result is `{ entity, distance, x, y }`. `nearestEntities(world, Component, 
 component, with a `filter` on its data. Entities switched off with `Disabled` are not returned. Each call is one pass
 over the entities that carry the component.
 
+When a compass only needs the closest usable target, `visitNearbyEntities` scans matches in world query order
+without allocating a sorted result list. The callback receives the entity, distance and projected coordinates.
+It accepts the same radius, filter, plane and elevation options as `nearestEntities`. Use the sorted query for a `limit`.
+
+```typescript
+import { visitNearbyEntities } from 'esengine/gameplay';
+
+let closest = Infinity;
+let bearing = 0;
+visitNearbyEntities(world, Marker, { x: player.x, y: player.z }, (_, distance, x, z) => {
+  if (distance >= closest || (x === player.x && z === player.z)) return;
+  closest = distance;
+  bearing = Math.atan2(x - player.x, player.z - z);
+}, { plane: 'xz', elevation: player.y, filter: (_, marker) => marker.type === 'tree' });
+```
+
 ## Guidelines
 
 - Use a small, stable set of `type` values for roles and put variable data in `properties`.

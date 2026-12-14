@@ -111,6 +111,22 @@ if (near[0]) promptFor(world.get(near[0].entity, Marker).type);    // what the b
 
 每个结果为 `{ entity, distance, x, y }`。`nearestEntities(world, Component, from, options)` 对任意组件执行相同操作，并可用 `filter` 过滤其数据。被 `Disabled` 关闭的实体不会返回。每次调用都会遍历一次带该组件的实体。
 
+如果罗盘只需要最近的有效目标，可以用 `visitNearbyEntities` 按世界查询顺序遍历，无需创建和排序整份结果列表。
+回调依次收到实体、距离和投影后的两个坐标。它和 `nearestEntities` 共用半径、过滤条件、平面和高度选项。
+需要按距离排序并限制数量时，用 `nearestEntities` 的 `limit`。
+
+```typescript
+import { visitNearbyEntities } from 'esengine/gameplay';
+
+let closest = Infinity;
+let bearing = 0;
+visitNearbyEntities(world, Marker, { x: player.x, y: player.z }, (_, distance, x, z) => {
+  if (distance >= closest || (x === player.x && z === player.z)) return;
+  closest = distance;
+  bearing = Math.atan2(x - player.x, player.z - z);
+}, { plane: 'xz', elevation: player.y, filter: (_, marker) => marker.type === 'tree' });
+```
+
 ## 使用准则
 
 - 用一组小而稳定的 `type` 值表示角色，可变数据放入 `properties`。

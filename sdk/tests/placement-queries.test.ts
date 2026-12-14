@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
     checkPlacement, gridCellAt, gridCellCentre, snapFootprint, snapToGrid, type PlacementGrid,
 } from '../src/gameplay/placement';
-import { nearestEntities, nearestMarkers } from '../src/gameplay/nearest';
+import { nearestEntities, nearestMarkers, visitNearbyEntities } from '../src/gameplay/nearest';
 import { Disabled, Marker, Transform } from '../src/ecs/component';
 import type { World } from '../src/ecs/world';
 import type { Entity } from '../src/types';
@@ -142,6 +142,30 @@ describe('what is nearest', () => {
 
     it('can include depth on XY, even when the origin depth is zero', () => {
         expect(nearestMarkers(world, { x: 0, y: 0 }, { elevation: 0, radius: 6 }).map(f => f.entity)).toEqual([e(2)]);
+    });
+
+    it.each(['xy', 'xz'] as const)('visits the same %s matches before ordering or limiting', plane => {
+        const options = { plane, elevation: 0, radius: 10, filter: (entity: Entity) => entity !== e(5) };
+        const from = { x: 0, y: 0 };
+        const seen: unknown[] = [];
+        visitNearbyEntities(world, Marker, from, (entity, distance, x, y) => {
+            seen.push({ entity, distance, x, y });
+        }, options);
+        expect(seen).toEqual(nearestEntities(world, Marker, from, options).reverse());
+        expect(seen).toHaveLength(2);
+    });
+
+    it('copies coordinates before a filter can reuse the borrowed transform', () => {
+        const row = { worldPosition: { x: 0, y: 0, z: 0 } };
+        const scan = Object.create(world);
+        scan.resolveGetter = () => (entity: Entity) => {
+            Object.assign(row.worldPosition, world.get(entity, Transform).worldPosition);
+            return row;
+        };
+        const found = nearestEntities(scan, Marker, { x: 0, y: 0 }, {
+            filter: () => { scan.resolveGetter()(e(3)); return true; },
+        });
+        expect(found.map(f => f.x)).toEqual([0, 3, 10, 40]);
     });
 
     it('takes a filter on the component\'s data', () => {

@@ -15,7 +15,8 @@
  *          press or a once-a-frame prompt can afford over the hundreds of things a village holds; a world of many thousands wants a spatial index of its own.
  */
 import type { ComponentDef } from '../ecs/component';
-import { Disabled, Marker, Transform, type MarkerData, type TransformData } from '../ecs/component';
+import { Disabled, Marker, Transform, type MarkerData } from '../ecs/component';
+import { borrowedComponentReader } from '../ecs/borrowedComponentReader';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 
@@ -45,23 +46,43 @@ export interface NearestOptions<D> {
 export function nearestEntities<D>(
     world: World, component: ComponentDef<D>, from: { x: number; y: number }, options: NearestOptions<D> = {},
 ): NearEntity[] {
+    const found: NearEntity[] = [];
+    visitNearbyEntities(world, component, from, (entity, distance, x, y) => {
+        found.push({ entity, distance, x, y });
+    }, options);
+    found.sort((a, b) => a.distance - b.distance);
+    return options.limit !== undefined ? found.slice(0, Math.max(options.limit, 0)) : found;
+}
+
+/**
+ * Visit the same matches as nearestEntities in world query order, without
+ * building or sorting a result array. Coordinates use the requested plane.
+ * @experimental
+ */
+export function visitNearbyEntities<D>(
+    world: World, component: ComponentDef<D>, from: { x: number; y: number },
+    visit: (entity: Entity, distance: number, x: number, y: number) => void,
+    options: Omit<NearestOptions<D>, 'limit'> = {},
+): void {
     world.ensureTransformsComposed();
     const radius = options.radius ?? Infinity;
     const ground = options.plane === 'xz';
-    const found: NearEntity[] = [];
-    for (const entity of world.getEntitiesWithComponents([component, Transform])) {
+    const entities = world.getEntitiesWithComponents([component, Transform]);
+    if (!entities.length) return;
+    const read = borrowedComponentReader(world, Transform);
+    for (const entity of entities) {
         if (world.has(entity, Disabled)) continue;
-        const at = (world.get(entity, Transform) as TransformData).worldPosition;
+        // The filter may itself read a transform, overwriting the borrowed row.
+        const at = read(entity).worldPosition;
+        const x = at.x;
         const y = ground ? at.z : at.y;
-        const dx = at.x - from.x, dy = y - from.y;
+        const dx = x - from.x, dy = y - from.y;
         const distance = options.elevation === undefined ? Math.hypot(dx, dy)
             : Math.hypot(dx, dy, (ground ? at.y : at.z) - options.elevation);
         if (distance > radius) continue;
         if (options.filter && !options.filter(entity, world.get(entity, component) as D)) continue;
-        found.push({ entity, distance, x: at.x, y });
+        visit(entity, distance, x, y);
     }
-    found.sort((a, b) => a.distance - b.distance);
-    return options.limit !== undefined ? found.slice(0, Math.max(options.limit, 0)) : found;
 }
 
 /**

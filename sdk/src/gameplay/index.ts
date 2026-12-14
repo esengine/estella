@@ -128,6 +128,7 @@ export {
 
 export {
     nearestEntities,
+    visitNearbyEntities,
     nearestMarkers,
     type NearEntity,
     type NearestOptions,
