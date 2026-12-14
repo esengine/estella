@@ -15,7 +15,7 @@ import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { playModeOnly } from '../ecs/env';
-import { Input, type InputState } from '../input/input';
+import { Input, inputCancellationVersion, type InputState } from '../input/input';
 import { Transform, type TransformData } from '../ecs/component';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import { Physics3D, Physics3DRuntime } from '../physics3d/Physics3DPlugin';
@@ -73,6 +73,7 @@ const SPRINT_HOLD = 0.22;
 
 /** What a controller remembers between fixed steps: the forgiveness of its jump and what its dodge key is doing. */
 interface ControllerFeel {
+    cancellation?: number;
     jumpWasDown: boolean;
     dodgeWasDown: boolean;
     /** Seconds the dodge key has been down. */
@@ -222,6 +223,12 @@ export function requestMotion(
         const data = world.get(entity, ThirdPersonController) as ThirdPersonControllerData;
         if (!data.enabled) continue;
         const feel = feelOf(world, entity);
+        const cancellation = inputCancellationVersion(input);
+        if (feel.cancellation !== cancellation) {
+            feel.cancellation = cancellation;
+            feel.jumpWasDown = feel.dodgeWasDown = feel.exhausted = false;
+            feel.dodgeHeld = feel.move.jumpBuffered = 0;
+        }
         const stick = readStick(input, data.virtualMove);
 
         // With a sprint, the dodge key is two things: held it sprints, and a tap goes out as a dodge when it is let

@@ -16,6 +16,10 @@ import { Animator, type AnimatorData } from '../src/animation/Animator';
 import { Transform, type TransformData } from '../src/ecs/component';
 import { platformerState, stepPlatformer, PlatformerController2D, type PlatformerController2DData } from '../src/physics/PlatformerController2D';
 import { App } from '../src/app/app';
+import { InputState, inputEventCallbacks } from '../src/input/input';
+import { createPrimaryPointer } from '../src/platform/primaryPointer';
+import { registerCharacterController2DSystem } from '../src/physics/CharacterController2DSystem';
+import { CharacterController2D } from '../src/physics/CharacterController2D';
 import { defineSystem, Schedule } from '../src/ecs/system';
 import { EventWriter, type EventWriterInstance } from '../src/ecs/event';
 import { Time } from '../src/ecs/resource';
@@ -85,6 +89,90 @@ function player(over: Partial<ThirdPersonControllerData> = {}, stamina?: Partial
 const asked = (world: any) => (world.get(PLAYER, CharacterController3D) as CharacterController3DData).velocity;
 const setFloor = (world: any, on: boolean) => { world.insert(PLAYER, CharacterController3D, { ...world.get(PLAYER, CharacterController3D), isOnFloor: on }); };
 const DT = 1 / 60;
+
+describe('host input cancellation between frames', () => {
+    it('keeps a managed sprint on secondary touch cancellation and stops it on hide', () => {
+        const input = new InputState(), host = inputEventCallbacks(input);
+        const pointer = createPrimaryPointer(host);
+        const world = player({ virtualMove: 'stick', virtualSprint: 'run', sprintSpeed: 8 }, {});
+        const animator = animatorSpy();
+        pointer.start(1, 20, 200);
+        pointer.start(2, 300, 120);
+        input.setVirtualSource({}, 'stick', 0, 1);
+        input.setVirtualSource({}, 'run', 1);
+        requestMotion(world, input, DT, animator);
+        pointer.cancel(2);
+        requestMotion(world, input, DT, animator);
+        expect(asked(world).z).toBeCloseTo(-8);
+        const stamina = world.get(PLAYER, Stamina).current;
+        pointer.cancelAll();
+        host.onInputCancel?.();
+        requestMotion(world, input, DT, animator);
+        expect(asked(world).z).toBeCloseTo(0);
+        expect(animator.bools.get(TPC_SPRINT)).toBe(false);
+        expect(world.get(PLAYER, Stamina).current).toBe(stamina);
+    });
+
+    it('does not turn a cancelled sprint press into a dodge or spend stamina', () => {
+        const input = new InputState(), host = inputEventCallbacks(input);
+        const world = player({ sprintSpeed: 8 }, {}), animator = animatorSpy();
+        host.onKeyDown(DODGE_KEY);
+        requestMotion(world, input, DT, animator);
+        host.onInputCancel?.();
+        input.clearFrameState();
+        requestMotion(world, input, DT, animator);
+        expect(animator.triggers).not.toContain(TPC_DODGE);
+        expect(world.get(PLAYER, Stamina).current).toBe(100);
+        host.onKeyDown(DODGE_KEY);
+        requestMotion(world, input, DT, animator);
+        host.onKeyUp(DODGE_KEY);
+        requestMotion(world, input, DT, animator);
+        expect(animator.triggers).toContain(TPC_DODGE);
+    });
+
+    it('discards a jump buffered before landing for every third-person character', () => {
+        const input = new InputState(), host = inputEventCallbacks(input);
+        const worlds = [player(), player()];
+        host.onKeyDown('Space');
+        for (const world of worlds) {
+            setFloor(world, false);
+            for (let i = 0; i < 12; i++) requestMotion(world, keys(), DT);
+            requestMotion(world, input, DT);
+        }
+        host.onInputCancel?.();
+        for (const world of worlds) {
+            setFloor(world, true);
+            requestMotion(world, input, DT);
+            expect(asked(world).y).toBe(0);
+        }
+    });
+
+    it.each([false, true])('cancels queued platformer input with a fresh press on resume = %s', fresh => {
+        const input = new InputState(), host = inputEventCallbacks(input);
+        const systems = new Map<string, Function>();
+        const world = { onDespawn() {} };
+        registerCharacterController2DSystem({
+            world, hasResource: () => true, getResource: () => input,
+            addSystemToSchedule(_: unknown, system: any) { systems.set(system._name, system._fn); },
+        } as any);
+        const p = PlatformerController2D.create({ dashSpeed: 600 });
+        const ai = PlatformerController2D.create({ readKeyboard: false, jumpPressed: true });
+        const cc = CharacterController2D.create({ isOnFloor: true });
+        const bot = CharacterController2D.create({ isOnFloor: true });
+        const sample = () => systems.get('PlatformerController2DInputSystem')!([[1, p], [2, ai]], input);
+        host.onKeyDown('ShiftLeft');
+        host.onKeyDown('KeyD');
+        sample();
+        expect(p.dashPressed).toBe(true);
+        host.onInputCancel?.();
+        if (fresh) { host.onKeyDown('Space'); sample(); }
+        systems.get('PlatformerController2DSystem')!([[1, p, cc], [2, ai, bot]], { fixedDelta: DT }, world);
+        expect(p.dashCount).toBe(0);
+        expect(cc.velocity.x).toBe(0);
+        expect(cc.velocity.y > 0).toBe(fresh);
+        expect(bot.velocity.y).toBeGreaterThan(0);
+    });
+});
 
 describe('a jump forgives both ways', () => {
     it('still goes a moment after walking off an edge', () => {

@@ -645,6 +645,14 @@ export function unpositionedWheelDelta(state: InputState, frame: Readonly<WheelF
 
 /** The primary mouse press before a move or release superseded its position. */
 export function mousePressPoint(state: InputState): Vec2 | undefined { return mousePresses.get(state); }
+
+// Unlike pointer cancellation, a host reset invalidates keyboard gestures too.
+// Every controller must see it even if no fixed step ran in the cancelled frame.
+const cancellations = new WeakMap<InputState, number>();
+export function inputCancellationVersion(state: InputState): number {
+    return cancellations.get(state) ?? 0;
+}
+
 /** Internal, per-owner execution gate for the platform event funnel. */
 export function setInputExecutionHeld(state: InputState, owner: object, held: boolean): void {
     let owners = executionOwners.get(state);
@@ -808,6 +816,7 @@ export function inputEventCallbacks(state: InputState): InputEventCallbacks {
             }
         },
         onInputCancel() {
+            cancellations.set(state, inputCancellationVersion(state) + 1);
             if (!hostInput.owner || hostInput.owner === state) inputRouter.resetModifiers();
             state.keysDown.clear();
             state.mouseButtons.clear();

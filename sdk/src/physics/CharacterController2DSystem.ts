@@ -22,7 +22,7 @@ import {
     BoxCollider2D, CircleCollider2D, CapsuleCollider2D, activeCollider,
     type BoxCollider2DData, type CircleCollider2DData, type CapsuleCollider2DData,
 } from './PhysicsComponents';
-import { Input, type InputState } from '../input/input';
+import { Input, inputCancellationVersion, type InputState } from '../input/input';
 import { PlatformerController2D, platformerState, stepPlatformer, type PlatformerController2DData, type PlatformerState } from './PlatformerController2D';
 import { log } from '../util/logger';
 import type { MoverResult } from './PhysicsTypes';
@@ -36,14 +36,27 @@ import {
 // System
 // =============================================================================
 
-const platformerStates = new WeakMap<World, Map<Entity, PlatformerState>>();
+type ControllerState = PlatformerState & { cancellation?: number };
+const platformerStates = new WeakMap<World, Map<Entity, ControllerState>>();
 
-function platformerStateOf(world: World, entity: Entity, airJumps: number): PlatformerState {
+function platformerStateOf(world: World, entity: Entity, airJumps: number): ControllerState {
     let states = platformerStates.get(world);
     if (!states) { states = new Map(); platformerStates.set(world, states); }
     let state = states.get(entity);
     if (!state) { state = platformerState(airJumps); states.set(entity, state); }
     return state;
+}
+
+// Either schedule can run first on resume. Discard old requests once, before
+// sampling fresh keys or spending a queued press in the next physics step.
+function syncKeyboard(p: PlatformerController2DData, state: ControllerState, version: number): void {
+    if (state.cancellation === version) return;
+    if (state.cancellation !== undefined) {
+        state.buffered = 0;
+        p.moveInput = 0;
+        p.jumpHeld = p.jumpPressed = p.dropPressed = p.dashPressed = false;
+    }
+    state.cancellation = version;
 }
 
 /** Input per rendered frame, so a tap between two fixed steps is not lost; the character's wishes per fixed step, ahead of its move. */
@@ -54,8 +67,10 @@ function registerPlatformerController2DSystems(app: App): void {
         defineSystem(
             [Query(Mut(PlatformerController2D)), Res(Input)],
             (query: Iterable<[Entity, PlatformerController2DData]>, input: InputState) => {
-                for (const [, p] of query) {
+                const version = inputCancellationVersion(input);
+                for (const [entity, p] of query) {
                     if (!p.enabled || !p.readKeyboard) continue;
+                    syncKeyboard(p, platformerStateOf(app.world, entity, p.airJumps), version);
                     const right = input.isKeyDown('KeyD') || input.isKeyDown('ArrowRight');
                     const left = input.isKeyDown('KeyA') || input.isKeyDown('ArrowLeft');
                     p.moveInput = (right ? 1 : 0) - (left ? 1 : 0);
@@ -78,11 +93,14 @@ function registerPlatformerController2DSystems(app: App): void {
             (query: Iterable<[Entity, PlatformerController2DData, CharacterController2DData]>, time: TimeData, world: World) => {
                 const dt = time.fixedDelta;
                 if (dt <= 0) return;
+                const version = app.hasResource(Input) ? inputCancellationVersion(app.getResource(Input)) : undefined;
                 for (const [entity, p, cc] of query) {
                     if (!p.enabled) continue;
+                    const state = platformerStateOf(world, entity, p.airJumps);
+                    if (p.readKeyboard && version !== undefined) syncKeyboard(p, state, version);
                     const rx = cc.up.y, ry = -cc.up.x;
                     const step = stepPlatformer(
-                        p, platformerStateOf(world, entity, p.airJumps),
+                        p, state,
                         {
                             onFloor: cc.isOnFloor, onCeiling: cc.isOnCeiling,
                             floorVelocityX: cc.floorVelocity.x * rx + cc.floorVelocity.y * ry,

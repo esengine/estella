@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { App } from '../src/app/app';
+import { Input, InputState, inputEventCallbacks } from '../src/input/input';
 import { Transform } from '../src/ecs/component';
 import { setPlayMode } from '../src/ecs/env';
 import { Schedule, defineSystem } from '../src/ecs/system';
@@ -439,6 +440,25 @@ describe.skipIf(!HAS_WASM || !hasSideModule('physics'))('a 2D character on the r
             };
             expect(await off(2)).toBeGreaterThan(500);
             expect(await off(12)).toBeLessThan(0);
+        });
+
+        it.each([false, true])('respects host cancellation before a buffered landing (cancel = %s)', async cancel => {
+            const s = await scene();
+            const input = new InputState(), host = inputEventCallbacks(input);
+            s.app.insertResource(Input, input);
+            s.box(0, -100, 2000, 20);
+            const c = s.player(0, 400, { readKeyboard: true, jumpBuffer: 0.2 });
+            for (let i = 0; i < 120 && s.at(c).y > 20; i++) await s.run(1);
+            expect(s.cc(c).isOnFloor).toBe(false);
+            host.onKeyDown('Space');
+            await s.run(2);
+            expect(s.cc(c).isOnFloor).toBe(false);
+            if (cancel) host.onInputCancel?.();
+            else host.onKeyUp('Space');
+            input.clearFrameState();
+            await s.run(6);
+            expect(s.cc(c).isOnFloor).toBe(cancel);
+            expect(s.cc(c).velocity.y > 0).toBe(!cancel);
         });
 
         it('remembers a jump pressed just before landing, and not long before', async () => {
