@@ -6,7 +6,7 @@
  *
  * @details The first slice of water on a round world. A flat world's water (water/) is a plane of waves lifted over a zone; a planet's sea is the sphere
  *          at `radius + seaLevel`, so the ground that dips below it is under water and the horizon curves away over it. It has a colour and an opacity
- *          and takes the sun and the sky as a shining surface does. Its waves are trains of slope laid over the sphere (so they stay where they are when the
+ *          and takes the sun and the sky as a shining surface does. Its waves are trains of slope that come in groups, with chop between them, laid over the sphere (so they stay where they are when the
  *          planet is moved), it is clearer and paler over a shallow bottom, read from the frame's depth, and it breaks white along the shore. It does not
  *          rise and fall: the sphere's mesh is far too coarse to carry a wave, and the flat water's displacement, ripples and caustics are not here.
  */
@@ -21,15 +21,19 @@ const SEA_FOAM_LENGTH = 0.45;
 export const SEA_FOAM_DEPTH_FRACTION = 0.22;
 const SEA_FOAM_DIRECTION = [0.37, 0.29, 0.41] as const;
 const SEA_WAVES = [
-    { direction: [0.82, 0.21, 0.53], length: 1.0, strength: 1.0, speed: 0.9, phase: 0.0 },
-    { direction: [-0.44, 0.62, 0.65], length: 0.61, strength: 0.8, speed: 1.15, phase: 1.3 },
-    { direction: [0.31, -0.74, 0.6], length: 0.37, strength: 0.62, speed: 1.5, phase: 2.9 },
-    { direction: [-0.71, -0.35, -0.61], length: 0.21, strength: 0.5, speed: 2.1, phase: 4.1 },
-    { direction: [0.15, 0.8, -0.58], length: 0.12, strength: 0.38, speed: 2.9, phase: 5.6 },
+    { direction: [0.82, 0.21, 0.53], length: 1.0, strength: 1.0, speed: 0.9, phase: 0.0, bend: [1.3, 0.8, -1.0, 2.1], swell: [0.7, -1.2, 0.8, 3.0] },
+    { direction: [-0.44, 0.62, 0.65], length: 0.61, strength: 0.8, speed: 1.15, phase: 1.3, bend: [-1.3, 1.7, 1.1, -3.3], swell: [-1.1, 0.6, 1.2, -2.4] },
+    { direction: [0.31, -0.74, 0.6], length: 0.37, strength: 0.36, speed: 1.5, phase: 2.9, bend: [2.2, -1.7, 1.9, 4.2], swell: [1.3, 1.0, -0.7, 2.7] },
 ].map(wave => {
     const length = Math.hypot(...wave.direction);
     return { ...wave, direction: wave.direction.map(value => Math.fround(value / length)) };
 });
+
+/**
+ * The chop between the waves: noise, not more trains, as a short train shows its many even crests side by side however it is bent.
+ * `size` is a lattice cell, as a share of the longest wave.
+ */
+const SEA_CHOP = { size: 0.17, strength: 0.95, drift: [0.12, -0.09, 0.1] } as const;
 
 /**
  * The small ripples over the waves: layers of noise on a lattice fixed to the sea, each drifting its own way. `size` is a lattice cell, as a
@@ -40,17 +44,29 @@ const SEA_RIPPLES = [
     { size: 0.023, strength: 0.75, drift: [-0.37, 0.19, 0.29] },
     { size: 0.0085, strength: 0.55, drift: [0.33, -0.61, 0.47] },
 ] as const;
-/** Cells after which a ripple's lattice repeats, so its phase at the render origin is a small number. */
-const SEA_RIPPLE_PERIOD = 128;
+/** Cells after which a lattice repeats, so its phase at the render origin is a small number. */
+const SEA_LATTICE_PERIOD = 128;
+/**
+ * The groups the waves come in: noise on a lattice of `size` times the longest wave, which bends each train's crests and raises and lays it
+ * its own way. Trains of one height with straight crests cross in a lattice, plain to see in the sun's glint from high up.
+ */
+const SEA_GROUPS = { size: 2.1, drift: [0.011, -0.007, 0.009] } as const;
 
 /** Phases at the render origin in the sea's own coordinates, reduced before conversion to float uniforms. */
-export function planetSeaWavePhases(relativeCentre: Vec3, waveLength: number): { warpFoam: Vec4; waves: Vec4; fifthWave: number; ripples: Vec4[] } {
+export function planetSeaWavePhases(relativeCentre: Vec3, waveLength: number): { warpFoam: Vec4; waves: Vec4; ripples: Vec4[]; groups: Vec4; chop: Vec4 } {
     const length = Math.fround(Math.max(waveLength, 1e-3));
     const span = (scale: number): number => Math.fround(length * Math.fround(scale));
     const phase = (distance: number, period: number): number => ((distance % period) / period) * TAU;
     const along = ([x, y, z]: readonly number[]): number => -(
         x! * relativeCentre.x + y! * relativeCentre.y + z! * relativeCentre.z);
-    const [first, second, third, fourth, fifth] = SEA_WAVES.map(wave => phase(along(wave.direction), span(wave.length)));
+    const lattice = (size: number): Vec4 => {
+        const cell = span(size), cells = (value: number): number => {
+            const at = (-value / cell) % SEA_LATTICE_PERIOD;
+            return at < 0 ? at + SEA_LATTICE_PERIOD : at;
+        };
+        return { x: cells(relativeCentre.x), y: cells(relativeCentre.y), z: cells(relativeCentre.z), w: 0 };
+    };
+    const [first, second, third] = SEA_WAVES.map(wave => phase(along(wave.direction), span(wave.length)));
     return {
         warpFoam: {
             x: phase(-relativeCentre.z, span(SEA_WARP_LENGTHS[0]) * TAU),
@@ -58,15 +74,10 @@ export function planetSeaWavePhases(relativeCentre: Vec3, waveLength: number): {
             z: phase(-relativeCentre.y, span(SEA_WARP_LENGTHS[2]) * TAU),
             w: phase(along(SEA_FOAM_DIRECTION.map(Math.fround)), span(SEA_FOAM_LENGTH) * TAU),
         },
-        waves: { x: first!, y: second!, z: third!, w: fourth! },
-        fifthWave: fifth!,
-        ripples: SEA_RIPPLES.map(({ size }) => {
-            const cell = span(size), cells = (value: number): number => {
-                const at = (-value / cell) % SEA_RIPPLE_PERIOD;
-                return at < 0 ? at + SEA_RIPPLE_PERIOD : at;
-            };
-            return { x: cells(relativeCentre.x), y: cells(relativeCentre.y), z: cells(relativeCentre.z), w: 0 };
-        }),
+        waves: { x: first!, y: second!, z: third!, w: 0 },
+        ripples: SEA_RIPPLES.map(({ size }) => lattice(size)),
+        groups: lattice(SEA_GROUPS.size),
+        chop: lattice(SEA_CHOP.size),
     };
 }
 
@@ -168,9 +179,10 @@ import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 
 function planetSeaSource(): string {
     const number = (value: number): string => Number.isInteger(value) ? value.toFixed(1) : String(value);
-    const waves = SEA_WAVES.map(({ direction, length, strength, speed, phase }, index) => {
-        const originPhase = index < 4 ? `u_seaWavePhase.${'xyzw'[index]}` : 'u_seaWavePhaseFifth';
-        return `${number(strength)} * seaWave(q, vec3(${direction.join(', ')}), L * ${number(length)}, ${speed}, ${number(phase)} + ${originPhase}, dx, dy)`;
+    const waves = SEA_WAVES.map(({ direction, length, strength, speed, phase, bend, swell }, index) => {
+        const originPhase = `u_seaWavePhase.${'xyz'[index]}`;
+        const group = (by: readonly number[]): string => `dot(group, vec4(${by.map(number).join(', ')}))`;
+        return `(${number(strength)} * seaSwell(${group(swell)})) * seaWave(q, vec3(${direction.join(', ')}), L * ${number(length)}, ${speed}, ${number(phase)} + ${originPhase} + ${group(bend)}, dx, dy)`;
     }).join('\n        + ');
     const ripples = SEA_RIPPLES.map(({ size, strength, drift }, index) =>
         `seaRipple(q, L * ${number(size)}, u_seaRipplePhase${index}.xyz + vec3(${drift.join(', ')}) * u_time.x, ${number(strength)}, dx, dy, ripple, lace);`,
@@ -192,7 +204,8 @@ function planetSeaSource(): string {
 #pragma param u_seaEyeInside float default(0) ui(hidden)
 #pragma param u_seaWarpFoamPhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaWavePhase vec4 default(0,0,0,0) ui(hidden)
-#pragma param u_seaWavePhaseFifth float default(0) ui(hidden)
+#pragma param u_seaChopPhase vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_seaGroupPhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaRipplePhase0 vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaRipplePhase1 vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaRipplePhase2 vec4 default(0,0,0,0) ui(hidden)
@@ -258,7 +271,7 @@ vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, vec3
 }
 
 ${HASH13_GLSL}
-float seaCorner(highp vec3 cell) { return hash13(mod(cell, ${SEA_RIPPLE_PERIOD}.0)); }
+float seaCorner(highp vec3 cell) { return hash13(mod(cell, ${SEA_LATTICE_PERIOD}.0)); }
 // Value noise (w, 0 to 1) and how it rises (xyz), on a lattice that repeats.
 vec4 seaNoise(highp vec3 x) {
     highp vec3 i = floor(x);
@@ -270,6 +283,8 @@ vec4 seaNoise(highp vec3 x) {
     return vec4(du * vec3(k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z, k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x, k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y),
         a + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z);
 }
+// How high a train stands in this group, 1 on the mean.
+float seaSwell(float at) { return 1.0 + 0.85 * sin(at); }
 // One layer of ripples, while the pixel can tell its cells apart. The lace is where the noise crosses its middle: thin lines that join up.
 void seaRipple(highp vec3 at, float cell, highp vec3 phase, float strength, vec3 dx, vec3 dy, inout vec3 slope, inout float lace) {
     float keep = waterDetailVisibility(max(length(dx), length(dy)) / (cell * 2.0));
@@ -310,10 +325,13 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 q = p + warp;
     // Differentiate the two terms separately so adding them on a large sphere keeps the small warp gradients.
     highp vec3 dx = dFdx(p) + dFdx(warp), dy = dFdy(p) + dFdy(warp);
+    // How the noise rises (xyz) and its value (w), each about 0.
+    vec4 group = seaNoise(q / (L * ${number(SEA_GROUPS.size)}) + u_seaGroupPhase.xyz + vec3(${SEA_GROUPS.drift.join(', ')}) * u_time.x) - vec4(0.0, 0.0, 0.0, 0.5);
     vec3 slope = ${waves};
     vec3 ripple = vec3(0.0);
     // What the foam is torn by: lines over the water, 0 on the mean.
-    float lace = 0.0;
+    float lace = 0.0, unused = 0.0;
+    seaRipple(q, L * ${number(SEA_CHOP.size)}, u_seaChopPhase.xyz + vec3(${SEA_CHOP.drift.join(', ')}) * u_time.x, ${number(SEA_CHOP.strength)}, dx, dy, slope, unused);
     ${ripples}
     // Along the surface only: what of a slope points out of the sphere is height, not lean.
     slope -= up * dot(slope, up);

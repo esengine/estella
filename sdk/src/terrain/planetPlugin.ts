@@ -20,7 +20,7 @@ import {
 } from '../ecs/component';
 import { Assets, type AssetsData } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
-import { CullMode, Material, MATERIAL_FORMAT_VERSION } from '../render/material';
+import { CullMode, Material, MATERIAL_FORMAT_VERSION, type MaterialHandle } from '../render/material';
 import { BlendMode } from '../render/blend';
 import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/renderer';
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
@@ -969,11 +969,17 @@ export class PlanetPlugin implements Plugin {
                  && last.centre.y === relative.y && last.centre.z === relative.z) return;
         sea.frame = { centre: relative, waveLength };
         const { material } = sea;
-        const { warpFoam, waves, fifthWave, ripples } = planetSeaWavePhases(relative, waveLength);
+        this.placeWaves(material, relative, waveLength);
+    }
+
+    /** Tells a sea or a lake where the planet's centre is from the render origin, and where each of its waves is there. */
+    private placeWaves(material: MaterialHandle, relative: Vec3, waveLength: number): void {
+        const { warpFoam, waves, ripples, groups, chop } = planetSeaWavePhases(relative, waveLength);
         Material.setUniform(material, 'u_planetCenter', { ...relative, w: 1 });
         Material.setUniform(material, 'u_seaWarpFoamPhase', warpFoam);
         Material.setUniform(material, 'u_seaWavePhase', waves);
-        Material.setUniform(material, 'u_seaWavePhaseFifth', fifthWave);
+        Material.setUniform(material, 'u_seaChopPhase', chop);
+        Material.setUniform(material, 'u_seaGroupPhase', groups);
         ripples.forEach((phase, i) => Material.setUniform(material, `u_seaRipplePhase${i}`, phase));
     }
 
@@ -1127,12 +1133,7 @@ export class PlanetPlugin implements Plugin {
             const last = lake.frame;
             if (!last || last.waveLength !== d.seaWaveLength || last.centre.x !== relative.x || last.centre.y !== relative.y || last.centre.z !== relative.z) {
                 lake.frame = { centre: relative, waveLength: d.seaWaveLength };
-                const { warpFoam, waves, fifthWave, ripples } = planetSeaWavePhases(relative, d.seaWaveLength);
-                Material.setUniform(lake.material, 'u_planetCenter', { ...relative, w: 1 });
-                Material.setUniform(lake.material, 'u_seaWarpFoamPhase', warpFoam);
-                Material.setUniform(lake.material, 'u_seaWavePhase', waves);
-                Material.setUniform(lake.material, 'u_seaWavePhaseFifth', fifthWave);
-                ripples.forEach((phase, i) => Material.setUniform(lake.material, `u_seaRipplePhase${i}`, phase));
+                this.placeWaves(lake.material, relative, d.seaWaveLength);
             }
             Material.setUniform(lake.material, 'u_seaColor', { x: c.r, y: c.g, z: c.b, w: 1 });
             Material.setUniform(lake.material, 'u_seaOpacity', d.seaOpacity);

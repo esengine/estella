@@ -1543,7 +1543,7 @@ function planetSeaGrazingWaves() {
   });
   // A pixel on this strip spans about 25 to 30 metres in depth but only four across the view.
   // The long train changes slowly along the view, so its crests and troughs remain visible.
-  const expect = [[154, 76, [54, 104, 114]], [153, 68, [57, 117, 129]], [152, 103, [54, 107, 117]]]
+  const expect = [[150, 76, [52, 100, 110]], [141, 105, [58, 124, 136]], [152, 103, [54, 108, 119]]]
     .map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 4 }));
   return { id, doc, colorSpace: 'linear', steps: 24, warm: true, expect,
     about: 'Planet Sea keeps the wave trains resolved across a grazing pixel footprint' };
