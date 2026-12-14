@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PrefabServer, PreparedSpawnable } from '../src/prefab/prefabServer';
 import {
     Builder, BuildGhost, BuildPiece, BuildSocket, groundPose, linkPiece, mateFrame, matesOf, builtSockets, pieceBlockers, pieceBox, removePiece,
-    snapPiece, socketsFit, composeFrame, pieceZone, type BuildPieceData, type SocketSpec,
+    snapPiece, socketsFit, composeFrame, pieceZone, footingOn, type BuildPieceData, type SocketSpec,
 } from '../src/gameplay/building';
 import { Children, Parent, Transform } from '../src/ecs/component';
 import { q } from '../src/math/quat';
+import { Planet } from '../src/terrain/planetPlugin';
 import type { Quat, Vec3 } from '../src/types';
 
 const close = (a: Vec3, b: Vec3) => {
@@ -113,7 +114,7 @@ describe('snapping a held piece', () => {
     });
 
     it('shrinks the body box by the inset and turns it with the piece', () => {
-        const piece: BuildPieceData = { size: { x: 400, y: 20, z: 300 }, centre: { x: 0, y: 10, z: 0 }, grounded: true, inset: 5, clearance: 0, level: false };
+        const piece: BuildPieceData = { size: { x: 400, y: 20, z: 300 }, centre: { x: 0, y: 10, z: 0 }, grounded: true, inset: 5, clearance: 0, footing: 0 };
         const box = pieceBox(groundPose({ x: 0, y: 0, z: 0 }, [1, 0, 0], 0), piece);
         close(box.halfExtents, { x: 195, y: 5, z: 145 });
         close(box.centre, { x: 10, y: 0, z: 0 });
@@ -147,7 +148,7 @@ function makeWorld() {
     return world as any;
 }
 
-const PIECE: BuildPieceData = { size: { x: 400, y: 20, z: 400 }, centre: { x: 0, y: 10, z: 0 }, grounded: true, inset: 10, clearance: 0, level: false };
+const PIECE: BuildPieceData = { size: { x: 400, y: 20, z: 400 }, centre: { x: 0, y: 10, z: 0 }, grounded: true, inset: 10, clearance: 0, footing: 0 };
 
 /** A floor piece at `at`, its sockets children numbered from `id + 1`. */
 function addFloor(world: any, id: number, at: Vec3) {
@@ -256,23 +257,78 @@ describe('a built base', () => {
 });
 
 describe('the ground a piece reserves', () => {
-    const FOUNDATION: BuildPieceData = { size: { x: 400, y: 40, z: 400 }, centre: { x: 0, y: 20, z: 0 }, grounded: true, inset: 10, clearance: 150, level: true };
+    const FOUNDATION: BuildPieceData = { size: { x: 400, y: 40, z: 400 }, centre: { x: 0, y: 20, z: 0 }, grounded: true, inset: 10, clearance: 150, footing: 200 };
 
     it('is the footprint at the base of its box, turned with it, kept clear out to its clearance', () => {
-        const zone = pieceZone('build:7', { position: { x: 100, y: 50, z: 0 }, rotation: q.axis('y', Math.PI / 2) }, FOUNDATION, true)!;
+        const zone = pieceZone('build:7', { position: { x: 100, y: 50, z: 0 }, rotation: q.axis('y', Math.PI / 2) }, FOUNDATION)!;
         expect(zone.shape.x).toBeCloseTo(100, 4);
         expect(zone.shape.y).toBeCloseTo(50, 4);
         expect(zone.shape.halfX).toBe(200);
         expect(zone.falloff).toBe(150);
         expect(zone.excludes).toEqual(['*']);
-        expect(zone.flatten).toBe('at');
+        // It keeps the world off and leaves the ground as it is.
+        expect('flatten' in zone).toBe(false);
         // A quarter turn about up points the piece's x along -z.
         expect(zone.shape.facing[2]).toBeCloseTo(-1, 6);
         expect(zone.shape.yaw).toBeCloseTo(-Math.PI / 2, 6);
     });
 
-    it('levels only when asked, and is none for a piece that keeps nothing off and levels nothing', () => {
-        expect(pieceZone('a', { position: { x: 0, y: 0, z: 0 }, rotation: q.create() }, FOUNDATION, false)!.flatten).toBeUndefined();
-        expect(pieceZone('a', { position: { x: 0, y: 0, z: 0 }, rotation: q.create() }, { ...FOUNDATION, clearance: 0 }, false)).toBeNull();
+    it('is none for a piece that keeps nothing off', () => {
+        expect(pieceZone('a', { position: { x: 0, y: 0, z: 0 }, rotation: q.create() }, { ...FOUNDATION, clearance: 0 })).toBeNull();
+    });
+});
+
+describe('a footing on uneven ground', () => {
+    it('stands the base at the highest ground and reaches down to the lowest', () => {
+        const f = footingOn([0, 30, -40, 10], 100);
+        expect(f.lift).toBe(30);
+        expect(f.drop).toBe(70);
+        expect(f.fits).toBe(true);
+    });
+
+    it('may not go where the ground falls further than the footing reaches, or is missing under part of it', () => {
+        expect(footingOn([0, 30, -80], 100).fits).toBe(false);
+        expect(footingOn([0, 10, null], 100).fits).toBe(false);
+        expect(footingOn([null, null], 100).fits).toBe(false);
+    });
+
+    it('lifts a held foundation onto a slope and refuses one too steep, leaving the ground as it is', async () => {
+        const world = makeWorld();
+        world.getComponentTypes = () => [];
+        world.setEntitySelfActive = vi.fn();
+        world.valid ??= () => true;
+        const GROUND = 99;
+        world.insert(GROUND, Planet, {});
+        // Ground rising along +x: a slope of `grade` units up per unit across.
+        let grade = 0.1;
+        const queries = {
+            overlapBox: () => [],
+            raycastAll: (from: Vec3, dir: Vec3) => {
+                const ground = from.x * grade;
+                const fraction = (from.y - ground) / -dir.y;
+                return [{ entity: GROUND, fraction, exitFraction: 1, thickness: 0, x: from.x, y: ground, z: from.z, normalX: 0, normalY: 1, normalZ: 0 }];
+            },
+        };
+        const prepare = vi.fn<PrefabServer['prepare']>();
+        const builder = new Builder(world, { prepare } as unknown as PrefabServer, () => queries as any);
+        prepare.mockResolvedValue({
+            spawn: vi.fn(() => {
+                addFloor(world, 10, { x: 0, y: 0, z: 0 });
+                world.insert(10, BuildPiece, { ...PIECE, footing: 100 });
+                return { root: 10, entities: new Map() };
+            }),
+            release: vi.fn(),
+        } as unknown as PreparedSpawnable);
+        await builder.hold('foundation');
+        // Aimed at the ground under its middle: its footprint runs from x -200 to 200, so the ground there is from -20 to 20.
+        const gentle = builder.aim({ x: 0, y: 0, z: 0 }, { up: [0, 1, 0] })!;
+        expect(gentle.snap.pose.position.y).toBeCloseTo(20, 3);
+        expect(gentle.footing!.drop).toBeCloseTo(40, 3);
+        expect(gentle.clear).toBe(true);
+        grade = 0.5;
+        const steep = builder.aim({ x: 0, y: 0, z: 0 }, { up: [0, 1, 0] })!;
+        expect(steep.footing!.drop).toBeCloseTo(200, 3);
+        expect(steep.clear).toBe(false);
+        expect(builder.place()).toBeNull();
     });
 });

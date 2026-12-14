@@ -1,6 +1,6 @@
 ---
 title: 模块化建造
-description: 拼接式建造：预制体上的 BuildPiece 与 BuildSocket，手里的零件怎样找到吸附位置，放置检查，建造模式用的 Builder 循环，零件清理和整平地面，以及在星球上建造。
+description: 拼接式建造：预制体上的 BuildPiece 与 BuildSocket，手里的零件怎样找到吸附位置，放置检查，建造模式用的 Builder 循环，零件清理地面，地基在不平地面上的基座，以及在星球上建造。
 ---
 
 基地、桥、载具都可以用能拼在一起的零件搭出来。每个零件是一个预制体：根实体带 `BuildPiece`，写明零件本体占多大的空间；它下面的实体带
@@ -10,7 +10,7 @@ description: 拼接式建造：预制体上的 BuildPiece 与 BuildSocket，手�
 import { Builder, pieceOf } from 'esengine/gameplay';
 import { WorldGenRes } from 'esengine/worldgen';
 
-// zones：放下的零件让生成世界的植被让开脚下，地基还会整平地面。
+// zones：放下的零件让生成世界的植被让开脚下。
 const builder = new Builder(world, prefabs, () => physics, { zones: () => app.getResource(WorldGenRes).zones() });
 await builder.hold('assets/build/wall.esprefab');
 
@@ -33,7 +33,7 @@ if (input.isKeyPressed('KeyX') && hit && pieceOf(world, hit.entity)) builder.rem
 | `grounded` | boolean | `true` | 能否单独立在地面上。关掉的话，只能接到已建的零件上，比如窗户只能装在墙上。 |
 | `inset` | number | `10` | 放置检查从盒子各面往里缩多少，这样只是贴着它的邻居不算挡住。 |
 | `clearance` | number | `0` | 生成世界的植物、草和石头在零件占地周围多远之内让开，越往外越稀，到这个距离恢复。0 表示什么都不清。 |
-| `level` | boolean | `false` | 把脚下的地面整平到零件底面，在 `clearance` 范围内过渡回原地面，用于地基。 |
+| `footing` | number | `0` | 立在地面上时，基座从底面往下伸多深，用于地基。地面保持原样。 |
 
 ## BuildSocket
 
@@ -76,9 +76,12 @@ if (input.isKeyPressed('KeyX') && hit && pieceOf(world, hit.entity)) builder.rem
 zone，方向和零件一致。世界在这里摆放的东西（植物、草、石头）会让开，并在 `clearance` 范围内逐渐恢复，所以基地不会立在草丛里或树底下。
 `builder.remove(piece)` 拆掉零件，同时把地面还回去。
 
-带 `level` 的零件还会把脚下的地面整平到零件底面，并在 `clearance` 范围内过渡回原来的高度。它立在地面上时整平；接在另一块会整平、底面同高的零件旁边时也整平，所以坡上的第二块地板同样会整平，而放在墙顶上的地基不会把地面抬上去。平面地形上，zone 会给地形加一个修改器；星球上，星球把整平区叠加在生成器给出的高度上（`terrain/planetLevels.ts`），只重做整平区覆盖到的地形页和碰撞块，旧的在新的做好之前继续显示。
+`pieceZone(id, frame, piece)` 返回这个 zone 本身，给自己管理 zone 的游戏用。
 
-`pieceZone(id, frame, piece, level)` 返回这个 zone 本身，给自己管理 zone 的游戏用。
+## 地基放在不平的地面上
+
+零件从不改动脚下的地面。带 `footing` 的零件立在地面上时，底面放在脚下最高的地面高度，地面不会从零件里冒出来；基座（模型在底面以下画出的侧面或支腿）往下伸到其余地面。地面在四角、四边中点和中心读取；某处地面比底面低出 `footing` 以上，或者有一部分脚下没有地面（悬在崖边），就不能放，`aim.footing`（`lift`、`drop`、`fits`）会说明。基座按 `footing` 的深度建模：平地上埋在地下，坡上在低的一侧露出来。接在已建插槽上的零件沿用插槽的高度，和下一块地板一样。`footingOn(heights, footing)` 就是这条规则本身，可以用你自己读到的高度调用。
+
 
 ## BuildGhost
 

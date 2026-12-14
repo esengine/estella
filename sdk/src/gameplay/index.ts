@@ -26,8 +26,8 @@ export {
 } from './ThirdPersonController';
 export {
     BuildPiece, BuildSocket, BuildGhost, Builder,
-    matesOf, socketsFit, composeFrame, mateFrame, groundPose, snapCandidates, snapPiece, pieceBox, pieceOf, pieceBlockers, isGround, pieceFrame, socketsOf, builtSockets, linkPiece, removePiece, pieceZone, pieceZoneId,
-    type BuildPieceData, type BuildSocketData, type BuildFrame, type SocketSpec, type BuiltSocket, type BuildSnap, type BuildAim, type BuildAimOptions, type BuilderOptions, type BuildZones, type BuildZone,
+    matesOf, socketsFit, composeFrame, mateFrame, groundPose, snapCandidates, snapPiece, pieceBox, pieceOf, pieceBlockers, isGround, pieceFrame, socketsOf, builtSockets, linkPiece, removePiece, pieceZone, pieceZoneId, footingOn,
+    type BuildPieceData, type BuildSocketData, type BuildFrame, type SocketSpec, type BuiltSocket, type BuildSnap, type BuildAim, type BuildAimOptions, type BuilderOptions, type BuildZones, type BuildZone, type BuildFooting, type BuildQueries,
 } from './building';
 export {
     stepMovement, moveModeOf, restingMemory, swimTarget,

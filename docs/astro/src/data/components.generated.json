@@ -771,10 +771,11 @@
           "range": "≥ 0"
         },
         {
-          "key": "level",
-          "type": "boolean",
-          "default": "false",
-          "doc": "Levels the ground under it to its base, blending back over the clearance: a foundation. Only on the ground, or beside another piece that levels at the same height."
+          "key": "footing",
+          "type": "number",
+          "default": "0",
+          "doc": "How deep its footing reaches below its base, on the ground (a foundation). The ground is left as it is: the base stands at the highest ground under the footprint and the footing reaches down to the rest; where the ground falls further than this it may not go. 0 stands it where it is aimed.",
+          "range": "≥ 0"
         }
       ],
       "animatable": [
@@ -785,7 +786,8 @@
         "centre.y",
         "centre.z",
         "inset",
-        "clearance"
+        "clearance",
+        "footing"
       ]
     },
     {

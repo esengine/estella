@@ -43,8 +43,12 @@ export interface BuildPieceData {
      * to this distance; 0 keeps nothing off. Needs a Builder handed the world's zones.
      */
     clearance: number;
-    /** Levels the ground under it to its base, blending back over `clearance` (a foundation): set on the ground or beside another that levels. */
-    level: boolean;
+    /**
+     * How deep its footing reaches below its base, set on the ground (a foundation): the ground is left as it is, the piece stands with its
+     * base at the highest ground under its footprint and its footing reaches down to the rest, and it may not go where the ground under it
+     * falls further than this. 0 stands it where it is aimed.
+     */
+    footing: number;
 }
 
 /** A piece to build with: the root of a prefab whose {@link BuildSocket}s are where neighbours fit. @experimental */
@@ -54,16 +58,16 @@ export const BuildPiece: ComponentDef<BuildPieceData> = defineComponent<BuildPie
     grounded: true,
     inset: 10,
     clearance: 0,
-    level: false,
+    footing: 0,
 }, {
-    worldUnitFields: ['size', 'centre', 'inset', 'clearance'],
+    worldUnitFields: ['size', 'centre', 'inset', 'clearance', 'footing'],
     fields: {
         size: { tooltip: 'The box the piece fills, in its own frame. Placement asks that nothing else is in it.' },
         centre: { tooltip: 'Where the box\'s centre is, from the piece\'s origin.' },
         grounded: { tooltip: 'May stand on the ground by itself. Off, it only fits to a built piece.' },
         inset: { min: 0, advanced: true, tooltip: 'How far in from the box\'s faces the clear test starts: a neighbour that only touches it, or ground it sinks into, does not count.' },
         clearance: { min: 0, tooltip: 'How far round its footprint plants, grass and stones of a generated world are kept off, thinning out to this distance. 0 keeps nothing off.' },
-        level: { tooltip: 'Levels the ground under it to its base, blending back over the clearance: a foundation. Only on the ground, or beside another piece that levels at the same height.' },
+        footing: { min: 0, tooltip: 'How deep its footing reaches below its base, on the ground (a foundation). The ground is left as it is: the base stands at the highest ground under the footprint and the footing reaches down to the rest; where the ground falls further than this it may not go. 0 stands it where it is aimed.' },
     },
 });
 
@@ -378,7 +382,7 @@ export function removePiece(world: World, piece: Entity, zones?: BuildZones | nu
 
 /**
  * Where a generated world's zones are kept (worldgen/zones.ts), as much of them as building needs: a piece reserves its footprint there, so
- * plants stay off it and, when it levels, the ground under it is brought to its base. @experimental
+ * plants stay off it. @experimental
  */
 export interface BuildZones {
     set(zone: BuildZone): void;
@@ -393,7 +397,6 @@ export interface BuildZone {
     falloff: number;
     priority: number;
     excludes: string[];
-    flatten?: 'at';
 }
 
 /** The id of the zone a built piece reserves. @experimental */
@@ -403,19 +406,51 @@ export function pieceZoneId(piece: Entity): string {
 
 /**
  * The zone a piece set at `frame` reserves: its footprint at the base of its box, kept clear of what a generated world places out to
- * `clearance`, and levelled to that base when `level`. Null for a piece that keeps nothing off and levels nothing. @experimental
+ * `clearance`. Null for a piece that keeps nothing off. @experimental
  */
-export function pieceZone(id: string, frame: BuildFrame, piece: BuildPieceData, level: boolean): BuildZone | null {
+export function pieceZone(id: string, frame: BuildFrame, piece: BuildPieceData): BuildZone | null {
     const clearance = Math.max(piece.clearance ?? 0, 0);
-    if (clearance <= 0 && !level) return null;
+    if (clearance <= 0) return null;
     const base = composeFrame(frame, { position: { x: piece.centre.x, y: piece.centre.y - piece.size.y / 2, z: piece.centre.z }, rotation: { w: 1, x: 0, y: 0, z: 0 } }).position;
     const ax = q.rotate(frame.rotation, { x: 1, y: 0, z: 0 });
     return {
         id, kind: 'building',
         shape: { type: 'rect', x: base.x, y: base.y, z: base.z, halfX: piece.size.x / 2, halfZ: piece.size.z / 2, yaw: Math.atan2(ax.z, ax.x), facing: [ax.x, ax.y, ax.z] },
-        falloff: clearance, priority: 10, excludes: clearance > 0 ? ['*'] : [],
-        ...(level ? { flatten: 'at' as const } : {}),
+        falloff: clearance, priority: 10, excludes: ['*'],
     };
+}
+
+/** What a {@link Builder} asks of the physics world: the clear test, and the ground under a footing. @experimental */
+export type BuildQueries = Pick<Physics3DQueries, 'overlapBox'> & Partial<Pick<Physics3DQueries, 'raycastAll'>>;
+
+/** How a piece's footing meets the ground under it. @experimental */
+export interface BuildFooting {
+    /** How far up from the aim its base goes: to the highest ground under its footprint. */
+    lift: number;
+    /** How far below its base the lowest ground under its footprint lies: what its footing has to reach down. */
+    drop: number;
+    /** The ground was found under every part of its footprint and falls no further than its footing reaches. */
+    fits: boolean;
+}
+
+/**
+ * Where a piece stands on uneven ground, from the heights of the ground under its footprint (along up, from the aim; null where there is
+ * none, over a cliff's edge): its base at the highest, so no ground comes up through it, and its footing reaching down to the lowest.
+ * @experimental
+ */
+export function footingOn(heights: readonly (number | null)[], footing: number): BuildFooting {
+    const found = heights.filter((h): h is number => h !== null);
+    if (found.length === 0) return { lift: 0, drop: 0, fits: false };
+    const lift = Math.max(...found);
+    const drop = lift - Math.min(...found);
+    return { lift, drop, fits: found.length === heights.length && drop <= footing };
+}
+
+/** Where under a footprint the ground is read: its corners, the middles of its sides and its centre, in the piece's own frame. */
+function footprintSamples(piece: BuildPieceData): Vec3[] {
+    const hx = piece.size.x / 2, hz = piece.size.z / 2, out: Vec3[] = [];
+    for (const x of [-hx, 0, hx]) for (const z of [-hz, 0, hz]) out.push({ x: piece.centre.x + x, y: 0, z: piece.centre.z + z });
+    return out;
 }
 
 /** What a {@link Builder} aimed at: where the held piece would go, and whether it may. @experimental */
@@ -425,6 +460,8 @@ export interface BuildAim {
     clear: boolean;
     /** What is in the way, by piece where it belongs to one. */
     blockers: Entity[];
+    /** How its footing met the ground, for a piece with a footing stood on the ground. */
+    footing?: BuildFooting;
 }
 
 /** How a {@link Builder} aims. */
@@ -470,7 +507,8 @@ export class Builder {
     private readonly zones_: (() => BuildZones | null) | null;
 
     constructor(private readonly world_: World, private readonly prefabs_: PrefabServer,
-                private readonly queries_: () => Pick<Physics3DQueries, 'overlapBox'> | null, options: BuilderOptions = {}) {
+                private readonly queries_: () => BuildQueries | null,
+                options: BuilderOptions = {}) {
         this.clearTint_ = options.clearTint ?? { r: 0.45, g: 1, b: 0.6, a: 0.45 };
         this.blockedTint_ = options.blockedTint ?? { r: 1, g: 0.3, b: 0.25, a: 0.45 };
         this.turnStep_ = options.turnStep ?? Math.PI / 12;
@@ -534,14 +572,34 @@ export class Builder {
         const snap = snapPiece(this.sockets_, piece.centre, builtSockets(world), point, reach, this.turn_, (c) => blockersAt(c.pose).length === 0)
             ?? (piece.grounded ? { pose: groundPose(point, up, this.turn_ * this.turnStep_), target: null, socket: -1 } : null);
         if (!snap) return this.clearAim_();
+        const footing = !snap.target && piece.footing > 0 ? this.footing_(snap.pose, piece, queries) : null;
+        if (footing) {
+            const lift = q.rotate(snap.pose.rotation, { x: 0, y: footing.lift, z: 0 });
+            snap.pose.position = { x: snap.pose.position.x + lift.x, y: snap.pose.position.y + lift.y, z: snap.pose.position.z + lift.z };
+        }
         const blockers = blockersAt(snap.pose);
-        const aim: BuildAim = { snap, clear: blockers.length === 0, blockers };
+        const aim: BuildAim = { snap, clear: blockers.length === 0 && (footing?.fits ?? true), blockers, ...(footing ? { footing } : {}) };
         world.update(this.ghost_, Transform, (t) => { t.position = { ...snap.pose.position }; t.rotation = { ...snap.pose.rotation }; });
         world.update(this.ghost_, BuildGhost, (g) => { g.blocked = !aim.clear; });
         this.tint_(aim.clear ? this.clearTint_ : this.blockedTint_);
         world.setEntitySelfActive(this.ghost_, true);
         this.last_ = aim;
         return aim;
+    }
+
+    /** The ground under a piece stood at `pose`: read straight down its up at each sample of its footprint, the nearest ground on each line. */
+    private footing_(pose: BuildFrame, piece: BuildPieceData, queries: BuildQueries | null): BuildFooting {
+        const up = q.rotate(pose.rotation, { x: 0, y: 1, z: 0 });
+        const reach = piece.footing + piece.size.y;
+        const heights = footprintSamples(piece).map((local) => {
+            if (!queries?.raycastAll) return 0;
+            const at = composeFrame(pose, { position: local, rotation: q.create() }).position;
+            const from = { x: at.x + up.x * reach, y: at.y + up.y * reach, z: at.z + up.z * reach };
+            const hit = queries.raycastAll(from, { x: -up.x * reach * 2, y: -up.y * reach * 2, z: -up.z * reach * 2 })
+                .find((h) => isGround(this.world_, h.entity));
+            return hit ? reach - hit.fraction * reach * 2 : null;
+        });
+        return footingOn(heights, piece.footing);
     }
 
     private clearAim_(): null {
@@ -567,26 +625,12 @@ export class Builder {
         removePiece(this.world_, piece, this.zones_?.() ?? null);
     }
 
-    /**
-     * Reserves a set-down piece's footprint in the world's zones. It levels on the ground, or fitted to a piece that levels with its base at the
-     * same height (the next floor along a slope); a foundation set on a wall's top does not raise the ground to it.
-     */
+    /** Reserves a set-down piece's footprint in the world's zones, so what a generated world places stays off it. */
     private reserve(root: Entity, snap: BuildSnap): void {
         const zones = this.zones_?.();
         const piece = this.piece_;
         if (!zones || !piece) return;
-        let level = piece.level;
-        if (level && snap.target) {
-            const other = pieceOf(this.world_, snap.target.piece);
-            const data = other && this.world_.has(other, BuildPiece) ? this.world_.get(other, BuildPiece) as BuildPieceData : null;
-            if (!data?.level) level = false;
-            else {
-                const mine = pieceZone('', snap.pose, piece, true)!.shape, theirs = pieceZone('', pieceFrame(this.world_, other), data, true)!.shape;
-                const up = q.rotate(snap.pose.rotation, { x: 0, y: 1, z: 0 });
-                level = Math.abs((mine.x - theirs.x) * up.x + (mine.y - theirs.y) * up.y + (mine.z - theirs.z) * up.z) < 1;
-            }
-        }
-        const zone = pieceZone(pieceZoneId(root), snap.pose, piece, level);
+        const zone = pieceZone(pieceZoneId(root), snap.pose, piece);
         if (zone) zones.set(zone);
     }
 

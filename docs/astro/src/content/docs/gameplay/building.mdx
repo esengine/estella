@@ -1,6 +1,6 @@
 ---
 title: Building from Pieces
-description: Snap-together building — BuildPiece and BuildSocket on a prefab, how a held piece finds where it fits, the clear test, the Builder loop a build mode runs, the ground a piece clears and levels, and building round a planet.
+description: Snap-together building — BuildPiece and BuildSocket on a prefab, how a held piece finds where it fits, the clear test, the Builder loop a build mode runs, the ground a piece clears, a foundation's footing on uneven ground, and building round a planet.
 ---
 
 A base, a bridge or a vehicle can be built from pieces that snap together. Each piece is a prefab: its root carries a
@@ -11,7 +11,7 @@ A piece held up to a built one fits where a socket of each meets, facing each ot
 import { Builder, pieceOf } from 'esengine/gameplay';
 import { WorldGenRes } from 'esengine/worldgen';
 
-// zones: a piece set down keeps the generated world's plants off its footprint, and a foundation levels the ground.
+// zones: a piece set down keeps the generated world's plants off its footprint.
 const builder = new Builder(world, prefabs, () => physics, { zones: () => app.getResource(WorldGenRes).zones() });
 await builder.hold('assets/build/wall.esprefab');
 
@@ -34,7 +34,7 @@ The root of a piece.
 | `grounded` | boolean | `true` | May stand on the ground by itself. Off, it only fits to a built piece (a window to a wall). |
 | `inset` | number | `10` | How far in from the box's faces the clear test starts, so a neighbour that only touches it does not count. |
 | `clearance` | number | `0` | How far round its footprint the plants, grass and stones of a generated world are kept off, thinning out to this distance. 0 keeps nothing off. |
-| `level` | boolean | `false` | Levels the ground under it to its base, blending back over `clearance`: a foundation. |
+| `footing` | number | `0` | How deep its footing reaches below its base, on the ground: a foundation. The ground is left as it is. |
 
 ## BuildSocket
 
@@ -86,14 +86,18 @@ a zone `build:<entity>` at the base of the piece's box, turned with it. What the
 stones) is kept off, and thins back in over `clearance`, so a base does not stand in a meadow or under a tree.
 `builder.remove(piece)` takes the piece down and gives its ground back.
 
-A piece with `level` also levels the ground under it to its base, blending back to the ground's own height over
-`clearance`. It levels when it stands on the ground, or when it fits beside another piece that levels with its base at
-the same height, so the second floor along a slope levels too and a foundation set on a wall's top does not raise the
-ground to it. On a plane terrain the zone lays a modifier on the terrain; on a planet the planet lays the level over what
-its generator answers (`terrain/planetLevels.ts`), and only the ground pages and collision tiles the plot reaches are made
-again, each standing until its replacement is ready.
+`pieceZone(id, frame, piece)` is the zone itself, for a game that keeps its own.
 
-`pieceZone(id, frame, piece, level)` is the zone itself, for a game that keeps its own.
+## A foundation on uneven ground
+
+The ground is never changed under a piece. A piece with a `footing` set on the ground stands with its base at the
+highest ground under its footprint, so no ground comes up through it, and its footing (the sides or legs its model draws
+below the base) reaches down to the rest. The ground is read under its corners, the middles of its sides and its centre;
+where it falls further below the base than `footing`, or is missing under part of it (over a cliff's edge), the piece
+may not go there and the aim says so in `aim.footing` (`lift`, `drop`, `fits`). Model the footing as deep as `footing`:
+on flat ground it is buried, on a slope it shows on the low side. A piece fitted to a built socket keeps the socket's
+height, as the next floor along does. `footingOn(heights, footing)` is the rule itself, from heights you read.
+
 
 ## BuildGhost
 
