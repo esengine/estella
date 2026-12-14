@@ -11,6 +11,8 @@ import { defineTag } from '../src/ecs/component';
 import { chunksOf } from '../src/residency/chunks';
 import { bakesOf } from '../src/runtime/bakes';
 import { plantGrowthOf } from '../src/foliage/plantGrowth';
+import { Assets } from '../src/asset/AssetPlugin';
+import { pendingScenePreparation } from '../src/render/shaderWarmup';
 import { plantInteractionOf } from '../src/foliage/plantInteraction';
 
 const Absent = defineTag('ChunkRegistrationAbsent');
@@ -33,6 +35,19 @@ function askedByAGatedPlugin(ask: (app: App) => void): App {
 }
 
 describe('a system installed on first use', () => {
+    it('holds scene preparation for plant parts queued after chunks publish, only on rendering hosts', async () => {
+        const app = App.new();
+        const growth = plantGrowthOf(app);
+        let made = 0;
+        growth.queue.push({ cell: { entity: null, handles: [], dead: false }, run: () => { made++; } });
+        expect(pendingScenePreparation(app)).toBe(0);
+        app.insertResource(Assets, {} as never);
+        expect(pendingScenePreparation(app)).toBe(1);
+        await app.stepFrames(1);
+        expect(made).toBe(1);
+        expect(pendingScenePreparation(app)).toBe(0);
+    });
+
     it('steps the chunks when a running system asks first', async () => {
         const app = App.new();
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => { chunksOf(app); }, { name: 'Asker' }));

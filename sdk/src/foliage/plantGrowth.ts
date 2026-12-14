@@ -30,6 +30,7 @@ import { log } from '../util/logger';
 import { runWithConcurrency } from '../util/runWithConcurrency';
 import { RuntimeConfig } from '../defaults';
 import { bakesOf } from '../runtime/bakes';
+import { holdShaderWarmup } from '../render/shaderWarmup';
 import type { Entity } from '../types';
 import { buildPlacements, PLACEMENT_FLOATS, softenNormals, thinPlants, type Plant } from './builder';
 import type { PlacedKind, PlacedPart } from './plantKind';
@@ -367,11 +368,14 @@ export function plantGrowthOf(app: App): PlantGrowth {
     if (!app.hasResource(PlantGrowthRes)) {
         const growth = new PlantGrowth();
         growth.app_ = app;
+        // Chunks publish in PostUpdate, after growth has spent this frame's budget.
+        // Their queued parts can still introduce new shader variants next frame.
+        const releaseWarmup = holdShaderWarmup(app, () => app.hasResource(Assets) ? growth.pending : 0);
         // A plugin of its own, for the reason chunksOf has one: whoever asks first must not decide when it runs.
         app.addPlugin({ name: 'plantGrowth', build: () => {
             app.insertResource(PlantGrowthRes, growth);
             app.addSystemToSchedule(Schedule.Update, defineSystem([], () => { if (app.hasResource(Assets)) app.measureFrameScope('plants.grow', () => growth.step(app)); }, { name: 'PlantGrowthSystem' }));
-        } });
+        }, cleanup: releaseWarmup });
     }
     return app.getResource(PlantGrowthRes);
 }
