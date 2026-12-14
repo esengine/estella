@@ -135,7 +135,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     // An emerging ray still crosses water when its near-plane sample is dry.
     bool risingFromWater = managed ? !ortho && entryDepth > 0.0 && lensDepth < entryDepth : descent < 0.0;
     float maskDepth = risingFromWater ? max(immersion, entryDepth) : immersion;
-    float wet = smoothstep(0, 1, -u_band, u_band, maskDepth);
+    float wet = smoothstep(-u_band, u_band, maskDepth);
     if (wet <= 0.0 || u_amount <= 0.0) return src;
 
     // The lens mask lives at the near plane, but light also crossed the water in
