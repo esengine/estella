@@ -774,15 +774,14 @@ function softenFeatures(mesh: PolyMesh, origin: Vec3, unit: number, amount: numb
         const nose = G(dx, 16) * G(dy + 12, 20);
         const orbit = G(abs(dx) - 18, 15) * G(dy + 1, 12);
         const lips = G(dx, 24) * G(dy + 31, 12);
-        const weight = amount * max(nose, orbit, lips) * clamp01(((z - oz) / unit + 20) / 10);
         const normal = normalize(normals[i]);
-        if (normal[2] < 0.05 || abs(weight) < 0.002) return normal;
+        const weight = amount * max(nose, orbit, lips) * clamp01(((z - oz) / unit + 20) / 10)
+            * clamp01((normal[2] - 0.05) / 0.2);
+        if (weight === 0) return normal;
         const proxy = normalize([dx / 41, (dy + 7) / 83 + 0.13 * G(dx, 4) * G(dy + 9, 8), 1]);
         return normalize(add(scale(normal, 1 - weight), scale(proxy, weight)));
     });
-    for (const face of mesh.faces) {
-        if (face.v.some((i) => mesh.positions[i][2] > oz - 14 * unit)) {
-            face.cornerNormals = face.v.map((i) => influence[i]);
-        }
-    }
+    // Fade the effect per vertex. A depth cutoff per face switches both the
+    // normal and the preview lighting model along a jagged line at the jaw.
+    for (const face of mesh.faces) face.cornerNormals = face.v.map((i) => influence[i]);
 }

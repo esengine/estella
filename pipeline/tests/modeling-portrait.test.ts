@@ -262,6 +262,21 @@ describe('a portrait fitted to a character', () => {
         expect(soft.shape).toBeCloseTo(hard.shape, 6);
     });
 
+    it('keeps one shading normal per skin vertex across the softened cheek and jaw', () => {
+        const { poly } = bakeModel(source({ faceSoftness: 0.82 }));
+        const skin = poly.faces.filter(f => f.tag === 'face');
+        expect(skin.length).toBeGreaterThan(0);
+        const seen = new Map<number, readonly number[]>();
+        for (const f of skin) {
+            expect(f.cornerNormals).toHaveLength(f.v.length);
+            f.v.forEach((id, i) => {
+                const normal = f.cornerNormals![i]!;
+                if (seen.has(id)) expect(normal).toEqual(seen.get(id));
+                seen.set(id, normal);
+            });
+        }
+    });
+
     it('adjusts cheek and jaw widths independently', () => {
         const width = (mesh: PolyMesh, y: number) => span(points(mesh, 'face').filter(p => Math.abs(p[1] - y) < 0.02), 0);
         const neutral = head(), fuller = head({ cheeks: 1, jaw: -1 });
