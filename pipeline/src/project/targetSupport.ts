@@ -43,7 +43,7 @@ export const SUBSYSTEM_COMPONENTS: Readonly<Record<Subsystem, readonly string[]>
     // No component: a package reaches it by shipping a texture that is a recipe (an .esimage), which the walk of what ships sees.
     textureRecipe: [],
     tilemap: ['Tilemap', 'TilemapLayer'],
-    terrain: ['Terrain'],
+    terrain: ['Terrain', 'GroundSkirt'],
     timeline: ['TimelinePlayer'],
     // Effects are named by the volume that carries them, not by a component: see {@link POST_PROCESS_EFFECT_GROUP}.
     fxBasic: [],

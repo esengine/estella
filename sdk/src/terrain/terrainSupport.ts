@@ -15,6 +15,7 @@ import { PLANET_SHADER_TEMPLATE } from './planetShader';
 import { PlanetPlugin } from './planetPlugin';
 import { PLANET_SEA_SHADER_TEMPLATE } from './planetSea';
 import { TerrainLayerAssetLoader } from './layers';
+import { GroundSkirt, installGroundSkirts } from './groundSkirt';
 import { addOriginFollower } from '../render/originFollowers';
 import { updateTerrainMeshProjection } from './terrainMeshProjection';
 
@@ -27,6 +28,7 @@ export function registerTerrainSupport(): void {
     registerBuiltinShaderTemplate(PLANET_SEA_SHADER_TEMPLATE);
     addEntryPlugin('terrain', () => new TerrainPlugin());
     addEntryPlugin('planet', () => new PlanetPlugin());
+    addEntryPlugin('groundSkirt', () => ({ name: 'groundSkirt', activeWhen: [GroundSkirt], build: installGroundSkirts }));
     addAssetLoader('terrain', () => new TerrainLayerAssetLoader());
     addOriginFollower(updateTerrainMeshProjection);
 }

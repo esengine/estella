@@ -186,7 +186,7 @@ not authored in the material.
 
 ## Ground blending
 
-Three mechanisms hide the line where an object meets the ground. None requires the ground to be a terrain.
+These mechanisms hide the line where an object meets the ground. None requires the ground to be a terrain.
 
 ### Ground Blend material
 
@@ -203,8 +203,32 @@ scene, so the seam blends into the ground as drawn (its layers, lighting and sha
 | `u_layerReach` | Height up from the surface behind to which the second layer climbs. |
 | `u_vertexBlend` | 1: vertex-colour red paints the second layer, and vertex colour no longer tints the surface. |
 
+On a [planet](/docs/graphics/terrain/large-worlds/#planet) height is measured away from the centre of the planet the camera is nearest to, so the band
+holds anywhere on it.
+
 A material on this shader is drawn after a copy of the opaque scene is taken, as water is; a scene containing one takes
 that copy even with no post-process effect of its own.
+
+### `GroundSkirt`
+
+A foundation or a pillar pushed into the ground keeps the outline of a box, whatever its material fades into.
+`GroundSkirt` banks soil round its foot: it draws, as the mesh of the same entity's `MeshRenderer`, a strip that stands
+against the sides, falls away outward and ends under the ground, with a few stones on it. The strip follows a terrain or
+a planet, and the ground itself is not changed. Put it on a child entity of the object, with a Ground Blend material
+whose `u_blendDistance` is about half of `height`, so its low outer part takes the look of the ground.
+
+| Field | Description |
+|---|---|
+| `sizeX`, `sizeZ` | The footprint it goes round, along the entity's own x and z and centred on it. |
+| `width` | How far out from the footprint the soil reaches. |
+| `height` | How high it stands against the sides, above the ground there. |
+| `uneven` | How much its width and height wander along its length. 0 is even. |
+| `stoneGap`, `stoneSize` | How far apart the stones are (0 lays none), and how big the biggest are across. |
+| `tile` | Length of one texture repeat. |
+| `seed` | Another seed is another bank of the same size. |
+
+It is laid once its entity has stood still for a moment, and again when the entity, its fields or the ground change.
+Without a terrain or a planet it draws nothing.
 
 ### `RoadDecal`
 

@@ -168,6 +168,7 @@ const DISPOSITION = {
   Emitter2D: ['owed', 'it goes with the first GlobalIllumination2D, as the torch\'s flame in lighting-2d'],
   UIWorldAnchor: ['owed', 'no example pins a HUD marker over a point in the 3D world yet; the first 3D example with an objective marker is where the first one goes'],
   VoxelTerrain: ['owed', 'no example digs in a volume yet; a small mine is where the first one goes'],
+  GroundSkirt: ['owed', 'it goes round the first foundation an example builds (see BuildPiece)'],
   RoadDecal: ['owed', 'no example lays a road over a terrain yet; wilds is where the first one goes'],
   PlantProxy: ['derived', 'the plant interaction makes it for a plant near a contact, and takes it away again; a scene never holds one'],
   LODMember: ['derived', 'the Groom component makes it on the strands and cards it spawns, naming the LOD entity it also spawns; a scene could author one, but its group and sphere are what a system that knows the levels computes'],

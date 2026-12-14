@@ -99,6 +99,14 @@ on flat ground it is buried, on a slope it shows on the low side. A piece fitted
 height, as the next floor along does. `footingOn(heights, footing)` is the rule itself, from heights you read.
 
 
+### Where it meets the ground
+
+A footing pushed into a slope leaves a hard line all round. Give the foundation prefab a child with a
+[`GroundSkirt`](/docs/graphics/terrain/overview/#groundskirt) the size of its footing, which banks soil against it, and put the footing
+on a [Ground Blend](/docs/graphics/terrain/overview/#ground-blend-material) material so soil climbs its sides. Keep
+`clearance` small, so grass grows up to it: about as far as a tuft is wide, or blades come up through the floor. A held
+ghost shows no soil; it is laid where the piece is set down.
+
 ## BuildGhost
 
 This marks the see-through copy a `Builder` holds. A ghost has no body, its sockets are not offered to fit to, and

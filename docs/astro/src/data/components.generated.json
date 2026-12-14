@@ -4023,6 +4023,86 @@
       ]
     },
     {
+      "name": "GroundSkirt",
+      "source": "ts",
+      "fields": [
+        {
+          "key": "sizeX",
+          "type": "number",
+          "default": "400",
+          "doc": "The footprint it goes round, along the entity's own x axis and centred on it.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "sizeZ",
+          "type": "number",
+          "default": "400",
+          "doc": "The footprint it goes round, along the entity's own z axis and centred on it.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "width",
+          "type": "number",
+          "default": "70",
+          "doc": "How far out from the footprint the soil reaches.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "height",
+          "type": "number",
+          "default": "25",
+          "doc": "How high the soil stands against the sides, above the ground there.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "uneven",
+          "type": "number",
+          "default": "0.6",
+          "doc": "How much its width and height wander along its length. 0 is even.",
+          "range": "0–1, step 0.01"
+        },
+        {
+          "key": "stoneGap",
+          "type": "number",
+          "default": "60",
+          "doc": "How far apart the stones on it are, along its length. 0 lays none.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "stoneSize",
+          "type": "number",
+          "default": "16",
+          "doc": "How big the biggest stones are, across.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "tile",
+          "type": "number",
+          "default": "150",
+          "doc": "The length of one repeat of its texture.",
+          "range": "≥ 0.01"
+        },
+        {
+          "key": "seed",
+          "type": "number",
+          "default": "1",
+          "doc": "Another seed is another bank of the same size.",
+          "range": "step 1"
+        }
+      ],
+      "animatable": [
+        "sizeX",
+        "sizeZ",
+        "width",
+        "height",
+        "uneven",
+        "stoneGap",
+        "stoneSize",
+        "tile",
+        "seed"
+      ]
+    },
+    {
       "name": "GroupFraming",
       "source": "ts",
       "fields": [

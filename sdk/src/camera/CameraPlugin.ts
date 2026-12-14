@@ -1107,7 +1107,7 @@ function prepareCameraRenderOrigin(app: App): void {
     updateTerrainWetness();
     updateTerrainAreaMaps();
     runOriginFollowers();
-    updateGroundBlendProjection();
+    updateGroundBlendProjection(app);
     updateVoxelTextureProjection();
     updateModelDetailProjection();
     updateWaterTextureProjection();

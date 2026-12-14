@@ -486,7 +486,8 @@ export interface BuilderOptions {
     zones?: () => BuildZones | null;
 }
 
-const PHYSICS_PARTS = /(Collider3D|RigidBody3D|CharacterController3D|Joint3D|Hitboxes|Breakable)$/;
+/** What a held copy goes without: its body, and the soil banked round it, which belongs to where it is set down. */
+const PLACED_PARTS = /(Collider3D|RigidBody3D|CharacterController3D|Joint3D|Hitboxes|Breakable|GroundSkirt)$/;
 
 /**
  * A build mode's loop: {@link hold} a piece, {@link aim} it every frame at where the player points, {@link turn} it, {@link place} it.
@@ -541,7 +542,7 @@ export class Builder {
         }
         for (const entity of entities.values()) {
             for (const name of world.getComponentTypes(entity)) {
-                if (!PHYSICS_PARTS.test(name)) continue;
+                if (!PLACED_PARTS.test(name)) continue;
                 const def = getComponent(name);
                 if (def && world.has(entity, def)) world.remove(entity, def);
             }
