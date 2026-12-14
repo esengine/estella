@@ -807,6 +807,15 @@ export function buildPolyMesh(written: ModelSource): ModelBuild {
         if (index === highAfter) high = compact(mesh);
         if (id && wanted.has(id)) kept.set(id, mesh);
     });
+    if (bake?.color && high) {
+        // Projected texels read the dense snapshot. Only projection misses use the final vertex colours.
+        const late = source.steps.findIndex((s, i) => i > highAfter && s.color !== undefined
+            && (s.op === 'paint' || (s.op === 'stain' && s.texel !== true)));
+        if (late >= 0) {
+            notes.push(`${steps[late]!.label} adds colour after the colour map source ${steps[highAfter]!.label}. `
+                + 'Only missed texels use that vertex colour. Set normalBake.from to a step that includes the paint or use a texel stain.');
+        }
+    }
     const done = hasCards(mesh) ? cardsOnly(mesh) : compact(mesh);
     // Only the last step's: a step after a fracture makes a mesh that has none, and the bake refuses it.
     if (mesh.whole) done.whole = compact(mesh.whole);

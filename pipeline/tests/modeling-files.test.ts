@@ -11,6 +11,19 @@ const thin: ModelStep = { op: 'decimate', from: 'dense', ratio: 1 };
 const text = (bytes: Uint8Array): Record<string, unknown> => JSON.parse(new TextDecoder().decode(bytes));
 
 describe('the files a still model bakes to', () => {
+    it('reports face colour authored after the colour map source, without overriding that source', () => {
+        const paint = { op: 'paint', id: 'finish', faces: 'all', color: [0.1, 0.3, 0.5] };
+        const build = (from: string, color: boolean, extra: unknown[] = []) => bakeModel(validateModelSource({
+            version: 1, steps: [slab, paint, ...extra], normalBake: { from, size: 64, color },
+        })).report.warnings.filter(w => w.includes('colour map source'));
+        expect(build('dense', true)).toEqual([expect.stringMatching(/finish.*colour map source.*dense.*normalBake.from/)]);
+        expect(build('finish', true)).toEqual([]);
+        expect(build('dense', false)).toEqual([]);
+        const stain = { op: 'stain', where: 'cavity', reach: 0.3, color: [1, 0, 0] };
+        expect(build('finish', true, [stain])).toHaveLength(1);
+        expect(build('finish', true, [{ ...stain, texel: true }])).toEqual([]);
+    });
+
     it('are its mesh alone where nothing asks for more', async () => {
         const { files, renderer } = await bakeModelFiles({ version: 1, steps: [slab] }, 'crate');
         expect(files.map((f) => f.name)).toEqual(['crate.esmesh']);
