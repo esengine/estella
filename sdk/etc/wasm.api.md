@@ -697,6 +697,7 @@ renderer_setViewSkinWeights: ((view: number, entity: number, joint: number) => v
 renderer_setViewport: (x: number, y: number, w: number, h: number) => void
 renderer_setWorldUnitsPerMeter: ((units: number) => void) | undefined
 renderer_setYSortLayers: ((mask: number) => void) | undefined
+renderer_shaderReady: ((shaderHandle: number) => boolean) | undefined
 renderer_shadowStatus: ((entity: number, outPtr: number) => number) | undefined
 renderer_snapshotMatchesCapture: () => boolean
 renderer_submitAll: (registry: CppRegistry, vpX: number, vpY: number, vpW: number, vpH: number) => void
