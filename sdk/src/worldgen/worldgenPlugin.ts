@@ -614,7 +614,11 @@ export class WorldGenPlugin implements Plugin {
     /** Makes a WorldGen's plan from its rules, and what keeps it current. */
     private plan(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld, rules: WorldRules): void {
         const data = built.data;
-        if (data.surface === WorldSurface.Planet) { this.planPlanet(app, entity, built, rules); return; }
+        if (data.surface === WorldSurface.Planet) {
+            this.planPlanet(app, entity, built, rules);
+            if (built.faces) this.watchPlacements(app, gens, entity, built);
+            return;
+        }
         const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
         const zones = gens.zones(data.world);
         const made = makePlanePlan({
@@ -652,10 +656,7 @@ export class WorldGenPlugin implements Plugin {
                 else this.unlevel(terrains, gens, built, zone.id);
             }
         }));
-        built.listeners.push(gens.diffs(data.world).subscribe((id) => {
-            const at = this.anchorOf(plan, id);
-            if (at) chunksOf(app).invalidate(layerIdOf(entity, at.layer), at.x, at.z, at.x, at.z);
-        }));
+        this.watchPlacements(app, gens, entity, built);
         if (terrains && data.paintGround) {
             built.paint = this.painter(plan);
             terrains.setPaint(built.paint);
@@ -747,6 +748,30 @@ export class WorldGenPlugin implements Plugin {
     /** The ground's paint by a plan's biomes. */
     private painter(plan: WorldPlan) {
         return (x: number, z: number, _h: number, _ny: number, w: readonly number[]) => plan.paint(x, z, w);
+    }
+
+    /** Both near meshes and distant cards are owned by the group anchor's chunk in the plan's coordinates. */
+    private watchPlacements(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld): void {
+        built.listeners.push(gens.diffs(built.data.world).subscribe(id => {
+            let key = '';
+            let unit: BuiltWorld | FaceUnit = built;
+            if (built.faces) {
+                const face = /^f([0-5]):/.exec(id);
+                if (!face) return;
+                const index = Number(face[1]);
+                key = FACE_KEYS[index]!;
+                unit = built.faces[index]!;
+                id = id.slice(face[0].length);
+            }
+            if (!unit.plan) return;
+            const chunks = chunksOf(app);
+            const at = this.anchorOf(unit.plan, id);
+            if (at) chunks.invalidate(layerIdOf(entity, at.layer, key), at.x, at.z, at.x, at.z);
+            if (!built.plants || !at) return;
+            const layer = built.rules?.layers.find(l => l.id === at.layer);
+            const far = unit.farPlan && (layer?.farSpacing ?? 1) > 1 ? this.anchorOf(unit.farPlan, id) : at;
+            if (far) chunks.invalidate(layerIdOf(entity, far.layer + ':far', key), far.x, far.z, far.x, far.z);
+        }));
     }
 
     /** Where the group of placement `id` is anchored, from the layer and grid cell its id names. */

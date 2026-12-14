@@ -320,6 +320,33 @@ describe('a generated world with no renderer', () => {
         }
     });
 
+    it('removes and restores a resident placement on its planet face without moving the source', async () => {
+        const app = boot();
+        const radius = 1e9;
+        const registry = new PlanetRegistry();
+        app.insertResource(PlanetRegistryRes, registry);
+        const { gen, source } = world(app, { surface: WorldSurface.Planet, paintGround: false });
+        registry.planets.set(gen, {
+            radius, centre: [0, 0, 0], gravity: 0, height: () => 0, paint: null, layers: [], fieldNames: [], fieldsAt: null,
+            sampleMany: (_directions, count) => ({ heights: new Float32Array(count) }),
+        });
+        app.world.insert(source, Transform, placed(0, -radius, 0));
+        try {
+            await tick(app, 30);
+            const before = objects(app).sort();
+            expect(before.length).toBeGreaterThan(5);
+            const id = before[0]!;
+            expect(id).toMatch(/^f3:/);
+            const diffs = app.getResource(WorldGenRes).diffs('planet');
+            diffs.remove(id);
+            await tick(app, 10);
+            expect(objects(app).sort()).toEqual(before.slice(1));
+            diffs.restore(id);
+            await tick(app, 10);
+            expect(objects(app).sort()).toEqual(before);
+        } finally { app.quit(); }
+    });
+
     it('turns interactive placements outward at the south pole', async () => {
         const app = boot();
         const radius = 1e9;
