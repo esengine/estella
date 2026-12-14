@@ -864,11 +864,33 @@ i32 GfxDevice::getAttribLocation(ShaderHandle program, const char* name) {
     return record && record->realized ? backendAttribLocation(id, name) : -1;
 }
 
+namespace {
+/** Whether two uniform values are the same, by the type's own components. */
+bool sameUniformValue(const GfxUniformValue& a, const GfxUniformValue& b) {
+    if (a.type != b.type) return false;
+    switch (a.type) {
+    case GfxUniformValue::Type::None:  return true;
+    case GfxUniformValue::Type::Int:   return a.i == b.i;
+    case GfxUniformValue::Type::Float: return a.f[0] == b.f[0];
+    case GfxUniformValue::Type::Vec2:  return std::memcmp(a.f, b.f, 2 * sizeof(f32)) == 0;
+    case GfxUniformValue::Type::Vec3:  return std::memcmp(a.f, b.f, 3 * sizeof(f32)) == 0;
+    case GfxUniformValue::Type::Vec4:  return std::memcmp(a.f, b.f, 4 * sizeof(f32)) == 0;
+    case GfxUniformValue::Type::Mat3:  return std::memcmp(a.f, b.f, 9 * sizeof(f32)) == 0;
+    case GfxUniformValue::Type::Mat4:  return std::memcmp(a.f, b.f, 16 * sizeof(f32)) == 0;
+    }
+    return false;
+}
+}  // namespace
+
 void GfxDevice::setUniformValue(i32 location, const GfxUniformValue& value) {
     const u32 id = static_cast<u32>(current_program_);
     auto* record = registry_.programs.find(id);
     if (!record || location < 0 || static_cast<usize>(location) >= record->uniformValues.size()) return;
-    record->uniformValues[static_cast<usize>(location)] = value;
+    GfxUniformValue& held = record->uniformValues[static_cast<usize>(location)];
+    // A program keeps its uniforms, and the record is what it holds (a realized program is given every one of them again): the same
+    // value set again changes nothing. A post pass sets its samplers' units every frame, which was a call into the context each time.
+    if (record->realized && sameUniformValue(held, value)) return;
+    held = value;
     if (value.type == GfxUniformValue::Type::Int) record->samplerUnits.reset();
     if (!record->realized) return;
     const i32 native = nativeUniformLocation(*record, id, location);

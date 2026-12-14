@@ -41,6 +41,10 @@ int main() {
         shader->setUniform("u_tex", 3);
         CHECK(d.setUniform1iCalls == callsBefore + 1, "setUniform(name,int) routes through device.setUniform1i");
         CHECK(d.lastUniform1iVal == 3, "uniform value forwarded");
+        shader->setUniform("u_tex", 3);
+        CHECK(d.setUniform1iCalls == callsBefore + 1, "the same value set again is not sent to the backend again");
+        shader->setUniform("u_tex", 4);
+        CHECK(d.setUniform1iCalls == callsBefore + 2 && d.lastUniform1iVal == 4, "a different value is");
 
         shader->setUniform("u_color", glm::vec4(1, 0, 0, 1));
         CHECK(d.setUniform4fCalls == 1, "setUniform(name,vec4) routes through device.setUniform4f");
