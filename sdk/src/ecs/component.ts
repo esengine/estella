@@ -616,6 +616,17 @@ export function markEngineComponentBaseline(): void {
 export function declareAsEngineComponents(declare: () => void): void {
     const before = new Set(userComponents().keys());
     declare();
+    adoptSince(before);
+}
+
+/** {@link declareAsEngineComponents} for declarations that come with a module still to be loaded. Nothing of the project's may load meanwhile. */
+export async function declareAsEngineComponentsAsync(declare: () => Promise<void>): Promise<void> {
+    const before = new Set(userComponents().keys());
+    await declare();
+    adoptSince(before);
+}
+
+function adoptSince(before: ReadonlySet<string>): void {
     if (!engineComponentBaseline_) return;
     for (const [name, def] of userComponents()) if (!before.has(name)) engineComponentBaseline_.set(name, def);
 }

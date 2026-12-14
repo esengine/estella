@@ -14,7 +14,7 @@ import {
     defineComponent, clearUserComponents, getComponent,
     getUserComponentFingerprint, markEngineComponentBaseline, seedEngineComponents,
 } from '../src/ecs/component';
-import { probeRegistrations } from '../src/hotReload';
+import { engineModulesOf, loadEngineModulesOf, probeRegistrations } from '../src/hotReload';
 
 describe('engine component baseline survives a hot reload', () => {
     it('re-seeds engine components after clearUserComponents wipes them', () => {
@@ -56,5 +56,34 @@ describe('engine component baseline survives a hot reload', () => {
         expect(fingerprint).toContain('ProjectWidget');
         // The live context (no project bundle re-run here) still carries the baseline.
         expect(getUserComponentFingerprint()).toContain('EngineWidget');
+    });
+});
+
+describe('an engine module that only the project\'s scripts import', () => {
+    const bundle = 'import { Builder } from "esengine/gameplay";\nimport"esengine/water";import { x } from "esengine";const z = () => import("esengine/spline");\nexport { y } from \'./esengine/not.js\';';
+
+    it('is found in the bundle\'s text however it is imported', () => {
+        expect(engineModulesOf(bundle)).toEqual(['esengine/gameplay', 'esengine/water', 'esengine/spline']);
+    });
+
+    it('keeps its components on the second Play, though the module is evaluated once', async () => {
+        markEngineComponentBaseline();
+        const evaluated = new Set<string>();
+        const load = async (module: string) => {
+            if (evaluated.has(module)) return;
+            evaluated.add(module);
+            if (module === 'esengine/water') throw new Error('not here');
+            if (module === 'esengine/gameplay') defineComponent('LatePiece', { size: 1 });
+        };
+        for (const play of [1, 2, 3]) {
+            clearUserComponents();
+            await loadEngineModulesOf(bundle, load);
+            expect(getComponent('LatePiece'), `Play ${play}`).toBeDefined();
+            expect(getComponent('ProjectThing'), `Play ${play}`).toBeUndefined();
+            defineComponent('ProjectThing', { m: 0 });
+        }
+        // A script edit while the game runs is compared with the module's components in hand, so it can keep the World.
+        const { fingerprint } = await probeRegistrations(async () => { defineComponent('ProjectThing', { m: 0 }); });
+        expect(fingerprint).toBe(getUserComponentFingerprint());
     });
 });

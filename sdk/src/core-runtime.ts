@@ -596,5 +596,5 @@ export {
 
 export type { RunCondition } from './app/app';
 
-export { probeRegistrations } from './hotReload';
+export { probeRegistrations, loadEngineModulesOf } from './hotReload';
 export type { ProbedRegistrations } from './hotReload';
