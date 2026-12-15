@@ -13,6 +13,7 @@ import { hasAssetFileExtension } from './documentRef';
 import { assetPairKey } from './assetPairKey';
 import type { SceneData, AssetFieldType } from '../scene/scene';
 import { canonicalComponentType } from '../scene/legacyComponents';
+import { readsTextureAsNumbers } from './textureUse';
 import type { SurfaceUse } from './surfaceTextureUses';
 
 export interface SpineAssetRef {
@@ -65,6 +66,8 @@ function usesAuthoredRef(type: string): boolean {
 /** Entities that named each acquisition in this preparation. */
 export class SceneAssetOwners {
     private readonly byType = new Map<string, Map<string, { entities?: Set<number>; auxiliary?: Set<number> }>>();
+    /** One handle per resolved path. Only infer data when every direct use agrees. */
+    readonly numericTextures = new Set<string>();
     readonly surfaces = { texture: new Map<string, SurfaceUse>(), material: new Map<string, SurfaceUse>() };
 
     constructor(private readonly options: { entityOwnership: boolean | 'auxiliary'; includeAliases?: boolean }) {}
@@ -132,10 +135,14 @@ function assetIndex(refResolver?: RefResolver, owners?: SceneAssetOwners, acquir
     };
     return {
         refs,
-        asset(entity: number, type: string, raw: string, auxiliary = false, measured?: boolean) {
+        asset(entity: number, type: string, raw: string, auxiliary = false, measured?: boolean, numeric = false) {
             const path = resolve(raw);
             if (path === null) return;
             const key = acquireAs ? (usesAuthoredRef(type) ? raw : acquireAs(type, raw, path)) : undefined;
+            if (owners && type === 'texture') {
+                if (!numeric) owners.numericTextures.delete(path);
+                else if (!refs.byType.get(type)?.has(key ?? path)) owners.numericTextures.add(path);
+            }
             bucket(refs.byType, type, key ?? path);
             bucket(refs.rawByType, type, raw);
             if (!refs.rawFor.has(path)) refs.rawFor.set(path, raw);
@@ -194,13 +201,15 @@ export function indexSceneAssets(
                     // Each scalar field accounts for one declaration. A list may also name the same file.
                     const field = fields.findIndex(f => f.type === type && data[f.field] === path);
                     const declaration = field >= 0 ? fields.splice(field, 1)[0] : undefined;
-                    for (const index of indexes) index.asset(entity.id, type, path, !declaration, declaration && !!declaration.measuresTextureDensity);
+                    const numeric = type === 'texture' && !!declaration && readsTextureAsNumbers(definition._name, declaration.field);
+                    for (const index of indexes) index.asset(entity.id, type, path, !declaration, declaration && !!declaration.measuresTextureDensity, numeric);
                 }
             } else {
                 for (const { field, type, measuresTextureDensity } of definition.assetFields) {
                     const raw = data[field];
                     if (typeof raw === 'string' && raw) {
-                        for (const index of indexes) index.asset(entity.id, type, raw, false, !!measuresTextureDensity);
+                        const numeric = type === 'texture' && readsTextureAsNumbers(definition._name, field);
+                        for (const index of indexes) index.asset(entity.id, type, raw, false, !!measuresTextureDensity, numeric);
                     }
                 }
             }

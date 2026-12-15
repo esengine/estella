@@ -22,6 +22,7 @@ import { initRuntime, prepareRuntimeScene, publishRuntimeScene, type RuntimeAsse
 import { loadSceneWithAssets, type SceneData } from '../src/scene/scene';
 import { SceneManager } from '../src/scene/sceneManager';
 import { sceneManagerPlugin } from '../src/scene/scenePlugin';
+import { Terrain } from '../src/terrain/terrainPlugin';
 import { Tilemaps } from '../src/tilemap/tilemapAPI';
 import { TilemapPlugin } from '../src/tilemap/tilemapPlugin';
 import { registerTilemapSupport } from '../src/tilemap/tilemapSupport';
@@ -239,6 +240,32 @@ it('uses the project importer for every scene, including aliases and raw uploads
         expect(uploads.get(alias.value.handle)).toMatchObject({ filter: 1, wrap: 1 });
         alias.release();
     } finally { close(); }
+});
+
+it('infers numeric terrain uploads only for unambiguous paths without import settings', async () => {
+    const terrain = { type: Terrain._name, data: { horizonMap: file } };
+    const home = document('home', { type: 'Name', data: {} });
+    delete home.textureImporterSettings;
+    const { assets, uploads, close } = await game(sprite, {}, { home });
+    const previous = linearColorSpace();
+    async function format(fields: Component[], explicit = false) {
+        const scene = document('test', fields[0], smoothData);
+        if (!explicit) delete scene.textureImporterSettings;
+        scene.entities[0].components.push(...fields.slice(1));
+        const result = await assets.preloadSceneAssets(scene);
+        try { return uploads.get(result.textureHandles.get(file)!)?.format; }
+        finally { result.scope.releaseAll(); }
+    }
+    try {
+        setLinearColorSpace(true);
+        expect(await format([terrain])).toBe(1);
+        expect(await format([sprite])).toBe(2);
+        expect(await format([sprite, terrain])).toBe(2);
+        expect(await format([terrain, sprite])).toBe(2);
+        expect(await format([terrain], true)).toBe(2);
+        assets.setTextureImportSettingsResolver(() => smoothData);
+        expect(await format([terrain])).toBe(2);
+    } finally { setLinearColorSpace(previous); close(); }
 });
 
 it('preserves linear data and sRGB color uploads of the same image through a prepared switch', async () => {

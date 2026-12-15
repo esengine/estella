@@ -1593,6 +1593,14 @@ export class Assets {
                 if (type !== 'texture') return this.acquireTypedLease_(type, ref, recorder?.owner, 'direct', inputs);
                 const catalog = this.catalog;
                 if (catalog !== initialCatalog) (textureCatalogs ??= new Map()).set(path, catalog);
+                if (owners.numericTextures.has(path)) {
+                    // Keep inferred data local to this upload. Materials and later scenes may use the same file as colour.
+                    const asset = this.assetIdentity_(ref);
+                    if (!inputs.settings.has(asset)) {
+                        const data = new SceneTextureInputs(new Map([[asset, { use: 'data', srgb: false }]]));
+                        return this.sceneTextureReader_(data).acquireTexture(ref);
+                    }
+                }
                 return reader.acquireTexture(ref);
             });
         }
