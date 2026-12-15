@@ -2920,6 +2920,25 @@ function evenUpperCloudSampling() {
     about: 'A nearly uniform high cloud column has no screen-aligned grid at low sampling quality' };
 }
 
+function cloudSamplingProfile(baked) {
+  const id = `oracle-sky-${baked ? 'baked' : 'live'}-cloud-sampling-profile`;
+  const { doc } = twilightCloudLight({ upper: true, baked, elevation: 34 });
+  doc.name = id;
+  doc.entities[0].components[1].data.fov = 70;
+  Object.assign(doc.entities[1].components[1].data.effects[0].uniforms, {
+    u_sunBrightness: 25, u_intensity: 1, u_clouds: 0.52, u_cloudBase: 1, u_cloudThickness: 2,
+    u_cloud2Coverage: 0.2, u_cloud2Scale: 1.8,
+  });
+  // At the live pass's low sample counts these two small wisps are visible.
+  // High shader defaults miss both. Allow for filtering the 512 px dome.
+  const expect = [[24, 87, [159, 165, 183]], [399, 8, [169, 172, 183]], [130, 230, [166, 176, 197]]]
+    .map(([x, y, rgb]) => ({ x: x / 511, y: y / 511, rgb, tol: 12 }));
+  return { id, doc, width: 512, height: 512, colorSpace: 'linear', msaa: 1, steps: 32, expect,
+    quality: { mode: 'medium', asyncShaderCompile: false, prewarmShaders: false,
+      profiles: { medium: { cloudSteps: 12, cloudUpperSteps: 3, cloudShadowSamples: 3 } } },
+    about: `The ${baked ? 'baked' : 'live'} cloud pass respects custom cloud sampling on the medium profile` };
+}
+
 function lowerCloudInShade(baked) {
   const id = baked ? 'oracle-sky-baked-lower-cloud-in-shade' : 'oracle-sky-live-lower-cloud-in-shade';
   const { doc } = twilightCloudLight({ upper: true, baked, elevation: 25 });
@@ -3203,6 +3222,8 @@ export const SKY_SCENES = [
   backlitCloud(true),
   thinAirTwilight(),
   evenUpperCloudSampling(),
+  cloudSamplingProfile(false),
+  cloudSamplingProfile(true),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.

@@ -8,6 +8,7 @@ import type { World } from '../ecs/world';
 import type { App } from '../app/app';
 import { EditorView, editorViewClipNear, editorViewEye } from '../camera/EditorView';
 import { OrthographicViewSpans, RenderViewpoint } from '../camera/RenderViewpoint';
+import { Quality } from '../render/qualityRuntime';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
@@ -667,7 +668,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     }
     // On a planet the sky is that planet's, seen from the eye's height over it: before the clouds are baked from it.
     applyPlanetSky(blended, { x, y, z });
-    applyCloudBake(blended, { x, z }, masks, sun, perspective);
+    applyCloudBake(blended, { x, z }, masks, sun, perspective, api?.levelValues);
     applySkyStill(blended, sun, (type, effect) => resolveSkyTextures(api, type, effect));
     applyCloudsToFog(blended);
     // A 2D rain is told where the ground under a roof is dry, by a mask drawn this frame.
@@ -762,7 +763,7 @@ function collectVolumes(world: World, query: VolumeSource): { data: PostProcessV
 // system-access: the World composes the volumes' and cameras' transforms before they are read, and answers whether each camera's eye
 // is under the water the scene's water registered with it, which no query names.
 export const postProcessVolumeSystem = defineSystem(
-    [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld(), Res(RenderViewpoint), Res(OrthographicViewSpans)],
+    [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld(), Res(RenderViewpoint), Res(OrthographicViewSpans), Res(Quality)],
     (
         api: PostProcessAPI,
         volumeQuery: VolumeSource,
@@ -770,7 +771,10 @@ export const postProcessVolumeSystem = defineSystem(
         world: World,
         viewpoint,
         orthographicSpans,
+        quality,
     ) => {
+        // PostUpdate resolves the cameras before RenderPipeline.beginFrame sets the filter.
+        if (quality) api.setQualityFilter(quality.enabled ? quality.profile : null);
         // Scene updates may have moved a volume or its parent since the previous draw.
         world?.ensureTransformsComposed();
         const volumes = collectVolumes(world, volumeQuery);

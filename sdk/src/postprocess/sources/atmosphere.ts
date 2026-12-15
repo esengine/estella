@@ -9,7 +9,7 @@ import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from '../cloudShadowParams';
-import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
+import { CLOUD_QUALITY, qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
 import { AIR_BETA_GLSL, AIR_COLOR_EARTH } from '../airScatter';
 import { SKY_ATMOSPHERE_RADIUS_KM, SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
@@ -47,7 +47,7 @@ vec3 centreOnSurface(vec2 uv, ivec2 size, float d, vec3 P, vec3 N) {
     return P + ray * (dot(N, sampled - P) / facing);
 }`;
 
-const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
+const CLOUD_LEVEL_PARAMS = CLOUD_QUALITY.map(({ key }) => qualityUniformParam(key)).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
 const FOG_LEVEL_PARAMS = ['fogVolumeSteps', 'fogCloudSamples'].map(qualityUniformParam).join(String.fromCharCode(10));
 const FOG_SKY_DISTANCE_PARAM = `#pragma param u_skyFogDistance float default(${HEIGHT_FOG_SKY_DISTANCE}) range(0.01,1000000000)`;

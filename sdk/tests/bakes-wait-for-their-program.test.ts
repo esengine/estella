@@ -62,6 +62,42 @@ describe('what is counted as made while a program compiles', () => {
         expect(frame()).toBe(1);
     });
 
+    it('uses the live cloud quality and refills the whole dome after a level change', async () => {
+        const { effectsAt } = await import('../src/postprocess/volumeSystem');
+        const { PostProcessAPI } = await import('../src/postprocess/PostProcessAPI');
+        const { defaultQualityProfile } = await import('../src/render/quality');
+        registerAtmosphereEffectSources();
+        const write = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        const api = new PostProcessAPI();
+        const data = {
+            isGlobal: true, priority: 0, weight: 1, blendDistance: 0, shape: 'box' as const, size: { x: 1, y: 1, z: 1 },
+            effects: [{ type: 'skyAtmosphere', enabled: true, uniforms: { u_bakedClouds: 1, u_clouds: 0.8 } }],
+        };
+        const step = () => {
+            noteCloudBakeFrame(null);
+            const sky = effectsAt([{ data, tx: { x: 0, y: 0, z: 0 } }], 0, 0, 0, null, false, false, null, true, api);
+            return sky.get('skyAtmosphere')!.uniforms.get('u_cloudPanoramaOn');
+        };
+        drawn = 1;
+        api.setQualityFilter(defaultQualityProfile('low'));
+        for (let i = 0; i < CLOUD_PANORAMA_STRIPS; ++i) expect(step()).toBe(0);
+        expect(step()).toBe(1);
+        expect(write).toHaveBeenCalledWith(4, 'u_cloudSteps', 12);
+        expect(write).toHaveBeenCalledWith(4, 'u_cloud2Steps', 3);
+        expect(write).toHaveBeenCalledWith(4, 'u_cloudShadowSamples', 3);
+        api.setQualityFilter({ ...defaultQualityProfile('low'), cloudShadowSamples: 5 });
+        expect(step()).toBe(0);
+        expect(write).toHaveBeenCalledWith(4, 'u_cloudShadowSamples', 5);
+        expect(vi.mocked(Renderer.bakeMaterial).mock.lastCall?.[4]).toBe(0);
+        for (let i = 1; i < CLOUD_PANORAMA_STRIPS; ++i) expect(step()).toBe(0);
+        expect(step()).toBe(1);
+        api.setQualityFilter(null);
+        expect(step()).toBe(0);
+        expect(write).toHaveBeenCalledWith(4, 'u_cloudSteps', 16);
+        expect(write).toHaveBeenCalledWith(4, 'u_cloud2Steps', 6);
+        expect(write).toHaveBeenCalledWith(4, 'u_cloudShadowSamples', 6);
+    });
+
     it('is not a still sky\'s panorama', () => {
         setSkyStillWanted(true);
         const sky = effect({});

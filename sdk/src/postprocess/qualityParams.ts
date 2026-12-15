@@ -8,6 +8,10 @@ function levelUniform(key: string): { name: string; max: number; min: number; hi
     return { name: setting.uniform.name, max: setting.max, min: setting.min, high: setting.defaults.high };
 }
 
+// The panorama material is submitted outside the live post-process stack.
+export const CLOUD_QUALITY = (['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'] as const)
+    .map(key => ({ key, ...levelUniform(key) }));
+
 export function qualityUniformParam(key: string): string {
     const u = levelUniform(key);
     return `#pragma param ${u.name} float default(${u.high}) range(${u.min},${u.max})`;

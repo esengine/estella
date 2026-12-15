@@ -34,6 +34,21 @@ registerBasicEffectSources();
 registerLightingEffectSources();
 registerAtmosphereEffectSources();
 
+it('resolves volumes with the current quality before the first render and after a switch', () => {
+    const api = new PostProcessAPI();
+    const run = (postProcessVolumeSystem as unknown as { _fn: (...args: unknown[]) => void })._fn;
+    const quality = { enabled: true, profile: defaultQualityProfile('low') };
+    const update = () => run(api, [], [], undefined, undefined, undefined, quality);
+    update();
+    expect(api.levelValues.cloudSteps).toBe(12);
+    quality.profile = defaultQualityProfile('medium');
+    update();
+    expect(api.levelValues.cloudSteps).toBe(14);
+    quality.enabled = false;
+    update();
+    expect(api.levelValues.cloudSteps).toBe(16);
+});
+
 it('compiles the respective apply shaders when voxel GI and local-light fog share a package', () => {
     const voxel = getEffectDef('voxelGI')?.fallback?.find(pass => pass.name === 'gi_apply');
     const fog = getEffectDef('froxelFog')?.multiPass?.find(pass => pass.name === 'froxel_apply');

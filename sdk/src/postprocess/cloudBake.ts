@@ -13,6 +13,8 @@ import { getEffectDef, postProcessEffects, uniformInUnits } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { runtimeTextureRef } from './runtimeTextures';
 import { skyParamsOf, skySunOf } from './skyEnvironment';
+import type { QualitySettingValues } from '../render/qualitySettings/index';
+import { CLOUD_QUALITY } from './qualityParams';
 import { skyClockRevision } from './skyClock';
 import { CLOUD_MASKS, CLOUD_SUN_HISTORY_COSINE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudView, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudWeather } from './cloudShadowParams';
 
@@ -91,13 +93,23 @@ function ready(): Baker | null {
     return baker;
 }
 
-function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number], sample: CloudSample): void {
+function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number], sample: CloudSample,
+    level?: Readonly<QualitySettingValues>): void {
     // A strip waits in the renderer while its program compiles: the next is asked for, and counted, only once it has drawn.
     const state = b.last ? Renderer.bakeState(b.last) : 1;
     if (state < 0) { b.failed = true; return; }
     if (state === 0) return;
     b.last = 0;
     b.whole = b.samples.length === CLOUD_PANORAMA_STRIPS;
+    // Quality changes invalidate the sweep. Bind only after the previous draw has finished.
+    if (!b.samples.length) {
+        for (const { key, name, high } of CLOUD_QUALITY) {
+            const value = level?.[key] ?? high;
+            if (b.values.get(name) === value) continue;
+            b.values.set(name, value);
+            Material.setUniform(b.material, name, value);
+        }
+    }
     const previous = b.samples[(b.next + CLOUD_PANORAMA_STRIPS - 1) % CLOUD_PANORAMA_STRIPS];
     // History tolerates small changes, but skipping a draw needs an exact match
     // across the entire dome. Mask contents can change behind a stable handle.
@@ -133,7 +145,7 @@ function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number
  * and the cloud pass is told to read it, once every strip has been drawn. `eye` is the view's position, `masks` are the resolved texture handles.
  */
 export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonly<{ x: number; z: number }>, masks: readonly [number, number],
-    sun?: [number, number, number] | null, perspective = true): void {
+    sun?: [number, number, number] | null, perspective = true, level?: Readonly<QualitySettingValues>): void {
     const sky = effects.get('skyAtmosphere');
     if (!sky || !sky.enabled) return;
     sky.colors.delete('u_cloudPanoramaSun');
@@ -154,7 +166,8 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonl
     }
     const anchor = cloudAnchorOf(eye, params);
     const maskKey = `${masks[0]}:${params('u_cloudMaskTile')}:${masks[1]}:${params('u_cloudMask2Tile')}`;
-    const geometryKey = cloudGeometryKey(params);
+    let geometryKey = cloudGeometryKey(params);
+    for (const { key, high } of CLOUD_QUALITY) geometryKey += `|${level?.[key] ?? high}`;
     const weather = { coverage: skyCloudCoverage(sky.uniforms), overcast: skyCloudOvercast(sky.uniforms) };
     const clockRevision = skyClockRevision();
     const direction = skySunOf(params, sun === undefined ? lightSun : sun);
@@ -177,7 +190,7 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonl
         b.geometryKey = geometryKey;
         b.clockRevision = clockRevision;
         bakedFrame = frame;
-        bakeStrip(b, sky, masks, { anchor, weather, sun: [...direction] });
+        bakeStrip(b, sky, masks, { anchor, weather, sun: [...direction] }, level);
     }
     // A strip asked for this frame is drawn before the next one's scene: the panorama is whole the frame after its last strip.
     const whole = !b.failed && b.whole && (ownsUpdate || !stale);
