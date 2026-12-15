@@ -12,7 +12,7 @@
  * With no shadow in the scene `visible` is 1 and lit = 1 - exp(-tau): the whole of what the fog scatters. With a ceiling that casts a
  * shadow over part of the ray, `visible` is a ray from the air toward the sun that meets a box or does not.
  */
-import { scene, camera, mesh, sun, lamp, volume, entity, transform, turnPlanetScene, SIZE, HALF } from './scene.mjs';
+import { scene, camera, mesh, ambient, sun, lamp, volume, entity, transform, turnPlanetScene, SIZE, HALF } from './scene.mjs';
 import { axisAngle, mulQ, rotate, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode, smoothstep, highlightCompression } from './formulas.mjs';
 
 const DENSITY = 0.0033, INSCATTER = 1.0, VOLUMETRIC = 0.8, SUN_EXPONENT = 8, FOV = 40, NEAR = 1;
@@ -291,6 +291,29 @@ function fogCutScene(id) {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
   return doc;
+}
+
+function heightFogHemisphere() {
+  const id = 'oracle-height-fog-hemisphere';
+  const distances = [50, 200, 600], density = 0.004;
+  const doc = scene(id, () => [
+    camera({ orthoSize: 120 }),
+    ...distances.map((distance, i) => mesh('Ridge ' + distance, 'cube', [(i - 1) * 80, 0, -distance - 1],
+      [0.8, 2.4, 0.02], [0, 0, 0], { lit: false })),
+    ambient(1, [1, 0, 0], { hemisphere: true, groundColor: { r: 0, g: 0, b: 1, a: 1 } }),
+    ambient(0.25, [0, 1, 0]),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyLit: 1, u_inscatter: 0, u_volumetric: 0,
+    }, colors: { u_fogColor: { r: 1, g: 1, b: 1, a: 1 } } }]),
+  ]);
+  doc.entities[0].components[0] = transform([0, 0, 0]);
+  // Isotropic scattering sees the mean of both poles and all of the flat light.
+  const expect = distances.map((distance, i) => ({
+    x: (i + 0.5) / 3, y: 0.5, tol: 3,
+    rgb: encodeLinear8([0.5, 0.25, 0.5].map(c => c * (1 - Math.exp(-density * distance)))),
+  }));
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'Sky-lit fog averages the two poles of hemisphere lighting and retains flat ambient light' };
 }
 
 function heightFogBeyondVolume() {
@@ -1741,6 +1764,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogOvercastCut(),
   volumetricFogSteepGradient(),
   heightFogThinExtinction(),
+  heightFogHemisphere(),
   heightFogBeyondVolume(),
   distantCameraFog('perspective'),
   distantCameraFog('ortho'),
