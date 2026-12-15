@@ -96,21 +96,41 @@ function applyTextures(
 /** The textures an effect brings itself, made once per App and per maker from the pixels its source group installed: effects that name one maker share its texture. */
 const builtinTextureCache = new WeakMap<PostProcessAPI, Map<() => BuiltinTexture, number>>();
 
-function applyBuiltinTextures(api: PostProcessAPI, stack: ReturnType<PostProcessAPI['createStack']>, passName: string,
-                              def: NonNullable<ReturnType<typeof getEffectDef>>, named: Map<string, string>): void {
+function builtinTexture(api: PostProcessAPI, make: () => BuiltinTexture): number {
     const resources = volumeTextureResources.get(api);
-    if (!def.builtinTextures || !resources) return;
+    if (!resources) return 0;
     let cache = builtinTextureCache.get(api);
     if (!cache) builtinTextureCache.set(api, cache = new Map());
-    for (const [uniformName, make] of Object.entries(def.builtinTextures)) {
-        if (named.has(uniformName)) continue;
-        let handle = cache.get(make);
-        if (handle === undefined) {
-            handle = resources.create(make());
-            cache.set(make, handle);
-        }
-        stack.setTexture(passName, uniformName, handle);
+    let handle = cache.get(make);
+    if (handle === undefined) {
+        handle = resources.create(make());
+        if (handle) cache.set(make, handle);
     }
+    return handle;
+}
+
+function applyBuiltinTextures(api: PostProcessAPI, stack: ReturnType<PostProcessAPI['createStack']>, passName: string,
+                              def: NonNullable<ReturnType<typeof getEffectDef>>, named: Map<string, string>): void {
+    if (!def.builtinTextures) return;
+    for (const [name, make] of Object.entries(def.builtinTextures)) {
+        if (named.has(name)) continue;
+        const handle = builtinTexture(api, make);
+        if (handle) stack.setTexture(passName, name, handle);
+    }
+}
+
+// Resolve the sky's samplers before choosing a panorama. Both the live pass
+// and the bake then use the same handles, including volume overrides.
+function resolveSkyTextures(api: PostProcessAPI | undefined, type: string, sky: BlendedEffect): boolean {
+    const builtins = getEffectDef(type)?.builtinTextures;
+    if (!builtins) return true;
+    for (const [name, make] of Object.entries(builtins)) {
+        const ref = sky.textures.get(name);
+        const handle = ref ? resolveVolumeTexture(api, ref) : api ? builtinTexture(api, make) : 0;
+        if (!handle) return false;
+        sky.textures.set(name, runtimeTextureRef(name, handle));
+    }
+    return true;
 }
 
 export type ResolvedEffects = Map<string, BlendedEffect>;
@@ -648,7 +668,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     // On a planet the sky is that planet's, seen from the eye's height over it: before the clouds are baked from it.
     applyPlanetSky(blended, { x, y, z });
     applyCloudBake(blended, { x, z }, masks, sun, perspective);
-    applySkyStill(blended, sun);
+    applySkyStill(blended, sun, (type, effect) => resolveSkyTextures(api, type, effect));
     applyCloudsToFog(blended);
     // A 2D rain is told where the ground under a roof is dry, by a mask drawn this frame.
     applyRainSheltersToRain(blended);

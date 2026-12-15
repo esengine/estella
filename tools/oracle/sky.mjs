@@ -369,6 +369,30 @@ function stillLight(cut = false) {
     about: cut ? 'A cached sky follows an intensity cut on the first frame' : 'A cached custom sky follows the low directional light and its linear colour and intensity' };
 }
 
+function stillPalette() {
+  const id = 'oracle-sky-still-palette';
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 52, farPlane: 5000 });
+    view.components[0] = transform([0, 0, 0]);
+    return [view, mesh('Ridge', 'cube', [0, -156, -400], [10, 1.6, 0.01], [0.04, 0.06, 0.035], { lit: false }),
+      volume([{ type: 'oracleStillPalette', enabled: true, uniforms: { u_lightScene: 0 } }])];
+  });
+  const palette = [[25, 38, 88], [250, 112, 45], [92, 130, 205], [12, 32, 102]];
+  const expect = [[24, 14], [62, 58], [156, 95], [192, 129], [70, 152]].map(([x, y]) => {
+    const [dx, dy] = pixelDir(x, y, 0, 0, 52);
+    // Linear filtering between texel centres with horizontal repeat.
+    const u = (1.35 + dy * 1.3 + dx * 0.15) * 4 - 0.5;
+    const i = Math.floor(u), t = u - i;
+    const rgb = encodeLinear8(palette[i % 4].map((c, k) => (c * (1 - t) + palette[(i + 1) % 4][k] * t) / 255));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  });
+  const patch = Math.PI / 1024 * 128;
+  expect.push({ x: 0.5, y: 8 / (SIZE - 1), rgb: encodeLinear8([patch, patch, patch]), tol: 2 });
+  return { id, doc, colorSpace: 'linear', steps: 18, play: true, msaa: 1,
+    quality: { mode: 'medium', asyncShaderCompile: false, prewarmShaders: false }, expect,
+    about: 'A still sky samples its repeating built-in texture when baking the panorama' };
+}
+
 function stillSun() {
   const id = 'oracle-sky-still-sun';
   const doc = scene(id, () => {
@@ -3100,6 +3124,7 @@ export const SKY_SCENES = [
   sunAtHorizon({ id: 'oracle-sky-sea-level-sunset', altitude: 0, elevation: -0.5, size: 1, rows: [128], uniform: true }),
   stillLight(),
   stillLight(true),
+  stillPalette(),
   stillSun(),
   sunGlowAtHorizon(),
   sunGlowAtHorizon(55),

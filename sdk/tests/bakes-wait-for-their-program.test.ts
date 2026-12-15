@@ -78,6 +78,50 @@ describe('what is counted as made while a program compiles', () => {
         expect(sky.uniforms.get('u_skyStillOn')).toBe(1);
     });
 
+    it('shares built-in sky textures with the live pass and waits for named overrides to resolve', async () => {
+        const { effectsAt, setVolumeTextureResources } = await import('../src/postprocess/volumeSystem');
+        const { PostProcessAPI } = await import('../src/postprocess/PostProcessAPI');
+        const type = 'waitingPalette';
+        defineSkyEffect({
+            type, label: 'Waiting Palette', still: true,
+            textures: { u_palette: () => ({ width: 1, height: 1, pixels: new Uint8Array(4), wrap: 'repeat' }) },
+            glsl: 'vec3 skyRadiance(vec3 d, vec3 s, vec3 c, float e) { return textureLod(u_palette, d.xy, 0.0).rgb; }',
+            wgsl: 'fn skyRadiance(d: vec3f, s: vec3f, c: vec3f, e: f32) -> vec3f { return textureSampleLevel(u_palette, u_palette_s, d.xy, 0.0).rgb; }',
+        });
+        const textures: Record<string, string> = {};
+        const data = {
+            isGlobal: true, priority: 0, weight: 1, blendDistance: 0, shape: 'box' as const, size: { x: 1, y: 1, z: 1 },
+            effects: [{ type, enabled: true, uniforms: {}, textures }],
+        };
+        const api = new PostProcessAPI();
+        let handle = 0;
+        const upload = vi.fn(() => 7);
+        setVolumeTextureResources(api, { resolve: () => handle, create: upload });
+        setSkyStillWanted(true);
+        drawn = 1;
+        const step = () => {
+            noteSkyStillFrame();
+            return effectsAt([{ data, tx: { x: 0, y: 0, z: 0 } }], 0, 0, 0, null, false, false, null, true, api).get(type)!;
+        };
+        for (let i = 0; i <= SKY_STILL_STRIPS; ++i) expect(step().textures.get('u_palette')).toBe('@runtime:u_palette#7');
+        expect(step().uniforms.get('u_skyStillOn')).toBe(1);
+        expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_palette', { __textureRef: true, textureId: 7 });
+        textures.u_palette = 'sky.png';
+        for (let i = 0; i < 3; ++i) expect(step().uniforms.get('u_skyStillOn')).toBe(0);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
+        handle = 11;
+        expect(step().textures.get('u_palette')).toBe('@runtime:u_palette#11');
+        step();
+        expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_palette', { __textureRef: true, textureId: 11 });
+        handle = 12;
+        expect(step().uniforms.get('u_skyStillOn')).toBe(0);
+        step();
+        expect(vi.mocked(Renderer.bakeMaterial).mock.calls.slice(-2).map(call => call[4])).toEqual([0, 0]);
+        expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_palette', { __textureRef: true, textureId: 12 });
+        expect(textures.u_palette).toBe('sky.png');
+        expect(upload).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps a moving sun live without allocating a panorama, then bakes once when the clock stops', () => {
         setSkyStillWanted(true);
         drawn = 1;

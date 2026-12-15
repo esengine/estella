@@ -9,7 +9,7 @@ import { Material, type MaterialHandle, type ShaderHandle } from '../render/mate
 import { getResourceManager } from '../wasm/resourceManager';
 import { stillSkyBake } from './customSky';
 import type { BlendedEffect } from './volumeBlending';
-import { runtimeTextureRef } from './runtimeTextures';
+import { runtimeTextureHandle, runtimeTextureRef } from './runtimeTextures';
 
 export const SKY_STILL_WIDTH = 2048;
 export const SKY_STILL_HEIGHT = 1024;
@@ -89,6 +89,9 @@ function keyOf(sky: BlendedEffect): string {
         if (name === 'u_skyStillSun' || name === 'u_skyStillLight') continue;
         key += `${name}=${c.r},${c.g},${c.b},${c.a};`;
     }
+    for (const [name, ref] of sky.textures) {
+        if (name !== 'u_skyStill') key += `${name}=${ref};`;
+    }
     return key;
 }
 
@@ -108,6 +111,10 @@ function bakeStrip(b: Baker, sky: BlendedEffect, sun: StillSun): void {
     for (const [name, c] of sky.colors) {
         if (name !== 'u_skyStillSun') Material.setUniform(b.material, name, { x: c.r, y: c.g, z: c.b, w: c.a });
     }
+    for (const [name, ref] of sky.textures) {
+        const textureId = runtimeTextureHandle(ref);
+        if (textureId) Material.setUniform(b.material, name, { __textureRef: true, textureId });
+    }
     const [r, g, blue] = sun.radiance;
     Material.setUniform(b.material, 'u_skyStillLight', { x: r, y: g, z: blue, w: 0 });
     const h = SKY_STILL_HEIGHT / SKY_STILL_STRIPS;
@@ -120,7 +127,8 @@ function bakeStrip(b: Baker, sky: BlendedEffect, sun: StillSun): void {
  * The still skies among the effects a view resolved: a strip of each one's panorama is drawn while it is not whole (once a frame,
  * whichever view asks first), and its pass is told to read the panorama once it is.
  */
-export function applySkyStill(effects: Map<string, BlendedEffect>, selected?: StillSun['direction'] | null): void {
+export function applySkyStill(effects: Map<string, BlendedEffect>, selected?: StillSun['direction'] | null,
+                              resolveTextures?: (type: string, sky: BlendedEffect) => boolean): void {
     for (const [type, sky] of effects) {
         const make = sky.enabled ? stillSkyBake(type) : undefined;
         if (!make) continue;
@@ -128,7 +136,7 @@ export function applySkyStill(effects: Map<string, BlendedEffect>, selected?: St
         sky.colors.delete('u_skyStillSun');
         sky.colors.delete('u_skyStillLight');
         sky.textures.delete('u_skyStill');
-        if (!wanted) continue;
+        if (!wanted || (resolveTextures && !resolveTextures(type, sky))) continue;
         let cache = caches.get(type);
         if (!cache) {
             cache = { frame: -1, key: '', stable: false };

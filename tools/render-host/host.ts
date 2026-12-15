@@ -273,6 +273,22 @@ defineSkyEffect({
     }`,
 });
 
+defineSkyEffect({
+    type: 'oracleStillPalette', label: 'Still Palette', still: true,
+    textures: { u_skyPalette: () => ({
+        width: 4, height: 1, wrap: 'repeat',
+        pixels: new Uint8Array([25, 38, 88, 255, 250, 112, 45, 255, 92, 130, 205, 255, 12, 32, 102, 255]),
+    }) },
+    glsl: `vec3 skyRadiance(vec3 d, vec3 sun, vec3 sunColor, float env) {
+        if (d.y > 0.40 && abs(d.x) < 0.05) return vec3(esSkyPixel * 128.0);
+        return textureLod(u_skyPalette, vec2(1.35 + d.y * 1.3 + d.x * 0.15, 0.5), 0.0).rgb;
+    }`,
+    wgsl: `fn skyRadiance(d: vec3f, sun: vec3f, sunColor: vec3f, env: f32) -> vec3f {
+        if (d.y > 0.40 && abs(d.x) < 0.05) { return vec3f(esSkyPixel * 128.0); }
+        return textureSampleLevel(u_skyPalette, u_skyPalette_s, vec2f(1.35 + d.y * 1.3 + d.x * 0.15, 0.5), 0.0).rgb;
+    }`,
+});
+
 // Deliberately exceed a half-float target in only one channel before grading.
 for (const { type, over, radiance } of [
     { type: 'verifyHdrSky', over: false, radiance: '100000.0, 35000.0, 16000.0' },
