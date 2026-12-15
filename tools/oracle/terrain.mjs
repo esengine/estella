@@ -43,6 +43,21 @@ function terrainGrazingNormals() {
     about: 'Grazing terrain slopes retain the light level of a supersampled view' };
 }
 
+function terrainRolledNormals() {
+  const shot = terrainGrazingNormals();
+  shot.id = shot.doc.name = 'oracle-terrain-rolled-normals';
+  const [pose, lens] = shot.doc.entities[0].components;
+  pose.data.position = { x: 388, y: 320, z: 1020 };
+  pose.data.rotation = mulQ(axisAngle([1, 0, 0], -15), axisAngle([0, 0, 1], 45));
+  lens.data.fov = 23;
+  // Same linear-light 3x3 reference method, with the receding ground diagonal on screen.
+  const points = [[403, 31, [238, 178, 115]], [502, 180, [244, 186, 121]],
+    [454, 90, [249, 189, 122]], [347, 114, [230, 173, 112]], [215, 61, [229, 171, 111]]];
+  shot.expect = points.map(([x, y, rgb]) => ({ x: x / (shot.width - 1), y: y / (shot.height - 1), rgb, tol: 12 }));
+  shot.about = 'Diagonal slopes retain the light level of a supersampled view when the camera rolls';
+  return shot;
+}
+
 function terrainZoomBudget() {
   const id = 'oracle-terrain-zoom-budget', width = 640, height = 360;
   const { doc } = proceduralTerrainLodLighting();
@@ -201,7 +216,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainRolledNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';

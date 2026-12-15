@@ -984,21 +984,26 @@ ${SCENE_LOG_DEPTH_GLSL}
         paint = textureLod(u_paintPages, pageUv, 0.0);
         overview = tnOverviewSample(pageUv);
         if (overview.z > 0.0) paint = mix(paint, textureLod(u_paintPages, overview.xy, 0.0), overview.z);
-        // A grazing pixel spans several normals along its longer screen derivative.
-        // Match the excess box variance (width squared / 12) with two symmetric
-        // taps. Bound the offset to two texels and keep both in this atlas page.
-        vec2 dx = dFdx(pageUv), dy = dFdy(pageUv);
-        vec2 axis = dot(dx, dx) >= dot(dy, dy) ? dx : dy;
-        vec2 span = axis * u_atlasTexels;
-        float extent2 = dot(span, span);
-        vec2 axes;
-        if (extent2 > 1.0) {
-            vec2 stepUv = axis * sqrt(min((extent2 - 1.0) / 12.0, 4.0) / extent2);
+        // The principal axis of J*transpose(J) follows the texel footprint even
+        // when both screen derivatives span the slope. Its eigenvalue gap is
+        // the extra squared width beyond the short axis. Subtract at least one
+        // texel for bilinear filtering, so a round footprint needs no direction.
+        vec2 dx = dFdx(pageUv) * u_atlasTexels, dy = dFdy(pageUv) * u_atlasTexels;
+        vec2 diagonal = dx * dx + dy * dy;
+        vec2 skew = vec2(diagonal.x - diagonal.y, 2.0 * (dx.x * dx.y + dy.x * dy.y));
+        float spread = length(skew);
+        float extent2 = 0.5 * (diagonal.x + diagonal.y + spread);
+        float excess = min(extent2 - 1.0, spread);
+        vec2 axes = textureLod(u_heightPages, pageUv, 0.0).ba;
+        if (excess > 1e-4) {
+            // Use the longer eigenvector form to avoid cancellation. Take the
+            // midpoint of each third of the span, capped at 2.5 texels per side.
+            vec2 major = vec2(spread + abs(skew.x), skew.y);
+            vec2 axis = skew.x < 0.0 ? major.yx : major;
+            vec2 stepUv = axis * (sqrt(min(excess / 9.0, 6.25) / dot(axis, axis)) / u_atlasTexels);
             vec2 a = textureLod(u_heightPages, clamp(pageUv - stepUv, lo, hi), 0.0).ba;
             vec2 b = textureLod(u_heightPages, clamp(pageUv + stepUv, lo, hi), 0.0).ba;
-            axes = (a + b) * 0.5;
-        } else {
-            axes = textureLod(u_heightPages, pageUv, 0.0).ba;
+            axes = (a + b + axes) / 3.0;
         }
         vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(axes));
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
@@ -1209,19 +1214,21 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
         if (overview.z > 0.0) {
             paint = mix(paint, textureSampleLevel(u_paintPages, u_paintPages_s, overview.xy, 0.0), overview.z);
         }
-        let dx = dpdx(pageUv);
-        let dy = dpdy(pageUv);
-        let axis = select(dx, dy, dot(dx, dx) < dot(dy, dy));
-        let span = axis * mc.u_atlasTexels;
-        let extent2 = dot(span, span);
-        var axes : vec2f;
-        if (extent2 > 1.0) {
-            let stepUv = axis * sqrt(min((extent2 - 1.0) / 12.0, 4.0) / extent2);
+        let dx = dpdx(pageUv) * mc.u_atlasTexels;
+        let dy = dpdy(pageUv) * mc.u_atlasTexels;
+        let diagonal = dx * dx + dy * dy;
+        let skew = vec2f(diagonal.x - diagonal.y, 2.0 * (dx.x * dx.y + dy.x * dy.y));
+        let spread = length(skew);
+        let extent2 = 0.5 * (diagonal.x + diagonal.y + spread);
+        let excess = min(extent2 - 1.0, spread);
+        var axes = textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba;
+        if (excess > 1e-4) {
+            let major = vec2f(spread + abs(skew.x), skew.y);
+            let axis = select(major, major.yx, skew.x < 0.0);
+            let stepUv = axis * (sqrt(min(excess / 9.0, 6.25) / dot(axis, axis)) / mc.u_atlasTexels);
             let a = textureSampleLevel(u_heightPages, u_heightPages_s, clamp(pageUv - stepUv, lo, hi), 0.0).ba;
             let b = textureSampleLevel(u_heightPages, u_heightPages_s, clamp(pageUv + stepUv, lo, hi), 0.0).ba;
-            axes = (a + b) * 0.5;
-        } else {
-            axes = textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba;
+            axes = (a + b + axes) / 3.0;
         }
         let pageNormal = tnOverviewNormal(overview, decodeGroundNormalAxes(axes));
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
