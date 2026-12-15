@@ -114,7 +114,7 @@ const char* const kShadowCascadeWeightWGSL = R"(fn shadowCascadeWeight(t : i32, 
     let texels = lc.u_shadowTile[t].z / lc.u_shadowParams.y;
     let xy = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)) * texels;
     let z = min(proj.z, 1.0 - proj.z) * projection.x / (2.0 * max(projection.y, 1e-9));
-    return smoothstep(0.0, min(12.0, 0.12 * texels), min(xy, z));
+    return smoothstep(0.0, projection.w, min(xy, z));
 }
 )";
 

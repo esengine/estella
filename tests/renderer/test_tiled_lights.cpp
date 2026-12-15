@@ -88,11 +88,21 @@ int main() {
         sun.color = {1, 1, 1, 1};
         lights.addLight(sun);
         lights.setLightShadowTiles(0, 0, 1, true);
-        CHECK(lights.data().shadowProjection[0].w == 1.0f && lights.data().shadowProjection[1].w == 0.0f,
-              "only the sun's cascaded tiles request edge fading");
+        CHECK(lights.data().shadowProjection[0].w == 12.0f && lights.data().shadowProjection[1].w == 0.0f,
+              "the last cascade retains the fade to open light and unrelated maps stay unfaded");
+        matrices[1] = glm::mat4(1.0f);
+        lights.setShadowTiles(matrices, tiles, 2, {1.0f, 1.0f / 1024.0f, 0.0f, 0.0f});
+        lights.setLightShadowTiles(0, 0, 2, true);
+        CHECK(std::abs(lights.data().shadowProjection[0].w - 46.08f) < 0.001f && lights.data().shadowProjection[1].w == 12.0f,
+              "a large resolution gap caps blending at 18 percent of the fine tile");
+        matrices[0] = glm::mat4(1.0f);
+        lights.setShadowTiles(matrices, tiles, 2, {1.0f, 1.0f / 1024.0f, 0.0f, 0.0f});
+        lights.setLightShadowTiles(0, 0, 2, true);
+        CHECK(lights.data().shadowProjection[0].w == 16.0f,
+              "a two to one resolution change spans eight texels of the coarser map");
         lights.setShadowTiles(nullptr, nullptr, 0, glm::vec4(0.0f));
         CHECK(lights.data().shadowProjection[0] == glm::vec4(0.0f) && lights.data().shadowProjection[1] == glm::vec4(0.0f),
-              "clearing tiles also clears their projection terms and cascade flags");
+              "clearing tiles also clears their projection terms and fade widths");
     }
 
     // --- a small light straight ahead lights the tile at the centre, and only the tiles around it

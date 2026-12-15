@@ -204,7 +204,19 @@ public:
         data_.lights[slot].shadowMap.y = static_cast<f32>(tiles) + LIGHT_TILE_BITS * range;
         if (cascaded) {
             for (u32 tile = first; tile < MAX_SHADOW_TILES && tile - first < tiles; ++tile) {
-                data_.shadowProjection[tile].w = 1.0f;
+                auto& projection = data_.shadowProjection[tile];
+                const f32 texels = data_.shadowTile[tile].z / std::max(data_.shadowParams.y, 1e-9f);
+                // Keep the final fade to open light short. Between maps, a thin caster can
+                // cover several fine texels but only part of one coarse texel. Blend over
+                // eight coarse texels, capped to keep the centre of the fine map sharp.
+                projection.w = std::min(12.0f, 0.12f * texels);
+                if (tile + 1 < MAX_SHADOW_TILES && tile + 1 - first < tiles) {
+                    const f32 nextScale = data_.shadowProjection[tile + 1].x;
+                    if (nextScale > 0.0f) {
+                        const f32 coarseSpan = 8.0f * projection.x / nextScale;
+                        projection.w = std::max(projection.w, std::min(coarseSpan, 0.18f * texels));
+                    }
+                }
             }
         }
         dirty_ = true;

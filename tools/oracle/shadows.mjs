@@ -167,7 +167,12 @@ function cascadeShadowHandoff() {
   const uv = cascadeUv;
   // This column stays within the beam's shadow across the finer map's projected edge.
   const pairs = Array.from({ length: 16 }, (_, i) => [uv(175), uv(325 + i), uv(175), uv(326 + i)]);
-  const expect = [[175, 318, 178], [175, 332, 155], [175, 340, 97], [350, 325, 227]].map(([x, y, v]) =>
+  // Follow the beam toward the camera. Adjacent pixels alone allowed most of the
+  // contrast change to fall in eight rows, leaving a visible line across the floor.
+  const centre = y => uv(Math.round(175 - 0.42 * (y - 332)));
+  for (let y = 318; y <= 390; ++y) pairs.push([centre(y), uv(y), centre(y + 6), uv(y + 6)]);
+  const expect = [[175, 318, 178], [175, 332, 176], [175, 340, 167], [164, 358, 129],
+    [151, 390, 97], [350, 325, 227]].map(([x, y, v]) =>
     ({ x: uv(x), y: uv(y), rgb: [v, v, v], tol: 7 }));
   return { ...test, expect, twins: { pairs, tol: 16 },
     about: 'The shadow of a long beam crosses between cascades without an abrupt change in strength' };

@@ -288,7 +288,7 @@ const char* const kShadowCascadeWeightGLSL =
     "    highp float texels = u_shadowTile[t].z / u_shadowParams.y;\n"
     "    highp float xy = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)) * texels;\n"
     "    highp float z = min(proj.z, 1.0 - proj.z) * projection.x / (2.0 * max(projection.y, 1e-9));\n"
-    "    return smoothstep(0.0, min(12.0, 0.12 * texels), min(xy, z));\n"
+    "    return smoothstep(0.0, projection.w, min(xy, z));\n"
     "}\n";
 
 const char* const kLitHeader =
