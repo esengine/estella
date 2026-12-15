@@ -88,7 +88,7 @@ const SSAO_AO_ESTIMATOR = `const int SSAO_SAMPLES_MAX = 12;
 const float TAU = 6.28318530718;
 
 float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
-    // The NEARER neighbour on each axis. Across a silhouette the far side is a
+    // Follow one surface on each axis. Across a silhouette the far side is a
     // different surface, and a centred derivative would average the two into a
     // normal facing neither — the smeared ring a naive reconstruction leaves.
     vec3 ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
@@ -1113,7 +1113,7 @@ bool contactSetup(ivec2 c, float d, ivec2 size, out vec4 lightDir, out vec4 ligh
     // thickness. An empty interval cannot cast a contact shadow.
     if (slack + u_thickness * 0.08 >= u_thickness) return false;
     // A surface that faces away from the sun is already dark, and a shadow on it is a second one: the term fades out before
-    // the terminator instead of speckling the dark side. The normal is the depth buffer's own, from the nearer neighbour on
+    // the terminator instead of speckling the dark side. The normal follows the local depth slope on
     // each axis (the same pick the occlusion passes make, so a silhouette does not average into a normal facing neither).
     vec3 ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
     vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);

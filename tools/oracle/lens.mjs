@@ -247,6 +247,31 @@ const waterFresnel = (cos) => WATER_F0 + (1 - WATER_F0) * Math.pow(1 - Math.max(
 /** The unit vector from the floor point (x, z) to a camera `drop` over it, straight above the origin. */
 const toEye = (x, z, drop) => norm([-x, drop, -z]);
 
+function snowWallJunction() {
+  const id = 'oracle-snow-wall-junction';
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: SIZE / 2, nearPlane: 1, farPlane: 2000, clearFlags: 3 });
+    const pitch = Math.PI / 8;
+    view.components[0] = transform([0, 200, 200 / Math.tan(pitch)], axisAngle([1, 0, 0], -22.5));
+    const flat = { lit: false, castShadows: false };
+    return [view,
+      mesh('Floor', 'cube', [0, -5, 0], [4, 0.1, 10], [FLOOR, FLOOR, FLOOR], flat),
+      mesh('Wall', 'cube', [0, 150, -49], [4, 3, 1], [1, 0, 0], flat),
+      volume([fx('snowCover', { u_amount: 1, u_slopeLimit: 0.6, u_snowLine: -100, u_snowLineBand: 0, u_shelterRange: 100 },
+        { u_snowColor: { r: 0, g: 1, b: 1, a: 1 } })])];
+  });
+  // One unit per pixel. The wall meets the floor sin(pi/8) pixels below centre,
+  // so the first pixel centre below the seam is on the floor. Its closer depth
+  // neighbour is on the wall, but only the floor continues its depth slope.
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true,
+    expect: [
+      { x: 0.5, y: (SIZE / 2 - 1) / (SIZE - 1), rgb: [255, 0, 0], tol: 3 },
+      { x: 0.5, y: (SIZE / 2) / (SIZE - 1), rgb: [0, 255, 255], tol: 3 },
+    ],
+    count: [[255, 0, 0], [0, 255, 255]].map(rgb => ({ rgb, tol: 3, atLeast: SIZE * SIZE / 2 })),
+    about: 'Snow reaches the foot of a vertical wall without covering the wall itself' };
+}
+
 function weatherFrameEdges(snow) {
   const id = snow ? 'oracle-snow-frame-edges' : 'oracle-rain-frame-edges';
   // An inclined orthographic view makes the depth change along Y while X has equal depth.
@@ -263,7 +288,7 @@ function weatherFrameEdges(snow) {
   });
   const level = FLOOR * (1 - WET_DARKEN * UNKNOWN_POROUS * wetness) * (1 - waterFresnel(Math.cos(tilt)) * wetness);
   const rgb = snow ? [0, 255, 255] : encodeLinear8([level, level, level]);
-  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true,
+  return { id, doc, colorSpace: 'linear', msaa: 1, uniform: true, warm: true,
     count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
     about: 'A continuous floor keeps the same surface normal all the way to the four edges and corners' };
 }
@@ -1566,6 +1591,7 @@ export const LENS_SCENES = [
   flareSmallHalo(1),
   weatherFrameEdges(false),
   weatherFrameEdges(true),
+  snowWallJunction(),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
   rainGlint({ id: 'oracle-rain-wet-glint' }),

@@ -105,7 +105,7 @@ float worldPerDepth(vec2 uv, float d, vec3 P) {
 }`;
 
 export const SURFACE_DEPTH_GLSL = `${SSAO_GLSL}
-/// One positive texel step along a surface, choosing the closer depth across a silhouette.
+/// One positive texel step along a surface, following the local depth slope across a crease.
 /// At a viewport edge only the inward neighbour is real. The clamped tap would always
 /// win with a zero depth difference and make the reconstructed normal degenerate.
 vec3 surfaceTexelStep(ivec2 c, ivec2 axis, ivec2 size, float d, vec3 P) {
@@ -113,7 +113,27 @@ vec3 surfaceTexelStep(ivec2 c, ivec2 axis, ivec2 size, float d, vec3 P) {
     float hi = depthAt(c + axis, size);
     bool first = c.x < axis.x || c.y < axis.y;
     bool last = c.x + axis.x >= size.x || c.y + axis.y >= size.y;
-    bool ahead = first || (!last && abs(screenDepthDelta(hi, d)) < abs(screenDepthDelta(lo, d)));
+    float dl = screenDepthDelta(lo, d);
+    float dh = screenDepthDelta(hi, d);
+    bool ahead = first || (!last && abs(dh) < abs(dl));
+    // At a crease the nearer depth can belong to the other face. Only when the
+    // two slopes disagree, test which side extrapolates back to this texel.
+    // Ordinary window depth and relative reciprocal depth are both planar.
+    float span = max(abs(dl), abs(dh));
+    // Ignore sub-percent slope changes and a few depth codes of quantization.
+    float noise = u_perspectiveClipPlanes.z > 0.5 ? 1e-5 : 4.0 / 16777216.0;
+    if (abs(dl + dh) > max(0.01 * span, noise) && lo < 1.0 && hi < 1.0
+            && c.x >= 2 * axis.x && c.y >= 2 * axis.y
+            && c.x + 2 * axis.x < size.x && c.y + 2 * axis.y < size.y) {
+        float left = depthAt(c - 2 * axis, size);
+        float right = depthAt(c + 2 * axis, size);
+        float el = abs(screenDepthDelta(left, d) - 2.0 * dl);
+        float eh = abs(screenDepthDelta(right, d) - 2.0 * dh);
+        // A thin feature may have no continuation on either side. Keep the
+        // nearest neighbour unless one side fits the centre substantially better.
+        if (right < 1.0 && eh < 0.125 * span && eh < 0.5 * el) ahead = true;
+        if (left < 1.0 && el < 0.125 * span && el < 0.5 * eh) ahead = false;
+    }
     ivec2 tap = ahead ? c + axis : c - axis;
     float z = ahead ? hi : lo;
     // A one-texel dimension or a missing surface still has a pixel span at the centre depth.

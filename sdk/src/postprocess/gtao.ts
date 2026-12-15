@@ -29,7 +29,7 @@ const float FALL_BACK = 0.6;
 float fastAcos(float x) { return acos(clamp(x, -1.0, 1.0)); }
 
 float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
-    // The nearer neighbour on each axis, as the SSAO normal is built: across a silhouette the far side is another surface.
+    // Follow the same depth slope as SSAO, avoiding neighbours across a silhouette.
     vec3 ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
     vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
     vec3 N = normalize(cross(ax, ay));
