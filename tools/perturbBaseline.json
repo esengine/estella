@@ -1,12 +1,6 @@
 {
   "backend": "webgl2",
   "broke": {
-    "contact-shadow-convex": [
-      "device"
-    ],
-    "contact-shadow-convex-half": [
-      "device"
-    ],
     "corpus-alpha-modes": [
       "origin-xy"
     ],
@@ -24,9 +18,6 @@
     "corpus-normal-tangent": [
       "origin-xy",
       "origin-z"
-    ],
-    "edge-outline": [
-      "device"
     ],
     "groom-grown": [
       "origin-xy",
@@ -100,12 +91,6 @@
     "oracle-sprite-sway-footprint": [
       "origin-xy"
     ],
-    "oracle-ssgi-orthographic": [
-      "device"
-    ],
-    "oracle-ssgi-wide-depth-range": [
-      "device"
-    ],
     "oracle-ssr-dielectric": [
       "device"
     ],
@@ -172,12 +157,6 @@
       "origin-xy-back",
       "origin-z",
       "origin-z-back",
-      "device"
-    ],
-    "reflection-probe-ssr": [
-      "device"
-    ],
-    "ssr-mirror": [
       "device"
     ]
   }

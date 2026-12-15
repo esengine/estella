@@ -315,6 +315,11 @@ GLenum toGLCompressedFormat(GfxCompressedFormat fmt) {
 // core profile). Emscripten exposes WebGL extensions here under GL-style names.
 #ifdef __EMSCRIPTEN__
 // OES_draw_buffers_indexed is not in Emscripten's GL layer: the one call it is needed for goes to the context directly.
+// The extension object is kept on the context, and a context that is lost and restored keeps that object while the object
+// stops working: every call on it does nothing. Forgotten on a loss, it is asked for again on the context that comes back.
+EM_JS(void, es_gl_forget_indexed_blend, (), {
+    if (GLctx) GLctx.esIndexedBlend = null;
+});
 EM_JS(void, es_gl_surface_blend, (int off), {
     var ctx = GLctx;
     var ext = ctx && (ctx.esIndexedBlend || (ctx.esIndexedBlend = ctx.getExtension('OES_draw_buffers_indexed')));
@@ -483,6 +488,9 @@ void GLDevice::captureDeviceIdentity() {
 void GLDevice::onDeviceLost() {
     screen_pending_present_ = false;
 #ifdef __EMSCRIPTEN__
+    // Without this, the surface pass's mask on the first draw buffer did nothing after a restore, and the albedo it writes for the
+    // G-buffer landed in the picture: an effect reading the G-buffer (outline, SSR, SSGI, contact shadows) left a flat, unlit frame.
+    es_gl_forget_indexed_blend();
     // Only where the context is CONFIRMED gone: on a lost one these are silent
     // no-ops that still free the host's wrapper — its tables are global, so a
     // dead context otherwise leaks every id it minted. On a live one they delete.

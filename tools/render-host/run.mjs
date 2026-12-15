@@ -896,6 +896,24 @@ Promise.resolve(app?.whenReady()).then(async () => {
       // Frames without time: every cache still runs its frame, and a scene that animates (a pulse, drifting cloud, a swell)
       // stands still for the comparison instead of having to be left out.
       const settle = () => exec(`window.__estellaHeadless.api.step(${STEPS}, 0)`);
+      const saveShots = async (name) => {
+        if (!process.env.ESTELLA_VERIFY_PERTURB_SHOTS) return;
+        // Debug: the reference and this frame as PNGs, rows turned to top-down.
+        const shots = await readFrame(`
+          const encode = async (rgba) => {
+            const c = new OffscreenCanvas(w, h); const g = c.getContext('2d'); const img = g.createImageData(w, h);
+            for (let y = 0; y < h; y++) img.data.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
+            g.putImageData(img, 0, 0);
+            const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+            let t = ''; for (let i = 0; i < bytes.length; i += 32768) t += String.fromCharCode(...bytes.subarray(i, i + 32768));
+            return btoa(t);
+          };
+          return { frame: await encode(px), ref: await encode(window.__estellaPerturbRef) };
+        `);
+        const dir = process.env.ESTELLA_VERIFY_PERTURB_SHOTS;
+        await writeFile(`${dir}/${name}.png`, Buffer.from(shots.frame, 'base64'));
+        await writeFile(`${dir}/ref.png`, Buffer.from(shots.ref, 'base64'));
+      };
       // ESTELLA_VERIFY_PERTURB_WHERE: where a disturbed frame differs, as the box round it and an 8x8 grid of counts (row 0 on top).
       const whereAgainstReference = `
         const ref = window.__estellaPerturbRef;
@@ -926,23 +944,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
               await settle();
               steps.push({ kind: name, differing: await readFrame(diffAgainstReference),
                 ...(process.env.ESTELLA_VERIFY_PERTURB_WHERE ? { where: await readFrame(whereAgainstReference) } : {}) });
-              if (process.env.ESTELLA_VERIFY_PERTURB_SHOTS) {
-                // Debug: the reference and this frame as PNGs, rows turned to top-down.
-                const shots = await readFrame(`
-                  const encode = async (rgba) => {
-                    const c = new OffscreenCanvas(w, h); const g = c.getContext('2d'); const img = g.createImageData(w, h);
-                    for (let y = 0; y < h; y++) img.data.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
-                    g.putImageData(img, 0, 0);
-                    const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
-                    let t = ''; for (let i = 0; i < bytes.length; i += 32768) t += String.fromCharCode(...bytes.subarray(i, i + 32768));
-                    return btoa(t);
-                  };
-                  return { frame: await encode(px), ref: await encode(window.__estellaPerturbRef) };
-                `);
-                const dir = process.env.ESTELLA_VERIFY_PERTURB_SHOTS;
-                await writeFile(`${dir}/${name}.png`, Buffer.from(shots.frame, 'base64'));
-                await writeFile(`${dir}/ref.png`, Buffer.from(shots.ref, 'base64'));
-              }
+              await saveShots(name);
               await exec('window.__estellaHeadless.api.placeRenderOrigin(0, 0, 0)');
               await settle();
               steps.push({ kind: `${name}-back`, differing: await readFrame(diffAgainstReference) });
@@ -968,6 +970,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
             })()`);
             await settle();
             steps.push({ kind: 'device', ...round, differing: round.supported ? await readFrame(diffAgainstReference) : null });
+            await saveShots('device');
           }
         }
       }
