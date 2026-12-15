@@ -164,6 +164,61 @@ void testPostProcessParamReuse(MockGfxDevice& device, RenderContext& context,
     post->clearPasses();
 }
 
+void testRigidMeshRecords() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    const glm::vec3 at{3.0f, 5.0f, -20.0f}, scale{-2.0f, 0.5f, 4.0f};
+    const auto entity = spawnMesh(registry, makeBox(resources, true), at, scale);
+    const auto rotation = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1, 2, 3)));
+    auto& transform = registry.patch<ecs::Transform>(entity);
+    transform.rotation = transform.worldRotation = rotation;
+    const glm::vec4 tint{0.2f, 0.3f, 0.4f, 0.6f};
+    registry.patch<ecs::MeshRenderer>(entity).color = tint;
+    TransientBufferPool pool(device);
+    pool.init();
+    DrawList list;
+    const ClipState clips;
+    Frustum frustum;
+    const auto vp = glm::ortho(-50.0f, 50.0f, -50.0f, 50.0f, 0.0f, 100.0f);
+    frustum.extractFromMatrix(vp);
+    RenderFrameContext ctx{context, resources};
+    ctx.view_projection = vp;
+    RenderCollectContext collect{registry, frustum, clips, pool, list, ctx, computeCameraView(vp)};
+    MeshPlugin plugin;
+    plugin.init(ctx);
+    const auto check = [&](bool normals, glm::vec3 position) {
+        pool.beginFrame();
+        list.clear();
+        plugin.collect(collect);
+        CHECK(list.commandCount() == 1, "one rigid draw");
+        if (list.commandCount() != 1) return;
+        const auto model = glm::translate(glm::mat4(1), position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1), scale);
+        const auto nrm = glm::transpose(glm::inverse(glm::mat3(model)));
+        glm::vec4 expected[MESH_INSTANCE_TEXELS]{};
+        for (u32 i = 0; i < 3; ++i) {
+            expected[MESH_INSTANCE_TEXEL_MODEL + i] = glm::transpose(model)[i];
+            expected[MESH_INSTANCE_TEXEL_NORMAL + i] = normals ? glm::vec4(nrm[i], 0.0f) : glm::vec4(0.0f);
+        }
+        expected[MESH_INSTANCE_TEXEL_TINT] = tint;
+        expected[MESH_INSTANCE_TEXEL_LIGHTMAP] = glm::vec4(0.0f);
+        const auto offset = list.command(0).vertex_byte_offset;
+        auto* data = pool.meshRecordData(offset, MESH_INSTANCE_STRIDE);
+        CHECK(std::memcmp(data, expected, MESH_INSTANCE_STRIDE) == 0, "model rows, tint, normal padding and empty lightmap match");
+        std::memset(data, 0xab, MESH_INSTANCE_STRIDE);
+    };
+    check(true, at);
+    check(true, at);
+    const glm::vec3 moved{-8.0f, 7.0f, -15.0f};
+    moveTo(registry, entity, moved);
+    check(true, moved);
+    registry.patch<ecs::MeshRenderer>(entity).mesh = makeBox(resources, false);
+    check(false, moved);
+    check(false, moved);
+}
+
 void testMeshProbeActivation() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -1145,6 +1200,7 @@ void testPlacementPlaneMask() {
 }  // namespace
 
 int main() {
+    testRigidMeshRecords();
     testMeshProbeActivation();
     testCausticReceiverLists();
     testMaterialProgramSelection();

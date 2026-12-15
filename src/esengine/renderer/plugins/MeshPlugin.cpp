@@ -905,12 +905,13 @@ bool MeshPlugin::translatePlacements(MeshProxy& proxy, const ecs::MeshInstances&
         || proxy.rotation != transform.worldRotation || proxy.scale != transform.worldScale) return false;
     const glm::vec3 position = rebased(transform);
     const glm::mat4 model = meshPlacementParent(position, proxy.rotation, proxy.scale);
-    if (std::memcmp(&model[0], &proxy.model[0], 3 * sizeof(glm::vec4)) != 0) return false;
+    const glm::mat4 previous = proxy.model();
+    if (std::memcmp(&model[0], &previous[0], 3 * sizeof(glm::vec4)) != 0) return false;
 
     proxy.readAt = now;
     if (std::memcmp(&position, &proxy.position, sizeof(position)) == 0) return true;
     proxy.position = position;
-    proxy.model = model;
+    proxy.modelRows = glm::mat3x4(glm::transpose(model));
     proxy.causticCullView = 0;
     proxy.recordVersion = TransientBufferPool::newMeshRecordVersion();
     glm::vec3 localCentre, localHalf;
@@ -958,8 +959,11 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     proxy.scale = transform.worldScale;
     proxy.bend = proxy.material ? ctx.materials->vertexBounds(mesh.material) : 0.0f;
     proxy.depthTested = mesh.opaque || (proxy.material && proxy.material->depthTest);
-    proxy.model = meshPlacementParent(proxy.position, proxy.rotation, proxy.scale);
-    proxy.normalRows = glm::transpose(glm::inverse(glm::mat3(proxy.model)));
+    const glm::mat4 entityModel = meshPlacementParent(proxy.position, proxy.rotation, proxy.scale);
+    proxy.modelRows = glm::mat3x4(glm::transpose(entityModel));
+    if (!set && proxy.resident->hasNormals) {
+        proxy.normalRows = glm::mat3x4(glm::transpose(glm::inverse(glm::mat3(entityModel))));
+    }
     proxy.facts = meshFactsFromEntity(ctx, collect.registry, entity, mesh, proxy.resident, warned_bones_, false);
     if (!set) {
         const glm::vec3 padding(proxy.bend);
@@ -972,7 +976,6 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     for (u32 i = 1; i < 3; ++i) {
         if (const Mesh* mesh = proxy.meshes.levels[i]) proxy.standInRevisions[i - 1] = mesh->revision;
     }
-    const glm::mat4& entityModel = proxy.model;
     const glm::mat3 entityLinear(entityModel);
     const u32 count = static_cast<u32>(set->transforms.size() / 16);
     proxy.instances.resize(count);
@@ -1077,7 +1080,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
             const auto bits = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; };
             const bool same = fresh.kept && fresh.resident == proxy.resident && fresh.material == proxy.material
                 && bits(fresh.position, proxy.position) && bits(fresh.rotation, proxy.rotation) && bits(fresh.scale, proxy.scale)
-                && bits(fresh.boxCentre, proxy.boxCentre) && bits(fresh.boxHalf, proxy.boxHalf) && bits(fresh.model, proxy.model)
+                && bits(fresh.boxCentre, proxy.boxCentre) && bits(fresh.boxHalf, proxy.boxHalf) && bits(fresh.modelRows, proxy.modelRows)
                 && bits(fresh.normalRows, proxy.normalRows) && bits(fresh.bend, proxy.bend) && fresh.depthTested == proxy.depthTested
                 && fresh.facts.hasNormals == proxy.facts.hasNormals && fresh.facts.lit == proxy.facts.lit
                 && fresh.facts.skinned == proxy.facts.skinned && fresh.facts.lightmapped == proxy.facts.lightmapped
@@ -2161,7 +2164,15 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 // A placement set emits its own records below. Its parent's record is never drawn.
                 const u32 bytes = MESH_INSTANCE_STRIDE * (1 + paletteRecords);
                 u8* dst = placements ? nullptr : buffers.allocMeshRecords(bytes, instOffset);
-                if (dst) {
+                if (dst && kept) {
+                    // Retained draws have no skin, placements with a parent record, or per-member fade.
+                    // Fill the whole record, including padding and the empty bake rect, on every reuse.
+                    static_assert(sizeof(glm::mat3x4) == 3 * 16);
+                    std::memcpy(dst + MESH_INSTANCE_TEXEL_MODEL * 16, &kept->modelRows, sizeof(kept->modelRows));
+                    std::memcpy(dst + MESH_INSTANCE_TEXEL_TINT * 16, &mesh.color, 16);
+                    std::memcpy(dst + MESH_INSTANCE_TEXEL_NORMAL * 16, &kept->normalRows, sizeof(kept->normalRows));
+                    std::memset(dst + MESH_INSTANCE_TEXEL_LIGHTMAP * 16, 0, 16);
+                } else if (dst) {
                     // Every texel the variant does not write reads as absent.
                     std::memset(dst, 0, bytes);
                     const glm::vec4 tint{mesh.color.r, mesh.color.g, mesh.color.b, mesh.color.a * lodFade};
@@ -2183,9 +2194,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         key.skinOffset = draw_list.addSkinMatrices(pose_scratch_.data(), poseSize);
                         key.skinCount = poseSize;
                     }
-                } else if (dst) {
+                } else if (dst && !kept) {
                     const glm::mat4 model = cached ? glm::mat4(1.0f)
-                                          : kept ? kept->model
                                           : glm::translate(glm::mat4(1.0f), position)
                                           * glm::mat4_cast(rotation)
                                           * glm::scale(glm::mat4(1.0f), scale);
@@ -2199,7 +2209,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         // Written per object rather than derived per vertex: this is
                         // the transform a normal takes under a non-uniform scale.
                         const glm::mat3 nrm = cached ? glm::mat3(1.0f)
-                                            : kept ? kept->normalRows : glm::transpose(glm::inverse(glm::mat3(model)));
+                                            : glm::transpose(glm::inverse(glm::mat3(model)));
                         for (u32 row = 0; row < 3; ++row) {
                             std::memcpy(dst + (MESH_INSTANCE_TEXEL_NORMAL + row) * 16, &nrm[row][0], 12);
                         }
@@ -2223,7 +2233,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                     // writes zero motion, the depth, and full coverage.
                     const glm::vec4 still{0.0f};
                     std::memcpy(dst + MESH_INSTANCE_TEXEL_TINT * 16, &still, 16);
-                    const glm::mat4 model = kept ? kept->model
+                    const glm::mat4 model = kept ? kept->model()
                         : glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale);
                     const glm::mat4 now = ctx.motion_prev_view_projection * model;
                     for (u32 row = 0; row < 4; ++row) {
@@ -2257,7 +2267,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 } else if (!selecting && !motion && ctx.track_motion && !shadowDepth) {
                     trackPose(*poseOf(ctx, entity, kept, true), ctx,
                               poseSize > 0 ? glm::mat4(1.0f)
-                              : kept  ? kept->model
+                              : kept  ? kept->model()
                                       : glm::translate(glm::mat4(1.0f), position)
                                             * glm::mat4_cast(rotation)
                                             * glm::scale(glm::mat4(1.0f), scale),

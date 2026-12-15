@@ -160,9 +160,11 @@ private:
         glm::vec3 scale{1.0f};
         glm::vec3 boxCentre{0.0f};
         glm::vec3 boxHalf{0.0f};
-        glm::mat4 model{1.0f};
-        /// The transform a normal takes, as the three rows the instance record holds.
-        glm::mat3 normalRows{1.0f};
+        /// Three RGBA texels each, ready to copy to a rigid instance. The omitted affine
+        /// row is restored only for consumers that need the full matrix, such as motion.
+        glm::mat3x4 modelRows{1.0f};
+        glm::mat3x4 normalRows{0.0f};
+        glm::mat4 model() const { return glm::transpose(glm::mat4(modelRows)); }
         /// normalTextureId is left 0: a texture's id is asked every walk.
         MeshProgramFacts facts;
         /// The entity's pose for the view that last asked (poseKey), while poses_ has erased nothing since (pose_generation_):
