@@ -42,7 +42,9 @@ const NEIGHBOUR_MAIN = (fn: string, after: string): string => `void main() {
 ${after}    fragColor = esStageOutput(c);
 }`;
 
-const SKY_STAGE_PARAMS = [SCENE_ALPHA_COVERAGE_PARAM, EXPOSURE_SKY_LAYER_PARAMS,
+// Sky separation only tests for clear depth (1.0), which both encodings share.
+// Preserve precise distant geometry for standalone and fused colour passes.
+const SKY_STAGE_PARAMS = ['#pragma feature ES_LOG_SCENE_DEPTH', SCENE_ALPHA_COVERAGE_PARAM, EXPOSURE_SKY_LAYER_PARAMS,
     '#pragma param u_skyGeometryOnly float default(0) ui(hidden)'];
 
 function pointStageMain(apply: string, separatesSky: boolean): string {

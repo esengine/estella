@@ -842,7 +842,7 @@ function backlitRidge(mode = 'clear') {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
-function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffix = '', farComponent = 'mesh' } = {}) {
+function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffix = '', farComponent = 'mesh', shoulder = false } = {}) {
   const id = `oracle-sky-perspective-backlit-ridge${suffix}`;
   const elevation = 12, fov = 36, farPlane = 200000;
   const rotation = cameraQuat(elevation, 0);
@@ -884,6 +884,11 @@ function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffi
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
   const mist = srgbDecode(0.5);
+  // Keep the wide ridge's lighting and camera. Raise exposure by one stop
+  // and predict the highlight shoulder before the neutral display transform.
+  const ev = 1, strength = 2, threshold = 0.45;
+  const output = rgb => encodeLinear8(shoulder
+    ? pbrNeutral(highlightCompression(scale(rgb, 2 ** ev), strength, threshold)) : rgb);
   const expect = rocks.map(({ x, y, depth, light }, i) => {
     // The blended sprite tests scene depth but leaves it unwritten, so the fog leaves its tint.
     if (i === 2 && farComponent === 'sprite') {
@@ -893,8 +898,30 @@ function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffi
     if (i === 2 && farComponent === 'particle') return { ...probeFrom(x, y, depth, fov), rgb: [255, 0, 0], tol: 2 };
     const transmission = Math.exp(-density * Math.hypot(x, y, depth));
     const value = light * transmission + mist * (1 - transmission);
-    return { ...probeFrom(x, y, depth, fov), rgb: encodeLinear8([value, value, value]), tol: 2 };
+    return { ...probeFrom(x, y, depth, fov), rgb: output([value, value, value]), tol: 2 };
   });
+  if (shoulder) {
+    const { effects } = doc.entities.at(-1).components[1].data;
+    const sky = effects[0].uniforms;
+    effects.push({ type: 'autoExposure', enabled: true, uniforms: { u_minEV: ev, u_maxEV: ev, u_meterSkyWeight: 0 } },
+      { type: 'highlightCompression', enabled: true, uniforms: { u_intensity: strength, u_threshold: threshold } });
+    const sun = sunVector(elevation, sky.u_sunAzimuth);
+    const atmosphere = { altitude: 0.1, haze: sky.u_haze, intensity: 1 };
+    // The central pixel is fully inside the enlarged disc.
+    const centre = domeRef(pixelDir(SIZE / 2, SIZE / 2, elevation, 0, fov), sun, atmosphere);
+    const trans = sunTransmittance(sun, atmosphere.altitude, atmosphere.haze);
+    expect.push({ x: 0.5, y: 0.5, rgb: output(centre.map((v, k) => v + trans[k] * sky.u_sunBrightness)), tol: 7 });
+    // Clear of both the solar disc and the geometry. Probe the bright
+    // horizon as well as the dimmer upper sky on the same view column.
+    for (const j of [32, 128, 192]) {
+      const i = 24, dir = pixelDir(i, j, elevation, 0, fov);
+      const air = domeRef(dir, sun, atmosphere);
+      expect.push({ x: i / (SIZE - 1), y: j / (SIZE - 1), rgb: output(air), tol: 12 });
+    }
+    return { id, doc, colorSpace: 'linear', outputTransform: 'neutral', warm: true, steps: 12, expect,
+      counters: { 'render.depth.logarithmic': 1 },
+      about: 'A backlit perspective ridge keeps its fog contrast and sky gradient after exposure and highlight compression' };
+  }
   expect.push({ x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 2 });
   return { id, doc, colorSpace: 'linear', warm: true, expect,
     ...(farComponent === 'sprite' ? { depthLayers: 2 } : {}),
@@ -2792,6 +2819,7 @@ export const SKY_SCENES = [
   backlitRidge('shoulder'),
   perspectiveBacklitRidge(),
   perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-wide' }),
+  perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-shoulder', shoulder: true }),
   perspectiveRidgeWithExposure(),
   perspectiveRidgeWithExposure(true),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-silhouette' }),

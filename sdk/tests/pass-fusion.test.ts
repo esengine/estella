@@ -155,6 +155,17 @@ describe('adjacent effects drawn as one pass', () => {
         expect(names).toEqual(['half', 'colorGrade', 'sharpen_fs+vignette']);
     });
 
+    it('keeps logarithmic depth for sky separation in standalone and fused colour passes', async () => {
+        const { fusedShaderSource, stageShaderSource } = await import('../src/postprocess/effectStage');
+        const { getEffectDef } = await import('../src/postprocess/effects');
+        const stages = ['colorGrade', 'highlightCompression'].map(effect => ({ effect, stage: getEffectDef(effect)!.inline!() }));
+        for (const source of [stageShaderSource('PP Highlight Compression', stages[1]!.stage), fusedShaderSource(stages)]) {
+            expect(source).toContain('exposureSkyLayers(');
+            expect(source.match(/#pragma feature ES_LOG_SCENE_DEPTH/g)).toHaveLength(1);
+            expect(withWgslTwin(source)).toContain('fn fs_main(');
+        }
+    });
+
     it('keeps sky-aware grading ahead of sharpening when a preceding shader supplies sky layers', async () => {
         const { PassFusion } = await import('../src/postprocess/passFusion');
         const fusion = new PassFusion(new Map(), () => true);
