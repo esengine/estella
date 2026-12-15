@@ -12886,4 +12886,158 @@ export const NOTED = {
     { internal: "The water query moved between SDK folders; esengine/gameplay exports the same names, and nothing a project calls or sees changes." },
   "fix(worldgen): a world on a planet that is taken down to be built again waits for it again - it went on making chunks on a planet that was no longer there, and each failed until the plan changed, so a planet whose ground came from a recipe lost the chunks made in the moment it was rebuilt":
     { note: "A WorldGen on a planet survives the planet being rebuilt." },
+  "feat(mcp): connecting an AI tool installs Estella's skills in it, and a tool connected before is offered them":
+    { note: "An AI tool connected to the editor knows how to make a game in Estella." },
+  "feat(agent): a whole first game to copy, 2D and 3D, as a skill, and an AGENTS.md in every new project":
+    { note: "An AI tool connected to the editor knows how to make a game in Estella." },
+  "refactor(asset): move content updates and device recovery out of Assets, and trim the comments in asset and render":
+    { internal: "No behaviour or API change. Content updates and device recovery moved out of Assets into their own modules; comments trimmed." },
+  "fix(editor): show and watch authored build folders under assets":
+    { note: "Folders named `build` under `assets` now appear in the Content Browser and ship with the game." },
+  "fix(assets): include authored build folders in scans and exports":
+    { note: "Folders named `build` under `assets` now appear in the Content Browser and ship with the game." },
+  "feat(gameplay): check game rules before previewing and placing pieces":
+    { note: "Building" },
+  "fix(gameplay): retire stale previews after placing or removing a piece":
+    { note: "Building" },
+  "feat(gameplay): tilt third-person views and cancel stale build previews":
+    { note: "A third-person view can tilt the camera for building and ease back to the player's orbit." },
+  "feat(modeling): support smooth paint on control cages and fabric":
+    { note: "Control cages and fabric panels can blend colors across shared vertices." },
+  "fix(gameplay): isolate camera drags by press and world":
+    { note: "Touching the screen to orbit a third-person camera no longer snaps the view." },
+  "fix(gameplay): include release motion in camera drags":
+    { note: "A quick flick now turns the camera even when it finishes between frames." },
+  "refactor(sdk): trim the comments in water, terrain, postprocess and ui":
+    { internal: "Comments only, in the water, terrain, post-process and UI modules." },
+  "refactor(engine): trim the comments in both ECS layers and the renderer":
+    { internal: "Comments only, in the SDK ECS, the engine ECS and the renderer." },
+  "fix(input): discard pending character actions when the host cancels input":
+    { note: "Returning to a game no longer triggers a cancelled dodge, jump or dash." },
+  "feat(gameplay): share movement input across controllers and game systems":
+    { note: "Game systems can read the same movement input as first- and third-person controllers." },
+  "feat(gameplay): let panels block character and camera input":
+    { note: "Panels can take control of input while the game keeps running." },
+  "feat(gameplay): share panel drag capture with custom camera actions":
+    { note: "Custom camera actions can respect panel input." },
+  "feat(render): draw loaded textures without exposing device ids to game code":
+    { note: "Draw.texture and Draw.textureRotated accept loaded textures directly." },
+  "feat(gameplay): support camera-facing movement and screen-space touch controls":
+    { note: "Third-person characters can keep facing the camera heading while standing still, strafing or backing up." },
+  "fix(render): a view opens on its settled exposure - auto exposure metered the first frames while shaders still compiled and no sky lit the scene, and was let down from that over seconds, so a first Play opened washed out":
+    { note: "A game with Auto Exposure no longer opens washed out." },
+  "fix(foliage): scale fallen plant sinking by trunk height":
+    { note: "Felled trees sink according to their height and scale." },
+  "feat(foliage): blend palette variation with the material tip colour":
+    { note: "Foliage materials have a palette strength slider." },
+  "feat(gameplay): a foundation stands on uneven ground on a footing instead of levelling it - BuildPiece footing replaces level: the base goes to the highest ground under the footprint, the footing reaches down to the rest, and the piece may not go where the ground falls further than it":
+    { note: "A foundation stands on a footing and leaves the ground as it is." },
+  "fix(postprocess): a fused pass waits for its own shader, not for every program compiling - one program no one draws (a height fog's composite left out of the chain) never finished linking on ANGLE, so grading, highlight compression and vignette were three passes for good in an exported game":
+    { note: "Post-processing effects that can be combined are combined in an exported game." },
+  "feat(render): the ground under a Sky Atmosphere gives its light back in a colour - Ground Colour times Ground Albedo is what shaded faces are lit by from below, where it was grey over any ground":
+    { note: "Shade takes the colour of the ground before it." },
+  "fix(render): Shaded Side Bounce Loss takes a planet's up, not the world's - away from the pole a face turned from the sun lost the bounce of a ground at the wrong side, and a planet's flanks were lit as if sideways":
+    { note: "Shaded Side Bounce Loss works anywhere on a planet." },
+  "feat(terrain): soil banks round the foot of what stands in the ground - GroundSkirt lays a strip that follows a terrain or a planet round a footprint, and Ground Blend measures height away from a planet's centre":
+    { note: "A foundation meets the ground in soil instead of a ruled line." },
+  "feat(render): the haze round the sun has a colour - Haze Colour on a Sky Atmosphere tints what dust scatters forward and the sun's glow, in the drawn sky and in the light it gives the scene":
+    { note: "A Sky Atmosphere's haze has a colour." },
+  "fix(postprocess): the height-fog composite links in seconds on Windows - its march was written out at three call sites and skipped segments with a continue, and D3D's compiler took over a minute to link it, leaving the scene unfogged and the fused passes after it waiting":
+    { note: "Height Fog appears within seconds of start on Windows browsers." },
+  "perf(animation): bake held joint transforms with two keys":
+    { note: "Baked character clips keep a held joint pose in two keys." },
+  "perf(worldgen): a layer's chunks are at least a sixth of its draw distance - each chunk is a set of draws the renderer looks at every frame in view or not, so a layer reaching a kilometre in chunks of eighty metres walked hundreds of sets for a few plants each":
+    { note: "A far-reaching world layer is no longer cut into hundreds of tiny chunks." },
+  "refactor(math): declare the scalar, vector and quaternion formulas once, and trim the comments in math and camera":
+    { note: "`scalar.smoothstep` with equal edges is now a step." },
+  "fix(render): grass lit as the ground it stands on is lit right all round a planet - the Foliage shader's ground normal took the world's up, so a meadow on a planet's side was lit from the side":
+    { note: "Grass is lit as its ground anywhere on a planet." },
+  "fix(render): keep baked and pattern caustics exact on Metal far from the origin":
+    { note: "Caustics, shore shadows and distant wind ripples no longer streak or shift far from the world origin on Macs and iPhones." },
+  "fix(render): keep the grazing planet fog shadow on Metal":
+    { note: "A planet's shadow in height and volumetric fog is in the right place at grazing angles on Macs and iPhones." },
+  "fix(render): keep large world coordinates exact on Metal":
+    { note: "Water, sky and wet ground are no longer coarse or misplaced far from the world origin on Macs and iPhones." },
+  "fix(render): put the planet fog math back - its clamps broke it on Metal":
+    { note: "Water, sky and wet ground are no longer coarse or misplaced far from the world origin on Macs and iPhones." },
+  "feat(modeling): warn when face paint follows the colour map source":
+    { note: "Model baking warns when the colour map misses later face paint." },
+  "feat(modeling): a model fades into the ground it stands on when its source asks - material.ground writes the Ground Blend shader, which now keeps the Model shader's grain, so a rock no longer ends in a hard line round its foot":
+    { note: "A model can fade into the ground it stands on." },
+  "feat(modeling): tell the model about material.ground - a rock, a wall or a foundation fades into the ground round its foot":
+    { note: "A model can fade into the ground it stands on." },
+  "fix(modeling): keep what was set on a model's material by hand when the model is baked again - a fade near the camera, a tint or a stronger normal map went every time the model changed":
+    { note: "Baking a model again keeps what you set on its material by hand." },
+  "fix(mcp): model_write's description names smoothColor on the paint and fabric ops":
+    { internal: "The written copy of the modeling ops in the tool catalog catches up with the engine." },
+  "fix(mcp): model_write's description fits a client's budget again":
+    { internal: "The written copy of the modeling ops in the tool catalog catches up with the engine." },
+  "perf(gameplay): bound sorting for limited nearest queries":
+    { note: "Fetching a few nearby entities no longer sorts every match." },
+  "feat(gameplay): share nearby scans between sorted queries and visitors":
+    { note: "Interaction prompts can scan nearby entities without sorting every match." },
+  "feat(gameplay): include elevation in nearby entity and marker queries":
+    { note: "Interaction queries can account for height differences." },
+  "fix(render): fade light shafts with the overcast sky sun":
+    { note: "Light shafts now fade with the sun as the sky turns overcast." },
+  "feat(render): placements thin out over the end of their draw distance when asked - MeshInstances.fadeShare and a world plant's fadeShare, so ground cover no longer ends in a line across the land":
+    { note: "Ground cover can fade out at the end of its draw distance instead of stopping in a line." },
+  "fix(terrain): a planet's ground takes its detail in seconds, near the eye first - the paint of a coarse page read a whole tile of ground for each of its 81 points, and nothing between the roots and the finest cut was drawn while pages arrived":
+    { note: "A planet's ground is detailed in seconds after Play, and near the eye first." },
+  "fix(worldgen): refresh resident planet chunks when placements change":
+    { note: "Harvested trees and other removed objects now disappear on planets without leaving the area." },
+  "feat(terrain): a planet's sea takes a colour of its own over a shallow bottom - Planet.seaShallowColor, worked out from the sea colour as before while its alpha is 0":
+    { note: "A planet's sea has a colour for its shallows." },
+  "feat(terrain): a planet's sea has ripples, and foam that runs in and tears instead of a white sheet - Planet.seaRipples lays three layers of noise over the waves, the foam over a shallow bottom is lines that move to the shore, and the dark line round every beach is gone":
+    { note: "A planet's sea looks like water." },
+  "fix(terrain): a planet's sea seen from high up no longer glints in a grid - five straight trains of one height cross in a lattice, so three now bend and swell in groups and noise stands where the two short ones did":
+    { note: "A planet's sea seen from high up no longer shows a grid." },
+  "fix(foliage): keep scene preparation active for queued plant parts":
+    { note: "Scene warm-up now tracks queued plant parts." },
+  "feat(play): lend Play the maker of a world plant's cheaper meshes, so its rocks and plants that name none draw what an export bakes":
+    { note: "A world's plant without a `lod1Mesh` now gets cheaper meshes of its own." },
+  "feat(worldgen): a world's plant that names no cheaper mesh gets one - Play makes it the way a model import makes its levels and an export bakes the same meshes, so a boulder six hundred metres off is no longer drawn whole":
+    { note: "A world's plant without a `lod1Mesh` now gets cheaper meshes of its own." },
+  "fix(assets): the pictures a generated world's plants draw are compressed with the meshes' - Auto compression read only scenes and prefabs, so leaves, bark and far cards named by a world's rules shipped as PNG and filled video memory uncompressed":
+    { note: "The textures of a generated world's plants are compressed." },
+  "feat(modeling): bake a blink shape from portrait eyelids and lashes":
+    { note: "Portraits can blink in clips and at runtime." },
+  "fix(modeling): keep softened portrait shading continuous across the jaw":
+    { note: "Softened portraits shade continuously from the cheek to the jaw." },
+  "refactor(renderer): split the frame renderer and the shader parser by responsibility":
+    { internal: "No behaviour or API change. The frame renderer and the shader parser are split into files by responsibility and their comments trimmed." },
+  "feat(modeling): a rock's grain is tuned from its source - material.detail with a strength and a bump alone keeps the grain the rock is given, so a rebake no longer undoes a stronger relief":
+    { note: "A rock's grain can be made stronger or fainter in its model." },
+  "feat(modeling): a rock stack stands under a cap wider than the worn bed beneath it - its tiers were one width and the cap the same again, so it read as boxes stacked and from afar as a box hanging over the trees":
+    { note: "The `stack` form of the `rock` step now looks like a hoodoo or a sea stack." },
+  "fix(play): a game keeps the components of every engine module its scripts import on the second Play - the registry was cleared between Plays and a module already loaded did not declare them again, so building pieces could not be set down until the editor was restarted, and an edit to a script restarted the game instead of keeping it":
+    { note: "A game plays the same the second time when only its scripts import an engine module." },
+  "fix(play): the components of an engine module that only a project's scripts import count as the engine's - clearing the project's components took them away for good":
+    { note: "A game plays the same the second time when only its scripts import an engine module." },
+  "fix(animation): share normalized rotation blending with camera transitions":
+    { note: "Animation and camera blends now use the same shortest rotation." },
+  "perf(render): a walking character no longer draws every shadow again each frame - a skinned mesh is a mover of its own while its joints move, so the held casters stay held; before, any skinned mesh in a scene with anything moving marked every caster changed":
+    { note: "A walking character no longer makes every shadow be drawn again each frame." },
+  "fix(gameplay): share sprint state and stop charging swimmers":
+    { note: "Swimming no longer drains sprint stamina or widens the third-person camera." },
+  "feat(gameplay): share stamina eligibility with HUD controls":
+    { note: "HUD controls can preview whether an action can use stamina." },
+  "fix(render): loading a texture no longer unbinds another one behind the device's back":
+    { note: "A sprite no longer turns invisible after another texture loads." },
+  "fix(input): preserve touch order and gesture identity across reused ids":
+    { note: "Fast taps and swipes survive a reused touch ID." },
+  "fix(gameplay): track camera drags by live touch instead of recycled id":
+    { note: "Moving with the left thumb no longer unexpectedly turns a first-person camera after a right-side drag." },
+  "feat(modeling): a tree's furrows are bark in shade instead of ink lines, and a tuft is many small leaves with an uneven rim - the furrow's floor was near black in the picture and again in the relief, and a tuft was sixty large leaves in a disc":
+    { note: "Baked trees have softer bark and finer crowns." },
+  "feat(render): a tree's trunk fades into the ground at its foot when asked - the Tree Ground shader is Tree with Ground Blend's fade, and material.ground on a tree's source writes it, its far cards staying plain":
+    { note: "A tree's trunk can fade into the ground it stands in." },
+  "feat(modeling): tell the model that material.ground fades a tree's foot too":
+    { note: "A tree's trunk can fade into the ground it stands in." },
+  "fix(water): the underwater shader calls smoothstep with its three arguments again":
+    { internal: "The underwater shader was broken on master for a few hours by the math consolidation; no release carried it." },
+  "perf(render): a uniform set again to the value its program holds is not sent to the context - a post pass set its samplers' units every frame, 45 calls a frame on the probe planet, and every GL call costs the CPU most on a phone":
+    { note: "A frame makes fewer WebGL calls." },
+  "fix(worldgen): preserve plant interactions in world rules files":
+    { note: "Plants loaded from .esworld files now keep their interaction settings." },
 };

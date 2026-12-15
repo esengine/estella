@@ -1970,6 +1970,50 @@ export const SHIPPED = {
     { notCertifiable: "An example is content, not a capability, and no test names it." },
   "Breaking waves carry foam around obstacles and back down the beach.":
     { notCertifiable: "How foam looks is a look, not a game act. sdk/tests/water-wavelet-grid.test.ts, water-zone.test.ts, water-reflection-surface.test.ts and water-material-params.test.ts hold the foam's field, its zones and parameters; no check draws a breaker's foam." },
+  "An AI tool connected to the editor knows how to make a game":
+    { notCertifiable: "Installing skills in an AI tool is editor plumbing, not a game act. desktop/tests/mcp-clients.test.ts holds the skills installed, offered and taken out per client, and pipeline/tests/project-scaffold.test.ts the AGENTS.md in a new project." },
+  "Building can follow a rule of the game.":
+    { notCertifiable: "No golden project builds. sdk/tests/building.test.ts holds a BuilderOptions.canPlace rule refusing both the preview and the placement." },
+  "A third-person view can tilt the camera for building and eas":
+    { notCertifiable: "How a camera frames a build is a look, not a game act. sdk/tests/camera-feel.test.ts holds the tilt and its easing, and sdk/tests/building.test.ts the build mode that asks for it." },
+  "Control cages and fabric panels can blend colors across shar":
+    { notCertifiable: "Making a model through the modeling tools is authoring, not a game act. pipeline/tests/modeling-cage.test.ts and modeling-fabric.test.ts hold the colours blended across shared edges." },
+  "Game systems can read the same movement input as first- and":
+    { notCertifiable: "No golden project reads the controllers' movement input from a system of its own. sdk/tests/thirdPerson.test.ts holds the shared input a system reads." },
+  "Panels can take control of input while the game keeps runnin":
+    { notCertifiable: "No golden project opens a panel that takes the input. sdk/tests/first-person.test.ts and sdk/tests/thirdPerson.test.ts hold the controllers standing still while a panel holds the input." },
+  "Custom camera actions can respect panel input.":
+    { notCertifiable: "No golden project has a custom camera action. sdk/tests/thirdPerson.test.ts holds an action held back while a panel has the input." },
+  "Draw.texture and Draw.textureRotated accept loaded textures":
+    { notCertifiable: "No golden project draws a loaded texture through Draw. sdk/tests/draw.test.ts holds both calls taking a loaded texture." },
+  "Third-person characters can keep facing the camera heading w":
+    { notCertifiable: "No golden project turns its character with the camera. sdk/tests/thirdPerson.test.ts holds the character keeping the camera heading, and sdk/tests/renderPipeline.test.ts the frame it is read in." },
+  "Foliage materials have a palette strength slider.":
+    { notCertifiable: "How grass is coloured is a look, not a game act. sdk/tests/foliage-far-versions.test.ts and foliage-instance-lifetime.test.ts hold the palette strength carried to every version of a field." },
+  "Shade takes the colour of the ground before it.":
+    { notCertifiable: "How shade is lit is a look, not a game act. sdk/tests/sky-environment.test.ts holds the ground colour handed to the environment, and sdk/tests/worldgen-plugin.test.ts the colour read from the land." },
+  "A foundation meets the ground in soil instead of a ruled lin":
+    { notCertifiable: "No golden project builds a foundation. sdk/tests/ground-skirt.test.ts holds the skirt's soil and stones round a footprint, and sdk/tests/ground-blend-projection.test.ts the fade's projection on a planet." },
+  "A Sky Atmosphere's haze has a colour.":
+    { notCertifiable: "How a sky is coloured is a look, not a game act. sdk/tests/sky-environment.test.ts holds the haze colour in the sky the scene is lit by." },
+  "Model baking warns when the colour map misses later face pai":
+    { notCertifiable: "Baking a model is authoring, not a game act. pipeline/tests/modeling-files.test.ts holds the warning." },
+  "A model can fade into the ground it stands on.":
+    { notCertifiable: "How a model meets the ground is a look, not a game act. pipeline/tests/modeling-rock.test.ts holds material.ground writing Ground Blend, modeling-hand-properties.test.ts the hand-set properties kept, sdk/tests/gl-only-model-derivations.test.ts the grain kept within eight textures, and the oracle ground-blend scenes the fade drawn on both backends." },
+  "Interaction prompts can scan nearby entities without sorting":
+    { notCertifiable: "No golden project shows an interaction prompt from an unsorted scan. sdk/tests/placement-queries.test.ts holds the scan." },
+  "Interaction queries can account for height differences.":
+    { notCertifiable: "No golden project interacts across heights. sdk/tests/placement-queries.test.ts holds the height taken into the query." },
+  "Ground cover can fade out at the end of its draw distance in":
+    { notCertifiable: "How far ground cover is drawn is a look, not a game act. tests/renderer/test_placement_fade.cpp holds which placements fade and where, and sdk/tests/foliage-lifetime.test.ts the share a world plant hands its placements." },
+  "A planet's sea has a colour for its shallows.":
+    { notCertifiable: "How a sea is coloured is a look, not a game act. sdk/tests/planet-sea-shallow-color.test.ts holds the colour reaching the sea's material." },
+  "Portraits can blink in clips and at runtime.":
+    { notCertifiable: "Making a portrait through the modeling tools is authoring, not a game act. pipeline/tests/modeling-portrait.test.ts holds the blink in clips and at runtime." },
+  "HUD controls can preview whether an action can use stamina.":
+    { notCertifiable: "No golden project shows a stamina preview. sdk/tests/action-feel.test.ts holds the preview answering as the action would." },
+  "A tree's trunk can fade into the ground it stands in.":
+    { notCertifiable: "How a tree meets the ground is a look, not a game act. pipeline/tests/modeling-rock.test.ts holds material.ground on a tree writing Tree Ground with plain far cards, sdk/tests/gl-only-model-derivations.test.ts the shader within eight textures, and the oracle oracle-tree-ground-depth-edge the fade drawn on both backends." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
