@@ -780,7 +780,9 @@ registerEffect({
     ],
 });
 
-const heightFogHasOpacity = (u: ReadonlyMap<string, number>): boolean => (u.get('u_maxOpacity') ?? 1) > 0;
+// No extinction or in-scattering in an empty medium. Even tiny positive densities can obscure a long ray.
+const heightFogHasOpacity = (u: ReadonlyMap<string, number>): boolean =>
+    (u.get('u_maxOpacity') ?? 1) > 0 && u.get('u_density') !== 0;
 const heightFogIsFlat = (u: ReadonlyMap<string, number>): boolean => (u.get('u_planetRadius') ?? 0) <= 0;
 
 /** The fallback length used by height fog where the depth buffer has no surface. */
