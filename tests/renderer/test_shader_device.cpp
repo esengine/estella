@@ -22,6 +22,41 @@ static int g_failures = 0;
     } while (0)
 
 int main() {
+    {
+        struct LazyDevice : MockGfxDevice {
+            u32 pending = 0;
+            bool backendProgramPending(u32 id) const override { return pending == id; }
+            bool backendFinishProgram(u32 id) override {
+                pending = 0;
+                notifyProgramLinked(id);
+                return true;
+            }
+            bool supportsDeferredLink() const override { return true; }
+            bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* binds,
+                                      u32 count, std::string* log, GfxShaderStage* stage) override {
+                if (source.deferLink && source.linkOnDemand) pending = id;
+                return MockGfxDevice::backendCreateProgram(id, source, binds, count, log, stage);
+            }
+        } device;
+        const auto glsl = GfxShaderLanguage::GLSL_ES300;
+        auto batch = Shader::createEx(device, "vs", "fs", {}, glsl, false, true);
+        CHECK(batch.shader && device.pending != 0 && device.getActiveUniformsCalls == 0,
+              "an optional batch program waits for use even when draws are synchronous");
+        if (batch.shader) {
+            batch.shader->bind();
+            batch.shader->bind();
+        }
+        CHECK(device.pending == 0 && device.getActiveUniformsCalls == 1,
+              "binding the optional program completes reflection exactly once");
+        auto normal = Shader::createEx(device, "vs", "fs", {}, glsl, false, false);
+        CHECK(normal.shader && device.pending == 0 && device.getActiveUniformsCalls == 2,
+              "ordinary synchronous programs still link and reflect eagerly");
+        MockGfxDevice eager;
+        auto fallback = Shader::createEx(eager, "vs", "fs", {}, glsl, false, true);
+        CHECK(fallback.shader && eager.getActiveUniformsCalls == 1,
+              "devices without deferred links still finish optional programs immediately");
+    }
+
     MockGfxDevice d;
 
     {

@@ -192,7 +192,9 @@ bool Shader::compile(const std::string& vertexSrc, const std::string& fragmentSr
 
     GfxShaderStage stage = GfxShaderStage::None;
     GfxShaderSource source{language, vertexSrc.c_str(), fragmentSrc.c_str()};
-    source.deferLink = deferLink && device_->supportsDeferredLink();
+    // An optional batch program can wait for its first use even when draws must
+    // block for a complete frame. A mesh-only scene may never request it.
+    source.deferLink = (deferLink || linkOnDemand) && device_->supportsDeferredLink();
     source.linkOnDemand = source.deferLink && linkOnDemand;
     program_ = device_->createProgram(source,
                                       binds.data(), static_cast<u32>(binds.size()),
