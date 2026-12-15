@@ -20,3 +20,18 @@ describe('shaders made from Model, in a package with no WGSL', () => {
         }
     });
 });
+
+describe('Ground Blend', () => {
+    const textures = (s: string) => [...s.matchAll(/^#pragma param (\w+) texture\b/gm)].map((m) => m[1]);
+
+    it('keeps the repeating detail a rock is grained by, and gives up the emission map for it: a Lit mesh shader has eight textures', () => {
+        const source = deriveGroundBlend(MODEL);
+        const own = textures(source);
+        expect(own).toContain('u_detailMap');
+        expect(own).not.toContain('u_emissiveMap');
+        expect(source).not.toMatch(/texture\(u_emissiveMap/);
+        expect(own.length).toBeLessThanOrEqual(8);
+        // Its colour still glows: the emission is u_emissive alone.
+        expect(source).toMatch(/vec3 emission = u_emissive\.rgb;/);
+    });
+});

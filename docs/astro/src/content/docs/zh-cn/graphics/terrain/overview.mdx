@@ -175,7 +175,7 @@ description: Terrain 组件参考——区域型与无限地面、高度图与�
 
 ### Ground Blend 材质
 
-`builtin:ground-blend` 着色器即 [Model](/docs/zh-cn/graphics/materials/overview/#内置着色器模板) 着色器，保留其全部贴图和参数，用于岩石、路缘石和地基。
+`builtin:ground-blend` 着色器即 [Model](/docs/zh-cn/graphics/materials/overview/#内置着色器模板) 着色器，保留其贴图和参数，用于岩石、路缘石和地基。重复细节纹理（`u_detailMap`）保留；自发光贴图不保留，因为融合要占用它的纹理单元，`u_emissive` 仍按颜色发光。从源文件烘焙的模型用 `material: { ground: { blend } }` 即可得到它。
 表面靠近其后方已渲染的内容时，会淡入场景中该像素的画面，因此接缝融入地面实际绘制的样子（图层、光照与阴影），无需任何烘焙。
 
 | 参数 | 说明 |

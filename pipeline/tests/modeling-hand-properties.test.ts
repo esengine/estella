@@ -26,6 +26,14 @@ describe('a material baked again', () => {
         expect(withHandProperties(baked, before)).toBe(baked);
     });
 
+    it('keeps a Model material\'s hand-set properties when the model is given a fade into the ground, and not the other way', () => {
+        const model = { version: '1.0', type: 'material', shader: 'builtin:model', properties: { u_roughness: 1, u_tint: { r: 0.9, g: 0.8, b: 0.8, a: 1 } } };
+        const faded = { ...model, shader: 'builtin:ground-blend', properties: { u_roughness: 1, u_blendDistance: 60 } };
+        expect(withHandProperties(faded, text(model)).properties).toEqual({ u_roughness: 1, u_blendDistance: 60, u_tint: { r: 0.9, g: 0.8, b: 0.8, a: 1 } });
+        // Back to Model: the fade's own properties would mean nothing there.
+        expect(withHandProperties(model, text({ ...faded, properties: { ...faded.properties, u_layer2Tile: 80 } }))).toBe(model);
+    });
+
     it('is the bake as it is with no file before it, or one that is not a material', () => {
         expect(withHandProperties(baked, null)).toBe(baked);
         expect(withHandProperties(baked, 'not json')).toBe(baked);

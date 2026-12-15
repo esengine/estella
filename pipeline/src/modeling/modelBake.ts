@@ -354,6 +354,8 @@ export const TREE_SWAY_REACH = 0.15;
 /** What a material has to say about a model, or null where a plain MeshRenderer says all of it. */
 export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, maps: { normal?: string | null; surface?: string | null; occlusion?: string | null; color?: string | null; emissive?: string | null; hair?: { flow: string; shift: string } | null; packed?: { occlusion?: true; glow?: true } | null; sway?: { height: number; wind: number } | null }): Record<string, unknown> | null {
     const { material } = source;
+    // Ground Blend is the Model shader's: a tree's foot and hair are drawn by shaders of their own, which have no fade.
+    if (material?.ground && (maps.sway || maps.hair)) throw new ModelBuildError(`material.ground fades a rock, a wall or a prop into the ground; ${maps.hair ? 'hair' : 'a tree'} is drawn by a shader of its own, which has no fade`, null, null, null);
     if (maps.hair) {
         return {
             version: MATERIAL_FORMAT_VERSION,
@@ -377,12 +379,15 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
     // What the surface map carries is read from it: its red by the occlusion's sampler, its alpha as the share of the paint that glows.
     const occlusion = maps.occlusion ?? (maps.packed?.occlusion ? maps.surface : null);
     const glows = !!maps.packed?.glow && !!maps.surface && !!maps.color;
+    // Ground Blend gave up the emission map for its fade (groundBlendShader.ts): a glow over a model that fades is a colour.
+    if (material?.ground && (maps.emissive || glows)) throw new ModelBuildError('material.ground leaves no texture for a painted glow: Ground Blend has the emissive colour and not its map, so take the glow off the paint (a stain with `glow`) or leave the fade out', null, null, null);
     if (!material && !maps.surface && !occlusion && !maps.emissive && !maps.sway) return null;
     const blended = material?.alpha === 'blend';
+    const ground = material?.ground;
     return {
         version: MATERIAL_FORMAT_VERSION,
         type: 'material',
-        shader: maps.sway ? 'builtin:tree' : 'builtin:model',
+        shader: maps.sway ? 'builtin:tree' : ground ? 'builtin:ground-blend' : 'builtin:model',
         blendMode: blended ? BlendMode.Normal : BlendMode.None,
         depthTest: true,
         // What is seen through a blended surface is drawn first, so it must not stop what lies behind it from being drawn.
@@ -392,6 +397,7 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
             ...(material?.alpha === 'cutout' ? { u_alphaCutoff: material.cutoff ?? 0.5 } : {}),
             // The tree's height is what its sway is a share of, and the reach how far a vertex may go: what culling allows for.
             ...(maps.sway ? { u_treeHeight: maps.sway.height, u_vertexReach: maps.sway.height * TREE_SWAY_REACH, u_windStrength: maps.sway.wind } : {}),
+            ...(ground ? { u_blendDistance: ground.blend, u_blendNoise: ground.noise ?? 0.5, u_blendNoiseScale: ground.noiseScale ?? 40 } : {}),
             ...(material?.translucency ? { u_translucency: material.translucency } : {}),
             ...(material?.coat ? { u_clearcoat: material.coat, u_clearcoatRoughness: material.coatRoughness ?? 0.1 } : {}),
             ...(maps.emissive || glows ? {

@@ -6,7 +6,7 @@
  * @details Blends to the opaque scene by height above it (world up, or planet radial), with an optional second
  *          layer and vertex-red painting. Costs one opaque scene copy.
  */
-import { modelWithoutDetail, modelLine } from './modelDetail';
+import { modelLine } from './modelDetail';
 import { PERIODIC_NOISE2D_GLSL, SCENE_COPY_GLSL } from './shaderLib';
 import { SURFACE_UP_GLSL, SURFACE_UP_PARAM } from './planetUp';
 
@@ -86,9 +86,16 @@ function swap(source: string, from: string | RegExp, to: string): string {
     return source.replace(from, () => to);
 }
 
-/** Ground Blend from the Model shader's source. A refraction reads the same picture, and the two would fight over it, so it is taken out. */
+/**
+ * Ground Blend from the Model shader's source. A refraction reads the same picture, and the two would fight over it, so it is taken out.
+ * A Lit mesh shader has eight textures and the fade takes three, so one of Model's goes: the emission map, as what fades into the ground
+ * is a rock, a wall or a foundation, and a glow there is a colour (u_emissive) still. The repeating detail stays, as a rock's grain is
+ * most of how it reads from beside it.
+ */
 export function deriveGroundBlend(model: string): string {
-    let s = swap(modelWithoutDetail(model), '#pragma shader "Model"', '#pragma shader "Ground Blend"');
+    let s = swap(model, '#pragma shader "Model"', '#pragma shader "Ground Blend"');
+    s = swap(s, /^#pragma param u_emissiveMap texture[^\n]*\n/m, '');
+    s = swap(s, modelLine('if (any(notEqual(emission, vec3(0.0)))) emission *= texture(u_emissiveMap, uv).rgb;'), '');
     s = swap(s, '#pragma feature ES_MODEL_STANDARD\n', '');
     s = swap(s, '#pragma param u_transmission float default(0) range(0,1) ui(slider)\n', '');
     // With no such param the engine knows this always wants the copy (MaterialStore::usesSceneColor), and the branch below is never taken.

@@ -190,8 +190,9 @@ These mechanisms hide the line where an object meets the ground. None requires t
 
 ### Ground Blend material
 
-The `builtin:ground-blend` shader is the [Model](/docs/graphics/materials/overview/#built-in-shader-templates) shader, with all its maps and parameters, for
-rocks, kerbs and foundations. Where the surface comes close to what is rendered behind it, it fades into that pixel of the
+The `builtin:ground-blend` shader is the [Model](/docs/graphics/materials/overview/#built-in-shader-templates) shader, with its maps and parameters, for
+rocks, kerbs and foundations. Its repeating detail (`u_detailMap`) is kept; the emission map is not, as the fade needs its texture
+unit, and `u_emissive` still glows as a colour. A model baked from source gets it with `material: { ground: { blend } }`. Where the surface comes close to what is rendered behind it, it fades into that pixel of the
 scene, so the seam blends into the ground as drawn (its layers, lighting and shadows), with nothing baked.
 
 | Parameter | Description |

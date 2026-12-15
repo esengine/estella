@@ -117,6 +117,13 @@ export interface ModelMaterial {
      * On a rock, `strength` and `bump` alone (no `texture`, no `size`) tune the grain the rock is given instead of laying another.
      */
     detail?: { texture?: string; size?: number; strength?: number; bump?: number };
+    /**
+     * Fades the model into the ground it stands on, as the Ground Blend shader does: up to `blend` scene units above where it meets
+     * what is behind it, its colour turns to that ground's, so a rock or a wall does not end in a hard line round its foot. `noise`
+     * (0..1, default 0.5) is how far the edge of the fade wanders, `noiseScale` (scene units, default 40) the size of its wander. Not
+     * on a tree, hair or a blended material.
+     */
+    ground?: { blend: number; noise?: number; noiseScale?: number };
 }
 
 export interface ModelAttachment {
@@ -591,7 +598,7 @@ function validatePlain(raw: unknown): ModelSource {
     if (!Array.isArray(source.steps)) throw new ModelBuildError('`steps` must be an array', null, null, null);
     if (source.material !== undefined) {
         const m = source.material as Record<string, unknown> | null;
-        if (typeof m !== 'object' || m === null || Array.isArray(m)) throw new ModelBuildError('material must be { roughness?, metallic?, alpha?, cutoff?, translucency?, wind?, coat?, coatRoughness?, emissive?, texture?, detail? }', null, null, null);
+        if (typeof m !== 'object' || m === null || Array.isArray(m)) throw new ModelBuildError('material must be { roughness?, metallic?, alpha?, cutoff?, translucency?, wind?, coat?, coatRoughness?, emissive?, texture?, detail?, ground? }', null, null, null);
         for (const [key, value] of Object.entries(m)) {
             if (key === 'alpha') {
                 if (value !== 'cutout' && value !== 'blend') throw new ModelBuildError('material.alpha must be cutout or blend', null, null, null);
@@ -619,7 +626,17 @@ function validatePlain(raw: unknown): ModelSource {
                 }
                 continue;
             }
-            if (!['roughness', 'metallic', 'cutoff', 'translucency', 'wind', 'coat', 'coatRoughness'].includes(key)) throw new ModelBuildError(`material has an unknown field "${key}"; it takes roughness, metallic, alpha, cutoff, translucency, wind, coat, coatRoughness, emissive, texture, detail`, null, null, null);
+            if (key === 'ground') {
+                const g = value as { blend?: unknown; noise?: unknown; noiseScale?: unknown } | null;
+                if (!g || typeof g !== 'object' || Array.isArray(g) || !(isNum(g.blend) && g.blend > 0)
+                    || (g.noise !== undefined && !(isNum(g.noise) && g.noise >= 0 && g.noise <= 1)) || (g.noiseScale !== undefined && !(isNum(g.noiseScale) && g.noiseScale > 0))
+                    || Object.keys(g).some((k) => !['blend', 'noise', 'noiseScale'].includes(k))) {
+                    throw new ModelBuildError('material.ground must be { blend: scene units above the ground the fade reaches, noise?: 0..1, noiseScale?: scene units }', null, null, null);
+                }
+                if (m.alpha === 'blend') throw new ModelBuildError('material.ground fades an opaque surface into the ground behind it, and a blended one shows that ground already: leave one out', null, null, null);
+                continue;
+            }
+            if (!['roughness', 'metallic', 'cutoff', 'translucency', 'wind', 'coat', 'coatRoughness'].includes(key)) throw new ModelBuildError(`material has an unknown field "${key}"; it takes roughness, metallic, alpha, cutoff, translucency, wind, coat, coatRoughness, emissive, texture, detail, ground`, null, null, null);
             if (!(isNum(value) && value >= 0 && value <= 1)) throw new ModelBuildError(`material.${key} must be 0..1`, null, null, null);
         }
     }

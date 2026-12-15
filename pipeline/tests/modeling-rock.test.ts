@@ -362,6 +362,23 @@ describe("the grain of a rock's stone", () => {
         expect(() => bakeModel({ version: 1, material: { detail: { strength: 0.8 } }, steps: [{ op: 'box', size: 100 }] })).toThrow(/has no rock/);
         expect(() => bakeModel({ version: 1, material: { detail: { texture: 'assets/mine.png' } }, steps: [{ op: 'rock', size: 300 }] })).toThrow(/material.detail must be/);
     });
+
+    it('fades into the ground it stands on when the source asks, by the Ground Blend shader, and keeps its grain', () => {
+        const source = { version: 1, material: { ground: { blend: 60, noise: 0.4 } }, steps: [{ op: 'rock', size: 300, kind: 'slab' }] };
+        const m = bakeModel(source);
+        const doc = modelMaterialDoc(rockMaterialSource(source as never, m.grain!, 'slab_grain.png'), true, {})!;
+        expect(doc.shader).toBe('builtin:ground-blend');
+        expect(doc.properties).toMatchObject({ u_blendDistance: 60, u_blendNoise: 0.4, u_blendNoiseScale: 40, u_detailMap: 'slab_grain.png' });
+        // Without it a rock is the Model shader's, with no fade written.
+        const plain = modelMaterialDoc(rockMaterialSource({ version: 1, steps: [] }, m.grain!, 'slab_grain.png'), true, {})!;
+        expect(plain.shader).toBe('builtin:model');
+        expect(plain.properties).not.toHaveProperty('u_blendDistance');
+        // A fade needs a height, and a blended or swaying surface cannot have one.
+        expect(() => validateModelSource({ version: 1, material: { ground: {} }, steps: [] })).toThrow(/material.ground must be/);
+        expect(() => validateModelSource({ version: 1, material: { ground: { blend: 40 }, alpha: 'blend' }, steps: [] })).toThrow(/opaque surface/);
+        expect(() => modelMaterialDoc({ version: 1, material: { ground: { blend: 40 } }, steps: [] } as never, true, { sway: { height: 500, wind: 1 } })).toThrow(/a tree is drawn/);
+        expect(() => modelMaterialDoc({ version: 1, material: { ground: { blend: 40 } }, steps: [] } as never, true, { emissive: 'glow.png' })).toThrow(/no texture for a painted glow/);
+    });
 });
 
 describe('how a stone has weathered', () => {

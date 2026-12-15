@@ -37,7 +37,7 @@ function detailPhase(wrap: number, tile: number, x: number, y: number, z: number
 
 /**
  * The Model shader's source without its repeating detail. A shader made from Model that lays materials of its own from the sides of the
- * world (Voxel Ground, Ground Blend) has no use for a second such layer and no texture unit for it: a Lit mesh shader has eight. The
+ * world (Voxel Ground) has no use for a second such layer and no texture unit for it: a Lit mesh shader has eight. The
  * Model source marks the layer: a block between `// <detail>` and `// </detail>`, and single lines ending `// <detail/>`.
  */
 export function modelWithoutDetail(model: string): string {
