@@ -183,9 +183,11 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
     vec3 sumR = vec3(0.0);
     vec3 sumM = vec3(0.0);
     vec3 sumG = vec3(0.0);
+    // Each interval starts at the preceding endpoint. The first starts at zero.
+    float a = 0.0;
     for (int i = 0; i < SCATTER_STEPS_MAX; ++i) {
         if (float(i) >= N) break;
-        float a = skyStepFraction(float(i) / N, turn), b = skyStepFraction(float(i + 1) / N, turn);
+        float b = skyStepFraction(float(i + 1) / N, turn);
         float ds = len * (b - a);
         vec3 p = o + dir * (start + len * (a + b) * 0.5);
         float h = length(p) - R_E;
@@ -210,6 +212,7 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
             sumG += toEye * mix(fromSun, vec3(dot(fromSun, vec3(1.0 / 3.0))), 0.5) * (betaR * dens.x + u_hazeColor.rgb * (BETA_M * haze * dens.y));
         }
         viewTransmission *= stepTransmission;
+        a = b;
     }
     return (sumR * betaR * phaseR + sumM * u_hazeColor.rgb * (BETA_M * haze * phaseM) + sumG * SKY_GLOW) * SUN_I;
 }`;
@@ -1515,17 +1518,26 @@ void main() {
     float horizon = -sqrt(SKY_ALT * (R_E + radius)) / radius;
     bool belowHorizon = dir.y < horizon;
     float orbit = orbitalScatterWeight(radius);
-    vec3 col;
-    if (belowHorizon && orbit < 1.0) {
+    // ANGLE inlines the entire nested scattering integral at each call site.
+    // Only a below-horizon ray in the transition to orbit needs both paths.
+    bool tangent = belowHorizon && orbit < 1.0;
+    vec3 path = dir;
+    float shade = 1.0;
+    if (tangent) {
         float horizontal = length(dir.xz);
         vec2 heading = horizontal > 1e-6 ? dir.xz / horizontal : vec2(0.0, 1.0);
-        vec3 sdir = vec3(heading.x, 0.0, heading.y) * sqrt(1.0 - horizon * horizon);
-        sdir.y = horizon;
-        float shade = 1.0 - 0.75 * smoothstep(0.0, 0.3, horizon - dir.y);
-        col = scatter(sdir, sun, SKY_ALT, haze, false) * shade;
-        if (orbit > 0.0) col = mix(col, scatter(dir, sun, SKY_ALT, haze, true), orbit);
-    } else {
-        col = scatter(dir, sun, SKY_ALT, haze, belowHorizon);
+        path = vec3(heading.x, 0.0, heading.y) * sqrt(1.0 - horizon * horizon);
+        path.y = horizon;
+        shade = 1.0 - 0.75 * smoothstep(0.0, 0.3, horizon - dir.y);
+    }
+    vec3 col = vec3(0.0);
+    int paths = tangent && orbit > 0.0 ? 2 : 1;
+    for (int i = 0; i < 2; ++i) {
+        if (i >= paths) break;
+        vec3 light = scatter(path, sun, SKY_ALT, haze, belowHorizon && (!tangent || i == 1));
+        if (i == 0) col = light * shade;
+        else col = mix(col, light, orbit);
+        path = dir;
     }
     col *= 0.55 * u_intensity;
     // What the air keeps of the night: a faint glow so the dome is not black where there is no moon.

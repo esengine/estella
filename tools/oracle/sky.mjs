@@ -46,10 +46,10 @@ function lightDepth(p, d, steps) {
 }
 
 /** `beta` is the air's Rayleigh coefficients per km: the Earth's unless an Air Colour and Air Density say otherwise. */
-export function scatterRef(dir, sun, alt, haze, N = 480, M = 96, beta = BETA_R) {
+export function scatterRef(dir, sun, alt, haze, N = 480, M = 96, beta = BETA_R, stopAtGround = alt > R_A - R_E) {
   const BETA_R = beta;
   const o = [0, R_E + alt, 0], start = Math.max(0, sphereNear(o, dir, R_A));
-  const ground = alt > R_A - R_E ? sphereNear(o, dir, R_E) : -1;
+  const ground = stopAtGround ? sphereNear(o, dir, R_E) : -1;
   const end = ground > 0 ? ground : sphereFar(o, dir, R_A);
   if (end <= start) return [0, 0, 0];
   const ds = (end - start) / N, mu = dot(dir, sun);
@@ -225,9 +225,12 @@ function skyBelowAtmosphereGround() {
     about: 'A camera below the atmospheric model ground sees the sea-level sky without a black horizon band' };
 }
 
-function orbitAtmosphere() {
-  const id = 'oracle-sky-orbit-atmosphere';
-  const altitude = 5000, pitch = -55.5, fov = 4, elevation = 24, azimuth = 180;
+function orbitAtmosphere(transition = false) {
+  const id = transition ? 'oracle-sky-orbit-transition' : 'oracle-sky-orbit-atmosphere';
+  // At 52 km the eye is halfway through the 44–60 km blend between the
+  // terrestrial backdrop and the atmosphere in front of the planet.
+  const altitude = transition ? 52 : 5000, pitch = transition ? -8 : -55.5, fov = transition ? 30 : 4;
+  const elevation = 24, azimuth = 180;
   const haze = 1, intensity = 0.8;
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov }),
@@ -243,11 +246,17 @@ function orbitAtmosphere() {
   const sun = sunVector(elevation, azimuth);
   const expect = [26, 104, 134, 145, 172, 208, 237].map(y => {
     const ray = pixelDir(128, y, pitch, 0, fov);
-    const rgb = encodeLinear8(scatterRef(ray, sun, altitude, haze).map(v => v * 0.55 * intensity));
+    let light = scatterRef(ray, sun, altitude, haze, 480, 96, BETA_R, true).map(v => v * 0.55 * intensity);
+    if (transition && sphereNear([0, R_E + altitude, 0], ray, R_E) > 0) {
+      const tangent = domeRef(ray, sun, { altitude, haze, intensity });
+      light = light.map((value, i) => (value + tangent[i]) * 0.5);
+    }
+    const rgb = encodeLinear8(light);
     return { x: 128 / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 6 };
   });
   return { id, doc, colorSpace: 'linear', expect,
-    about: 'From orbit the atmosphere scatters only along the visible path through its shell' };
+    about: transition ? 'At 52 km only rays below the horizon blend the tangent sky and the ground-limited ray'
+      : 'From orbit the atmosphere scatters only along the visible path through its shell' };
 }
 
 function orbitAtmosphereReflection() {
@@ -2820,6 +2829,7 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
   skyBelowAtmosphereGround(),
   orbitAtmosphere(),
+  orbitAtmosphere(true),
   orbitAtmosphereReflection(),
   // Dense haze needs an accurate sunlight path even within the broad glow, where the sun disc is disabled.
   skyDome({ id: 'oracle-sky-dense-haze-low-sun', elevation: 2, azimuth: 180, pitch: 2, yaw: 0,
