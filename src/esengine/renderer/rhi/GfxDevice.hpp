@@ -559,7 +559,8 @@ public:
     /**
      * @brief Copies bytes of a storage buffer out, to be taken with pollReadback / takeReadback.
      * @details takeReadback hands the bytes back as they are in the buffer; @p size and @p offsetBytes are
-     *          multiples of 4. Invalid on a device that does not compute.
+     *          multiples of 4. Invalid where the backend has no way to copy a buffer out (WebGL2 and GLES 3 do, through a copy
+     *          and a fence, so the vertex-feedback particles read back as the compute ones do).
      */
     virtual ReadbackHandle requestBufferReadback(BufferHandle buffer, u32 offsetBytes, u32 sizeBytes) {
         (void)buffer; (void)offsetBytes; (void)sizeBytes;

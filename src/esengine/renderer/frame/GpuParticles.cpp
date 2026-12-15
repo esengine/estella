@@ -25,6 +25,10 @@ namespace {
 constexpr u32 kInstanceBytes = sizeof(ParticleInstanceData);
 // Position + age, velocity + lifetime, then start size, end size, rotation, angular velocity.
 constexpr u32 kStateBytes = 48;
+/// How long a slot that keeps stepping goes between copies of its state: what a device loss can take back from it, at most.
+constexpr u64 kSnapshotEveryFrames = 60;
+/// What every slot's copy together may hold. Past it a slot keeps none and comes back from a loss empty, as it did before.
+constexpr usize kSnapshotBudgetBytes = 32u << 20;
 
 constexpr u32 kMaxFields = 8;
 constexpr u32 kLutSize = particle::kColorLutSize;
@@ -805,6 +809,8 @@ void GpuParticles::freeSlot(Slot& slot) {
     if (slot.trail != BufferHandle::Invalid) device_.deleteBuffer(slot.trail);
     if (slot.segments != BufferHandle::Invalid) device_.deleteBuffer(slot.segments);
     if (slot.readback != ReadbackHandle::Invalid) device_.discardReadback(slot.readback);
+    if (slot.snapshotReadback != ReadbackHandle::Invalid) device_.discardReadback(slot.snapshotReadback);
+    snapshotBytes_ -= std::min(snapshotBytes_, slot.snapshot.size());
     slot = {};
 }
 
@@ -845,6 +851,7 @@ void GpuParticles::beginFrame() {
     wantsDepth_ = wantsDepthNext_;
     wantsDepthNext_ = false;
     pollReadbacks();
+    snapshot();
     // Given back after a few seconds unseen: an emitter off screen keeps its particles for a moment, not for ever.
     for (auto it = slots_.begin(); it != slots_.end();) {
         if (frame_ > it->second.lastUsed + 300) {
@@ -953,6 +960,62 @@ void GpuParticles::pollReadbacks() {
     }
 }
 
+void GpuParticles::snapshot() {
+    if (!device_.isDeviceUsable()) return;
+    for (auto& [id, slot] : slots_) {
+        // Its copy, once one asked for is back: only if nothing was lost since (a loss fails the readback) and it is
+        // still the size of the state it copies.
+        if (slot.snapshotReadback != ReadbackHandle::Invalid) {
+            const GfxReadbackStatus status = device_.pollReadback(slot.snapshotReadback);
+            if (status == GfxReadbackStatus::Pending) continue;
+            const ReadbackHandle handle = slot.snapshotReadback;
+            slot.snapshotReadback = ReadbackHandle::Invalid;
+            const usize bytes = static_cast<usize>(slot.capacity) * kStateBytes;
+            if (status != GfxReadbackStatus::Ready) { device_.discardReadback(handle); continue; }
+            std::vector<u8> copy(bytes);
+            if (!device_.takeReadback(handle, copy.data(), copy.size())) continue;
+            snapshotBytes_ = snapshotBytes_ - std::min(snapshotBytes_, slot.snapshot.size()) + copy.size();
+            slot.snapshot = std::move(copy);
+            slot.snapshotSteps = slot.requestedSteps;
+            continue;
+        }
+        if (slot.steps == slot.snapshotSteps || slot.state == BufferHandle::Invalid || slot.generation != device_.deviceGeneration()) continue;
+        // Settled (no step last frame: what is copied is what is drawn), or long enough since the last copy while it moves.
+        const bool settled = slot.lastStepFrame + 1 < frame_;
+        if (!settled && frame_ < slot.lastSnapshotFrame + kSnapshotEveryFrames) continue;
+        const usize bytes = static_cast<usize>(slot.capacity) * kStateBytes;
+        if (snapshotBytes_ - std::min(snapshotBytes_, slot.snapshot.size()) + bytes > kSnapshotBudgetBytes) {
+            if (!snapshotBudgetWarned_) {
+                ES_LOG_WARN("GpuParticles: particle copies for device recovery would pass {} MiB; emitters past it restart after a loss",
+                            kSnapshotBudgetBytes >> 20);
+                snapshotBudgetWarned_ = true;
+            }
+            continue;
+        }
+        slot.snapshotReadback = device_.requestBufferReadback(slot.state, 0, static_cast<u32>(bytes));
+        if (slot.snapshotReadback == ReadbackHandle::Invalid) continue;
+        slot.requestedSteps = slot.steps;
+        slot.lastSnapshotFrame = frame_;
+    }
+}
+
+bool GpuParticles::restore(Slot& slot) {
+    const u64 generation = device_.deviceGeneration();
+    if (slot.generation == generation) return false;
+    slot.generation = generation;
+    // A copy asked for on the device before belongs to it.
+    if (slot.snapshotReadback != ReadbackHandle::Invalid) {
+        device_.discardReadback(slot.snapshotReadback);
+        slot.snapshotReadback = ReadbackHandle::Invalid;
+    }
+    if (slot.snapshot.size() != static_cast<usize>(slot.capacity) * kStateBytes || slot.steps == 0) return false;
+    device_.updateBuffer(slot.state, 0, slot.snapshot.data(), static_cast<u32>(slot.snapshot.size()));
+    // The instances the draw reads are made from the state by the step: the next one runs whatever it has to advance.
+    slot.drawn = false;
+    slot.steps = slot.snapshotSteps;
+    return true;
+}
+
 GpuParticles::Slot* GpuParticles::ensureSlot(Entity entity, u32 capacity) {
     Slot& slot = slots_[entity.raw];
     slot.lastUsed = frame_;
@@ -972,6 +1035,7 @@ GpuParticles::Slot* GpuParticles::ensureSlot(Entity entity, u32 capacity) {
     }
     slot.capacity = capacity;
     slot.lastUsed = frame_;
+    slot.generation = device_.deviceGeneration();
     return &slot;
 }
 
@@ -983,6 +1047,8 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
     if (!ensureKernel() || step.capacity == 0) return false;
     Slot* slot = ensureSlot(entity, step.capacity);
     if (!slot) return false;
+    // Back from a device loss: the particles as they were last copied, not an empty buffer.
+    if (restore(*slot)) ES_LOG_INFO("GpuParticles: emitter {} restored {} particles' state after a device loss", entity.raw, slot->capacity);
     instances = slot->instances;
     drawn_ += step.drawCount;
     slot->collisionMode = static_cast<u32>(emitter.collisionMode);
@@ -1360,6 +1426,8 @@ void GpuParticles::run() {
         };
         if (device_.dispatchCompute(kernel_, bindings, 9, (job.slot->capacity + 63) / 64)) {
             ++lastDispatches_;
+            ++job.slot->steps;
+            job.slot->lastStepFrame = frame_;
             system->commitGpuStep(job.entity, job.step);
         }
         if (controlled && fed) {
@@ -1404,6 +1472,8 @@ void GpuParticles::runFeedback(particle::ParticleSystem& system) {
         look.output = slot.instances;
         device_.runFeedback(look);
         ++lastDispatches_;
+        ++slot.steps;
+        slot.lastStepFrame = frame_;
         system.commitGpuStep(job.entity, job.step);
     }
 }

@@ -2566,6 +2566,31 @@ ReadbackHandle GLDevice::requestReadback(FramebufferHandle target, u32 w, u32 h)
     return static_cast<ReadbackHandle>(id);
 }
 
+ReadbackHandle GLDevice::requestBufferReadback(BufferHandle buffer, u32 offsetBytes, u32 sizeBytes) {
+    if (!isDeviceUsable() || sizeBytes == 0) return ReadbackHandle::Invalid;
+    const GLuint source = nameOf(buffer_names_, static_cast<u32>(buffer));
+    if (source == 0) return ReadbackHandle::Invalid;
+    // Copied on the GPU into a buffer of its own behind a fence, and read from there by takeReadback as a framebuffer's pixels are:
+    // what the GPU wrote (a particle step's state) leaves without anything waiting for it.
+    Readback readback;
+    readback.size = sizeBytes;
+    GLuint copy = 0;
+    glGenBuffers(1, &copy);
+    glBindBuffer(GL_COPY_WRITE_BUFFER, copy);
+    glBufferData(GL_COPY_WRITE_BUFFER, static_cast<GLsizeiptr>(sizeBytes), nullptr, GL_STREAM_READ);
+    glBindBuffer(GL_COPY_READ_BUFFER, source);
+    glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offsetBytes), 0,
+                        static_cast<GLsizeiptr>(sizeBytes));
+    glBindBuffer(GL_COPY_READ_BUFFER, 0);
+    glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+    readback.buffer = copy;
+    readback.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+    const u32 id = next_readback_id_++;
+    readbacks_[id] = std::move(readback);
+    return static_cast<ReadbackHandle>(id);
+}
+
 void GLDevice::readIntoBuffer(Readback& readback, u32 w, u32 h) {
     // Into a buffer, in the GPU's own time: nothing here waits for the frame to be drawn. GLES 3 has pixel-pack buffers
     // and fences wherever WebGL2 does, so a phone reads the same way a browser does, not by stalling on glReadPixels.

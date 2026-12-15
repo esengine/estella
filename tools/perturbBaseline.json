@@ -137,21 +137,6 @@
       "origin-z-back",
       "device"
     ],
-    "particle-align-front": [
-      "device"
-    ],
-    "particle-align-top": [
-      "device"
-    ],
-    "particles-gpu": [
-      "device"
-    ],
-    "particles-gpu-gradient": [
-      "device"
-    ],
-    "particles-gpu-sizecurve": [
-      "device"
-    ],
     "particles-inputs": [
       "origin-xy",
       "origin-xy-back",

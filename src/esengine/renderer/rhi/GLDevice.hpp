@@ -95,6 +95,8 @@ public:
     void endRenderPass() override;
 
     ReadbackHandle requestReadback(FramebufferHandle target, u32 w, u32 h) override;
+
+    ReadbackHandle requestBufferReadback(BufferHandle buffer, u32 offsetBytes, u32 sizeBytes) override;
     bool copyFramebufferColor(FramebufferHandle source, TextureHandle dst) override;
     bool supportsColorCheckpoint() const override { return color_checkpoints_supported_; }
     void beginColorCheckpoint(FramebufferHandle target, const f32 clear[4]) override;

@@ -92,6 +92,16 @@ private:
         ReadbackHandle readback = ReadbackHandle::Invalid;
         u32 readbackBytes = 0;
         u32 collisionMode = 0;
+        /// The particles as they last were on the CPU, to put back after a device loss: their state lives only on the GPU,
+        /// and a lost device gives the buffer back zero-filled, every particle dead. Kept by readback (see snapshot()).
+        std::vector<u8> snapshot;
+        ReadbackHandle snapshotReadback = ReadbackHandle::Invalid;
+        u64 steps = 0;              ///< steps run into `state`
+        u64 snapshotSteps = 0;      ///< the steps `snapshot` holds
+        u64 requestedSteps = 0;     ///< the steps the readback in flight will hold
+        u64 lastStepFrame = 0;
+        u64 lastSnapshotFrame = 0;
+        u64 generation = 0;         ///< the device generation `state` was last written on
     };
     struct Job;
 
@@ -102,6 +112,10 @@ private:
     bool ensureEventKernels();
     void ensureEmpties();
     void pollReadbacks();
+    /// Asks for a copy of each slot's state when it changed and has settled, or every so often while it keeps changing.
+    void snapshot();
+    /// Writes a slot's snapshot back after a device loss emptied it. True when it did.
+    bool restore(Slot& slot);
     Slot* ensureSlot(Entity entity, u32 capacity);
     void freeSlot(Slot& slot);
     void run();
@@ -141,6 +155,8 @@ private:
     glm::vec4 depthClipPlanes_{0.0f};
     bool failed_ = false;
     u64 frame_ = 0;
+    usize snapshotBytes_ = 0;
+    bool snapshotBudgetWarned_ = false;
     u32 lastDispatches_ = 0;
     u32 drawn_ = 0;
     std::unordered_map<u32, Slot> slots_;
