@@ -469,6 +469,38 @@ describe('sky environment', () => {
 });
 
 describe('air scale', () => {
+    it('measures twilight at the same optical height without scaling the cloud column', () => {
+        const layer = { u_altitude: 0, u_intensity: 0, u_cloudBrightness: 1, u_cloudSilver: 0, u_haze: 0.6,
+            u_cloud2Coverage: 1, u_cloud2Thickness: 2, u_cloud2Scale: 0.05 };
+        const earth = clear(-1.8, { ...layer, u_cloud2Base: 10 });
+        // Both slabs are 2 km thick and centred 11 atmospheric km above the ground.
+        // Align the noise coordinates after lowering the layer by 8.25 km along the 45-degree view.
+        const small = clear(-1.8, { ...layer, u_cloud2Base: 1.75, u_skyGroundKm: 1590, u_airScale: 0.25,
+            u_cloud2DriftZ: 8.25, u_cloudEvolve: 3 * 8.25 / 1.7 });
+        const a = at(earth, [0, 1, 1]), b = at(small, [0, 1, 1]);
+        expect(a[0]).toBeGreaterThan(0.01);
+        for (let i = 0; i < 3; i++) expect(b[i]).toBeCloseTo(a[i]!, 5);
+    });
+
+    it('uses physical kilometres to decide whether the camera is under the cloud deck', () => {
+        const small = { u_airScale: 0.25, u_skyGroundKm: 1590, u_altitude: 1, u_intensity: 0,
+            u_cloud2Base: 1.75, u_cloud2Thickness: 2, u_cloud2Scale: 0.05, u_cloud2Coverage: 1 };
+        const lit = clear(45, small);
+        const dark = clear(45, { ...small, u_cloudBrightness: 0 });
+        expect(at(lit, [0, 1, 0])[0]).toBeGreaterThan(at(dark, [0, 1, 0])[0]! + 0.01);
+        expect(skyPanorama(lit, 16).rgb).not.toEqual(skyPanorama(dark, 16).rgb);
+    });
+
+    it('fades the cloud contribution once in both a sky ray and its panorama texel', () => {
+        const sky = clear(45, { u_airScale: 0.1, u_skyGroundKm: 636, u_altitude: 5.2, u_intensity: 0,
+            u_cloud2Base: 10, u_cloud2Thickness: 2, u_cloud2Scale: 0.05, u_cloud2Coverage: 1 });
+        const panorama = skyPanorama(sky, 16);
+        const dir = panoramaDirection(0.5 / panorama.width, 0.5 / panorama.height);
+        const light = at(sky, dir);
+        expect(light[0]).toBeGreaterThan(0.01);
+        for (let i = 0; i < 3; i++) expect(panorama.rgb[i]).toBeCloseTo(light[i]!, 5);
+    });
+
     it('draws the same sky from the ground of a small planet with thin air as from the Earth, and a thin shell from over it', () => {
         const dirs: [number, number, number][] = [[0, 1, 0], [0.3, 0.2, 0.9], [0, 0.02, 1], [0.5, -0.1, 0.8]];
         const earth = clear(25, { u_altitude: 0.5 });

@@ -146,7 +146,8 @@ vec3 directSunTransmission(float altitude, vec3 ray, float haze) {
 }
 vec3 cloudSunTransmission(vec3 sun, float haze, float altitude, float base, float thickness, vec3 eyeSun) {
     float center = 0.5 * (max(altitude, base) + base + thickness);
-    vec3 cloudSun = directSunTransmission(center, sun, haze);
+    // Cloud slabs are in world kilometres. Light depth uses the scaled atmospheric radius.
+    vec3 cloudSun = directSunTransmission(center / max(u_airScale, 1e-4), sun, haze);
     return mix(cloudSun, eyeSun, smoothstep(0.0, ${CLOUD_SUN_TWILIGHT_END}, sun.y));
 }
 // From outside the atmosphere, cluster steps near the tangent or the ground.

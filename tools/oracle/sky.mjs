@@ -2547,7 +2547,7 @@ function cloudSunCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'An authored sunset uses night clouds on the first frame after a sun cut' };
 }
 
-function saturatedUpperCloud({ elevation, ray, haze, thickness = 2 }) {
+function saturatedUpperCloud({ elevation, ray, haze, thickness = 2, airScale = 1 }) {
   const sun = sunVector(elevation, 180);
   const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
   const nightHorizon = (1 - Math.max(ray[1], 0)) ** 3;
@@ -2563,7 +2563,7 @@ function saturatedUpperCloud({ elevation, ray, haze, thickness = 2 }) {
   const scatter = eyeDepth * (a === b ? Math.exp(-a) : (Math.exp(-a) - Math.exp(-b)) / (b - a));
   const through = Math.exp(-eyeDepth);
   const eyeSun = sunTransmittance(sun, 0, haze);
-  const cloudSun = sunTransmittance(sun, 10 + thickness / 2, haze);
+  const cloudSun = sunTransmittance(sun, (10 + thickness / 2) / airScale, haze);
   const eyeWeight = smoothstep(0, 0.10, sun[1]);
   return encodeLinear8(dome.map((v, i) => v * through
     + (0.7 * v + srgbDecode([0.55, 0.65, 0.9][i]) * 0.015 * night) * (1 - through)
@@ -2595,6 +2595,23 @@ function twilightCloudLight({ upper, baked = false, elevation = -1.8 }) {
     about: elevation > 0 ? 'Low sunlight crosses the upper cloud from the top to its visible underside'
       : upper ? 'High clouds receive direct sunlight through the base after the observer has lost sight of the sun'
       : 'Clouds inside the planet shadow receive only ambient twilight' };
+}
+
+function thinAirTwilight() {
+  const id = 'oracle-sky-thin-air-twilight';
+  const { doc } = twilightCloudLight({ upper: true });
+  doc.name = id;
+  // Keep the same saturated 2 km column. With the ground and atmosphere both
+  // scaled by 1/4, sunlight at 11 km crosses the terrestrial path at 44 km.
+  const airScale = 0.25;
+  Object.assign(doc.entities[1].components[1].data.effects[0].uniforms, { u_airScale: airScale, u_skyGroundKm: R_E * airScale });
+  const expect = [64, 128, 192].map(y => {
+    const ray = pixelDir(128, y, 47, 0, 26);
+    const rgb = saturatedUpperCloud({ elevation: -1.8, ray, haze: 0.6, airScale });
+    return { x: 128 / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 7 };
+  });
+  return { id, doc, colorSpace: 'linear', steps: 12, expect,
+    about: 'The high cloud receives twilight through a thin atmosphere while retaining its physical thickness' };
 }
 
 function evenUpperCloudSampling() {
@@ -2886,6 +2903,7 @@ export const SKY_SCENES = [
   twilightCloudLight({ upper: true }),
   twilightCloudLight({ upper: true, baked: true }),
   twilightCloudLight({ upper: true, elevation: 8 }),
+  thinAirTwilight(),
   evenUpperCloudSampling(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,

@@ -267,6 +267,7 @@ function scatter(dir: readonly number[], sun: readonly number[], alt: number, ha
 }
 
 interface CloudParams {
+    airScale: number;
     coverage: number; base: number; thick: number; alt: number; scale: number; softness: number; evolve: number;
     silver: number; brightness: number; driftX: number; driftZ: number; steps: number;
     c2: { coverage: number; base: number; thick: number; scale: number; driftX: number; driftZ: number };
@@ -334,11 +335,11 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
     const fade = smoothstep(0.01, 0.14, dir[1]!);
     const cosS = dir[0]! * sun[0]! + dir[1]! * sun[1]! + dir[2]! * sun[2]!;
     const amb = [dome[0]! * 0.7 + nightGlow[0]!, dome[1]! * 0.7 + nightGlow[1]!, dome[2]! * 0.7 + nightGlow[2]!];
-    const eyeSun = directSunTransmission(sun, p.alt, haze);
+    const eyeSun = directSunTransmission(sun, p.alt / p.airScale, haze);
     const eyeWeight = smoothstep(0, CLOUD_SUN_TWILIGHT_END, sun[1]!);
     const cloudLight = (base: number, thick: number) => {
         const center = 0.5 * (Math.max(p.alt, base) + base + thick);
-        const transmission = eyeWeight === 1 ? eyeSun : directSunTransmission(sun, center, haze)
+        const transmission = eyeWeight === 1 ? eyeSun : directSunTransmission(sun, center / p.airScale, haze)
             .map((v, c) => mix(v, eyeSun[c]!, eyeWeight));
         return transmission.map(v => v * 1.2 * p.brightness);
     };
@@ -438,7 +439,7 @@ export function skyRadianceAt(dir: readonly number[], input: SkyEnvironmentInput
 
 /** {@link skyRadianceAt}, answering also how much of the light behind the clouds along dir comes through them (1 = clear). */
 function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput, out: Float64Array,
-                             path?: SkyRayPath, forceOrbital = false): number {
+                             path?: SkyRayPath, orbitWeight?: number): number {
     let through = 1;
     const P = input.params;
     const sun = input.sun;
@@ -447,10 +448,14 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const lin = toLinear;
 
     const dome = new Float64Array(3);
-    const altitude = P('u_altitude') / airScaleOf(P);
+    // Cloud geometry stays in world kilometres. Only atmospheric paths use scaled heights.
+    const cloudEye = P('u_altitude');
+    const airScale = airScaleOf(P);
+    const altitude = cloudEye / airScale;
     const horizon = skyHorizonY(altitude);
     const belowHorizon = dir[1]! < horizon;
-    const orbit = forceOrbital ? 1 : orbitalScatterWeight(R_E + altitude);
+    // A panorama blends its two complete images once. A single ray blends here.
+    const orbit = orbitWeight ?? orbitalScatterWeight(R_E + altitude);
     if (belowHorizon && orbit < 1) {
         const horizontal = Math.hypot(dir[0]!, dir[2]!);
         const tangent = Math.sqrt(1 - horizon * horizon);
@@ -479,24 +484,25 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
 
     const coverage = Math.max(P('u_clouds'), overcast * OVERCAST_CLOUD_COVERAGE);
     const upperCoverage = P('u_cloud2Coverage');
-    if ((coverage > CLOUD_MIN_COVERAGE || upperCoverage > CLOUD_MIN_COVERAGE) && dir[1]! > 0.01) {
+    if (orbit < 1 && (coverage > CLOUD_MIN_COVERAGE || upperCoverage > CLOUD_MIN_COVERAGE) && dir[1]! > 0.01) {
         const base = P('u_cloudBase'), thick = P('u_cloudThickness');
         const upperBase = P('u_cloud2Base'), upperThick = P('u_cloud2Thickness');
         // Only slabs an upward ray can reach contribute to the environment.
-        const lower = cloudSlabAbove(altitude, coverage, base, thick) ? coverage : 0;
-        const upper = cloudSlabAbove(altitude, upperCoverage, upperBase, upperThick) ? upperCoverage : 0;
+        const lower = cloudSlabAbove(cloudEye, coverage, base, thick) ? coverage : 0;
+        const upper = cloudSlabAbove(cloudEye, upperCoverage, upperBase, upperThick) ? upperCoverage : 0;
         if (lower > CLOUD_MIN_COVERAGE || upper > CLOUD_MIN_COVERAGE) {
             const cloudNight = [lin(0.55) * 0.015 * night, lin(0.65) * 0.015 * night, lin(0.9) * 0.015 * night];
             const L = new Float64Array(3);
             const T = cloudLayer(dir, sun, dome, haze, cloudNight, overcast, {
-                coverage: lower, base, thick, alt: altitude, scale: P('u_cloudScale'),
+                coverage: lower, base, thick, alt: cloudEye, airScale, scale: P('u_cloudScale'),
                 softness: P('u_cloudSoftness'), evolve: P('u_cloudEvolve'), silver: P('u_cloudSilver'), brightness: P('u_cloudBrightness'),
                 driftX: P('u_cloudDriftX'), driftZ: P('u_cloudDriftZ'), steps: Math.max(1, Math.round(input.cloudSteps ?? SKY_CLOUD_STEPS)),
                 c2: { coverage: upper, base: upperBase, thick: upperThick, scale: P('u_cloud2Scale'),
                       driftX: P('u_cloud2DriftX'), driftZ: P('u_cloud2DriftZ') },
             }, L);
-            for (let c = 0; c < 3; c++) out[c] = out[c]! * T + L[c]!;
-            through = T;
+            // Fade the flat decks out with the visible sky at the top of the atmosphere.
+            through = mix(T, 1, orbit);
+            for (let c = 0; c < 3; c++) out[c] = out[c]! * through + L[c]! * (1 - orbit);
         }
     }
     const luma = 0.2126 * out[0]! + 0.7152 * out[1]! + 0.0722 * out[2]!;
@@ -606,7 +612,7 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
         const path = skyRayPath(Math.cos(Math.PI * v), altitude, haze, false);
         for (let x = 0; x < width; x++) {
             const dir = panoramaDirection((x + 0.5) / width, v);
-            const t = skyRadianceAndClouds(dir, input, c, path);
+            const t = skyRadianceAndClouds(dir, input, c, path, 0);
             const o = (y * width + x) * 3;
             rgb[o] = c[0]!; rgb[o + 1] = c[1]!; rgb[o + 2] = c[2]!;
             if (dir[1] <= 0) continue;
@@ -630,7 +636,7 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     const tangentPath = skyRayPath(Math.cos(Math.PI * horizonV), altitude, haze, false);
     for (let x = 0; x < width; x++) {
         const tangent = panoramaDirection((x + 0.5) / width, horizonV);
-        skyRadianceAndClouds(tangent, input, horizon, tangentPath);
+        skyRadianceAndClouds(tangent, input, horizon, tangentPath, 0);
         for (let y = belowHorizon; y < height; y++) {
             const t = groundBlend[y - belowHorizon]!;
             const o = (y * width + x) * 3;
@@ -691,7 +697,7 @@ function orbitalSkyPanorama(input: SkyEnvironmentInput, width: number, height: n
         for (let x = 0; x < width; x++) {
             const u = (x + 0.5) / width, index = (y * width + x) * 3;
             for (const { v, weight, path } of rays) {
-                skyRadianceAndClouds(panoramaDirection(u, v), input, light, path, true);
+                skyRadianceAndClouds(panoramaDirection(u, v), input, light, path, 1);
                 const lit = v > horizon ? 1 : 0;
                 for (let c = 0; c < 3; c++) {
                     rgb[index + c]! += (light[c]! + lit * albedo[c]! * ground[c]! * path.transmission[c]!) * weight;
