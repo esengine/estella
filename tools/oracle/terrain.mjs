@@ -27,6 +27,22 @@ function finiteTerrainShadow() {
     about: 'Only the visible footprint of a finite terrain projects a shadow onto the receiver' };
 }
 
+function terrainPerspectiveZoom() {
+  const id = 'oracle-terrain-perspective-zoom';
+  const { doc, quality } = proceduralTerrainLodLighting();
+  doc.name = id;
+  const [pose, lens] = doc.entities[0].components;
+  Object.assign(pose.data.position, { x: 10, y: 850, z: 365 });
+  Object.assign(lens.data, { projectionType: 0, fov: 12, nearPlane: 1, farPlane: 2000 });
+  // Reference from the same infinite source with drawDistance 850, detail raised
+  // by tan(30 degrees) / tan(6 degrees) and no automatic FOV adjustment.
+  const points = [[32, 208, [218, 161, 102]], [80, 83, [255, 194, 123]], [128, 26, [255, 195, 124]],
+    [176, 220, [255, 193, 123]], [224, 181, [227, 168, 106]]];
+  return { id, doc, quality, colorSpace: 'linear', msaa: 1, warm: true, steps: 150,
+    expect: points.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
+    about: 'Zooming a distant perspective camera resolves the same ridges as a finer reference cut' };
+}
+
 function proceduralTerrainLodLighting() {
   const id = 'oracle-terrain-procedural-lod-lighting';
   const doc = scene(id, () => {
@@ -151,7 +167,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';

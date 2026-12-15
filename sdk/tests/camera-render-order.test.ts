@@ -15,6 +15,7 @@ import { bootMockApp } from './helpers/mockApp';
 import { setPlatform } from '../src/platform/base';
 import type { PlatformAdapter } from '../src/platform/types';
 import { cameraPlugin, collectCameras, renderCameraFrame } from '../src/camera/CameraPlugin';
+import { DEFAULT_EDITOR_VIEW, EditorView, editorViewClipFar } from '../src/camera/EditorView';
 import { RenderViewpoint, renderViewpoint } from '../src/camera/RenderViewpoint';
 import { RenderPipeline } from '../src/render/renderPipeline';
 import { setRendererBackend, type RendererBackend } from '../src/render/renderer';
@@ -123,13 +124,31 @@ describe('render order: transforms resolve before cameras are read', () => {
         }
     });
 
+    it('publishes the editor lens and viewport for the same terrain selection as a scene lens', async () => {
+        const { app, module } = bootMockApp();
+        const registry = module.getRegistry() as unknown as Record<string, unknown> & CppRegistry;
+        registry.getCameraEntities = () => [];
+        registry.getCanvasEntities = () => [];
+        app.setPipeline(new RenderPipeline());
+        setRendererBackend(fakeBackend(registry, []));
+        app.addPlugin(cameraPlugin(() => ({ width: 800, height: 600 })));
+        const view = { ...DEFAULT_EDITOR_VIEW, active: true, perspective: true, fov: 24 };
+        app.insertResource(EditorView, view);
+        try {
+            await app.tick(1 / 60);
+            expect(renderViewpoint(app)).toMatchObject({ perspective: true, fov: 24, aspect: 800 / 600, far: editorViewClipFar(view) });
+        } finally {
+            app.quit();
+        }
+    });
+
     it('publishes the resolved world camera before world systems run, independent of insertion order', async () => {
         const { app, module } = bootMockApp();
         const registry = module.getRegistry() as unknown as Record<string, unknown> & CppRegistry;
         const cameras = [
             { name: 'secondary', x: 1000, priority: 0, clearFlags: 3, projectionType: ProjectionType.Orthographic, orthoSize: 111 },
             { name: 'overlay', x: 2000, priority: 100, clearFlags: 2, projectionType: ProjectionType.Orthographic },
-            { name: 'main', x: 100, priority: 10, clearFlags: 3, projectionType: ProjectionType.Perspective },
+            { name: 'main', x: 100, priority: 10, clearFlags: 3, projectionType: ProjectionType.Perspective, fov: 24 },
         ].map(({ name, x, ...camera }) => {
             const entity = app.world.spawn(name);
             const position = { x, y: 40, z: 12 };
@@ -151,7 +170,7 @@ describe('render order: transforms resolve before cameras are read', () => {
                 camera: cameras[1], position: { x: 2000, y: 40, z: 12 }, perspective: false,
                 orthoHalfHeight: 540, orthoHalfDepth: 1000, forward,
             }];
-            const expected = { position: { x: 100, y: 40, z: 12 }, perspective: true, forward, camera: cameras[2], onScreen: true, otherViews };
+            const expected = { position: { x: 100, y: 40, z: 12 }, perspective: true, fov: 24, aspect: 800 / 600, far: 1000, forward, camera: cameras[2], onScreen: true, otherViews };
             expect(observed).toEqual([expected]);
             expect(app.getResource(RenderViewpoint)).toEqual(expected);
             setViewTarget(app, cameras[0]!);

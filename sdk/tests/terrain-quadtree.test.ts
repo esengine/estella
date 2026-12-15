@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { fitRange, levelRange, nodeKey, orthographicGroundEye, parentOf, selectNodes, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
+import { fitRange, levelRange, nodeKey, orthographicGroundEye, parentOf, selectNodes, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
 import { makePage, packPageHeightRange, PageRangeRow, pageRangesFit, PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { NoiseSource, noised, type TerrainSource } from '../src/terrain/source';
 
@@ -10,6 +10,27 @@ const covers = (nodes: TerrainNode[], x: number, z: number): number =>
     nodes.filter((n) => x >= n.x0 && x < n.x0 + n.size && z >= n.z0 && z < n.z0 + n.size).length;
 
 describe('the ground\'s quadtree', () => {
+    it('limits extra zoom detail to the visible slab while retaining balanced coverage', () => {
+        const eye = [0, 850, 0] as const;
+        const bounds = terrainZoomBounds(eye, { x: 0, y: -1, z: 0 }, 12, 2, 5000, 0, 100);
+        const radius = Math.tan(Math.PI / 30) * Math.sqrt(5) * 850;
+        expect(bounds[0]).toBeCloseTo(-radius);
+        expect(bounds[3]).toBeCloseTo(radius);
+        const tree = { ...area, bounds: null, reach: 4096, levels: 7, range0: 1600, maxHeight: 100 };
+        const nodes = selectNodes({ ...tree, zoom: { bounds, baseRange: 300 } }, ...eye);
+        expect(nodes.length).toBeLessThan(selectNodes(tree, ...eye).length / 2);
+        const at = (x: number, z: number) => nodes.find(n => x >= n.x0 && x < n.x0 + n.size && z >= n.z0 && z < n.z0 + n.size)!;
+        expect(at(120, 80).level).toBe(0);
+        expect(at(3000, 0).level).toBeGreaterThan(0);
+        for (const n of nodes) {
+            for (const [x, z] of [[n.x0 - 1, n.z0], [n.x0 + n.size, n.z0], [n.x0, n.z0 - 1], [n.x0, n.z0 + n.size]] as const) {
+                if (x >= -4096 && x < 4096 && z >= -4096 && z < 4096) {
+                    expect(at(x, z).level).toBeLessThanOrEqual(n.level + 1);
+                }
+            }
+        }
+    });
+
     it('covers every place in the area exactly once', () => {
         const nodes = selectNodes(area, 10, 20, -30);
         for (let x = -250; x < 256; x += 17) for (let z = -250; z < 256; z += 19) expect(covers(nodes, x, z)).toBe(1);

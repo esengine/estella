@@ -701,6 +701,30 @@ describe('incremental terrain pages', () => {
         expect(wanted.size).toBe(0);
     });
 
+    it('refines the same ground on perspective zoom and reuses the cut at a steady field of view', () => {
+        const terrain = new TerrainPlugin();
+        const source: TerrainSource = {
+            infinite: false, bounds: [-256, -256, 256, 256], minHeight: 0, maxHeight: 100,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+        };
+        const built = { data: { cellSize: 4, detail: 1 }, table: new PageTable(1024), fit: 1 };
+        const eye: [number, number, number] = [0, 850, 0];
+        const select = (fov?: number) => terrain['cutOf'](built as never, source, eye, undefined, fov);
+        const normal = select(60);
+        expect(select()).toBe(normal);
+        const zoom = select(12);
+        expect(zoom.tree.range0 / normal.tree.range0).toBeCloseTo(Math.tan(Math.PI / 6) / Math.tan(Math.PI / 30));
+        expect(zoom.nodes.length).toBeGreaterThan(normal.nodes.length);
+        expect(select(12)).toBe(zoom);
+        expect(select(60).nodes).toEqual(normal.nodes);
+        expect(select(NaN).tree.range0).toBe(normal.tree.range0);
+        expect(select(0).tree.range0).toBe(normal.tree.range0);
+        built.table = new PageTable(256);
+        const limited = select(12);
+        expect(limited.share).toBeLessThan(1);
+        expect(limited.nodes.length).toBeLessThanOrEqual(Math.floor(0.85 * built.table.capacity));
+    });
+
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {
         const terrain = new TerrainPlugin();
         const source: TerrainSource = {

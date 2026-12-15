@@ -43,8 +43,8 @@ import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parse
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { PageJoins, pageJoinRows } from './pageJoins';
-import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainLodEye, type TerrainNode } from './quadtree';
-import { orthographicLodDistance } from '../render/lodDistance';
+import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type TerrainBounds, type QuadtreeParams, type TerrainLodEye, type TerrainNode } from './quadtree';
+import { orthographicLodDistance, perspectiveLodRangeScale } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { discardUnwantedPageReplies, uploadPageReplies, pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
@@ -345,13 +345,8 @@ function surfaceTexelsOf(app: App): number {
 }
 
 /** What the plugin knows about one terrain it has built. */
-interface TerrainViewEye {
-    camera?: Entity;
+interface TerrainViewEye extends Omit<Viewpoint, 'position'> {
     position: [number, number, number];
-    perspective: boolean;
-    orthoHalfHeight?: number;
-    orthoHalfDepth?: number;
-    orthoForward?: Vec3;
 }
 
 interface TerrainDrawEye {
@@ -1853,29 +1848,31 @@ export class TerrainPlugin implements Plugin {
     private eye(app: App, at: Vec3, eye: Viewpoint | null = renderViewpoint(app)): TerrainViewEye | null {
         if (!eye) return null;
         const { x, y, z } = eye.position;
-        return { camera: eye.camera, position: [x - at.x, y - at.y, z - at.z],
-            perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight, orthoHalfDepth: eye.orthoHalfDepth, orthoForward: eye.perspective ? undefined : eye.forward };
+        return { ...eye, position: [x - at.x, y - at.y, z - at.z] };
     }
 
     private lodForView(source: TerrainSource, view: TerrainViewEye | null): TerrainDrawEye {
         const viewEye: TerrainLodEye = view?.position ?? [0, source.maxHeight, 0];
         const distance = orthographicLodDistance(view?.orthoHalfHeight);
-        const eye = view?.orthoForward && distance !== undefined
-            ? orthographicGroundEye(viewEye, view.orthoForward, source.minHeight, source.maxHeight, distance, source.bounds, view.orthoHalfDepth)
+        const eye = view && !view.perspective && distance !== undefined
+            ? orthographicGroundEye(viewEye, view.forward, source.minHeight, source.maxHeight, distance, source.bounds, view.orthoHalfDepth)
             : viewEye;
         return { camera: view?.camera, perspective: view?.perspective ?? true, eye, viewEye };
     }
 
     /** Select and retain the quadtree cut. */
-    private cutOf(built: Built, source: TerrainSource, eye: TerrainLodEye, otherEyes?: readonly TerrainLodEye[]) {
+    private cutOf(built: Built, source: TerrainSource, eye: TerrainLodEye, otherEyes?: readonly TerrainLodEye[],
+                  fov?: number, zoomBounds?: TerrainBounds) {
         const d = built.data;
         const leafSize = PATCH_CELLS * Math.max(d.cellSize, 1e-3);
-        const range = leafSize * 2.5 * Math.max(d.detail, 0.25) * (built.drawQuality?.detailScale ?? this.quality_.detailScale);
+        const baseRange = leafSize * 2.5 * Math.max(d.detail, 0.25) * (built.drawQuality?.detailScale ?? this.quality_.detailScale);
+        const range = baseRange * perspectiveLodRangeScale(fov);
         const { bounds, minHeight, maxHeight } = source;
         const reach = bounds ? Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) : Math.max(d.drawDistance, leafSize);
         const budget = Math.floor(built.table.capacity * PAGE_SHARE);
         // Keep the input share in the key. A fit can regain more range over subsequent frames at the same eye.
         const input = [...eye, leafSize, range, reach, budget, built.fit, minHeight, maxHeight, ...(bounds ?? [])];
+        if (zoomBounds) input.push(...zoomBounds, baseRange);
         if (otherEyes) for (const other of otherEyes) input.push(...other);
         const previous = built.cut;
         if (previous && previous.input.length === input.length && input.every((value, i) => Object.is(value, previous.input[i]))) return previous;
@@ -1884,6 +1881,7 @@ export class TerrainPlugin implements Plugin {
         const levels = terrainLevelCount(leafSize, reach);
         const tree = (share: number): QuadtreeParams => ({
             leafSize, levels, range0: range * share, bounds, reach: bounds ? undefined : reach, minHeight, maxHeight, otherEyes,
+            zoom: zoomBounds ? { bounds: zoomBounds, baseRange: baseRange * share } : undefined,
         });
         const fit = fitRange(tree, eye[0], eye[1], eye[2], budget, built.fit);
         // Camera motion always updates LOD uniforms. A cut with the same patches can
@@ -1998,11 +1996,22 @@ export class TerrainPlugin implements Plugin {
         const otherViews = eye?.camera === undefined ? undefined : app.getResource(RenderViewpoint)?.otherViews;
         const others = otherViews?.map(view => this.lodForView(source, this.eye(app, at, view)));
         const table = built.table;
-        // Every view uses the same atlas budget and coverage cut.
-        const fitted = this.cutOf(built, source, lodEye, others?.map(view => view.eye));
+        // The shared cut and vertex morph need the most detailed projection. Orthographic
+        // zoom is already encoded in the virtual eye distance.
+        let fov = eye?.fov;
+        if (otherViews) {
+            for (const view of otherViews) {
+                if (perspectiveLodRangeScale(view.fov) > perspectiveLodRangeScale(fov)) fov = view.fov;
+            }
+        }
+        // Only clip extra detail when this footprint covers every view of the cut.
+        const zoomBounds = !others?.length && eye?.aspect && eye.far && fov && perspectiveLodRangeScale(fov) > 1
+            ? terrainZoomBounds(lodEye, eye.forward, fov, eye.aspect, eye.far, source.minHeight, source.maxHeight)
+            : undefined;
+        const fitted = this.cutOf(built, source, lodEye, others?.map(view => view.eye), fov, zoomBounds);
         if (fitted.share < 1 && !built.fitSaid) {
             built.fitSaid = true;
-            log.warn('terrain', `detail ${built.data.detail} asks for more pages than the ${table.capacity} there are; the ground is drawn at ${(built.data.detail * fitted.share).toFixed(2)}`);
+            log.warn('terrain', `detail ${built.data.detail} asks for more pages than the ${table.capacity} there are; the ground is drawn at ${(built.data.detail * perspectiveLodRangeScale(fov) * fitted.share).toFixed(2)}`);
         }
         built.fit = fitted.share;
         const tree = fitted.tree;

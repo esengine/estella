@@ -22,6 +22,12 @@ export function lodDistanceAtSize(radius: number, size: number): number {
     return radius / (Math.max(size, 1e-6) * HALF_VIEW);
 }
 
+/** Scale a reference split range to keep the same projected size on perspective zoom. */
+export function perspectiveLodRangeScale(fov: number | undefined): number {
+    if (fov === undefined || !(fov > 0 && fov < 180) || fov === LOD_REFERENCE_FOV_DEG) return 1;
+    return HALF_VIEW / Math.tan(fov * Math.PI / 360);
+}
+
 /** Distance in the reference view that would produce the orthographic view's scale. */
 export function orthographicLodDistance(halfHeight: number | undefined): number | undefined {
     return halfHeight !== undefined && halfHeight > 0 && Number.isFinite(halfHeight) ? halfHeight / HALF_VIEW : undefined;

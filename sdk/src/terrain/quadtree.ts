@@ -42,6 +42,8 @@ export interface QuadtreeParams {
     levels: number;
     /** The distance within which level 0 is drawn; each level's is twice the one below's. */
     range0: number;
+    /** Keep the ordinary split range outside a zoomed camera's ground footprint. */
+    zoom?: { bounds: TerrainBounds; baseRange: number };
     /** The finite source area, [minX, minZ, maxX, maxZ]. */
     bounds: readonly [number, number, number, number] | null;
     /** Streaming radius for an infinite source. Defaults to the top level's detail range. */
@@ -66,7 +68,7 @@ export function selectNodes(p: QuadtreeParams, ex: number, ey: number, ez: numbe
     return selectWithinBudget(p, ex, ey, ez, Infinity);
 }
 
-type TerrainBounds = NonNullable<QuadtreeParams['bounds']>;
+export type TerrainBounds = NonNullable<QuadtreeParams['bounds']>;
 type TerrainSelection = QuadtreeParams & { regions?: readonly TerrainBounds[] };
 
 /** A candidate over budget only needs one extra node to prove it cannot fit. */
@@ -97,6 +99,22 @@ function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: numbe
     return balanceTerrainCut(selection, out, budget);
 }
 
+/** Conservative footprint of the perspective frustum clipped to the terrain height slab.
+ * Enclose each cross section in its circumscribed circle so camera roll cannot clip a corner. */
+export function terrainZoomBounds(eye: TerrainLodEye, forward: Vec3, fov: number, aspect: number, far: number,
+                                  minHeight: number, maxHeight: number): TerrainBounds {
+    const spread = Math.tan(fov * Math.PI / 360) * Math.hypot(1, aspect);
+    const vertical = spread * Math.sqrt(Math.max(0, 1 - forward.y ** 2));
+    let end = far;
+    if (forward.y < -vertical) end = Math.min(end, (eye[1] - minHeight) / (-forward.y - vertical));
+    if (forward.y > vertical) end = Math.min(end, (maxHeight - eye[1]) / (forward.y - vertical));
+    end = Math.max(0, end);
+    const x = eye[0] + end * forward.x, z = eye[2] + end * forward.z;
+    const pad = end * spread;
+    return [Math.min(eye[0], x - pad), Math.min(eye[2], z - pad),
+        Math.max(eye[0], x + pad), Math.max(eye[2], z + pad)];
+}
+
 function overlapsTerrainBounds(bounds: TerrainBounds, x0: number, z0: number, size: number): boolean {
     return x0 < bounds[2] && z0 < bounds[3] && x0 + size > bounds[0] && z0 + size > bounds[1];
 }
@@ -111,7 +129,8 @@ function visit(p: TerrainSelection, level: number, ix: number, iz: number, ex: n
     const size = p.leafSize * 2 ** level;
     const x0 = ix * size, z0 = iz * size;
     if (!withinTerrainBounds(p, x0, z0, size)) return false;
-    const range = level > finest ? levelRange(p, level - 1) : 0;
+    const split = p.zoom && !overlapsTerrainBounds(p.zoom.bounds, x0, z0, size) ? p.zoom.baseRange : p.range0;
+    const range = level > finest ? split * 2 ** (level - 1) : 0;
     if (level <= finest || (boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) > range
         && !p.otherEyes?.some(eye => boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ...eye) <= range))) {
         out.push({ level, ix, iz, x0, z0, size });
@@ -181,7 +200,7 @@ function coarseTerrainNeighbour(node: TerrainNode, dx: number, dz: number, highe
 function balanceTerrainCut(p: TerrainSelection, nodes: TerrainNode[], budget: number): TerrainNode[] {
     // A fine node's parent was within range. Its box is at most two fine widths from a touching
     // coarse neighbour's box, so this range already forces that neighbour to split.
-    if (p.levels < 3 || p.range0 > 2 * p.leafSize) return nodes;
+    if (p.levels < 3 || (!p.zoom && p.range0 > 2 * p.leafSize)) return nodes;
     const leaves = new Map<string, TerrainNode>();
     for (const node of nodes) leaves.set(nodeKey(node.level, node.ix, node.iz), node);
     for (const fine of leaves.values()) {

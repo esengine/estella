@@ -14,6 +14,11 @@ export interface Viewpoint {
     camera?: Entity;
     position: Vec3;
     perspective: boolean;
+    /** Vertical perspective field of view in degrees, when available. */
+    fov?: number;
+    /** Resolved viewport aspect and far plane for bounding perspective detail. */
+    aspect?: number;
+    far?: number;
     /** Effective half-height of an orthographic view in world units. */
     orthoHalfHeight?: number;
     /** Orthographic clipping is symmetric around the camera plane. */
@@ -65,7 +70,9 @@ export function renderViewpoint(app: App): Viewpoint | null {
         const position = editorViewpoint(view);
         if (position) {
             const forward = editorViewBasis(view).forward;
-            return view.perspective ? { position, forward, perspective: true }
+            const resolved = app.hasResource(RenderViewpoint) ? app.getResource(RenderViewpoint) : null;
+            return view.perspective ? { position, forward, perspective: true, fov: view.fov,
+                aspect: resolved?.camera === undefined ? resolved?.aspect : undefined, far: editorViewClipFar(view) }
                 : { position, forward, perspective: false, orthoHalfHeight: view.orthoSize, orthoHalfDepth: editorViewClipFar(view) };
         }
     }
@@ -78,7 +85,7 @@ export function renderViewpoint(app: App): Viewpoint | null {
         const transform = app.world.get(entity, Transform);
         const position = renderWorldPosition(app.world, entity, transform);
         const forward = q.rotate(transform.worldRotation, { x: 0, y: 0, z: -1 });
-        return camera.projectionType === ProjectionType.Perspective ? { position, forward, perspective: true }
+        return camera.projectionType === ProjectionType.Perspective ? { position, forward, perspective: true, fov: camera.fov }
             : { position, forward, perspective: false, orthoHalfHeight: camera.orthoSize,
                 orthoHalfDepth: cameraFarPlane(camera.farPlane) };
     }
