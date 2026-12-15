@@ -300,6 +300,30 @@ TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terra
   });
 }
 
+{
+  const id = 'oracle-terrain-flat-paint-relief';
+  const material = id + '.esmaterial';
+  const tint = { r: 0.5, g: 0.5, b: 0.5, a: 1 };
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: 128 }), ambient(0.25), sun(sunAim(30, 90), 1),
+    entity('Flat paint transition', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 512, sizeZ: 512, height: 0, cellSize: 4, collision: false,
+      splatmap: '/scenes/terrain-paint/splat.png', material: '/scenes/' + material,
+    } }]),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true,
+      properties: { u_tint0: tint, u_tint1: tint, u_macroVariation: 0, u_blendNoise: 0, u_heightBlend: 0,
+        u_sharpness: 4, u_relief: 500 },
+    } },
+    // Both sides use the same white texture. Amplify relief so a lost fraction
+    // of paint at the sampling cutoff produces an unmistakable lighting error.
+    uniform: true,
+    count: [{ rgb: [165, 165, 165], tol: 2, atLeast: SIZE * SIZE }],
+    about: 'Two equally bright terrain layers keep the same lighting across a sharp paint transition' });
+}
+
 for (const detail of ['macro', 'relief']) {
   const id = `oracle-terrain-legacy-layer-${detail}`;
   const material = `${id}.esmaterial`;

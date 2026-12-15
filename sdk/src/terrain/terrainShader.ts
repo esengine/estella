@@ -998,6 +998,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     float peak = max(max(w.x, w.y), max(w.z, w.w));
     if (peak > 0.0) {
         w = pow(w / peak, vec4(mix(u_sharpness, 1.0, softness)));
+        // Drop unsampled layers before normalising. Otherwise their missing height
+        // carves a groove even between two identical, flat textures.
+        w = mix(vec4(0.0), w, greaterThan(w, vec4(dot(w, vec4(1.0)) * 1e-3)));
         w /= dot(w, vec4(1.0));
     }
 
@@ -1199,6 +1202,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     let peak = max(max(w.x, w.y), max(w.z, w.w));
     if (peak > 0.0) {
         w = pow(w / peak, vec4f(mix(mc.u_sharpness, 1.0, softness)));
+        w = select(vec4f(0.0), w, w > vec4f(dot(w, vec4f(1.0)) * 1e-3));
         w = w / dot(w, vec4f(1.0));
     }
 
