@@ -233,6 +233,33 @@ describe('the camera a frame was drawn with', () => {
         }
     });
 
+    it('keeps screen picks on the drawn pixel with a distant tilted perspective camera', async () => {
+        const { app, cam } = bootWithCamera({ width: 1280, height: 720 });
+        const position = { x: 10000.25, y: 10000.5, z: 10100 };
+        const rotation = { x: Math.sin(-0.2), y: 0, z: 0, w: Math.cos(-0.2) };
+        app.world.insert(cam, Transform, { position, worldPosition: position, rotation, worldRotation: rotation });
+        app.world.insert(cam, Camera, { isActive: true, projectionType: ProjectionType.Perspective,
+            fov: 60, nearPlane: 0.01, farPlane: 1e9 });
+        await app.tick(1 / 60);
+        for (const camera of [app.getResource(CameraView), app.getResource(PresentedCameraView)]) {
+            for (const [x, y] of [[160, 630], [640, 360], [1120, 90]] as const) {
+                const p = camera.screenToWorld(x, y, 9000)!;
+                const screen = camera.worldToScreen(p.x, p.y, 9000)!;
+                expect(screen.x).toBeCloseTo(x, 3);
+                expect(screen.y).toBeCloseTo(y, 3);
+                const ray = camera.screenRay(x, y)!;
+                const distance = (9000 - ray.origin.z) / ray.dir.z;
+                expect(ray.origin.x + distance * ray.dir.x).toBeCloseTo(p.x, 4);
+                expect(ray.origin.y + distance * ray.dir.y).toBeCloseTo(p.y, 4);
+            }
+        }
+        const ui = app.getResource(UICameraInfo);
+        const hit = screenToUiWorld(ui, 160, 630);
+        const pixel = uiWorldToScreen(ui, hit.x, hit.y);
+        expect(pixel.x).toBeCloseTo(160, 3);
+        expect(pixel.y).toBeCloseTo(630, 3);
+    });
+
     it('projects and picks where the renderer draws a distant rebased camera', async () => {
         const x = 7 * 2 ** 26 + 32;
         setRenderOriginStep(1024);

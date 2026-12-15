@@ -45,7 +45,7 @@ export function intersectRects(a: ScreenRect, b: ScreenRect): ScreenRect {
  * not name a world point at all until a depth is chosen.
  */
 function unproject(
-    ndcX: number, ndcY: number, ndcZ: number, m: Float32Array,
+    ndcX: number, ndcY: number, ndcZ: number, m: Float32Array | Float64Array,
 ): { x: number; y: number; z: number } {
     const x = m[0] * ndcX + m[4] * ndcY + m[8] * ndcZ + m[12];
     const y = m[1] * ndcX + m[5] * ndcY + m[9] * ndcZ + m[13];
@@ -71,7 +71,7 @@ export interface WorldRay {
 
 export function screenRay(
     screenX: number, screenY: number,
-    inverseVP: Float32Array,
+    inverseVP: Float32Array | Float64Array,
     vpX: number, vpY: number, vpW: number, vpH: number,
 ): WorldRay {
     const ndcX = ((screenX - vpX) / vpW) * 2 - 1;
@@ -114,7 +114,7 @@ const Z_NORMAL: Vec3 = { x: 0, y: 0, z: 1 };
 /** Where a screen point's ray meets the plane at `planeZ` (default 0, the 2D plane), for either projection. */
 export function screenToWorld(
     screenX: number, screenY: number,
-    inverseVP: Float32Array,
+    inverseVP: Float32Array | Float64Array,
     vpX: number, vpY: number, vpW: number, vpH: number,
     planeZ = 0,
 ): { x: number; y: number } {
@@ -222,7 +222,16 @@ export function projectDirectionAt(
 }
 
 export function createInvVPCache() {
-    const invVP = new Float32Array(16);
+    return inverseCache(new Float32Array(16));
+}
+
+// The two unprojected points defining a ray can be just one near-plane distance
+// apart. Rounding the inverse to float32 first loses their direction far from zero.
+export function createPickingCache() {
+    return inverseCache(new Float64Array(16));
+}
+
+function inverseCache<T extends Float32Array | Float64Array>(invVP: T) {
     const cachedVP = new Float32Array(16);
     let dirty = true;
 
@@ -236,9 +245,9 @@ export function createInvVPCache() {
                 }
             }
         },
-        getInverse(vp: Float32Array): Float32Array {
+        getInverse(vp: Float32Array): T {
             if (dirty) {
-                invertMatrix4(vp, invVP);
+                invertMatrix4(vp, invVP.fill(0));
                 dirty = false;
             }
             return invVP;
@@ -254,7 +263,7 @@ export function projectCameraPoint(camera: WorldCameraProjection, x: number, y: 
                              rebased?.viewProjection ?? camera.viewProjection, camera.vpX, camera.vpY, camera.vpW, camera.vpH);
 }
 
-function cameraInverse(camera: WorldCameraProjection, cache: ReturnType<typeof createInvVPCache>): Float32Array {
+function cameraInverse(camera: WorldCameraProjection, cache: ReturnType<typeof createPickingCache>): Float64Array {
     const vp = camera.rebasedProjection?.viewProjection ?? camera.viewProjection;
     cache.update(vp);
     return cache.getInverse(vp);
@@ -274,7 +283,7 @@ export function clipRayToProjection(ray: WorldRay, m: Float32Array): WorldRay {
     return ray;
 }
 
-export function cameraScreenRay(camera: WorldCameraProjection, cache: ReturnType<typeof createInvVPCache>, x: number, y: number): WorldRay {
+export function cameraScreenRay(camera: WorldCameraProjection, cache: ReturnType<typeof createPickingCache>, x: number, y: number): WorldRay {
     const ray = clipRayToProjection(screenRay(x, y, cameraInverse(camera, cache), camera.vpX, camera.vpY, camera.vpW, camera.vpH),
         camera.rebasedProjection?.viewProjection ?? camera.viewProjection);
     const origin = camera.rebasedProjection?.origin;
@@ -286,7 +295,7 @@ export function cameraScreenRay(camera: WorldCameraProjection, cache: ReturnType
     return ray;
 }
 
-export function cameraScreenToWorld(camera: WorldCameraProjection, cache: ReturnType<typeof createInvVPCache>, x: number, y: number, planeZ = 0): Vec2 {
+export function cameraScreenToWorld(camera: WorldCameraProjection, cache: ReturnType<typeof createPickingCache>, x: number, y: number, planeZ = 0): Vec2 {
     const origin = camera.rebasedProjection?.origin;
     const point = screenToWorld(x, y, cameraInverse(camera, cache), camera.vpX, camera.vpY, camera.vpW, camera.vpH, planeZ - (origin?.z ?? 0));
     if (origin) {

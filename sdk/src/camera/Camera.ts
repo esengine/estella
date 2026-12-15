@@ -7,7 +7,7 @@ import { pointerProjection } from '../input/pointerProjection';
 import { CameraCommit } from './CameraCommit';
 import type { Vec3 } from '../types';
 import { cameraScreenToWorld, projectCameraPoint, projectDirectionAt, nearPlaneSide, isProjectable,
-    createInvVPCache, cameraScreenRay, type WorldCameraProjection, type WorldRay } from '../ui/util/math';
+    createPickingCache, cameraScreenRay, type WorldCameraProjection, type WorldRay } from '../ui/util/math';
 
 /**
  * Per-App camera queries: screen/world conversion, the world mouse position and the view's world bounds. Each App
@@ -38,7 +38,7 @@ const committedLens = (app: App): CameraLens | null => {
 };
 
 export class CameraViewAPI {
-    private readonly invVPCache = createInvVPCache();
+    private readonly invVPCache = createPickingCache();
 
     /**
      * @param lens_ Which camera to answer for: the one being resolved by default; pass {@link PresentedCameraView}

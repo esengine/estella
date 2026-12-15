@@ -5,13 +5,13 @@ import type { World } from '../../ecs/world';
 import type { UICameraData } from '../core/ui-camera-info';
 import type { ScreenOverlayData } from '../core/screen-overlay';
 import { worldEngineApi } from '../../ecs/bridge/engineApi';
-import { screenToWorld, projectWorldPoint, createInvVPCache, screenRay,
+import { screenToWorld, projectWorldPoint, createPickingCache, screenRay,
   cameraScreenToWorld, cameraScreenRay, clipRayToProjection, projectCameraPoint, rayPlaneHit, type WorldRay } from './math';
 
 const NO_HIT = 0xffffffff;
 const INACTIVE_RAY: WorldRay = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 0 } };
-const vpCache = createInvVPCache();
-const overlayCache = createInvVPCache();
+const vpCache = createPickingCache();
+const overlayCache = createPickingCache();
 
 export function screenToUiWorld(camera: UICameraData, screenGLX: number, screenGLY: number): { x: number; y: number } {
   return cameraScreenToWorld(camera, vpCache, screenGLX, screenGLY);

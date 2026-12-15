@@ -20,6 +20,19 @@ const rayAt = (x: number, y: number) =>
   ({ origin: { x, y, z: 1000 }, dir: { x: 0, y: 0, z: -1 } });
 
 describe('uiPointerAtDepth', () => {
+  it.each([false, true])('discards the previous inverse when a projection becomes singular (overlay=%s)', screenDomain => {
+    const projection = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1]);
+    const camera = { ...UICameraInfo._default, valid: true, viewProjection: projection, vpW: 100, vpH: 100 };
+    const overlay = { ...ScreenOverlay._default, active: true, projection, vpW: 100, vpH: 100 };
+    const w = world({ ui_isScreenDomain: () => screenDomain });
+    const pick = () => uiPointerAtDepth(w, 1 as Entity, camera, overlay, 0, { screenX: 75, screenY: 50 });
+    expect(pick()).toEqual({ x: 0.5, y: 0 });
+    projection[0] = 0;
+    expect(pick()).toBeNull();
+    projection[0] = 2;
+    expect(pick()).toEqual({ x: 0.25, y: 0 });
+  });
+
   it.each([false, true])('resolves shallow rays only inside the visible depth range (overlay=%s)', screenDomain => {
     const slope = 2 ** -36;
     // Clip Z is world X / 4, and the center ray moves along Z = slope * X.

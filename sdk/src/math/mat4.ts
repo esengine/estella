@@ -227,7 +227,9 @@ export const IDENTITY = new Float32Array([
  * The view/projection builders above have exact inverses of their own; this is
  * for a matrix nobody can name, such as a composed view-projection.
  */
-export function invertMatrix4(m: Float32Array, result?: Float32Array): Float32Array {
+export function invertMatrix4<T extends Float32Array | Float64Array>(m: Float32Array, result: T): T;
+export function invertMatrix4(m: Float32Array, result?: Float32Array): Float32Array;
+export function invertMatrix4(m: Float32Array, result?: Float32Array | Float64Array): Float32Array | Float64Array {
     const out = result ?? new Float32Array(16);
 
     const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3];
