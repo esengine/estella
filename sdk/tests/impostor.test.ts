@@ -63,7 +63,10 @@ describe('which impostors share pictures', () => {
         const a = impostorKindKey(mr, { frames: 8, resolution: 1024, screenSize: 0.1, enabled: true });
         expect(impostorKindKey(mr, { frames: 8, resolution: 1024, screenSize: 0.02, enabled: true })).toBe(a);
         expect(impostorKindKey(mr, { frames: 12, resolution: 1024, screenSize: 0.1, enabled: true })).not.toBe(a);
-        expect(impostorKindKey({ ...(mr as object), texture: 3 } as never, { frames: 8, resolution: 1024, screenSize: 0.1, enabled: true })).not.toBe(a);
+        for (const change of [{ texture: 3 }, { opaque: true }, { cullBackfaces: true }]) {
+            expect(impostorKindKey({ ...(mr as object), ...change } as never,
+                { frames: 8, resolution: 1024, screenSize: 0.1, enabled: true })).not.toBe(a);
+        }
     });
 });
 

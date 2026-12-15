@@ -1123,7 +1123,7 @@ namespace {
  *          Every impostor sharing an atlas shares this key but for its depth, so a crowd of them merges into a few draws.
  */
 void emitImpostorCard(RenderCollectContext& collect, const RenderFrame::ImpostorAtlas& atlas, const ecs::MeshRenderer& mesh,
-                      Entity entity, const glm::vec3& centre, f32 radius, const glm::quat& rotation, u32 cutout) {
+                      Entity entity, const glm::vec3& centre, f32 radius, const glm::quat& rotation, u32 program) {
     const glm::vec4 eye = collect.camera.eye;
     glm::vec3 toward = eye.w > 0.5f ? glm::vec3(eye) - centre : glm::vec3(eye);
     if (glm::dot(toward, toward) < 1e-12f) return;
@@ -1144,12 +1144,14 @@ void emitImpostorCard(RenderCollectContext& collect, const RenderFrame::Impostor
     };
     // An opaque mesh still owns scene depth at distance. Clip the empty atlas
     // corners before writing it so fog and other depth readers see the surface
-    // behind the silhouette. Translucent cards keep their original blend.
+    // behind the silhouette. A translucent mesh was blended over transparent
+    // black during baking, so the atlas already contains RGB times coverage.
+    const bool cutout = mesh.opaque && program != 0;
     BatchDrawKey key{
         .stage = cutout ? RenderStage::Opaque : RenderStage::Transparent,
         .layer = mesh.layer,
-        .shaderId = cutout ? cutout : collect.frame_context.batch_shader_id,
-        .blend = cutout ? BlendMode::None : BlendMode::Normal,
+        .shaderId = program ? program : collect.frame_context.batch_shader_id,
+        .blend = cutout ? BlendMode::None : BlendMode::PremultipliedAlpha,
         .textureId = atlas.texture,
         .depth = collect.camera.viewDepth(centre),
         .y = centre.y,
@@ -1157,7 +1159,7 @@ void emitImpostorCard(RenderCollectContext& collect, const RenderFrame::Impostor
         .type = RenderType::Mesh,
     };
     key.depthTest = true;
-    key.depthWrite = cutout != 0;
+    key.depthWrite = cutout;
     appendQuad(collect.buffer_pool, collect.draw_list, collect.clip_state, quad, key);
 }
 
@@ -1637,7 +1639,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         }
     }
 
-    u32 litProgram = 0, impostorProgram = 0;
+    u32 litProgram = 0, cutoutCard = 0, blendedCard = 0;
     // The mesh as this view's mode describes it; one object reused across the walk.
     const ShadingMode shading = depthPass ? ShadingMode::Shaded : primary.shading;
     ecs::MeshRenderer shaded;
@@ -1884,11 +1886,12 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 lod::boundingSphere(position, transform.worldRotation, scale, resident->localMin, resident->localMax, centre, radius);
                 if (radius > 0.0f && lod::screenRelativeSize(ctx.view_projection, centre, radius) * ctx.frame->lodDistanceScale() < stand->screenSize) {
                     if (collect_ctx.frustum.intersectsAABB(centre, glm::vec3(radius))) {
-                        if (mesh.opaque && !impostorProgram) {
-                            impostorProgram = ctx.frame->batchProgram(BatchVariant::ImpostorCutout);
+                        u32& cardProgram = mesh.opaque ? cutoutCard : blendedCard;
+                        if (!cardProgram) {
+                            cardProgram = ctx.frame->batchProgram(mesh.opaque ? BatchVariant::ImpostorCutout
+                                                                              : BatchVariant::PremultipliedColor);
                         }
-                        emitImpostorCard(collect_ctx, *atlas, mesh, entity, centre, radius, transform.worldRotation,
-                                         mesh.opaque ? impostorProgram : 0);
+                        emitImpostorCard(collect_ctx, *atlas, mesh, entity, centre, radius, transform.worldRotation, cardProgram);
                     }
                     continue;
                 }

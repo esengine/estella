@@ -113,7 +113,9 @@ export const ImpostorAtlasesRes = defineResource<ImpostorAtlases>(new ImpostorAt
 /** What makes two impostors share pictures: everything that decides how the mesh looks, and how the atlas is cut. */
 export function impostorKindKey(mr: MeshRendererData, imp: ImpostorData): string {
     const c = mr.color;
-    return [mr.mesh, mr.material, mr.texture, mr.normalMap, c.r, c.g, c.b, c.a, mr.lit ? 1 : 0, imp.frames, imp.resolution].join('|');
+    // Blending changes the stored RGB and back faces can add another layer of coverage.
+    return [mr.mesh, mr.material, mr.texture, mr.normalMap, c.r, c.g, c.b, c.a, mr.lit ? 1 : 0,
+        mr.opaque ? 1 : 0, mr.cullBackfaces ? 1 : 0, imp.frames, imp.resolution].join('|');
 }
 
 // The query owns active membership (including disabled ancestors). Its array

@@ -1409,6 +1409,30 @@ function impostorView(neutral = false) {
     about: 'A baked impostor samples the front view and matches the original mesh in linear light' };
 }
 
+function impostorAlpha() {
+  const id = 'oracle-impostor-alpha';
+  const doc = scene(id, () => {
+    const eye = camera({ cullingMask: 1 });
+    eye.components[0] = transform([0, 0, 900]);
+    const box = x => mesh(x < 0 ? 'Mesh' : 'Card', 'cube', [x, 0, 0], [0.8, 0.8, 0.8], [1, 0, 0], {
+      lit: false, opaque: false, color: { r: 1, g: 0, b: 0, a: 0.4 },
+    });
+    const card = box(55);
+    card.components.push({ type: 'Impostor', data: { frames: 3, resolution: 768, screenSize: 1, enabled: true } });
+    return [eye, box(-55), card, mesh('Blue upper half', 'cube', [0, 50, -200], [2.5, 1, 0.1], [0, 0, 1], { lit: false })];
+  });
+  // One front face over blue and over black. The atlas contains 0.4 red,
+  // so the card must preserve that value while attenuating the background.
+  const expect = [0.225, 0.775].flatMap(x => [
+    { x, y: 0.4, rgb: encodeLinear8([0.4, 0, 0.6]), tol: 2 },
+    { x, y: 0.6, rgb: encodeLinear8([0.4, 0, 0]), tol: 2 },
+  ]);
+  expect.push({ x: 0.55, y: 0.4, rgb: [0, 0, 255], tol: 1 });
+  return { id, doc, size: 512, play: true, steps: 12, colorSpace: 'linear', msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false }, counters: { 'render.triangles': 26 }, expect,
+    about: 'A translucent impostor contributes its baked colour once over both blue and black' };
+}
+
 function impostorFog() {
   const id = 'oracle-impostor-fog';
   const doc = scene(id, () => {
@@ -1897,6 +1921,7 @@ export const LENS_SCENES = [
   impostorView(),
   impostorView(true),
   impostorFog(),
+  impostorAlpha(),
   splitCameraLinearOverlay(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
