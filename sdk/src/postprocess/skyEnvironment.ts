@@ -767,6 +767,7 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     const shafts = effects.get('lightShafts');
     if (!fog?.enabled && !shafts?.enabled) return;
     const lit = [['lightShafts', shafts], ['heightFog', fog]] as const;
+    if (fog?.enabled) fog.uniforms.set('u_fogSunOvercast', 0);
     if (shafts?.enabled) {
         shafts.uniforms.set('u_shaftSunRadius', SKY_SUN_RADIUS_DEGREES);
         shafts.uniforms.set('u_shaftOvercast', 0);
@@ -808,10 +809,8 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
         // Shafts that follow a scene light are disabled in that case.
         const sharesFallbackSun = (matchesAuthoredSun && (effect === fog || !followsSceneSun)) || previewFog;
         if (!sharesSceneSun && !sharesFallbackSun && !compareSceneSun) continue;
-        if (effect === shafts) {
-            effect.uniforms.set('u_shaftSunRadius', radiusDegrees);
-            effect.uniforms.set('u_shaftOvercast', skyCloudOvercast(sky.uniforms));
-        }
+        if (effect === shafts) effect.uniforms.set('u_shaftSunRadius', radiusDegrees);
+        effect.uniforms.set(effect === shafts ? 'u_shaftOvercast' : 'u_fogSunOvercast', skyCloudOvercast(sky.uniforms));
         if (sharesSceneSun) effect.uniforms.set('u_skyHorizonWeight', weight);
         if (sharesFallbackSun) effect.uniforms.set('u_skyHorizonFallbackWeight', weight);
         if (compareSceneSun) {

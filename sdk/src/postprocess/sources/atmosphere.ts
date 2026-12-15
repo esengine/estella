@@ -1755,6 +1755,7 @@ ${FOG_SKY_DISTANCE_PARAM}
 #pragma param u_followSun float default(1) range(0,1)
 #pragma param u_requireSceneSun float default(0) ui(hidden)
 ${SKY_SUN_HORIZON_PARAMS}
+#pragma param u_fogSunOvercast float default(0) ui(hidden)
 #pragma param u_volumetric float default(0) range(0,1)
 #pragma param u_volumeRange float default(3000) range(100,1000000)
 #pragma param u_cloudShade float default(0) range(0,1)
@@ -1917,9 +1918,13 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     if (follow) sunTint = sunlight / max(peak, 1e-6);
     // Flat fog uses the resolved sky horizon. Planet fog measures the shadow along the ray.
     ${flatOnly ? '' : 'bool spherical = u_planetRadius > 0.0;'}
-    float sunVisible = ${flatOnly ? '' : 'spherical ? 1.0 : '}skySunVisibility(sun, skySunHorizonWeight(lightDir), 1.0);
+    float horizonWeight = skySunHorizonWeight(lightDir);
+    float sunVisible = ${flatOnly ? '' : 'spherical ? 1.0 : '}skySunVisibility(sun, horizonWeight, 1.0);
+    // Overcast hides the analytic solar glow only in the procedural share.
+    // Marched light uses its own cloud transmission along the ray.
+    float glowVisible = mix(sunVisible, 1.0 - horizonWeight, u_fogSunOvercast);
     float authoredStrength = (u_followSun > 0.5 && u_requireSceneSun > 0.5) ? 0.0 : 1.0;
-    float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0) * sunVisible;
+    float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0) * glowVisible;
     bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance
         && u_inscatter != 0.0 && sunVisible > 0.0;
     vec2 planetShadow = vec2(0.0);

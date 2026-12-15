@@ -1076,6 +1076,47 @@ function backlitRidge(mode = 'clear') {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
+function overcastRidge(overcast, panorama = 0) {
+  const id = 'oracle-sky-overcast-ridge' + (panorama ? '-blend' : overcast === 1 ? '' : '-partial');
+  const pitch = 5, fov = 38, density = 0.00024;
+  const aim = { u_followSun: 0, u_sunElevation: 8, u_sunAzimuth: 180 };
+  const fog = [0.36, 0.43, 0.54], tint = [1, 0.82, 0.55];
+  const slopes = [
+    { x: -650, y: -930, depth: 4200, tilt: 14, light: [0.026, 0.042, 0.06] },
+    { x: 730, y: -860, depth: 4400, tilt: -10, light: [0.09, 0.13, 0.15] },
+    { x: -600, y: -1135, depth: 2400, tilt: -17, light: [0.008, 0.015, 0.021] },
+  ];
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov, nearPlane: 5, farPlane: 12000, clearFlags: 3 });
+    view.components[0] = transform([0, 0, 0], cameraQuat(pitch, 0));
+    return [view, ...slopes.map(({ x, y, depth, tilt, light }, i) => {
+      const pos = [x, y, -depth - 1], size = [26, 20, 0.02];
+      const slope = mesh(`Ridge ${i}`, 'cube', pos, size, light, { lit: false, castShadows: false });
+      slope.components[0] = transform(pos, axisAngle([0, 0, 1], tilt), size);
+      return slope;
+    }), volume([
+      { type: 'skyAtmosphere', enabled: true, uniforms: { ...aim, u_clouds: 0.28, u_overcast: overcast,
+        u_panorama: panorama, u_sunBrightness: 40, u_intensity: 0.6, u_windSpeed: 0, u_cloudChange: 0, u_temporal: 0 } },
+      { type: 'heightFog', enabled: true, uniforms: { ...aim, u_density: density, u_heightFalloff: 0,
+        u_skyFogDistance: 5000, u_skyFog: 0.6, u_inscatter: 1, u_sunExponent: 8, u_volumetric: 0 },
+        colors: { u_fogColor: { r: fog[0], g: fog[1], b: fog[2], a: 1 },
+          u_sunColor: { r: tint[0], g: tint[1], b: tint[2], a: 1 } } },
+    ])];
+  });
+  const sunDir = sunVector(aim.u_sunElevation, aim.u_sunAzimuth);
+  const expect = [[85, 167, 0], [180, 153, 1], [190, 179, 1], [45, 222, 2]].map(([x, y, index]) => {
+    const ray = pixelDir(x, y, pitch, 0, fov);
+    const { depth, light } = slopes[index];
+    const trans = Math.exp(density * depth / ray[2]);
+    const glow = Math.max(0, dot(ray, sunDir)) ** 8 * (1 - overcast * (1 - panorama));
+    const rgb = light.map((c, i) => c * trans + (1 - trans) *
+      (srgbDecode(fog[i]) * (1 - glow) + srgbDecode(tint[i]) * glow));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', msaa: 1, steps: 8, expect,
+    about: 'Height fog loses the shared sun glow in proportion to overcast and the visible procedural sky' };
+}
+
 function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffix = '', farComponent = 'mesh', shoulder = false } = {}) {
   const id = `oracle-sky-perspective-backlit-ridge${suffix}`;
   const elevation = 12, fov = 36, farPlane = 200000;
@@ -3253,6 +3294,9 @@ export const SKY_SCENES = [
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
+  overcastRidge(1),
+  overcastRidge(0.5),
+  overcastRidge(1, 0.25),
   backlitRidge('fog'),
   upscaledFogRidge(),
   upscaledFogRidge('froxel'),
