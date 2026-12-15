@@ -979,11 +979,28 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 overview = vec3(0.0);
     if (u_terrainPages > 0.5) {
         // Helper fragments on grazing triangles can extrapolate past the one-texel border.
-        vec2 pageUv = clamp(v_color.xy, v_color.zw, v_color.zw + vec2((u_pageTexels + 2.0) / u_atlasTexels));
+        vec2 lo = v_color.zw, hi = lo + vec2((u_pageTexels + 2.0) / u_atlasTexels);
+        vec2 pageUv = clamp(v_color.xy, lo, hi);
         paint = textureLod(u_paintPages, pageUv, 0.0);
         overview = tnOverviewSample(pageUv);
         if (overview.z > 0.0) paint = mix(paint, textureLod(u_paintPages, overview.xy, 0.0), overview.z);
-        vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(textureLod(u_heightPages, pageUv, 0.0).ba));
+        // A grazing pixel spans several normals along its longer screen derivative.
+        // Match the excess box variance (width squared / 12) with two symmetric
+        // taps. Bound the offset to two texels and keep both in this atlas page.
+        vec2 dx = dFdx(pageUv), dy = dFdy(pageUv);
+        vec2 axis = dot(dx, dx) >= dot(dy, dy) ? dx : dy;
+        vec2 span = axis * u_atlasTexels;
+        float extent2 = dot(span, span);
+        vec2 axes;
+        if (extent2 > 1.0) {
+            vec2 stepUv = axis * sqrt(min((extent2 - 1.0) / 12.0, 4.0) / extent2);
+            vec2 a = textureLod(u_heightPages, clamp(pageUv - stepUv, lo, hi), 0.0).ba;
+            vec2 b = textureLod(u_heightPages, clamp(pageUv + stepUv, lo, hi), 0.0).ba;
+            axes = (a + b) * 0.5;
+        } else {
+            axes = textureLod(u_heightPages, pageUv, 0.0).ba;
+        }
+        vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(axes));
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     float softness = groundEdgeSoftness(overview.z);
@@ -1184,13 +1201,29 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     var paint = v.v_color;
     var overview = vec3f(0.0);
     if (mc.u_terrainPages > 0.5) {
-        let pageUv = clamp(v.v_color.xy, v.v_color.zw, v.v_color.zw + vec2f((mc.u_pageTexels + 2.0) / mc.u_atlasTexels));
+        let lo = v.v_color.zw;
+        let hi = lo + vec2f((mc.u_pageTexels + 2.0) / mc.u_atlasTexels);
+        let pageUv = clamp(v.v_color.xy, lo, hi);
         paint = textureSampleLevel(u_paintPages, u_paintPages_s, pageUv, 0.0);
         overview = tnOverviewSample(pageUv);
         if (overview.z > 0.0) {
             paint = mix(paint, textureSampleLevel(u_paintPages, u_paintPages_s, overview.xy, 0.0), overview.z);
         }
-        let pageNormal = tnOverviewNormal(overview, decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba));
+        let dx = dpdx(pageUv);
+        let dy = dpdy(pageUv);
+        let axis = select(dx, dy, dot(dx, dx) < dot(dy, dy));
+        let span = axis * mc.u_atlasTexels;
+        let extent2 = dot(span, span);
+        var axes : vec2f;
+        if (extent2 > 1.0) {
+            let stepUv = axis * sqrt(min((extent2 - 1.0) / 12.0, 4.0) / extent2);
+            let a = textureSampleLevel(u_heightPages, u_heightPages_s, clamp(pageUv - stepUv, lo, hi), 0.0).ba;
+            let b = textureSampleLevel(u_heightPages, u_heightPages_s, clamp(pageUv + stepUv, lo, hi), 0.0).ba;
+            axes = (a + b) * 0.5;
+        } else {
+            axes = textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba;
+        }
+        let pageNormal = tnOverviewNormal(overview, decodeGroundNormalAxes(axes));
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
     let softness = groundEdgeSoftness(overview.z);

@@ -27,6 +27,22 @@ function finiteTerrainShadow() {
     about: 'Only the visible footprint of a finite terrain projects a shadow onto the receiver' };
 }
 
+function terrainGrazingNormals() {
+  const { doc, width, height } = terrainZoomBudget();
+  const id = 'oracle-terrain-grazing-normals';
+  doc.name = id;
+  // Average 3x3 linear-light samples from a 1920x1080 render of the same view.
+  // Each site lies on a foreshortened slope where a pixel spans multiple normals.
+  // The second site lies on a raster edge. Software GL differs by 20 levels
+  // from the reference there, versus over 40 without the footprint filter.
+  const points = [[179, 290, [205, 153, 100]], [276, 102, [191, 142, 92], 22], [52, 19, [232, 173, 112]],
+    [375, 69, [134, 99, 64]], [80, 156, [186, 139, 91]], [491, 20, [217, 162, 105]]];
+  return { id, doc, width, height, colorSpace: 'linear', msaa: 1, warm: true, steps: 48,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: points.map(([x, y, rgb, tol = 12]) => ({ x: x / (width - 1), y: y / (height - 1), rgb, tol })),
+    about: 'Grazing terrain slopes retain the light level of a supersampled view' };
+}
+
 function terrainZoomBudget() {
   const id = 'oracle-terrain-zoom-budget', width = 640, height = 360;
   const { doc } = proceduralTerrainLodLighting();
@@ -185,7 +201,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';
