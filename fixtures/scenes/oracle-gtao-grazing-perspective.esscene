@@ -1,0 +1,124 @@
+{
+ "version": 4,
+ "name": "oracle-gtao-grazing-perspective",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 30,
+       "z": 60
+      },
+      "rotation": {
+       "x": -0.2334453638559054,
+       "y": 0,
+       "z": 0,
+       "w": 0.9723699203976766
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 128,
+      "nearPlane": 1,
+      "farPlane": 3000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 50,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Floor",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -5,
+       "z": 0
+      },
+      "scale": {
+       "x": 50,
+       "y": 0.1,
+       "z": 50
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "gtao",
+        "enabled": true,
+        "uniforms": {
+         "u_radius": 15,
+         "u_intensity": 1,
+         "u_power": 1.4,
+         "u_gtaoSlices": 3
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

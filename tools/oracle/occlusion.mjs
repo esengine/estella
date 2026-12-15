@@ -57,6 +57,24 @@ function radiusTest({ id, effect, radius }) {
   return { id, doc, colorSpace: 'linear', count, about: `${effect.toUpperCase()} radius ${radius}: untouched beyond it (${far} px at least), darkened well inside it (${near} px at least)` };
 }
 
+// Cover the entire viewport. Interior probes miss horizons raised by clamped taps at the frame edge.
+function grazingFloor(id, perspective) {
+  const colour = [FLOOR, FLOOR, FLOOR];
+  const doc = scene(id, () => {
+    const cam = camera({ projectionType: perspective ? 0 : 1, orthoSize: 128, fov: 50, nearPlane: 1, farPlane: 3000, clearFlags: 3 });
+    cam.components[0] = transform(perspective ? [0, 30, 60] : [0, 250, 0], axisAngle([1, 0, 0], perspective ? -27 : -10));
+    return [
+      cam, mesh('Floor', 'cube', [0, -5, 0], [50, 0.1, 50], colour, { lit: false, castShadows: false }),
+      volume([fx('gtao', { u_radius: perspective ? 15 : 40, u_intensity: 1, u_power: 1.4, u_gtaoSlices: perspective ? 3 : 2 })]),
+    ];
+  });
+  return {
+    id, doc, colorSpace: 'linear', msaa: 1, steps: 6, uniform: true, quality: { mode: 'off', asyncShaderCompile: false },
+    count: [{ rgb: encodeLinear8(colour), tol: 2, atLeast: SIZE * SIZE }],
+    about: 'GTAO leaves an unobstructed grazing floor at its own colour all the way to the frame edges',
+  };
+}
+
 /** Flatness test: a camera 32 degrees down over a big floor; no pixel of it may be darkened. */
 function flatFloor({ id, effect, nearPlane = 1 }) {
   const FOV = 50, PITCH = -32, EYE = [0, 250, 300], FLOOR_TOP = 5;
@@ -410,6 +428,8 @@ export const OCCLUSION_SCENES = [
   depthOcclusionSlit(),
   sunlitFoot('gtao'),
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
+  grazingFloor('oracle-gtao-grazing-ortho', false),
+  grazingFloor('oracle-gtao-grazing-perspective', true),
   flatFloor({ id: 'oracle-gtao-flat', effect: 'gtao' }),
   flatFloor({ id: 'oracle-gtao-flat-wide-depth-range', effect: 'gtao', nearPlane: 0.00001 }),
   radiusTest({ id: 'oracle-ssao-radius', effect: 'ssao', radius: 30 }),

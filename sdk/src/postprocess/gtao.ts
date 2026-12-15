@@ -65,6 +65,7 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     }
 
     float visibility = 0.0;
+    float openVisibility = 0.0;
     float slices = clamp(floor(u_gtaoSlices + 0.5), 1.0, float(GTAO_SLICES_MAX));
     float marchSteps = clamp(floor(u_gtaoSteps + 0.5), 1.0, float(GTAO_STEPS_MAX));
     for (int slice = 0; slice < GTAO_SLICES_MAX; ++slice) {
@@ -92,21 +93,23 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
             vec2 off = dir * (f * radiusTexels);
             ivec2 s0 = c + ivec2(floor(off + 0.5));
             ivec2 s1 = c - ivec2(floor(off + 0.5));
+            // Clamped taps leave the slice. Rounded taps can also stray, so only raise
+            // the horizon above the tangent plane, allowing for depth roundoff.
             float z0 = depthAt(s0, size);
             float z1 = depthAt(s1, size);
-            if (z0 < 1.0) {
+            if (z0 < 1.0 && all(greaterThanEqual(s0, ivec2(0))) && all(lessThan(s0, size))) {
                 vec3 delta = worldAt(s0, size) - P;
                 float len = length(delta);
                 // Past the radius a sample is another surface: faded, not cut, or the term pops as geometry crosses it.
                 float weight = clamp(2.0 * (1.0 - len / u_radius), 0.0, 1.0);
-                float shc = dot(delta, V) / max(len, 1e-5);
+                float shc = dot(delta, N) > 0.001 * len ? dot(delta, V) / max(len, 1e-5) : lowCos0;
                 hCos0 = shc < hCos0 && weight > 0.0 ? mix(hCos0, lowCos0, FALL_BACK * u_thickness) : max(hCos0, mix(lowCos0, shc, weight));
             }
-            if (z1 < 1.0) {
+            if (z1 < 1.0 && all(greaterThanEqual(s1, ivec2(0))) && all(lessThan(s1, size))) {
                 vec3 delta = worldAt(s1, size) - P;
                 float len = length(delta);
                 float weight = clamp(2.0 * (1.0 - len / u_radius), 0.0, 1.0);
-                float shc = dot(delta, V) / max(len, 1e-5);
+                float shc = dot(delta, N) > 0.001 * len ? dot(delta, V) / max(len, 1e-5) : lowCos1;
                 hCos1 = shc < hCos1 && weight > 0.0 ? mix(hCos1, lowCos1, FALL_BACK * u_thickness) : max(hCos1, mix(lowCos1, shc, weight));
             }
         }
@@ -120,9 +123,12 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
         h1 = n + clamp(h1 - n, -HALF_PI, HALF_PI);
         float arc0 = (cosN + 2.0 * h0 * sin(n) - cos(2.0 * h0 - n)) * 0.25;
         float arc1 = (cosN + 2.0 * h1 * sin(n) - cos(2.0 * h1 - n)) * 0.25;
+        // Compare with the open arc [n - PI/2, n + PI/2] for these same slices.
+        // Its integral can differ noticeably from the slice count at grazing angles.
+        openVisibility += projLen * (cosN + n * sin(n));
         visibility += projLen * (arc0 + arc1);
     }
-    visibility /= slices;
+    visibility = openVisibility > 1e-5 ? visibility / openVisibility : 1.0;
     float ao = 1.0 - clamp((1.0 - clamp(visibility, 0.0, 1.0)) * u_intensity, 0.0, 1.0) * reach;
     return pow(ao, u_power);
 }`;
