@@ -12,7 +12,7 @@
  *   Auto Exposure the exposure that takes the picture's mean log luminance to 18% grey, plus the compensation, held between the
  *                 minimum and maximum, applied as colour x 2^EV.
  */
-import { scene, camera, mesh, transform, volume, SIZE } from './scene.mjs';
+import { scene, camera, entity, mesh, transform, volume, SIZE } from './scene.mjs';
 import { axisAngle, encodeLinear8, encodeGamma8, clamp01, smoothstep, srgbDecode, highlightCompression } from './formulas.mjs';
 
 const fx = (type, uniforms) => ({ type, enabled: true, uniforms });
@@ -517,6 +517,32 @@ function exposureAntialiasedCoverage() {
   ], about: 'Automatic exposure meters resolved bright edges in surface light, weighted by their actual coverage' };
 }
 
+function exposureSpriteBeforeSky() {
+  const id = 'oracle-exposure-sprite-before-sky';
+  const dark = 0.0625;
+  const grey = value => [value, value, value];
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: SIZE / 2 });
+    view.components[0] = transform([0, 0, 0]);
+    return [
+      view, mesh('Shaded wall', 'cube', [-64, 0, -400], [1.28, 2.56, 0.01], grey(dark), { lit: false }),
+      entity('Translucent card', [transform([32, 0, -100]), {
+        type: 'Sprite', data: { size: { x: 64, y: SIZE }, pivot: { x: 0.5, y: 0.5 },
+          color: { r: 1, g: 1, b: 1, a: 0.5 } },
+      }]),
+      volume([fx('autoExposure', { u_meterSkyWeight: 0 }),
+        fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0, u_moon: 0 })]),
+    ];
+  });
+  // The wall covers half the frame, the white card covers another eighth.
+  const gain = 0.18 / dark ** 0.8;
+  return { id, doc, colorSpace: 'linear', warm: true, expect: [
+    { x: frac(64), y: 0.5, rgb: encodeLinear8(grey(dark * gain)), tol: 3 },
+    { x: frac(160), y: 0.5, rgb: encodeLinear8(grey(0.5 * gain)), tol: 3 },
+    { x: frac(224), y: 0.5, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'Ignoring sky still meters a translucent sprite that leaves depth clear before sky composition' };
+}
+
 function exposureSkyCoverage(fogged = false, skyWeight = 1) {
   const id = skyWeight < 1 ? 'oracle-exposure-weighted-sky-coverage'
     : fogged ? 'oracle-exposure-fogged-sky-coverage' : 'oracle-exposure-sky-coverage';
@@ -666,6 +692,7 @@ function exposureWithoutSamples(mode) {
 
 export const EXPOSURE_SCENES = [
   exposureAntialiasedCoverage(),
+  exposureSpriteBeforeSky(),
   exposureSkyCoverage(),
   exposureSkyCoverage(true),
   exposureSkyCoverage(false, 0.25),

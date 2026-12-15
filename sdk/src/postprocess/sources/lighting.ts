@@ -2107,12 +2107,14 @@ void main() {
                 weight += mix(skyWeight, 1.0, surface.a) * meterWeight;
                 continue;
             }
-            if (skyWeight < 1.0) {
+            // Before sky composition, a translucent sprite or resolved edge
+            // can carry real coverage even when the depth sample is clear.
+            float coverage = exposureCoverage(sampleColor.a);
+            if (skyWeight < 1.0 && coverage >= 1.0) {
                 bool background = u_hasSkySource > 0.5 && sampleColor.a >= ${SCENE_FULL_COVERAGE_ALPHA}
                     ? surface.a <= 0.0 : exposureBackground(uv, sourceSize);
                 if (background) meterWeight *= skyWeight;
             }
-            float coverage = exposureCoverage(sampleColor.a);
             float lum = exposureLuminance(sampleColor.rgb / coverage);
             // Zero luminance can be a visible shadow. Only empty transparent black has no weight.
             if (lum > 0.0 || sampleColor.a > 0.0) {
