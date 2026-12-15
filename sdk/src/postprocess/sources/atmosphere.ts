@@ -16,7 +16,7 @@ import { SKY_ATMOSPHERE_RADIUS_KM, SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES 
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
+import { SCENE_ALPHA_COVERAGE_PARAM, SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
     fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
@@ -2590,6 +2590,7 @@ void main() {
 #pragma param u_speed float default(18) range(0,400)
 #pragma param u_direction float default(25) range(0,360)
 #pragma param u_glow float default(0.6) range(0,2)
+${SCENE_ALPHA_COVERAGE_PARAM}
 ${surfaceNoiseParams(MIST_BANK_NOISE)}
 ${surfaceNoiseParams(MIST_WARP_NOISE)}
 
@@ -2622,7 +2623,10 @@ void main() {
 #ifdef ES_LINEAR
     fog = srgbToLinear(fog);
 #endif
-    vec3 col = mix(src.rgb, fog, t) + src.rgb * (t * u_glow);
+    // Before sky composition the sprite colour and its glow already carry coverage.
+    // Only the mist's own colour needs premultiplication. Keep the full-surface alpha marker.
+    float coverage = u_sceneAlphaIsCoverage > 0.5 && src.a < ${SCENE_FULL_COVERAGE_ALPHA} ? src.a : 1.0;
+    vec3 col = mix(src.rgb, fog * coverage, t) + src.rgb * (t * u_glow);
     fragColor = vec4(col, src.a);
 }
 #pragma end

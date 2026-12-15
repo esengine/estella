@@ -159,6 +159,31 @@ function snowCoverGrainOrigin(originStep) {
     about: 'Partly covered ground retains the same snow drifts across different render origins' };
 }
 
+function mist2dCoverage(afterSky) {
+  const id = 'oracle-mist-2d-' + (afterSky ? 'after-sky' : 'before-sky');
+  const density = 0.6;
+  const cards = [[48, 1], [128, 0.5], [208, 0.25]];
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 128, clearFlags: 3, farPlane: 512 });
+    view.components[0] = transform([0, 0, 100]);
+    const sprites = cards.map(([x, a]) => entity('Red sprite ' + a, [transform([x - 128, 0, 0]), { type: 'Sprite', data: {
+      size: { x: 56, y: 160 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a },
+    } }]));
+    const mist = fx('mist2d', { u_scale: 120, u_speed: 0, u_coverage: 1, u_density: density, u_glow: 0 },
+      { u_fogColor: { r: 0, g: 1, b: 1, a: 1 } });
+    const sky = fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0, u_sunElevation: 60, u_followSun: 0 });
+    return [view, ...sprites, volume(afterSky ? [sky, mist] : [mist, sky])];
+  });
+  // All probes lie inside the bank's constant-density region. Red isolates the original sprite,
+  // cyan isolates the added mist. Only the latter depends on whether the sky has filled the gaps.
+  const expect = [...cards, [8, 0], [89, 0], [244, 0]].map(([x, alpha]) => {
+    const fog = density * (afterSky ? 1 : alpha);
+    return { x: x / 255, y: 96 / 255, rgb: encodeLinear8([alpha * (1 - density), fog, fog]), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, expect,
+    about: 'Mist before the sky respects sprite coverage while mist after the sky covers the whole image' };
+}
+
 function mist2dOrigin(originStep) {
   const id = `oracle-mist-2d-origin-${originStep}`;
   const x = 2 ** 34, y = -(2 ** 34);
@@ -1409,6 +1434,8 @@ export const LENS_SCENES = [
   snowCoverWorldAltitude(true),
   snowCoverGrainOrigin(37),
   snowCoverGrainOrigin(251),
+  mist2dCoverage(false),
+  mist2dCoverage(true),
   mist2dOrigin(37),
   mist2dOrigin(251),
   subsurfaceDepthBoundary(),

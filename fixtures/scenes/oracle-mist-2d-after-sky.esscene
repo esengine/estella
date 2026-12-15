@@ -1,0 +1,211 @@
+{
+ "version": 4,
+ "name": "oracle-mist-2d-after-sky",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 100
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 128,
+      "nearPlane": 1,
+      "farPlane": 512,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Red sprite 1",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -80,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 56,
+       "y": 160
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Red sprite 0.5",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 56,
+       "y": 160
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Red sprite 0.25",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 80,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 56,
+       "y": 160
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.25
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 0,
+         "u_sunBrightness": 0,
+         "u_clouds": 0,
+         "u_stars": 0,
+         "u_sunElevation": 60,
+         "u_followSun": 0
+        }
+       },
+       {
+        "type": "mist2d",
+        "enabled": true,
+        "uniforms": {
+         "u_scale": 120,
+         "u_speed": 0,
+         "u_coverage": 1,
+         "u_density": 0.6,
+         "u_glow": 0
+        },
+        "colors": {
+         "u_fogColor": {
+          "r": 0,
+          "g": 1,
+          "b": 1,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
