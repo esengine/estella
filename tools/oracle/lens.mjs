@@ -1385,6 +1385,35 @@ function splitCameraLinearOverlay(neutral = false) {
   ], about: 'A depth-only split camera blends its translucent foreground in linear light within its own view' };
 }
 
+function fractionalCameraGrid() {
+  const id = 'oracle-fractional-camera-grid';
+  const doc = scene(id, () => {
+    const base = camera({ clearFlags: 3, cullingMask: 1 });
+    base.components[0] = transform([0, 0, 900]);
+    const views = [];
+    for (const y of [0.4, 0.7]) for (const x of [0.4, 0.7]) {
+      const view = camera({ clearFlags: 2, cullingMask: 2, priority: views.length + 1,
+        viewport: { x, y, z: 0.3, w: 0.3 } });
+      view.name = 'Inset ' + views.length;
+      view.components[0] = transform([0, 0, 400]);
+      views.push(view);
+    }
+    return [base, ...views,
+      mesh('Blue backdrop', 'cube', [0, 0, -120], [3, 3, 0.1], [0, 0, 1], { lit: false }),
+      entity('Translucent panel', [transform([0, 0, 10]), { type: 'Sprite', data: {
+        layer: 1, size: { x: 240, y: 240 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a: 0.5 },
+      } }]),
+    ];
+  });
+  // 70% of 255 is exactly 178.5. Rounding the stored origin and size to
+  // float32 can put one side of a shared edge just below the tie.
+  const expect = [101, 102, 177, 178, 179, 180, 254].flatMap(x =>
+    [0, 75, 76, 77, 78, 152, 153].map(y => ({ x: x / 254, y: y / 254, tol: 3,
+      rgb: encodeLinear8(x >= 102 && y < 153 ? [0.5, 0, 0.5] : [0, 0, 1]) })));
+  return { id, doc, width: 255, height: 255, colorSpace: 'linear', msaa: 1, expect,
+    about: 'Four adjacent fractional cameras blend the foreground exactly once at both half-pixel boundaries' };
+}
+
 function adjacentScissorMasks() {
   const id = 'oracle-scaled-adjacent-scissors';
   const { doc, width, height } = splitCameraScissorMask();
@@ -1809,6 +1838,7 @@ export const LENS_SCENES = [
   splitCameraLinearOverlay(),
   splitCameraScissorMask(),
   adjacentScissorMasks(),
+  fractionalCameraGrid(),
   splitCameraLinearOverlay(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),

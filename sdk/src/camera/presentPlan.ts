@@ -58,6 +58,13 @@ export interface ViewportFraction {
     h: number;
 }
 
+// An edge may be stored directly or as two float32 camera fields (origin
+// and extent). For normalized fields their combined error is at most 2^-24.
+// Resolve half-pixel ties upward even when the stored edge falls just short.
+function snapEdge(fraction: number, pixels: number): number {
+    return Math.round((fraction + 2 ** -24) * pixels);
+}
+
 /**
  * A viewport fraction in pixels of the surface it is measured against, y-DOWN.
  *
@@ -69,13 +76,13 @@ export function viewportPixels(
     surfaceWidth: number,
     surfaceHeight: number,
 ): { x: number; y: number; w: number; h: number } {
-    const x = Math.round(rect.x * surfaceWidth);
-    const y = Math.round((1 - (rect.y + rect.h)) * surfaceHeight);
+    const x = snapEdge(rect.x, surfaceWidth);
+    const y = snapEdge(1 - (rect.y + rect.h), surfaceHeight);
     return {
         x,
         y,
-        w: Math.round((rect.x + rect.w) * surfaceWidth) - x,
-        h: Math.round((1 - rect.y) * surfaceHeight) - y,
+        w: snapEdge(rect.x + rect.w, surfaceWidth) - x,
+        h: snapEdge(1 - rect.y, surfaceHeight) - y,
     };
 }
 

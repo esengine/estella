@@ -886,6 +886,15 @@ function cameraPassTarget(cam: CameraInfo, screenTarget = 0): number | null {
     return renderTargetSize(cam.renderTarget) ? cam.renderTarget : null;
 }
 
+// Picking and layout use top-left pixels. The renderer uses bottom-left
+// framebuffer coordinates on both backends. XR supplies its own device rect.
+function framebufferViewport(cam: CameraInfo, screenHeight: number): Viewport {
+    const vp = cam.viewport;
+    const height = cam.renderTarget ? renderTargetSize(cam.renderTarget)?.height ?? screenHeight : screenHeight;
+    const y = height - vp.y - vp.h;
+    return y === vp.y ? vp : { ...vp, y };
+}
+
 function cameraViewpoint(camera: CameraInfo): Viewpoint {
     return {
         camera: camera.entity >= 0 ? camera.entity as Entity : undefined,
@@ -1270,7 +1279,7 @@ export function cameraPlugin(
                                     independentScreenDepth,
                                     renderOrigin: cam.renderOrigin,
                                     parallaxCenter: parallaxCenterFor(anchor ?? undefined, cam.renderOrigin),
-                                    viewportPixels: cam.viewport,
+                                    viewportPixels: framebufferViewport(cam, height),
                                     clearFlags: cam.clearFlags,
                                     elapsed,
                                     cameraEntity: cam.entity,
@@ -1413,7 +1422,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
                 independentScreenDepth,
                 colorOnlyTarget: colorOnlyTarget && passTarget === target,
                 renderOrigin: cam.renderOrigin, parallaxCenter: parallaxCenterFor(anchor, cam.renderOrigin),
-                viewportPixels: cam.viewport, clearFlags: cam.clearFlags, elapsed, cameraEntity: cam.entity,
+                viewportPixels: framebufferViewport(cam, height), clearFlags: cam.clearFlags, elapsed, cameraEntity: cam.entity,
                 clearColor, cullingMask: cam.cullingMask, worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget,
                 pixelArt: cam.pixelPerfect });
             drewCamera = true;

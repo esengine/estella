@@ -173,6 +173,21 @@ describe('viewportPixels', () => {
         ]);
     });
 
+    it('keeps fractional splits together after the camera components round to float32', () => {
+        const low = Math.fround(0.4), span = Math.fround(0.3), high = Math.fround(0.7);
+        const first = viewportPixels({ x: low, y: low, w: span, h: span }, 255, 255);
+        const next = viewportPixels({ x: high, y: high, w: span, h: span }, 255, 255);
+        expect(first).toEqual({ x: 102, y: 77, w: 77, h: 76 });
+        expect(next).toEqual({ x: 179, y: 0, w: 76, h: 77 });
+        expect(first.x + first.w).toBe(next.x);
+        expect(next.y + next.h).toBe(first.y);
+    });
+
+    it('preserves subpixel offsets outside float32 rounding error', () => {
+        const left = viewportPixels({ x: 0, y: 0, w: 0.699999, h: 0.700001 }, 255, 255);
+        expect(left).toEqual({ x: 0, y: 76, w: 178, h: 179 });
+    });
+
     it('measures against whatever surface it is given, which stays the caller choice', () => {
         // Input measures against the window, drawing against the render target.
         // Same rect, two answers, and both are right.

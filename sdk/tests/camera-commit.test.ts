@@ -197,7 +197,8 @@ describe('the camera a frame was drawn with', () => {
         app.getResource(ScreenScaling).renderPolicy = RenderResolution.IntegerMultiple;
         await app.tick(1 / 60);
         expect(pipeline.completedScreenFrames).toBe(before + 1);
-        expect(put.mock.calls).toEqual([[67, 100, 267, 400], [468, 100, 266, 400]]);
+        // The spare row is below the image. The top-left picking box still starts at 100.
+        expect(put.mock.calls).toEqual([[67, 101, 267, 400], [468, 101, 266, 400]]);
         expect(app.getResource(CameraCommit)).toMatchObject({ vpX: 67, vpY: 100, vpW: 267, vpH: 400 });
         expect(screen.worldToScreen(0, 160)?.y).toBeCloseTo(460, 4);
         expect(screen.screenToWorld(200.5, 460)?.y).toBeCloseTo(160, 4);
@@ -361,13 +362,23 @@ describe('the camera a frame was drawn with', () => {
 
         await app.tick(1 / 60);
 
-        expect(draw.mock.lastCall?.[0].viewportPixels).toEqual({ x: 401, y: 301, w: 400, h: 300 });
+        // The framebuffer starts at the bottom. Picking below measures from the top.
+        expect(draw.mock.lastCall?.[0].viewportPixels).toEqual({ x: 401, y: 0, w: 400, h: 300 });
         expect(drawnWith![5] / drawnWith![0]).toBeCloseTo(400 / 300, 6);
         expect(app.getResource(CameraCommit)).toMatchObject({ vpX: 401, vpY: 301, vpW: 400, vpH: 300 });
         expect(app.getResource(PresentedCameraView).worldToScreen(0, 0)).toMatchObject({ x: 601, y: 451 });
         const picked = app.getResource(PresentedCameraView).screenToWorld(601, 451);
         expect(picked?.x).toBeCloseTo(0, 6);
         expect(picked?.y).toBeCloseTo(0, 6);
+    });
+
+    it('places a top inset against the preview height while keeping picking in screen coordinates', () => {
+        const { app, cam } = bootWithCamera();
+        app.world.update(cam, Camera, data => { data.viewport = { x: 0, y: 0.7, z: 1, w: 0.3 }; });
+        const draw = vi.spyOn(app.pipeline!, 'renderCamera');
+        expect(renderCameraFrame(app, 320, 255, cam, 9)).toBe(true);
+        expect(draw.mock.lastCall?.[0].viewportPixels).toEqual({ x: 0, y: 178, w: 320, h: 77 });
+        expect(app.getResource(UICameraInfo)).toMatchObject({ vpX: 0, vpY: 0, vpW: 320, vpH: 77 });
     });
 
     it('skips a viewport whose rounded edges enclose no pixels', async () => {
@@ -403,7 +414,7 @@ describe('the camera a frame was drawn with', () => {
         expect(registry.getCamera(offscreen).renderTarget).toBe(7);
         await app.tick(1 / 60);
         expect(draws.mock.calls.map(([p]) => [p.cameraEntity, p.renderTarget, p.viewportPixels]))
-            .toEqual([[offscreen, 7, { x: 65, y: 129, w: 64, h: 128 }], [cam, 0, { x: 0, y: 0, w: 800, h: 600 }]]);
+            .toEqual([[offscreen, 7, { x: 65, y: 0, w: 64, h: 128 }], [cam, 0, { x: 0, y: 0, w: 800, h: 600 }]]);
         const ui = app.getResource(UICameraInfo);
         expect(ui.viewProjection[12]).toBeCloseTo(0);
         expect(app.getResource(CameraCommit).viewProjection[12]).toBeCloseTo(0);

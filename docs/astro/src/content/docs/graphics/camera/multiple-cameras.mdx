@@ -17,7 +17,10 @@ Each frame the on-screen cameras are sorted into the main view and layers drawn 
 | `renderTarget` ≠ `0` | Not a candidate for the screen. | Before the main view |
 
 Split-screen gives each camera a sub-rectangle through `viewport`. The rectangle is `x`, `y`, then width in `z` and
-height in `w`, in 0–1 of the screen. Two-player split-screen, left and right halves:
+height in `w`, in fractions of the surface. The origin is the bottom left. For example, `{ x: 0, y: 0.5, z: 1, w: 0.5 }`
+covers the top half. Screen input uses pixels from the top left.
+
+The following cameras split the screen into left and right halves.
 
 ```typescript
 .insert(Camera, { viewport: { x: 0,   y: 0, z: 0.5, w: 1 }, isActive: true }); // left

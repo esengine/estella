@@ -95,6 +95,7 @@ export interface CameraRenderParams {
     renderOrigin?: Readonly<Vec3>;
     /** Editor parallax center in render space, for callbacks that align to a layer. */
     parallaxCenter?: DrawFrameInfo['parallaxCenter'];
+    /** Bottom-left pixels of the framebuffer, including for offscreen cameras. */
     viewportPixels: Viewport;
     clearFlags: number;
     elapsed: number;
@@ -469,9 +470,10 @@ export class RenderPipeline {
                 quality?.setLimitation('resolution-present-unavailable', true);
             }
         }
+        // The plan measures the top bar. An odd spare pixel belongs to the bottom bar.
         const present: Viewport = plan.oneToOne
             ? vp
-            : { x: vp.x + plan.x, y: vp.y + plan.y, w: plan.width, h: plan.height };
+            : { x: vp.x + plan.x, y: vp.y + vp.h - plan.height - plan.y, w: plan.width, h: plan.height };
 
         const pp = this.postProcess_;
         pp?.setQualityFilter(quality?.enabled ? quality.profile : null);
