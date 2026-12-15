@@ -310,8 +310,13 @@ fn diskTapSpun(i : i32, n : i32, radius : f32, spin : f32) -> vec2f {
     return radius * sqrt((f32(i) + 0.5) / f32(n)) * vec2f(cos(a), -sin(a));
 }
 // A turn for the spiral, fixed to the point of the surface (so it does not crawl as the camera moves).
+// The pixel being shaded, set at the top of the fragment entry (ShaderParser: exposeFragCoordWGSL).
+var<private> es_fragCoord : vec2f;
+// Interleaved gradient noise over the pixel. It was a hash of the position, which is chaotic: the last bits a rebase rounds
+// differently turned every point, and every penumbra grained anew. A position worked back from the frame rounds too, and only the
+// rasteriser's own pixel holds still. worldPos stays in the signature for the callers.
 fn shadowSpin(worldPos : vec3f) -> f32 {
-    return 6.2831853 * fract(sin(dot(worldPos, vec3f(12.9898, 78.233, 37.719))) * 43758.5453);
+    return 6.2831853 * fract(52.9829189 * fract(dot(floor(es_fragCoord), vec2f(0.06711056, 0.00583715))));
 }
 // One edge, as smooth as the map allows: a tent over the 3x3 texels around the point, weighted by where it falls among them.
 // Equal weights step at every texel and the map's grid shows along the edge; a 2x2 still stair-steps it.

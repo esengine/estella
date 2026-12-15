@@ -750,6 +750,62 @@ std::string positionFieldOf(const std::string& fragment, const std::string& type
     return "";
 }
 
+/**
+ * @p wgsl with its fragment entry setting `es_fragCoord` (kLitHeaderWGSL) to the pixel it shades, first thing. The position is
+ * the entry's own `@builtin(position)`, a parameter or a field of a parameter's struct (the engine's VSOut has `pos`); an entry
+ * with neither is given the parameter. The entry keeps its name and its arguments, so a wrapper made later (wrapFragmentOutput)
+ * still finds the position where it looks. Unchanged when there is no entry to read.
+ */
+std::string exposeFragCoordWGSL(const std::string& wgsl) {
+    const usize attr = wgsl.find("@fragment");
+    if (attr == std::string::npos) return wgsl;
+    const usize fn = findWord(wgsl, "fn", attr);
+    const usize open = fn == std::string::npos ? std::string::npos : wgsl.find('(', fn);
+    if (open == std::string::npos) return wgsl;
+    usize close = open, depth = 0;
+    for (; close < wgsl.size(); ++close) {
+        if (wgsl[close] == '(') ++depth;
+        else if (wgsl[close] == ')' && --depth == 0) break;
+    }
+    if (close >= wgsl.size()) return wgsl;
+    const std::string params = wgsl.substr(open + 1, close - open - 1);
+    std::string position;
+    usize level = 0, from = 0;
+    for (usize i = 0; i <= params.size() && position.empty(); ++i) {
+        const char c = i < params.size() ? params[i] : ',';
+        if (c == '(' || c == '<') ++level;
+        else if (c == ')' || c == '>') --level;
+        else if (c == ',' && level == 0) {
+            const std::string p = params.substr(from, i - from);
+            from = i + 1;
+            const usize colon = p.find(':');
+            if (colon == std::string::npos) continue;
+            const std::string head = trimmed(p.substr(0, colon));
+            usize s = head.size();
+            while (s > 0 && isIdent(head[s - 1])) --s;
+            if (s >= head.size()) continue;
+            const std::string arg = head.substr(s);
+            if (p.find("@builtin(position)") != std::string::npos) position = arg;
+            else if (const std::string field = positionFieldOf(wgsl, trimmed(p.substr(colon + 1))); !field.empty()) {
+                position = arg + "." + field;
+            }
+        }
+    }
+    std::string out = wgsl;
+    usize closeAt = close;
+    if (position.empty()) {
+        const std::string added = trimmed(params).empty() ? "@builtin(position) es_frag_pos : vec4f"
+                                                          : ", @builtin(position) es_frag_pos : vec4f";
+        out.insert(closeAt, added);
+        closeAt += added.size();
+        position = "es_frag_pos";
+    }
+    const usize body = out.find('{', closeAt);
+    if (body == std::string::npos) return wgsl;
+    out.insert(body + 1, "\n    es_fragCoord = " + position + ".xy;");
+    return out;
+}
+
 }  // namespace
 
 std::string ShaderParser::mirrorFragmentColor(const std::string& fragment) {
@@ -1393,6 +1449,8 @@ fn sceneFragmentLogDepth(viewDepth : f32, clipPlanes : vec2f, prepass : bool) ->
     assembled << bodyText;
 
     result.source = preprocessConditionals(assembled.str(), features);
+    // The Lit header's shadowSpin reads the pixel: the entry hands it over.
+    if (stage == ShaderStage::Fragment && lit) result.source = exposeFragCoordWGSL(result.source);
     result.headerLineCount = headerLines;
     return result;
 }

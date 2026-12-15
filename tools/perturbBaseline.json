@@ -28,35 +28,11 @@
     "edge-outline": [
       "device"
     ],
-    "environment-sun": [
-      "origin-xy",
-      "origin-z"
-    ],
     "groom-grown": [
       "origin-xy",
       "origin-z"
     ],
     "groom-strands": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "mesh-shadow-cascade": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "mesh-shadow-caster-behind": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "mesh-shadow-far-backdrop": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "mesh-shadow-placements-perspective": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "mesh-shadow-yup": [
       "origin-xy",
       "origin-z"
     ],
@@ -80,16 +56,6 @@
       "origin-xy",
       "origin-z"
     ],
-    "oracle-foliage-strand-shadow": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "oracle-overlapping-light-cookies": [
-      "origin-z"
-    ],
-    "oracle-overlapping-light-cookies-capped": [
-      "origin-z"
-    ],
     "oracle-planet-lod-height-range": [
       "origin-xy"
     ],
@@ -99,11 +65,9 @@
     "oracle-planet-ortho-lod-low": [
       "origin-z"
     ],
-    "oracle-planet-sea-near-shore": [
-      "origin-xy",
-      "origin-z"
-    ],
     "oracle-planet-sea-terminator": [
+      "origin-xy-back",
+      "origin-z",
       "origin-z-back",
       "device"
     ],
@@ -133,18 +97,6 @@
     "oracle-screen-color-depth-with-glass": [
       "origin-xy"
     ],
-    "oracle-soft-point": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "oracle-soft-point-large": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "oracle-soft-spot": [
-      "origin-xy",
-      "origin-z"
-    ],
     "oracle-sprite-sway-footprint": [
       "origin-xy"
     ],
@@ -166,17 +118,6 @@
     "oracle-ssr-orthographic-depth": [
       "origin-xy",
       "origin-z",
-      "device"
-    ],
-    "oracle-sun-shadow-soft": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "oracle-terrain-baked-orthographic-tiling": [
-      "origin-xy",
-      "origin-xy-back",
-      "origin-z",
-      "origin-z-back",
       "device"
     ],
     "oracle-terrain-brush-selection": [
@@ -236,24 +177,8 @@
     "reflection-probe-ssr": [
       "device"
     ],
-    "shadow-vertex-displacement": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "soft-shadow": [
-      "origin-xy",
-      "origin-z"
-    ],
-    "soft-shadow-contact": [
-      "origin-xy",
-      "origin-z"
-    ],
     "ssr-mirror": [
       "device"
-    ],
-    "sun-shadow": [
-      "origin-xy",
-      "origin-z"
     ]
   }
 }

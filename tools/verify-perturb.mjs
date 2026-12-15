@@ -26,6 +26,11 @@
  * GPU particles drawn a step away after a rebase while paused (fixed in 88c17987e). Six break and stay broken once the
  * origin returns: terrain virtual texture x3, baked terrain tiling, particle inputs, the planet sea terminator.
  *
+ * Since then (2026-12-15): 2D drawn from an origin moved in z (918e3af3a, 39 scenes) and penumbra taps turned by a hash of
+ * the position, which a rebase's rounding reshuffled (shadowSpin by the pixel, 19 scenes). 48 left. An origin move that differs
+ * by a few hundred pixels and does not grow with the offset is worth a no-op move (ESTELLA_VERIFY_PERTURB_ORIGIN=0,0,0) and then
+ * a hunt for a discrete per-pixel choice (a hash, a cell) before any cache: render-host/run.mjs can say where (PERTURB_WHERE).
+ *
  * The run takes two hours, so it is a local and pre-release check, not a push or CI gate.
  *
  * What fails today is written down in perturbBaseline.json. The run fails on a scene that fails where the baseline does

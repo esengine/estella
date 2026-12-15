@@ -1156,6 +1156,54 @@ static void testBatchSceneDepth() {
     }
 }
 
+// shadowSpin turns a penumbra's taps by the pixel, so the frame looks the same from any render origin (tools/verify-perturb.mjs): GLSL
+// reads gl_FragCoord, and a WGSL Lit entry hands its position to es_fragCoord before anything it calls can light.
+static const char* WGSL_LIT_NO_POSITION = R"(#pragma shader "WgslLitBare"
+#pragma version 300 es
+#pragma domain Lit
+
+#pragma fragment
+precision mediump float;
+out vec4 fragColor;
+void main() { fragColor = vec4(1.0); }
+#pragma end
+
+#pragma fragment wgsl
+@fragment fn fs_main() -> @location(0) vec4f {
+    return vec4f(1.0);
+}
+#pragma end
+)";
+
+static void testShadowSpinByPixel() {
+    ParsedShader lit = ShaderParser::parse(WGSL_TWIN_LIT);
+    const std::string wgsl = ShaderParser::assembleStage(lit, ShaderStage::Fragment, "", {}, ShaderTargetLanguage::WGSL);
+    CHECK(wgsl.find("var<private> es_fragCoord : vec2f;") != std::string::npos, "the Lit WGSL header declares the pixel it reads");
+    const std::size_t entry = wgsl.find("@fragment fn fs_main(v : VSOut) -> @location(0) vec4f {");
+    const std::size_t brace = entry == std::string::npos ? std::string::npos : wgsl.find('{', entry);
+    const std::size_t set = wgsl.find("es_fragCoord = v.pos.xy;", entry == std::string::npos ? 0 : entry);
+    CHECK(brace != std::string::npos && set != std::string::npos &&
+          wgsl.substr(brace + 1, set - brace - 1).find_first_not_of(" \n") == std::string::npos,
+          "a Lit entry sets es_fragCoord from the position its VSOut carries, first thing");
+    const std::string wrapped = ShaderParser::wrapFragmentOutput(wgsl, ShaderTargetLanguage::WGSL, false, true);
+    CHECK(wrapped.find("es_fragCoord = v.pos.xy;") != std::string::npos && wrapped.find("es_author_fragment(v)") != std::string::npos,
+          "a wrapper made after keeps the assignment in the author's entry and passes it its argument");
+
+    ParsedShader bare = ShaderParser::parse(WGSL_LIT_NO_POSITION);
+    const std::string bareWgsl = ShaderParser::assembleStage(bare, ShaderStage::Fragment, "", {}, ShaderTargetLanguage::WGSL);
+    CHECK(bareWgsl.find("@fragment fn fs_main(@builtin(position) es_frag_pos : vec4f) -> @location(0) vec4f {") != std::string::npos &&
+          bareWgsl.find("es_fragCoord = es_frag_pos.xy;") != std::string::npos,
+          "an entry with no position is given one to read");
+
+    const std::string glsl = ShaderParser::assembleStage(lit, ShaderStage::Fragment);
+    const std::size_t spin = glsl.find("highp float shadowSpin(");
+    CHECK(spin != std::string::npos && glsl.find("gl_FragCoord", spin) < glsl.find('}', spin), "GLSL turns the taps by gl_FragCoord");
+
+    ParsedShader unlit = ShaderParser::parse(WGSL_TWIN_UNLIT);
+    const std::string unlitWgsl = ShaderParser::assembleStage(unlit, ShaderStage::Fragment, "", {}, ShaderTargetLanguage::WGSL);
+    CHECK(unlitWgsl.find("es_fragCoord") == std::string::npos, "an Unlit entry is left as written");
+}
+
 int main() {
     ParsedShader p = ShaderParser::parse(SRC);
     CHECK(p.valid, "shader parses");
@@ -1192,6 +1240,7 @@ int main() {
     testSceneDistanceFogOutput();
     testSampleCoverageWrapper();
     testBatchSceneDepth();
+    testShadowSpinByPixel();
 
     if (g_failures == 0) {
         std::printf("\nALL SHADER-VARIANT TESTS PASSED\n");

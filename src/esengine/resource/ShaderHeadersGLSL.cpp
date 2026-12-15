@@ -412,8 +412,9 @@ const char* const kLitHeader =
     "    highp float a = float(i) * 2.3999632 + spin;\n"
     "    return radius * sqrt((float(i) + 0.5) / float(n)) * vec2(cos(a), sin(a));\n"
     "}\n"
+    // By the pixel, not by the position: see the WGSL twin. worldPos stays in the signature for the callers.
     "highp float shadowSpin(in highp vec3 worldPos) {\n"
-    "    return 6.2831853 * fract(sin(dot(worldPos, vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n"
+    "    return 6.2831853 * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));\n"
     "}\n"
     // One edge, as smooth as the map allows: a tent over the 3x3 texels around the point, weighted by where it falls among
     // them. Equal weights step at every texel and the map's grid shows along the edge; a 2x2 still stair-steps it.

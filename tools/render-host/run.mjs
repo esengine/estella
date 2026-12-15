@@ -33,6 +33,8 @@
  *   ESTELLA_VERIFY_ORIGIN_STEP  rebase world positions on the given grid size
  *   ESTELLA_VERIFY_PERTURB  origin,device: disturb what a frame is derived from and require the same frame back
  *   ESTELLA_VERIFY_PERTURB_ORIGIN  one place for `origin` to move the render origin to ("x,y,z"; default two: x/y, then z)
+ *   ESTELLA_VERIFY_PERTURB_WHERE  also report where each origin move differs: the box round it and an 8x8 grid of counts
+ *   ESTELLA_VERIFY_PERTURB_SHOTS  a directory: write the reference and each origin move's frame there as PNGs
  *                                (tools/verify-perturb.mjs runs it over the scene list)
  *   ESTELLA_VERIFY_PREFAB    .esprefab instantiated into the scene after load
  *   ESTELLA_VERIFY_SET_FIELD one inspector field written after load (JSON)
@@ -894,6 +896,18 @@ Promise.resolve(app?.whenReady()).then(async () => {
       // Frames without time: every cache still runs its frame, and a scene that animates (a pulse, drifting cloud, a swell)
       // stands still for the comparison instead of having to be left out.
       const settle = () => exec(`window.__estellaHeadless.api.step(${STEPS}, 0)`);
+      // ESTELLA_VERIFY_PERTURB_WHERE: where a disturbed frame differs, as the box round it and an 8x8 grid of counts (row 0 on top).
+      const whereAgainstReference = `
+        const ref = window.__estellaPerturbRef;
+        let x0 = w, y0 = h, x1 = -1, y1 = -1; const grid = new Array(64).fill(0);
+        for (let i = 0; i < px.length; i += 4) {
+          if (Math.abs(ref[i] - px[i]) + Math.abs(ref[i + 1] - px[i + 1]) + Math.abs(ref[i + 2] - px[i + 2]) <= 24) continue;
+          const x = (i / 4) % w, y = Math.floor(i / 4 / w);
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+          grid[Math.min(7, Math.floor((h - 1 - y) * 8 / h)) * 8 + Math.min(7, Math.floor(x * 8 / w))]++;
+        }
+        return { box: [x0, y0, x1, y1], grid };
+      `;
       await readFrame('window.__estellaPerturbRef = px.slice(); return true;');
       // Still for as long as the disturbances take, not for one settle: a pulse, a drift of cloud or a swell can come back
       // to the same frame once and be elsewhere by the third (light-pulse did, and read as an origin that never recovered).
@@ -910,7 +924,25 @@ Promise.resolve(app?.whenReady()).then(async () => {
             for (const { name, at: [x, y, z] } of PERTURB_ORIGINS) {
               await exec(`window.__estellaHeadless.api.placeRenderOrigin(${x}, ${y}, ${z})`);
               await settle();
-              steps.push({ kind: name, differing: await readFrame(diffAgainstReference) });
+              steps.push({ kind: name, differing: await readFrame(diffAgainstReference),
+                ...(process.env.ESTELLA_VERIFY_PERTURB_WHERE ? { where: await readFrame(whereAgainstReference) } : {}) });
+              if (process.env.ESTELLA_VERIFY_PERTURB_SHOTS) {
+                // Debug: the reference and this frame as PNGs, rows turned to top-down.
+                const shots = await readFrame(`
+                  const encode = async (rgba) => {
+                    const c = new OffscreenCanvas(w, h); const g = c.getContext('2d'); const img = g.createImageData(w, h);
+                    for (let y = 0; y < h; y++) img.data.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
+                    g.putImageData(img, 0, 0);
+                    const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+                    let t = ''; for (let i = 0; i < bytes.length; i += 32768) t += String.fromCharCode(...bytes.subarray(i, i + 32768));
+                    return btoa(t);
+                  };
+                  return { frame: await encode(px), ref: await encode(window.__estellaPerturbRef) };
+                `);
+                const dir = process.env.ESTELLA_VERIFY_PERTURB_SHOTS;
+                await writeFile(`${dir}/${name}.png`, Buffer.from(shots.frame, 'base64'));
+                await writeFile(`${dir}/ref.png`, Buffer.from(shots.ref, 'base64'));
+              }
               await exec('window.__estellaHeadless.api.placeRenderOrigin(0, 0, 0)');
               await settle();
               steps.push({ kind: `${name}-back`, differing: await readFrame(diffAgainstReference) });
