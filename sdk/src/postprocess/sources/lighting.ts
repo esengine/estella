@@ -2624,7 +2624,14 @@ void main() {
         wsum += w;
     }
     // The reduced grid can miss a thin surface; evaluate it at its own depth.
-    float ao = wsum > 1e-5 ? sum / wsum : estimateAO(dc, dsize, d, cuv, P);
+    // Keep this branch explicit. A ternary becomes WGSL select, which evaluates
+    // the full-resolution estimator even when the reduced grid has good samples.
+    float ao;
+    if (wsum > 1e-5) {
+        ao = sum / wsum;
+    } else {
+        ao = estimateAO(dc, dsize, d, cuv, P);
+    }
     fragColor = u_aoOnly > 0.5 ? vec4(ao, ao, ao, 1.0) : vec4(scene.rgb * ao, scene.a);
 }
 #pragma end

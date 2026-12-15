@@ -161,6 +161,19 @@ describe('the fullscreen passes the effect groups compile', () => {
     }
 });
 
+it.each(['ssao', 'gtao'] as const)('keeps full-resolution AO behind a branch in the %s composite', (algorithm) => {
+    const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(1);
+    try {
+        lightingEffects.createSsaoComposite(algorithm);
+        const wgsl = transpileFragment(compile.mock.calls[0]![0], ENGINE_SHADER_API);
+        const main = wgsl.slice(wgsl.indexOf('fn es_main('));
+        expect(main.match(/\bestimateAO\(/g)).toHaveLength(1);
+        expect(main).toMatch(/if\s*\(wsum > 1e-5\)\s*\{[^{}]*\}\s*else\s*\{\s*ao = estimateAO\(/);
+    } finally {
+        compile.mockRestore();
+    }
+});
+
 it.each(['standalone', 'source', 'apply'] as const)('checks the assembled light shafts %s shader', (pass) => {
     const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(1);
     try {
