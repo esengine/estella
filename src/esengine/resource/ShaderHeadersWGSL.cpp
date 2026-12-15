@@ -146,7 +146,13 @@ const char* const kCloudShadowWGSL = R"(fn cloudShadow3D(worldPos : vec3f, t : i
     let d = textureSampleLevel(t2, s2, clamp(at + vec2f(texel), lo, hi), 0.0);
     let shadow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
     if (!layered || point.z <= min(bounds.x, bounds.z)) { return mix(1.0, shadow.a, weight); }
-    let above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2f(1e-5)), vec2f(0.0), vec2f(1.0));
+    var above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2f(1e-5)), vec2f(0.0), vec2f(1.0));
+    // Upper deck column as in upperCloudColumn and kCloudShadowGLSL.
+    if (shadow.g < 1.0 && above.y > 0.0 && above.y < 1.0) {
+        let t = min(vec2f(above.y, 1.0 - above.y) / vec2f(0.5, 0.3), vec2f(1.0));
+        let area = t * t * t * (1.0 - 0.5 * t);
+        above.y = (0.5 * area.x + clamp(above.y - 0.5, 0.0, 0.2) + 0.3 * (0.5 - area.y)) / 0.6;
+    }
     let transmit = pow(max(shadow.rg, vec2f(1.0 / 255.0)), above);
     return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);
 }

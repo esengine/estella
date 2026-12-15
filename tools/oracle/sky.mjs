@@ -2250,6 +2250,51 @@ function cloudShadowAcrossAltitudes(planet = false) {
   ], about: 'A camera above two cloud decks sees shaded ground, a slope shaded only by the upper deck, and a sunlit peak' };
 }
 
+function upperCloudShadowProfile(distant = false) {
+  const id = 'oracle-upper-cloud-shadow-profile' + (distant ? '-rebased' : '');
+  const colour = [0.8, 0.8, 0.8];
+  const thickness = 1.4;
+  const heights = [0, 0.15, 0.3, 0.5, 0.65, 0.8, 1];
+  const doc = scene(id, () => [
+    camera({ farPlane: 9000 }),
+    ...heights.map((h, i) => mesh('Cloud height ' + h, 'cube',
+      [28 * (i - 3), 6000 + 1000 * thickness * h - 5, 0], [0.28, 0.1, 2], colour)),
+    sun(sunAim(90, 0), 1),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: 8, u_unitsPerKm: 1000, u_clouds: 1, u_overcast: 1, u_cloudShadow: 1,
+      u_cloud2Base: 6, u_cloud2Coverage: 1, u_cloud2Thickness: thickness, u_cloud2Scale: 0.1,
+      u_cloudChange: 0, u_windSpeed: 0,
+    } }]),
+  ]);
+  doc.entities[0].components[0].data.position.y = 8000;
+  if (distant) {
+    // Shift the planet and its local weather together so the same cloud covers the steps.
+    const shift = 2 ** 26;
+    for (const e of doc.entities) {
+      const p = e.components.find(c => c.type === 'Transform').data.position;
+      p.x += shift;
+      p.y += shift;
+      p.z -= shift;
+    }
+    Object.assign(doc.entities.at(-1).components[1].data.effects[0].uniforms, {
+      u_planetRadius: 100000, u_planetX: shift, u_planetY: shift - 100000, u_planetZ: -shift,
+    });
+  }
+  // Integrate the two smooth density fades numerically, independent of the shader's antiderivative.
+  const expect = heights.map((h, i) => {
+    const step = (1 - h) / 256;
+    let depth = 0;
+    for (let j = 0; j < 256; j++) {
+      const y = h + step * (j + 0.5);
+      depth += step * smoothstep(0, 0.3, y) * (1 - smoothstep(0.5, 1, y));
+    }
+    const light = 0.2 + 0.8 * Math.exp(-2.6 * thickness * depth);
+    return { x: 0.5 + 0.14 * (i - 3), y: 0.5, rgb: encodeLinear8(colour.map(v => v * light)), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', originStep: distant ? 512 : 0, expect,
+    about: 'A surface rising through the upper deck receives light through the integrated density still above it' };
+}
+
 function rebasedPlanetCloudShadow() {
   const id = 'oracle-cloud-shadow-rebased-planet-altitude';
   const at = 100_000_000;
@@ -3076,6 +3121,8 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-clear-ortho', ortho: true, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-clear-perspective', ortho: false, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
+  upperCloudShadowProfile(),
+  upperCloudShadowProfile(true),
   cloudShadowAcrossAltitudes(),
   cloudShadowAcrossAltitudes(true),
   rebasedPlanetCloudShadow(),

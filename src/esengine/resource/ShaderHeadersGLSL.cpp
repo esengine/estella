@@ -257,6 +257,13 @@ const char* const kCloudShadowGLSL =
     // part of each layer above a receiver in optical-depth space.
     "    if (!layered || point.z <= min(bounds.x, bounds.z)) return mix(1.0, shadow.a, weight);\n"
     "    highp vec2 above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2(1e-5)), 0.0, 1.0);\n"
+    // Match upperCloudColumn in atmosphere.ts. Integrate the top and base
+    // smoothstep fades and the constant middle, then divide by the full column.
+    "    if (shadow.g < 1.0 && above.y > 0.0 && above.y < 1.0) {\n"
+    "        highp vec2 t = min(vec2(above.y, 1.0 - above.y) / vec2(0.5, 0.3), vec2(1.0));\n"
+    "        highp vec2 area = t * t * t * (1.0 - 0.5 * t);\n"
+    "        above.y = (0.5 * area.x + clamp(above.y - 0.5, 0.0, 0.2) + 0.3 * (0.5 - area.y)) / 0.6;\n"
+    "    }\n"
     "    highp vec2 transmit = pow(max(shadow.rg, vec2(1.0 / 255.0)), above);\n"
     "    return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);\n"
     "#endif\n"
