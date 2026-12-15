@@ -4,7 +4,7 @@
 // A bake whose program is still compiling waits in the renderer: nothing counted by queued draws or by frames is made yet.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { applyCloudBake, noteCloudBakeFrame, resetCloudBake, CLOUD_PANORAMA_STRIPS } from '../src/postprocess/cloudBake';
-import { applySkyStill, noteSkyStillFrame, resetSkyStill, setSkyStillWanted } from '../src/postprocess/skyStill';
+import { applySkyStill, noteSkyStillFrame, resetSkyStill, setSkyStillWanted, SKY_STILL_STRIPS } from '../src/postprocess/skyStill';
 import { defineSkyEffect } from '../src/postprocess/customSky';
 import { registerAtmosphereEffectSources } from '../src/postprocess/sources/atmosphere';
 import { ImpostorPlugin, ImpostorAtlasesRes, type ImpostorAtlases } from '../src/render/impostor';
@@ -78,6 +78,66 @@ describe('what is counted as made while a program compiles', () => {
         expect(sky.uniforms.get('u_skyStillOn')).toBe(1);
     });
 
+    it('finishes exactly one panorama when two views use different parameters of the same sky', () => {
+        setSkyStillWanted(true);
+        drawn = 1;
+        const view = (gain: number) => {
+            const sky = effect({ u_gain: gain });
+            applySkyStill(new Map([['waitingNebula', sky]]));
+            return sky.uniforms.get('u_skyStillOn');
+        };
+        for (let frame = 0; frame < SKY_STILL_STRIPS * 3; ++frame) {
+            noteSkyStillFrame();
+            const ready = frame >= SKY_STILL_STRIPS ? 1 : 0;
+            expect(view(1)).toBe(ready);
+            expect(view(2)).toBe(0);
+            expect(view(1)).toBe(ready);
+        }
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
+        expect(Renderer.bakeState).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
+        noteSkyStillFrame();
+        expect(view(2)).toBe(0);
+        expect(view(1)).toBe(0);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS + 1);
+    });
+
+    it('waits for the final ticket and discards a pending strip when its sky changes', () => {
+        setSkyStillWanted(true);
+        const sky = effect({ u_gain: 1 });
+        const step = () => {
+            noteSkyStillFrame();
+            applySkyStill(new Map([['waitingNebula', sky]]));
+            return sky.uniforms.get('u_skyStillOn');
+        };
+        expect(step()).toBe(0);
+        sky.uniforms.set('u_gain', 2);
+        expect(step()).toBe(0);
+        drawn = 1;
+        for (let i = 0; i < SKY_STILL_STRIPS; ++i) expect(step()).toBe(0);
+        drawn = 0;
+        expect(step()).toBe(0);
+        drawn = 1;
+        expect(step()).toBe(1);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(1 + SKY_STILL_STRIPS);
+        expect(vi.mocked(Renderer.bakeMaterial).mock.calls[1]![4]).toBe(0);
+    });
+
+    it('never publishes a panorama whose final strip failed', () => {
+        setSkyStillWanted(true);
+        const sky = effect({});
+        const step = () => {
+            noteSkyStillFrame();
+            applySkyStill(new Map([['waitingNebula', sky]]));
+            return sky.uniforms.get('u_skyStillOn');
+        };
+        drawn = 1;
+        for (let i = 0; i < SKY_STILL_STRIPS; ++i) expect(step()).toBe(0);
+        drawn = -1;
+        expect(step()).toBe(0);
+        expect(step()).toBe(0);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
+    });
+
     it('is not an impostor\'s pictures', async () => {
         vi.spyOn(RenderTexture, 'create').mockReturnValue({ target: 1, textureId: 2 } as never);
         let compiling = 3;
@@ -85,6 +145,7 @@ describe('what is counted as made while a program compiles', () => {
         let system: { _fn(): void } | null = null;
         let atlases: ImpostorAtlases | null = null;
         const world = {
+            getCppRegistry: () => undefined,
             spawn: () => next++, insert: () => {}, despawn: () => {}, valid: () => true, has: () => false,
             get: (_: number, c: unknown) => c === MeshRenderer
                 ? { enabled: true, mesh: 1, material: 0, texture: 0, normalMap: 0, color: { r: 1, g: 1, b: 1, a: 1 }, lit: true }

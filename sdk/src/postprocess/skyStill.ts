@@ -26,7 +26,7 @@ interface Baker {
     shader: ShaderHandle;
     key: string;
     next: number;
-    filled: number;
+    frame: number;
     last: number;
     failed: boolean;
 }
@@ -34,7 +34,6 @@ interface Baker {
 const bakers = new Map<string, Baker>();
 let wanted = false;
 let frame = 0;
-const bakedFrame = new Map<string, number>();
 
 /** Whether the quality level asks for still skies to be read from their panorama (QualityProfile.stillSky). */
 export function setSkyStillWanted(on: boolean): void {
@@ -58,7 +57,7 @@ function ready(type: string, make: () => ShaderHandle): Baker | null {
         if (target) Renderer.releaseRenderTarget(target);
         return null;
     }
-    baker = { target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader, key: '', next: 0, filled: 0, last: 0, failed: false };
+    baker = { target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader, key: '', next: 0, frame: -1, last: 0, failed: false };
     bakers.set(type, baker);
     return baker;
 }
@@ -80,13 +79,14 @@ function bakeStrip(b: Baker, sky: BlendedEffect): void {
     const state = b.last ? Renderer.bakeState(b.last) : 1;
     if (state < 0) { b.failed = true; return; }
     if (state === 0) return;
+    b.last = 0;
+    if (b.next === SKY_STILL_STRIPS) return;
     for (const [name, value] of sky.uniforms) if (!UNBAKED.has(name)) Material.setUniform(b.material, name, value);
     for (const [name, c] of sky.colors) Material.setUniform(b.material, name, { x: c.r, y: c.g, z: c.b, w: c.a });
     const h = SKY_STILL_HEIGHT / SKY_STILL_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, SKY_STILL_WIDTH, h, [0, 1, 0, 0], [SKY_STILL_WIDTH, SKY_STILL_HEIGHT, 0, 0]);
     if (!b.last) { b.failed = true; return; }
-    b.next = (b.next + 1) % SKY_STILL_STRIPS;
-    b.filled = Math.min(b.filled + 1, SKY_STILL_STRIPS + 1);
+    b.next++;
 }
 
 /**
@@ -100,12 +100,14 @@ export function applySkyStill(effects: Map<string, BlendedEffect>): void {
         const b = wanted ? ready(type, make) : null;
         if (!b) { sky.uniforms.set('u_skyStillOn', 0); continue; }
         const key = keyOf(sky);
-        if (key !== b.key) { b.key = key; b.filled = 0; b.next = 0; }
-        if (b.filled <= SKY_STILL_STRIPS && bakedFrame.get(type) !== frame) {
-            bakedFrame.set(type, frame);
-            bakeStrip(b, sky);
+        // One target per type. A second view with a different sky must not
+        // restart the first view's bake or sample a panorama made for it.
+        if (b.frame !== frame) {
+            b.frame = frame;
+            if (key !== b.key) { b.key = key; b.next = 0; }
+            if (b.last || b.next < SKY_STILL_STRIPS) bakeStrip(b, sky);
         }
-        const whole = !b.failed && b.filled > SKY_STILL_STRIPS;
+        const whole = key === b.key && !b.failed && !b.last && b.next === SKY_STILL_STRIPS;
         sky.textures.set('u_skyStill', runtimeTextureRef(`skyStill:${type}`, b.texture));
         sky.uniforms.set('u_skyStillOn', whole ? 1 : 0);
     }
@@ -115,5 +117,4 @@ export function applySkyStill(effects: Map<string, BlendedEffect>): void {
 export function resetSkyStill(): void {
     for (const b of bakers.values()) if (b.target) Renderer.releaseRenderTarget(b.target);
     bakers.clear();
-    bakedFrame.clear();
 }
