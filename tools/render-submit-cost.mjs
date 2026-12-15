@@ -23,6 +23,7 @@
  * sixteenth sprite) and `gi` (lit, with 2D global illumination). A function-level profile names wasm functions only from a names build
  * (see the wasm-size notes: ESTELLA_WASM_NAMES=1 with --profiling-funcs).
  */
+import { settleRender } from './lib/renderSettle.mjs';
 import { chromium } from 'playwright';
 import { spawnSync } from 'node:child_process';
 import { writeFile, mkdir, rm } from 'node:fs/promises';
@@ -266,23 +267,7 @@ async function measure(browser, dir) {
     await page.goto(`http://127.0.0.1:${server.address().port}/?headless`, { waitUntil: 'load', timeout: 180000 });
     await page.waitForFunction(() => window.__estellaCooked?.booted, null, { timeout: Number(ARGS.wait) });
     await page.evaluate(() => window.__estellaCooked.setPaused(true));
-    const settled = await page.evaluate(async () => {
-      const c = window.__estellaCooked;
-      // Settled: nothing baking, no draw waiting on a program, something drawn, and the same draws for twenty checks running -
-      // a scene whose meshes and textures are still arriving draws fewer each frame than it will.
-      let last = -1, same = 0;
-      for (let i = 0; i < 1200; i++) {
-        await c.step(2, 1 / 60);
-        const r = c.render();
-        const draws = (r['batch.draws'] ?? 0) + (r['render.shadow.draws'] ?? 0);
-        const busy = (c.bakes?.() ?? []).length > 0 || r['render.draws.waitingForProgram'] > 0;
-        same = !busy && draws > 0 && draws === last ? same + 1 : 0;
-        last = draws;
-        if (same >= 20) return i;
-        await new Promise((r) => setTimeout(r, 30));
-      }
-      return -1;
-    });
+    const settled = await page.evaluate(settleRender);
     // --pending: the shader programs still compiling once the scene settled (a compile that never ends holds back what waits for the queue).
     if (ARGS.pending) {
       const pending = await page.evaluate(() => window.__estellaCooked.pendingPrograms?.() ?? '(this package has no pendingPrograms)');
@@ -321,6 +306,12 @@ async function measure(browser, dir) {
         await c.step(frames, 1 / 60);
         sync();
         ms.push((performance.now() - t0) / frames);
+        if (!wall) {
+          const counters = c.render();
+          if (counters['render.mesh.previewing'] || counters['render.draws.waitingForProgram']) {
+            throw new Error('Material compilation resumed during the timed samples');
+          }
+        }
         scopes.push(wall ? {} : c.costs().native);
       }
       let gl = null;
