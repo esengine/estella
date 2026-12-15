@@ -36,10 +36,11 @@ Colour pickers show the on-screen colour in both modes. In a linear project:
 
 | Colour | Stored as |
 |---|---|
+| Inline mesh `geometry.colors` and its `MeshRenderer.color` | sRGB. The batch shader converts vertex RGB to linear light before interpolation. |
 | `Sprite.color`, `Light.color` | sRGB; decoded by the engine. |
 | `MeshRenderer.color` of a resident mesh, material colours | Linear; passed to the shader unchanged. `0.25` in a scene file displays as `#89` in the picker. |
 
-Colours written to a mesh from code must be linear values.
+Use linear values when setting a resident mesh tint from code. Alpha is always coverage and skips colour conversion.
 
 ## 3D lighting level
 

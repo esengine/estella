@@ -3,6 +3,7 @@
 /**
  * @file  index.mjs — the oracle scenes as render-registry entries, and the fixture files they load.
  */
+import { BATCH_SCENES } from './batch.mjs';
 import { SIZE } from './scene.mjs';
 import { LIGHT_SCENES } from './lights.mjs';
 import { SHADOW_SCENES } from './shadows.mjs';
@@ -20,7 +21,7 @@ import { WATER_SCENES } from './water.mjs';
 import { TERRAIN_SCENES } from './terrain.mjs';
 import { HIERARCHY_SCENES } from './hierarchy.mjs';
 
-export const ORACLE = [...LIGHT_SCENES, ...SHADOW_SCENES, ...POST_SCENES, ...SKY_SCENES, ...LENS_SCENES, ...VOLUMETRIC_SCENES, ...EXPOSURE_SCENES, ...OCCLUSION_SCENES, ...REFLECTION_SCENES, ...AGX_SCENES, ...SOFT_LIGHT_SCENES, ...PBR_SCENES, ...WATER_SCENES, ...TERRAIN_SCENES, ...HIERARCHY_SCENES];
+export const ORACLE = [...LIGHT_SCENES, ...SHADOW_SCENES, ...POST_SCENES, ...SKY_SCENES, ...LENS_SCENES, ...VOLUMETRIC_SCENES, ...EXPOSURE_SCENES, ...OCCLUSION_SCENES, ...REFLECTION_SCENES, ...AGX_SCENES, ...SOFT_LIGHT_SCENES, ...PBR_SCENES, ...WATER_SCENES, ...TERRAIN_SCENES, ...HIERARCHY_SCENES, ...BATCH_SCENES];
 
 export function oraclePixelProbes(oracle, backend) {
   const backendProbes = backend === 'webgpu' ? oracle.webgpuExpect : oracle.webglExpect;

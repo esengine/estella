@@ -55,13 +55,22 @@ flat out highp float v_lightLayer;
 out float v_sdfBias;
 #endif
 
+
+vec4 batchTint(vec4 c) {
+#ifdef ES_LINEAR
+    return vec4(srgbToLinear(c.rgb), c.a);
+#else
+    return c;
+#endif
+}
+
 void main() {
 #ifdef INSTANCED
     vec3 position = vec3(a_xform.xy * a_position.x + a_xform.zw * a_position.y + a_offset, a_position.z);
-    v_color = a_color * a_tint;
+    v_color = batchTint(a_color) * batchTint(a_tint);
 #else
     vec3 position = a_position;
-    v_color = a_color;
+    v_color = batchTint(a_color);
 #endif
     gl_Position = u_projection * vec4(position, 1.0);
     gl_Position = sceneDepthRasterClip(gl_Position);
@@ -128,13 +137,7 @@ void main() {
     else if (slot == 5) texColor = texture(u_textures[5], v_texCoord);
     else if (slot == 6) texColor = texture(u_textures[6], v_texCoord);
     else texColor = texture(u_textures[7], v_texCoord);
-#ifdef ES_LINEAR
-
-
-    vec4 tint = vec4(srgbToLinear(v_color.rgb), v_color.a);
-#else
     vec4 tint = v_color;
-#endif
 #ifdef PREMULTIPLIED_COLOR
     tint.rgb *= tint.a;
 #endif
@@ -233,14 +236,23 @@ struct VSOut {
 #endif
 };
 
+
+fn batchTint(c : vec4f) -> vec4f {
+#ifdef ES_LINEAR
+    return vec4f(srgbToLinear(c.rgb), c.a);
+#else
+    return c;
+#endif
+}
+
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
 #ifdef INSTANCED
     let position = vec3f(v.a_xform.xy * v.a_position.x + v.a_xform.zw * v.a_position.y + v.a_offset, v.a_position.z);
-    out.v_color = v.a_color * v.a_tint;
+    out.v_color = batchTint(v.a_color) * batchTint(v.a_tint);
 #else
     let position = v.a_position;
-    out.v_color = v.a_color;
+    out.v_color = batchTint(v.a_color);
 #endif
     out.pos = frame.projection * vec4f(position, 1.0);
     out.pos = sceneDepthRasterClip(out.pos);
@@ -324,11 +336,7 @@ struct BatchFragmentOut {
     else if (slot == 5) { texColor = textureSampleGrad(t5, s5, v.v_texCoord, duvx, duvy); }
     else if (slot == 6) { texColor = textureSampleGrad(t6, s6, v.v_texCoord, duvx, duvy); }
     else { texColor = textureSampleGrad(t7, s7, v.v_texCoord, duvx, duvy); }
-#ifdef ES_LINEAR
-    var tint = vec4f(srgbToLinear(v.v_color.rgb), v.v_color.a);
-#else
     var tint = v.v_color;
-#endif
 #ifdef PREMULTIPLIED_COLOR
     tint = vec4f(tint.rgb * tint.a, tint.a);
 #endif
@@ -380,11 +388,11 @@ struct BatchFragmentOut {
 #else
     shown = vec4f(shown.rgb, shown.a * softClip(v.pos.xy));
 #endif
-#ifdef ES_LINEAR
+)esshader"
+    R"esshader(#ifdef ES_LINEAR
   #ifdef DISPLAY_OUTPUT
     #ifdef PREMULTIPLIED_COLOR
-)esshader"
-    R"esshader(    var result = vec4f(linearToSrgb(shown.rgb / max(shown.a, 1e-5)) * shown.a, shown.a);
+    var result = vec4f(linearToSrgb(shown.rgb / max(shown.a, 1e-5)) * shown.a, shown.a);
     #else
     var result = vec4f(linearToSrgb(shown.rgb), shown.a);
     #endif

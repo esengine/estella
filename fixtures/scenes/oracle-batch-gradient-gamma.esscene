@@ -1,0 +1,179 @@
+{
+ "version": 4,
+ "name": "oracle-batch-gradient-gamma",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 900
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "cullingMask": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Red to green",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 45,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "layer": 0,
+      "enabled": true,
+      "lit": false,
+      "geometry": {
+       "positions": [
+        -90,
+        -35,
+        90,
+        -35,
+        90,
+        35,
+        -90,
+        35
+       ],
+       "colors": [
+        1,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1
+       ],
+       "indices": [
+        0,
+        1,
+        2,
+        0,
+        2,
+        3
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Black to white",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -45,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "layer": 0,
+      "enabled": true,
+      "lit": false,
+      "geometry": {
+       "positions": [
+        -90,
+        -35,
+        90,
+        -35,
+        90,
+        35,
+        -90,
+        35
+       ],
+       "colors": [
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       "indices": [
+        0,
+        1,
+        2,
+        0,
+        2,
+        3
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

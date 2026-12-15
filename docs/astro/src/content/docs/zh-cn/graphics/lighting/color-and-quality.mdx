@@ -28,10 +28,11 @@ const app = createWebApp(module, { colorSpace: 'linear' });
 
 | 颜色 | 存储方式 |
 |---|---|
+| 内联网格的 `geometry.colors` 和 `MeshRenderer.color` | sRGB。批处理着色器先将顶点 RGB 转为线性值，再插值。 |
 | `Sprite.color`、`Light.color` | sRGB；由引擎解码。 |
 | 常驻网格的 `MeshRenderer.color`、材质颜色 | 线性；原样传给着色器。场景文件中的 `0.25` 在拾色器中显示为 `#89`。 |
 
-从代码写入网格的颜色必须是线性值。
+用代码设置常驻网格的颜色时，请传入线性值。透明度始终表示覆盖率，不参与颜色空间转换。
 
 ## 3D 光照级别
 

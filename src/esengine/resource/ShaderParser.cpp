@@ -1429,6 +1429,8 @@ fn sceneFragmentLogDepth(viewDepth : f32, clipPlanes : vec2f, prepass : bool) ->
         if (lit) { inject(kLitHeaderWGSL); inject(WATER_SUN_WGSL); }
         if (postLights) inject(kPostLightHeaderWGSL);
         if (postLights || meshShadows) inject(kSunVisibilityWGSL);
+    }
+    if (stage == ShaderStage::Fragment || (stage == ShaderStage::Vertex && parsed.name == "Batch")) {
         inject(kColorHelpersWGSL);
     }
     // The records, for a stage that names them — the same question, and the same
@@ -1560,7 +1562,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     // sRGB transfer helpers, available to every fragment stage in both modes —
     // authored bodies branch on ES_LINEAR. Exact piecewise IEC 61966-2-1, so the
     // CPU-side conversions (light/clear colors) match bit-for-bit within fp32.
-    if (stage == ShaderStage::Fragment) {
+    // Batch also decodes vertex colors before raster interpolation.
+    if (stage == ShaderStage::Fragment || (stage == ShaderStage::Vertex && parsed.name == "Batch")) {
         assembled << kColorHelpers;
         headerLines += countNewlines(kColorHelpers);
     }
