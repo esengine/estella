@@ -340,6 +340,32 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, br
     about };
 }
 
+function stillSun() {
+  const id = 'oracle-sky-still-sun';
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 52, farPlane: 5000 });
+    view.components[0] = transform([0, 0, 0]);
+    return [view,
+      mesh('Ridge', 'cube', [0, -190, -400], [10, 1.6, 0.01], [0.04, 0.06, 0.035], { lit: false }),
+      volume([{ type: 'oracleStillSun', enabled: true, uniforms: { u_intensity: 1 / 64, u_lightScene: 0 } }])];
+  });
+  // The source reaches 54 before brightness. Probe the centre, the falloff and the blue sky.
+  const expect = [[128, 128], [126, 110], [80, 128], [20, 52], [240, 100]].map(([x, y]) => {
+    const [dx, dy] = pixelDir(x, y, 0, 0, 52);
+    const glow = Math.exp(-24 * (dx * dx + dy * dy));
+    const rgb = encodeLinear8([2 + 52 * glow, 6 + 21 * glow, 12 + 3 * glow].map(c => c / 64));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  });
+  // The top patch encodes the angular pixel size. A live fallback uses the
+  // camera's footprint instead of the panorama's and must fail this check.
+  const patch = Math.PI / 1024 * 8192 / 64;
+  expect.push({ x: 0.5, y: 8 / (SIZE - 1), rgb: encodeLinear8([patch, patch, patch]), tol: 2 });
+  expect.push({ x: 0.5, y: 0.9, rgb: encodeLinear8([0.04, 0.06, 0.035]), tol: 2 });
+  return { id, doc, colorSpace: 'linear', steps: 18, play: true, msaa: 1,
+    quality: { mode: 'medium', asyncShaderCompile: false, prewarmShaders: false }, expect,
+    about: 'A still sky preserves HDR solar radiance and hue before applying brightness' };
+}
+
 function sunGlowAtHorizon(altitude = 0) {
   const id = altitude > 0 ? 'oracle-sky-visible-sun-glow-at-altitude' : 'oracle-sky-hidden-sun-glow';
   const elevation = -3, fov = 12;
@@ -3043,6 +3069,7 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
   lowQualityTwilightRidges(),
   sunAtHorizon({ id: 'oracle-sky-sea-level-sunset', altitude: 0, elevation: -0.5, size: 1, rows: [128], uniform: true }),
+  stillSun(),
   sunGlowAtHorizon(),
   sunGlowAtHorizon(55),
   sunAtHorizon({ id: 'oracle-sky-submeter-sunrise', altitude: 0.0002, elevation: 0, size: 0.2, fov: 1,

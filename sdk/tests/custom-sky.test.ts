@@ -18,13 +18,15 @@ describe('custom sky', () => {
         expect(skyEffectSource(STILL)).not.toContain('u_skyStill');
     });
 
-    it('bakes a still sky as RGBM over the capture range, a texel to the direction the reader looks it up by', () => {
+    it('bakes a still sky with a shared exponent before brightness, a texel to the direction the reader looks it up by', () => {
         const src = skyStillBakeSource({ ...STILL, still: true });
         for (const line of ['#pragma param u_bakeB vec4', '#pragma param u_glow float default(1) range(0,2)', 'esStillDir(gl_FragCoord.xy / u_bakeB.xy)',
-                            'esStillDir(v.pos.xy / mc.u_bakeB.xy)', `vec3(${CUSTOM_SKY_RANGE.toFixed(1)})`]) {
+                            'esStillDir(v.pos.xy / mc.u_bakeB.xy)', 'exp2(code * 32.0 - 8.0)']) {
             expect(src).toContain(line);
         }
         expect(src).not.toContain('u_intensity');
+        const display = skyEffectSource({ ...STILL, still: true });
+        expect(display.match(/exp2\(c\.a \* 32\.0 - 8\.0\)/g)).toHaveLength(2);
     });
 
     it('has a bake for a sky defined still, and none once it is defined again without', () => {

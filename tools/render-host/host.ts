@@ -247,6 +247,20 @@ defineSkyEffect({
     wgsl: 'fn skyRadiance(dir: vec3f, sun: vec3f, sunColor: vec3f, env: f32) -> vec3f { return vec3f(mc.u_r, mc.u_g, mc.u_b); }',
 });
 
+defineSkyEffect({
+    type: 'oracleStillSun', label: 'Still Sun', still: true,
+    glsl: `vec3 skyRadiance(vec3 d, vec3 sun, vec3 sunColor, float env) {
+        if (d.y > 0.40 && abs(d.x) < 0.05) return vec3(esSkyPixel * 8192.0);
+        float r2 = dot(d.xy, d.xy);
+        return vec3(2.0, 6.0, 12.0) + vec3(52.0, 21.0, 3.0) * exp(-24.0 * r2);
+    }`,
+    wgsl: `fn skyRadiance(d: vec3f, sun: vec3f, sunColor: vec3f, env: f32) -> vec3f {
+        if (d.y > 0.40 && abs(d.x) < 0.05) { return vec3f(esSkyPixel * 8192.0); }
+        let r2 = dot(d.xy, d.xy);
+        return vec3f(2.0, 6.0, 12.0) + vec3f(52.0, 21.0, 3.0) * exp(-24.0 * r2);
+    }`,
+});
+
 // Deliberately exceed a half-float target in only one channel before grading.
 for (const { type, over, radiance } of [
     { type: 'verifyHdrSky', over: false, radiance: '100000.0, 35000.0, 16000.0' },

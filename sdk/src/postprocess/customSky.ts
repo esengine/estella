@@ -103,20 +103,26 @@ fn esStillDir(uv : vec2f) -> vec3f {
     let s = sin(theta);
     return vec3f(-s * sin(phi), cos(theta), s * cos(phi));
 }`;
+// The display cache stores light *before* brightness, unlike the RGBM environment
+// capture. Give RGBA8 a shared exponent from -8 to +24. Round it up to the
+// stored byte before scaling RGB, so decoding recovers the same multiplier.
+const stillScale = (alpha: string) => `exp2(${alpha} * 32.0 - 8.0)`;
+const stillExponent = 'ceil(clamp((log2(max(peak, 1.0 / 256.0)) + 8.0) / 32.0, 0.0, 1.0) * 255.0) / 255.0';
+
 const STILL_READ_GLSL = `${STILL_MAP_GLSL}
 vec3 esStillRadiance(vec3 d) {
     vec4 c = textureLod(u_skyStill, esStillUv(d), 0.0);
-    return c.rgb * c.a * ${CUSTOM_SKY_RANGE.toFixed(1)};
+    return c.rgb * ${stillScale('c.a')};
 }`;
 const STILL_READ_WGSL = `${STILL_MAP_WGSL}
 fn esStillRadiance(d : vec3f) -> vec3f {
     let c = textureSampleLevel(u_skyStill, u_skyStill_s, esStillUv(d), 0.0);
-    return c.rgb * c.a * ${CUSTOM_SKY_RANGE.toFixed(1)};
+    return c.rgb * ${stillScale('c.a')};
 }`;
 
 /**
  * The shader that draws a still sky into its panorama (skyStill.ts): the author's function for the direction a texel stands for, without
- * Brightness, as RGBM over the capture's range. The sun is `u_bakeA`, the panorama's size `u_bakeB`.
+ * Brightness, with a shared exponent in alpha. The sun is `u_bakeA`, the panorama's size `u_bakeB`.
  */
 export function skyStillBakeSource(src: SkyEffectSource): string {
     const params = [
@@ -126,7 +132,6 @@ export function skyStillBakeSource(src: SkyEffectSource): string {
         ...(src.colors ?? []).map(colorPragma),
         ...Object.keys(src.textures ?? {}).map((name) => `#pragma param ${name} texture default(black)`),
     ].join('\n');
-    const range = CUSTOM_SKY_RANGE.toFixed(1);
     return `#pragma shader "Sky ${src.label} Still"
 #pragma version 300 es
 #pragma domain PostProcess
@@ -149,10 +154,10 @@ ${STILL_MAP_GLSL}
 void main() {
     esSkyPixel = 3.14159265 / u_bakeB.y;
     vec3 sun = normalize(u_bakeA.xyz);
-    vec3 c = clamp(skyRadiance(esStillDir(gl_FragCoord.xy / u_bakeB.xy), sun, vec3(1.0), 0.0), vec3(0.0), vec3(${range}));
-    float m = clamp(max(max(c.r, c.g), max(c.b, 1e-6)) / ${range}, 1.0 / 255.0, 1.0);
-    m = ceil(m * 255.0) / 255.0;
-    fragColor = vec4(c / (m * ${range}), m);
+    vec3 c = max(skyRadiance(esStillDir(gl_FragCoord.xy / u_bakeB.xy), sun, vec3(1.0), 0.0), vec3(0.0));
+    float peak = max(max(c.r, c.g), c.b);
+    float code = ${stillExponent};
+    fragColor = vec4(c / max(${stillScale('code')}, peak), code);
 }
 #pragma end
 
@@ -166,10 +171,10 @@ ${STILL_MAP_WGSL}
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
     esSkyPixel = 3.14159265 / mc.u_bakeB.y;
     let sun = normalize(mc.u_bakeA.xyz);
-    let c = clamp(skyRadiance(esStillDir(v.pos.xy / mc.u_bakeB.xy), sun, vec3f(1.0), 0.0), vec3f(0.0), vec3f(${range}));
-    var m = clamp(max(max(c.r, c.g), max(c.b, 1e-6)) / ${range}, 1.0 / 255.0, 1.0);
-    m = ceil(m * 255.0) / 255.0;
-    return vec4f(c / (m * ${range}), m);
+    let c = max(skyRadiance(esStillDir(v.pos.xy / mc.u_bakeB.xy), sun, vec3f(1.0), 0.0), vec3f(0.0));
+    let peak = max(max(c.r, c.g), c.b);
+    let code = ${stillExponent};
+    return vec4f(c / max(${stillScale('code')}, peak), code);
 }
 #pragma end
 `;
