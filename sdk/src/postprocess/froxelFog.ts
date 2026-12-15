@@ -152,6 +152,7 @@ void main() {
 #pragma param u_prevViewProjection3 color default(0,0,0,1)`)}
 ${RAY_START_GLSL}
 ${VIEW_RAY_DIRECTION_GLSL}
+${FOG_ORTHO_OFFSET_GLSL}
 
 vec3 heldSlice(int slice, vec2 uv, ivec2 cells) {
     vec2 c = clamp(uv * vec2(cells) - 0.5, vec2(0.0), vec2(cells) - 1.0);
@@ -166,20 +167,43 @@ vec3 heldSlice(int slice, vec2 uv, ivec2 cells) {
     return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
 
-bool history(vec3 pos, ivec2 cells, out vec3 held) {
+bool history(ivec2 pixel, vec2 centreUv, int layer, ivec2 cells, out vec3 held) {
     held = vec3(0.0);
     if (u_historyValid < 0.5 || u_froxelHistoryReset > 0.5) return false;
     mat4 m = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
-    vec4 clip = m * vec4(pos, 1.0);
+    // History stores engine clip depth (-1..1). Match the uploaded matrix
+    // before taking a difference, including the WebGPU depth remap.
+    if (sceneClipNearZ() == 0.0) {
+        for (int i = 0; i < 4; ++i) m[i].z = (m[i].z + m[i].w) * 0.5;
+    }
+    // The froxel grid is unchanged. Its centre maps to the same texel, even
+    // when the spacing between representable world positions spans many cells.
+    if (all(equal(m[0], u_projection[0])) && all(equal(m[1], u_projection[1]))
+        && all(equal(m[2], u_projection[2])) && all(equal(m[3], u_projection[3]))) {
+        held = readRadiance(texelFetch(u_feedback, pixel, 0));
+        return true;
+    }
+    vec3 rw = vec3(m[0][3], m[1][3], m[2][3]);
+    bool ortho = dot(rw, rw) == 0.0;
+    if (ortho != (u_camera.w <= 0.5)) return false;
+    // Project the eye and the short ray separately. The perspective eye has
+    // zero clip x, y and w. An orthographic ray starts at the screen centre.
+    vec3 origin = viewRayOrigin(vec2(0.5));
+    vec3 span = esViewRayDirection(centreUv) * sliceCentre(layer);
+    vec4 base = vec4(0.0);
+    if (ortho) {
+        span += fogOrthoOffset(centreUv * 2.0 - 1.0);
+        base.w = 1.0;
+    }
+    vec4 clip = base + (m - u_projection) * vec4(origin, 1.0) + m * vec4(span, 0.0);
     if (clip.w <= 1e-4) return false;
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return false;
     vec3 rx = vec3(m[0][0], m[1][0], m[2][0]);
     vec3 ry = vec3(m[0][1], m[1][1], m[2][1]);
-    vec3 rw = vec3(m[0][3], m[1][3], m[2][3]);
     float depth;
-    if (dot(rw, rw) == 0.0) {
-        // Orthographic clip z measures signed distance from the camera plane at z = 0.
+    if (ortho) {
+        // Only the change from the centre plane enters clip.z, independent of clip range.
         vec3 rz = vec3(m[0][2], m[1][2], m[2][2]);
         float scale = length(rz);
         if (scale == 0.0 || clip.z < 0.0) return false;
@@ -187,8 +211,9 @@ bool history(vec3 pos, ivec2 cells, out vec3 held) {
     } else {
         float det = dot(rx, cross(ry, rw));
         if (abs(det) < 1e-12) return false;
-        vec3 eye = -(m[3][0] * cross(ry, rw) + m[3][1] * cross(rw, rx) + m[3][3] * cross(rx, ry)) / det;
-        depth = distance(pos, eye);
+        // Solve directly for the displacement from the previous eye.
+        vec3 ray = (clip.x * cross(ry, rw) + clip.y * cross(rw, rx) + clip.w * cross(rx, ry)) / det;
+        depth = length(ray);
     }
     int last = sliceCount() - 1;
     if (depth > boundary(last + 1)) return false;
@@ -228,8 +253,7 @@ void main() {
     vec3 light = current;
     vec3 held;
     vec2 centreUv = (vec2(cell) + 0.5) / vec2(cells);
-    vec3 centre = viewRayOrigin(centreUv) + esViewRayDirection(centreUv) * sliceCentre(slice);
-    if (u_blend < 1.0 && history(centre, cells, held)) {
+    if (u_blend < 1.0 && history(p, centreUv, slice, cells, held)) {
         vec3 room = (hi - lo) * 0.25;
         light = mix(clamp(held, max(lo - room, vec3(0.0)), hi + room), current, u_blend);
     }

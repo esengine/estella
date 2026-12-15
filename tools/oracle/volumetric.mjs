@@ -1541,8 +1541,8 @@ function froxelDistantCamera() {
     about: 'Froxel fog preserves slant range for both extinction and scattered light far from the world origin' };
 }
 
-function froxelDistantOrthographic() {
-  const id = 'oracle-froxel-distant-orthographic';
+function froxelDistantOrthographic(history = false) {
+  const id = 'oracle-froxel-distant-orthographic' + (history ? '-history' : '');
   const eyeX = 2 ** 29, depth = 8, density = 0.02;
   const doc = scene(id, () => {
     const view = camera({ orthoSize: 48, nearPlane: -1000, farPlane: 1000 });
@@ -1552,7 +1552,7 @@ function froxelDistantOrthographic() {
       mesh('Wall', 'cube', [eyeX, 0, -depth - 1], [4, 4, 0.02], [0, 0, 0], { lit: false }),
       lamp([eyeX, 0, 0], 1, [0, 0, 1], { radius: 20, innerRadius: 16 }),
       volume([{ type: 'froxelFog', enabled: true, uniforms: {
-        u_density: density, u_near: 1, u_far: 128, u_blend: 1, u_anisotropy: 0,
+        u_density: density, u_near: 1, u_far: 128, u_blend: history ? 0.1 : 1, u_anisotropy: 0,
       } }]),
     ];
   });
@@ -1562,6 +1562,17 @@ function froxelDistantOrthographic() {
   const expect = [-27, 0, 27].map(x => ({
     x: 0.5 + x / 96, y: 0.5, rgb: encodeLinear8([0, 0, x === 0 ? blue : 0]), tol: 3,
   }));
+  if (history) {
+    // The light stops at radius 20. Even with bilinear filtering, the rays at
+    // +/-24 should stay dark. Rounding the history position to eyeX smears the core here.
+    for (const x of [-24, 24]) expect.push({ x: 0.5 + x / 96, y: 0.5, rgb: [0, 0, 0], tol: 10 });
+    // Move one unit on the final frame so the resolve must reproject as well.
+    const move = { entity: doc.entities[0].id, component: 'Transform', key: 'position' };
+    const setField = [{ ...move, value: { x: eyeX, y: 1, z: 0 }, steps: 31 },
+      { ...move, value: { x: eyeX, y: 0, z: 0 }, steps: 1 }];
+    return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, setField, expect,
+      about: 'Temporal fog keeps the local light footprint intact far from the world origin' };
+  }
   return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, expect,
     about: 'Orthographic froxels retain their lateral offsets from a local lamp far from the world origin' };
 }
@@ -1727,6 +1738,7 @@ export const VOLUMETRIC_SCENES = [
   froxelTransmission(true, 0.00003),
   froxelDistantCamera(),
   froxelDistantOrthographic(),
+  froxelDistantOrthographic(true),
   froxelOrthographicPlane(),
   froxelGridCut(),
   froxelAfterUpscaling(),
