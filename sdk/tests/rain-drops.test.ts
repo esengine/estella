@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it, vi } from 'vitest';
-import { buildRainDrops, rainFall, snowFall, splashFall, RainCover, RAIN_DROPS_SHADER } from '../src/postprocess/rainDrops';
+import { buildRainDrops, drawsPrecipitation, rainFall, snowFall, splashFall, RainCover, RAIN_DROPS_SHADER } from '../src/postprocess/rainDrops';
 import { MeshChannel } from '../src/asset/meshFormat';
 import { Material } from '../src/render/material';
 import { engineApi, setNativeEngineApi } from '../src/ecs/bridge/engineApi';
@@ -118,6 +118,20 @@ describe('the 3D rain\'s drops', () => {
         const snow = snowFall(effect({ u_snowfall: 1, u_flakeSize: 0.1 }), 0, 1);
         expect(snow.width).toBeCloseTo(0.1, 9);
         expect([snow.color, snow.texture]).toEqual(['u_flakeColor', 'u_flakeTexture']);
+    });
+
+    it('skips invisible draws without suppressing the precipitation feeding splashes', () => {
+        const weather = effect({ u_intensity: 2, u_streakBrightness: 0, u_splashSize: 0.05, u_snowfall: 1 });
+        const drops = rainFall(weather, 0, 100);
+        expect(drawsPrecipitation(drops)).toBe(false);
+        expect(drops.share).toBe(1);
+        expect(drawsPrecipitation(splashFall(weather, drops, 100))).toBe(true);
+        expect(drawsPrecipitation(snowFall(weather, 0, 100))).toBe(true);
+        expect(drawsPrecipitation(rainFall(effect({ u_streakWidth: 0 }), 0, 100))).toBe(false);
+        expect(drawsPrecipitation(snowFall(effect({ u_snowfall: 1, u_flakeBrightness: 0 }), 0, 100))).toBe(false);
+        expect(drawsPrecipitation(splashFall(effect({ u_splashSize: 0.05, u_splashBrightness: 0 }), drops, 100))).toBe(false);
+        expect(drawsPrecipitation(rainFall(effect({ u_intensity: 0 }), 0, 100))).toBe(false);
+        expect(drawsPrecipitation(rainFall(effect({}), 0, 100))).toBe(true);
     });
 
     it('throw splashes where the drops fall, as many droplets, as fast and as long as the effect says, and none at size 0', () => {

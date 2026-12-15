@@ -14,6 +14,7 @@ import { worldGravity, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { Assets } from '../asset/AssetPlugin';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
+import { SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 import { BlendMode } from '../render/blend';
 import { deviceGeneration } from '../render/renderer';
 import { periodicRenderPhase, submittedRenderOrigin } from '../render/renderOrigin';
@@ -43,6 +44,7 @@ const SHUTTER_PER_LENGTH = 0.1;
 export const RAIN_DROPS_SHADER = `#pragma shader "Rain Drops"
 #pragma version 300 es
 #pragma domain Unlit
+#pragma feature ES_LOG_SCENE_DEPTH
 // The eye (xyz) and half the box's width (w); how far the drops have moved since the start, within the box (xyz), and its height (w);
 // how far the box reaches below the eye.
 #pragma param u_rainEye vec4 default(0,0,0,1500)
@@ -211,6 +213,7 @@ void main() {
         a = across * across * along * u_rainShape.z;
     }
     if (a < 0.002) discard;
+${SCENE_LOG_DEPTH_GLSL}
     fragColor = vec4(u_rainTint.rgb * sprite.rgb, a);
 }
 #pragma end
@@ -268,6 +271,11 @@ const leanToward = (windDirection: number, lean: number, down: number): [number,
     const a = (windDirection * Math.PI) / 180;
     return [Math.sin(a) * lean, -down, Math.cos(a) * lean];
 };
+
+/** Only the draw is optional. Hidden streaks can still feed splashes and water ripples. */
+export function drawsPrecipitation(fall: RainFall): boolean {
+    return fall.share > 0 && fall.width > 0 && fall.brightness > 0;
+}
 
 /** The drops' fall from the rain effect's values: terminal velocity at the default speed, leaned by the wind toward `windDirection` degrees. */
 export function rainFall(effect: Pick<ViewRain['effect'], 'uniforms'>, windDirection: number, unitsPerMetre: number): RainFall {
@@ -479,7 +487,7 @@ export function rainDropsSystem(app: App) {
         setPrecipitation(drops && drops.share > 0
             ? { intensity: drops.intensity, velocity: drops.velocity, ring: precipitationRing((name) => rain!.effect.uniforms.get(name)) }
             : null);
-        if (!rain || !falls.some((f) => f.share > 0)) { layers.forEach(letGo); return; }
+        if (!rain || !falls.some(drawsPrecipitation)) { layers.forEach(letGo); return; }
         const currentGeneration = deviceGeneration();
         if (currentGeneration !== generation) {
             // A lost device took the mesh and the cover's wrapper with it.
@@ -515,7 +523,7 @@ export function rainDropsSystem(app: App) {
         const density = precipitationDensity(drops!.intensity);
         layers.forEach((layer, i) => {
             const fall = falls[i]!;
-            if (fall.share <= 0) { letGo(layer); return; }
+            if (!drawsPrecipitation(fall)) { letGo(layer); return; }
             const material = layer.material;
             if (!layer.entity || !app.world.valid(layer.entity)) {
                 layer.entity = app.world.spawn(layer.name);

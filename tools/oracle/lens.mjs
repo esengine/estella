@@ -371,6 +371,29 @@ function rainSubpixelGlint(betweenPixels) {
     about: 'A narrow wet highlight accounts for the perspective view direction across the pixel' };
 }
 
+function rainWideDepth() {
+  const id = 'oracle-rain-wide-depth';
+  const doc = scene(id, () => {
+    const view = eye(false, 900, { nearPlane: 0.00001, farPlane: 5000, clearFlags: 3 });
+    view.components[0] = transform([0, 0, 0], axisAngle([0, 1, 0], 0));
+    const panel = (angle, color) => {
+      const wall = mesh('Panel ' + angle, 'cube', [0, 0, -900], [9, 9, 0.01], color, { lit: false, castShadows: false });
+      wall.components[0].data.rotation = axisAngle([0, 1, 0], angle);
+      return wall;
+    };
+    return [view, panel(5, [0.3, 0, 0]), panel(-5, [0, 0, 0.3]),
+      volume([fx('rain', { u_intensity: 2, u_wetness: 0, u_streakBrightness: 1 })])];
+  });
+  // The two panels cross at the centre. At this clip ratio ordinary depth
+  // rounds both faces to the same value. Bright drops must still show over them.
+  const half = SIZE * SIZE / 2;
+  return { id, doc, colorSpace: 'linear', msaa: 1, steps: 12,
+    quality: { mode: 'off', asyncShaderCompile: false }, counters: { 'render.depth.logarithmic': 1 },
+    count: [[0.3, 0, 0], [0, 0, 0.3]].map(color => ({
+      rgb: encodeLinear8(color), tol: 2, atLeast: Math.floor(half * 0.65), atMost: Math.floor(half * 0.99),
+    })), about: 'Rain preserves logarithmic depth where two panels cross and falls visibly in front of both' };
+}
+
 /**
  * Falling rain is drops in the world (sdk/src/postprocess/rainDrops.ts), drawn in the scene with its depth.
  *   - hidden: a slab 20 units under a perspective eye fills the view. Behind it every drop is hidden by the depth test, and in front of it
@@ -1550,6 +1573,7 @@ export const LENS_SCENES = [
   rainGlint({ id: 'oracle-rain-wet-glint-cloud-shadow', clouds: true }),
   rainSubpixelGlint(false),
   rainSubpixelGlint(true),
+  rainWideDepth(),
   rainHidden({ id: 'oracle-rain-hidden-perspective' }),
   rainSheltered('oracle-rain-sheltered-ortho'),
   rainFalls({ id: 'oracle-rain-falls-perspective', ortho: false }),
