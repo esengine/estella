@@ -464,20 +464,38 @@ export interface LandHorizon { side: number; ways: Float32Array[] }
 export function landHorizon(h: Float32Array, n: number, cellX: number, cellZ: number): LandHorizon {
     const side = workSide(n, 513), f = (n - 1) / (side - 1), H = shrinkGrid(h, n, side), cx = cellX * f, cz = cellZ * f;
     const ways = Array.from({ length: HORIZON_WAYS }, () => new Float32Array(side * side)), each = SKY_RAYS / HORIZON_WAYS;
+    const rise = new Float32Array(H.length);
     for (let r = 0; r < SKY_RAYS; r++) {
-        // The two rays of a way stand a sixteenth of a turn either side of it.
-        const turn = ((r + 0.5) / SKY_RAYS) * Math.PI * 2 - Math.PI / HORIZON_WAYS, dx = Math.cos(turn), dz = Math.sin(turn), run = Math.hypot(dx * cx, dz * cz);
-        const into = ways[Math.floor(r / each)]!;
-        for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
-            const here = H[j * side + i]!;
-            let rise = 0;
-            for (const s of SKY_STEPS) {
-                const a = Math.round(i + dx * s), b = Math.round(j + dz * s);
-                if (a < 0 || b < 0 || a >= side || b >= side) break;
-                const t = (H[b * side + a]! - here) / (run * s);
-                if (t > rise) rise = t;
+        // Compass angles are in world space. Step one cell along the dominant
+        // grid axis so the other coordinate only needs a linear interpolation.
+        const turn = ((r + 0.5) / SKY_RAYS) * Math.PI * 2 - Math.PI / HORIZON_WAYS;
+        const dx = Math.cos(turn) / cx, dz = Math.sin(turn) / cz;
+        const alongX = Math.abs(dx) >= Math.abs(dz);
+        const major = alongX ? dx : dz, minor = (alongX ? dz : dx) / Math.abs(major);
+        const stride = alongX ? side : 1;
+        rise.fill(0);
+        for (const step of SKY_STEPS) {
+            if (step >= side) break;
+            const along = Math.sign(major) * step, across = minor * step;
+            const x = alongX ? along : across, z = alongX ? across : along;
+            // Only visit origins whose ray still lies inside the height field.
+            const left = Math.max(0, -Math.floor(x)), right = side - Math.max(0, Math.ceil(x));
+            const top = Math.max(0, -Math.floor(z)), bottom = side - Math.max(0, Math.ceil(z));
+            const offset = Math.floor(z) * side + Math.floor(x), blend = across - Math.floor(across);
+            const next = offset + (blend > 0 ? stride : 0), inverseRun = Math.abs(major) / step;
+            for (let j = top; j < bottom; j++) {
+                const end = j * side + right;
+                for (let k = j * side + left; k < end; k++) {
+                    const a = H[k + offset]!;
+                    const slope = (a + (H[k + next]! - a) * blend - H[k]!) * inverseRun;
+                    if (slope > rise[k]!) rise[k] = slope;
+                }
             }
-            into[j * side + i] = into[j * side + i]! + rise / Math.sqrt(1 + rise * rise) / each;
+        }
+        const into = ways[Math.floor(r / each)]!;
+        for (let k = 0; k < rise.length; k++) {
+            const slope = rise[k]!;
+            into[k] = into[k]! + slope / Math.sqrt(1 + slope * slope) / each;
         }
     }
     return { side, ways };

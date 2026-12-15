@@ -69,6 +69,21 @@ describe('where water goes', () => {
         expect(Math.abs(hollow[20 * n + 64]!)).toBeLessThan(0.01);
     });
 
+    it.each([[1, 1], [4, 1], [1, 4]])('measures compass bearings in world space on %d by %d cells', (cx, cz) => {
+        const n = 33, mid = 16, h = new Float32Array(n * n);
+        // The same plane on every grid rises half a metre east and a quarter south per metre.
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = 0.5 * i * cx + 0.25 * j * cz;
+        const { ways } = landHorizon(h, n, cx, cz);
+        const sine = (azimuth: number) => {
+            const slope = Math.max(0, 0.5 * Math.cos(azimuth) + 0.25 * Math.sin(azimuth));
+            return slope / Math.hypot(1, slope);
+        };
+        for (let k = 0; k < 8; k++) {
+            const angle = k * Math.PI / 4, offset = Math.PI / 16;
+            expect(ways[k]![mid * n + mid]).toBeCloseTo((sine(angle - offset) + sine(angle + offset)) / 2, 5);
+        }
+    });
+
     it('reads the horizon toward eight ways, and from it how much sky a place sees', () => {
         // A wall along x = 64 and beyond it high ground, with a valley forty samples wide cut down through it about x = 96.
         const n = 129, h = new Float32Array(n * n);
