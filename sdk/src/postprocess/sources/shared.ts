@@ -491,6 +491,13 @@ export function fogDepthAtSilhouetteGlsl(guide: string): string {
     // Compare the unfogged surface colours, removing coverage before comparing neighbours.
     vec4 centre = texture(${guide}, uv);
     if (centre.a <= 0.0) return 1.0;
+    // At native depth resolution, opaque 2x, 4x and 8x MSAA silhouettes
+    // cover whole eighths. Allow an 8-bit resolve step. Other opacities can
+    // come from blending, even when the adjacent wall has the same colour.
+    if (all(equal(textureSize(${guide}, 0), size))) {
+        float eighths = floor(centre.a * 8.0 + 0.5);
+        if (eighths < 1.0 || eighths > 7.0 || abs(centre.a - eighths * 0.125) > 1.0 / 255.0) return 1.0;
+    }
     vec3 colour = centre.rgb / centre.a;
     float depth = 1.0;
     float best = 0.25;
