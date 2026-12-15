@@ -8,6 +8,7 @@
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
+import { ComponentMutationReader } from '../ecs/ComponentMutationReader';
 import { defineResource } from '../ecs/resource';
 import { Camera, MeshRenderer, RuntimeOnly, Transform, getComponent, isBuiltinComponent,
     type AnyComponentDef, type MeshRendererData } from '../ecs/component';
@@ -229,6 +230,25 @@ export class ImpostorPlugin implements Plugin {
         };
 
         let settled: ReturnType<typeof atlasInputs>;
+        let mutations: ComponentMutationReader | undefined;
+        // Subscribe lazily. Static scenes need only the revision check and
+        // cores without a journal keep the complete scan on every change.
+        const onlyOtherMeshesChanged = (def: AnyComponentDef): boolean => {
+            if (!engineApi(app)?.registry_readEntityChanges) return false;
+            mutations ??= new ComponentMutationReader(world, [def, MeshRenderer], [RuntimeOnly], []);
+            const batch = mutations.read({ refreshWorld: false });
+            if (!batch) return false;
+            mutations.commit(batch);
+            // A missing or incomplete history cannot explain the changed revision.
+            if (batch.full || batch.refreshPoses || !batch.entities.size) return false;
+            for (const e of batch.entities) {
+                // Check both previous owners and potential new ones, including
+                // disabled impostors that just became eligible for an atlas.
+                if (state.given.has(e) || (world.valid(e) && world.has(e, def))) return false;
+            }
+            return true;
+        };
+
         const seen = new Set<Entity>();
         const used = new Set<ImpostorKind>();
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
@@ -244,7 +264,17 @@ export class ImpostorPlugin implements Plugin {
             const inputs = !busy && !retryAfter.size && members.length
                 ? atlasInputs(app, def, members, generation) : undefined;
             if (inputs && settled && inputs.registry === settled.registry && members === settled.members
-                && generation === settled.generation && inputs.native === settled.native && inputs.sdk === settled.sdk) return;
+                && generation === settled.generation) {
+                if (inputs.native === settled.native && inputs.sdk === settled.sdk) return;
+                if (onlyOtherMeshesChanged(def)) {
+                    settled = inputs;
+                    return;
+                }
+            } else if (mutations) {
+                // Do not retain a journal across rebakes, retries or a new query.
+                mutations.dispose();
+                mutations = undefined;
+            }
             settled = undefined;
             const compiling = busy && pendingShaders(app) > 0;
             for (const kind of state.kinds.values()) {

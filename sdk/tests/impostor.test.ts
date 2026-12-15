@@ -220,6 +220,32 @@ it('skips unchanged atlas inputs but follows SDK writes, native revisions and me
         nativeRevision++;
         await tick();
         expect(reads).toHaveBeenCalledWith(a, MeshRenderer);
+        // A core with a journal can distinguish edits to a nearby mesh from
+        // edits to the meshes sharing this atlas.
+        const unwatch = vi.fn(), watch = vi.fn(() => 7);
+        let sequence = 0;
+        Object.assign(module, {
+            registry_watchEntityChanges: watch, registry_unwatchEntityChanges: unwatch,
+            registry_entityChangeSequence: () => sequence, registry_entityChangeResetEpoch: () => 0,
+            registry_readEntityChanges: () => -1,
+            HEAPU32: new Uint32Array(16), _malloc: () => 4, _free: () => {},
+        });
+        const actor = app.world.spawn();
+        app.world.insert(actor, MeshRenderer, { mesh: 5, enabled: true });
+        await tick();
+        app.world.update(actor, MeshRenderer, m => { m.material = 10; });
+        await tick();
+        reads.mockClear();
+        app.world.update(actor, MeshRenderer, m => { m.material = 11; });
+        await tick();
+        expect(reads).not.toHaveBeenCalledWith(a, MeshRenderer);
+        // The SDK knows about the actor edit, but the native journal overflowed.
+        // A partial list cannot rule out simultaneous changes to an impostor.
+        sequence++;
+        nativeRevision++;
+        app.world.update(actor, MeshRenderer, m => { m.material = 12; });
+        await tick();
+        expect(reads).toHaveBeenCalledWith(a, MeshRenderer);
         app.world.update(a, MeshRenderer, m => { m.material = 42; });
         await tick();
         expect(assign).toHaveBeenLastCalledWith(a, 0, 0);
@@ -233,6 +259,11 @@ it('skips unchanged atlas inputs but follows SDK writes, native revisions and me
         await tick();
         expect(assign).toHaveBeenLastCalledWith(a, 0, 0);
         expect(release).toHaveBeenCalledTimes(2);
+        app.world.despawn(a);
+        app.world.despawn(b);
+        await tick();
+        expect(watch).toHaveBeenCalled();
+        expect(unwatch).toHaveBeenCalledTimes(watch.mock.calls.length);
     } finally {
         reads.mockRestore();
         create.mockRestore();
