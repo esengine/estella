@@ -13,6 +13,7 @@
 
 #include "MockGfxDevice.hpp"
 #include "esengine/renderer/draw/BatchBuilder.hpp"
+#include "esengine/renderer/draw/BatchTint.hpp"
 #include "esengine/renderer/draw/ImmediateDraw.hpp"
 #include "esengine/renderer/draw/DrawList.hpp"
 #include "esengine/renderer/store/InstanceConstants.hpp"
@@ -53,6 +54,21 @@
 #include <vector>
 
 using namespace esengine;
+
+TEST_CASE("linear batch tint matches the sRGB product for every byte pair without touching coverage") {
+    const auto& tables = mip::mipSrgbTables();
+    for (u32 a = 0; a < 256; ++a) {
+        for (u32 b = 0; b < 256; ++b) {
+            const double product = mip::srgbToLinear(a / 255.0) * mip::srgbToLinear(b / 255.0);
+            const double encoded = product <= 0.0031308 ? 12.92 * product : 1.055 * std::pow(product, 1.0 / 2.4) - 0.055;
+            const u32 expected = static_cast<u32>(std::round(encoded * 255));
+            // Red is tinted, green sees white, blue sees black. The caller owns alpha.
+            const u32 color = 0x81000000u | (a * 0x010101u);
+            const u32 tint = 0x7200FF00u | b;
+            REQUIRE(linearTintRgb(color, tint, tables) == (expected | (a << 8)));
+        }
+    }
+}
 
 TEST_CASE("presented primitives retain depth state and order until the scene pass") {
     MockGfxDevice device;

@@ -24,7 +24,7 @@
 #include "../draw/ImpostorFrames.hpp"
 #include "../draw/PlacementBounds.hpp"
 #include "../draw/MeshGeometry.hpp"
-#include "../draw/BatchBuilder.hpp"
+#include "../draw/BatchTint.hpp"
 #include "../../ecs/components/Impostor.hpp"
 #include "../../resource/Mesh.hpp"
 #include "../../resource/ShaderParser.hpp"
@@ -50,12 +50,13 @@ namespace esengine {
 
 namespace {
 // Per-channel RGBA8 multiply, for tinting per-vertex colors.
-u32 mulColor(u32 a, u32 b) {
+u32 mulColor(u32 a, u32 b, const mip::MipSrgbTables* srgb) {
+    const u32 alpha = ((a >> 24) * (b >> 24) / 255u) << 24;
+    if (srgb) return linearTintRgb(a, b, *srgb) | alpha;
     u32 r = (((a >> 0)  & 0xFF) * ((b >> 0)  & 0xFF)) / 255u;
     u32 g = (((a >> 8)  & 0xFF) * ((b >> 8)  & 0xFF)) / 255u;
     u32 bl = (((a >> 16) & 0xFF) * ((b >> 16) & 0xFF)) / 255u;
-    u32 al = (((a >> 24) & 0xFF) * ((b >> 24) & 0xFF)) / 255u;
-    return r | (g << 8) | (bl << 16) | (al << 24);
+    return r | (g << 8) | (bl << 16) | alpha;
 }
 /// Which program a draw needs: what the GEOMETRY carries and what the DRAW asked
 /// for are separate questions, so they are separate bits.
@@ -2574,14 +2575,16 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         const glm::vec3 axisX = basis[0] * scale.x;
         const glm::vec3 axisY = basis[1] * scale.y;
 
-        u32 tint = packColor(mesh.color);
-        bool tinted = tint != 0xFFFFFFFFu;
+        const u32 tint = packColor(mesh.color);
+        const bool tinted = tint != 0xFFFFFFFFu;
+        const auto* srgb = (tint & 0xFFFFFFu) != 0xFFFFFFu && resource::ShaderParser::linearColorSpace()
+            ? &mip::mipSrgbTables() : nullptr;
 
         scratch_.resize(mesh.vertices.size());
         for (usize v = 0; v < mesh.vertices.size(); ++v) {
             const auto& in = mesh.vertices[v];
             const glm::vec3 world = position + axisX * in.position.x + axisY * in.position.y;
-            scratch_[v] = { world, tinted ? mulColor(in.color, tint) : in.color, in.uv };
+            scratch_[v] = { world, tinted ? mulColor(in.color, tint, srgb) : in.color, in.uv };
         }
 
         appendIndexedBatch(buffers, draw_list, clips,

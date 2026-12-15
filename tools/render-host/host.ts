@@ -1351,6 +1351,18 @@ const api = {
         if (spacing != null && Number(spacing) > 0) grid.spacing = Number(spacing);
     },
 
+    setTriangleRows({ geometry, tint }: {
+        geometry: { positions: number[]; colors: number[]; indices: number[] };
+        tint: { r: number; g: number; b: number; a: number };
+    }): void {
+        if (!app) throw new Error('setTriangleRows before boot');
+        const held = Draw.createTriangles(geometry);
+        registerDrawCallback('verify:triangle-rows', () => {
+            Draw.triangles(geometry, { tint, transform: [1, 0, 0, 1, 0, 20] });
+            Draw.triangles(held, { tint, transform: [1, 0, 0, 1, 0, -20] });
+        }, { world: app.world });
+    },
+
     /** Draw a fixed world-space guide through the same pre-scene callback used by the editor. */
     setPreSceneGuide(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
         if (!app) throw new Error('setPreSceneGuide before boot');

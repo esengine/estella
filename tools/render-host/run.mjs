@@ -411,6 +411,10 @@ Promise.resolve(app?.whenReady()).then(async () => {
       `window.__estellaHeadless.api.loadScene(${JSON.stringify(SCENE)}, ${JSON.stringify(MANIFEST)}`
       + `${SCALE ? ', ' + JSON.stringify(JSON.parse(SCALE)) : ''})`,
     );
+    if (process.env.ESTELLA_VERIFY_TRIANGLE_ROWS) {
+      const rows = JSON.parse(process.env.ESTELLA_VERIFY_TRIANGLE_ROWS);
+      await exec(`window.__estellaHeadless.api.setTriangleRows(${JSON.stringify(rows)})`);
+    }
     if (process.env.ESTELLA_VERIFY_PRE_SCENE_GUIDE) {
       const [from, to] = JSON.parse(process.env.ESTELLA_VERIFY_PRE_SCENE_GUIDE);
       await exec(`window.__estellaHeadless.api.setPreSceneGuide(${JSON.stringify(from)}, ${JSON.stringify(to)})`);

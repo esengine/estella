@@ -11,6 +11,7 @@
 #include "../rhi/Shader.hpp"
 #include "../rhi/ShaderEmbeds.generated.hpp"
 #include "./BatchVertex.hpp"
+#include "./BatchTint.hpp"
 #include "../../resource/ShaderParser.hpp"
 #include "../../resource/ResourceManager.hpp"
 #include "../../core/Log.hpp"
@@ -634,15 +635,22 @@ void ImmediateDraw::triangles(const f32* positions, u32 vertexCount, const f32* 
     }
     useTexture(white_texture_id_);
 
+    const u32 packedTint = packColor(tint);
+    const auto* srgb = colors && (packedTint & 0xFFFFFFu) != 0xFFFFFFu && resource::ShaderParser::linearColorSpace()
+        ? &mip::mipSrgbTables() : nullptr;
     triangleVertices_.resize(vertexCount);
     for (u32 v = 0; v < vertexCount; ++v) {
         const f32 x = positions[v * 2], y = positions[v * 2 + 1];
-        const glm::vec4 colour = colors
-            ? glm::vec4(colors[v * 4], colors[v * 4 + 1], colors[v * 4 + 2], colors[v * 4 + 3]) * tint
-            : tint;
+        u32 colour = packedTint;
+        if (colors) {
+            const glm::vec4 vertex = glm::make_vec4(colors + v * 4);
+            colour = srgb
+                ? linearTintRgb(packColor(vertex), packedTint, *srgb) | packColor(0, 0, 0, vertex.a * tint.a)
+                : packColor(vertex * tint);
+        }
         triangleVertices_[v] = BatchVertex{
             {xform[0] * x + xform[2] * y + xform[4], xform[1] * x + xform[3] * y + xform[5], 0.0f},
-            packColor(colour),
+            colour,
             {0.0f, 0.0f},
         };
     }
