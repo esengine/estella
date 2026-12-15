@@ -33,10 +33,10 @@ export function updateGroundBlendProjection(): void {
         const wrap = texture && isTextureRef(texture) ? resources?.getTextureWrap?.(texture.textureId) ?? -1 : -1;
         setRuntimeMaterialUniform(material, LAYER, relative && tile > 0 && Number.isFinite(tile) ? {
             x: textureProjectionPhase(x, tile, wrap & 3),
-            // Read along u on a planet's side that faces x, along v on one that faces z; a texture that repeats both ways has one answer.
+            // World Y is S on an X-facing slope and T on a Z-facing slope. Keep both phases.
             y: textureProjectionPhase(y, tile, wrap & 3),
             z: textureProjectionPhase(z, tile, wrap >> 2),
-            w: 0,
+            w: textureProjectionPhase(y, tile, wrap >> 2),
         } : undefined);
     }
 }

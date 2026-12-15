@@ -35,10 +35,10 @@ ${SCENE_COPY_GLSL}
 ${PERIODIC_NOISE2D_GLSL}
 ${SURFACE_UP_GLSL}
 // The two world axes lying nearest across up: what is laid along the ground is read by them.
-highp vec2 groundBlendPlane(highp vec3 v, highp vec3 up) {
+highp vec2 groundBlendPlane(highp vec3 v, highp vec3 up, highp vec4 phase) {
     highp vec3 a = abs(up);
-    if (a.y >= a.x && a.y >= a.z) return v.xz;
-    return a.x >= a.z ? v.yz : v.xy;
+    if (a.y >= a.x && a.y >= a.z) return v.xz + phase.xz;
+    return a.x >= a.z ? v.yz + phase.yz : v.xy + phase.xw;
 }
 `;
 
@@ -58,7 +58,7 @@ const GLSL_SURFACE = `    float groundFade = 1.0;
         highp float above = abs(dot(viewDirection(W), groundUp)) * max(along, 0.0);
         float reach = max(u_blendDistance, u_layerReach);
         float near = 1.0 - smoothstep(8.0, 12.0, along / max(reach, 1e-3));
-        float wander = (periodicNoise2d(groundBlendPlane(W / max(u_blendNoiseScale, 0.01) + u_groundBlendNoisePhase.xyz, groundUp)) - 0.5) * u_blendNoise;
+        float wander = (periodicNoise2d(groundBlendPlane(W / max(u_blendNoiseScale, 0.01), groundUp, u_groundBlendNoisePhase.xyzy)) - 0.5) * u_blendNoise;
         if (u_blendDistance > 0.0) {
             groundFade = mix(1.0, smoothstep(0.0, 1.0, above / u_blendDistance + wander), near);
             groundBehind = texture(u_sceneColor, groundUv).rgb;
@@ -70,7 +70,7 @@ const GLSL_SURFACE = `    float groundFade = 1.0;
     if (u_vertexBlend <= 0.5) base *= v_color;
     if (layerWeight > 0.0) {
 #ifdef MESH_NORMALS
-        vec2 layerUv = u_layer2Tile > 0.0 ? groundBlendPlane(v_worldXYZ / u_layer2Tile + u_groundBlendLayerPhase.xyz, groundUp) : v_texCoord;
+        vec2 layerUv = u_layer2Tile > 0.0 ? groundBlendPlane(v_worldXYZ / u_layer2Tile, groundUp, u_groundBlendLayerPhase) : v_texCoord;
 #else
         vec2 layerUv = v_texCoord;
 #endif
@@ -131,7 +131,7 @@ const TREE_FADE_SURFACE = `    float groundFade = 1.0;
         highp float along = sceneDistance(behindAt) - distanceToEye(W);
         highp float above = abs(dot(viewDirection(W), groundUp)) * max(along, 0.0);
         float near = 1.0 - smoothstep(8.0, 12.0, along / max(u_blendDistance, 1e-3));
-        float wander = (periodicNoise2d(groundBlendPlane(W / max(u_blendNoiseScale, 0.01) + u_groundBlendNoisePhase.xyz, groundUp)) - 0.5) * u_blendNoise;
+        float wander = (periodicNoise2d(groundBlendPlane(W / max(u_blendNoiseScale, 0.01), groundUp, u_groundBlendNoisePhase.xyzy)) - 0.5) * u_blendNoise;
         groundFade = mix(1.0, smoothstep(0.0, 1.0, above / u_blendDistance + wander), near);
         groundBehind = texture(u_sceneColor, groundUv).rgb;
     }
