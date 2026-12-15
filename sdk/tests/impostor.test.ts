@@ -3,8 +3,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { bootMockApp } from './helpers/mockApp';
 import { Assets } from '../src/asset/AssetPlugin';
-import { Impostor, MeshRenderer, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
+import { Camera, Impostor, MeshRenderer, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
 import { linearColorSpace, setLinearColorSpace } from '../src/ecs/env';
+import * as renderer from '../src/render/renderer';
 import { RenderTexture } from '../src/render/renderTexture';
 import {
     impostorDecode, impostorEncode, impostorFrameDirection, impostorPictureUp, impostorKindKey, lookRotation, impostorPlugin, ImpostorAtlasesRes,
@@ -74,7 +75,7 @@ it.each([true, false])('keeps a shared atlas until its last user changes or leav
     const assign = vi.fn();
     Object.assign(module, { renderer_setImpostorAtlas: assign });
     const create = vi.spyOn(RenderTexture, 'create').mockImplementation(options => ({
-        target: 7, textureId: 12, width: options.width, height: options.height,
+        target: 7, textureId: 12, _generation: renderer.deviceGeneration(), width: options.width, height: options.height,
     } as ReturnType<typeof RenderTexture.create>));
     const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
     try {
@@ -108,5 +109,80 @@ it.each([true, false])('keeps a shared atlas until its last user changes or leav
         create.mockRestore();
         release.mockRestore();
         setLinearColorSpace(previous);
+    }
+});
+
+it('keeps failed targets off screen and lets other kinds bake before retrying', async () => {
+    const { app, module } = bootMockApp();
+    ensureBuiltinComponentsRegistered();
+    const assign = vi.fn();
+    Object.assign(module, { renderer_setImpostorAtlas: assign });
+    const target = (id: number, textureId: number) => ({
+        target: id, textureId, _generation: renderer.deviceGeneration(),
+    } as ReturnType<typeof RenderTexture.create>);
+    const create = vi.spyOn(RenderTexture, 'create')
+        .mockReturnValueOnce(target(0, 0))
+        .mockReturnValueOnce(target(7, 0))
+        .mockReturnValue(target(8, 22));
+    const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
+    try {
+        app.insertResource(Assets, { readMeshData: async () => ({
+            aabbMin: [-1, -1, -1], aabbMax: [1, 1, 1],
+        }) } as never);
+        app.addPlugin(impostorPlugin);
+        const objects = [app.world.spawn(), app.world.spawn(), app.world.spawn()];
+        objects.forEach((e, index) => {
+            app.world.insert(e, MeshRenderer, { mesh: index + 1, enabled: true });
+            app.world.insert(e, Impostor, { enabled: true, frames: 2 });
+        });
+        for (let i = 0; i < 2; i++) {
+            await app.tick(1 / 60);
+            expect([...app.world.getEntitiesWithComponents([Camera])]).toHaveLength(0);
+        }
+        expect(release).toHaveBeenCalledWith(expect.objectContaining({ target: 7 }));
+        for (let i = 0; i < 6; i++) await app.tick(1 / 60);
+        expect(create).toHaveBeenCalledTimes(3);
+        expect(assign).toHaveBeenCalledTimes(1);
+        expect(assign).toHaveBeenCalledWith(objects[2], 22, 2);
+        create.mockReturnValueOnce(target(9, 23)).mockReturnValueOnce(target(10, 24));
+        for (let i = 0; i < 60; i++) await app.tick(1 / 60);
+        expect(assign).toHaveBeenCalledWith(objects[0], 23, 2);
+        expect(assign).toHaveBeenCalledWith(objects[1], 24, 2);
+    } finally {
+        create.mockRestore();
+        release.mockRestore();
+    }
+});
+
+it('waits for two fresh frames when a device rebuild interrupts the bake', async () => {
+    const { app, module } = bootMockApp();
+    ensureBuiltinComponentsRegistered();
+    const assign = vi.fn();
+    Object.assign(module, { renderer_setImpostorAtlas: assign });
+    const generation = vi.spyOn(renderer, 'deviceGeneration').mockReturnValue(1);
+    const create = vi.spyOn(RenderTexture, 'create').mockReturnValue({
+        target: 5, textureId: 6, _generation: 1,
+    } as ReturnType<typeof RenderTexture.create>);
+    try {
+        app.insertResource(Assets, { readMeshData: async () => ({
+            aabbMin: [-1, -1, -1], aabbMax: [1, 1, 1],
+        }) } as never);
+        app.addPlugin(impostorPlugin);
+        const e = app.world.spawn();
+        app.world.insert(e, MeshRenderer, { mesh: 3, enabled: true });
+        app.world.insert(e, Impostor, { enabled: true, frames: 2 });
+        await app.tick(1 / 60);
+        await app.tick(1 / 60);
+        generation.mockReturnValue(2);
+        await app.tick(1 / 60);
+        await app.tick(1 / 60);
+        expect(assign).not.toHaveBeenCalled();
+        expect([...app.world.getEntitiesWithComponents([Camera])]).toHaveLength(4);
+        await app.tick(1 / 60);
+        expect(assign).toHaveBeenCalledWith(e, 6, 2);
+        expect([...app.world.getEntitiesWithComponents([Camera])]).toHaveLength(0);
+    } finally {
+        generation.mockRestore();
+        create.mockRestore();
     }
 });

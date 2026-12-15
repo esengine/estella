@@ -16,6 +16,7 @@ import { Assets } from '../asset/AssetPlugin';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { RENDER_PASS_DATA, RenderTexture, type RenderTextureHandle } from './renderTexture';
 import { setCameraClearColor } from '../camera/cameraClear';
+import { deviceGeneration, DeviceStatus, getDeviceStatus } from './renderer';
 import { pendingShaders } from './shaderWarmup';
 import type { Entity } from '../types';
 import type { ImpostorData } from '../ecs/component.generated';
@@ -124,6 +125,7 @@ export class ImpostorPlugin implements Plugin {
         // One kind at a time: every copy stands at the same place on the same layer, and two being photographed together would be
         // in each other's pictures. It also spreads the cost of a scene with many kinds over its first frames.
         let busy = false;
+        const retryAfter = new Map<string, number>();
 
         const handOver = (entity: Entity, kind: ImpostorKind | null): void => {
             engineApi(app)?.renderer_setImpostorAtlas?.(entity as number, kind?.target?.textureId ?? 0, kind?.frames ?? 0);
@@ -132,11 +134,18 @@ export class ImpostorPlugin implements Plugin {
         const startBake = async (key: string, mr: MeshRendererData, imp: ImpostorData): Promise<void> => {
             const kind: ImpostorKind = { target: null, frames: Math.max(2, Math.min(16, Math.round(imp.frames))), cameras: [], copy: null, since: -1, ready: false };
             state.kinds.set(key, kind);
+            const defer = (): void => {
+                // A failed kind must not monopolize the single bake slot every frame.
+                retryAfter.set(key, frame + 60);
+                state.kinds.delete(key);
+                busy = false;
+            };
             const mesh = app.hasResource(Assets) ? await app.getResource(Assets).readMeshData(mr.mesh) : null;
-            if (!mesh) { state.kinds.delete(key); busy = false; return; }
+            if (!mesh) return defer();
+            if (getDeviceStatus() !== DeviceStatus.Live) { state.kinds.delete(key); busy = false; return; }
             const centre: Vec3 = [(mesh.aabbMin[0] + mesh.aabbMax[0]) / 2, (mesh.aabbMin[1] + mesh.aabbMax[1]) / 2, (mesh.aabbMin[2] + mesh.aabbMax[2]) / 2];
             const radius = Math.hypot(mesh.aabbMax[0] - mesh.aabbMin[0], mesh.aabbMax[1] - mesh.aabbMin[1], mesh.aabbMax[2] - mesh.aabbMin[2]) / 2;
-            if (!(radius > 0)) { state.kinds.delete(key); busy = false; return; }
+            if (!(radius > 0)) return defer();
 
             const side = Math.max(128, Math.min(4096, Math.round(imp.resolution)));
             // Keep radiance above 1 until the screen camera tone maps it. RenderTarget
@@ -144,6 +153,13 @@ export class ImpostorPlugin implements Plugin {
             kind.target = RenderTexture.create({
                 width: side, height: side, depth: true, filter: 'linear', floatColor: linearColorSpace(),
             });
+
+            // Target zero is the screen. Never send bake cameras there or draw
+            // into a target that has no colour attachment to sample.
+            if (!kind.target.target || !kind.target.textureId) {
+                RenderTexture.release(kind.target);
+                return defer();
+            }
 
             // The copy: the mesh as it looks, alone on the bake layer, unturned and at its own size.
             const copy = world.spawn();
@@ -197,9 +213,18 @@ export class ImpostorPlugin implements Plugin {
             if (!def) return;
             // Pictures set up two frames ago have been drawn: the cameras go, and the atlas is the kind's. Not while a shader compiles,
             // when the draws it is for are left out or stood in for: the atlas is taken once, so the cameras stay until it is done.
-            const compiling = pendingShaders(app) > 0;
+            if (state.kinds.size && getDeviceStatus() !== DeviceStatus.Live) return;
+            const generation = state.kinds.size ? deviceGeneration() : 0;
+            for (const [key, until] of retryAfter) if (frame >= until) retryAfter.delete(key);
+            const compiling = busy && pendingShaders(app) > 0;
             for (const kind of state.kinds.values()) {
                 if (kind.ready || kind.since < 0) continue;
+                // A rebuild keeps the handle but loses the pixels. Give an
+                // interrupted bake two fresh frames on the restored device.
+                if (kind.target && kind.target._generation !== generation) {
+                    kind.since = frame;
+                    kind.target._generation = generation;
+                }
                 if (compiling) kind.since = frame;
                 else if (frame - kind.since >= 2) finish(kind);
             }
@@ -212,10 +237,12 @@ export class ImpostorPlugin implements Plugin {
                 const key = impostorKindKey(mr, imp);
                 const kind = state.kinds.get(key);
                 if (!kind) {
-                    if (!busy) { busy = true; void startBake(key, mr, imp); }
+                    if (!busy && !retryAfter.has(key)) { busy = true; void startBake(key, mr, imp); }
                     continue;
                 }
-                if (!kind.ready) continue;
+                // Drop empty restored atlases through the usual detach/release
+                // path. The next pass rebakes one kind at a time.
+                if (!kind.ready || kind.target?._generation !== generation) continue;
                 // Leave the mesh visible while a replacement atlas is baking.
                 seen.add(e);
                 used.add(kind);
