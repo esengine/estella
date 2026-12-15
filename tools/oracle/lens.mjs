@@ -204,14 +204,17 @@ function depthlessSpriteFog(effect) {
 
 function spriteBesideFoggedWall() {
   const id = 'oracle-sprite-fog-msaa-wall';
+  const cards = [0.25, 0.5, 0.75, 0.9];
   const doc = scene(id, () => {
     const view = camera({ orthoSize: 128, clearFlags: 3, farPlane: 1000 });
     view.components[0] = transform([0, 0, 0]);
     const wall = mesh('Wall', 'cube', [64, 0, -401], [1.28, 2, 0.02], [1, 0, 0], { lit: false });
-    const card = entity('Sprite', [transform([-48, 0, -100]), {
-      type: 'Sprite', data: { size: { x: 96, y: 120 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a: 0.9 } },
-    }]);
-    return [view, wall, card, volume([
+    const sprites = cards.map((a, i) => entity('Sprite ' + a, [transform([-48, 72 - i * 48, -100]), {
+      type: 'Sprite', data: { size: { x: 96, y: 40 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a } },
+    }]));
+    // A real half-covered wall edge at the same column as the blended sprites.
+    const lip = mesh('Wall lip', 'cube', [31.5, 112, -401], [0.64, 0.16, 0.02], [1, 0, 0], { lit: false });
+    return [view, wall, lip, ...sprites, volume([
       fx('skyAtmosphere', { u_sunBrightness: 0, u_intensity: 0, u_clouds: 0, u_stars: 0, u_moon: 0 }),
       fx('heightFog', { u_density: 0.02, u_heightFalloff: 0, u_skyFog: 1, u_skyFogDistance: 400, u_inscatter: 0 },
         { u_fogColor: { r: 0, g: 0, b: 1, a: 1 } }),
@@ -219,8 +222,9 @@ function spriteBesideFoggedWall() {
   });
   // The two sides have the same unpremultiplied red. Only the right side writes depth.
   const fog = 1 - Math.exp(-8);
-  const expect = [126, 127, 128, 129].map(x => ({ x: x / 255, y: 0.5,
-    rgb: encodeLinear8(x < 128 ? [0.9, 0, 0.1 * fog] : [1 - fog, 0, fog]), tol: 4 }));
+  const expect = cards.flatMap((a, i) => [126, 127, 128, 129].map(x => ({ x: x / 255, y: (56 + i * 48) / 255,
+    rgb: encodeLinear8(x < 128 ? [a, 0, (1 - a) * fog] : [1 - fog, 0, fog]), tol: 4 })));
+  expect.push({ x: 127 / 255, y: 16 / 255, rgb: encodeLinear8([0.5 * (1 - fog), 0, fog]), tol: 4 });
   return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 12, expect,
     about: 'A translucent sprite does not borrow depth from an adjacent wall of the same colour' };
 }

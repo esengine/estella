@@ -486,7 +486,28 @@ export const SKY_FOG_LAYERS_PARAMS = `#pragma param u_skySource texture default(
 
 /** Recover a surface depth when a multisample resolve selected a clear sample. */
 export function fogDepthAtSilhouetteGlsl(guide: string): string {
-    return `float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
+    return `bool matchingFogBlend(ivec2 at, ivec2 size, vec4 centre) {
+    if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, size))) return false;
+    if (texelFetch(u_sceneDepth, at, 0).r < 1.0) return false;
+    vec4 sampleColour = texelFetch(${guide}, at, 0);
+    return all(lessThanEqual(abs(sampleColour - centre), vec4(1.0 / 255.0)));
+}
+
+bool continuousFogBlend(ivec2 pixel, ivec2 size, vec4 centre) {
+    // A single row of equal coverage can be a real silhouette. Look for an
+    // entire 2x2 patch of the same premultiplied colour with no depth writes.
+    for (int x = -1; x <= 1; x += 2) {
+        ivec2 side = pixel + ivec2(x, 0);
+        if (!matchingFogBlend(side, size, centre)) continue;
+        for (int y = -1; y <= 1; y += 2) {
+            ivec2 stepY = ivec2(0, y);
+            if (matchingFogBlend(pixel + stepY, size, centre) && matchingFogBlend(side + stepY, size, centre)) return true;
+        }
+    }
+    return false;
+}
+
+float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
     // GL may resolve a clear sample even though colour has covered samples.
     // Compare the unfogged surface colours, removing coverage before comparing neighbours.
     vec4 centre = texture(${guide}, uv);
@@ -494,7 +515,8 @@ export function fogDepthAtSilhouetteGlsl(guide: string): string {
     // At native depth resolution, opaque 2x, 4x and 8x MSAA silhouettes
     // cover whole eighths. Allow an 8-bit resolve step. Other opacities can
     // come from blending, even when the adjacent wall has the same colour.
-    if (all(equal(textureSize(${guide}, 0), size))) {
+    bool aligned = all(equal(textureSize(${guide}, 0), size));
+    if (aligned) {
         float eighths = floor(centre.a * 8.0 + 0.5);
         if (eighths < 1.0 || eighths > 7.0 || abs(centre.a - eighths * 0.125) > 1.0 / 255.0) return 1.0;
     }
@@ -523,6 +545,9 @@ export function fogDepthAtSilhouetteGlsl(guide: string): string {
         depth = difference + matchTolerance < best ? candidate : min(depth, candidate);
         best = min(best, difference);
     }
+    // Some blend weights also match an exact sample count. Only check
+    // continuity when a nearby surface would otherwise supply its depth.
+    if (aligned && depth < 1.0 && continuousFogBlend(pixel, size, centre)) return 1.0;
     return depth;
 }`;
 }

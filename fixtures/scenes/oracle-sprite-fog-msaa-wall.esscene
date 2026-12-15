@@ -74,8 +74,48 @@
    ]
   },
   {
+   "id": 6,
+   "name": "Wall lip",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 31.5,
+       "y": 112,
+       "z": -401
+      },
+      "scale": {
+       "x": 0.64,
+       "y": 0.16,
+       "z": 0.02
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
    "id": 2,
-   "name": "Sprite",
+   "name": "Sprite 0.25",
    "parent": null,
    "children": [],
    "visible": true,
@@ -85,7 +125,7 @@
      "data": {
       "position": {
        "x": -48,
-       "y": 0,
+       "y": 72,
        "z": -100
       }
      }
@@ -95,7 +135,121 @@
      "data": {
       "size": {
        "x": 96,
-       "y": 120
+       "y": 40
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.25
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Sprite 0.5",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -48,
+       "y": 24,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 96,
+       "y": 40
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Sprite 0.75",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -48,
+       "y": -24,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 96,
+       "y": 40
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.75
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Sprite 0.9",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -48,
+       "y": -72,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 96,
+       "y": 40
       },
       "pivot": {
        "x": 0.5,
@@ -112,7 +266,7 @@
    ]
   },
   {
-   "id": 3,
+   "id": 7,
    "name": "Look",
    "parent": null,
    "children": [],
