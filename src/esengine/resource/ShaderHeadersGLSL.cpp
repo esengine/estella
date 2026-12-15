@@ -1168,7 +1168,8 @@ const char* const kLitHeader =
     "    highp float NdotV = max(dot(N, V), 1e-4);\n"
     // Occlusion (material and screen AO) darkens environment light only, not the lights.
     "    ao *= screenOcclusion(worldPos);\n"
-    "    highp vec3 lit = indirectIrradiance(N) * ao;\n"
+    "    highp vec3 indirectLight = indirectIrradiance(N) * ao;\n"
+    "    highp vec3 lit = indirectLight;\n"
     "    highp vec3 gloss = vec3(0.0);\n"
     "    highp vec3 extra = vec3(0.0);\n"
     // A Light has no third coordinate, so distance stays in the plane and a
@@ -1281,7 +1282,7 @@ const char* const kLitHeader =
     "    if (dot(ext.sheen.rgb, vec3(1.0)) > 0.0) {\n"
     "        highp float sheenAlbedo = 0.2 + 0.3 * ext.sheen.a;\n"
     "        baseScale *= 1.0 - max(max(ext.sheen.r, ext.sheen.g), ext.sheen.b) * sheenAlbedo;\n"
-    "        extra += ext.sheen.rgb * (indirectIrradiance(N) * ao * sheenAlbedo);\n"
+    "        extra += ext.sheen.rgb * (indirectLight * sheenAlbedo);\n"
     "    }\n"
     "    return base * baseScale + extra;\n"
     "#endif\n"

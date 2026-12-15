@@ -983,7 +983,8 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     let NdotV = max(dot(N, V), 1e-4);
     // The screen's occlusion joins the material's (see the GLSL twin).
     let ao = materialAO * screenOcclusion(worldPos);
-    var lit = indirectIrradiance(N) * ao;
+    let indirectLight = indirectIrradiance(N) * ao;
+    var lit = indirectLight;
     var gloss = vec3f(0.0);
     var extra = vec3f(0.0);
     // As many as are lit: read for a slot nobody uses, a light's six vectors cost more on a phone than the one light shaded.
@@ -1102,7 +1103,7 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     if (dot(ext.sheen.rgb, vec3f(1.0)) > 0.0) {
         let sheenAlbedo = 0.2 + 0.3 * ext.sheen.a;
         baseScale *= 1.0 - max(max(ext.sheen.r, ext.sheen.g), ext.sheen.b) * sheenAlbedo;
-        extra += ext.sheen.rgb * (indirectIrradiance(N) * ao * sheenAlbedo);
+        extra += ext.sheen.rgb * (indirectLight * sheenAlbedo);
     }
     return base * baseScale + extra;
 #endif

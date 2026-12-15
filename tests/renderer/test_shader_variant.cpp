@@ -966,6 +966,16 @@ static void testFlatIndirectLight() {
         return at == std::string::npos ? std::string() : text.substr(at, text.find("\n}\n", at) - at);
     };
     const std::vector<std::string> mesh{"MESH", "MESH_NORMALS", "ES_RECEIVE_SHADOW", "ES_SURFACE_3D"};
+    // Sheen uses the same occluded indirect light, before direct lights accumulate into lit.
+    for (const auto lang : {ShaderTargetLanguage::GLSL_ES300, ShaderTargetLanguage::WGSL}) {
+        const auto stage = ShaderParser::assembleStage(lit, ShaderStage::Fragment, "", mesh, lang);
+        const auto brdf = indirect(stage, "applyLightingSurfaceBRDF(");
+        const auto sample = brdf.find("indirectIrradiance(N)");
+        CHECK(sample != std::string::npos && brdf.find("indirectIrradiance(N)", sample + 1) == std::string::npos
+              && brdf.find("lit = indirectLight") != std::string::npos
+              && brdf.find("indirectLight * sheenAlbedo") != std::string::npos,
+              "the base and sheen lobes share one indirect irradiance sample without sharing direct light");
+    }
     const std::string flat = indirect(ShaderParser::assembleStage(lit, ShaderStage::Fragment, "", {}, ShaderTargetLanguage::WGSL),
                                       "fn indirectIrradiance(");
     const std::string solid = indirect(ShaderParser::assembleStage(lit, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::WGSL),
