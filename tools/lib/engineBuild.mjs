@@ -74,7 +74,10 @@ export function staleEngineBuild(root, wasmDir, variant = 'web', artifact = null
   // builds produced with --no-sync, which do not update the manifest.
   const builtAt = artifact
     ? statSync(path.join(wasmDir, artifact), { throwIfNoEntry: false })?.mtimeMs
-    : variantBuiltAt(wasmDir, variant);
+    : variantBuiltAt(wasmDir, variant)
+      // The headless render host stages a Web build without a sync manifest.
+      // Only Web serves this filename. Never date another variant from it.
+      ?? (variant === 'web' ? statSync(path.join(wasmDir, 'esengine.wasm'), { throwIfNoEntry: false })?.mtimeMs : null);
   if (builtAt == null) return null;
 
   const newest = newestSource(root);

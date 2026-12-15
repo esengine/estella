@@ -88,7 +88,22 @@ describe('staleEngineBuild, per variant', () => {
         expect(staleEngineBuild(root, wasmDir, 'wechat')).toContain('wechat engine binary');
     });
 
-    it('has nothing to say without a manifest, or with an unreadable one', () => {
+    it('checks the staged Web engine when a no-sync build has no usable manifest', () => {
+        const now = Date.now();
+        checkout(now - HOUR);
+        const file = path.join(wasmDir, 'esengine.wasm');
+        writeFileSync(file, 'wasm');
+        const old = (now - 2 * HOUR) / 1000;
+        utimesSync(file, old, old);
+        expect(staleEngineBuild(root, wasmDir, 'web')).toContain('web engine binary');
+        expect(staleEngineBuild(root, wasmDir, 'wechat')).toBeNull();
+        writeFileSync(path.join(wasmDir, 'wasm.manifest.json'), 'not json');
+        expect(staleEngineBuild(root, wasmDir, 'web')).toContain('renderer.cpp');
+        utimesSync(file, now / 1000, now / 1000);
+        expect(staleEngineBuild(root, wasmDir, 'web')).toBeNull();
+    });
+
+    it('has nothing to say without a binary and a usable manifest', () => {
         checkout(Date.now());
         expect(staleEngineBuild(root, wasmDir, 'web')).toBeNull();
         writeFileSync(path.join(wasmDir, 'wasm.manifest.json'), 'not json');
