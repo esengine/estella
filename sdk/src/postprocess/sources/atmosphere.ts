@@ -2386,10 +2386,11 @@ void main() {
     bool poolable = (u_puddles > 0.0 || u_wetMapSize > 0.0) && soaks < 1.0;
     vec3 Ns = surface.normal;
     vec3 ax = vec3(0.0);
+    vec3 ay = vec3(0.0);
     float up = 0.0;
     if (poolable || !surface.known) {
         ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
-        vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
+        ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
         vec3 N = normalize(cross(ax, ay));
         if (dot(N, viewDirection(P)) < 0.0) N = -N;
         up = smoothstep(0.86, 0.95, N.y);
@@ -2470,7 +2471,7 @@ void main() {
             tint = srgbToLinear(tint);
 #endif
             vec2 rings = precipRings(P.xz, vec2(u_precipPhaseX, u_precipPhaseZ), u_time.x,
-                precipDensity(u_intensity), u_metre * ${PRECIPITATION_CELL_METRES}, length(ax),
+                precipDensity(u_intensity), u_metre * ${PRECIPITATION_CELL_METRES}, vec4(ax.xz, ay.xz),
                 vec4(u_ringSpeed, u_ringLife, u_ringWidth, u_ringStrength));
             col += tint * clamp(length(rings) * 3.0, 0.0, 1.0) * 0.9 * pool * u_wetness * up * near * falling;
         }

@@ -68,10 +68,14 @@ float precipDensity(float intensity) { return clamp(intensity * ${PRECIPITATION_
 // One ring of a drop that landed age seconds ago, r cells out: the outward slope there, in cells a cell. A clear crest and a half-high
 // one four crest widths behind, running at ring.x m/s for ring.y s, ring.z m wide, ring.w strong (precipitationRing). width is the
 // crest's width in cells, never under a pixel: a coarser pixel gets the crest spread and lowered, the same light in it.
-float precipRingSlope(float r, float age, float width, vec4 ring) {
+float precipRingSlope(float r, float age, vec2 radial, vec4 pixel, vec4 ring) {
     // A ring is gone before it runs three quarters of a cell: past that a drop outside the two by two cells read could reach.
     float life = min(ring.y, 0.75 * ${PRECIPITATION_CELL_METRES} / max(ring.x, 1e-3));
     if (age < 0.0 || age >= life) return 0.0;
+    // A crest varies along its radius. Project both screen steps onto that direction
+    // so rolling the camera cannot swap a narrow filter for a wide one on sloping views.
+    vec2 span = vec2(dot(radial, pixel.xy), dot(radial, pixel.zw));
+    float width = max(ring.z / ${PRECIPITATION_CELL_METRES}, length(span));
     float front = ring.x / ${PRECIPITATION_CELL_METRES} * age;
     float behind = 4.0 * ring.z / ${PRECIPITATION_CELL_METRES};
     float x0 = (r - front) / width, x1 = (r - front + behind) / width;
@@ -83,11 +87,11 @@ float precipRingSlope(float r, float age, float width, vec4 ring) {
 
 // The slope the rain's rings give a surface at world xz (dh/dx, dh/dz): every ring near it summed, so meeting crests add and a crest
 // meeting a trough cancels. The two by two nearest cells a layer hold every drop a ring can reach from. cell is a cell's side (world
-// units); footprint is the world one pixel covers there.
-vec2 precipRings(vec2 xz, vec2 phase, float time, float density, float cell, float footprint, vec4 ring) {
+// units); footprint packs the two world XZ steps across a pixel.
+vec2 precipRings(vec2 xz, vec2 phase, float time, float density, float cell, vec4 footprint, vec4 ring) {
     vec2 slope = vec2(0.0);
     if (density <= 0.0 || ring.w <= 0.0) return slope;
-    float width = max(ring.z / ${PRECIPITATION_CELL_METRES}, footprint / cell);
+    vec4 pixel = footprint / cell;
     for (int layer = 0; layer < ${PRECIPITATION_LAYERS}; layer++) {
         vec2 q = precipLattice(xz, cell, float(layer)) + phase;
         vec2 base = floor(q - 0.5);
@@ -100,7 +104,8 @@ vec2 precipRings(vec2 xz, vec2 phase, float time, float density, float cell, flo
                 if (!precipFalls(key, n, density)) continue;
                 vec2 d = q - precipPlace(corner, key, n);
                 float r = max(length(d), 1e-4);
-                slope += d / r * precipRingSlope(r, fract(cycle) / precipRate(key), width, ring);
+                vec2 radial = d / r;
+                slope += radial * precipRingSlope(r, fract(cycle) / precipRate(key), radial, pixel, ring);
             }
         }
     }
