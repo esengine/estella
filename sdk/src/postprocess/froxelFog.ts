@@ -3,7 +3,7 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
-import { FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './sources/shared';
+import { FOG_RAY_SPAN_GLSL, FOG_ORTHO_OFFSET_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './sources/shared';
 
 const PARAMS = `#pragma param u_density float default(0.0015) range(0,0.02)
 #pragma param u_intensity float default(1) range(0,16)
@@ -58,6 +58,7 @@ export const froxelFogPasses = {
 #pragma param u_passSize color default(1,1,0,0)`)}
 ${RAY_START_GLSL}
 ${VIEW_RAY_DIRECTION_GLSL}
+${FOG_ORTHO_OFFSET_GLSL}
 
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 
@@ -70,9 +71,11 @@ float falloff(float dist, float reach, vec4 fo) {
     return fo.y < 0.0 ? w * w / max(metres * metres, 0.01) : shaped;
 }
 
-vec3 scattered(vec4 posDir, vec4 color, vec4 spot, vec4 shadow, vec4 shadowMap, vec4 fo, vec3 pos, vec3 dir, bool shadowed) {
+vec3 scattered(vec4 posDir, vec4 color, vec4 spot, vec4 shadow, vec4 shadowMap, vec4 fo, vec3 eye, vec3 span, vec3 dir, bool shadowed) {
     if (color.a <= 0.0 || (posDir.z > 0.5 && posDir.z < 1.5)) return vec3(0.0);
-    vec3 toL = vec3(posDir.x, posDir.y, shadow.z) - pos;
+    // Subtract the eye before the short ray offset so the phase angle and
+    // falloff survive even when a froxel is smaller than a world-space ULP.
+    vec3 toL = (vec3(posDir.x, posDir.y, shadow.z) - eye) - span;
     float dist = length(toL);
     float atten = falloff(dist, max(posDir.w, 1e-4), fo);
     if (atten <= 0.0) return vec3(0.0);
@@ -84,7 +87,7 @@ vec3 scattered(vec4 posDir, vec4 color, vec4 spot, vec4 shadow, vec4 shadowMap, 
     }
     int count = int(mod(shadowMap.y, 8.0));
     if (shadowed && count > 0 && fo.z > 0.0)
-        atten *= mix(1.0, sunVisibilityInMedium(pos, int(shadowMap.x), count), fo.z);
+        atten *= mix(1.0, sunVisibilityInMedium(eye + span, int(shadowMap.x), count), fo.z);
     float g = u_anisotropy;
     float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * dot(dir, L), 1e-3), 1.5);
     return color.rgb * (color.a * atten * phase);
@@ -110,15 +113,17 @@ void main() {
     }
     vec2 uv = (vec2(cell) + offset.xy) / vec2(cells);
     vec3 dir = esViewRayDirection(uv);
-    vec3 pos = viewRayOrigin(uv) + dir * mix(a, b, offset.z);
+    vec3 eye = viewRayOrigin(vec2(0.5));
+    vec3 span = dir * mix(a, b, offset.z);
+    if (u_camera.w <= 0.5) span += fogOrthoOffset(uv * 2.0 - 1.0);
     vec3 light = vec3(0.0);
     for (int i = 0; i < 16; ++i) {
         light += scattered(u_lights[i].posDir, u_lights[i].color, u_lights[i].spot, u_lights[i].shadow,
-            u_lights[i].shadowMap, u_lights[i].falloff, pos, dir, true);
+            u_lights[i].shadowMap, u_lights[i].falloff, eye, span, dir, true);
     }
     int tiled = int(u_tileInfo.x);
     if (tiled > 0) {
-        vec4 clip = u_projection * vec4(pos, 1.0);
+        vec4 clip = u_projection * vec4(eye + span, 1.0);
         vec2 ndc = clip.xy / max(clip.w, 1e-4);
         ivec2 grid = ivec2(int(u_tileInfo.y), int(u_tileInfo.z));
         ivec2 t = clamp(ivec2(floor((ndc * 0.5 + 0.5) * vec2(grid))), ivec2(0), grid - ivec2(1));
@@ -127,7 +132,7 @@ void main() {
             uint bits = k < 32 ? mask.x : (k < 64 ? mask.y : mask.z);
             if ((bits & (1u << uint(k & 31))) == 0u) continue;
             light += scattered(u_tiledLights[k].posDir, u_tiledLights[k].color, u_tiledLights[k].spot, u_tiledLights[k].shadow,
-                u_tiledLights[k].shadowMap, u_tiledLights[k].falloff, pos, dir, false);
+                u_tiledLights[k].shadowMap, u_tiledLights[k].falloff, eye, span, dir, false);
         }
     }
     fragColor = storeRadiance(light);
@@ -310,7 +315,7 @@ out vec4 fragColor;
 ${GRID}
 ${RADIANCE_STORAGE}
 ${RAY_START_GLSL}
-${FOG_VIEW_DEPTH_GLSL}
+${FOG_RAY_SPAN_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
 
 vec3 atBoundary(int i, ivec2 cell, ivec2 cells) {
@@ -325,7 +330,7 @@ vec3 atCell(int slice, float weight, ivec2 cell, ivec2 cells) {
 vec4 fogAtDepth(float depth) {
     if (u_camera.w < 0.5 && depth <= rayStartDepth()) return vec4(0.0, 0.0, 0.0, 1.0);
     float far = max(u_far, u_near * 1.01);
-    float d = depth >= 1.0 ? far : min(distance(worldFromDepth(v_texCoord, depth), viewRayOrigin(v_texCoord)), far);
+    float d = depth >= 1.0 ? far : min(length(fogRaySpan(v_texCoord, depth)), far);
     int slice = min(int(coordinate(d)), sliceCount() - 1);
     float start = boundary(slice);
     float end = boundary(slice + 1);

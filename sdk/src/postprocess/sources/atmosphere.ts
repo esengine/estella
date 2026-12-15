@@ -16,7 +16,7 @@ import { SKY_ATMOSPHERE_RADIUS_KM, SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES 
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SCENE_ALPHA_COVERAGE_PARAM, SSAO_GLSL, SURFACE_DEPTH_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
+import { SCENE_ALPHA_COVERAGE_PARAM, SSAO_GLSL, SURFACE_DEPTH_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, FOG_RAY_SPAN_GLSL, FOG_ORTHO_OFFSET_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
     fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
@@ -335,14 +335,6 @@ float fogCloudTransmission(vec3 point, vec3 sun, vec3 drift) {
     tau += upperCloudOpticalDepth(p, sun, u_skyEvolve, u_skyUpperSigma);
     return exp(-tau);
 }`;
-const FOG_RAY_SPAN_GLSL = `${FOG_VIEW_DEPTH_GLSL}
-// Reconstruct the displacement itself. Adding it to a distant eye and
-// subtracting the eye again can lose whole metres of the fog path.
-vec3 fogRaySpan(vec2 uv, float depth) {
-    if (u_camera.w > 0.5) return perspectiveRayPerViewDepth(uv) * sceneViewDepth(uv, depth);
-    mat4 inv = u_inverseViewProjection;
-    return inv[2].xyz * ((depth - rayStartDepth()) * (1.0 - sceneClipNearZ()) / inv[3].w);
-}`;
 const FOG_DEPTH_TEXEL_GLSL = `${FOG_RAY_SPAN_GLSL}
 float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 span) {
     // Allow for the pixel footprint and one step toward the eye. A step farther
@@ -458,16 +450,13 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
     return clamp(scatter / unoccluded, 0.0, 1.0);
 }`;
 const OPTICAL_DEPTH_GLSL = `${FOG_OPACITY_GLSL}
+${FOG_ORTHO_OFFSET_GLSL}
 ${WORLD_HEIGHT_GLSL}
 float fogDensityAboveBase(float height) {
     return u_density * exp(clamp(-u_heightFalloff * height, -60.0, 60.0));
 }
 float fogDensityAtHeight(float height) {
     return fogDensityAboveBase(height - u_baseHeight);
-}
-vec3 fogOrthoOffset(vec2 ndc) {
-    mat4 inv = u_inverseViewProjection;
-    return (inv[0].xyz * ndc.x + inv[1].xyz * ndc.y) / inv[3].w;
 }
 float flatFogStartHeight(vec2 uv, float dirY) {
     // Resolve the camera centre relative to the fog base before adding

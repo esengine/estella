@@ -456,6 +456,20 @@ float readFogDepth(vec2 uv) {
     return texelFetch(u_sceneDepth, fogDepthTexel(uv, size), 0).r;
 }`;
 
+export const FOG_ORTHO_OFFSET_GLSL = `vec3 fogOrthoOffset(vec2 ndc) {
+    mat4 inv = u_inverseViewProjection;
+    return (inv[0].xyz * ndc.x + inv[1].xyz * ndc.y) / inv[3].w;
+}`;
+
+export const FOG_RAY_SPAN_GLSL = `${FOG_VIEW_DEPTH_GLSL}
+// Reconstruct the displacement itself. Adding it to a distant eye and
+// subtracting the eye again can lose whole metres of the fog path.
+vec3 fogRaySpan(vec2 uv, float depth) {
+    if (u_camera.w > 0.5) return perspectiveRayPerViewDepth(uv) * sceneViewDepth(uv, depth);
+    mat4 inv = u_inverseViewProjection;
+    return inv[2].xyz * ((depth - rayStartDepth()) * (1.0 - sceneClipNearZ()) / inv[3].w);
+}`;
+
 export const SKY_FOG_LAYERS_PARAMS = `#pragma param u_skySource texture default(black)
 #pragma param u_skyDepthGuide texture default(black)
 #pragma param u_hasSkySource float default(0) ui(hidden)
