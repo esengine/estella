@@ -11,14 +11,14 @@ import type { Entity, Vec3 } from '../types';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { WATER_DENSITY } from './waterShader';
 import { Material } from '../render/material';
-import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_CAUSTICS,
+import { causticsGlsl, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_CAUSTICS,
     waterReceiverNormalGlsl } from '../render/waterCaustics';
 import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterResolver, lensReach, type UnderwaterState } from '../postprocess/underwater';
 import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData, type WaterSample, type Waters } from './waterPlugin';
 import { PlanetRegistryRes } from '../terrain/planetQuery';
 import { IGN_GLSL, PHASE_HG_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
-import { FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS,
+import { FOG_RAY_SPAN_GLSL, FOG_ORTHO_OFFSET_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS,
     VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_SHAFT_STEPS } from '../render/qualitySettings/water';
 import { smoothstep } from '../math/scalar';
@@ -69,11 +69,12 @@ out vec4 fragColor;
 const int SHAFT_STEPS = ${MOST_WATER_SHAFT_STEPS};
 
 ${WATER_ZONE_LAYER_GLSL}
-${CAUSTICS_GLSL}
 ${RAY_START_GLSL}
+${causticsGlsl('viewRayOrigin(vec2(0.5))')}
 ${SUN_MESH_SHADOW_GLSL}
 ${VIEW_RAY_DIRECTION_GLSL}
-${FOG_VIEW_DEPTH_GLSL}
+${FOG_RAY_SPAN_GLSL}
+${FOG_ORTHO_OFFSET_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way water glows around the sun.
@@ -91,27 +92,37 @@ vec2 readUnderwaterReceiverDepth(ivec2 pixel) {
     return vec2(depth, float(depth < 1.0 && (u_camera.w > 0.5 || depth > rayStartDepth())));
 }
 
-${waterReceiverNormalGlsl('readUnderwaterReceiverDepth', 'worldFromDepth')}
+vec3 underwaterRayOrigin(vec2 uv) {
+    return u_camera.w > 0.5 ? vec3(0.0) : fogOrthoOffset(uv * 2.0 - 1.0);
+}
+vec3 underwaterReceiver(vec2 uv, float depth) {
+    return underwaterRayOrigin(uv) + fogRaySpan(uv, depth);
+}
+${waterReceiverNormalGlsl('readUnderwaterReceiverDepth', 'underwaterReceiver', 'u_camera.w > 0.5 ? -centre : u_camera.xyz')}
 
 vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
-    vec3 lens = rayStart(v_texCoord);
-    vec3 entry = viewRayOrigin(v_texCoord);
-    vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
-    vec3 dir = sky ? esViewRayDirection(v_texCoord) : normalize(target - entry);
     bool ortho = u_camera.w <= 0.5;
     // Orthographic views can draw layers behind the plane their view rays start on.
     if (ortho && depth <= rayStartDepth()) return src;
+
+    // Keep the entire path relative to the centre of the camera. Reconstructing
+    // absolute endpoints first can erase the near plane or the waterline.
+    vec3 eye = viewRayOrigin(vec2(0.5));
+    vec3 entry = underwaterRayOrigin(v_texCoord);
+    vec3 lens = ortho ? entry : fogRaySpan(v_texCoord, 0.0);
+    vec3 target = sky ? entry : underwaterReceiver(v_texCoord, depth);
+    vec3 dir = esViewRayDirection(v_texCoord);
 
     // The waterline: this pixel is under water where its place on the camera's near plane is below the surface at the camera.
     vec3 up = normalize(vec3(u_planeNx, u_planeNy, u_planeNz));
     // Move the surface into the frame before comparing any part of the ray to it.
     float planeOffset;
     if (u_waterPlaneAnchor.w > 0.5) {
-        vec3 anchor = (u_waterPlaneAnchor.xyz - u_renderOrigin.xyz)
+        vec3 anchor = ((u_waterPlaneAnchor.xyz - u_renderOrigin.xyz) - eye)
             + (u_waterPlaneAnchorLow.xyz - u_renderOriginLow.xyz);
         planeOffset = u_waterPlaneAnchorLow.w + dot(up, anchor);
     } else {
-        planeOffset = u_planeD - dot(up, u_renderOrigin.xyz);
+        planeOffset = (u_planeD - dot(up, u_renderOrigin.xyz)) - dot(up, eye);
     }
     float immersion = planeOffset - dot(up, lens);
     float lensDepth = immersion;
@@ -163,7 +174,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     findSun(sunDir, sunColor, tiles);
     float shadowStrength = sunMeshShadowStrength(tiles);
     vec3 lightUp = u_managedSurface > 0.5 ? vec3(0.0, 1.0, 0.0) : up;
-    float restSurface = clamp(u_causticLevel - u_renderOrigin.y, -1e30, 1e30) + (u_causticLevelLow - u_renderOriginLow.y);
+    float restSurface = clamp((u_causticLevel - u_renderOrigin.y) - eye.y, -1e30, 1e30) + (u_causticLevelLow - u_renderOriginLow.y);
     float lightSurface = u_managedSurface > 0.5 ? restSurface : planeOffset;
     float cosUp = dot(sunDir.xyz, lightUp);
     bool sunny = sunDir.w > 0.5 && cosUp > 0.0;
@@ -181,7 +192,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
         vec3 light = waterReceiverLight(target, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density,
                                         u_causticStrength, u_time.x, receiverDx, receiverDy);
         if (any(greaterThan(light, vec3(0.0)))) {
-            float visibility = shadowStrength > 0.0 ? sunVisibility(target, tiles.x, tiles.y) : 1.0;
+            float visibility = shadowStrength > 0.0 ? sunVisibility(eye + target, tiles.x, tiles.y) : 1.0;
             colour *= 1.0 + light * mix(1.0, visibility, shadowStrength);
         }
     }
@@ -206,7 +217,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
         // Parallel rays start at different heights. Authored volumes keep their centre-depth setting;
         // water bodies already measured the local surface for each ray at the waterline.
         scatterDepth = max(u_managedSurface > 0.5 ? lensDepth
-            : u_cameraDepth + dot(up, rayStart(vec2(0.5)) - lens), 0.0);
+            : u_cameraDepth - dot(up, lens), 0.0);
     }
     // Integrate the light coming down to each point and traveling back to the eye.
     // The authored lighting depth can reach zero before the ray ends. Beyond that
@@ -269,7 +280,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
                     float weight = through * exp(-extinction * travel);
                     even += weight * phase;
                     if (visible) {
-                        float visibility = shadowStrength > 0.0 ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
+                        float visibility = shadowStrength > 0.0 ? sunVisibilityInMedium(eye + p, tiles.x, tiles.y) : 1.0;
                         lit += weight * mix(1.0, visibility, shadowStrength) * shaft * phaseHG(dot(dir, beam));
                     }
                 }

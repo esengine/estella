@@ -561,6 +561,35 @@ function riverTileWinding() {
     about: 'River tiles held at a shoreline LOD keep their top faces during wave displacement' };
 }
 
+function underwaterDistantCamera(ortho) {
+  const id = 'oracle-underwater-distant-' + (ortho ? 'orthographic' : 'perspective');
+  const height = 2 ** 29, immersion = 12.5, half = 64, distance = 64, density = 0.04;
+  const colour = [0.85, 0.7, 0.5];
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: ortho ? 1 : 0, orthoSize: half, nearPlane: 1, farPlane: 1000, fov: 90 });
+    view.components[0] = transform([0, height, 0], { x: 0, y: 0, z: 0, w: 1 });
+    return [view,
+      mesh('Wall crossing the waterline', 'cube', [0, height, -distance - 1], [4, 4, 0.02], colour, { lit: false }),
+      volume([{ type: 'underwater', enabled: true, uniforms: {
+        u_planeD: height + immersion, u_cameraDepth: immersion, u_density: density, u_causticStrength: 0, u_shaftStrength: 0,
+      } }]),
+    ];
+  });
+  // Bed shading follows the depth of the hit. Only the submerged portion
+  // of the view ray absorbs its light, even when the hit is above water.
+  const expect = [32, 127, 203].flatMap(x => [12, 75, 98, 110, 128, 163, 232].map(y => {
+    const u = (2 * x + 1) / SIZE - 1, v = 1 - (2 * y + 1) / SIZE;
+    const rise = (ortho ? half : distance) * v;
+    const below = Math.max(0, immersion - rise);
+    const path = ortho ? (below > 0 ? distance : 0)
+      : Math.hypot(1, u, v) * (rise > immersion ? immersion / v : distance);
+    const rgb = encodeLinear8(colour.map((c, i) => c * Math.exp(-ABSORPTION[i] * density * (below + path))));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  }));
+  return { id, doc, colorSpace: 'linear', msaa: 1, expect,
+    about: 'A distant ' + (ortho ? 'orthographic' : 'perspective') + ' camera preserves waterline and submerged path length' };
+}
+
 function underwaterWideDepthRange() {
   const id = 'oracle-underwater-wide-depth-range';
   const distance = 110000, density = 0.00002;
@@ -792,6 +821,9 @@ function waterCausticsRolled(immersed = false) {
     x: x / (size - 1), y: y / (size - 1), rgb: [mean, mean, mean], tol: 4,
   })));
   return { id, doc, files, size, colorSpace: 'linear', msaa: 1, warm: true,
+    // The surface variant compiles the full water material. A cold ANGLE
+    // draw on Windows can outlast the default 45 s scene watchdog.
+    ...(!immersed ? { watchdogMs: 120_000 } : {}),
     quality: { mode: 'off', asyncShaderCompile: false }, expect,
     about: 'A rolled grazing camera averages unresolved caustics across the longest bed footprint' };
 }
@@ -2170,6 +2202,8 @@ export const WATER_SCENES = [
   underwaterLongScatter(),
   underwaterSkyEdge(),
   underwaterSkyEdge(true),
+  underwaterDistantCamera(false),
+  underwaterDistantCamera(true),
   underwaterWideDepthRange(),
   waterRefractionBank(),
   waterRefractionBank(true),

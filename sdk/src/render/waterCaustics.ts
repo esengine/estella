@@ -5,7 +5,7 @@ import { MOST_WATER_CAUSTIC_LAYERS } from './qualitySettings/water';
 import { PIXEL_FOOTPRINT_GLSL, WATER_DETAIL_VISIBILITY_GLSL } from './shaderLib';
 
 /** Reconstruct a caustic receiver's normal. The depth reader supplies (depth, validity) in the pass's own depth encoding. */
-export function waterReceiverNormalGlsl(readDepth: string, receiverAt: string): string {
+export function waterReceiverNormalGlsl(readDepth: string, receiverAt: string, view = 'viewDirection(centre)'): string {
     return `vec3 waterReceiverTangent(ivec2 pixel, ivec2 size, ivec2 axis, vec3 centre, float depth) {
     ivec2 before = max(pixel - axis, ivec2(0));
     ivec2 after = min(pixel + axis, size - ivec2(1));
@@ -27,7 +27,7 @@ vec3 waterReceiverNormal(ivec2 pixel, ivec2 size, float depth, vec3 fallback, ou
     dy = waterReceiverTangent(pixel, size, ivec2(0, 1), centre, depth);
     vec3 face = cross(dx, dy);
     if (dot(face, face) <= 1e-12) return fallback;
-    return normalize(dot(face, viewDirection(centre)) < 0.0 ? -face : face);
+    return normalize(dot(face, ${view}) < 0.0 ? -face : face);
 }
 `;
 }
@@ -156,7 +156,10 @@ float waterSunFlux(float airCos, float waterCos) {
 }
 `;
 
-export const CAUSTICS_GLSL = `precision highp int;
+// Surface receivers use the render frame. Underwater receivers are relative
+// to the eye, so rebase the field before adding its low coordinate bits.
+export function causticsGlsl(origin: string): string {
+    return `precision highp int;
 ${PIXEL_FOOTPRINT_GLSL}
 float causticHash(ivec2 cell) {
     vec2 p = fract(vec2((cell * ivec2(1031, 1030)) % ivec2(10000)) * 0.0001);
@@ -211,10 +214,10 @@ vec3 waterMomentRay(vec4 moment) {
     return normalize(vec3(h.x,sqrt(max(1.0-dot(h,h),1e-5)),h.y));
 }
 vec2 causticCornerInFrame(vec2 high, vec2 low) {
-    return clamp(high - u_renderOrigin.xz, vec2(-1e30), vec2(1e30)) + (low - u_renderOriginLow.xz);
+    return clamp((high - u_renderOrigin.xz) - ${origin}.xz, vec2(-1e30), vec2(1e30)) + (low - u_renderOriginLow.xz);
 }
 float causticHeightInFrame(float height) {
-    return (u_causticHeightOrigin - u_renderOrigin.y) + (height - u_renderOriginLow.y);
+    return ((u_causticHeightOrigin - u_renderOrigin.y) - ${origin}.y) + (height - u_renderOriginLow.y);
 }
 // Coordinates refer to the receiver actually sampled by the view. The atlas stores an additive
 // sum over all incident surface cells, including multiple branches at a fold.
@@ -298,3 +301,6 @@ vec3 waterReceiverLight(vec3 receiver, vec3 receiverN, vec3 up, float depth, vec
          * min(sunlight.a, 2.0) * 0.5) * exp(-extinction * travel);
 }
 `;
+}
+
+export const CAUSTICS_GLSL = causticsGlsl('vec3(0.0)');
