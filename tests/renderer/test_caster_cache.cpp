@@ -1079,6 +1079,16 @@ void testPlacementCulling() {
     CHECK(cached() && lo == glm::vec3(-5.0f, -1.0f, -21.0f) && hi == glm::vec3(5.0f, 1.0f, -19.0f),
           "the cached bounds cover all placements in world space");
     CHECK(frame.stats().triangles == 36, "a wholly visible placement set draws all its records");
+
+    // Grow the proxy array around a live placement group. Plain meshes never own placement bounds.
+    std::vector<Entity> rigid;
+    for (int i = 0; i < 64; ++i) rigid.push_back(spawnMesh(registry, box, {0.0f, 0.0f, -20.0f}, glm::vec3(1.0f)));
+    drawFrame(frame, registry, wide);
+    CHECK(frame.stats().triangles == 36 + 64 * 12 && cached(), "proxy growth preserves placement records and bounds");
+    CHECK(!meshPlugin.cachedPlacementBounds(registry, rigid.front(), PlacementMeshes{{resources.getMesh(box), nullptr, nullptr}},
+                                            0.0f, lo, hi), "a rigid neighbour has no placement bounds");
+    for (Entity e : rigid) registry.destroy(e);
+
     drawFrame(frame, registry, narrow);
     CHECK(frame.stats().triangles == 24, "a narrower view rejects only the placement outside it");
     drawFrame(frame, registry, wide);

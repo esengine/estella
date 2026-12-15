@@ -172,19 +172,22 @@ private:
         Pose* pose = nullptr;
         u64 poseKey = 0;
         u32 poseGeneration = 0;
-        bool placed = false;
-        bool placementBoundsValid = false;
-        PlacementMeshes meshes;
-        std::array<u64, 2> standInRevisions{};
-        glm::vec3 placementMin{0.0f};
-        glm::vec3 placementMax{0.0f};
-        f32 placementGrow = 0.0f;
-        std::vector<PlacedInstance> instances;
-        std::vector<u8> records;
-        u64 recordVersion = 0;
-        /// Only allocated for large groups that need individual selection in a scene view.
-        std::unique_ptr<PlacementSelection> selection;
-        std::unique_ptr<PlacementSelection> causticSelection;
+        // Keep group-only data out of the array traversed for every rigid mesh.
+        struct Placements {
+            bool placementBoundsValid = false;
+            PlacementMeshes meshes;
+            std::array<u64, 2> standInRevisions{};
+            glm::vec3 placementMin{0.0f};
+            glm::vec3 placementMax{0.0f};
+            f32 placementGrow = 0.0f;
+            std::vector<PlacedInstance> instances;
+            std::vector<u8> records;
+            u64 recordVersion = 0;
+            /// Only allocated for large groups that need individual selection in a scene view.
+            std::unique_ptr<PlacementSelection> selection;
+            std::unique_ptr<PlacementSelection> causticSelection;
+        };
+        std::unique_ptr<Placements> placements;
         u64 causticCullView = 0;
         bool causticVisible = false;
     };

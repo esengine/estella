@@ -860,24 +860,26 @@ void writePlacementRecord(u8* dst, const glm::mat3& linear, const glm::vec3& ori
 
 void MeshPlugin::resetPlacementBounds(MeshProxy& proxy, const ecs::MeshInstances& set,
                                       glm::vec3& localCentre, glm::vec3& localHalf) {
+    auto& group = *proxy.placements;
     glm::vec3 lo, hi;
-    meshLocalBounds(proxy.meshes, proxy.bend, lo, hi);
+    meshLocalBounds(group.meshes, proxy.bend, lo, hi);
     localCentre = (lo + hi) * 0.5f;
     localHalf = (hi - lo) * 0.5f;
     meshPlacementLocalBounds(set, lo, hi);
     orientedWorldAabb(proxy.position, proxy.rotation, proxy.scale, lo, hi, proxy.boxCentre, proxy.boxHalf);
     const f32 limit = std::numeric_limits<f32>::max();
-    proxy.placementMin = glm::vec3(limit);
-    proxy.placementMax = glm::vec3(-limit);
-    proxy.placementBoundsValid = !proxy.instances.empty();
+    group.placementMin = glm::vec3(limit);
+    group.placementMax = glm::vec3(-limit);
+    group.placementBoundsValid = !group.instances.empty();
 }
 
 void MeshPlugin::includePlacementBounds(MeshProxy& proxy, const PlacedInstance& inst) {
+    auto& group = *proxy.placements;
     const glm::vec3 minimum = inst.centre - inst.half;
     const glm::vec3 maximum = inst.centre + inst.half;
-    proxy.placementBoundsValid = proxy.placementBoundsValid && glm::all(glm::lessThanEqual(minimum, maximum));
-    proxy.placementMin = glm::min(proxy.placementMin, minimum);
-    proxy.placementMax = glm::max(proxy.placementMax, maximum);
+    group.placementBoundsValid = group.placementBoundsValid && glm::all(glm::lessThanEqual(minimum, maximum));
+    group.placementMin = glm::min(group.placementMin, minimum);
+    group.placementMax = glm::max(group.placementMax, maximum);
 }
 
 bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity entity,
@@ -886,22 +888,23 @@ bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity ent
     if (registry.changeAuditEnabled() || registry.entitySetId() != proxy_registry_ || renderOrigin() != proxy_origin_
         || index >= proxy_slot_.size() || proxy_slot_[index] == ~0u) return false;
     const MeshProxy& proxy = proxies_[proxy_slot_[index]];
-    if (proxy.entity != entity || proxy.epoch != proxy_epoch_ || !proxy.placementBoundsValid
-        || proxy.meshes != meshes || meshes.levels[0]->revision != proxy.meshRevision || proxy.bend != bend
+    if (proxy.entity != entity || proxy.epoch != proxy_epoch_ || !proxy.placements || !proxy.placements->placementBoundsValid
+        || proxy.placements->meshes != meshes || meshes.levels[0]->revision != proxy.meshRevision || proxy.bend != bend
         || registry.changedSince<ecs::MeshInstances>(entity, proxy.readAt)
         || registry.changedSince<ecs::Transform>(entity, proxy.readAt)) return false;
     for (u32 i = 1; i < 3; ++i) {
         const Mesh* mesh = meshes.levels[i];
-        if (mesh && mesh->revision != proxy.standInRevisions[i - 1]) return false;
+        if (mesh && mesh->revision != proxy.placements->standInRevisions[i - 1]) return false;
     }
-    lo = proxy.placementMin;
-    hi = proxy.placementMax;
+    lo = proxy.placements->placementMin;
+    hi = proxy.placements->placementMax;
     return true;
 }
 
 bool MeshPlugin::translatePlacements(MeshProxy& proxy, const ecs::MeshInstances& set, ecs::Transform& transform, u32 now) {
     transform.ensureDecomposed();
-    if (!proxy.placementBoundsValid || proxy.instances.size() != set.transforms.size() / 16
+    auto& group = *proxy.placements;
+    if (!group.placementBoundsValid || group.instances.size() != set.transforms.size() / 16
         || proxy.rotation != transform.worldRotation || proxy.scale != transform.worldScale) return false;
     const glm::vec3 position = rebased(transform);
     const glm::mat4 model = meshPlacementParent(position, proxy.rotation, proxy.scale);
@@ -913,21 +916,21 @@ bool MeshPlugin::translatePlacements(MeshProxy& proxy, const ecs::MeshInstances&
     proxy.position = position;
     proxy.modelRows = glm::mat3x4(glm::transpose(model));
     proxy.causticCullView = 0;
-    proxy.recordVersion = TransientBufferPool::newMeshRecordVersion();
+    group.recordVersion = TransientBufferPool::newMeshRecordVersion();
     glm::vec3 localCentre, localHalf;
     resetPlacementBounds(proxy, set, localCentre, localHalf);
     const bool centred = localCentre == glm::vec3(0.0f);
     const glm::mat3 parentLinear(model);
     const glm::vec3 parentOrigin(model[3]);
-    for (usize i = 0; i < proxy.instances.size(); ++i) {
+    for (usize i = 0; i < group.instances.size(); ++i) {
         const f32* r = set.transforms.data() + i * 16;
         const glm::vec3 translation(r[3], r[7], r[11]);
-        PlacedInstance& inst = proxy.instances[i];
+        PlacedInstance& inst = group.instances[i];
         inst.at = parentLinear * translation + parentOrigin;
         inst.centre = centred ? inst.at : placement_bounds::placementCentre(
             placement_bounds::placementLinear(parentLinear, r), inst.at, localCentre);
         includePlacementBounds(proxy, inst);
-        u8* dst = proxy.records.data() + i * MESH_INSTANCE_STRIDE;
+        u8* dst = group.records.data() + i * MESH_INSTANCE_STRIDE;
         for (u32 row = 0; row < 3; ++row) {
             std::memcpy(dst + (MESH_INSTANCE_TEXEL_MODEL + row) * 16 + 12, &inst.at[row], sizeof(f32));
         }
@@ -971,24 +974,25 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
                           proxy.resident->localMax + padding, proxy.boxCentre, proxy.boxHalf);
         return;
     }
-    proxy.placed = true;
-    proxy.meshes = placementMeshes(ctx.resources, *proxy.resident, *set);
+    proxy.placements = std::make_unique<MeshProxy::Placements>();
+    auto& group = *proxy.placements;
+    group.meshes = placementMeshes(ctx.resources, *proxy.resident, *set);
     for (u32 i = 1; i < 3; ++i) {
-        if (const Mesh* mesh = proxy.meshes.levels[i]) proxy.standInRevisions[i - 1] = mesh->revision;
+        if (const Mesh* mesh = group.meshes.levels[i]) group.standInRevisions[i - 1] = mesh->revision;
     }
     const glm::mat3 entityLinear(entityModel);
     const u32 count = static_cast<u32>(set->transforms.size() / 16);
-    proxy.instances.resize(count);
-    proxy.placementGrow = 0.0f;
-    proxy.records.assign(static_cast<usize>(count) * MESH_INSTANCE_STRIDE, 0);
-    proxy.recordVersion = TransientBufferPool::newMeshRecordVersion();
+    group.instances.resize(count);
+    group.placementGrow = 0.0f;
+    group.records.assign(static_cast<usize>(count) * MESH_INSTANCE_STRIDE, 0);
+    group.recordVersion = TransientBufferPool::newMeshRecordVersion();
     glm::vec3 localCentre, localHalf;
     resetPlacementBounds(proxy, *set, localCentre, localHalf);
     const bool centred = localCentre == glm::vec3(0.0f);
     const glm::vec3 parentOrigin(entityModel[3]);
     for (u32 i = 0; i < count; ++i) {
         const f32* r = set->transforms.data() + static_cast<usize>(i) * 16;
-        PlacedInstance& inst = proxy.instances[i];
+        PlacedInstance& inst = group.instances[i];
         const glm::vec3 translation(r[3], r[7], r[11]);
         const glm::mat3 linear = placement_bounds::placementLinear(entityLinear, r);
         inst.at = entityLinear * translation + parentOrigin;
@@ -998,8 +1002,8 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
         inst.radius = glm::length(inst.half);
         inst.grow = std::sqrt(std::max({r[0] * r[0] + r[4] * r[4] + r[8] * r[8], r[1] * r[1] + r[5] * r[5] + r[9] * r[9],
                                         r[2] * r[2] + r[6] * r[6] + r[10] * r[10]}));
-        proxy.placementGrow = std::max(proxy.placementGrow, inst.grow);
-        u8* dst = proxy.records.data() + static_cast<usize>(i) * MESH_INSTANCE_STRIDE;
+        group.placementGrow = std::max(group.placementGrow, inst.grow);
+        u8* dst = group.records.data() + static_cast<usize>(i) * MESH_INSTANCE_STRIDE;
         const glm::vec4 tint = mesh.color * glm::vec4(r[12], r[13], r[14], r[15]);
         writePlacementRecord(dst, linear, inst.at, tint, proxy.resident->hasNormals);
     }
@@ -1022,7 +1026,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
     // When the whole pool is as the proxy last saw it, there is no per-entity stamp to look up.
     bool stale = proxy.entity != entity || proxy.epoch != proxy_epoch_
               || (ecs::tickAfter(read.meshChangedAt, seen) && registry.changedSince<ecs::MeshRenderer>(entity, seen))
-              || (proxy.placed && ecs::tickAfter(read.placementsChangedAt, seen)
+              || (proxy.placements && ecs::tickAfter(read.placementsChangedAt, seen)
                   && registry.changedSince<ecs::MeshInstances>(entity, seen));
     const ecs::MeshInstances* set = nullptr;
     const u64 meshes = ctx.resources.meshesRevision();
@@ -1030,15 +1034,15 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
         // ResourceManager stamps creation, modification and removal of meshes.
         const Mesh* resident = mesh.mesh.isValid() ? ctx.resources.getMesh(mesh.mesh) : nullptr;
         stale = resident != proxy.resident || (resident && resident->revision != proxy.meshRevision);
-        if (!stale && proxy.placed) {
+        if (!stale && proxy.placements) {
             set = registry.tryGet<ecs::MeshInstances>(entity);
             stale = !set;
             if (set) {
                 const PlacementMeshes levels = placementMeshes(ctx.resources, *resident, *set);
-                stale = levels != proxy.meshes;
+                stale = levels != proxy.placements->meshes;
                 for (u32 i = 1; !stale && i < 3; ++i) {
                     const Mesh* mesh = levels.levels[i];
-                    stale = mesh && mesh->revision != proxy.standInRevisions[i - 1];
+                    stale = mesh && mesh->revision != proxy.placements->standInRevisions[i - 1];
                 }
             }
         }
@@ -1061,7 +1065,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
     }
     const bool moved = !stale && ecs::tickAfter(read.transformChangedAt, seen)
         && registry.changedSince<ecs::Transform>(entity, seen);
-    if (moved && proxy.placed && !set) set = registry.tryGet<ecs::MeshInstances>(entity);
+    if (moved && proxy.placements && !set) set = registry.tryGet<ecs::MeshInstances>(entity);
     if (moved && set && translatePlacements(proxy, *set, transform, read.now)) {
         ++proxies_built_;
     } else if (stale || moved) {
@@ -1078,6 +1082,15 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
             // By bits: a mesh scaled to nothing has a normal matrix of NaN, which equals nothing, itself included, though
             // the same inputs give the same bits.
             const auto bits = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; };
+            const auto samePlacements = [&](const MeshProxy::Placements* a, const MeshProxy::Placements* b) {
+                if (!a || !b) return a == b;
+                return a->meshes == b->meshes && a->records == b->records
+                    && a->placementBoundsValid == b->placementBoundsValid
+                    && bits(a->placementMin, b->placementMin) && bits(a->placementMax, b->placementMax)
+                    && a->instances.size() == b->instances.size()
+                    && (a->instances.empty()
+                        || std::memcmp(a->instances.data(), b->instances.data(), a->instances.size() * sizeof(PlacedInstance)) == 0);
+            };
             const bool same = fresh.kept && fresh.resident == proxy.resident && fresh.material == proxy.material
                 && bits(fresh.position, proxy.position) && bits(fresh.rotation, proxy.rotation) && bits(fresh.scale, proxy.scale)
                 && bits(fresh.boxCentre, proxy.boxCentre) && bits(fresh.boxHalf, proxy.boxHalf) && bits(fresh.modelRows, proxy.modelRows)
@@ -1086,12 +1099,7 @@ MeshPlugin::MeshProxy* MeshPlugin::retain(RenderCollectContext& collect, Entity 
                 && fresh.facts.skinned == proxy.facts.skinned && fresh.facts.lightmapped == proxy.facts.lightmapped
                 && fresh.facts.tangents == proxy.facts.tangents && fresh.facts.opaque == proxy.facts.opaque
                 && fresh.facts.materialId == proxy.facts.materialId
-                && fresh.placed == proxy.placed && fresh.meshes == proxy.meshes && fresh.records == proxy.records
-                && fresh.placementBoundsValid == proxy.placementBoundsValid
-                && bits(fresh.placementMin, proxy.placementMin) && bits(fresh.placementMax, proxy.placementMax)
-                && fresh.instances.size() == proxy.instances.size()
-                && (fresh.instances.empty()
-                    || std::memcmp(fresh.instances.data(), proxy.instances.data(), fresh.instances.size() * sizeof(PlacedInstance)) == 0);
+                && samePlacements(fresh.placements.get(), proxy.placements.get());
             if (!same) {
                 ++proxies_stale_total_;
                 if (!warned_stale_) {
@@ -1301,7 +1309,8 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
     using Selection = typename Proxy::PlacementSelection;
     static thread_local Selection scratch;
     const bool eyeKnown = ctx.has_view_eye;
-    const u32 count = static_cast<u32>(proxy.instances.size());
+    auto& group = *proxy.placements;
+    const u32 count = static_cast<u32>(group.instances.size());
     const bool measuring = wantsTextures;
     const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
     const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
@@ -1314,19 +1323,19 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
     // The union encloses the exact boxes used by the per-instance frustum tests.
     // Group occlusion has already been tested, and individual placements only test the frustum.
     const bool copyAll = !readsCentreDistance && !choosesLod && (!shadowDepth || !collect.shadowReceivers)
-        && (collect.isOverlay() || (proxy.placementBoundsValid && collect.frustum.containsAABB(proxy.placementMin, proxy.placementMax)));
+        && (collect.isOverlay() || (group.placementBoundsValid && collect.frustum.containsAABB(group.placementMin, group.placementMax)));
     // The caustic capture has its own projection, which stays snapped in place as the camera moves.
     // Keep its selection apart from the scene's. Ordinary shadow casters can also depend on the receiving view and shadow ray.
     const bool caustics = ctx.causticReceivers && !collect.shadowReceivers;
     constexpr u32 minMemoizedPlacements = 64;
     const bool memoize = !copyAll && (ctx.purpose == RenderPurpose::Scene || caustics) && count >= minMemoizedPlacements;
-    auto& cachedSelection = caustics ? proxy.causticSelection : proxy.selection;
+    auto& cachedSelection = caustics ? group.causticSelection : group.selection;
     if (memoize && !cachedSelection) cachedSelection = std::make_unique<Selection>();
     Selection& selection = memoize ? *cachedSelection : scratch;
     bool reused = false;
     if (memoize) {
         const typename Selection::Inputs inputs{
-            .recordVersion = proxy.recordVersion,
+            .recordVersion = group.recordVersion,
             .frustum = collect.frustum,
             .eye = readsCentreDistance || choosesLod ? ctx.view_eye : glm::vec3(0.0f),
             .drawDistance = set.drawDistance,
@@ -1343,18 +1352,18 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
     }
     if (copyAll) {
         // An orthographic view sees the whole set at a fixed scale. Reuse the largest placement's scale with the bulk draw.
-        if (measuring) reach[0] = std::max({std::abs(proxy.scale.x), std::abs(proxy.scale.y), std::abs(proxy.scale.z)}) * proxy.placementGrow;
+        if (measuring) reach[0] = std::max({std::abs(proxy.scale.x), std::abs(proxy.scale.y), std::abs(proxy.scale.z)}) * group.placementGrow;
     } else if (!reused) {
         for (auto& list : selection.lists) list.clear();
         selection.tooFar = 0;
         selection.outside = 0;
         const u32 planesToCheck = collect.isOverlay() ? 0u
-            : proxy.placementBoundsValid ? collect.frustum.remainingAABBPlanes(proxy.placementMin, proxy.placementMax)
+            : group.placementBoundsValid ? collect.frustum.remainingAABBPlanes(group.placementMin, group.placementMax)
                                          : Frustum::kAllPlanes;
         const auto& scale = proxy.scale;
         const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
         for (u32 i = 0; i < count; ++i) {
-            const auto& inst = proxy.instances[i];
+            const auto& inst = group.instances[i];
             const f32 originDistance = readsBandOrigin ? glm::distance(inst.at, ctx.view_eye) : 0.0f;
             f32 centreDistance = 0.0f;
             if (readsCentreDistance) {
@@ -1396,14 +1405,15 @@ template <typename Proxy, typename Emit>
 void emitKeptPlacements(TransientBufferPool& buffers, const Proxy& proxy, const PlacementMeshes& geometry,
                         const typename Proxy::PlacementSelection* selection, u32& records, Emit&& emit) {
     const u32 levels = selection ? 3 : 1;
+    const auto& group = *proxy.placements;
     for (u32 i = 0; i < levels; ++i) {
         if (!geometry.levels[i] || records >= MESH_INSTANCE_MAX_RECORDS) continue;
-        const u32 size = static_cast<u32>(selection ? selection->lists[i].size() : proxy.instances.size());
+        const u32 size = static_cast<u32>(selection ? selection->lists[i].size() : group.instances.size());
         const u32 drawn = std::min(size, MESH_INSTANCE_MAX_RECORDS - records);
         if (drawn == 0) continue;
         const u32 offset = selection
-            ? buffers.appendSelectedMeshRecords(proxy.records.data(), {selection->lists[i].data(), drawn}, proxy.recordVersion)
-            : buffers.appendCachedMeshRecords(proxy.records.data(), MESH_INSTANCE_STRIDE * drawn, proxy.recordVersion);
+            ? buffers.appendSelectedMeshRecords(group.records.data(), {selection->lists[i].data(), drawn}, group.recordVersion)
+            : buffers.appendCachedMeshRecords(group.records.data(), MESH_INSTANCE_STRIDE * drawn, group.recordVersion);
         records += drawn;
         emit(*geometry.levels[i], offset, drawn, i);
     }
@@ -1789,13 +1799,13 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         if (kept) {
             // The motion pass draws what moved since the view's last frame, and only what is opaque. A kept draw that did not
             // is passed over here rather than after its cull, which is all the work the walk would have done to reach the same answer.
-            if (selecting && kept->placed) continue;
+            if (selecting && kept->placements) continue;
             if (motion && !selecting) {
-                if (kept->placed) continue;
+                if (kept->placements) continue;
                 const Pose* pose = poseOf(ctx, entity, kept, false);
                 if (!mesh.opaque || !pose || pose->frame != ctx.motion_frame || pose->previous == pose->current) continue;
             }
-            if (kept->placed && kept->instances.empty()) continue;
+            if (kept->placements && kept->placements->instances.empty()) continue;
             // A retained mesh already has its world bounds. Cull it before gathering its draw inputs.
             const bool visible = causticCullKept ? kept->causticVisible
                 : collect_ctx.visible(kept->boxCentre, kept->boxHalf, kept->depthTested);
@@ -1839,7 +1849,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // shader that writes colour, not the depth this pass is here to collect.
         if (depthPass && !resident) continue;
         // Many placements of one mesh, drawn as instances of it. What is placed does not move on its own, so the motion pass has nothing to say.
-        const ecs::MeshInstances* placements = resident && (!kept || kept->placed) ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
+        const ecs::MeshInstances* placements = resident && (!kept || kept->placements) ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
         if (placements && (placements->transforms.empty() || motion)) continue;
         // Only a surface that draws opaque and unblended has a motion worth writing: what is blended over
         // something has two, and the picture can follow one.
@@ -1883,7 +1893,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         const MaterialRecord* material = kept ? kept->material
             : (mesh.material != 0 && ctx.materials) ? ctx.materials->find(mesh.material) : nullptr;
         const PlacementMeshes placementGeometry = !placements ? PlacementMeshes{}
-            : kept ? kept->meshes : placementMeshes(ctx.resources, *resident, *placements);
+            : kept ? kept->placements->meshes : placementMeshes(ctx.resources, *resident, *placements);
         glm::vec3 placementCentre(0.0f), placementHalf(0.0f);
         glm::vec3 reach(0.0f), localMin(0.0f), localMax(0.0f);
         glm::vec3 aabbCenter(0.0f), halfExtents(0.0f);
