@@ -784,6 +784,53 @@ it('retires warm sampler variants after a realm reset and rejects publication fr
     } finally { close(); }
 });
 
+it.each([false, true])('keeps direct normals linear when the manifest changes sampler and sRGB (old sRGB %s)', async srgb => {
+    const key = '11111111-1111-4111-8111-111111111111';
+    const manifest: AddressableManifest = { version: '2.0', groups: { main: { bundleMode: 'local', labels: [], assets: {
+        [key]: { type: 'texture', path: file, address: file, contentHash: contentHashHex(Uint8Array.of(1)), size: 1,
+            labels: [], textureImport: { filter: 'nearest', srgb } },
+    } } } };
+    const next = structuredClone(manifest);
+    next.groups.main.assets[key].textureImport = { filter: 'linear', wrap: 'clamp', mipmaps: false, srgb: true };
+    const previous = linearColorSpace();
+    setLinearColorSpace(true);
+    const { app, assets, uploads, close } = await game(sprite, {
+        resolveRef: ref => ref === key || ref === '@uuid:' + key ? file : ref,
+        backend: { fetchText: async () => JSON.stringify(next), fetchBinary: async () => Uint8Array.of(1).buffer, resolveUrl: ref => ref },
+    }, { manifest, home: document('home', { type: 'MeshRenderer', data: { texture: file, normalMap: file } }) });
+    try {
+        const id = app.world.findEntityByName('home')!;
+        const handles = () => {
+            const { texture, normalMap } = app.world.get(id, MeshRenderer);
+            return [texture, normalMap];
+        };
+        const before = handles();
+        expect(before.map(h => uploads.get(h)?.format)).toEqual([srgb ? 2 : 1, 1]);
+        await assets.checkForUpdate({ manifestUrl: 'update.json' });
+        expect(await assets.applyUpdate()).toMatchObject({ ok: true, updated: 1 });
+        await vi.waitFor(async () => {
+            await app.tick(1 / 60);
+            expect(handles().every((h, i) => h !== before[i])).toBe(true);
+        });
+        expect(handles().map(h => uploads.get(h))).toMatchObject([
+            { format: 2, filter: 1, wrap: 1 }, { format: 1, filter: 1, wrap: 1 },
+        ]);
+
+        // Both fields can return to a single upload. Each must still own the current generation.
+        const split = handles();
+        next.groups.main.assets[key].textureImport = { filter: 'nearest', mipmaps: false, srgb: false };
+        await assets.checkForUpdate({ manifestUrl: 'update.json' });
+        expect(await assets.applyUpdate()).toMatchObject({ ok: true, updated: 1 });
+        await vi.waitFor(async () => {
+            await app.tick(1 / 60);
+            const [colour, normal] = handles();
+            expect(colour).toBe(normal);
+            expect(split).not.toContain(normal);
+            expect(uploads.get(normal)).toMatchObject({ format: 1, filter: 0 });
+        });
+    } finally { setLinearColorSpace(previous); close(); }
+});
+
 it.each(['file', 'project importer'])('rebinds two live scenes after a manifest %s update', async change => {
     const key = '11111111-1111-4111-8111-111111111111';
     const manifest: AddressableManifest = { version: '2.0', groups: { main: { bundleMode: 'local', labels: [], assets: {

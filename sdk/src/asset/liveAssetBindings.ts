@@ -5,6 +5,7 @@
  * @brief   Which live components are bound to one asset value, derived on demand from `assetFields`.
  * @details Never maintained: component writes would silently invalidate a side registry.
  */
+import { isMeshNormal } from './discoverAssets';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import { builtinComponentRegistry, getComponentRegistry, isBuiltinComponent, type AnyComponentDef } from '../ecs/component';
@@ -106,21 +107,32 @@ function* matchingBindings(
     }
 }
 
+interface BindingUse {
+    use: SurfaceUse;
+    normals?: 'only' | 'shared';
+}
+
 /** Look up consumers for several pending loads in one read-only pass of the live rows. */
 export function liveAssetUses(
     world: World, changes: Iterable<{ type: AssetFieldType; oldValue: number | string }>,
-): ReadonlyMap<AssetFieldType, ReadonlyMap<number | string, SurfaceUse | undefined>> {
-    const targets = new Map<AssetFieldType, Map<number | string, SurfaceUse | undefined>>();
+): ReadonlyMap<AssetFieldType, ReadonlyMap<number | string, BindingUse | undefined>> {
+    const targets = new Map<AssetFieldType, Map<number | string, BindingUse | undefined>>();
     for (const { type, oldValue } of changes) {
         let values = targets.get(type);
         if (!values) targets.set(type, values = new Map());
         values.set(oldValue, undefined);
     }
-    for (const { type, value, measuresTextureDensity } of matchingBindings(world, type => targets.has(type),
+    for (const { type, value, component, field, measuresTextureDensity } of matchingBindings(world, type => targets.has(type),
         (type, value) => !!targets.get(type)?.has(value))) {
         const values = targets.get(type)!;
-        if (!measuresTextureDensity) values.set(value, 'full');
-        else if (!values.get(value)) values.set(value, 'mesh');
+        const normal = type === 'texture' && isMeshNormal(component._name, field);
+        const prior = values.get(value);
+        if (!prior) {
+            values.set(value, { use: measuresTextureDensity ? 'mesh' : 'full', normals: normal ? 'only' : undefined });
+        } else {
+            if (!measuresTextureDensity) prior.use = 'full';
+            if (normal !== (prior.normals === 'only')) prior.normals = 'shared';
+        }
     }
     return targets;
 }

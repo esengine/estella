@@ -19,7 +19,7 @@
  *
  *          It is a transaction coordinator, not an owner: which fields hold the
  *          asset comes from `component.assetFields` (liveAssetBindings.ts), and
- *          one replacement generation is acquired, and each scope still holding
+ *          one replacement is acquired per sampling mode, and each scope still holding
  *          the asset receives its own receipt (liveAssetRebind.ts).
  *
  *          Registered once per App (initRuntime). State lives in this closure —
@@ -30,6 +30,7 @@ import type { World } from './ecs/world';
 import { defineResource } from './ecs/resource';
 import { Schedule, defineSystem, GetWorld } from './ecs/system';
 import { assetScopeForEntity } from './scene/sceneManager';
+import { linearColorSpace } from './ecs/env';
 import type { Assets } from './asset/Assets';
 import type { AssetLease } from './asset/AssetLease';
 import type { AssetFieldType } from './scene/scene';
@@ -74,6 +75,7 @@ interface BindingChange {
     ref: string;
     type: AssetFieldType;
     oldValue: number | string;
+    normal?: boolean;
 }
 
 interface BindingQueue {
@@ -132,7 +134,7 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
             }
             const { moved, revisit } = migrateLiveBindings(world, type, oldValue, lease,
                 (entity, create, value, preferred) => queue.epoch === assets.epoch
-                    ? assetScopeForEntity(app, assets, entity, type, value, create, preferred) : null);
+                    ? assetScopeForEntity(app, assets, entity, type, value, create, preferred) : null, change.normal);
             if (queue.epoch !== assets.epoch) return;
             if (revisit) queue.pending.push(change);
             else if (!moved) log.warn('asset', `hot-update rebind: placed nothing for "${type}" at ${String(oldValue)}`);
@@ -143,13 +145,29 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
 
     function startReloads(world: World, queue: BindingQueue, canAdvance: () => boolean): void {
         const { pending, ready } = queue;
+        function reload(change: BindingChange, use: SurfaceUse): void {
+            const { ref, type } = change;
+            queue.reloading++;
+            const replacement = type === 'texture' || type === 'material'
+                ? assets.acquireSurfaceBinding(type, ref, use) : assets.acquireTyped(type, ref);
+            void replacement.then(
+                lease => {
+                    if (queue.epoch === assets.epoch) ready.push({ change, lease });
+                    else releaseObsolete(lease);
+                },
+                error => {
+                    if (queue.epoch === assets.epoch) log.warn('asset', `hot-update rebind: reloading "${ref}" failed; its holders keep the asset they have`, error);
+                },
+            ).finally(() => { queue.reloading--; });
+        }
         let uses: ReturnType<typeof liveAssetUses> | undefined;
         let remaining = 0, version = 0;
         let stop: (() => void) | undefined;
         try {
             while (canAdvance() && pending.length > 0) {
                 if (uses && version !== world.getWorldVersion()) uses = undefined;
-                if (pending.length > 1 && (!uses || remaining === 0)) {
+                const split = pending[0].type === 'texture' && linearColorSpace();
+                if ((pending.length > 1 || split) && (!uses || remaining === 0)) {
                     // Loader callbacks may change the world synchronously. Discard
                     // the snapshot on writes and membership changes before using it again.
                     stop ??= world.onAssetFieldsChanged(() => { uses = undefined; });
@@ -159,24 +177,23 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
                 }
                 const change = pending.shift()!;
                 const { ref, type, oldValue } = change;
-                const use = uses && remaining > 0 ? uses.get(type)?.get(oldValue) : firstBindingUse(world, change);
+                const batch = uses && remaining > 0;
+                const consumers = batch ? uses?.get(type)?.get(oldValue) : undefined;
+                const use = batch ? consumers?.use : firstBindingUse(world, change);
                 if (remaining > 0) remaining--;
                 if (!use) {
                     log.warn('asset', `hot-update rebind: nothing holds "${ref}" (${type}) at ${String(oldValue)}`);
                     continue;
                 }
-                queue.reloading++;
-                const replacement = type === 'texture' || type === 'material'
-                    ? assets.acquireSurfaceBinding(type, ref, use) : assets.acquireTyped(type, ref);
-                void replacement.then(
-                    lease => {
-                        if (queue.epoch === assets.epoch) ready.push({ change, lease });
-                        else releaseObsolete(lease);
-                    },
-                    error => {
-                        if (queue.epoch === assets.epoch) log.warn('asset', `hot-update rebind: reloading "${ref}" failed; its holders keep the asset they have`, error);
-                    },
-                ).finally(() => { queue.reloading--; });
+                if (split && consumers?.normals && change.normal === undefined) {
+                    const numeric = assets.normalMapBinding(ref);
+                    if (numeric !== ref) {
+                        reload({ ...change, ref: numeric, normal: true }, 'mesh');
+                        if (consumers.normals === 'shared') reload({ ...change, normal: false }, use);
+                        continue;
+                    }
+                }
+                reload(change, use);
             }
         } finally { stop?.(); }
     }

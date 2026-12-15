@@ -4,6 +4,7 @@
  * @file    liveAssetRebind.ts
  * @brief   Publish a replacement to the scopes that own its live bindings.
  */
+import { isMeshNormal } from './discoverAssets';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import type { AssetScope, AssetLease } from './AssetLease';
@@ -95,7 +96,7 @@ function releaseHeld(scope: AssetScope, lease: AssetLease | undefined): void {
 
 /** Borrow the acquired generation. Each scope keeps exactly the receipts its live fields still use. */
 export function migrateLiveBindings(
-    world: World, type: AssetFieldType, oldValue: number | string, replacement: AssetLease, ownerOf: OwnerScopeResolver,
+    world: World, type: AssetFieldType, oldValue: number | string, replacement: AssetLease, ownerOf: OwnerScopeResolver, normal?: boolean,
 ): { moved: number; revisit: boolean } {
     const result = { moved: 0, revisit: false };
     const newValue = boundValueOf(replacement);
@@ -115,7 +116,8 @@ export function migrateLiveBindings(
         const fields = before.get(binding.entity);
         if (fields) fields.push(prior);
         else before.set(binding.entity, [prior]);
-        if (!outgoing) continue;
+        // Both variants participate in receipt accounting. Only write this replacement's fields.
+        if (!outgoing || (normal !== undefined && isMeshNormal(binding.component._name, binding.field) !== normal)) continue;
         const group = owners.get(scope);
         if (group) group.fields.push(prior);
         else owners.set(scope, { fields: [prior] });
@@ -156,6 +158,7 @@ export function migrateLiveBindings(
             }
         } else {
             if (group) group.outgoing = undefined;
+            if (normal !== undefined && isMeshNormal(binding.component._name, binding.field) !== normal) continue;
             if (!group || prior?.value !== oldValue || prior.scope !== scope) result.revisit = true;
         }
     }

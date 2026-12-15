@@ -97,13 +97,14 @@ const materialFake = vi.hoisted(() => {
             setUniform: vi.fn(),
             tex: vi.fn((handle: number) => ({ kind: 'tex', handle })),
             compileShader: vi.fn(() => 7),
+            getShader: vi.fn(() => 7),
             noteProgram: vi.fn(),
             releaseShader: vi.fn(),
             release: vi.fn(),
         },
     };
 });
-vi.mock('../src/render/material', () => ({ Material: materialFake.Material }));
+vi.mock('../src/render/material', () => ({ Material: materialFake.Material, shaderReadsData: () => false }));
 
 function buildAssets(docs: Record<string, string> = {}, options: Pick<AssetsOptions, 'manifest' | 'activateManifest'> = {}): Assets {
     return Assets.create({

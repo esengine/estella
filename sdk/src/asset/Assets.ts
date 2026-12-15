@@ -553,6 +553,13 @@ export class Assets {
 
     private surfaceKey_(type: SurfaceAsset, ref: string): string { return assetPairKey(type, this.assetIdentity_(ref)); }
 
+    /** @internal A hot replacement may name a held scene sampler or the project's new importer. */
+    normalMapBinding(ref: string): string {
+        const { path, settings } = this.textureBinding_(ref);
+        if (!samplesAsSrgb(settings?.srgb)) return ref;
+        return this.sceneBinding_('texture', sceneBindingBase(path), atlasTextureSettingsKey({ ...settings, srgb: false }));
+    }
+
     /** @internal Load a hot replacement for the texture consumers present in this world. */
     async acquireSurfaceBinding(type: SurfaceAsset, ref: string, use: SurfaceUse): Promise<AssetLease> {
         const claim = this.surfaceUses_.claim(this.surfaceKey_(type, ref), use);
