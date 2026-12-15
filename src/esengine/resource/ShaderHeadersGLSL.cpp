@@ -221,6 +221,14 @@ const char* const kLightConstantsGLSL =
     "};\n";
 
 const char* const kCloudShadowGLSL =
+    "// Integrate the smoothstep fades in atmosphere.ts and normalize by the full column.\n"
+    "// The tile stores only total extinction, so lower-deck noise is averaged over height.\n"
+    "highp float cloudColumnFraction(highp float h, highp float topFade, highp float baseFade) {\n"
+    "    highp vec2 u = min(vec2(h, 1.0 - h) / vec2(topFade, baseFade), vec2(1.0));\n"
+    "    highp vec2 area = u * u * u * (1.0 - 0.5 * u);\n"
+    "    highp float middle = clamp(h - topFade, 0.0, 1.0 - topFade - baseFade);\n"
+    "    return (topFade * area.x + middle + baseFade * (0.5 - area.y)) / (1.0 - 0.5 * (topFade + baseFade));\n"
+    "}\n"
     // What of the sun a sky's clouds leave at a world point, from the tile the sky drew it into before the scene (RenderFrame's cloud
     // shadow tile): its alpha, between texels, as the map is coarse and its texels are nearest-sampled. Outside the square, all of it.
     "highp float cloudShadow3D(in highp vec3 worldPos, in int t) {\n"
@@ -257,12 +265,11 @@ const char* const kCloudShadowGLSL =
     // part of each layer above a receiver in optical-depth space.
     "    if (!layered || point.z <= min(bounds.x, bounds.z)) return mix(1.0, shadow.a, weight);\n"
     "    highp vec2 above = clamp((bounds.yw - point.z) / max(bounds.yw - bounds.xz, vec2(1e-5)), 0.0, 1.0);\n"
-    // Match upperCloudColumn in atmosphere.ts. Integrate the top and base
-    // smoothstep fades and the constant middle, then divide by the full column.
+    "    if (shadow.r < 1.0 && above.x > 0.0 && above.x < 1.0) {\n"
+    "        above.x = cloudColumnFraction(above.x, 0.45, 0.14);\n"
+    "    }\n"
     "    if (shadow.g < 1.0 && above.y > 0.0 && above.y < 1.0) {\n"
-    "        highp vec2 t = min(vec2(above.y, 1.0 - above.y) / vec2(0.5, 0.3), vec2(1.0));\n"
-    "        highp vec2 area = t * t * t * (1.0 - 0.5 * t);\n"
-    "        above.y = (0.5 * area.x + clamp(above.y - 0.5, 0.0, 0.2) + 0.3 * (0.5 - area.y)) / 0.6;\n"
+    "        above.y = cloudColumnFraction(above.y, 0.5, 0.3);\n"
     "    }\n"
     "    highp vec2 transmit = pow(max(shadow.rg, vec2(1.0 / 255.0)), above);\n"
     "    return 1.0 - weight * shadow.b * (1.0 - transmit.x * transmit.y);\n"
