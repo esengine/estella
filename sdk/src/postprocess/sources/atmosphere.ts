@@ -525,12 +525,12 @@ vec2 planetFogRadialProjection(vec2 offset, vec3 high, float perpendicular) {
         // the perpendicular component. A float cosine has already rounded
         // away shallow angles at the edge of a large planet's shadow.
         float difference = -perpendicular * (perpendicular / (radial + offset.x));
-        float coarse = radial + difference;
-        float roundedAway = clamp(radial - coarse, -1e30, 1e30) + difference;
         // Project the radial length's residual onto the tangent distance.
         float radialLow = supplied ? u_fogAnchorLengthLow : planetFogLengthRemainder(high, radial);
-        float radialError = radialLow * (radial / coarse);
-        offset = vec2(coarse, roundedAway + (radialError + offset.y));
+        float radialError = radialLow * (radial / (radial + difference));
+        // The anchor stays whole beside the change. Rounding their sum would need its error recovered by a
+        // subtraction Metal folds away; every reader takes the two by parts.
+        offset = vec2(radial, difference + (radialError + offset.y));
     }
     return offset;
 }
