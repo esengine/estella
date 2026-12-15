@@ -1075,6 +1075,31 @@ function distantCameraFog(kind) {
       : `A high ${ortho ? 'orthographic' : 'perspective'} camera preserves the height gradient above a fractional fog base` };
 }
 
+function distantCameraDistanceFog() {
+  const id = 'oracle-distance-fog-distant-camera';
+  const eyeX = 2 ** 29, distance = 64, fov = 50, near = 63, far = 78;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov, nearPlane: 1, farPlane: 1000, clearFlags: 3 });
+    view.components[0] = transform([eyeX, 0, 0], { x: 0, y: 0, z: 0, w: 1 });
+    return [
+      view,
+      mesh('Flat wall', 'cube', [eyeX, 0, -distance - 1], [4, 4, 0.02], [0, 0, 0], { lit: false }),
+      volume([{ type: 'distanceFog', enabled: true, uniforms: { u_fogNear: near, u_fogFar: far },
+        colors: { u_fogColor: { r: 1, g: 1, b: 1, a: 1 } } }]),
+    ];
+  });
+  // At this X a float cannot retain the wall hit's lateral offset from the eye.
+  // A plane facing the camera must still give concentric rings of equal fog.
+  const slope = Math.tan(fov * Math.PI / 360);
+  const expect = [12, 68, 127, 196, 243].flatMap(x => [12, 127, 243].map(y => {
+    const ray = Math.hypot(1, slope * ((2 * x + 1) / SIZE - 1), slope * ((2 * y + 1) / SIZE - 1));
+    const opacity = (distance * ray - near) / (far - near);
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8([opacity, opacity, opacity]), tol: 3 };
+  }));
+  return { id, doc, colorSpace: 'linear', msaa: 1, expect,
+    about: 'Distance fog keeps the full off-axis path to a nearby wall far from the world origin' };
+}
+
 function rebasedHeightFog(volumetric, subunit = false) {
   const stem = volumetric ? 'oracle-volumetric-rebased-height' : 'oracle-height-fog-rebased-height';
   const id = subunit ? `${stem}-fractional-base` : stem;
@@ -1665,6 +1690,7 @@ export const VOLUMETRIC_SCENES = [
   distantCameraFog('perspective'),
   distantCameraFog('ortho'),
   distantCameraFog('wall'),
+  distantCameraDistanceFog(),
   rebasedHeightFog(false),
   rebasedHeightFog(true),
   rebasedHeightFog(false, true),

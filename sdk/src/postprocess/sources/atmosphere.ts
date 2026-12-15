@@ -335,14 +335,15 @@ float fogCloudTransmission(vec3 point, vec3 sun, vec3 drift) {
     tau += upperCloudOpticalDepth(p, sun, u_skyEvolve, u_skyUpperSigma);
     return exp(-tau);
 }`;
-const FOG_DEPTH_TEXEL_GLSL = `${FOG_VIEW_DEPTH_GLSL}
+const FOG_RAY_SPAN_GLSL = `${FOG_VIEW_DEPTH_GLSL}
 // Reconstruct the displacement itself. Adding it to a distant eye and
 // subtracting the eye again can lose whole metres of the fog path.
 vec3 fogRaySpan(vec2 uv, float depth) {
     if (u_camera.w > 0.5) return perspectiveRayPerViewDepth(uv) * sceneViewDepth(uv, depth);
     mat4 inv = u_inverseViewProjection;
     return inv[2].xyz * ((depth - rayStartDepth()) * (1.0 - sceneClipNearZ()) / inv[3].w);
-}
+}`;
+const FOG_DEPTH_TEXEL_GLSL = `${FOG_RAY_SPAN_GLSL}
 float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 span) {
     // Allow for the pixel footprint and one step toward the eye. A step farther
     // into the perspective depth buffer can jump across the silhouette or reach the clear value.
@@ -2674,10 +2675,6 @@ void main() {
         return Material.compileShader(source);
     },
     createDistanceFog(): ShaderHandle {
-        // Fog is a DISTANCE and a depth sample is not one: the same 0.9 is a
-        // metre away up close and a hundred out. `worldFromDepth` (injected with
-        // FrameConstants) puts the sample back in the world, so one setting holds.
-
         // The cleared far plane is not a surface — it is the absence of one, and
         // fogging it to full would paint the sky the fog colour at any range.
         const source = `#pragma shader "PP Distance Fog"
@@ -2703,7 +2700,7 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${RAY_START_GLSL}
-${FOG_VIEW_DEPTH_GLSL}
+${FOG_RAY_SPAN_GLSL}
 ${fogDepthAtSilhouetteGlsl('u_sceneColor')}
 
 void main() {
@@ -2718,9 +2715,7 @@ void main() {
     }
     if (depth >= 1.0 || depth <= rayStartDepth()) { fragColor = src; return; }
 
-    vec3 world = worldFromDepth(v_texCoord, depth);
-    vec3 entry = viewRayOrigin(v_texCoord);
-    float dist = length(world - entry);
+    float dist = length(fogRaySpan(v_texCoord, depth));
     float t = clamp((dist - u_fogNear) / max(u_fogFar - u_fogNear, 1e-4), 0.0, 1.0);
     // Authored as sRGB, like every colour: a linear frame takes it as light, not as a code.
     vec3 fog = u_fogColor.rgb;
