@@ -808,6 +808,7 @@ const LEGACY_RELIEF_FULL_UP = 0.6;
 const TERRAIN = `#pragma shader "Terrain"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_MESH_FIRST
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_layer0 texture default(white)
 #pragma param u_layer1 texture default(white)
@@ -1395,6 +1396,7 @@ vec3 tnOctDecode(vec2 e) {
 const TERRAIN_LAYERS = `#pragma shader "Terrain Layers"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_MESH_FIRST
 #pragma feature ES_LOG_SCENE_DEPTH
 ${TERRAIN_LAYERS_PARAMS}${TERRAIN_WETNESS_PARAMS}${TERRAIN_AREA_MAP_PARAMS}${TERRAIN_SURFACE_PARAMS}${BRUSH_PARAMS}
 ${terrainVertex(true)}#pragma fragment

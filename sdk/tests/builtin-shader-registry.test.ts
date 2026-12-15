@@ -62,6 +62,17 @@ describe('the built-in shaders that ship with modules', () => {
         }
     });
 
+    it('defers terrain batch programs but keeps both terrain bake passes eager', () => {
+        registerTerrainSupport();
+        const feature = '#pragma feature ES_MESH_FIRST';
+        for (const id of ['terrain', 'terrain-layers']) {
+            expect(builtinShaderTemplate(id)!.source).toContain(feature);
+        }
+        for (const id of ['terrain-surface-bake', 'terrain-page-bake']) {
+            expect(builtinShaderTemplate(id)!.source).not.toContain(feature);
+        }
+    });
+
     it('can be registered by anyone, and the same id replaces', () => {
         const mine = makeBuiltinShaderTemplate('water', 'Mine', 'x', builtinShaderTemplate('sprite-unlit')!.source);
         const before = builtinShaderTemplate('water');

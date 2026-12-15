@@ -19,8 +19,7 @@ try {
     const url = 'http://127.0.0.1:' + server.address().port + '/';
     await page.route(url, route => route.fulfill({ contentType: 'text/html',
         body: '<link rel="icon" href="data:,"><canvas id="canvas" width="16" height="16"></canvas>' }));
-    await page.goto(url);
-    const result = await page.evaluate(async () => {
+    async function exercise(asyncCompile) {
         const { default: factory } = await import('/esengine.js');
         const canvas = document.getElementById('canvas');
         const m = await factory({ canvas });
@@ -33,7 +32,7 @@ try {
             if (src.includes('meshFirstTint')) submissions++;
             return original.call(this, shader, src);
         };
-        m.renderer_setAsyncShaderCompile(true);
+        m.renderer_setAsyncShaderCompile(asyncCompile);
         const rm = m.getResourceManager();
         const source = `#pragma shader "On demand"
 #pragma version 300 es
@@ -85,15 +84,16 @@ void main() { fragColor = vec4(meshFirstTint(), 1.0); }
         const ordinary = compile(source.replace('#pragma feature ES_MESH_FIRST', ''));
         const eager = submissions;
         rm.releaseShader(ordinary);
-        m.renderer_setAsyncShaderCompile(false);
-        const immediate = compile(source);
-        rm.releaseShader(immediate);
         m.shutdownRenderer();
-        return { beforeUse, afterUse, eager, total: submissions, rgb: [...pixel.slice(0, 3)] };
-    });
-    assert.deepEqual(errors, []);
-    assert.deepEqual(result, { beforeUse: 0, afterUse: 1, eager: 2, total: 3, rgb: [0, 255, 0] });
-    console.log('Mesh-first shader checks passed', result);
+        return { beforeUse, afterUse, eager, rgb: [...pixel.slice(0, 3)] };
+    }
+    for (const asyncCompile of [true, false]) {
+        await page.goto(url);
+        const result = await page.evaluate(exercise, asyncCompile);
+        assert.deepEqual(errors, []);
+        assert.deepEqual(result, { beforeUse: 0, afterUse: 1, eager: 2, rgb: [0, 255, 0] });
+        console.log('Mesh-first shader checks passed', { asyncCompile, ...result });
+    }
 } finally {
     await browser?.close();
     server.close();
