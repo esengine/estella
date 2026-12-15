@@ -28,6 +28,25 @@ import { RIVULET_GLSL, RIVULET_PHASE_PARAMS } from '../wallRivulets';
 /** The Earth's air, as the composite's Air Colour default. */
 const AIR_COLOR_EARTH_PARAM = `${AIR_COLOR_EARTH.join(',')},1`;
 
+// Only ordinary raster depth from a fixed-sample blit is displaced. A shader
+// writing logarithmic depth may already have evaluated it at the pixel centre.
+const DEPTH_SAMPLE_PARAMS = `#pragma param u_depthSampleX float default(0) ui(hidden)
+#pragma param u_depthSampleY float default(0) ui(hidden)`;
+const SURFACE_CENTRE_GLSL = `
+bool hasDepthOffset() {
+    return u_perspectiveClipPlanes.z < 0.5 && (u_depthSampleX != 0.0 || u_depthSampleY != 0.0);
+}
+// The measured sample lies on the surface. Intersect its tangent plane with
+// the centre ray, using the same-side neighbours selected for the normal.
+vec3 centreOnSurface(vec2 uv, ivec2 size, float d, vec3 P, vec3 N) {
+    vec3 ray = viewDirection(P);
+    float facing = dot(N, ray);
+    if (!(abs(facing) > 0.001)) return P;
+    vec2 offset = vec2(u_depthSampleX, u_depthSampleY) / vec2(size);
+    vec3 sampled = worldFromDepth(uv + offset, d);
+    return P + ray * (dot(N, sampled - P) / facing);
+}`;
+
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
 const FOG_LEVEL_PARAMS = ['fogVolumeSteps', 'fogCloudSamples'].map(qualityUniformParam).join(String.fromCharCode(10));
@@ -2209,6 +2228,7 @@ ${HASH21_GLSL}
 #pragma param u_ringLife float default(0.5) range(0.05,2)
 #pragma param u_ringWidth float default(0.006) range(0.001,0.05)
 #pragma param u_ringStrength float default(1) range(0,4)
+${DEPTH_SAMPLE_PARAMS}
 #pragma param u_precipPhaseX float default(0)
 #pragma param u_precipPhaseZ float default(0)
 #pragma param u_puddles float default(0.3) range(0,1)
@@ -2277,6 +2297,7 @@ uniform highp sampler2D u_gbuffer;
 out vec4 fragColor;
 
 ${SURFACE_DEPTH_GLSL}
+${SURFACE_CENTRE_GLSL}
 ${WET_SURFACE_GLSL}
 ${BASIN_GLSL}
 ${GBUFFER_GLSL}
@@ -2388,13 +2409,17 @@ void main() {
     vec3 ax = vec3(0.0);
     vec3 ay = vec3(0.0);
     float up = 0.0;
-    if (poolable || !surface.known) {
+    // Basin taps use uncorrected depth too, so compare them to the same reference.
+    vec3 rawPoint = P;
+    bool needSteps = poolable || !surface.known || hasDepthOffset();
+    if (needSteps) {
         ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
         ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
         vec3 N = normalize(cross(ax, ay));
         if (dot(N, viewDirection(P)) < 0.0) N = -N;
         up = smoothstep(0.86, 0.95, N.y);
         if (!surface.known) Ns = N;
+        if (hasDepthOffset()) P = centreOnSurface(uv, size, d, P, N);
     }
 
     // Whether rain reaches the place: what stands over it, as the map from above says, looked up a little out from a wall's face, so a
@@ -2411,7 +2436,7 @@ void main() {
     float wet = wetHere * (1.0 - 0.9 * shelter);
     float puddle = 0.0;
     if (poolable && up > 0.0) {
-        float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
+        float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, rawPoint, u_puddles, u_puddleScale);
         puddle = puddleMask(P.xz, coverage) * up * wet * (1.0 - soaks);
     }
     // Wetness darkens slopes and leaves too. Use their own normal where available.
@@ -2431,7 +2456,7 @@ void main() {
         along = normalize(vec3(Ns.z, 0.0, -Ns.x));
         // Measure across the stream, even when that direction runs vertically on screen.
         // A known wall without puddles skipped the geometric normal above.
-        if (!poolable && surface.known) {
+        if (!needSteps) {
             ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
             ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
         }
@@ -2501,6 +2526,7 @@ void main() {
 #pragma domain PostProcess
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_amount float default(1) range(0,1)
+${DEPTH_SAMPLE_PARAMS}
 #pragma param u_snowLine float default(-100000) range(-100000,100000)
 #pragma param u_snowLineLow float default(0) ui(hidden)
 #pragma param u_snowLineBand float default(100) range(0,100000)
@@ -2528,6 +2554,7 @@ uniform highp sampler2D u_gbuffer;
 out vec4 fragColor;
 
 ${SURFACE_DEPTH_GLSL}
+${SURFACE_CENTRE_GLSL}
 ${GBUFFER_GLSL}
 
 ${WORLD_HEIGHT_GLSL}
@@ -2547,10 +2574,12 @@ void main() {
         vec3 P = worldFromDepth(uvOfTexel(c, size), d);
         // The surface normal carries the details that hold or shed snow.
         vec3 Ns = surface.normal;
-        if (!surface.known) {
+        if (!surface.known || hasDepthOffset()) {
             vec3 ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
             vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
-            Ns = normalize(cross(ax, ay));
+            vec3 N = normalize(cross(ax, ay));
+            if (!surface.known) Ns = N;
+            if (hasDepthOffset()) P = centreOnSurface(uvOfTexel(c, size), size, d, P, N);
         }
         if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
         float grain = ${surfaceNoiseGlsl(SNOW_DRIFT_NOISE, 'P.xz')};

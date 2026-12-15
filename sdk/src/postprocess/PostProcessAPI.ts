@@ -17,6 +17,7 @@ import { qualityPassAllowed, qualityPassScale, qualityPassUniforms } from './qua
 import { effectPassNames } from './effects';
 import { PassFusion, isFusedPass, type FusedPass } from './passFusion';
 import { SURFACE_NOISE_FIELDS, surfaceNoisePhaseParam } from './surfaceNoise';
+import { depthSampleOffset } from './depthSample';
 import { RIVULET_PHASE_UNIFORM, rivuletOriginUniforms } from './wallRivulets';
 
 /**
@@ -38,7 +39,7 @@ type PostProcessCore = Required<Pick<NonNullable<EngineApi>,
     | 'postprocess_executeScreenPasses' | 'postprocess_addScreenPass'
     | 'postprocess_clearScreenPasses' | 'postprocess_setScreenUniformFloat'
     | 'postprocess_setScreenUniformVec4'>>
-    & Pick<NonNullable<EngineApi>, 'postprocess_addComputePass' | 'postprocess_supportsCompute' | 'postprocess_addNativePass' | 'postprocess_setDisplayLut'
+    & Pick<NonNullable<EngineApi>, 'postprocess_effectiveMsaaSamples' | 'renderer_deviceGeneration' | 'postprocess_addComputePass' | 'postprocess_supportsCompute' | 'postprocess_addNativePass' | 'postprocess_setDisplayLut'
         | 'postprocess_setUniformFloats' | 'renderer_getPendingShaders' | 'renderer_shaderReady' | 'HEAPF32' | '_malloc' | '_free'>;
 
 /** Guarded view of the core: after a wasm abort a call throws instead of reaching
@@ -215,7 +216,7 @@ function passFloats(pass: PassConfig, levelUniforms: [string, number][] = [], or
     return floats;
 }
 
-function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUniforms: [string, number][], origin: Readonly<Vec3>): void {
+function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUniforms: [string, number][], origin: Readonly<Vec3>, requestFrame?: () => void): void {
     try {
         if (pass.native) {
             if (!m.postprocess_addNativePass) return;
@@ -235,6 +236,10 @@ function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUnif
     }
 
     const floats = passFloats(pass, levelUniforms, origin);
+    if (shaderDeclaresUniform(pass.shader, 'u_depthSampleX')) {
+        const [x, y] = depthSampleOffset(m, requestFrame);
+        floats.push(['u_depthSampleX', x], ['u_depthSampleY', y]);
+    }
     if (!pushFloatBatch(m, pass.name, floats)) {
         for (const [name, value] of floats) {
             try {
@@ -310,7 +315,7 @@ interface QualityPush {
 }
 
 function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string) => boolean, fusion: PassFusion | null,
-    quality: QualityPush, origin: Readonly<Vec3> = renderOrigin()): void {
+    quality: QualityPush, origin: Readonly<Vec3> = renderOrigin(), requestFrame?: () => void): void {
     if (!force && !stack.isDirty && !fusion?.waiting) return;
 
     const m = getModule();
@@ -325,7 +330,7 @@ function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string
     const live = stack.passes.filter((pass) => pass.enabled && allow(pass.name));
     for (const pass of fusion ? fusion.plan(live) : live) {
         if (isFusedPass(pass)) pushFused(m, pass, fusion!, quality.uniformsOf);
-        else pushPass(m, pass, quality.scaleOf(pass), quality.uniformsOf(pass.name), origin);
+        else pushPass(m, pass, quality.scaleOf(pass), quality.uniformsOf(pass.name), origin, requestFrame);
     }
 
     // The display look rides the stack as the passes do, and goes with them (clearPasses above): said again for every camera that has one.
@@ -677,7 +682,7 @@ export class PostProcessAPI {
         }
 
         this.setBypass(false);
-        pushStack(stack, this.engineStack_ !== stack, this.allowQualityPass_, this.fusePasses_ ? this.fusion_ : null, this.qualityPush_, origin);
+        pushStack(stack, this.engineStack_ !== stack, this.allowQualityPass_, this.fusePasses_ ? this.fusion_ : null, this.qualityPush_, origin, this.requestFrame_);
         this.engineStack_ = stack;
     }
 

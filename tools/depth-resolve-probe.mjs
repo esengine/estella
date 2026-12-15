@@ -10,6 +10,8 @@
  * for instance, changes samples when the slope reverses.
  */
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 
 function probe() {
     const canvas = document.createElement('canvas');
@@ -140,6 +142,74 @@ function probe() {
     return { renderer, results };
 }
 
+// Compare the asynchronous SDK calibration against the independent full-screen ramps.
+// Leave non-default bindings in place so accidental state changes are observable.
+async function verifyCalibration(results) {
+    const gl = document.createElement('canvas').getContext('webgl2', { antialias: false });
+    const { depthSampleOffset } = globalThis.calibration;
+    let generation = 0, samples = 1, reads = 0, redraws = 0;
+    const host = { GL: { currentContext: { GLctx: gl } }, renderer_deviceGeneration: () => generation,
+        postprocess_effectiveMsaaSamples: () => samples };
+    const read = gl.readPixels.bind(gl);
+    gl.readPixels = (...args) => {
+        if (typeof args.at(-1) !== 'number') throw Error('Blocking readPixels');
+        reads++;
+        read(...args);
+    };
+    gl.enable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.depthMask(false);
+    gl.colorMask(false, true, false, true);
+    gl.viewport(1, 2, 13, 17);
+    gl.bindSampler(0, gl.createSampler());
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, gl.createBuffer());
+    gl.pixelStorei(gl.PACK_SKIP_ROWS, 2);
+    gl.activeTexture(gl.TEXTURE3);
+    const state = () => {
+        const unit = gl.getParameter(gl.ACTIVE_TEXTURE);
+        gl.activeTexture(gl.TEXTURE0);
+        const bindings = [gl.TEXTURE_BINDING_2D, gl.SAMPLER_BINDING, gl.PIXEL_PACK_BUFFER_BINDING,
+            gl.CURRENT_PROGRAM, gl.DRAW_FRAMEBUFFER_BINDING, gl.READ_FRAMEBUFFER_BINDING, gl.VERTEX_ARRAY_BINDING,
+            gl.RENDERBUFFER_BINDING].map(k => gl.getParameter(k));
+        gl.activeTexture(unit);
+        return [unit, ...bindings, ...gl.getParameter(gl.VIEWPORT), ...gl.getParameter(gl.COLOR_WRITEMASK),
+            gl.getParameter(gl.DEPTH_WRITEMASK), gl.getParameter(gl.PACK_SKIP_ROWS),
+            ...[gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.DEPTH_TEST].map(k => gl.isEnabled(k))];
+    };
+    const before = state();
+    const check = async ({ samples: n, raster }) => {
+        samples = n;
+        const ask = () => depthSampleOffset(host, () => redraws++);
+        const expected = raster.offset ?? [0, 0];
+        const changed = expected.some(v => Math.abs(v) > 0.001);
+        const initialReads = reads, initialRedraws = redraws;
+        if (ask().some(Boolean)) throw Error('Unexpected initial offset');
+        if (changed) {
+            const limit = Date.now() + 12000;
+            while (redraws === initialRedraws && Date.now() < limit) await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        for (let i = 0; i < 4; i++) {
+            const actual = ask();
+            if (actual.some((v, j) => Math.abs(v - expected[j]) > 0.001))
+                throw Error(n + 'x expected ' + expected + ', received ' + actual);
+        }
+        if (changed && (reads !== initialReads + 1 || redraws !== initialRedraws + 1)) throw Error('Calibration repeated');
+        if (n === 1 && reads !== initialReads) throw Error('Unexpected single-sample calibration');
+        if (state().some((v, i) => v !== before[i]) || gl.getError() !== gl.NO_ERROR) throw Error('GL state changed');
+    };
+    for (const result of results) await check(result);
+    const repeat = results.find(r => r.raster.offset?.some(v => Math.abs(v) > 0.001));
+    if (repeat) {
+        generation++;
+        await check(repeat);
+    }
+    return { reads, redraws };
+}
+
+const sdk = await build({ entryPoints: [fileURLToPath(new URL('../sdk/src/postprocess/depthSample.ts', import.meta.url))],
+    bundle: true, write: false, format: 'iife', globalName: 'calibration' });
 const drivers = process.argv.slice(2);
 for (const driver of drivers.length ? drivers : ['default']) {
     const args = ['--enable-webgl', '--ignore-gpu-blocklist'];
@@ -148,7 +218,10 @@ for (const driver of drivers.length ? drivers : ['default']) {
     const browser = await chromium.launch({ channel: 'chromium', headless: true, args });
     try {
         const page = await browser.newPage();
-        console.log(JSON.stringify({ driver, ...await page.evaluate(probe) },
+        const reference = await page.evaluate(probe);
+        await page.addScriptTag({ content: sdk.outputFiles[0].text });
+        const runtime = await page.evaluate(verifyCalibration, reference.results);
+        console.log(JSON.stringify({ driver, ...reference, runtime },
             (_, value) => typeof value === 'number' ? Number(value.toFixed(6)) : value));
     } finally {
         await browser.close();
