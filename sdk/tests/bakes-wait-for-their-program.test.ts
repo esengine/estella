@@ -36,7 +36,7 @@ describe('what is counted as made while a program compiles', () => {
         vi.spyOn(Renderer, 'bakeMaterial').mockReturnValue(1);
         vi.spyOn(Material, 'compileShader').mockReturnValue(3 as never);
         vi.spyOn(Material, 'create').mockReturnValue(4 as never);
-        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        vi.spyOn(Material, 'applyState').mockImplementation(() => {});
         vi.spyOn(Material, 'release').mockImplementation(() => {});
     });
     afterEach(() => {
@@ -105,21 +105,47 @@ describe('what is counted as made while a program compiles', () => {
         };
         for (let i = 0; i <= SKY_STILL_STRIPS; ++i) expect(step().textures.get('u_palette')).toBe('@runtime:u_palette#7');
         expect(step().uniforms.get('u_skyStillOn')).toBe(1);
-        expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_palette', { __textureRef: true, textureId: 7 });
+        expect(Material.applyState).toHaveBeenCalledWith(4, { uniforms: expect.objectContaining({ u_palette: { __textureRef: true, textureId: 7 } }) });
         textures.u_palette = 'sky.png';
         for (let i = 0; i < 3; ++i) expect(step().uniforms.get('u_skyStillOn')).toBe(0);
         expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
         handle = 11;
         expect(step().textures.get('u_palette')).toBe('@runtime:u_palette#11');
         step();
-        expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_palette', { __textureRef: true, textureId: 11 });
+        expect(Material.applyState).toHaveBeenCalledWith(4, { uniforms: expect.objectContaining({ u_palette: { __textureRef: true, textureId: 11 } }) });
         handle = 12;
         expect(step().uniforms.get('u_skyStillOn')).toBe(0);
         step();
         expect(vi.mocked(Renderer.bakeMaterial).mock.calls.slice(-2).map(call => call[4])).toEqual([0, 0]);
-        expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_palette', { __textureRef: true, textureId: 12 });
+        expect(Material.applyState).toHaveBeenCalledWith(4, { uniforms: expect.objectContaining({ u_palette: { __textureRef: true, textureId: 12 } }) });
         expect(textures.u_palette).toBe('sky.png');
         expect(upload).toHaveBeenCalledTimes(1);
+    });
+
+    it('replaces local overrides once per panorama after the previous strip has drawn', () => {
+        setSkyStillWanted(true);
+        const sky = effect({ u_gain: 0.65 });
+        sky.colors.set('u_tint', { r: 1, g: 0, b: 0, a: 1 });
+        const step = () => {
+            noteSkyStillFrame();
+            applySkyStill(new Map([['waitingNebula', sky]]), null);
+            return sky.uniforms.get('u_skyStillOn');
+        };
+        step();
+        step();
+        sky.uniforms.delete('u_gain');
+        sky.colors.delete('u_tint');
+        step();
+        step();
+        expect(Material.applyState).toHaveBeenCalledTimes(1);
+        drawn = 1;
+        for (let i = 0; i < SKY_STILL_STRIPS; ++i) expect(step()).toBe(0);
+        expect(step()).toBe(1);
+        const light = { x: 0, y: 0, z: 0, w: 0 };
+        expect(vi.mocked(Material.applyState).mock.calls.map(([, state]) => state.uniforms)).toEqual([
+            { u_gain: 0.65, u_tint: { x: 1, y: 0, z: 0, w: 1 }, u_skyStillLight: light },
+            { u_skyStillLight: light },
+        ]);
     });
 
     it('keeps a moving sun live without allocating a panorama, then bakes once when the clock stops', () => {
@@ -208,14 +234,14 @@ describe('what is counted as made while a program compiles', () => {
         for (let i = 0; i <= SKY_STILL_STRIPS; ++i) expect(step([1, 0, 0])).toBe(0);
         expect(step([1, 0, 0])).toBe(1);
         expect(vi.mocked(Renderer.bakeMaterial).mock.calls[0]![7]).toEqual([1, 0, 0, 0]);
-        expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_skyStillLight', { x: 2, y: 0.4, z: 0.1, w: 0 });
+        expect(Material.applyState).toHaveBeenCalledWith(4, { uniforms: expect.objectContaining({ u_skyStillLight: { x: 2, y: 0.4, z: 0.1, w: 0 } }) });
         expect(step([1, 0, 0], 1)).toBe(0);
         expect(step([0, 0, -1], 1)).toBe(0);
         expect(step(null)).toBe(0);
         expect(sky.colors.has('u_skyStillLight')).toBe(false);
         expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
         expect(step(null)).toBe(0);
-        expect(Material.setUniform).toHaveBeenLastCalledWith(4, 'u_skyStillLight', { x: 0, y: 0, z: 0, w: 0 });
+        expect(Material.applyState).toHaveBeenLastCalledWith(4, { uniforms: expect.objectContaining({ u_skyStillLight: { x: 0, y: 0, z: 0, w: 0 } }) });
         expect(vi.mocked(Renderer.bakeMaterial).mock.calls[SKY_STILL_STRIPS]![4]).toBe(0);
     });
 

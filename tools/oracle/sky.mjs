@@ -393,6 +393,36 @@ function stillPalette() {
     about: 'A still sky samples its repeating built-in texture when baking the panorama' };
 }
 
+function stillRegion() {
+  const id = 'oracle-sky-still-region';
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 52, farPlane: 5000 });
+    view.components[0] = transform([0, 0, 0]);
+    const type = 'oracleStillRegion';
+    const base = volume([{ type, enabled: true, uniforms: {} }]);
+    const local = volume([{ type, enabled: true, uniforms: { u_glow: 0.65 },
+      colors: { u_tint: { r: 0.32, g: 0.055, b: 0.045, a: 1 } } }]);
+    Object.assign(local.components[1].data, {
+      isGlobal: false, shape: 'box', size: { x: 100, y: 100, z: 100 }, blendDistance: 0, priority: 1,
+    });
+    return [view, base, local,
+      mesh('Ridge', 'cube', [250, -156, -400], [20, 1.6, 0.01], [0.04, 0.06, 0.035], { lit: false })];
+  });
+  // Finish the warm local panorama, then walk out into the sky with no overrides.
+  const move = { entity: 0, component: 'Transform', key: 'position.x', steps: 18 };
+  const expect = [[64, 28], [190, 121], [32, 150]].map(([x, y]) => {
+    const glow = 0.15 * Math.exp(-8 * Math.abs(pixelDir(x, y, 0, 0, 52)[1]));
+    const rgb = encodeLinear8([0.04 + glow, 0.18 + 0.68 * glow, 0.52 + 0.32 * glow]);
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  });
+  const patch = Math.PI / 1024 * 128;
+  expect.push({ x: 0.5, y: 8 / (SIZE - 1), rgb: encodeLinear8([patch, patch, patch]), tol: 2 });
+  return { id, doc, colorSpace: 'linear', play: true, msaa: 1, expect,
+    setField: [{ ...move, value: 0 }, { ...move, value: 500 }],
+    quality: { mode: 'medium', asyncShaderCompile: false, prewarmShaders: false },
+    about: 'Leaving a local sky volume restores the default glow and tint on the next panorama' };
+}
+
 function stillSun() {
   const id = 'oracle-sky-still-sun';
   const doc = scene(id, () => {
@@ -3125,6 +3155,7 @@ export const SKY_SCENES = [
   stillLight(),
   stillLight(true),
   stillPalette(),
+  stillRegion(),
   stillSun(),
   sunGlowAtHorizon(),
   sunGlowAtHorizon(55),

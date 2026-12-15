@@ -5,7 +5,7 @@
  * @brief A still sky baked into a 2048x1024 panorama an eighth per frame; live until complete.
  */
 import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
-import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
+import { Material, type MaterialHandle, type ShaderHandle, type UniformValue } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
 import { stillSkyBake } from './customSky';
 import type { BlendedEffect } from './volumeBlending';
@@ -100,6 +100,22 @@ export function stillSkyKey(type: string, sky: BlendedEffect, suns: string): str
     return `${keyOf(sky)}u_intensity=${sky.uniforms.get('u_intensity') ?? 1};${suns}`;
 }
 
+function bindPanorama(material: MaterialHandle, sky: BlendedEffect, sun: StillSun): void {
+    // Replace the whole set so leaving a local volume restores shader defaults.
+    const uniforms: Record<string, UniformValue> = Object.create(null);
+    for (const [name, value] of sky.uniforms) if (!UNBAKED.has(name)) uniforms[name] = value;
+    for (const [name, c] of sky.colors) {
+        if (name !== 'u_skyStillSun') uniforms[name] = { x: c.r, y: c.g, z: c.b, w: c.a };
+    }
+    for (const [name, ref] of sky.textures) {
+        const textureId = runtimeTextureHandle(ref);
+        if (textureId) uniforms[name] = { __textureRef: true, textureId };
+    }
+    const [r, g, blue] = sun.radiance;
+    uniforms.u_skyStillLight = { x: r, y: g, z: blue, w: 0 };
+    Material.applyState(material, { uniforms });
+}
+
 function bakeStrip(b: Baker, sky: BlendedEffect, sun: StillSun): void {
     // A strip waits in the renderer while its program compiles: the next is asked for, and counted, only once it has drawn.
     const state = b.last ? Renderer.bakeState(b.last) : 1;
@@ -107,16 +123,8 @@ function bakeStrip(b: Baker, sky: BlendedEffect, sun: StillSun): void {
     if (state === 0) return;
     b.last = 0;
     if (b.next === SKY_STILL_STRIPS) return;
-    for (const [name, value] of sky.uniforms) if (!UNBAKED.has(name)) Material.setUniform(b.material, name, value);
-    for (const [name, c] of sky.colors) {
-        if (name !== 'u_skyStillSun') Material.setUniform(b.material, name, { x: c.r, y: c.g, z: c.b, w: c.a });
-    }
-    for (const [name, ref] of sky.textures) {
-        const textureId = runtimeTextureHandle(ref);
-        if (textureId) Material.setUniform(b.material, name, { __textureRef: true, textureId });
-    }
-    const [r, g, blue] = sun.radiance;
-    Material.setUniform(b.material, 'u_skyStillLight', { x: r, y: g, z: blue, w: 0 });
+    // All strips share one key. Wait for the previous draw before changing its material.
+    if (b.next === 0) bindPanorama(b.material, sky, sun);
     const h = SKY_STILL_HEIGHT / SKY_STILL_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, SKY_STILL_WIDTH, h, [...sun.direction, 0], [SKY_STILL_WIDTH, SKY_STILL_HEIGHT, 0, 0]);
     if (!b.last) { b.failed = true; return; }
