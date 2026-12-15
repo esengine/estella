@@ -112,9 +112,15 @@ const char* const kShadowCascadeWeightWGSL = R"(fn shadowCascadeWeight(t : i32, 
     if (projection.w < 0.5) { return 1.0; }
     // Measure the nearest edge in tile texels, converting depth to the tile's XY scale.
     let texels = lc.u_shadowTile[t].z / lc.u_shadowParams.y;
-    let xy = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)) * texels;
+    // Fade over the overlap of both snap positions. Keep texture sampling on the stable grid.
+    let margin = select(0.0, 1.0, projection.z < 0.0);
+    let bits = u32(max(-projection.z - 1.0, 0.0));
+    let phase = vec2f(vec2u(bits & 4095u, bits >> 12u)) / 4095.0;
+    let p = uv * texels - phase;
+    let edge = min(p, vec2f(texels - margin) - p);
+    let xy = min(edge.x, edge.y);
     let z = min(proj.z, 1.0 - proj.z) * projection.x / (2.0 * max(projection.y, 1e-9));
-    return smoothstep(0.0, projection.w, min(xy, z));
+    return smoothstep(0.0, 1.0, min(xy / max(projection.w - margin, 1.0), z / projection.w));
 }
 )";
 

@@ -83,6 +83,10 @@ int main() {
               "the cascade's texel scale uses its own atlas tile and matrix");
         CHECK(lights.data().shadowProjection[1] == glm::vec4(128.0f, 1.0f, 1.0f, 0.0f),
               "the perspective tile keeps its own depth scale and eye flag");
+        const f32 phases[] = {16777216.0f, 123.0f};
+        lights.setShadowTiles(matrices, tiles, 2, {1.0f, 1.0f / 1024.0f, 0.0f, 0.0f}, phases);
+        CHECK(lights.data().shadowProjection[0].z == -phases[0] && lights.data().shadowProjection[1].z == 1.0f,
+              "even the largest packed snap offset stays distinct from the perspective flag");
         GpuLight sun{};
         sun.posDir = {0, -1, 1, 0};
         sun.color = {1, 1, 1, 1};

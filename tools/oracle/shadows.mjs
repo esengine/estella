@@ -188,6 +188,21 @@ function cascadeShadowEnd() {
     about: 'The final directional shadow cascade fades to open light at the edge of its coverage' };
 }
 
+// Move along the ray through one floor pixel so it keeps seeing the same world point.
+// These two camera positions straddle a texel snap of the final cascade. Its fade
+// should be halfway between the two snapped readings (158 and 142) in both views.
+function cascadeShadowTravel(side, distance) {
+  const test = cascadeShadowScene(`oracle-sun-shadow-travel-${side}`, 0.18, 440);
+  const x = 220, y = 213, half = CASCADE_SIZE / 2, scale = Math.tan(24 * Math.PI / 180) / half;
+  const pitch = 13 * Math.PI / 180, up = (half - y - 0.5) * scale;
+  const p = test.doc.entities[0].components[0].data.position;
+  p.x += distance * (x + 0.5 - half) * scale;
+  p.y += distance * (up * Math.cos(pitch) - Math.sin(pitch));
+  p.z -= distance * (Math.cos(pitch) + up * Math.sin(pitch));
+  return { ...test, expect: [{ x: cascadeUv(x), y: cascadeUv(y), rgb: [150, 150, 150], tol: 3 }],
+    about: 'The fade at a fixed floor point stays continuous while the directional map snaps to a new texel' };
+}
+
 function rebasedCascadeShadow(test, probes) {
   const id = `${test.id}-rebased`;
   test.doc.name = id;
@@ -268,6 +283,8 @@ export const SHADOW_SCENES = [
     about: 'A Hair mesh masked out by its strand coverage texture leaves the floor lit while its opaque twin still casts a shadow' }),
   cascadeShadowHandoff(),
   cascadeShadowEnd(),
+  cascadeShadowTravel('before', 0.75),
+  cascadeShadowTravel('after', 0.875),
   rebasedCascadeShadow(cascadeShadowHandoff(), [[244, 162, 212], [231, 204, 211], [223, 231, 212]]),
   rebasedCascadeShadow(cascadeShadowEnd(), [[83, 472, 97], [140, 356, 100], [131, 375, 97]]),
   volumetricCascadeEnd(),

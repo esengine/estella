@@ -157,7 +157,7 @@ static glm::vec3 shadowUp(const glm::vec3& dir) {
 }
 
 static glm::vec3 snapDirectionalShadowCentre(const glm::vec3& centre, const glm::mat3& lightRotation,
-                                             const glm::dvec3& renderOrigin, f32 texel) {
+                                             const glm::dvec3& renderOrigin, f32 texel, f32* packedPhase = nullptr) {
     glm::vec3 local = lightRotation * centre;
     const glm::dvec3 originInLight = glm::dmat3(lightRotation) * renderOrigin;
     // Keep the phase of the world-space texel grid while the render origin moves.
@@ -165,7 +165,14 @@ static glm::vec3 snapDirectionalShadowCentre(const glm::vec3& centre, const glm:
     for (int axis = 0; axis < 2; ++axis) {
         const double phase = std::fmod(originInLight[axis], static_cast<double>(texel));
         const double texels = (static_cast<double>(local[axis]) + phase) / texel;
-        local[axis] = static_cast<f32>(std::floor(texels) * texel - phase);
+        const double cell = std::floor(texels);
+        if (packedPhase) {
+            // Two 12-bit fractions plus a presence flag (offset by one) fit exactly in a float.
+            const f32 fraction = static_cast<f32>(std::round((texels - cell) * 4095.0));
+            if (axis == 0) *packedPhase = 1.0f + fraction;
+            else *packedPhase += 4096.0f * fraction;
+        }
+        local[axis] = static_cast<f32>(cell * texel - phase);
     }
     return glm::inverse(lightRotation) * local;
 }
@@ -385,6 +392,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     const u32 atlasSize = shadow_atlas_.occupiedSize();
     glm::mat4 matrices[MAX_SHADOW_TILES];
     glm::vec4 tiles[MAX_SHADOW_TILES];
+    f32 snapPhases[MAX_SHADOW_TILES]{};
     bool anyTile = false;
     if (cloud_tile_ >= 0) {
         // Along the sun's rays, round the camera, snapped to the map's own texels so the shadows do not crawl as the camera moves.
@@ -560,7 +568,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
                 if (perspective && caster.extent <= 0.0f) {
                     const glm::mat3 lightRotation(glm::lookAt(glm::vec3(0.0f), -toLight, up));
                     const f32 texel = (radius * 2.0f) / static_cast<f32>(tile.size);
-                    centre = snapDirectionalShadowCentre(centre, lightRotation, renderOrigin(), texel);
+                    centre = snapDirectionalShadowCentre(centre, lightRotation, renderOrigin(), texel, &snapPhases[tileIndex]);
                 }
 
                 // The near plane reaches back to the casters between the slice and the light; receivers are not counted, since
@@ -665,7 +673,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     ES_PROFILE_COUNTER("render.shadow.atlasSize", atlasSize);
     context_.lights().setShadowTiles(
         matrices, tiles, shadow_atlas_.tileCount(),
-        glm::vec4(1.0f, 1.0f / static_cast<f32>(atlasSize), 0.0f, 0.0f));
+        glm::vec4(1.0f, 1.0f / static_cast<f32>(atlasSize), 0.0f, 0.0f), snapPhases);
     if (cloud_tile_ >= 0) {
         context_.lights().setCloudShadowCoverage(static_cast<u32>(cloud_tile_), cloudCoverageCenter, cloudReach / cloudExtent);
     }

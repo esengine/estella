@@ -158,7 +158,7 @@ public:
     /// and the atlas rect it was drawn into (bias in w), plus the params whose x is
     /// the master switch. Zeroed when nothing cast, so no matrix outlives its map.
     void setShadowTiles(const glm::mat4* matrices, const glm::vec4* tiles, u32 count,
-                        const glm::vec4& params) {
+                        const glm::vec4& params, const f32* snapPhases = nullptr) {
         for (u32 i = 0; i < MAX_SHADOW_TILES; ++i) {
             data_.shadowMatrix[i] = i < count ? matrices[i] : glm::mat4(1.0f);
             data_.shadowTile[i] = i < count ? tiles[i] : glm::vec4(0.0f);
@@ -168,7 +168,8 @@ public:
                 const f32 across = glm::length(glm::vec3(m[0].x, m[1].x, m[2].x));
                 const f32 depth = glm::length(glm::vec3(m[0].z, m[1].z, m[2].z));
                 const bool hasEye = glm::length(glm::vec3(m[0].w, m[1].w, m[2].w)) > 0.5f;
-                data_.shadowProjection[i] = {std::max(across * texels, 1e-9f), depth, hasEye ? 1.0f : 0.0f, 0.0f};
+                data_.shadowProjection[i] = {std::max(across * texels, 1e-9f), depth,
+                                             hasEye ? 1.0f : (snapPhases ? -snapPhases[i] : 0.0f), 0.0f};
             } else {
                 data_.shadowProjection[i] = glm::vec4(0.0f);
             }

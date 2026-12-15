@@ -286,9 +286,15 @@ const char* const kShadowCascadeWeightGLSL =
     "    highp vec4 projection = u_shadowProjection[t];\n"
     "    if (projection.w < 0.5) return 1.0;\n"
     "    highp float texels = u_shadowTile[t].z / u_shadowParams.y;\n"
-    "    highp float xy = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)) * texels;\n"
+    "    // Fade over the overlap of both snap positions. Keep texture sampling on the stable grid.\n"
+    "    highp float margin = projection.z < 0.0 ? 1.0 : 0.0;\n"
+    "    highp uint bits = uint(max(-projection.z - 1.0, 0.0));\n"
+    "    highp vec2 phase = vec2(bits & 4095u, bits >> 12u) / 4095.0;\n"
+    "    highp vec2 p = uv * texels - phase;\n"
+    "    highp vec2 edge = min(p, vec2(texels - margin) - p);\n"
+    "    highp float xy = min(edge.x, edge.y);\n"
     "    highp float z = min(proj.z, 1.0 - proj.z) * projection.x / (2.0 * max(projection.y, 1e-9));\n"
-    "    return smoothstep(0.0, projection.w, min(xy, z));\n"
+    "    return smoothstep(0.0, 1.0, min(xy / max(projection.w - margin, 1.0), z / projection.w));\n"
     "}\n";
 
 const char* const kLitHeader =
