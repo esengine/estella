@@ -1,0 +1,381 @@
+{
+  "backend": "webgl2",
+  "broke": {
+    "contact-shadow-convex": [
+      "device"
+    ],
+    "contact-shadow-convex-half": [
+      "device"
+    ],
+    "corpus-alpha-modes": [
+      "origin-xy"
+    ],
+    "corpus-cutout-edge": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "corpus-cutout-edge-gamma": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "corpus-distant-texture": [
+      "origin-z"
+    ],
+    "corpus-normal-tangent": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "edge-outline": [
+      "device"
+    ],
+    "environment-sun": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "groom-grown": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "groom-strands": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "light-cookie": [
+      "origin-z"
+    ],
+    "light-pulse": [
+      "origin-xy-back",
+      "origin-z-back",
+      "device"
+    ],
+    "mat-pbr": [
+      "origin-z"
+    ],
+    "mesh-shadow-cascade": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "mesh-shadow-caster-behind": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "mesh-shadow-far-backdrop": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "mesh-shadow-placements-perspective": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "mesh-shadow-yup": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-foliage-orthographic-facing-off": [
+      "origin-xy"
+    ],
+    "oracle-foliage-orthographic-facing-on": [
+      "origin-xy"
+    ],
+    "oracle-foliage-orthographic-flower-on": [
+      "origin-xy"
+    ],
+    "oracle-foliage-orthographic-flower-on-raised": [
+      "origin-xy"
+    ],
+    "oracle-foliage-orthographic-streaming-high": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-foliage-orthographic-streaming-low": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-foliage-strand-shadow": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-overlapping-light-cookies": [
+      "origin-z"
+    ],
+    "oracle-overlapping-light-cookies-capped": [
+      "origin-z"
+    ],
+    "oracle-planet-lod-height-range": [
+      "origin-xy"
+    ],
+    "oracle-planet-ortho-lod-clipped-limb": [
+      "origin-xy"
+    ],
+    "oracle-planet-ortho-lod-low": [
+      "origin-z"
+    ],
+    "oracle-planet-sea-grazing-waves": [
+      "origin-z",
+      "origin-z-back",
+      "device"
+    ],
+    "oracle-planet-sea-spherical-bed": [
+      "origin-xy",
+      "origin-xy-back",
+      "origin-z",
+      "origin-z-back",
+      "device"
+    ],
+    "oracle-planet-sea-transparent-foreground": [
+      "origin-xy",
+      "origin-xy-back",
+      "origin-z",
+      "origin-z-back",
+      "device"
+    ],
+    "oracle-planet-shallow-rise-face-seam-small-atlas": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-planet-shallow-rise-small-atlas": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-rain-glint-between-pixels": [
+      "device"
+    ],
+    "oracle-rain-glint-on-pixel": [
+      "device"
+    ],
+    "oracle-rain-sheltered-ortho": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-rain-wet-glint": [
+      "device"
+    ],
+    "oracle-rain-wet-glint-cloud-shadow": [
+      "device"
+    ],
+    "oracle-rain-wet-glint-soft-shadow": [
+      "device"
+    ],
+    "oracle-rain-wet-ortho": [
+      "device"
+    ],
+    "oracle-rain-wet-perspective": [
+      "device"
+    ],
+    "oracle-screen-color-depth": [
+      "origin-xy"
+    ],
+    "oracle-screen-color-depth-with-glass": [
+      "origin-xy"
+    ],
+    "oracle-soft-point": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-soft-point-large": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-soft-spot": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-sprite-sway-footprint": [
+      "origin-xy"
+    ],
+    "oracle-ssgi-orthographic": [
+      "device"
+    ],
+    "oracle-ssgi-wide-depth-range": [
+      "device"
+    ],
+    "oracle-ssr-dielectric": [
+      "device"
+    ],
+    "oracle-ssr-half": [
+      "device"
+    ],
+    "oracle-ssr-mirror": [
+      "device"
+    ],
+    "oracle-ssr-orthographic-depth": [
+      "origin-xy",
+      "origin-z",
+      "device"
+    ],
+    "oracle-sun-shadow-soft": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-terrain-brush-selection": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-terrain-relief-crest": [
+      "origin-z"
+    ],
+    "oracle-terrain-relief-tiling-blend": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "parallax-shape": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "particle-align-front": [
+      "device"
+    ],
+    "particle-align-top": [
+      "device"
+    ],
+    "particles-gpu": [
+      "device"
+    ],
+    "particles-gpu-gradient": [
+      "device"
+    ],
+    "particles-gpu-sizecurve": [
+      "device"
+    ],
+    "postprocess-lut": [
+      "origin-z"
+    ],
+    "radiance2d": [
+      "origin-z"
+    ],
+    "radiance2d-bounce": [
+      "origin-z"
+    ],
+    "radiance2d-glow": [
+      "origin-z"
+    ],
+    "radiance2d-nobounce": [
+      "origin-z"
+    ],
+    "radiance2d-normal": [
+      "origin-z"
+    ],
+    "radiance2d-offscreen": [
+      "origin-z"
+    ],
+    "radiance2d-smooth": [
+      "origin-z"
+    ],
+    "radiance2d-thin": [
+      "origin-z"
+    ],
+    "radiance2d-tiles": [
+      "origin-z"
+    ],
+    "radiance2d-wall-moves": [
+      "origin-z"
+    ],
+    "rain-wet-slope": [
+      "device"
+    ],
+    "reflection-probe-ssr": [
+      "device"
+    ],
+    "shadow-both-kinds": [
+      "origin-z"
+    ],
+    "shadow-vertex-displacement": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "shadow2d-directional": [
+      "origin-z"
+    ],
+    "shadow2d-hard": [
+      "origin-z"
+    ],
+    "shadow2d-light-cap": [
+      "origin-z"
+    ],
+    "shadow2d-light-moves": [
+      "origin-z"
+    ],
+    "shadow2d-load": [
+      "origin-z"
+    ],
+    "shadow2d-many-occluders": [
+      "origin-z"
+    ],
+    "shadow2d-outline": [
+      "origin-z"
+    ],
+    "shadow2d-point": [
+      "origin-z"
+    ],
+    "shadow2d-self-off": [
+      "origin-z"
+    ],
+    "shadow2d-soft": [
+      "origin-z"
+    ],
+    "shadow2d-split": [
+      "origin-z"
+    ],
+    "shadow2d-turned": [
+      "origin-z"
+    ],
+    "sky-clouds-baked": [
+      "origin-xy",
+      "origin-xy-back",
+      "origin-z",
+      "origin-z-back",
+      "device"
+    ],
+    "soft-shadow": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "soft-shadow-contact": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "ssr-mirror": [
+      "device"
+    ],
+    "sun-shadow": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "tilemap-flip": [
+      "origin-z"
+    ],
+    "tilemap-hex": [
+      "origin-z"
+    ],
+    "tilemap-lit": [
+      "origin-z"
+    ],
+    "tilemap-material": [
+      "origin-z"
+    ],
+    "tilemap-multiset": [
+      "origin-z"
+    ],
+    "tilemap-oob": [
+      "origin-z"
+    ],
+    "tilemap-shadow2d": [
+      "origin-z"
+    ],
+    "tilemap-shadow2d-hex": [
+      "origin-z"
+    ],
+    "tilemap-shadow2d-iso": [
+      "origin-z"
+    ],
+    "tilemap-spacing": [
+      "origin-z"
+    ],
+    "tilemap-transform": [
+      "origin-z"
+    ],
+    "ysort-on": [
+      "origin-z"
+    ]
+  }
+}

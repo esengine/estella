@@ -56,6 +56,16 @@ export function followRenderOrigin(eyeX: number, eyeY: number, eyeZ: number): bo
     return true;
 }
 
+/**
+ * Puts the origin at a point of its own while it is on (a step above 0), as a rebase would; the next frame hands it to the engine and to
+ * everything laid out from it. It stays there until the eye goes further than `step` from it. A frame must look the same whatever origin it
+ * is drawn from, so this is how a check moves the origin without moving the camera. Does nothing while the origin is off.
+ */
+export function placeRenderOrigin(x: number, y: number, z: number): void {
+    if (state.step <= 0) return;
+    state.x = x; state.y = y; state.z = z;
+}
+
 /** @internal Refresh a world's origin-relative data before submission on a rebase. */
 export function onRenderOriginPushed(world: World, callback: () => void): () => void {
     let listeners = originListeners.get(world);

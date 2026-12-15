@@ -31,7 +31,7 @@ import {
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerDrawCallback, registerPreSceneDrawCallback,
     renderCameraFrame, captureTargetPixels, syncScreenCameras, registerOverScreenDrawCallback,
-    setRenderOriginStep, registerPlanetProvider, registerTerrainProvider, applyBuildRuntimeConfig, TerrainsRes, flattenModifier,
+    setRenderOriginStep, placeRenderOrigin, registerPlanetProvider, registerTerrainProvider, applyBuildRuntimeConfig, TerrainsRes, flattenModifier,
     PostProcess, getEffectDef,
 } from 'esengine';
 import type { App, SceneData, SceneEntityData, PrefabData, RenderSurfaceSource } from 'esengine';
@@ -1322,6 +1322,12 @@ const api = {
         const view = app.getResource(EditorView);
         if (!view.active) { seedEditorViewFromScene(); view.active = true; }
         app.getResource(EditorViewShading).weights = id === null ? null : { entity: requireEntity(id) as number, joint };
+    },
+
+    /** Draw the next frames from another render origin (needs the `originStep` boot parameter): the picture must not change. */
+    placeRenderOrigin(x: number, y: number, z: number): void {
+        if (!app) throw new Error('placeRenderOrigin before boot');
+        placeRenderOrigin(x, y, z);
     },
 
     /** The reference grid. Enabling seeds and activates the eye it draws through,

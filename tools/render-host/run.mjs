@@ -31,6 +31,9 @@
  *   ESTELLA_VERIFY_RENDER_RESOLUTION  render at the scene's own resolution and
  *                                scale the finished image (1 = design, 2 = integer)
  *   ESTELLA_VERIFY_ORIGIN_STEP  rebase world positions on the given grid size
+ *   ESTELLA_VERIFY_PERTURB  origin,device: disturb what a frame is derived from and require the same frame back
+ *   ESTELLA_VERIFY_PERTURB_ORIGIN  one place for `origin` to move the render origin to ("x,y,z"; default two: x/y, then z)
+ *                                (tools/verify-perturb.mjs runs it over the scene list)
  *   ESTELLA_VERIFY_PREFAB    .esprefab instantiated into the scene after load
  *   ESTELLA_VERIFY_SET_FIELD one inspector field written after load (JSON)
  *   ESTELLA_VERIFY_MATERIAL_WRITES numeric uniforms written into scene-bound materials after warmup (JSON)
@@ -124,6 +127,22 @@ const H = Number(process.env.ESTELLA_VERIFY_H) || 480;
 const STEPS = Number(process.env.ESTELLA_VERIFY_STEPS) || 30;
 const STEP_WAIT_MS = Number(process.env.ESTELLA_VERIFY_STEP_WAIT_MS) || 0;
 const ROUNDS = Number(process.env.ESTELLA_VERIFY_LOSS_ROUNDS) || 1;
+// ESTELLA_VERIFY_PERTURB names what is disturbed, comma-separated: `origin` draws from a far render origin and then
+// from the first again, `device` loses the GPU and gets it back. Every cache laid out from the thing disturbed must
+// follow it, so each frame after a disturbance is compared with the frame before any.
+const PERTURB = (process.env.ESTELLA_VERIFY_PERTURB ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const PERTURB_KINDS = ['origin', 'device'];
+for (const kind of PERTURB) {
+  if (!PERTURB_KINDS.includes(kind)) { console.error(`verify: unknown ESTELLA_VERIFY_PERTURB "${kind}" (have: ${PERTURB_KINDS.join(', ')})`); process.exit(2); }
+}
+// The origin is turned on with a step no camera in the corpus walks past, so it moves only when the check moves it.
+const PERTURB_ORIGIN_STEP = 1e7;
+// Far enough that a cache left on the old origin is off by the size of a scene, near enough that single floats
+// still place a vertex well inside a pixel. Two moves, because they fail apart: x/y is where a 2D world goes and z is
+// toward a 2D camera (the origin follows its eye there too), while in 3D both are ground and height.
+const PERTURB_ORIGINS = process.env.ESTELLA_VERIFY_PERTURB_ORIGIN
+  ? [{ name: 'origin', at: process.env.ESTELLA_VERIFY_PERTURB_ORIGIN.split(',').map(Number) }]
+  : [{ name: 'origin-xy', at: [4096, 512, 0] }, { name: 'origin-z', at: [0, 0, -4096] }];
 // ESTELLA_VERIFY_BACKEND=webgpu runs the same scene + assertions on the WebGPU
 // backend (needs a real adapter — local runs; CI runners have none).
 const BACKEND = process.env.ESTELLA_VERIFY_BACKEND === 'webgpu' ? 'webgpu' : 'webgl2';
@@ -310,7 +329,7 @@ function finish(result) {
     (result.resize?.ok ?? true) && (result.preview?.ok ?? true) &&
     (result.meshPreview?.ok ?? true) && (result.grid?.ok ?? true) && (result.studio?.ok ?? true) && (result.shading?.ok ?? true) && (result.skinWeights?.ok ?? true) &&
     (result.draws?.ok ?? true) && (result.lightingSplit?.ok ?? true) && (result.clusterView?.ok ?? true) && (result.counters?.ok ?? true) && (result.gpuPasses?.ok ?? true) && (result.gpuFrame?.ok ?? true) && (result.frameDebug?.ok ?? true) && (result.edge?.ok ?? true) && (result.cutoutEdge?.ok ?? true) && (result.minified?.ok ?? true) &&
-    (result.roundtrip?.ok ?? true) && deviceLossOk && meshOk && pickOk;
+    (result.roundtrip?.ok ?? true) && (result.perturb?.ok ?? true) && deviceLossOk && meshOk && pickOk;
   let why = assetsOk ? '' : `: could not load ${result.missingAssets.join(', ')}`;
   // A frame of one colour fails as a bare clear even when every probe matched: say so, or the FAIL reads as nothing.
   if (!renderedOk && result.capture && !uniformByDesign) why += ': the frame is one colour, read as a bare clear (where one colour is the answer, declare it: ESTELLA_VERIFY_UNIFORM with a count, or uniform on an oracle)';
@@ -369,6 +388,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
     if (process.env.ESTELLA_VERIFY_RUNTIME) options.set('runtime', process.env.ESTELLA_VERIFY_RUNTIME);
     if (process.env.ESTELLA_VERIFY_FLATTEN) options.set('flatten', process.env.ESTELLA_VERIFY_FLATTEN);
     if (process.env.ESTELLA_VERIFY_ORIGIN_STEP) options.set('originStep', process.env.ESTELLA_VERIFY_ORIGIN_STEP);
+    else if (PERTURB.includes('origin')) options.set('originStep', String(PERTURB_ORIGIN_STEP));
     await page.load(options.size > 0 ? `${url}&${options}` : url);
 
     const { exec } = page;
@@ -855,6 +875,74 @@ Promise.resolve(app?.whenReady()).then(async () => {
         still, tolerance, rounds,
         ok: still === 0 && rounds.length > 0 && rounds.every((x) => x.supported && x.lost
           && x.status === 0 && x.differing <= tolerance),
+      };
+    }
+
+    // ESTELLA_VERIFY_PERTURB: the same frame back after each disturbance. A scene that does not hold still between two
+    // undisturbed captures cannot answer, and says so rather than failing or passing.
+    let perturb = null;
+    if (PERTURB.length) {
+      const tolerance = Number(process.env.ESTELLA_VERIFY_LOSS_TOLERANCE) || 0;
+      const diffAgainstReference = `
+        const ref = window.__estellaPerturbRef;
+        let differing = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          if (Math.abs(ref[i] - px[i]) + Math.abs(ref[i + 1] - px[i + 1]) + Math.abs(ref[i + 2] - px[i + 2]) > 24) differing++;
+        }
+        return differing;
+      `;
+      const settle = () => exec(`window.__estellaHeadless.api.step(${STEPS}, 1 / 60)`);
+      await readFrame('window.__estellaPerturbRef = px.slice(); return true;');
+      await settle();
+      const still = await readFrame(diffAgainstReference);
+      const steps = [];
+      if (still <= tolerance) {
+        for (const kind of PERTURB) {
+          if (kind === 'origin') {
+            for (const { name, at: [x, y, z] } of PERTURB_ORIGINS) {
+              await exec(`window.__estellaHeadless.api.placeRenderOrigin(${x}, ${y}, ${z})`);
+              await settle();
+              steps.push({ kind: name, differing: await readFrame(diffAgainstReference) });
+              await exec('window.__estellaHeadless.api.placeRenderOrigin(0, 0, 0)');
+              await settle();
+              steps.push({ kind: `${name}-back`, differing: await readFrame(diffAgainstReference) });
+            }
+          } else if (kind === 'device') {
+            const round = await exec(`(async () => {
+              const d = window.__estellaHeadless.device;
+              const api = window.__estellaHeadless.api;
+              if (!d.lose()) return { supported: false };
+              for (let i = 0; i < 30 && d.status() === 0; i++) {
+                await api.step(1, 1 / 60);
+                await new Promise((r2) => setTimeout(r2, 50));
+              }
+              const lost = d.status() !== 0;
+              d.restore();
+              await new Promise((r2) => setTimeout(r2, 200));
+              let frames = 0;
+              for (; frames < 300 && d.status() !== 0; frames++) {
+                await api.step(1, 1 / 60);
+                await new Promise((r2) => setTimeout(r2, 16));
+              }
+              return { supported: true, lost, live: d.status() === 0 };
+            })()`);
+            await settle();
+            steps.push({ kind: 'device', ...round, differing: round.supported ? await readFrame(diffAgainstReference) : null });
+          }
+        }
+      }
+      // The camera stays where it was while the origin moves 4096 units, so every position the GPU gets is near 4096 and a
+      // few edge pixels round the other way. A real rebase keeps the eye within a step of the origin, so this is the
+      // check's own cost: measured at 1-10 px on the corpus, where a cache left behind moves hundreds to tens of thousands.
+      const ORIGIN_ROUNDING_PX = 16;
+      const held = (x) => x.differing !== null
+        && x.differing <= (x.kind.startsWith('origin') ? Math.max(tolerance, ORIGIN_ROUNDING_PX) : tolerance)
+        && (x.kind !== 'device' || (x.supported && x.lost && x.live));
+      perturb = {
+        still, tolerance, steps,
+        // null: the scene moves on its own, so no disturbance can be read off it.
+        ok: still > tolerance ? null : steps.every(held),
+        failed: steps.filter((x) => !held(x)).map((x) => x.kind),
       };
     }
 
@@ -1607,7 +1695,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
       skinWeights = { H0, H1, dA, dJoints, back,
         ok: H0.hot > 20 && H1.hot > 20 && dA.differing > 300 && dJoints.differing > 300 && back.max === 0 };
     }
-    finish({ ok: true, studio, shading, lightingSplit, clusterView, skinWeights, entityCount, missingAssets, drawCalls, draws, counters, gpuPasses, gpuFrame, frameDebug, edge, cutoutEdge, minified, profile, capture, expect, twins, nineSlice, count, seam, resize, preview, meshPreview, grid, deviceLoss, roundtrip, meshResident, meshAsset, meshMaterial, meshPrefab, setField, animator, pick, cameraTarget });
+    finish({ ok: true, studio, shading, lightingSplit, clusterView, skinWeights, entityCount, missingAssets, drawCalls, draws, counters, gpuPasses, gpuFrame, frameDebug, edge, cutoutEdge, minified, profile, capture, expect, twins, nineSlice, count, seam, resize, preview, meshPreview, grid, deviceLoss, roundtrip, perturb, meshResident, meshAsset, meshMaterial, meshPrefab, setField, animator, pick, cameraTarget });
   } catch (e) {
     finish({ ok: false, error: String((e && e.stack) || e) });
   }
