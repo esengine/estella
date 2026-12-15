@@ -1037,8 +1037,10 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
         if (queued.entity == entity) return true;
     }
     const bool local = emitter.simulationSpace == static_cast<i32>(ecs::SimulationSpace::Local);
-    // Nothing to advance and nowhere it could have moved to: the buffer already says what is true.
-    if (step.dt <= 0.0f && step.spawnCount == 0 && !step.reset && !local) return true;
+    // Nothing to advance and nowhere it could have moved to: the buffer already says what is true. Unless the origin moved:
+    // the buffer holds each position from the origin it was written for, and the frame is drawn from this one.
+    const bool originHeld = slot->drawn && slot->drawnOrigin == renderOrigin();
+    if (step.dt <= 0.0f && step.spawnCount == 0 && !step.reset && !local && originHeld) return true;
     if (jobs_.size() >= kMaxJobs) return true;
 
     Job job{entity, {}, slot, step};
@@ -1140,6 +1142,8 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
     job.reportEvents = report;
 
     jobs_.push_back(job);
+    slot->drawnOrigin = origin;
+    slot->drawn = true;
     return true;
 }
 

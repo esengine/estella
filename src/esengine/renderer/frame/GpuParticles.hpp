@@ -85,6 +85,10 @@ private:
         u32 eventBytes = 0;
         u32 trailPoints = 0;
         u64 lastUsed = 0;
+        /// The render origin the instances were last written from: they are drawn from it, so a rebase owes a write
+        /// even on a step with nothing to advance (a paused game whose camera crosses a step).
+        glm::dvec3 drawnOrigin{0.0};
+        bool drawn = false;
         ReadbackHandle readback = ReadbackHandle::Invalid;
         u32 readbackBytes = 0;
         u32 collisionMode = 0;
