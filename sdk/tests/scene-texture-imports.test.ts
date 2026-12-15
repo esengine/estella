@@ -244,6 +244,39 @@ it('uses the project importer for every scene, including aliases and raw uploads
     } finally { close(); }
 });
 
+it.each([true, false])('binds a direct mesh normal separately from shared colour fields (linear %s)', async isLinear => {
+    const home = document('home', { type: 'Name', data: {} }, smoothData);
+    const { assets, uploads, close } = await game(sprite, {}, { home });
+    const previous = linearColorSpace();
+    try {
+        setLinearColorSpace(isLinear);
+        for (const order of ['alone', 'first', 'last']) {
+            const scene = document('direct', { type: 'MeshRenderer', data: { normalMap: file } }, smoothData);
+            const normal = scene.entities[0].components[1].data;
+            const picture = document('sprite', { type: 'Sprite', data: { texture: file } }).entities[0];
+            picture.id = 2;
+            if (order === 'first') scene.entities.push(picture);
+            if (order === 'last') scene.entities.unshift(picture);
+            const result = await assets.preloadSceneAssets(scene, undefined, { entityOwnership: true });
+            try {
+                assets.resolveSceneAssetPaths(scene, result);
+                expect(uploads.get(normal.normalMap as number)).toMatchObject({ format: 1, ...linear });
+                if (order === 'alone') {
+                    expect(result.textureHandles.get(file)).toBe(normal.normalMap);
+                    expect(uploads.size).toBe(1);
+                    continue;
+                }
+                const colour = picture.components[1].data.texture as number;
+                expect(uploads.get(colour)).toMatchObject({ format: isLinear ? 2 : 1, ...linear });
+                expect(result.textureHandles.get(file)).toBe(colour);
+                expect(uploads.size).toBe(isLinear ? 2 : 1);
+                const owners = result.acquisitions?.map(a => [...a.entityIds!].sort()).sort();
+                expect(owners).toEqual(isLinear ? [[1], [2]] : [[1, 2]]);
+            } finally { result.scope.releaseAll(); }
+        }
+    } finally { setLinearColorSpace(previous); close(); }
+});
+
 it('infers numeric terrain uploads only for unambiguous paths without import settings', async () => {
     const terrain = { type: Terrain._name, data: { horizonMap: file } };
     const home = document('home', { type: 'Name', data: {} });

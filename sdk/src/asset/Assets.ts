@@ -70,7 +70,7 @@ import { getComponent, getComponentDefaults, type AnyComponentDef } from '../ecs
 import { observesAssetReferences } from './assetReferenceTracking';
 import { getComponentAssetFieldDescriptors, recordUnresolvedSceneAsset } from '../scene/scene';
 import { canonicalComponentType } from '../scene/legacyComponents';
-import { indexSceneAssets, SceneAssetOwners, type SceneAssetRefs } from './discoverAssets';
+import { indexSceneAssets, isMeshNormal, SceneAssetOwners, type SceneAssetRefs } from './discoverAssets';
 import { fetchDecodePixels } from './imageDecode';
 import type { SceneData, AssetFieldType } from '../scene/scene';
 import { type ReleaseCallback } from './SceneHandle';
@@ -279,6 +279,8 @@ interface SceneAssetAcquisition {
 
 export interface SceneAssetResult {
     textureHandles: Map<string, number>;
+    /** Numeric variants for direct mesh normals that share a path with a colour texture. */
+    meshNormalHandles?: Map<string, number>;
     materialHandles: Map<string, number>;
     fontHandles: Map<string, number>;
     meshHandles: Map<string, number>;
@@ -1495,7 +1497,7 @@ export class Assets {
         this.entityScopes_.recordTextureInputs(scope, inputs);
         const reader = this.sceneTextureReader_(inputs);
         const entityOwnership = options?.entityOwnership ?? false;
-        const owners = new SceneAssetOwners({ entityOwnership });
+        const owners = new SceneAssetOwners({ entityOwnership, splitMeshNormals: samplesAsSrgb() });
         const resolve = cachedPaths(ref => this.sceneAssetRef(ref));
         const discovered = indexSceneAssets(sceneData, resolve, {
             owners, onAuthored: options?.onDiscover,
@@ -1517,20 +1519,24 @@ export class Assets {
         const handleMaps = Object.fromEntries(SCENE_HANDLE_TYPES.map(type => [
             `${type}Handles`, new Map<string, number>(),
         ])) as Pick<SceneAssetResult, `${SceneHandleType}Handles`>;
+        const sharedNormals: string[] = [];
+        for (const [path, use] of owners.meshNormals) if (use === 'shared') sharedNormals.push(path);
+        const meshNormalHandles = sharedNormals.length ? new Map<string, number>() : undefined;
         const initialCatalog = this.catalog;
         let textureCatalogs: Map<string, Catalog> | undefined;
         const releaseCallbacks: ReleaseCallback[] = [];
         const acquisitions: SceneAssetAcquisition[] = [];
-        const recordAcquisition = (type: string, path: string, lease: AssetLease): void => {
+        const recordAcquisition = (type: string, path: string, lease: AssetLease, normal = false): void => {
+            const ownerType = normal ? 'mesh-normal' : type;
             const claim = surfaceClaims.get(assetPairKey(type, path));
             if (claim) lease = claim.keep(lease);
             if (recorder) recorder.own(path, lease, type);
             else {
                 scope.add(lease);
-                if (owners.hasAuxiliary(type, path)) scope.preserveDependency(lease);
+                if (owners.hasAuxiliary(ownerType, path)) scope.preserveDependency(lease);
             }
-            acquisitions.push({ type, path, lease, entityIds: entityOwnership ? owners.get(type, path) : undefined,
-                auxiliaryEntityIds: entityOwnership ? owners.auxiliaryFor(type, path) : undefined });
+            acquisitions.push({ type, path, lease, entityIds: entityOwnership ? owners.get(ownerType, path) : undefined,
+                auxiliaryEntityIds: entityOwnership ? owners.auxiliaryFor(ownerType, path) : undefined });
             releaseCallbacks.push(() => lease.release());
         };
 
@@ -1549,7 +1555,7 @@ export class Assets {
         // Thunks, not started promises: the pool below bounds concurrent fetches and decodes.
         const tasks: Array<() => Promise<void>> = [];
         /**
-         * One task per path. The receipt is recorded only when the acquire
+         * One task per path and sampling mode. The receipt is recorded only when the acquire
          * SUCCEEDED — a failed load owns nothing, so there is nothing for the
          * scene to give back and nothing to guess about at unload.
          */
@@ -1568,13 +1574,15 @@ export class Assets {
             label: string,
             handles?: Map<string, number>,
             acquire: (path: string) => Promise<AssetLease> = path => this.acquireTypedLease_(label, path, recorder?.owner, 'direct', inputs),
+            paths: Iterable<string> = discovered.byType.get(label) ?? [],
         ): void => {
-            for (const path of discovered.byType.get(label) ?? []) {
+            for (const path of paths) {
                 tasks.push(() =>
                     timedLoad(label, () => acquire(path)).then(lease => {
                         // A baked asset's era owns these acquisitions. An ordinary
                         // scene owns them through the returned scope instead.
-                        recordAcquisition(label, path, lease);
+                        const normal = label === 'texture' && (handles === meshNormalHandles || owners.meshNormals.get(path) === 'only');
+                        recordAcquisition(label, path, lease, normal);
                         if (handles) {
                             handles.set(path, (lease.value as { handle?: number } | null)?.handle ?? 0);
                         }
@@ -1594,6 +1602,7 @@ export class Assets {
                 if (type !== 'texture') return this.acquireTypedLease_(type, ref, recorder?.owner, 'direct', inputs);
                 const catalog = this.catalog;
                 if (catalog !== initialCatalog) (textureCatalogs ??= new Map()).set(path, catalog);
+                if (owners.meshNormals.get(path) === 'only') return reader.acquireTexture(ref, true, undefined, 'data');
                 if (owners.numericTextures.has(path)) {
                     // Keep inferred data local to this upload. Materials and later scenes may use the same file as colour.
                     const asset = this.assetIdentity_(ref);
@@ -1604,6 +1613,10 @@ export class Assets {
                 }
                 return reader.acquireTexture(ref);
             });
+        }
+        if (meshNormalHandles) {
+            pushAcquire('texture', meshNormalHandles, path =>
+                reader.acquireTexture(discovered.rawFor.get(path) ?? path, true, undefined, 'data'), sharedNormals);
         }
         // A pair, so not `pushAcquire` (which keys by one path); the receipt is
         // the scene's exactly as every other one is. The runtime scene loader
@@ -1653,7 +1666,7 @@ export class Assets {
             }
             warnFailedLoads(missing.filter(m => m.reason === 'load-failed'));
 
-            return { ...handleMaps, releaseCallbacks, scope, acquisitions, resolveRef: resolve, missing, timings, wallMs,
+            return { ...handleMaps, meshNormalHandles, releaseCallbacks, scope, acquisitions, resolveRef: resolve, missing, timings, wallMs,
                 atlasFrameFor: (ref, path) => this.atlasFrameIn_(textureCatalogs?.get(path) ?? initialCatalog, ref, path),
                 publishTextureImports: () => {
                     this.assertLoading_(epoch);
@@ -1702,7 +1715,8 @@ export class Assets {
                         continue;
                     }
                     if (!isSceneHandleType(type)) continue;
-                    const handle = result[`${type}Handles`].get(path) ?? 0;
+                    const normal = type === 'texture' && isMeshNormal(componentType, field);
+                    const handle = (normal ? result.meshNormalHandles?.get(path) : undefined) ?? result[`${type}Handles`].get(path) ?? 0;
                     comp.data[field] = handle;
                     if (!handle) {
                         if (getComponent(componentType)?._builtin) recordUnresolvedSceneAsset(sceneData, comp, field, ref);

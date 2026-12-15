@@ -68,9 +68,22 @@ export class SceneAssetOwners {
     private readonly byType = new Map<string, Map<string, { entities?: Set<number>; auxiliary?: Set<number> }>>();
     /** One handle per resolved path. Only infer data when every direct use agrees. */
     readonly numericTextures = new Set<string>();
+    /** Direct normal maps need a separate upload only when a colour field shares their path. */
+    readonly meshNormals = new Map<string, 'only' | 'shared'>();
     readonly surfaces = { texture: new Map<string, SurfaceUse>(), material: new Map<string, SurfaceUse>() };
 
-    constructor(private readonly options: { entityOwnership: boolean | 'auxiliary'; includeAliases?: boolean }) {}
+    constructor(private readonly options: { entityOwnership: boolean | 'auxiliary'; includeAliases?: boolean; splitMeshNormals?: boolean }) {}
+
+    textureOwner(path: string, normal: boolean, seen: boolean): string {
+        if (this.options.splitMeshNormals) {
+            if (normal) {
+                if (!this.meshNormals.has(path)) this.meshNormals.set(path, seen ? 'shared' : 'only');
+                return 'mesh-normal';
+            }
+            if (this.meshNormals.has(path)) this.meshNormals.set(path, 'shared');
+        }
+        return 'texture';
+    }
 
     asset(type: string, raw: string, path: string, entity: number, auxiliary = false, acquisitionPath?: string): void {
         const label = this.options.includeAliases && type === 'bitmap-font' ? 'font' : type;
@@ -108,6 +121,16 @@ export class SceneAssetOwners {
     }
 }
 
+export function isMeshNormal(component: string, field: string): boolean {
+    return component === 'MeshRenderer' && field === 'normalMap';
+}
+
+function textureRole(type: string, component: string, field?: string) {
+    if (type !== 'texture' || !field) return;
+    if (isMeshNormal(component, field)) return 'normal';
+    return readsTextureAsNumbers(component, field) ? 'numeric' : undefined;
+}
+
 type AcquisitionPath = (type: string, raw: string, resolved: string) => string;
 
 function assetIndex(refResolver?: RefResolver, owners?: SceneAssetOwners, acquireAs?: AcquisitionPath) {
@@ -135,18 +158,21 @@ function assetIndex(refResolver?: RefResolver, owners?: SceneAssetOwners, acquir
     };
     return {
         refs,
-        asset(entity: number, type: string, raw: string, auxiliary = false, measured?: boolean, numeric = false) {
+        asset(entity: number, type: string, raw: string, auxiliary = false, measured?: boolean, role?: 'numeric' | 'normal') {
             const path = resolve(raw);
             if (path === null) return;
             const key = acquireAs ? (usesAuthoredRef(type) ? raw : acquireAs(type, raw, path)) : undefined;
+            let ownerType = type;
             if (owners && type === 'texture') {
-                if (!numeric) owners.numericTextures.delete(path);
-                else if (!refs.byType.get(type)?.has(key ?? path)) owners.numericTextures.add(path);
+                const seen = refs.byType.get(type)?.has(key ?? path) ?? false;
+                ownerType = owners.textureOwner(path, role === 'normal', seen);
+                if (role !== 'numeric') owners.numericTextures.delete(path);
+                else if (!seen) owners.numericTextures.add(path);
             }
             bucket(refs.byType, type, key ?? path);
             bucket(refs.rawByType, type, raw);
             if (!refs.rawFor.has(path)) refs.rawFor.set(path, raw);
-            owners?.asset(type, raw, path, entity, auxiliary, key);
+            owners?.asset(ownerType, raw, path, entity, auxiliary, key);
             if (measured !== undefined && (type === 'texture' || type === 'material')) {
                 if (measured) (type === 'material' ? refs.meshMaterials : refs.meshTextures).add(path);
                 const uses = owners?.surfaces[type];
@@ -201,15 +227,15 @@ export function indexSceneAssets(
                     // Each scalar field accounts for one declaration. A list may also name the same file.
                     const field = fields.findIndex(f => f.type === type && data[f.field] === path);
                     const declaration = field >= 0 ? fields.splice(field, 1)[0] : undefined;
-                    const numeric = type === 'texture' && !!declaration && readsTextureAsNumbers(definition._name, declaration.field);
-                    for (const index of indexes) index.asset(entity.id, type, path, !declaration, declaration && !!declaration.measuresTextureDensity, numeric);
+                    const role = textureRole(type, definition._name, declaration?.field);
+                    for (const index of indexes) index.asset(entity.id, type, path, !declaration, declaration && !!declaration.measuresTextureDensity, role);
                 }
             } else {
                 for (const { field, type, measuresTextureDensity } of definition.assetFields) {
                     const raw = data[field];
                     if (typeof raw === 'string' && raw) {
-                        const numeric = type === 'texture' && readsTextureAsNumbers(definition._name, field);
-                        for (const index of indexes) index.asset(entity.id, type, raw, false, !!measuresTextureDensity, numeric);
+                        const role = textureRole(type, definition._name, field);
+                        for (const index of indexes) index.asset(entity.id, type, raw, false, !!measuresTextureDensity, role);
                     }
                 }
             }
