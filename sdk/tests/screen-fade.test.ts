@@ -13,6 +13,19 @@ describe('strongestFade', () => {
         expect(strongestFade([{ amount: 0, color: black }])).toBeNull();
         expect(strongestFade([])).toBeNull();
     });
+    it('compares the opacity on screen and preserves the winning colour and amount', () => {
+        const veil = { amount: 0.8, color: { ...black, a: 0.5 } };
+        const pale = { amount: 2, color: { ...white, a: 0.3 } };
+        expect(strongestFade([pale, veil])).toEqual(veil);
+        expect(strongestFade([veil, pale])).toEqual(veil);
+        expect(strongestFade([veil, { amount: 0.4, color: white }])).toEqual(veil);
+    });
+    it('ignores transparent fades even at full progress', () => {
+        const clear = { amount: 1, color: { ...white, a: 0 } };
+        const visible = { amount: 0.6, color: black };
+        expect(strongestFade([clear, visible])).toEqual(visible);
+        expect(strongestFade([clear])).toBeNull();
+    });
     it('clamps a fade past whole to whole', () => {
         expect(strongestFade([{ amount: 3, color: black }])!.amount).toBe(1);
     });

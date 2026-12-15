@@ -31,12 +31,22 @@ export const ScreenFade = defineComponent<ScreenFadeData>('ScreenFade', {
     },
 });
 
-/** The strongest fade among `fades`: its amount (0 to 1) and colour. */
-export function strongestFade(fades: readonly ScreenFadeData[]): { amount: number; color: Color } | null {
+function fadeOpacity(fade: ScreenFadeData): number {
+    return Math.min(1, Math.max(0, fade.amount)) * (fade.color.a ?? 1);
+}
+
+/** Choose the greatest visible opacity, keeping the first fade on a tie. */
+export function strongestFade(fades: readonly ScreenFadeData[]): ScreenFadeData | null {
     let best: ScreenFadeData | null = null;
-    for (const f of fades) if (f.amount > 0 && (!best || f.amount > best.amount)) best = f;
-    if (!best) return null;
-    return { amount: Math.min(1, best.amount), color: best.color };
+    let strongest = 0;
+    for (const fade of fades) {
+        const opacity = fadeOpacity(fade);
+        if (opacity > strongest) {
+            best = fade;
+            strongest = opacity;
+        }
+    }
+    return best && { amount: Math.min(1, best.amount), color: best.color };
 }
 
 /** @internal Composed once by UIPlugin: keeps the fade's canvas while any ScreenFade fades, in play. */
@@ -53,7 +63,7 @@ export function installScreenFade(app: App): () => void {
         for (const e of world.getEntitiesWithComponents([ScreenFade])) fades.push(world.get(e, ScreenFade));
         const fade = strongestFade(fades);
         if (!fade) { drop(); return; }
-        const color = { r: fade.color.r, g: fade.color.g, b: fade.color.b, a: fade.amount * (fade.color.a ?? 1) };
+        const color = { r: fade.color.r, g: fade.color.g, b: fade.color.b, a: fadeOpacity(fade) };
         if (overlay === null || !world.valid(overlay)) {
             // Made last, so it is the last canvas drawn: over the game and its own UI.
             overlay = world.spawn('ScreenFade');

@@ -1,0 +1,29 @@
+{
+  "version": 4,
+  "name": "A 40% red fade over white beats a fully progressed 12% blue fade.",
+  "entities": [
+    {
+      "id": 1, "name": "White canvas", "parent": null, "children": [], "visible": true,
+      "components": [
+        { "type": "Transform", "data": {} },
+        { "type": "Canvas", "data": {} },
+        { "type": "UINode", "data": { "width": { "value": 100, "unit": 1 }, "height": { "value": 100, "unit": 1 } } },
+        { "type": "UIVisual", "data": { "visualType": 1, "color": { "r": 1, "g": 1, "b": 1, "a": 1 }, "enabled": true } }
+      ]
+    },
+    {
+      "id": 2, "name": "Red", "parent": null, "children": [], "visible": true,
+      "components": [
+        { "type": "Transform", "data": {} },
+        { "type": "ScreenFade", "data": { "amount": 0.8, "color": { "r": 1, "g": 0, "b": 0, "a": 0.5 } } }
+      ]
+    },
+    {
+      "id": 3, "name": "Blue", "parent": null, "children": [], "visible": true,
+      "components": [
+        { "type": "Transform", "data": {} },
+        { "type": "ScreenFade", "data": { "amount": 1, "color": { "r": 0, "g": 0, "b": 1, "a": 0.12 } } }
+      ]
+    }
+  ]
+}
