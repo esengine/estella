@@ -486,22 +486,21 @@ export const SKY_FOG_LAYERS_PARAMS = `#pragma param u_skySource texture default(
 
 /** Recover a surface depth when a multisample resolve selected a clear sample. */
 export function fogDepthAtSilhouetteGlsl(guide: string): string {
-    return `bool matchingFogBlend(ivec2 at, ivec2 size, vec4 centre) {
+    return `bool matchingFogBlend(ivec2 at, ivec2 size, float coverage) {
     if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, size))) return false;
     if (texelFetch(u_sceneDepth, at, 0).r < 1.0) return false;
-    vec4 sampleColour = texelFetch(${guide}, at, 0);
-    return all(lessThanEqual(abs(sampleColour - centre), vec4(1.0 / 255.0)));
+    return abs(texelFetch(${guide}, at, 0).a - coverage) <= 1.0 / 255.0;
 }
 
-bool continuousFogBlend(ivec2 pixel, ivec2 size, vec4 centre) {
+bool continuousFogBlend(ivec2 pixel, ivec2 size, float coverage) {
     // A single row of equal coverage can be a real silhouette. Look for an
-    // entire 2x2 patch of the same premultiplied colour with no depth writes.
+    // 2x2 patch with equal alpha and no depth writes. Sprite texels can vary in RGB.
     for (int x = -1; x <= 1; x += 2) {
         ivec2 side = pixel + ivec2(x, 0);
-        if (!matchingFogBlend(side, size, centre)) continue;
+        if (!matchingFogBlend(side, size, coverage)) continue;
         for (int y = -1; y <= 1; y += 2) {
             ivec2 stepY = ivec2(0, y);
-            if (matchingFogBlend(pixel + stepY, size, centre) && matchingFogBlend(side + stepY, size, centre)) return true;
+            if (matchingFogBlend(pixel + stepY, size, coverage) && matchingFogBlend(side + stepY, size, coverage)) return true;
         }
     }
     return false;
@@ -547,7 +546,7 @@ float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
     }
     // Some blend weights also match an exact sample count. Only check
     // continuity when a nearby surface would otherwise supply its depth.
-    if (aligned && depth < 1.0 && continuousFogBlend(pixel, size, centre)) return 1.0;
+    if (aligned && depth < 1.0 && continuousFogBlend(pixel, size, centre.a)) return 1.0;
     return depth;
 }`;
 }

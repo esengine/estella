@@ -202,30 +202,43 @@ function depthlessSpriteFog(effect) {
     about: 'Depthless sprite coverage stays continuous up to fully opaque against a fogged sky' };
 }
 
-function spriteBesideFoggedWall() {
-  const id = 'oracle-sprite-fog-msaa-wall';
+function spriteBesideFoggedWall(textured = false) {
+  const id = 'oracle-sprite-fog-msaa-wall' + (textured ? '-texture' : '');
+  const texture = '/scenes/oracle-toon-ramp.png';
+  // Resolve the two halves of the ramp into adjacent red and green pixels.
+  const width = textured ? 2 : 96;
+  const wallColour = textured ? [0, 1, 0] : [1, 0, 0];
   const cards = [0.25, 0.5, 0.75, 0.9];
   const doc = scene(id, () => {
     const view = camera({ orthoSize: 128, clearFlags: 3, farPlane: 1000 });
     view.components[0] = transform([0, 0, 0]);
-    const wall = mesh('Wall', 'cube', [64, 0, -401], [1.28, 2, 0.02], [1, 0, 0], { lit: false });
-    const sprites = cards.map((a, i) => entity('Sprite ' + a, [transform([-48, 72 - i * 48, -100]), {
-      type: 'Sprite', data: { size: { x: 96, y: 40 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a } },
+    const wall = mesh('Wall', 'cube', [64, 0, -401], [1.28, 2, 0.02], wallColour, { lit: false });
+    const sprites = cards.map((a, i) => entity('Sprite ' + a, [transform([-width / 2, 72 - i * 48, -100]), {
+      type: 'Sprite', data: { ...(textured ? { texture } : {}), size: { x: width, y: 40 }, pivot: { x: 0.5, y: 0.5 },
+        color: { r: 1, g: textured ? 1 : 0, b: 0, a } },
     }]));
     // A real half-covered wall edge at the same column as the blended sprites.
-    const lip = mesh('Wall lip', 'cube', [31.5, 112, -401], [0.64, 0.16, 0.02], [1, 0, 0], { lit: false });
+    const lip = mesh('Wall lip', 'cube', [31.5, 112, -401], [0.64, 0.16, 0.02], wallColour, { lit: false });
     return [view, wall, lip, ...sprites, volume([
       fx('skyAtmosphere', { u_sunBrightness: 0, u_intensity: 0, u_clouds: 0, u_stars: 0, u_moon: 0 }),
       fx('heightFog', { u_density: 0.02, u_heightFalloff: 0, u_skyFog: 1, u_skyFogDistance: 400, u_inscatter: 0 },
         { u_fogColor: { r: 0, g: 0, b: 1, a: 1 } }),
     ])];
   });
-  // The two sides have the same unpremultiplied red. Only the right side writes depth.
+  if (textured) doc.textureImporterSettings = { [texture]: { filterMode: 'nearest', wrapMode: 'clamp', sRGB: true, mipmaps: false } };
+  // Only the wall writes depth, even where its colour matches the last sprite texel.
   const fog = 1 - Math.exp(-8);
-  const expect = cards.flatMap((a, i) => [126, 127, 128, 129].map(x => ({ x: x / 255, y: (56 + i * 48) / 255,
-    rgb: encodeLinear8(x < 128 ? [a, 0, (1 - a) * fog] : [1 - fog, 0, fog]), tol: 4 })));
-  expect.push({ x: 127 / 255, y: 16 / 255, rgb: encodeLinear8([0.5 * (1 - fog), 0, fog]), tol: 4 });
-  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 12, expect,
+  const wallPixel = coverage => encodeLinear8([wallColour[0] * coverage * (1 - fog), wallColour[1] * coverage * (1 - fog), fog]);
+  const expect = cards.flatMap((a, i) => {
+    const blue = (1 - a) * fog;
+    const red = encodeLinear8([a, 0, blue]);
+    const edge = textured ? encodeLinear8([0, a, blue]) : red;
+    return [red, edge, wallPixel(1), wallPixel(1)].map((rgb, j) => ({
+      x: (126 + j) / 255, y: (56 + i * 48) / 255, rgb, tol: 4,
+    }));
+  });
+  expect.push({ x: 127 / 255, y: 16 / 255, rgb: wallPixel(0.5), tol: 4 });
+  return { id, doc, colorSpace: 'linear', runtimeTextures: textured, msaa: 4, warm: true, steps: 12, expect,
     about: 'A translucent sprite does not borrow depth from an adjacent wall of the same colour' };
 }
 
@@ -1641,6 +1654,7 @@ export const LENS_SCENES = [
   fogOfWarCoverage(false),
   fogOfWarCoverage(true),
   spriteBesideFoggedWall(),
+  spriteBesideFoggedWall(true),
   depthlessSpriteFog('height'),
   depthlessSpriteFog('froxel'),
   depthlessSpriteFog('water'),
