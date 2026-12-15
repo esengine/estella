@@ -2250,6 +2250,34 @@ function cloudShadowAcrossAltitudes(planet = false) {
   ], about: 'A camera above two cloud decks sees shaded ground, a slope shaded only by the upper deck, and a sunlit peak' };
 }
 
+function uniformCloudShadow(samples) {
+  const id = 'oracle-cloud-shadow-uniform-' + samples;
+  const aim = sunAim(45, 90);
+  const thickness = 0.45;
+  const doc = scene(id, () => [
+    camera({ farPlane: 1000 }),
+    mesh('Ground', 'cube', [0, -5, 0], [2, 0.1, 2], [0.8, 0.8, 0.8]),
+    sun(aim, Math.SQRT2),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: 0.4, u_unitsPerKm: 1000, u_cloudShadow: 1, u_cloudShadowExtentKm: 1,
+      u_cloudBase: 1, u_cloudThickness: thickness, u_cloudSoftness: 0.02, u_clouds: 1,
+      u_overcast: 0, u_cloud2Coverage: 0, u_windSpeed: 0, u_cloudChange: 0,
+    } }]),
+  ]);
+  // With the two-octave noise floor above the soft edge, every ray sees
+  // the same column. Each smoothstep fade integrates to half its width.
+  const depth = 1.3 * thickness * (0.14 / 2 + 0.41 + 0.45 / 2) / aim.toLight[1];
+  const value = 0.8 * (0.2 + 0.8 * Math.exp(-depth));
+  const rgb = encodeLinear8([value, value, value]);
+  return { id, doc, colorSpace: 'linear', uniform: true,
+    expect: [{ x: 0.5, y: 0.5, rgb, tol: 1 }],
+    count: [{ rgb, tol: 1, atLeast: SIZE * SIZE }],
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, cloudShadowSamples: samples,
+    } } },
+    about: 'A uniform cloud casts an even shadow at oblique incidence with ' + samples + ' sample(s)' };
+}
+
 function cloudShadowProfile(layer, distant = false) {
   const upper = layer === 'upper';
   const id = 'oracle-' + layer + '-cloud-shadow-profile' + (distant ? '-rebased' : '');
@@ -2400,7 +2428,7 @@ function cloudShadowGrid() {
   setField.steps = 5; // Four staged strips, then the frame that adopts their map.
   // These shaded patches are sampled from the atlas before the swap. The
   // weather is stationary, so the new atlas must produce the same image.
-  const expect = [[80, 80, 160], [100, 80, 167], [100, 100, 185], [120, 100, 154], [100, 120, 148], [80, 160, 140]]
+  const expect = [[80, 80, 157], [100, 80, 164], [100, 100, 183], [120, 100, 152], [100, 120, 147], [80, 160, 134]]
     .map(([x, y, value]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: [value, value, value], tol: 3 }));
   return { id, doc, colorSpace: 'linear', expect, setField,
     about: 'Replacing a staged atlas preserves the pattern of a still cloud shadow' };
@@ -2413,7 +2441,7 @@ function cloudShadowRebasedGrid() {
   test.setField.steps = 8;
   Object.assign(test.doc.entities[3].components[1].data.effects[0].uniforms, { u_cloudScale: 8 });
   // Sample the stationary pattern after the replacement atlas is ready, using the same camera pan without rebasing as reference.
-  const expect = [[99, 120, 137], [114, 87, 159], [116, 127, 158], [62, 216, 172], [96, 131, 171]]
+  const expect = [[99, 120, 138], [114, 87, 161], [116, 127, 157], [62, 216, 171], [96, 131, 171]]
     .map(([x, y, value]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: [value, value, value], tol: 4 }));
   return { ...test, id, originStep: 63, steps: 8, expect,
     countersMin: { 'render.shadow.cloudRecentres': 2 },
@@ -3130,6 +3158,8 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-clear-ortho', ortho: true, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-clear-perspective', ortho: false, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
+  uniformCloudShadow(1),
+  uniformCloudShadow(3),
   cloudShadowProfile('lower'),
   cloudShadowProfile('upper'),
   cloudShadowProfile('upper', true),

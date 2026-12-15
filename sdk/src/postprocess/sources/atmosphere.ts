@@ -241,7 +241,13 @@ function cloudDensitySource(fog: boolean): string {
     const detail = 0.28;
     const fine = 0.14;
     const offset = 0.07;
-    return `float cloudDensity(vec3 p, float coverage, float base, float thick${fog ? '' : ', int octaves'}) {
+    return `const float LOWER_BASE_FADE = 0.14;
+const float LOWER_TOP_FADE = 0.55;
+float lowerCloudShape(float h) {
+    // Negate height so both smoothsteps have ascending edges.
+    return smoothstep(0.0, LOWER_BASE_FADE, h) * smoothstep(-1.0, -LOWER_TOP_FADE, -h);
+}
+float cloudDensity(vec3 p, float coverage, float base, float thick${fog ? '' : ', int octaves'}) {
     float h = clamp((p.y - base) / thick, 0.0, 1.0);
     float threshold = 1.0 - coverage;
     bool masked = u_cloudMaskTile > 0.0;
@@ -261,9 +267,7 @@ function cloudDensitySource(fog: boolean): string {
     float n = broad + vnoise(q * 2.13) * ${detail};
     n += ${fog ? offset : `octaves > 2 ? vnoise(q * 4.7) * ${fine} : ${offset}`};
     if (masked) n = maskedCloudField(mask, n, h);
-    // Fade toward the slab top on a negated height so both ramps have ascending edges.
-    float shape = smoothstep(0.0, 0.14, h) * smoothstep(-1.0, -0.55, -h);
-    float density = smoothstep(threshold, threshold + ${softness}, n) * shape;${fog ? '' : `
+    float density = smoothstep(threshold, threshold + ${softness}, n) * lowerCloudShape(h);${fog ? '' : `
     // Near the eye fine noise erodes only the cloud's edges.
     if (octaves > 2 && density > 0.0 && density < 0.9) density = max(density - (1.0 - density) * vnoise(q * 11.0) * 0.55, 0.0);`}
     return density;
@@ -746,13 +750,21 @@ vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3
     if (coverage > ${CLOUD_MIN_COVERAGE}) {
         float tb = (u_cloudBase - p.y) / sun.y;
         float N = clamp(floor(u_cloudShadowSamples), 1.0, float(CLOUD_SHADOW_SAMPLES_MAX));
-        float ds = u_cloudThickness / (sun.y * N);
+        // Jitter estimates spatial noise, not the thickness of the vertical profile.
+        // Normalize by the sampled weights and integrate both smoothstep fades exactly.
+        const float column = 0.5 * (1.0 + LOWER_TOP_FADE - LOWER_BASE_FADE);
+        float lengthKm = u_cloudThickness / sun.y;
+        float offset = N == 1.0 ? 0.5 : jitter;
+        float weights = 0.0;
+        float density = 0.0;
         for (int i = 0; i < CLOUD_SHADOW_SAMPLES_MAX; ++i) {
             if (float(i) >= N) break;
-            float t = tb + (float(i) + jitter) * ds;
+            float t = tb + (float(i) + offset) * (lengthKm / N);
             vec3 q = p + sun * t + drift;
-            tau += cloudDensity(q, coverage, u_cloudBase, u_cloudThickness, 2) * sigma * ds;
+            weights += lowerCloudShape((q.y - u_cloudBase) / u_cloudThickness);
+            density += cloudDensity(q, coverage, u_cloudBase, u_cloudThickness, 2);
         }
+        tau = sigma * lengthKm * column * (density / max(weights, 1e-5));
     }
     float lower = exp(-tau);
     float upper = exp(-upperCloudOpticalDepth(p, sun, u_cloudEvolve, upperCloudExtinction(overcast)));
