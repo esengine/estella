@@ -2547,7 +2547,7 @@ function cloudSunCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'An authored sunset uses night clouds on the first frame after a sun cut' };
 }
 
-function saturatedUpperCloud({ elevation, ray, haze, thickness = 2, airScale = 1 }) {
+function upperCloudRadiance({ elevation, ray, haze, thickness = 2, airScale = 1, brightness = 1, silver = 0 }) {
   const sun = sunVector(elevation, 180);
   const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
   const nightHorizon = (1 - Math.max(ray[1], 0)) ** 3;
@@ -2565,9 +2565,15 @@ function saturatedUpperCloud({ elevation, ray, haze, thickness = 2, airScale = 1
   const eyeSun = sunTransmittance(sun, 0, haze);
   const cloudSun = sunTransmittance(sun, (10 + thickness / 2) / airScale, haze);
   const eyeWeight = smoothstep(0, 0.10, sun[1]);
-  return encodeLinear8(dome.map((v, i) => v * through
+  const g = 0.86;
+  const phase = 0.42 + 0.018 * silver * (1 - g * g) / (1 + g * g - 2 * g * dot(ray, sun)) ** 1.5;
+  return dome.map((v, i) => v * through
     + (0.7 * v + srgbDecode([0.55, 0.65, 0.9][i]) * 0.015 * night) * (1 - through)
-    + (cloudSun[i] * (1 - eyeWeight) + eyeSun[i] * eyeWeight) * scatter * 2.4 * 0.42));
+    + (cloudSun[i] * (1 - eyeWeight) + eyeSun[i] * eyeWeight) * scatter * 2.4 * brightness * phase);
+}
+
+function saturatedUpperCloud(params) {
+  return encodeLinear8(upperCloudRadiance(params));
 }
 
 function twilightCloudLight({ upper, baked = false, elevation = -1.8 }) {
@@ -2595,6 +2601,27 @@ function twilightCloudLight({ upper, baked = false, elevation = -1.8 }) {
     about: elevation > 0 ? 'Low sunlight crosses the upper cloud from the top to its visible underside'
       : upper ? 'High clouds receive direct sunlight through the base after the observer has lost sight of the sun'
       : 'Clouds inside the planet shadow receive only ambient twilight' };
+}
+
+// The sun disc and dome are off. All HDR energy comes from the cloud's
+// forward scattering, so clamping it before grading flattens the entire row.
+function backlitCloud(neutral) {
+  const id = neutral ? 'oracle-sky-cloud-hdr-neutral' : 'oracle-sky-cloud-hdr-exposure';
+  const elevation = 47, brightness = 4, silver = 0.6;
+  const { doc } = twilightCloudLight({ upper: true, elevation });
+  doc.name = id;
+  const effects = doc.entities[1].components[1].data.effects;
+  Object.assign(effects[0].uniforms, { u_cloudBrightness: brightness, u_cloudSilver: silver });
+  if (!neutral) effects.push({ type: 'colorGrade', enabled: true, uniforms: { u_exposure: -2 } });
+  const expect = [16, 48, 80, 112, 128, 180, 230].map(x => {
+    const ray = pixelDir(x, 128, 47, 0, 26);
+    const hdr = upperCloudRadiance({ elevation, ray, haze: 0.6, brightness, silver });
+    const rgb = encodeLinear8(neutral ? pbrNeutral(hdr) : scale(hdr, 0.25));
+    return { x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', outputTransform: neutral ? 'neutral' : 'none', steps: 12, expect,
+    about: neutral ? 'Neutral preserves the hue and gradient of a bright cloud facing the sun'
+      : 'Reducing exposure by two stops recovers cloud detail above display white' };
 }
 
 function thinAirTwilight() {
@@ -2903,6 +2930,8 @@ export const SKY_SCENES = [
   twilightCloudLight({ upper: true }),
   twilightCloudLight({ upper: true, baked: true }),
   twilightCloudLight({ upper: true, elevation: 8 }),
+  backlitCloud(false),
+  backlitCloud(true),
   thinAirTwilight(),
   evenUpperCloudSampling(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
