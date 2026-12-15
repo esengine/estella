@@ -355,7 +355,7 @@ export class RenderPipeline {
         // A separate screen target contains only the mixed HDR colour. Keep the
         // sky and geometry in the camera graph until the final display curve.
         if (screenEffects && !camerasShareColor && fullScreenCamera !== undefined
-            && (this.quality_?.renderScale ?? 1) === 1 && pp._canAppendScreenStack(fullScreenCamera)) {
+            && pp._canAppendScreenStack(fullScreenCamera, (this.quality_?.renderScale ?? 1) < 1)) {
             this.screenEffectCamera_ = fullScreenCamera;
             return;
         }

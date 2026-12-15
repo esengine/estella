@@ -14,6 +14,7 @@ import { PostProcessStack, PostProcessState, type PassConfig, type SceneCameraBi
 import type { QualityProfile } from '../render/quality';
 import { qualitySettingDefaults, type QualitySettingValues } from '../render/qualitySettings/index';
 import { qualityPassAllowed, qualityPassScale, qualityPassUniforms } from './qualityFilter';
+import { canGradeBeforeUpscale } from './effectSources';
 import { effectPassNames } from './effects';
 import { PassFusion, isFusedPass, type FusedPass } from './passFusion';
 import { SURFACE_NOISE_FIELDS, surfaceNoisePhaseParam } from './surfaceNoise';
@@ -715,8 +716,8 @@ export class PostProcessAPI {
         }
     }
 
-    /** @internal Only full-resolution sky-aware passes can share the camera chain. */
-    _canAppendScreenStack(camera: Entity): boolean {
+    /** @internal Keep screen-space filters at output resolution when the camera scales. */
+    _canAppendScreenStack(camera: Entity, scaled = false): boolean {
         const scene = this.state.cameraBindings.activeStack(camera);
         const screen = this.state.screenStack;
         return !!scene && !scene.isDestroyed && scene.displayLut.amount === 0
@@ -724,6 +725,7 @@ export class PostProcessAPI {
             && !scene.passes.some(p => p.name.startsWith('screen:'))
             && !!screen && !screen.isDestroyed && screen.passes.every(p => !p.enabled
                 || (!p.native && !p.compute && !p.continuesEffect && p.scale === 1 && !p.textureUniforms.size
+                    && (!scaled || canGradeBeforeUpscale(p))
                     && shaderDeclaresUniform(p.shader, 'u_skyGeometryOnly') && shaderDeclaresUniform(p.shader, 'u_skySource')));
     }
 

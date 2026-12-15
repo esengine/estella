@@ -9219,7 +9219,7 @@ ResourceDef<PostProcessAPI>
 ## PostProcessAPI — class @experimental
 ```
 @internal _appendScreenStack: () => void
-@internal _canAppendScreenStack: (camera: Entity) => boolean
+@internal _canAppendScreenStack: (camera: Entity, scaled?: boolean) => boolean
 @internal _pictureIncomplete: () => boolean
 _applyForCamera: (camera: Entity, origin?: Readonly<Vec3>) => void
 _applyScreenStack: () => void

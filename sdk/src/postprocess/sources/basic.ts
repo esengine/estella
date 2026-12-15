@@ -7,7 +7,7 @@
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { linearColorSpace } from '../../ecs/env';
-import { registerEffectSources, registerComputeSource } from '../effectSources';
+import { noteLinearGrade, registerEffectSources, registerComputeSource } from '../effectSources';
 import { stageShaderSource, viewTransformShaderSource, type EffectStage } from '../effectStage';
 import { SHARPEN_TAP_COLOR, SHARPEN_WGSL } from '../computeEffects';
 import { lensEffects } from '../lensEffects';
@@ -449,7 +449,9 @@ void main() {
         };
     },
     createColorGrade(): ShaderHandle {
-        return Material.compileShader(stageShaderSource('PP Color Grade', basicEffects.colorGradeStage()));
+        const shader = Material.compileShader(stageShaderSource('PP Color Grade', basicEffects.colorGradeStage()));
+        if (linearColorSpace()) noteLinearGrade(shader);
+        return shader;
     },
     highlightCompressionStage(): EffectStage {
         return {

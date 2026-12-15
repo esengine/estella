@@ -1565,9 +1565,9 @@ function tonemapSkyRidge(gamma) {
     about: 'Manual ACES maps the bright sky and shaded ridge independently at their partially covered edge' };
 }
 
-function outputSkyRidge(outputTransform, grading = 'none') {
+function outputSkyRidge(outputTransform, grading = 'none', scaled = false) {
   const screen = grading === 'screen', graded = grading !== 'none';
-  const id = `oracle-output-${outputTransform}-sky-ridge` + (screen ? '-screen' : '');
+  const id = `oracle-output-${outputTransform}-sky-ridge` + (screen ? '-screen' : '') + (scaled ? '-scaled' : '');
   const reference = heightFogSkyOverlayEdge();
   const { doc } = reference;
   doc.name = id;
@@ -1579,11 +1579,16 @@ function outputSkyRidge(outputTransform, grading = 'none') {
   doc.entities[3].components[1].data.effects = effects;
   const curve = outputTransform === 'neutral' ? pbrNeutral : rgb => rgb.map(acesNarkowicz);
   const skyLight = curve(scale(sky, graded ? 0.5 : 1)), ridgeLight = curve(scale(ridge, graded ? 0.5 : 1));
-  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => ({
-    x: x / (SIZE - 1), y: 0.6, tol: 4,
+  // Whole-multiple presentation copies each internal texel to a 2x2 block.
+  const size = scaled ? 2 * SIZE : SIZE;
+  const samples = scaled ? [[127, 0], [128, 0.5], [129, 0.5], [130, 1]] : [[63, 0], [64, 0.5], [65, 1]];
+  const expect = samples.map(([x, coverage]) => ({
+    x: x / (size - 1), y: 0.6, tol: 4,
     rgb: encodeLinear8(skyLight.map((channel, i) => channel * (1 - coverage) + ridgeLight[i] * coverage)),
   }));
   return { ...reference, id, outputTransform, expect, ...(screen ? { screenEffect: grade } : {}),
+    ...(scaled ? { width: size, height: size, quality: { mode: 'low', asyncShaderCompile: false,
+      profiles: { low: { renderScale: 0.5, msaaSamples: 4, skipEffects: [] } } } } : {}),
     about: 'The project output curve combines the sky and shaded ridge in display light, after any scene or screen grade' };
 }
 
@@ -3134,6 +3139,7 @@ export const SKY_SCENES = [
   outputSkyRidge('neutral'),
   outputSkyRidge('aces', 'scene'),
   outputSkyRidge('neutral', 'screen'),
+  outputSkyRidge('neutral', 'screen', true),
   sharpenAfterSkyGrade(),
   sceneLutBeforeSkyGrade(),
   shaftsBeforeSkyGrade(),

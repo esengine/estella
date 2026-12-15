@@ -334,6 +334,11 @@ export function shutdownMaterialAPI(): void {
     }
 }
 
+/** A token tied to a compilation, even when shader handles are recycled. @internal */
+export function shaderIdentity(shader: ShaderHandle): object | undefined {
+    return shaderPrograms.get(shader);
+}
+
 /** Whether a compiled shader exposes a parameter to the renderer. @internal */
 export function shaderDeclaresUniform(shader: ShaderHandle, name: string): boolean {
     return declaredParams.get(shader)?.has(name) === true;

@@ -5,6 +5,24 @@
  * @brief   Registry of effect shader sources, installed by subpath groups so unused shaders are not shipped.
  */
 
+import { shaderIdentity, type ShaderHandle } from '../render/material';
+import type { PassConfig } from './PostProcessStack';
+
+const linearGrades = new WeakSet<object>();
+
+export function noteLinearGrade(shader: ShaderHandle): void {
+    const token = shaderIdentity(shader);
+    if (token) linearGrades.add(token);
+}
+
+// Exposure in linear light is a positive scale. It commutes with reconstruction
+// and its min/max clamp. A curve, a spatial effect or a custom shader may not.
+export function canGradeBeforeUpscale(pass: PassConfig): boolean {
+    const token = shaderIdentity(pass.shader);
+    return !!token && linearGrades.has(token) && !pass.vec4Uniforms.size
+        && (!pass.floatUniforms.size || (pass.floatUniforms.size === 1 && pass.floatUniforms.has('u_exposure')));
+}
+
 type Factory = (...args: never[]) => unknown;
 type EffectSourceGroup = 'agx' | 'atmosphere' | 'basic' | 'froxelFog' | 'gtao' | 'lens' | 'lighting' | 'localExposure' | 'starfield' | 'subsurface' | 'voxelGI';
 

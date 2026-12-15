@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 vi.mock('../src/render/material', () => ({
+    shaderIdentity: vi.fn(),
     shaderDeclaresUniform: vi.fn((_shader: number, _name: string) => false),
     Material: {
         createShader: vi.fn().mockReturnValue(42),
@@ -13,7 +14,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
 import { PostProcessAPI, PostProcessStack, postProcessEffects, initPostProcessAPI, shutdownPostProcessAPI, getEffectDef } from '../src/postprocess';
 import { bindSceneCamera } from '../src/postprocess/PostProcessAPI';
-import { Material, shaderDeclaresUniform } from '../src/render/material';
+import { Material, shaderDeclaresUniform, shaderIdentity } from '../src/render/material';
 import { setLinearColorSpace } from '../src/ecs/env';
 import type { ESEngineModule } from '../src/wasm';
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
@@ -68,6 +69,32 @@ describe('PostProcess API', () => {
 
     afterEach(() => {
         shutdownPostProcessAPI();
+    });
+
+    it('moves only linear exposure ahead of upscaling, even when a shader handle is reused', () => {
+        const identity = vi.mocked(shaderIdentity);
+        const declares = vi.mocked(shaderDeclaresUniform);
+        identity.mockReturnValue({});
+        declares.mockImplementation((_shader, name) => ['u_skyLayers', 'u_skyGeometryOnly', 'u_skySource'].includes(name));
+        setLinearColorSpace(true);
+        try {
+            const camera = 0 as any;
+            pp.bind(camera, pp.createStack().addPass('sky', 1 as any));
+            const screen = pp.createStack().addPass('grade', postProcessEffects.createColorGrade());
+            pp.setScreenStack(screen);
+            screen.setUniform('grade', 'u_exposure', -1);
+            expect(pp._canAppendScreenStack(camera, true)).toBe(true);
+            screen.setUniform('grade', 'u_contrast', 1.4);
+            expect(pp._canAppendScreenStack(camera, true)).toBe(false);
+            expect(pp._canAppendScreenStack(camera)).toBe(true);
+            screen.passes[0].floatUniforms.delete('u_contrast');
+            identity.mockReturnValue({});
+            expect(pp._canAppendScreenStack(camera, true)).toBe(false);
+        } finally {
+            setLinearColorSpace(false);
+            identity.mockReset();
+            declares.mockImplementation(() => false);
+        }
     });
 
     it('appends only layer-aware screen passes and keeps camera and screen uniforms distinct', () => {
