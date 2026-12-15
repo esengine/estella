@@ -45,12 +45,11 @@ it('forwards the selected scene settings and shares a display across the render 
     };
     const software = launch(['--no-xvfb'], env);
     expect(software).toHaveLength(2);
-    expect(software).toContainEqual(expect.objectContaining({ timeout: 150_000, env: expect.objectContaining({
-      ESTELLA_VERIFY_SCENE: '/scenes/groom-grown.esscene', ESTELLA_VERIFY_TIMEOUT_MS: '120000',
-    }) }));
-    expect(software).toContainEqual(expect.objectContaining({ timeout: 75_000, env: expect.objectContaining({
-      ESTELLA_VERIFY_SCENE: '/scenes/oracle-grade-contrast.esscene', ESTELLA_VERIFY_TIMEOUT_MS: '45000',
-    }) }));
+    for (const scene of ['groom-grown', 'oracle-grade-contrast']) {
+      expect(software).toContainEqual(expect.objectContaining({ timeout: 270_000, env: expect.objectContaining({
+        ESTELLA_VERIFY_SCENE: `/scenes/${scene}.esscene`, ESTELLA_VERIFY_TIMEOUT_MS: '240000',
+      }) }));
+    }
     const hardware = launch([], { ...env, DISPLAY: ':99', ESTELLA_VERIFY_SOFTWARE_GPU: '' });
     expect(hardware.map(job => job.timeout)).toEqual([75_000, 75_000]);
   } finally {

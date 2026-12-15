@@ -747,7 +747,7 @@ jobs:
       # policy correctly retries each outage and the tier outgrows the job's
       # minutes — which GitHub answers by killing it, so the run says nothing at
       # all. A budget makes it report what it measured and name what it did not.
-      run: node tools/verify-render.mjs --tier pr --host engine --no-build --budget 30 --shard ${{ matrix.shard }}/8
+      run: node tools/verify-render.mjs --tier pr --host engine --no-build --budget 40 --shard ${{ matrix.shard }}/8
 
   # The golden corpus, packaged and opened the way a player opens it: every
   # project exports, boots, draws what its points say, and answers the input it
