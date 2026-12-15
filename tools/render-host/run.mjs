@@ -891,10 +891,18 @@ Promise.resolve(app?.whenReady()).then(async () => {
         }
         return differing;
       `;
-      const settle = () => exec(`window.__estellaHeadless.api.step(${STEPS}, 1 / 60)`);
+      // Frames without time: every cache still runs its frame, and a scene that animates (a pulse, drifting cloud, a swell)
+      // stands still for the comparison instead of having to be left out.
+      const settle = () => exec(`window.__estellaHeadless.api.step(${STEPS}, 0)`);
       await readFrame('window.__estellaPerturbRef = px.slice(); return true;');
-      await settle();
-      const still = await readFrame(diffAgainstReference);
+      // Still for as long as the disturbances take, not for one settle: a pulse, a drift of cloud or a swell can come back
+      // to the same frame once and be elsewhere by the third (light-pulse did, and read as an origin that never recovered).
+      const settles = PERTURB.reduce((n, kind) => n + (kind === 'origin' ? 2 * PERTURB_ORIGINS.length : 1), 0);
+      let still = 0;
+      for (let i = 0; i < settles && still <= tolerance; i++) {
+        await settle();
+        still = Math.max(still, await readFrame(diffAgainstReference));
+      }
       const steps = [];
       if (still <= tolerance) {
         for (const kind of PERTURB) {

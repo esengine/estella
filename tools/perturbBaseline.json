@@ -43,11 +43,6 @@
     "light-cookie": [
       "origin-z"
     ],
-    "light-pulse": [
-      "origin-xy-back",
-      "origin-z-back",
-      "device"
-    ],
     "mat-pbr": [
       "origin-z"
     ],
@@ -110,23 +105,20 @@
     "oracle-planet-ortho-lod-low": [
       "origin-z"
     ],
-    "oracle-planet-sea-grazing-waves": [
-      "origin-z",
-      "origin-z-back",
-      "device"
-    ],
-    "oracle-planet-sea-spherical-bed": [
+    "oracle-planet-sea-near-shore": [
       "origin-xy",
-      "origin-xy-back",
-      "origin-z",
+      "origin-z"
+    ],
+    "oracle-planet-sea-terminator": [
       "origin-z-back",
       "device"
     ],
     "oracle-planet-sea-transparent-foreground": [
       "origin-xy",
-      "origin-xy-back",
       "origin-z",
-      "origin-z-back",
+      "device"
+    ],
+    "oracle-planet-sea-transparent-snow": [
       "device"
     ],
     "oracle-planet-shallow-rise-face-seam-small-atlas": [
@@ -137,30 +129,9 @@
       "origin-xy",
       "origin-z"
     ],
-    "oracle-rain-glint-between-pixels": [
-      "device"
-    ],
-    "oracle-rain-glint-on-pixel": [
-      "device"
-    ],
     "oracle-rain-sheltered-ortho": [
       "origin-xy",
       "origin-z"
-    ],
-    "oracle-rain-wet-glint": [
-      "device"
-    ],
-    "oracle-rain-wet-glint-cloud-shadow": [
-      "device"
-    ],
-    "oracle-rain-wet-glint-soft-shadow": [
-      "device"
-    ],
-    "oracle-rain-wet-ortho": [
-      "device"
-    ],
-    "oracle-rain-wet-perspective": [
-      "device"
     ],
     "oracle-screen-color-depth": [
       "origin-xy"
@@ -207,6 +178,13 @@
       "origin-xy",
       "origin-z"
     ],
+    "oracle-terrain-baked-orthographic-tiling": [
+      "origin-xy",
+      "origin-xy-back",
+      "origin-z",
+      "origin-z-back",
+      "device"
+    ],
     "oracle-terrain-brush-selection": [
       "origin-xy",
       "origin-z"
@@ -217,6 +195,27 @@
     "oracle-terrain-relief-tiling-blend": [
       "origin-xy",
       "origin-z"
+    ],
+    "oracle-terrain-virtual-texture-clipped": [
+      "origin-xy",
+      "origin-xy-back",
+      "origin-z",
+      "origin-z-back",
+      "device"
+    ],
+    "oracle-terrain-virtual-texture-displaced-slope": [
+      "origin-xy",
+      "origin-xy-back",
+      "origin-z",
+      "origin-z-back",
+      "device"
+    ],
+    "oracle-terrain-virtual-texture-slope": [
+      "origin-xy",
+      "origin-xy-back",
+      "origin-z",
+      "origin-z-back",
+      "device"
     ],
     "parallax-shape": [
       "origin-xy",
@@ -235,6 +234,13 @@
       "device"
     ],
     "particles-gpu-sizecurve": [
+      "device"
+    ],
+    "particles-inputs": [
+      "origin-xy",
+      "origin-xy-back",
+      "origin-z",
+      "origin-z-back",
       "device"
     ],
     "postprocess-lut": [
@@ -269,9 +275,6 @@
     ],
     "radiance2d-wall-moves": [
       "origin-z"
-    ],
-    "rain-wet-slope": [
-      "device"
     ],
     "reflection-probe-ssr": [
       "device"
@@ -318,13 +321,6 @@
     ],
     "shadow2d-turned": [
       "origin-z"
-    ],
-    "sky-clouds-baked": [
-      "origin-xy",
-      "origin-xy-back",
-      "origin-z",
-      "origin-z-back",
-      "device"
     ],
     "soft-shadow": [
       "origin-xy",

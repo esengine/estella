@@ -864,7 +864,8 @@ const api = {
         // An omitted argument arrives as null across the JSON hop, and a default
         // parameter only answers to undefined. Normalise, and report what ran.
         const frames = Number(framesIn) > 0 ? Math.floor(Number(framesIn)) : 1;
-        const dt = Number(dtIn) > 0 ? Number(dtIn) : 1 / 60;
+        // 0 is asked for by name: frames that draw and keep their caches without the clock moving (verify-perturb).
+        const dt = Number(dtIn) > 0 || dtIn === 0 ? Number(dtIn) : 1 / 60;
         for (let i = 0; i < frames; i++) await app?.tick(dt);
         return { world: 'engine', frames, dt };
     },

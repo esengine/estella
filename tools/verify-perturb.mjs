@@ -12,14 +12,19 @@
  *   origin   draw from a render origin 4096 units away in x/y, then in z, each time returning to the first
  *   device   lose the GPU and get it back
  *
- * and compared with its own frame from before. A scene that moves on its own between two undisturbed captures cannot
- * answer and is reported as such, not passed.
+ * and compared with its own frame from before. Frames are advanced with no time passing (dt 0), so a scene that animates
+ * holds still for the comparison while every cache still runs its frame; one that changes even so, across as many
+ * undisturbed frames as the disturbances take, cannot answer and is reported as such, not passed.
  *
  * First whole run (2026-12-15, webgl2, 972 scenes, 4 at a time, 2 h): 680 held, 110 broke, 47 move on their own, 114
  * could not run (oracle sky/fog scenes that do not finish warming here with or without this check). Of the 110:
  * 2D lights, shadows and radiance GI, tilemaps and y-sort hold on x/y and break on z (35); 3D shadows break on both (20);
- * device loss leaves GPU particles, rain/wetness, probes/SSR and contact shadows different (29); five do not come back
- * even when the origin does (water x3, light-pulse, baked clouds).
+ * device loss leaves GPU particles, rain/wetness, probes/SSR and contact shadows different (29). Five that seemed not to
+ * come back when the origin did were scenes animating under a one-settle stillness check, not caches.
+ *
+ * Second run, frames without time (2026-12-15): 728 held, 106 broke, 43 move on their own, 95 could not run. It found
+ * GPU particles drawn a step away after a rebase while paused (fixed in 88c17987e). Six break and stay broken once the
+ * origin returns: terrain virtual texture x3, baked terrain tiling, particle inputs, the planet sea terminator.
  *
  * The run takes two hours, so it is a local and pre-release check, not a push or CI gate.
  *
