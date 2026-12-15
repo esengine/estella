@@ -306,6 +306,32 @@ describe('a land that is worn, and laid by its water', () => {
         }
     });
 
+    it.each([
+        { name: 'rolling terrain', steps: mountains },
+        { name: 'an isolated hill', steps: [{ op: 'hill', at: [0, 0], radius: 96, height: 62 }] as LandStep[] },
+    ])('bounds the rounding error of every packed horizon bearing on $name', ({ steps }) => {
+        const { heights, n, m, occlusion, horizon } = land(steps, { occlusion: 1 });
+        const { ways } = landHorizon(heights, n, CELL, CELL);
+        let worst = 0, min = 255, max = 0;
+        for (let z = 0; z < m; z++) for (let x = 0; x < m; x++) {
+            const o = (z * m + x) * 4, k = z * n + x;
+            const stored = [...occlusion!.subarray(o + 1, o + 4), ...horizon!.subarray(o, o + 4)];
+            // Same reconstruction as tnHorizon. Keep the raw value in range so
+            // filtering neighbouring texels before decoding cannot lose a ridge.
+            stored.push(8 * (255 - occlusion![o]!) - stored.reduce((sum, v) => sum + v, 0));
+            for (let i = 0; i < ways.length; i++) {
+                const h = ways[i]!;
+                const target = Math.round((h[k]! + h[k + 1]! + h[k + n]! + h[k + n + 1]!) * 255 / 4);
+                min = Math.min(min, stored[i]!);
+                max = Math.max(max, stored[i]!);
+                worst = Math.max(worst, Math.abs(stored[i]! - target));
+            }
+        }
+        expect(min).toBeGreaterThanOrEqual(0);
+        expect(max).toBeLessThanOrEqual(255);
+        expect(worst).toBeLessThanOrEqual(1);
+    });
+
     it('writes how much sky the ground sees when asked to, and not otherwise', () => {
         const steps: LandStep[] = [{ op: 'fill', height: 100 }, { op: 'valley', path: [[-400, 0, 0], [400, 0, 0]], width: 60, walls: 3, straight: true }];
         expect(land(steps).occlusion).toBeNull();

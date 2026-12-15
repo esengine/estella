@@ -1334,23 +1334,59 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
             base[i] = Math.floor(at);
             fraction[i] = at - base[i]!;
         }
-        for (let way = 0; way < ways.length; way++) {
-            const grid = ways[way]!, into = way < 3 ? occlusion : horizonRest, channel = way < 3 ? way + 1 : way - 3;
-            for (let j = 0; j < m; j++) {
-                const row = base[j]! * side, v = fraction[j]!;
-                for (let i = 0; i < m; i++) {
-                    const k = row + base[i]!, u = fraction[i]!, o = (j * m + i) * 4;
+        const bytes = new Uint8Array(8), errors = new Float64Array(8);
+        const neighbours = [0, 1, -1, 2, -2, 3, -3, 4];
+        for (let j = 0; j < m; j++) {
+            const row = base[j]! * side, v = fraction[j]!;
+            for (let i = 0; i < m; i++) {
+                const k = row + base[i]!, u = fraction[i]!, o = (j * m + i) * 4;
+                let sum = 0, canRaise = 0, canLower = 0, peak = 0;
+                for (let way = 0; way < 8; way++) {
+                    const grid = ways[way]!;
                     const top = mix(grid[k]!, grid[k + 1]!, u);
                     const bottom = mix(grid[k + side]!, grid[k + side + 1]!, u);
-                    const value = Math.round(clamp(mix(top, bottom, v), 0, 1) * 255);
-                    if (way < 7) into[o + channel] = value;
-                    else {
-                        // The shader recovers north-east from the mean and the seven stored bytes.
-                        const sum = occlusion[o + 1]! + occlusion[o + 2]! + occlusion[o + 3]! + horizonRest[o]!
-                            + horizonRest[o + 1]! + horizonRest[o + 2]! + horizonRest[o + 3]! + value;
-                        occlusion[o] = 255 - Math.round(sum / 8);
-                    }
+                    // The horizon stores sines in [0, 1] and both blends are convex.
+                    const exact = mix(top, bottom, v) * 255;
+                    const value = (exact + 0.5) | 0;
+                    bytes[way] = value;
+                    errors[way] = exact - value;
+                    if (value > bytes[peak]!) peak = way;
+                    sum += value;
+                    if (value < 255) canRaise++;
+                    if (value > 0) canLower++;
                 }
+                // tnHorizon recovers north-east from eight times the stored mean
+                // minus the other seven bytes. Make that mean exact, sharing the
+                // rounding cost across bearings instead of putting it all on one.
+                let delta = Math.round(sum / 8) * 8 - sum;
+                // If too many values are at a limit, use the adjacent mean so
+                // each byte still moves by at most one, even on a lone ridge.
+                if (delta > canRaise) delta -= 8;
+                else if (-delta > canLower) delta += 8;
+                occlusion[o] = 255 - (sum + delta) / 8;
+                const direction = delta > 0 ? 1 : -1;
+                for (let left = Math.abs(delta); left > 0; left--) {
+                    // Prefer the least expensive rounding change, using open
+                    // bearings only when the nonzero bearings cannot carry it.
+                    let best = -1, score = -Infinity;
+                    // Break ties around the ridge, not a fixed compass direction.
+                    for (let step = 0; step < 8; step++) {
+                        const way = (peak + neighbours[step]!) & 7;
+                        const value = bytes[way]!;
+                        if (value + direction < 0 || value + direction > 255) continue;
+                        const gain = errors[way]! * direction - (value === 0 ? 1 : 0);
+                        if (gain > score) { best = way; score = gain; }
+                    }
+                    bytes[best] = bytes[best]! + direction;
+                    errors[best] = -direction * Infinity;
+                }
+                occlusion[o + 1] = bytes[0]!;
+                occlusion[o + 2] = bytes[1]!;
+                occlusion[o + 3] = bytes[2]!;
+                horizonRest[o] = bytes[3]!;
+                horizonRest[o + 1] = bytes[4]!;
+                horizonRest[o + 2] = bytes[5]!;
+                horizonRest[o + 3] = bytes[6]!;
             }
         }
     }
