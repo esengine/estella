@@ -62,6 +62,7 @@ export interface NativeEngineApi {
     environment_create?(shPtr: number, specularHandle: number, faceSize: number, mipCount: number, maxRange: number, columns: number): number;
     environment_release?(environmentHandle: number): void;
     environment_setGroundShade?(environmentHandle: number, shade: number): void;
+    environment_setGroundUp?(environmentHandle: number, x: number, y: number, z: number): void;
     environment_setSky?(environmentHandle: number, skyHandle: number): void;
     environment_setSun?(environmentHandle: number, skyShPtr: number, dx: number, dy: number, dz: number, r: number, g: number, b: number): void;
     geometry_create?(): number;
@@ -558,6 +559,7 @@ export function createNativeEngineApi(
     bind('environment_create', 'es_environment_create', false);
     bind('environment_release', 'es_environment_release', false);
     bind('environment_setGroundShade', 'es_environment_setGroundShade', false);
+    bind('environment_setGroundUp', 'es_environment_setGroundUp', false);
     bind('environment_setSky', 'es_environment_setSky', false);
     bind('environment_setSun', 'es_environment_setSun', false);
     bind('geometry_create', 'es_geometry_create', false);

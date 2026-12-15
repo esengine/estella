@@ -226,10 +226,33 @@ public:
 
     /// How much of the ground's bounce a face turned from the sun loses (Environment::groundShade), in the first coefficient's
     /// w, which std140 pads in whether read or not. Zero leaves every face lit by the nine as they are.
-    void setEnvironmentGroundShade(f32 shade) {
-        if (data_.envIrradiance[0].w == shade) return;
-        data_.envIrradiance[0].w = shade;
-        dirty_ = true;
+    /// `up` is the ground's up (Environment::groundUp; a planet's away from its pole is not +Y): it rides in the w of the
+    /// second to fourth coefficients, and the light the nine hold from straight below it, in the w of the fifth to
+    /// seventh, so the shader does not work the nine out a second time. Call after setEnvironment.
+    void setEnvironmentGroundShade(f32 shade, const glm::vec3& up = glm::vec3(0.0f, 1.0f, 0.0f)) {
+        const f32 length = glm::length(up);
+        const glm::vec3 u = length > 1e-6f ? up / length : glm::vec3(0.0f, 1.0f, 0.0f);
+        // Straight below, in the frame the nine were baked in: envDirection() in the shader headers turns by -yaw.
+        const f32 a = -data_.envTint.w;
+        const f32 s = std::sin(a);
+        const f32 c = std::cos(a);
+        const glm::vec3 d{-(c * u.x + s * u.z), -u.y, -(-s * u.x + c * u.z)};
+        const auto& k = data_.envIrradiance;
+        const glm::vec3 below = glm::vec3(k[0]) * 0.282095f + glm::vec3(k[1]) * (0.488603f * d.y) +
+                                glm::vec3(k[2]) * (0.488603f * d.z) + glm::vec3(k[3]) * (0.488603f * d.x) +
+                                glm::vec3(k[4]) * (1.092548f * d.x * d.y) + glm::vec3(k[5]) * (1.092548f * d.y * d.z) +
+                                glm::vec3(k[6]) * (0.315392f * (3.0f * d.z * d.z - 1.0f)) +
+                                glm::vec3(k[7]) * (1.092548f * d.x * d.z) +
+                                glm::vec3(k[8]) * (0.546274f * (d.x * d.x - d.y * d.y));
+        const f32 w[7] = {shade, u.x, u.y, u.z, std::max(below.x, 0.0f), std::max(below.y, 0.0f), std::max(below.z, 0.0f)};
+        bool changed = false;
+        for (usize i = 0; i < 7; ++i) {
+            if (data_.envIrradiance[i].w != w[i]) {
+                data_.envIrradiance[i].w = w[i];
+                changed = true;
+            }
+        }
+        if (changed) dirty_ = true;
     }
 
     /** @brief Point at a baked reflection atlas (column 0 the sky); irradiance stays the ambient light's. */

@@ -947,7 +947,7 @@ export class SkyEnvironment {
         if (key === this.key_) return;
         if (this.baked_ && now - this.lastBake_ < level.interval) return;
         const panorama = skyForFrame(skyPanorama({ ...input, cloudSteps: level.cloudSteps }, level.faceSize * 2), input.linear);
-        const made = bakePanorama(module, core, panorama, level.faceSize, input.params('u_groundShade'));
+        const made = bakePanorama(module, core, panorama, level.faceSize, input.params('u_groundShade'), planetSkyFrame(input)?.up);
         if (!made) return;
         this.panorama_ = panorama;
         this.adopt(core, made, key, now);
@@ -1028,7 +1028,8 @@ export class SkyEnvironment {
 }
 
 /** A panorama of radiance made into an environment: its nine irradiance coefficients and its prefiltered reflection. */
-function bakePanorama(module: ESEngineModule | null, core: MarshallingCore, panorama: Panorama, faceSize: number, groundShade = 0): BakedSky | null {
+function bakePanorama(module: ESEngineModule | null, core: MarshallingCore, panorama: Panorama, faceSize: number, groundShade = 0,
+    up?: readonly [number, number, number]): BakedSky | null {
     const irradiance = projectIrradianceSH(panorama);
     const atlas = prefilterOctahedral(panorama, faceSize, SKY_MIP_COUNT, SKY_MAX_RANGE);
     // flipY false: the atlas' rows are a layout (row 0 is mip 0), as the environment loader takes it.
@@ -1046,5 +1047,7 @@ function bakePanorama(module: ESEngineModule | null, core: MarshallingCore, pano
     }
     // A face turned from the sun takes less of the ground's bounce: the ground before it is in its shadow (effects.ts u_groundShade).
     if (groundShade > 0) core.environment_setGroundShade?.(environment, Math.min(Math.max(groundShade, 0), 1));
+    // On a planet away from its pole that ground is not level: its up is the eye's, as the sky was worked out about.
+    if (groundShade > 0 && up) core.environment_setGroundUp?.(environment, up[0], up[1], up[2]);
     return { environment, texture };
 }

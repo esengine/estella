@@ -64,6 +64,8 @@ public:
      *          was lit alike from below as from the sky, and stood flat. Rides in the first coefficient's w (LightStore).
      */
     f32 groundShade = 0.0f;
+    /** @brief Which way is up on the ground groundShade takes the bounce of: a planet's, at the eye, away from its pole. */
+    glm::vec3 groundUp{0.0f, 1.0f, 0.0f};
 
     bool hasSpecular() const { return specular.isValid() && mipCount > 0 && faceSize > 0.0f; }
 };

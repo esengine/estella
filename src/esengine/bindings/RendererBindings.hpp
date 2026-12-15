@@ -250,6 +250,7 @@ void environment_setSun(u32 environmentHandle, uintptr_t skyShPtr, f32 dx, f32 d
 /** @brief Releases an environment; its atlas is an ordinary texture and outlives it. */
 /** @brief How much of the ground's bounce a face turned from the sun loses under this environment, 0..1 (0: all of it reaches it). */
 void environment_setGroundShade(u32 environmentHandle, f32 shade);
+void environment_setGroundUp(u32 environmentHandle, f32 x, f32 y, f32 z);
 
 void environment_release(u32 environmentHandle);
 

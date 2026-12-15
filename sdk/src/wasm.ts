@@ -400,6 +400,7 @@ export interface ESEngineModule extends TilemapBindings {
     environment_release?(environmentHandle: number): void;
     /** How much of the ground's bounce a face turned from the sun loses under this environment, 0..1. Optional: an older build has none. */
     environment_setGroundShade?(environmentHandle: number, shade: number): void;
+    environment_setGroundUp?(environmentHandle: number, x: number, y: number, z: number): void;
     environment_setSky?(environmentHandle: number, skyHandle: number): void;
     /** The environment the sky lights the scene with, 0 for none (postprocess/skyEnvironment). */
     renderer_setSkyEnvironment?(environmentHandle: number): void;

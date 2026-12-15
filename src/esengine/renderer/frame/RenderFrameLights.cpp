@@ -522,7 +522,7 @@ bool RenderFrame::collectEnvironment(const ecs::Light& light, const glm::vec3& s
                                          glm::radians(light.environmentRotation))) {
         return false;
     }
-    context_.lights().setEnvironmentGroundShade(std::clamp(environment->groundShade, 0.0f, 1.0f));
+    context_.lights().setEnvironmentGroundShade(std::clamp(environment->groundShade, 0.0f, 1.0f), environment->groundUp);
     environment_texture_id_ = textureId;
     sky_texture_id_ = 0;
     if (environment->sky.isValid()) {

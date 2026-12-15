@@ -407,6 +407,36 @@ describe('sky environment', () => {
         }
     });
 
+    it('tells the environment which way is up on a planet away from its pole, where the ground is not level', () => {
+        const heap = new ArrayBuffer(256);
+        const up = vi.fn();
+        setNativeEngineApi({
+            HEAPU8: new Uint8Array(heap), HEAPF32: new Float32Array(heap), _malloc: () => 16, _free: () => {},
+            environment_create: () => 5, environment_release: () => {}, renderer_setSkyEnvironment: () => {},
+            environment_setGroundShade: () => {}, environment_setGroundUp: up,
+        });
+        initResourceManager({ createTextureFromBytes: () => 9, releaseTexture: () => {} } as unknown as CppResourceManager);
+        try {
+            const sky = new SkyEnvironment(() => ({ faceSize: 16, cloudSteps: 4, interval: 0 }));
+            const planet = { u_groundShade: 0.4, u_planetRadius: 1000, u_planetX: 0, u_planetY: -1000, u_planetZ: 0 };
+            // On the equator, a quarter of the way round from the pole the world's +Y stands over.
+            sky.update(null, { ...clear(35, planet), eye: { x: 1000, y: -1000, z: 0 } }, 0);
+            expect(up).toHaveBeenCalledTimes(1);
+            const [handle, x, y, z] = up.mock.calls[0]!;
+            expect(handle).toBe(5);
+            expect([x, y, z].map((v: number) => Math.round(v * 1e6) / 1e6)).toEqual([1, 0, 0]);
+            sky.release(null);
+            up.mockClear();
+            const level = new SkyEnvironment(() => ({ faceSize: 16, cloudSteps: 4, interval: 0 }));
+            level.update(null, clear(35, { u_groundShade: 0.4 }), 0);
+            expect(up).not.toHaveBeenCalled();
+            level.release(null);
+        } finally {
+            shutdownResourceManager();
+            setNativeEngineApi(null);
+        }
+    });
+
     it('keeps its key while nothing visible changes, and changes it when the sun moves', () => {
         const a = clear(35);
         expect(skyEnvironmentKey(a)).toBe(skyEnvironmentKey({ ...a, sun: sunAt(35.01) }));

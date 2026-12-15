@@ -672,13 +672,16 @@ fn envIrradiance(Nw : vec3f) -> vec3f {
     // floor, is taken off it by u_envIrradiance[0].w (Environment::groundShade). The ground's light is what faces straight down.
     let sunSlot = i32(lc.u_shadowParams.z) - 1;
     if (lc.u_envIrradiance[0].w > 0.0 && sunSlot >= 0) {
+        // Up and the light from straight below it ride in the w of the next six (LightStore::setEnvironmentGroundShade):
+        // a planet's ground is not level away from its pole.
         let aim = lc.u_lights[sunSlot].posDir;
-        let towardSun = -vec2f(aim.x, aim.w);
+        let up = vec3f(lc.u_envIrradiance[1].w, lc.u_envIrradiance[2].w, lc.u_envIrradiance[3].w);
+        var towardSun = -vec3f(aim.x, aim.y, aim.w);
+        towardSun -= up * dot(towardSun, up);
         var away = 0.0;
-        if (length(towardSun) > 1e-4) { away = smoothstep(0.0, 0.5, -dot(Nw.xz, normalize(towardSun))); }
-        let below = lc.u_envIrradiance[0].rgb * 0.282095 - lc.u_envIrradiance[1].rgb * 0.488603
-            - lc.u_envIrradiance[6].rgb * 0.315392 - lc.u_envIrradiance[8].rgb * 0.546274;
-        lit = max(lit - max(below, vec3f(0.0)) * lc.u_envTint.rgb * ((0.5 - 0.5 * Nw.y) * away * lc.u_envIrradiance[0].w), vec3f(0.0));
+        if (dot(towardSun, towardSun) > 1e-8) { away = smoothstep(0.0, 0.5, -dot(Nw - up * dot(Nw, up), normalize(towardSun))); }
+        let below = vec3f(lc.u_envIrradiance[4].w, lc.u_envIrradiance[5].w, lc.u_envIrradiance[6].w);
+        lit = max(lit - below * lc.u_envTint.rgb * ((0.5 - 0.5 * dot(Nw, up)) * away * lc.u_envIrradiance[0].w), vec3f(0.0));
     }
     return ambientFacing(Nw) + lit;
 }

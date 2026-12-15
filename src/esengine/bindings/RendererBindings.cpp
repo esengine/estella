@@ -769,6 +769,17 @@ void environment_setGroundShade(u32 environmentHandle, f32 shade) {
     }
 }
 
+// Which way is up on the ground the environment's groundShade takes the bounce of (Environment::groundUp).
+void environment_setGroundUp(u32 environmentHandle, f32 x, f32 y, f32 z) {
+    auto* rm = ctx().tryGet<resource::ResourceManager>();
+    if (!rm) return;
+    const f32 length = std::sqrt(x * x + y * y + z * z);
+    if (!(length > 1e-6f)) return;
+    if (auto* environment = rm->getEnvironment(resource::EnvironmentHandle(environmentHandle))) {
+        environment->groundUp = glm::vec3(x, y, z) / length;
+    }
+}
+
 void environment_release(u32 environmentHandle) {
     if (auto* rm = ctx().tryGet<resource::ResourceManager>()) {
         rm->releaseEnvironment(resource::EnvironmentHandle(environmentHandle));

@@ -103,6 +103,39 @@ int main() {
         CHECK(store.data().envIrradiance[0].w == 0.0f, "and the next frame starts without it");
     }
 
+    // --- the ground's up and the light from straight below it ride beside the shade, worked out once on the CPU
+    {
+        // A sky lit from +Y and from +X: the light below +Y is what the old shader worked out from four coefficients.
+        glm::vec3 sh[9] = {};
+        sh[0] = glm::vec3(4.0f);
+        sh[1] = glm::vec3(1.0f);   // N.y
+        sh[3] = glm::vec3(0.5f);   // N.x
+        sh[6] = glm::vec3(0.2f);
+        sh[8] = glm::vec3(0.1f);
+        LightStore store;
+        store.setEnvironment(sh, glm::vec4(0.0f), glm::vec3(1.0f), 0.0f);
+        store.setEnvironmentGroundShade(0.4f);
+        const auto& k = store.data().envIrradiance;
+        const f32 level = 4.0f * 0.282095f - 1.0f * 0.488603f - 0.2f * 0.315392f - 0.1f * 0.546274f;
+        CHECK(k[1].w == 0.0f && k[2].w == 1.0f && k[3].w == 0.0f, "with no up given the ground is level: +Y");
+        CHECK(std::abs(k[4].w - level) < 1e-5f && std::abs(k[5].w - level) < 1e-5f && std::abs(k[6].w - level) < 1e-5f,
+              "and the light from below is the nine read straight down, as the shader read it before");
+        CHECK(k[0].x == 4.0f && k[1].x == 1.0f && k[3].x == 0.5f, "the coefficients themselves are untouched");
+
+        // On a planet's equator up is +X: below is -X, where the +X lobe is subtracted and the +Y one is side on.
+        store.setEnvironmentGroundShade(0.4f, glm::vec3(3.0f, 0.0f, 0.0f));
+        const f32 side = 4.0f * 0.282095f - 0.5f * 0.488603f + 0.2f * 0.315392f * -1.0f + 0.1f * 0.546274f;
+        CHECK(k[1].w == 1.0f && k[2].w == 0.0f && k[3].w == 0.0f, "an up off the pole is carried, made unit length");
+        CHECK(std::abs(k[4].w - side) < 1e-5f, "and the light from below is read down that up, not down -Y");
+
+        // A turned environment: its nine are in the frame it was baked in, so below is turned the same way.
+        LightStore turned;
+        turned.setEnvironment(sh, glm::vec4(0.0f), glm::vec3(1.0f), glm::radians(90.0f));
+        turned.setEnvironmentGroundShade(0.4f, glm::vec3(0.0f, 0.0f, -1.0f));
+        CHECK(std::abs(turned.data().envIrradiance[4].w - side) < 1e-5f,
+              "an environment turned a quarter about +Y reads world +Z below as its own -X, as envDirection() turns it");
+    }
+
     // --- which of the loop's lights can reach a lit quad (lightReachMask2D)
     {
         GpuLight lamp;
