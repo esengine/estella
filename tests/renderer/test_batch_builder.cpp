@@ -208,6 +208,51 @@ TEST_CASE("mesh previews follow the material tint without replacing instance cov
     CHECK(tint() == glm::vec4(1.0f));
 }
 
+TEST_CASE("lit meshes skip the GL atlas filter until shadows are requested") {
+    struct Capture : MockGfxDevice {
+        std::string fragment;
+        bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* binds,
+                                  u32 count, std::string* log, GfxShaderStage* stage) override {
+            fragment = source.fragmentSrc;
+            return MockGfxDevice::backendCreateProgram(id, source, binds, count, log, stage);
+        }
+    } device;
+    resource::ResourceManager resources;
+    resources.init(device);
+    MaterialStore materials;
+    materials.setDevice(&device);
+    materials.setResourceManager(&resources);
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(shader, R"(#pragma shader "Lit ground"
+#pragma version 300 es
+#pragma domain Lit
+#pragma fragment
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(applyLightingPBR(vec3(1.0), vec3(0,1,0), vec3(0.0), vec3(0,1,0), 0.0, 0.5, 0.5, 1.0), 1.0);
+}
+#pragma end
+)", "");
+    MaterialRecord record;
+    record.shaderRef = shader;
+    materials.define(1, record);
+    const auto withoutAtlas = [&] {
+        return materials.meshProgram(1, resources, true, false, false, false, false, false, false, false, false,
+                                     true, false, MaterialStore::MeshShadows::NoAtlas);
+    };
+    const u32 light = withoutAtlas();
+    REQUIRE(light != 0);
+    CHECK(device.fragment.find("#define ES_NO_SHADOW_ATLAS") != std::string::npos);
+    CHECK(device.fragment.find("#define ES_RECEIVE_SHADOW") != std::string::npos);
+    CHECK(withoutAtlas() == light);
+    const u32 full = materials.meshProgram(1, resources, true);
+    REQUIRE(full != 0);
+    CHECK(full != light);
+    CHECK(device.fragment.find("#define ES_NO_SHADOW_ATLAS") == std::string::npos);
+    CHECK(withoutAtlas() == full);
+    CHECK(materials.builtVariantCount() == 2);
+}
+
 TEST_CASE("standard Model draws keep the general program ready for live material edits") {
     MockGfxDevice device;
     resource::ResourceManager resources;

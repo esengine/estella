@@ -171,6 +171,38 @@ void testPreviewViewIsolation() {
     frame.endFrame();
 }
 
+void testShadowReceiverDemand() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    ecs::Registry registry;
+    RenderFrame frame(device, context, resources);
+    CHECK(frame.meshShadowsRequested(), "prewarm before a view is conservative");
+    const auto entity = registry.create();
+    registry.emplace<ecs::Transform>(entity);
+    auto& sun = registry.emplace<ecs::Light>(entity);
+    sun.type = static_cast<i32>(ecs::LightType::Directional);
+    ecs::TransformSystem{}.ensureComposed(registry);
+    const auto collect = [&] {
+        frame.beginFrame();
+        frame.begin(glm::mat4(1.0f));
+        frame.collectAll(registry);
+        frame.end();
+        frame.endFrame();
+        return frame.meshShadowsRequested();
+    };
+    sun.meshShadows = false;
+    CHECK(!collect(), "no atlas filter for an unshadowed light");
+    sun.meshShadows = true;
+    sun.enabled = false;
+    CHECK(collect(), "a disabled shadow light keeps the full receiver");
+    sun.enabled = true;
+    sun.intensity = 0.0f;
+    CHECK(collect(), "a shadow light fading from black keeps the full receiver");
+    sun.meshShadows = false;
+    CHECK(!collect(), "a later view recomputes demand");
+}
+
 void testLightBudgetAcrossViews() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -356,6 +388,7 @@ void testGpuParticleReset() {
 
 int main() {
     testPreviewViewIsolation();
+    testShadowReceiverDemand();
     testLightBudgetAcrossViews();
 #ifdef ES_ENABLE_POSTPROCESS
     testDepthOcclusionDropsOldReadbacks(OccluderEdit::DisableMesh);

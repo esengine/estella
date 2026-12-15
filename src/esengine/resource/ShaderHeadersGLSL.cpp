@@ -601,7 +601,7 @@ const char* const kLitHeader =
     "#endif\n"
     "highp float shadowFactor3D(in highp vec3 worldPos, in highp vec3 N, in highp vec3 L,\n"
     "                           in highp vec2 source, in int first, in int count) {\n"
-    "#ifndef ES_RECEIVE_SHADOW\n"
+    "#if !defined(ES_RECEIVE_SHADOW) || defined(ES_NO_SHADOW_ATLAS)\n"
     "    return 1.0;\n"
     "#else\n"
     "    if (u_shadowParams.x < 0.5) return 1.0;\n"

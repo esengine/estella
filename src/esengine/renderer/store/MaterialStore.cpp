@@ -176,7 +176,7 @@ bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
                                bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool surfaceOnly,
-                               bool build, bool outlinePass) const {
+                               bool build, bool outlinePass, MeshShadows shadows) const {
     const MaterialRecord* rec = find(materialId);
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u32 shaderId = rec->shaderRef.id();
@@ -198,7 +198,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     }
     // Keyed by shader AND vertex shape: a layout may not declare an attribute its
     // shader ignores, so geometry with normals — or posed by bones — needs its own.
-    const u64 shape = (withNormals ? (1ull << 32) : 0ull)
+    u64 shape = (withNormals ? (1ull << 32) : 0ull)
                     | (skinned ? (1ull << 33) : 0ull)
                     | (envMapped ? (1ull << 34) : 0ull)
                     | (lightmapped ? (1ull << 36) : 0ull)
@@ -209,6 +209,14 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
                     | (opaque ? (1ull << 43) : 0ull)
                     | (surfaceOnly ? (1ull << 44) : 0ull)
                     | (outlinePass ? (1ull << 45) : 0ull);
+    constexpr u64 noAtlasBit = 1ull << 51;
+    // The full program already handles an empty atlas. Keep using it once compiled,
+    // so switching off the last shadow caster never starts a second link.
+    if (shadows == MeshShadows::NoAtlas && !surfaceOnly && src != sources_.end() && src->second.takesLight
+        && resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300) {
+        const auto bucket = mesh_programs_.find(shaderId);
+        if (bucket == mesh_programs_.end() || !bucket->second.contains(shape)) shape |= noAtlasBit;
+    }
     constexpr u64 standardBit = 1ull << 47;
     const auto programForShape = [&](u64 programShape, bool create) -> u32 {
         // The feature strings are only assembled on a cache miss.
@@ -237,6 +245,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (outlinePass) features.push_back("ES_OUTLINE_PASS");
         if (direct) features.push_back("ES_LIGHT_DIRECT");
         if (opaque) features.push_back("ES_OPAQUE");
+        if (programShape & noAtlasBit) features.push_back("ES_NO_SHADOW_ATLAS");
         if (programShape & standardBit) features.push_back("ES_MODEL_STANDARD");
         const u32 program = variantForShader(shaderId, resources, programShape, std::move(features), "resident geometry", 0);
         if (gbuffer && program != 0) markGBufferProgram(program, albedo);

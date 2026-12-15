@@ -351,13 +351,15 @@ public:
         }
     }
 
+    enum class MeshShadows : u8 { Potential, NoAtlas };
+
     /// The program drawing `materialId` on resident geometry of this shape, cached; 0 if it fails, so callers fall
     /// back. surfaceOnly: the G-buffer pass. build false: only if made.
     u32 meshProgram(u32 materialId, resource::ResourceManager& resources,
                     bool withNormals = false, bool skinned = false,
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
                     bool tangents = false, bool tipPass = false, bool opaque = false, bool surfaceOnly = false,
-                    bool build = true, bool outlinePass = false) const;
+                    bool build = true, bool outlinePass = false, MeshShadows shadows = MeshShadows::Potential) const;
     /// Materials in the same family ask for the same program for a given vertex shape and pass.
     u64 meshProgramFamily(const MaterialRecord& material, bool surfaceOnly) const {
         const bool standard = !surfaceOnly && device_ && (material.standardModelRevision == material.revision

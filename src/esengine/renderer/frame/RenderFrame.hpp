@@ -516,6 +516,9 @@ public:
      */
     const ShadowPlanReport& shadowPlan() const { return shadow_plan_; }
 
+    /// Includes lights waiting to turn on. Before the first light collection prewarm the full receiver.
+    bool meshShadowsRequested() const { return mesh_shadows_requested_; }
+
     struct CasterCacheStats {
         u32 shadowHeldBuilds = 0;
         u32 shadowMoverCollects = 0;
@@ -1220,6 +1223,7 @@ private:
         u32 index;
     };
     std::vector<LightOrder> light_order_scratch_;
+    bool mesh_shadows_requested_ = true;
     /// Every light that asked for a map this frame, in UBO slot order. Written by
     /// collectLights, read by buildShadowPlan; empty = nobody asked.
     std::vector<ShadowCaster> shadow_casters_;

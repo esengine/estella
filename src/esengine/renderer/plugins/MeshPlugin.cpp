@@ -566,6 +566,13 @@ u32 MeshPlugin::previewProgram(RenderFrameContext& ctx, u32 variant) {
     return program;
 }
 
+static MaterialStore::MeshShadows meshShadowsFor(const RenderFrameContext& ctx) {
+    if (ctx.shadow_texture_id || !ctx.frame || ctx.frame->meshShadowsRequested()) {
+        return MaterialStore::MeshShadows::Potential;
+    }
+    return MaterialStore::MeshShadows::NoAtlas;
+}
+
 RenderPrewarmResult MeshPlugin::prewarmFacts(RenderFrameContext& ctx,
                                              const MeshProgramFacts* facts, u32 count,
                                              bool shadowPasses, bool residentGeometry) {
@@ -582,7 +589,8 @@ RenderPrewarmResult MeshPlugin::prewarmFacts(RenderFrameContext& ctx,
                 facts[i].materialId, facts[i].hasNormals, facts[i].skinned, envMapped,
                 facts[i].lightmapped, facts[i].tangents));
             materialProgram = ctx.materials->meshProgram(facts[i].materialId, ctx.resources, facts[i].hasNormals,
-                facts[i].skinned, envMapped, facts[i].lightmapped, false, facts[i].tangents, false, facts[i].opaque);
+                facts[i].skinned, envMapped, facts[i].lightmapped, false, facts[i].tangents, false, facts[i].opaque,
+                false, true, false, shadowPasses ? MaterialStore::MeshShadows::Potential : meshShadowsFor(ctx));
         }
         const auto readyStock = [&](bool shadowDepth) {
             const u32 variant = meshVariantFrom(facts[i], envMapped, shadowDepth, ctx.lighting_direct);
@@ -1669,7 +1677,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         if (selected.family != family || selected.shape != shape) {
             ++materialProgramLookups;
             selected = {family, shape, ctx.materials->meshProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
-                envMapped, mesh.hasLightmapUV, false, mesh.hasTangents, false, opaque, surfaceOnly)};
+                envMapped, mesh.hasLightmapUV, false, mesh.hasTangents, false, opaque, surfaceOnly, true, false,
+                meshShadowsFor(ctx))};
         }
         return selected.program;
     };
