@@ -134,6 +134,13 @@ describe('the baked cloud panorama', () => {
                 applyCloudBake(liveEffects, { x: 12500, z: 0 }, [0, 0], null);
                 expect(liveSky.uniforms.get('u_cloudPanoramaOn')).toBe(0);
             }
+            vi.mocked(Renderer.bakeState).mockReturnValueOnce(0);
+            expect(draw(0)).toBe(0);
+            // A complete, stationary dome stays readable without submitting another strip.
+            setUniform.mockClear();
+            for (let i = 0; i < 5; ++i) expect(draw(0)).toBe(1);
+            expect(setUniform).not.toHaveBeenCalled();
+            expect(bake).toHaveBeenCalledTimes(CLOUD_PANORAMA_STRIPS);
             expect(draw(10)).toBe(1);
             expect(bake).toHaveBeenCalledTimes(CLOUD_PANORAMA_STRIPS + 1);
             expect(draw(12500, false)).toBe(0);
@@ -153,6 +160,10 @@ describe('the baked cloud panorama', () => {
             expect(setUniform).toHaveBeenCalledWith(4, 'u_cloudMask', { __textureRef: true, textureId: 8 });
             for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500, true, [8, 0]);
             expect(draw(12500, true, [8, 0])).toBe(1);
+            // A mask texture can change without its handle changing.
+            const masked = bake.mock.calls.length;
+            expect(draw(12500, true, [8, 0])).toBe(1);
+            expect(bake).toHaveBeenCalledTimes(masked + 1);
             setUniform.mockClear();
             sky.uniforms.set('u_cloudMaskTile', 0);
             expect(draw(12500)).toBe(0);
@@ -187,6 +198,14 @@ describe('the baked cloud panorama', () => {
             expect(bake.mock.lastCall?.[4]).toBe(0);
             for (let i = 0; i < CLOUD_PANORAMA_STRIPS; i++) draw(12500);
             expect(draw(12500)).toBe(1);
+            const settled = bake.mock.calls.length;
+            sky.uniforms.set('u_cloudDriftX', 0.01);
+            for (let i = 0; i < CLOUD_PANORAMA_STRIPS + 2; ++i) expect(draw(12500)).toBe(1);
+            expect(bake).toHaveBeenCalledTimes(settled + CLOUD_PANORAMA_STRIPS);
+            expect(setUniform).toHaveBeenCalledWith(4, 'u_cloudDriftX', 0.01);
+            sky.uniforms.delete('u_cloudDriftX');
+            expect(draw(12500)).toBe(1);
+            expect(setUniform).toHaveBeenLastCalledWith(4, 'u_cloudDriftX', 0);
             setSkyClockState(skyClockState());
             expect(draw(12500)).toBe(1);
             setSkyClockState({ upperDriftX: 10 });

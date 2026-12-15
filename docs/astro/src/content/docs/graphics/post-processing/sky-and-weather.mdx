@@ -96,10 +96,11 @@ happens in one frame, such as a sun that jumps, takes a few frames to settle. `u
 
 ### Baked clouds
 
-**Baked Clouds** (`u_bakedClouds: 1`) is the low-cost tier for phones and mini-games. Instead of marching the clouds for every
-pixel, the clouds are marched into a 512 × 512 panorama of the dome, a sixteenth of it per frame, and each sky pixel reads its
-direction from the panorama. The dome is refreshed every sixteen frames. Until the panorama is complete, and for a sky on a
-planet, the clouds are marched per pixel. Once it is complete, the cloud pass is a shader that only reads it.
+**Baked Clouds** (`u_bakedClouds: 1`) reduces cloud rendering costs on phones and mini-games. The engine ray marches
+one of 16 strips of a 512 × 512 dome panorama each frame. Once the panorama is complete, sky pixels sample it by direction.
+If all 16 strips have identical inputs and neither layer uses a mask texture, the engine reuses the panorama until an input changes.
+Animated clouds and masked clouds keep refreshing one strip per frame. While the panorama fills, and for planetary skies
+and orthographic cameras, the engine ray marches clouds per pixel.
 
 ```ts
 world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', enabled: true, uniforms: { u_bakedClouds: 1 } }] });

@@ -83,8 +83,9 @@ import { Aside } from '@astrojs/starlight/components';
 
 ### 烘焙云
 
-**Baked Clouds**（`u_bakedClouds: 1`）是面向手机和小游戏的低开销档位。云不再为每个像素步进，而是步进到一张 512 × 512 的天穹全景图中，每帧绘制其十六分之一，
-每个天空像素按自身方向从全景图中读取。天穹每十六帧刷新一次。全景图完整之前，以及天空位于行星上时，云按像素步进。全景图完整后，云 pass 为一个只读取全景图的着色器。
+**烘焙云**（`u_bakedClouds: 1`）用于降低手机和小游戏的云层渲染开销。引擎将 512 × 512 的天穹全景图分成 16 条，每帧通过光线步进绘制一条。
+全景图填满后，每个天空像素按视线方向采样。若 16 条的输入完全一致，且两层云均未使用遮罩纹理，引擎就会复用全景图，直到输入发生变化。
+动态云和带遮罩的云仍每帧刷新一条。全景图填满前，以及使用行星天空或正交相机时，引擎对云层逐像素做光线步进。
 
 ```ts
 world.insert(volume, PostProcessVolume, { effects: [{ type: 'skyAtmosphere', enabled: true, uniforms: { u_bakedClouds: 1 } }] });

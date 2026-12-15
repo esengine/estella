@@ -9,7 +9,7 @@
 import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
-import { getEffectDef, postProcessEffects } from './effects';
+import { getEffectDef, postProcessEffects, uniformInUnits } from './effects';
 import type { BlendedEffect } from './volumeBlending';
 import { runtimeTextureRef } from './runtimeTextures';
 import { skyParamsOf, skySunOf } from './skyEnvironment';
@@ -49,7 +49,9 @@ interface Baker {
     material: MaterialHandle;
     shader: ShaderHandle;
     next: number;
-    filled: number;
+    whole: boolean;
+    identical: number;
+    values: Map<string, number>;
     last: number;
     failed: boolean;
     samples: CloudSample[];
@@ -84,7 +86,7 @@ function ready(): Baker | null {
     }
     baker = {
         target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader,
-        next: 0, filled: 0, last: 0, failed: false, samples: [], maskKey: '', geometryKey: '', clockRevision: -1,
+        next: 0, whole: false, identical: 0, values: new Map(), last: 0, failed: false, samples: [], maskKey: '', geometryKey: '', clockRevision: -1,
     };
     return baker;
 }
@@ -94,11 +96,29 @@ function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number
     const state = b.last ? Renderer.bakeState(b.last) : 1;
     if (state < 0) { b.failed = true; return; }
     if (state === 0) return;
-    const def = getEffectDef('skyAtmosphere');
-    const params = skyParamsOf(sky);
-    for (const u of def?.uniforms ?? []) Material.setUniform(b.material, u.name, params(u.name));
+    b.last = 0;
+    b.whole = b.samples.length === CLOUD_PANORAMA_STRIPS;
+    const previous = b.samples[(b.next + CLOUD_PANORAMA_STRIPS - 1) % CLOUD_PANORAMA_STRIPS];
+    // History tolerates small changes, but skipping a draw needs an exact match
+    // across the entire dome. Mask contents can change behind a stable handle.
+    let same = !!previous && !masks[0] && !masks[1]
+        && previous.anchor.x === sample.anchor.x && previous.anchor.z === sample.anchor.z
+        && previous.sun.every((value, i) => value === sample.sun[i]);
+    for (const u of getEffectDef('skyAtmosphere')?.uniforms ?? []) {
+        if (u.name === 'u_cloudPanoramaOn') continue; // Output of this pass.
+        const value = sky.uniforms.get(u.name) ?? uniformInUnits(u).defaultValue;
+        if (b.values.get(u.name) === value) continue;
+        same = false;
+        b.values.set(u.name, value);
+        Material.setUniform(b.material, u.name, value);
+    }
+    if (same && b.identical === CLOUD_PANORAMA_STRIPS) return;
+    b.identical = same ? b.identical + 1 : 1;
     for (const [index, [name]] of CLOUD_MASKS.entries()) {
-        Material.setUniform(b.material, name, { __textureRef: true, textureId: masks[index]! });
+        const textureId = masks[index]!;
+        if (b.values.get(name) === textureId) continue;
+        b.values.set(name, textureId);
+        Material.setUniform(b.material, name, { __textureRef: true, textureId });
     }
     const h = CLOUD_PANORAMA_SIZE / CLOUD_PANORAMA_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, CLOUD_PANORAMA_SIZE, h,
@@ -106,7 +126,6 @@ function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number
     if (!b.last) { b.failed = true; return; }
     b.samples[b.next] = sample;
     b.next = (b.next + 1) % CLOUD_PANORAMA_STRIPS;
-    b.filled = Math.min(b.filled + 1, CLOUD_PANORAMA_STRIPS + 1);
 }
 
 /**
@@ -150,7 +169,7 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonl
     if (ownsUpdate) {
         // The current view marches until all old strips have been replaced.
         if (stale || bakedFrame !== frame - 1) {
-            b.filled = 0;
+            b.whole = false;
             b.next = 0;
             b.samples.length = 0;
         }
@@ -161,7 +180,7 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonl
         bakeStrip(b, sky, masks, { anchor, weather, sun: [...direction] });
     }
     // A strip asked for this frame is drawn before the next one's scene: the panorama is whole the frame after its last strip.
-    const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS && (ownsUpdate || !stale);
+    const whole = !b.failed && b.whole && (ownsUpdate || !stale);
     sky.textures.set('u_cloudPanorama', runtimeTextureRef('cloudPanorama', b.texture));
     sky.uniforms.set('u_cloudPanoramaOn', whole ? 1 : 0);
     if (whole) {
