@@ -11,6 +11,16 @@ import { registerCharacterShaders } from '../src/character/characterSupport';
 import { registerGroomSupport } from '../src/groom/groomSupport';
 import { registerVoxelSupport } from '../src/voxel/voxelSupport';
 
+it('defers the Model batch program without deferring ordinary sprite materials', () => {
+    const feature = '#pragma feature ES_MESH_FIRST';
+    for (const id of ['model', 'ground-blend', 'tree', 'tree-ground']) {
+        expect(builtinShaderTemplate(id)!.source).toContain(feature);
+    }
+    for (const id of ['sprite-lit', 'sprite-unlit']) {
+        expect(builtinShaderTemplate(id)!.source).not.toContain(feature);
+    }
+});
+
 const modules = [
     ['esengine/character-shaders', registerCharacterShaders],
     ['esengine/groom', registerGroomSupport],

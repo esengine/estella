@@ -547,6 +547,7 @@ export const MODEL = `#pragma shader "Model"
 #pragma version 300 es
 #pragma domain Lit
 #pragma switch ES_SPECULAR_GLOSSINESS
+#pragma feature ES_MESH_FIRST
 #pragma feature ES_MODEL_STANDARD
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_tint color default(1,1,1,1) group(Base)
