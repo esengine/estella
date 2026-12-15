@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 vi.mock('../src/render/material', () => ({
-    shaderIdentity: vi.fn(),
+    shaderParameters: vi.fn(),
     shaderDeclaresUniform: vi.fn((_shader: number, _name: string) => false),
     Material: {
         createShader: vi.fn().mockReturnValue(42),
@@ -14,7 +14,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
 import { PostProcessAPI, PostProcessStack, postProcessEffects, initPostProcessAPI, shutdownPostProcessAPI, getEffectDef } from '../src/postprocess';
 import { bindSceneCamera } from '../src/postprocess/PostProcessAPI';
-import { Material, shaderDeclaresUniform, shaderIdentity } from '../src/render/material';
+import { Material, shaderDeclaresUniform, shaderParameters } from '../src/render/material';
+import { reflectEsshader } from '../src/render/shaderReflect';
 import { setLinearColorSpace } from '../src/ecs/env';
 import type { ESEngineModule } from '../src/wasm';
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
@@ -72,23 +73,38 @@ describe('PostProcess API', () => {
     });
 
     it('moves only linear exposure ahead of upscaling, even when a shader handle is reused', () => {
-        const identity = vi.mocked(shaderIdentity);
+        const identity = vi.mocked(shaderParameters);
         const declares = vi.mocked(shaderDeclaresUniform);
-        identity.mockReturnValue({});
         declares.mockImplementation((_shader, name) => ['u_skyLayers', 'u_skyGeometryOnly', 'u_skySource'].includes(name));
         setLinearColorSpace(true);
         try {
             const camera = 0 as any;
+            const source = postProcessEffects.colorGradeStage().params.join('\n');
+            const params = new Map(reflectEsshader(source).params.map(p => [p.name, p]));
+            identity.mockReturnValue(params);
             pp.bind(camera, pp.createStack().addPass('sky', 1 as any));
             const screen = pp.createStack().addPass('grade', postProcessEffects.createColorGrade());
             pp.setScreenStack(screen);
             screen.setUniform('grade', 'u_exposure', -1);
             expect(pp._canAppendScreenStack(camera, true)).toBe(true);
+            const grade = getEffectDef('colorGrade')!;
+            for (const field of grade.uniforms ?? []) {
+                if (field.name !== 'u_exposure') screen.setUniform('grade', field.name, Math.fround(field.defaultValue));
+            }
+            for (const field of grade.colors ?? []) {
+                const { r, g, b, a } = field.defaultValue;
+                screen.setUniformVec4('grade', field.name, { x: r, y: g, z: b, w: a });
+            }
+            expect(pp._canAppendScreenStack(camera, true)).toBe(true);
+            screen.setUniformVec4('grade', 'u_lift', { x: 0, y: 0, z: 0.01, w: 1 });
+            expect(pp._canAppendScreenStack(camera, true)).toBe(false);
+            screen.setUniformVec4('grade', 'u_lift', { x: 0, y: 0, z: 0, w: 1 });
             screen.setUniform('grade', 'u_contrast', 1.4);
             expect(pp._canAppendScreenStack(camera, true)).toBe(false);
             expect(pp._canAppendScreenStack(camera)).toBe(true);
             screen.passes[0].floatUniforms.delete('u_contrast');
-            identity.mockReturnValue({});
+            expect(pp._canAppendScreenStack(camera, true)).toBe(true);
+            identity.mockReturnValue(new Map(params));
             expect(pp._canAppendScreenStack(camera, true)).toBe(false);
         } finally {
             setLinearColorSpace(false);

@@ -5,22 +5,35 @@
  * @brief   Registry of effect shader sources, installed by subpath groups so unused shaders are not shipped.
  */
 
-import { shaderIdentity, type ShaderHandle } from '../render/material';
+import { shaderParameters, type ShaderHandle } from '../render/material';
 import type { PassConfig } from './PostProcessStack';
 
 const linearGrades = new WeakSet<object>();
 
 export function noteLinearGrade(shader: ShaderHandle): void {
-    const token = shaderIdentity(shader);
+    const token = shaderParameters(shader);
     if (token) linearGrades.add(token);
 }
 
 // Exposure in linear light is a positive scale. It commutes with reconstruction
 // and its min/max clamp. A curve, a spatial effect or a custom shader may not.
 export function canGradeBeforeUpscale(pass: PassConfig): boolean {
-    const token = shaderIdentity(pass.shader);
-    return !!token && linearGrades.has(token) && !pass.vec4Uniforms.size
-        && (!pass.floatUniforms.size || (pass.floatUniforms.size === 1 && pass.floatUniforms.has('u_exposure')));
+    const params = shaderParameters(pass.shader);
+    if (!params || !linearGrades.has(params)) return false;
+    // A saved grade can include every default. Compare the values at shader
+    // precision so a float32 round trip does not change the rendering path.
+    for (const [name, value] of pass.floatUniforms) {
+        if (name === 'u_exposure') continue;
+        const param = params.get(name);
+        if (param?.type !== 'float' || param.ui === 'hidden' || Math.fround(value) !== Math.fround(param.default[0])) return false;
+    }
+    for (const [name, value] of pass.vec4Uniforms) {
+        const param = params.get(name);
+        if (param?.type !== 'color') return false;
+        const [r, g, b, a] = param.default;
+        if (value.x !== r || value.y !== g || value.z !== b || value.w !== a) return false;
+    }
+    return true;
 }
 
 type Factory = (...args: never[]) => unknown;

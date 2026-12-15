@@ -1574,7 +1574,17 @@ function outputSkyRidge(outputTransform, grading = 'none', scaled = false) {
   const sky = [8, 8, 8], ridge = [0.01, 0.02, 0.05];
   doc.entities[1].components[1].data.color = { r: ridge[0], g: ridge[1], b: ridge[2], a: 1 };
   const effects = [{ type: 'oracleFlatSky', enabled: true, uniforms: { u_r: sky[0], u_g: sky[1], u_b: sky[2] } }];
+  // Spelling out neutral controls must yield the same exposure as leaving them unset.
   const grade = { type: 'colorGrade', enabled: true, uniforms: { u_exposure: -1 } };
+  if (scaled) {
+    Object.assign(grade.uniforms, { u_contrast: 1, u_saturation: 1, u_temperature: 0, u_tint: 0,
+      u_toneLow: 0.03, u_toneHigh: 0.55, u_curve: 0, u_gain: 1, u_offset: 0 });
+    grade.colors = {
+      u_shadowTint: { r: 1, g: 1, b: 1, a: 1 },
+      u_highlightTint: { r: 1, g: 1, b: 1, a: 1 },
+      u_lift: { r: 0, g: 0, b: 0, a: 1 },
+    };
+  }
   if (grading === 'scene') effects.push(grade);
   doc.entities[3].components[1].data.effects = effects;
   const curve = outputTransform === 'neutral' ? pbrNeutral : rgb => rgb.map(acesNarkowicz);

@@ -459,12 +459,19 @@ async function boot(): Promise<void> {
     app.enableStats();
     const screenEffect = params.get('screenEffect');
     if (screenEffect) {
-        const { type, uniforms } = JSON.parse(screenEffect) as { type: string; uniforms: Record<string, number> };
+        const { type, uniforms, colors } = JSON.parse(screenEffect) as {
+            type: string;
+            uniforms: Record<string, number>;
+            colors?: Record<string, { r: number; g: number; b: number; a: number }>;
+        };
         const shader = getEffectDef(type)?.factory?.();
         if (!shader) throw new Error(`Cannot compile screen effect ${type}`);
         const post = app.getResource(PostProcess);
         const stack = post.createStack().addPass(type, shader);
         for (const [name, value] of Object.entries(uniforms)) stack.setUniform(type, name, value);
+        for (const [name, { r, g, b, a }] of Object.entries(colors ?? {})) {
+            stack.setUniformVec4(type, name, { x: r, y: g, z: b, w: a });
+        }
         post.setScreenStack(stack);
     }
     if (runtimeConfig) applyBuildRuntimeConfig(app, JSON.parse(runtimeConfig));
