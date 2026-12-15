@@ -241,8 +241,10 @@ void main() {
         float h01 = (h - u_heights.x) / u_heights.y;
         float rock = pbSmooth(u_paintRule.x - 0.08, u_paintRule.x + 0.08, 1.0 - n.y);
         float snow = pbSmooth(u_paintRule.z - 0.06, u_paintRule.z + 0.06, h01) * (1.0 - rock * 0.85);
-        float dirt = pbSmooth(u_paintRule.y - 0.15, u_paintRule.y + 0.15, h01) * (1.0 - snow) * (1.0 - rock);
-        float grass = (1.0 - rock) * (1.0 - snow) * (1.0 - dirt);
+        // Match paintWeights when rock or snow covers part of the soil.
+        float soil = (1.0 - snow) * (1.0 - rock);
+        float dirt = pbSmooth(u_paintRule.y - 0.15, u_paintRule.y + 0.15, h01) * soil;
+        float grass = soil - dirt;
         float sum = grass + dirt + snow + rock;
         wa = vec4(grass, dirt, snow, rock) / (sum == 0.0 ? 1.0 : sum);
         wb = vec4(0.0);

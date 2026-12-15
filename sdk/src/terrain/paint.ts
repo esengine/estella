@@ -99,8 +99,11 @@ export function paintWeights(h: number, ny: number, t: Pick<TerrainData, 'rockSl
                              out?: [number, number, number, number]): [number, number, number, number] {
     const rock = smooth(t.rockSlope - 0.08, t.rockSlope + 0.08, 1 - ny);
     const snow = smooth(t.snowHeight - 0.06, t.snowHeight + 0.06, h) * (1 - rock * 0.85);
-    const dirt = smooth(t.dirtHeight - 0.15, t.dirtHeight + 0.15, h) * (1 - snow) * (1 - rock);
-    const grass = (1 - rock) * (1 - snow) * (1 - dirt);
+    // Split the exposed soil once. A smaller patch of dirt under snow or
+    // rock does not mean more of that patch should turn back into grass.
+    const soil = (1 - snow) * (1 - rock);
+    const dirt = smooth(t.dirtHeight - 0.15, t.dirtHeight + 0.15, h) * soil;
+    const grass = soil - dirt;
     const sum = grass + dirt + snow + rock || 1;
     if (!out) return [grass / sum, dirt / sum, snow / sum, rock / sum];
     out[0] = grass / sum; out[1] = dirt / sum; out[2] = snow / sum; out[3] = rock / sum;

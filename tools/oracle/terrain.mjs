@@ -110,6 +110,26 @@ function terrainPerspectiveZoom() {
     about: 'Zooming a distant perspective camera resolves the same ridges as a finer reference cut' };
 }
 
+function terrainSnowlinePaint() {
+  const id = 'oracle-terrain-snowline-paint';
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: 7 }), ambient(1),
+    entity('Dirt rising into snow', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      heightmap: '/scenes/oracle-terrain-projected-normal-ramp.png',
+      height: 1, sizeX: 16, sizeZ: 16, cellSize: 0.25, detail: 0.25, collision: false,
+      dirtHeight: 0.24, snowHeight: 112 / 255, rockSlope: 1,
+      layerColor0: { r: 0, g: 1, b: 0, a: 1 }, layerColor1: red, layerColor2: red, layerColor3: red,
+    } }]),
+  ]);
+  // The ramp spans 0 to 224/255. Dirt and snow share a tint, so a green
+  // stripe halfway up can only come from grass leaking into the snow line.
+  return { id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 48,
+    // Under unit ambient, the unpainted channels retain the material's specular floor.
+    expect: [0.05, 0.46, 0.5, 0.54, 0.75].map(x => ({ x, y: 0.5, rgb: x < 0.1 ? [23, 246, 23] : [246, 23, 23], tol: 6 })),
+    about: 'Partial snow does not bring grass back above the dirt transition' };
+}
+
 function proceduralTerrainLodLighting() {
   const id = 'oracle-terrain-procedural-lod-lighting';
   const doc = scene(id, () => {
@@ -234,7 +254,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), terrainSnowlinePaint(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';

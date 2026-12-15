@@ -1,10 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
+import { paintWeights } from '../src/terrain/paint';
 import { paintSplat } from '../src/terrain/sculpt';
 import { materialPaintWeights, terrainPaintTargets, parseTerrainLayerInfo } from '../src/terrain/paintLayers';
 import { erodeHeightfield } from '../src/terrain/heightfield';
 import type { TerrainPaintSettings } from '../src/terrain/weightBrush';
+
+describe('procedural ground cover', () => {
+    const rules = { rockSlope: 0.5, dirtHeight: 0.3, snowHeight: 0.8 };
+
+    it('keeps grass out of dirt above the transition, even under partial snow or rock', () => {
+        expect(paintWeights(0.8, 1, rules)).toEqual([0, 0.5, 0.5, 0]);
+        expect(paintWeights(0.6, 0.5, rules)).toEqual([0, expect.closeTo(0.5), 0, expect.closeTo(0.5)]);
+    });
+
+    it('splits the exposed soil evenly at the dirt threshold on a slope', () => {
+        const out: [number, number, number, number] = [0, 0, 0, 0];
+        expect(paintWeights(0.3, 0.5, rules, out)).toBe(out);
+        expect(out).toEqual([expect.closeTo(0.25), expect.closeTo(0.25), 0, expect.closeTo(0.5)]);
+    });
+});
 
 const n = 17, center = (8 * n + 8) * 4;
 function splat(bytes = [0, 0, 0, 0]) {
