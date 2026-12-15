@@ -104,6 +104,23 @@ float worldPerDepth(vec2 uv, float d, vec3 P) {
     return length(worldFromDepth(uv, d + de) - P) / abs(de);
 }`;
 
+export const SURFACE_DEPTH_GLSL = `${SSAO_GLSL}
+/// One positive texel step along a surface, choosing the closer depth across a silhouette.
+/// At a viewport edge only the inward neighbour is real. The clamped tap would always
+/// win with a zero depth difference and make the reconstructed normal degenerate.
+vec3 surfaceTexelStep(ivec2 c, ivec2 axis, ivec2 size, float d, vec3 P) {
+    float lo = depthAt(c - axis, size);
+    float hi = depthAt(c + axis, size);
+    bool first = c.x < axis.x || c.y < axis.y;
+    bool last = c.x + axis.x >= size.x || c.y + axis.y >= size.y;
+    bool ahead = first || (!last && abs(screenDepthDelta(hi, d)) < abs(screenDepthDelta(lo, d)));
+    ivec2 tap = ahead ? c + axis : c - axis;
+    float z = ahead ? hi : lo;
+    // A one-texel dimension or a missing surface still has a pixel span at the centre depth.
+    vec3 neighbour = worldFromDepth(uvOfTexel(tap, size), (first || last) && z >= 1.0 ? d : z);
+    return ahead ? neighbour - P : P - neighbour;
+}`;
+
 export const OBJECT_MOTION_DEPTH_GLSL = `bool objectMotionMatchesDepth(vec4 velocity, float sceneDepth) {
     // Velocity stores full-precision window depth. Allow a few 24-bit depth steps for rasterization
     // and depth-buffer rounding. A wider tolerance lets hidden objects drive motion at distant pixels.

@@ -16,7 +16,7 @@ import { SKY_ATMOSPHERE_RADIUS_KM, SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES 
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SCENE_ALPHA_COVERAGE_PARAM, SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
+import { SCENE_ALPHA_COVERAGE_PARAM, SSAO_GLSL, SURFACE_DEPTH_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
     fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
@@ -2276,7 +2276,7 @@ uniform highp sampler2D u_sceneDepth;
 uniform highp sampler2D u_gbuffer;
 out vec4 fragColor;
 
-${SSAO_GLSL}
+${SURFACE_DEPTH_GLSL}
 ${WET_SURFACE_GLSL}
 ${BASIN_GLSL}
 ${GBUFFER_GLSL}
@@ -2388,14 +2388,8 @@ void main() {
     vec3 ax = vec3(0.0);
     float up = 0.0;
     if (poolable || !surface.known) {
-        float dl = depthAt(c + ivec2(-1, 0), size);
-        float dr = depthAt(c + ivec2( 1, 0), size);
-        float dd = depthAt(c + ivec2(0, -1), size);
-        float du = depthAt(c + ivec2(0,  1), size);
-        ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P
-                                        : P - worldAt(c + ivec2(-1, 0), size);
-        vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P
-                                            : P - worldAt(c + ivec2(0, -1), size);
+        ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
+        vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
         vec3 N = normalize(cross(ax, ay));
         if (dot(N, viewDirection(P)) < 0.0) N = -N;
         up = smoothstep(0.86, 0.95, N.y);
@@ -2526,7 +2520,7 @@ uniform highp sampler2D u_sceneDepth;
 uniform highp sampler2D u_gbuffer;
 out vec4 fragColor;
 
-${SSAO_GLSL}
+${SURFACE_DEPTH_GLSL}
 ${GBUFFER_GLSL}
 
 ${WORLD_HEIGHT_GLSL}
@@ -2547,12 +2541,8 @@ void main() {
         // The surface normal carries the details that hold or shed snow.
         vec3 Ns = surface.normal;
         if (!surface.known) {
-            float dl = depthAt(c + ivec2(-1, 0), size);
-            float dr = depthAt(c + ivec2( 1, 0), size);
-            float dd = depthAt(c + ivec2(0, -1), size);
-            float du = depthAt(c + ivec2(0,  1), size);
-            vec3 ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
-            vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
+            vec3 ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
+            vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
             Ns = normalize(cross(ax, ay));
         }
         if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;

@@ -247,6 +247,27 @@ const waterFresnel = (cos) => WATER_F0 + (1 - WATER_F0) * Math.pow(1 - Math.max(
 /** The unit vector from the floor point (x, z) to a camera `drop` over it, straight above the origin. */
 const toEye = (x, z, drop) => norm([-x, drop, -z]);
 
+function weatherFrameEdges(snow) {
+  const id = snow ? 'oracle-snow-frame-edges' : 'oracle-rain-frame-edges';
+  // An inclined orthographic view makes the depth change along Y while X has equal depth.
+  // The same floor fills every pixel, so neither the gradient nor a tie may change the edges.
+  const tilt = 0.24, wetness = 0.6;
+  const doc = scene(id, () => {
+    const view = eye(true);
+    view.components[0] = transform([0, 400, 0], axisAngle([1, 0, 0], tilt * 180 / Math.PI - 90));
+    const weather = snow
+      ? fx('snowCover', { u_amount: 1, u_slopeLimit: 0.5, u_snowLine: -100, u_snowLineBand: 0 },
+        { u_snowColor: { r: 0, g: 1, b: 1, a: 1 } })
+      : fx('rain', { u_intensity: 0, u_wetness: wetness, u_puddles: 0 });
+    return [view, mesh('Floor', 'cube', [0, 0, 0], [8, 0.1, 8], [FLOOR, FLOOR, FLOOR], { lit: false }), volume([weather])];
+  });
+  const level = FLOOR * (1 - WET_DARKEN * UNKNOWN_POROUS * wetness) * (1 - waterFresnel(Math.cos(tilt)) * wetness);
+  const rgb = snow ? [0, 255, 255] : encodeLinear8([level, level, level]);
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true,
+    count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
+    about: 'A continuous floor keeps the same surface normal all the way to the four edges and corners' };
+}
+
 /**
  * Wet ground. With no drops falling (intensity 0), no puddles and no light, rain darkens what faces up by u_wetDarken of its wetness
  * times its porosity, and the film over it takes the water's Fresnel reflectance from what lies under it:
@@ -1480,6 +1501,8 @@ export const LENS_SCENES = [
   flareHDRRange(1.5),
   flareSmallHalo(0),
   flareSmallHalo(1),
+  weatherFrameEdges(false),
+  weatherFrameEdges(true),
   rainWet({ id: 'oracle-rain-wet-ortho', ortho: true }),
   rainWet({ id: 'oracle-rain-wet-perspective', ortho: false }),
   rainGlint({ id: 'oracle-rain-wet-glint' }),

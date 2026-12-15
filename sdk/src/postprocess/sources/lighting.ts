@@ -16,7 +16,7 @@ import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
 import { ADDITIVE_SKY_LAYER_GLSL, SKY_GEOMETRY_PASS_PARAMS, AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMINANCE_GLSL, EXPOSURE_SKY_LAYER_GLSL,
     EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM,
-    SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
+    SSAO_GLSL, SURFACE_DEPTH_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
     SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
@@ -91,14 +91,8 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     // The NEARER neighbour on each axis. Across a silhouette the far side is a
     // different surface, and a centred derivative would average the two into a
     // normal facing neither — the smeared ring a naive reconstruction leaves.
-    float dl = depthAt(c + ivec2(-1, 0), size);
-    float dr = depthAt(c + ivec2( 1, 0), size);
-    float dd = depthAt(c + ivec2(0, -1), size);
-    float du = depthAt(c + ivec2(0,  1), size);
-    vec3 ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P
-                                        : P - worldAt(c + ivec2(-1, 0), size);
-    vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P
-                                        : P - worldAt(c + ivec2(0, -1), size);
+    vec3 ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
+    vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
     vec3 N = normalize(cross(ax, ay));
     // Which side each pick came from decides the sign of the cross; the camera
     // settles it, because a visible surface faces the eye.
@@ -1004,7 +998,7 @@ const int CONTACT_SHADOW_STEPS_MAX = ${qualityUniformMax('contactShadowSteps')};
 // The most rays a soft contact shadow averages; the quality level says how many of them it draws.
 const int CONTACT_SOFT_RAYS = ${qualityUniformMax('contactShadowRays')};
 
-${SSAO_GLSL}
+${SURFACE_DEPTH_GLSL}
 ${GBUFFER_GLSL}
 
 ${IGN_GLSL}
@@ -1121,12 +1115,8 @@ bool contactSetup(ivec2 c, float d, ivec2 size, out vec4 lightDir, out vec4 ligh
     // A surface that faces away from the sun is already dark, and a shadow on it is a second one: the term fades out before
     // the terminator instead of speckling the dark side. The normal is the depth buffer's own, from the nearer neighbour on
     // each axis (the same pick the occlusion passes make, so a silhouette does not average into a normal facing neither).
-    float dl = depthAt(c + ivec2(-1, 0), size);
-    float dr = depthAt(c + ivec2( 1, 0), size);
-    float dd = depthAt(c + ivec2(0, -1), size);
-    float du = depthAt(c + ivec2(0,  1), size);
-    vec3 ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
-    vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
+    vec3 ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
+    vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
     N = normalize(cross(ax, ay));
     if (dot(N, viewDirection(P)) < 0.0) N = -N;
     facing = smoothstep(0.02, 0.25, dot(N, L));
@@ -2469,7 +2459,7 @@ in vec2 v_texCoord;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-${SSAO_GLSL}
+${SURFACE_DEPTH_GLSL}
 
 ${AO_GRID_GLSL}
 ${SSAO_AO_ESTIMATOR}
@@ -2588,7 +2578,7 @@ uniform sampler2D u_sceneTexture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-${SSAO_GLSL}
+${SURFACE_DEPTH_GLSL}
 ${AO_GRID_GLSL}
 ${gtao ? GTAO_AO_ESTIMATOR : SSAO_AO_ESTIMATOR}
 

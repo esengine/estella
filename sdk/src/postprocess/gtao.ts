@@ -7,7 +7,7 @@
  */
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
-import { AO_GRID_GLSL, SSAO_GLSL } from './sources/shared';
+import { AO_GRID_GLSL, SURFACE_DEPTH_GLSL } from './sources/shared';
 import { BLUE_NOISE_GLSL, BLUE_NOISE_PARAMS, blueNoiseTexture } from './blueNoise';
 
 export const GTAO_AO_PARAMS = `#pragma param u_radius float default(80) range(0.01,500)
@@ -30,12 +30,8 @@ float fastAcos(float x) { return acos(clamp(x, -1.0, 1.0)); }
 
 float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     // The nearer neighbour on each axis, as the SSAO normal is built: across a silhouette the far side is another surface.
-    float dl = depthAt(c + ivec2(-1, 0), size);
-    float dr = depthAt(c + ivec2( 1, 0), size);
-    float dd = depthAt(c + ivec2(0, -1), size);
-    float du = depthAt(c + ivec2(0,  1), size);
-    vec3 ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
-    vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
+    vec3 ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
+    vec3 ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
     vec3 N = normalize(cross(ax, ay));
     vec3 V = viewDirection(P);
     if (dot(N, V) < 0.0) N = -N;
@@ -148,7 +144,7 @@ in vec2 v_texCoord;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-${SSAO_GLSL}
+${SURFACE_DEPTH_GLSL}
 
 ${AO_GRID_GLSL}
 ${GTAO_AO_ESTIMATOR}
