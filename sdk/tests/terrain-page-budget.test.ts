@@ -764,6 +764,54 @@ describe('incremental terrain pages', () => {
         }
     });
 
+    it('reuses the selection during travel only until a split or streaming edge changes', () => {
+        const terrain = new TerrainPlugin();
+        const source: TerrainSource = {
+            infinite: true, bounds: null, minHeight: 0, maxHeight: 10,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+        };
+        const state = () => ({ data: { cellSize: 1, detail: 1, drawDistance: 256 }, table: new PageTable(2048), fit: 1 });
+        const built = state();
+        const select = (x: number, y: number, target = built) =>
+            terrain['cutOf'](target as never, source, [x, y, 11]);
+        const start = select(9, 91);
+        const near = select(9.1, 91);
+        expect(near.tree).toBe(start.tree);
+        expect(near.input.slice(0, 3)).toEqual([9.1, 91, 11]);
+        // The vertical gap reaches the level-one split at exactly 80. Many
+        // short moves must not slide the reuse window past the original eye.
+        for (let i = 1; i <= 11; i++) {
+            const y = 91 - i / 10;
+            expect(select(9.1, y).nodes).toEqual(select(9.1, y, state()).nodes);
+        }
+        expect(select(9.1, 90).nodes).not.toEqual(start.nodes);
+        const edge = select(0, 2000);
+        const crossed = select(0.001, 2000);
+        expect(crossed.nodes).not.toEqual(edge.nodes);
+        expect(crossed.nodes).toEqual(select(0.001, 2000, state()).nodes);
+    });
+
+    it('keeps page-budget hysteresis identical to a fresh fit while moving and zooming', () => {
+        const terrain = new TerrainPlugin();
+        const source: TerrainSource = {
+            infinite: true, bounds: null, minHeight: -10, maxHeight: 60,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+        };
+        const state = (fit: number) => ({ data: { cellSize: 0.3, detail: 2, drawDistance: 290 }, table: new PageTable(768), fit });
+        const built = state(1);
+        const forward = { x: 0, y: -0.8, z: -0.6 };
+        for (let i = 0; i < 72; i++) {
+            const eye = [-60 + i * 0.4, 61 + i * 0.15, 33 + Math.sin(i / 4)] as const;
+            const fov = i < 36 ? 60 : 23;
+            const bounds = fov === 60 ? undefined : terrainZoomBounds(eye, forward, fov, 1.5, 500, -10, 60);
+            const cut = terrain['cutOf'](built as never, source, eye, undefined, fov, bounds);
+            const fresh = terrain['cutOf'](state(built.fit) as never, source, eye, undefined, fov, bounds);
+            expect(cut.share).toBe(fresh.share);
+            expect(cut.nodes).toEqual(fresh.nodes);
+            built.fit = cut.share;
+        }
+    });
+
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {
         const terrain = new TerrainPlugin();
         const source: TerrainSource = {

@@ -72,7 +72,7 @@ export type TerrainBounds = NonNullable<QuadtreeParams['bounds']>;
 type TerrainSelection = QuadtreeParams & { regions?: readonly TerrainBounds[] };
 
 /** A candidate over budget only needs one extra node to prove it cannot fit. */
-function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: number, budget: number, finest = 0): TerrainNode[] {
+function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: number, budget: number, finest = 0, motion?: TerrainMotion): TerrainNode[] {
     const out: TerrainNode[] = [];
     const top = p.levels - 1;
     const topSize = p.leafSize * 2 ** top;
@@ -93,7 +93,7 @@ function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: numbe
                 if (visited.has(key)) continue;
                 visited.add(key);
             }
-            if (visit(selection, top, i, k, ex, ey, ez, out, budget, finest)) return out;
+            if (visit(selection, top, i, k, ex, ey, ez, out, budget, finest, motion)) return out;
         }
     }
     return balanceTerrainCut(selection, out, budget);
@@ -123,18 +123,36 @@ export function terrainZoomBounds(eye: TerrainLodEye, forward: Vec3, fov: number
 export function sameTerrainZoomCells(a: TerrainBounds | undefined, b: TerrainBounds | undefined, leafSize: number): boolean {
     if (a === b) return true;
     if (!a || !b) return false;
-    const step = 2 * leafSize;
     for (let i = 0; i < 4; i++) {
-        if (a[i] === b[i]) continue;
-        const lo = Math.min(a[i]!, b[i]!);
-        const hi = Math.max(a[i]!, b[i]!);
-        const cell = Math.floor(lo / step);
-        // Recheck at boundaries. With fractional cells, x0 + size and the next
-        // cell's origin may round differently, even on the coarser grids.
-        const margin = 4 * Number.EPSILON * Math.max(Math.abs(lo), Math.abs(hi), step);
-        if (!(lo > cell * step + margin && hi < (cell + 1) * step - margin)) return false;
+        if (!sameGridCell(a[i]!, b[i]!, 2 * leafSize)) return false;
     }
     return true;
+}
+
+function sameGridCell(a: number, b: number, step: number): boolean {
+    if (a === b) return true;
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    const cell = Math.floor(lo / step);
+    // Recheck at boundaries. With fractional cells, x0 + size and the next
+    // cell's origin may round differently, even on the coarser grids.
+    const margin = 4 * Number.EPSILON * Math.max(Math.abs(lo), Math.abs(hi), step);
+    return lo > cell * step + margin && hi < (cell + 1) * step - margin;
+}
+
+export interface TerrainMotion {
+    readonly origin: TerrainLodEye;
+    radius: number;
+}
+
+/** Compare with the eye that ran selection, never the previous frame's eye. */
+export function retainsTerrainCut(p: QuadtreeParams, motion: TerrainMotion, eye: TerrainLodEye): boolean {
+    const [x, y, z] = motion.origin;
+    if (!(Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z) < motion.radius)) return false;
+    if (p.bounds) return true;
+    // Streaming clips even the leaves, so its edges use the finest grid.
+    const r = p.reach;
+    return r !== undefined && sameGridCell(x - r, eye[0] - r, p.leafSize) && sameGridCell(x + r, eye[0] + r, p.leafSize)
+        && sameGridCell(z - r, eye[2] - r, p.leafSize) && sameGridCell(z + r, eye[2] + r, p.leafSize);
 }
 
 function overlapsTerrainBounds(bounds: TerrainBounds, x0: number, z0: number, size: number): boolean {
@@ -147,19 +165,25 @@ function withinTerrainBounds(p: TerrainSelection, x0: number, z0: number, size: 
 }
 
 function visit(p: TerrainSelection, level: number, ix: number, iz: number, ex: number, ey: number, ez: number,
-    out: TerrainNode[], budget: number, finest: number): boolean {
+    out: TerrainNode[], budget: number, finest: number, motion?: TerrainMotion): boolean {
     const size = p.leafSize * 2 ** level;
     const x0 = ix * size, z0 = iz * size;
     if (!withinTerrainBounds(p, x0, z0, size)) return false;
     const split = p.zoom && !overlapsTerrainBounds(p.zoom.bounds, x0, z0, size) ? p.zoom.baseRange : p.range0;
     const range = level > finest ? split * 2 ** (level - 1) : 0;
-    if (level <= finest || (boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) > range
+    const distance = level > finest ? boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) : 0;
+    if (motion && level > finest) {
+        // Distance to a fixed box changes by at most the travel distance.
+        const gap = Math.abs(distance - range) - 8 * Number.EPSILON * Math.max(distance, range);
+        motion.radius = Math.min(motion.radius, gap);
+    }
+    if (level <= finest || (distance > range
         && !p.otherEyes?.some(eye => boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ...eye) <= range))) {
         out.push({ level, ix, iz, x0, z0, size });
         return out.length > budget;
     }
     for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) {
-        if (visit(p, level - 1, ix * 2 + dx, iz * 2 + dz, ex, ey, ez, out, budget, finest)) return true;
+        if (visit(p, level - 1, ix * 2 + dx, iz * 2 + dz, ex, ey, ez, out, budget, finest, motion)) return true;
     }
     return false;
 }
@@ -359,17 +383,20 @@ export function terrainDisplacementData(drawn: ReadonlyMap<string, TerrainNode>)
  * `held` is the share the frame before settled on: given up a step at a time while the nodes are too many, taken back a step only with
  * room to spare, so an eye moving along the edge of the budget does not change the ground every frame.
  */
-export function fitRange(tree: (share: number) => QuadtreeParams, ex: number, ey: number, ez: number, most: number, held = 1): { share: number; nodes: TerrainNode[] } {
-    const fit = fitPageRange((share, limit) => selectWithinBudget(tree(share), ex, ey, ez, limit), most, held);
-    if (fit.nodes.length <= most) return fit;
+export function fitRange(tree: (share: number) => QuadtreeParams, ex: number, ey: number, ez: number, most: number, held = 1):
+    { share: number; nodes: TerrainNode[]; motion: TerrainMotion } {
+    // Include rejected trials: their node counts also determine the chosen share.
+    const motion: TerrainMotion = { origin: [ex, ey, ez], radius: Infinity };
+    const fit = fitPageRange((share, limit) => selectWithinBudget(tree(share), ex, ey, ez, limit, 0, motion), most, held);
+    if (fit.nodes.length <= most) return { ...fit, motion };
 
     // Reducing range can still leave too many levels near the eye. Coarsen
     // those patches on the same lattice so existing atlas keys stay valid.
     const params = tree(fit.share);
     const top = params.levels - 1;
     const { nodes } = fitPageFloor(
-        floor => selectWithinBudget(params, ex, ey, ez, floor === top ? Infinity : most, floor),
+        floor => selectWithinBudget(params, ex, ey, ez, floor === top ? Infinity : most, floor, motion),
         1, top, candidates => candidates.length <= most,
     );
-    return { share: fit.share, nodes };
+    return { share: fit.share, nodes, motion };
 }

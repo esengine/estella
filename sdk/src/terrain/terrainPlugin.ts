@@ -43,7 +43,7 @@ import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parse
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { PageJoins, pageJoinRows } from './pageJoins';
-import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, sameTerrainZoomCells, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type TerrainBounds, type QuadtreeParams, type TerrainLodEye, type TerrainNode } from './quadtree';
+import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, retainsTerrainCut, sameTerrainZoomCells, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type TerrainBounds, type QuadtreeParams, type TerrainLodEye, type TerrainMotion, type TerrainNode } from './quadtree';
 import { orthographicLodDistance, perspectiveLodRangeScale } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { discardUnwantedPageReplies, uploadPageReplies, pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
@@ -404,7 +404,7 @@ interface Built extends GroundLayerState {
     /** The share of its detail's range the ground is drawn at, so its nodes fit the pages there are (see fitRange). */
     fit: number;
     fitSaid?: boolean;
-    cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
+    cut?: { input: readonly number[]; motion?: TerrainMotion; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
     /** Morph state of the cut that reached placement. */
     drawLod?: TerrainDrawEye & {
         tree: QuadtreeParams;
@@ -1875,8 +1875,16 @@ export class TerrainPlugin implements Plugin {
         if (zoomBounds) input.push(baseRange);
         if (otherEyes) for (const other of otherEyes) input.push(...other);
         const previous = built.cut;
-        if (previous && previous.input.length === input.length && input.every((value, i) => Object.is(value, previous.input[i]))
-            && sameTerrainZoomCells(previous.tree.zoom?.bounds, zoomBounds, leafSize)) return previous;
+        // Only the primary eye (first three entries) may move inside the recorded radius.
+        if (previous && previous.input.length === input.length
+            && input.every((value, i) => i < 3 || Object.is(value, previous.input[i]))
+            && sameTerrainZoomCells(previous.tree.zoom?.bounds, zoomBounds, leafSize)) {
+            if (eye.every((value, i) => Object.is(value, previous.input[i]))) return previous;
+            if (previous.motion && retainsTerrainCut(previous.tree, previous.motion, eye)) {
+                built.cut = { ...previous, input };
+                return built.cut;
+            }
+        }
         // Detail pressure can shorten the split distances without changing the
         // coverage or the root grid of an unbounded terrain.
         const levels = terrainLevelCount(leafSize, reach);
@@ -1892,7 +1900,7 @@ export class TerrainPlugin implements Plugin {
                 const next = fit.nodes[i]!;
                 return node.level === next.level && node.ix === next.ix && node.iz === next.iz;
             });
-        const cut = { input, share: fit.share, nodes: sameNodes ? previous!.nodes : fit.nodes, tree: tree(fit.share) };
+        const cut = { input, motion: fit.motion, share: fit.share, nodes: sameNodes ? previous!.nodes : fit.nodes, tree: tree(fit.share) };
         built.cut = cut;
         return cut;
     }
