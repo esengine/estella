@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
 import { MODEL } from '../src/render/builtinShaders';
-import { deriveGroundBlend } from '../src/render/groundBlendShader';
+import { deriveGroundBlend, deriveTreeGround } from '../src/render/groundBlendShader';
+import { deriveTree } from '../src/render/treeShader';
 import { deriveVoxelGround } from '../src/voxel/voxelShader';
 import { hasWgslTwin } from '../src/render/modelDetail';
 
@@ -33,5 +34,24 @@ describe('Ground Blend', () => {
         expect(own.length).toBeLessThanOrEqual(8);
         // Its colour still glows: the emission is u_emissive alone.
         expect(source).toMatch(/vec3 emission = u_emissive\.rgb;/);
+    });
+});
+
+describe('Tree Ground', () => {
+    const textures = (s: string) => [...s.matchAll(/^#pragma param (\w+) texture\b/gm)].map((m) => m[1]);
+
+    it('is the Tree with the fade: its wind and every one of its textures, and the scene\'s copy and depth beside them', () => {
+        const tree = deriveTree(MODEL);
+        const source = deriveTreeGround(tree);
+        expect(source).toMatch(/#pragma shader "Tree Ground"/);
+        expect(source).toContain('void esMaterialVertex(');
+        const own = textures(source);
+        for (const t of textures(tree)) expect(own).toContain(t);
+        expect(own).toContain('u_sceneDepthMap');
+        expect(own.length).toBeLessThanOrEqual(8);
+        // A leaf stays a cut-out, its coverage sharpened as Tree sharpens it.
+        expect(source).toMatch(/texture\(u_textures\[0\], uv, cutoutMipBias\(u_alphaCutoff\)\)/);
+        // No transmission param: the engine reads that as always wanting the copy, so only a material that asks for the fade has it.
+        expect(source).not.toMatch(/#pragma param u_transmission/);
     });
 });

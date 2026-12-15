@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:tree-ground",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_blendDistance": 20,
+    "u_blendNoise": 0,
+    "u_treeHeight": 0
+  }
+}

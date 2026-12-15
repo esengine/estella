@@ -7,7 +7,7 @@
  *          `<name>` + `<name>_s`, and the frame clock `tc.u_time` / `tc.u_viewport`.
  */
 
-import { deriveGroundBlend } from './groundBlendShader';
+import { deriveGroundBlend, deriveTreeGround } from './groundBlendShader';
 import { deriveTree } from './treeShader';
 import { DISTORTION, PARTICLE } from './vfxShaders';
 import { WATER_2D, WATER_2D_TOP } from './water2dShader';
@@ -1189,6 +1189,9 @@ export const BUILTIN_SHADER_TEMPLATES: readonly BuiltinShaderTemplate[] = [
     template('tree', 'Tree',
         'Model, for a tree in the wind: the whole of it leans with a gust, each limb rides in its own time and its leaves flutter, by what its mesh says of each vertex in its second uv. A model\'s `tree` step writes that, and its material.',
         deriveTree(MODEL)),
+    template('tree-ground', 'Tree Ground',
+        'Tree, for a tree that stands in the ground: its trunk fades into whatever is behind where it meets it, as Ground Blend does for a rock. Drawn after the opaque scene, so only trees that ask for it should have it.',
+        deriveTreeGround(deriveTree(MODEL))),
     template('toon', 'Toon',
         'Drawn light: each lamp cut into flat steps with a shade colour, a highlight and a rim with edges. Shadows fall in the shade.',
         TOON),

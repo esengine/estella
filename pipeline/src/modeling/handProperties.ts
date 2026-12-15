@@ -11,8 +11,8 @@
  *          What the bake does write it decides; to change one of those for good, change the model's source.
  */
 
-/** Shaders that take every property of another: Ground Blend is the Model shader with its fade added, so a model given a fade keeps what was set on it. */
-const TAKES_ALL_OF: Readonly<Record<string, string>> = { 'builtin:ground-blend': 'builtin:model' };
+/** Shaders that take every property of another: Ground Blend is Model and Tree Ground is Tree with a fade added, so a model given a fade keeps what was set on it. */
+const TAKES_ALL_OF: Readonly<Record<string, string>> = { 'builtin:ground-blend': 'builtin:model', 'builtin:tree-ground': 'builtin:tree' };
 
 /** `baked`, a material document a bake made, with the properties `previous` (the file it replaces, as text) had that it does not set. */
 export function withHandProperties<T extends { shader?: unknown; properties?: Record<string, unknown> }>(baked: T, previous: string | null): T {

@@ -120,8 +120,8 @@ export interface ModelMaterial {
     /**
      * Fades the model into the ground it stands on, as the Ground Blend shader does: up to `blend` scene units above where it meets
      * what is behind it, its colour turns to that ground's, so a rock or a wall does not end in a hard line round its foot. `noise`
-     * (0..1, default 0.5) is how far the edge of the fade wanders, `noiseScale` (scene units, default 40) the size of its wander. Not
-     * on a tree, hair or a blended material.
+     * (0..1, default 0.5) is how far the edge of the fade wanders, `noiseScale` (scene units, default 40) the size of its wander. On a
+     * tree it is the Tree Ground shader, and the far cards go without it. Not on hair or a blended material.
      */
     ground?: { blend: number; noise?: number; noiseScale?: number };
 }

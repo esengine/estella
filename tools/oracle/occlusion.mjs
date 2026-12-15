@@ -103,8 +103,9 @@ function thinForeground(effect, floorShade) {
   return { id, doc, colorSpace: 'linear', expect, about: `${effect.toUpperCase()} preserves an open strand in front of an occluded floor` };
 }
 
-function depthCopyAtFrameEdge(particle) {
-  const id = particle ? 'oracle-particle-depth-edge' : 'oracle-ground-blend-depth-edge';
+// A tree whose foot fades (Tree Ground) is the same fade on the Tree's wind: held still here, it must land as Ground Blend does.
+function depthCopyAtFrameEdge(particle, tree = false) {
+  const id = particle ? 'oracle-particle-depth-edge' : tree ? 'oracle-tree-ground-depth-edge' : 'oracle-ground-blend-depth-edge';
   const width = 1024;
   const material = `${id}_m0.esmaterial`;
   const color = particle ? [0, 0, 1] : [0, 1, 0];
@@ -127,11 +128,11 @@ function depthCopyAtFrameEdge(particle) {
       mesh('Ground blend', 'cube', [-375, 0.5, 0], [1.2, 0.01, 1.2], [1, 0, 0], { material: `/scenes/${material}` }),
     ]),
   ]);
-  const properties = particle ? { u_softness: 8 } : { u_blendDistance: 20, u_blendNoise: 0 };
+  const properties = particle ? { u_softness: 8 } : { u_blendDistance: 20, u_blendNoise: 0, ...(tree ? { u_treeHeight: 0 } : {}) };
   return {
     id, doc, width, colorSpace: 'linear', warm: true, ...(particle ? { play: true, steps: 20 } : {}),
     files: { [material]: {
-      version: '1.0', type: 'material', shader: particle ? 'builtin:particle' : 'builtin:ground-blend',
+      version: '1.0', type: 'material', shader: particle ? 'builtin:particle' : tree ? 'builtin:tree-ground' : 'builtin:ground-blend',
       blendMode: 0, depthTest: true, depthWrite: !particle, cull: 0, properties,
     } },
     twins: { pairs: [[0, 0.5, 64 / (width - 1), 0.5]], tol: 2 },
@@ -139,7 +140,7 @@ function depthCopyAtFrameEdge(particle) {
       { x: 1 / (width - 1), y: 0.5, rgb: particle ? [255, 0, 0] : [255, 30, 30], tol: 5 },
       { x: 64 / (width - 1), y: 0.5, rgb: particle ? [188, 0, 188] : [20, 254, 0], tol: 5 },
     ],
-    about: `The ${particle ? 'soft particle' : 'ground blend'} fades against a receiver at the screen edge as it does in the interior`,
+    about: `The ${particle ? 'soft particle' : tree ? 'tree ground' : 'ground blend'} fades against a receiver at the screen edge as it does in the interior`,
   };
 }
 
@@ -418,6 +419,7 @@ export const OCCLUSION_SCENES = [
   thinForeground('ssao', 130),
   thinForeground('gtao', 73),
   depthCopyAtFrameEdge(false),
+  depthCopyAtFrameEdge(false, true),
   groundBlendWorldProjection(37),
   groundBlendWorldProjection(251),
   depthCopyAtFrameEdge(true),

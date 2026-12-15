@@ -4,7 +4,7 @@
  * The rock step: one step makes a whole stone, the same numbers the same stone, at four levels of detail and one size.
  */
 import { describe, expect, it } from 'vitest';
-import { bakeModel, modelMaterialDoc, OUTCROP_FORMS, ROCK_HABITS, ROCK_KINDS, rockGrainOf, rockGrainPicture, rockMaterialSource, validateModelSource } from '../src/modeling';
+import { bakeModel, modelMaterialDoc, treeFarMaterialDoc, OUTCROP_FORMS, ROCK_HABITS, ROCK_KINDS, rockGrainOf, rockGrainPicture, rockMaterialSource, validateModelSource } from '../src/modeling';
 
 const make = (fields: Record<string, unknown> = {}) => bakeModel({ version: 1, steps: [{ op: 'rock', size: 200, seed: 4, ...fields }] });
 const span = (m: ReturnType<typeof make>) => m.report.bounds.size;
@@ -376,7 +376,15 @@ describe("the grain of a rock's stone", () => {
         // A fade needs a height, and a blended or swaying surface cannot have one.
         expect(() => validateModelSource({ version: 1, material: { ground: {} }, steps: [] })).toThrow(/material.ground must be/);
         expect(() => validateModelSource({ version: 1, material: { ground: { blend: 40 }, alpha: 'blend' }, steps: [] })).toThrow(/opaque surface/);
-        expect(() => modelMaterialDoc({ version: 1, material: { ground: { blend: 40 } }, steps: [] } as never, true, { sway: { height: 500, wind: 1 } })).toThrow(/a tree is drawn/);
+        // A tree's foot fades by Tree Ground, which keeps its sway; its far cards stay plain Tree.
+        const tree = modelMaterialDoc({ version: 1, material: { ground: { blend: 40 } }, steps: [] } as never, true, { sway: { height: 500, wind: 1 } })!;
+        expect(tree.shader).toBe('builtin:tree-ground');
+        expect(tree.properties).toMatchObject({ u_blendDistance: 40, u_treeHeight: 500 });
+        const far = treeFarMaterialDoc({ version: 1, material: { ground: { blend: 40 } }, steps: [] } as never, {}, 'far_normal.png');
+        expect(far.shader).toBe('builtin:model');
+        expect((far.properties as Record<string, unknown>).u_blendDistance).toBeUndefined();
+        const farSway = treeFarMaterialDoc({ version: 1, material: { ground: { blend: 40 } }, steps: [] } as never, { sway: { height: 500, wind: 1 } }, 'far_normal.png');
+        expect(farSway.shader).toBe('builtin:tree');
         expect(() => modelMaterialDoc({ version: 1, material: { ground: { blend: 40 } }, steps: [] } as never, true, { emissive: 'glow.png' })).toThrow(/no texture for a painted glow/);
     });
 });

@@ -339,7 +339,9 @@ export function treeMaterialSource(source: ModelSource, tree: { bare?: boolean }
  * and one side of each face drawn, since a card is two faces back to back and each is lit as the side it shows.
  */
 export function treeFarMaterialDoc(source: ModelSource, tree: { bare?: boolean; sway?: { height: number; wind: number } }, normalMap: string): Record<string, unknown> {
-    return { ...modelMaterialDoc(treeMaterialSource(source, tree), false, { sway: tree.sway ?? null, normal: normalMap })!, cull: CullMode.Back };
+    // Far off a trunk's foot is a few pixels: the cards stay in the opaque pass, without the fade into the ground.
+    const { ground: _near, ...material } = source.material ?? {};
+    return { ...modelMaterialDoc(treeMaterialSource({ ...source, material }, tree), false, { sway: tree.sway ?? null, normal: normalMap })!, cull: CullMode.Back };
 }
 
 /** The source a rock's material is written from: its own, with the grain of its stone (@p texture, as the material names it) laid over it. */
@@ -354,8 +356,8 @@ export const TREE_SWAY_REACH = 0.15;
 /** What a material has to say about a model, or null where a plain MeshRenderer says all of it. */
 export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, maps: { normal?: string | null; surface?: string | null; occlusion?: string | null; color?: string | null; emissive?: string | null; hair?: { flow: string; shift: string } | null; packed?: { occlusion?: true; glow?: true } | null; sway?: { height: number; wind: number } | null }): Record<string, unknown> | null {
     const { material } = source;
-    // Ground Blend is the Model shader's: a tree's foot and hair are drawn by shaders of their own, which have no fade.
-    if (material?.ground && (maps.sway || maps.hair)) throw new ModelBuildError(`material.ground fades a rock, a wall or a prop into the ground; ${maps.hair ? 'hair' : 'a tree'} is drawn by a shader of its own, which has no fade`, null, null, null);
+    // Ground Blend is the Model shader's and Tree Ground the Tree's: hair is drawn by a shader of its own, which has no fade.
+    if (material?.ground && maps.hair) throw new ModelBuildError('material.ground fades a rock, a wall, a prop or a tree into the ground; hair is drawn by a shader of its own, which has no fade', null, null, null);
     if (maps.hair) {
         return {
             version: MATERIAL_FORMAT_VERSION,
@@ -387,7 +389,7 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
     return {
         version: MATERIAL_FORMAT_VERSION,
         type: 'material',
-        shader: maps.sway ? 'builtin:tree' : ground ? 'builtin:ground-blend' : 'builtin:model',
+        shader: maps.sway ? (ground ? 'builtin:tree-ground' : 'builtin:tree') : ground ? 'builtin:ground-blend' : 'builtin:model',
         blendMode: blended ? BlendMode.Normal : BlendMode.None,
         depthTest: true,
         // What is seen through a blended surface is drawn first, so it must not stop what lies behind it from being drawn.

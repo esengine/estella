@@ -108,3 +108,51 @@ export function deriveGroundBlend(model: string): string {
              'fragColor = vec4(mix(groundBehind, lit + seen + emission, groundFade), alpha);');
     return s;
 }
+
+/** The fade alone, for a tree: how high above the ground behind it the surface has arrived, and its wander. No second layer. */
+const FADE_PARAMS = `// How high above what stands behind it the surface has fully arrived, in world units. 0 leaves a hard edge.
+#pragma param u_blendDistance float default(30) range(0,100000) ui(slider)
+// How much the edge of that fade wanders, and the world size of its wander.
+#pragma param u_blendNoise float default(0.5) range(0,1) ui(slider)
+#pragma param u_blendNoiseScale float default(40) range(0.01,100000) ui(slider)
+#pragma param u_groundBlendNoisePhase vec4 default(0,0,0,0) ui(hidden)
+${SURFACE_UP_PARAM}#pragma param u_sceneDepthMap texture default(white) texel(data)
+`;
+
+// Ground Blend's fade, with the base read as the Tree reads it: a leaf is a cut-out, its coverage sharpened by cutoutMipBias.
+const TREE_FADE_SURFACE = `    float groundFade = 1.0;
+    vec3 groundBehind = vec3(0.0);
+#ifdef MESH_NORMALS
+    highp vec3 W = v_worldXYZ;
+    highp vec3 groundUp = surfaceUp(W);
+    vec2 groundUv = sceneCopyUv(W);
+    highp vec4 behindAt = sceneDepthAt(groundUv);
+    if (u_blendDistance > 0.0 && behindAt.a < 0.75 && behindAt.g < 0.5 && texture(u_sceneColor, vec2(0.5)).a < 0.75) {
+        highp float along = sceneDistance(behindAt) - distanceToEye(W);
+        highp float above = abs(dot(viewDirection(W), groundUp)) * max(along, 0.0);
+        float near = 1.0 - smoothstep(8.0, 12.0, along / max(u_blendDistance, 1e-3));
+        float wander = (periodicNoise2d(groundBlendPlane(W / max(u_blendNoiseScale, 0.01) + u_groundBlendNoisePhase.xyz, groundUp)) - 0.5) * u_blendNoise;
+        groundFade = mix(1.0, smoothstep(0.0, 1.0, above / u_blendDistance + wander), near);
+        groundBehind = texture(u_sceneColor, groundUv).rgb;
+    }
+#endif
+    vec4 base = texture(u_textures[0], uv, cutoutMipBias(u_alphaCutoff)) * v_color * u_tint;
+`;
+
+/**
+ * Tree Ground from the Tree shader's source: a tree whose trunk fades into the ground at its foot, as Ground Blend does for a rock. A
+ * separate shader and not a switch on Tree, because a draw that reads the scene's copy is made after it: every other tree stays in the
+ * opaque pass. The Tree has no repeating detail, so the fade's two textures fit beside all of Model's.
+ */
+export function deriveTreeGround(tree: string): string {
+    let s = swap(tree, '#pragma shader "Tree"', '#pragma shader "Tree Ground"');
+    s = swap(s, '#pragma feature ES_MODEL_STANDARD\n', '');
+    s = swap(s, '#pragma param u_transmission float default(0) range(0,1) ui(slider)\n', '');
+    s = s.replace(/mc\.u_transmission/g, '0.0').replace(/u_transmission/g, '0.0');
+    s = swap(s, '#pragma param u_iridescence float', `${FADE_PARAMS}#pragma param u_iridescence float`);
+    s = swap(s, 'float specularAA(highp vec3', `${GLSL_HELPERS}float specularAA(highp vec3`);
+    s = swap(s, modelLine('vec4 base = texture(u_textures[0], uv, cutoutMipBias(u_alphaCutoff)) * v_color * u_tint;'), TREE_FADE_SURFACE);
+    s = swap(s, 'fragColor = vec4(lit + seen + emission, alpha);',
+             'fragColor = vec4(mix(groundBehind, lit + seen + emission, groundFade), alpha);');
+    return s;
+}
