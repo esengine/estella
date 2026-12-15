@@ -1408,14 +1408,17 @@ export class PlanetPlugin implements Plugin {
     private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, SphereNode>): void {
         const world = app.world, tree = built.tree!, levels = built.source!.levels;
         const placement = this.placementTracker_.capture(app, drawn, built.table, drawRoot, built.mesh, built.instance);
-        if (this.placementTracker_.canReuse(app, built.nodes, built.placement, placement)) {
+        const updates = this.placementTracker_.updates(app, built.nodes, drawn, built.placement, placement);
+        if (!updates) {
             built.placement = placement;
             return;
         }
         if (built.edges?.drawn !== drawn) built.edges = { drawn, values: new Map() };
         const edges = built.edges.values;
 
-        for (const [key, e] of built.nodes) {
+        // A failed placement can leave a mixture of old and new nodes. Retry the full cut.
+        built.placement = undefined;
+        if (updates === drawn) for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
             built.nodes.delete(key);
             if (!world.valid(e)) continue;
@@ -1423,7 +1426,7 @@ export class PlanetPlugin implements Plugin {
             if (mr?.enabled) world.insert(e, MeshRenderer, { ...mr, enabled: false });
             built.spare.push(e);
         }
-        for (const [key, n] of drawn) {
+        for (const [key, n] of updates) {
             const page = built.table.get(key)!;
             let e = built.nodes.get(key);
             if (e === undefined || !world.valid(e)) {

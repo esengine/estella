@@ -75,10 +75,12 @@ export class NodePlacementTracker {
             revision: Math.max(entities, transforms, meshes), worldRevision, padding, surfaceSlots };
     }
 
-    canReuse(app: App, nodes: ReadonlyMap<string, Entity>, previous: NodePlacement | undefined, next: NodePlacement | undefined): boolean {
-        if (!previous || !next || !sameNodePlacement(previous, next)) return false;
-        if (previous.revision === next.revision && previous.worldRevision === next.worldRevision) return true;
-        if (!engineApi(app)?.registry_readEntityChanges) return false;
+    /** Return the entire cut for a rebuild, only affected patches for a repair, or undefined to skip placement. */
+    updates<T>(app: App, nodes: ReadonlyMap<string, Entity>, drawn: ReadonlyMap<string, T>,
+               previous: NodePlacement | undefined, next: NodePlacement | undefined): ReadonlyMap<string, T> | undefined {
+        if (!previous || !next || !sameNodePlacement(previous, next)) return drawn;
+        if (previous.revision === next.revision && previous.worldRevision === next.worldRevision) return undefined;
+        if (!engineApi(app)?.registry_readEntityChanges) return drawn;
 
         let window = this.windows_.get(app);
         if (window?.registry !== next.registry) {
@@ -97,9 +99,13 @@ export class NodePlacementTracker {
             if (batch) window.reader.commit(batch);
         }
         // Another terrain can reuse this window only if it covers its last placement.
-        if (!window.entities || previous.revision < window.from || previous.worldRevision < window.worldFrom) return false;
-        if (window.entities.size) for (const entity of nodes.values()) if (window.entities.has(entity)) return false;
-        return true;
+        if (!window.entities || previous.revision < window.from || previous.worldRevision < window.worldFrom) return drawn;
+        if (!window.entities.size) return undefined;
+        let repairs: Map<string, T> | undefined;
+        for (const [key, entity] of nodes) {
+            if (window.entities.has(entity)) (repairs ??= new Map()).set(key, drawn.get(key)!);
+        }
+        return repairs;
     }
 
     dispose(app: App): void {

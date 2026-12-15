@@ -2824,12 +2824,15 @@ export class TerrainPlugin implements Plugin {
         }
         const padding = drawn.size ? layerDisplacementPadding(built.instance) : 0;
         const placement = this.placementTracker_.capture(app, drawn, table, parent, built.mesh, built.instance, padding, surfaces);
-        if (this.placementTracker_.canReuse(app, built.nodes, built.placement, placement)) {
+        const updates = this.placementTracker_.updates(app, built.nodes, drawn, built.placement, placement);
+        if (!updates) {
             built.placement = placement;
             return;
         }
 
-        for (const [key, e] of built.nodes) {
+        // A failed placement can leave a mixture of old and new nodes. Retry the full cut.
+        built.placement = undefined;
+        if (updates === drawn) for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
             built.nodes.delete(key);
             if (!world.valid(e)) continue;
@@ -2845,7 +2848,7 @@ export class TerrainPlugin implements Plugin {
         const pose: Partial<TransformData> | undefined = app.wasmModule ? undefined : {};
         const morphEdges = built.pageJoins?.edgesFor(drawn);
         const displacement = padding > 0 ? terrainDisplacementData(drawn, morphEdges) : undefined;
-        for (const [key, n] of drawn) {
+        for (const [key, n] of updates) {
             // Draw already marked this page in use before it made any pages.
             const page = table.get(key)!;
             let e = built.nodes.get(key);

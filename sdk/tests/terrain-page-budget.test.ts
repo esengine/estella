@@ -42,8 +42,9 @@ describe('incremental terrain pages', () => {
     it('reuses a stable cut across unrelated writes and refreshes it on node writes or a missing journal window', () => {
         const tracker = new NodePlacementTracker();
         const app = { world: { onCoreDisconnect: () => () => {} }, wasmModule: { registry_readEntityChanges() {} } } as unknown as App;
-        const nodes = new Map([['node', 2]]) as Parameters<NodePlacementTracker['canReuse']>[1];
-        const initial = { drawn: new Map(), registry: {}, revision: 10, worldRevision: 1 } as unknown as NodePlacement;
+        const nodes = new Map([['node', 2]]) as Parameters<NodePlacementTracker['updates']>[1];
+        const drawn = new Map([['node', 1]]);
+        const initial = { drawn, registry: {}, revision: 10, worldRevision: 1 } as unknown as NodePlacement;
         const batch = (entities: number[], full = false) => ({ entities: new Set(entities), full } as unknown as ComponentMutationBatch);
         const read = vi.spyOn(ComponentMutationReader.prototype, 'read')
             .mockReturnValueOnce(batch([], true)).mockReturnValueOnce(batch([90]))
@@ -51,11 +52,11 @@ describe('incremental terrain pages', () => {
         const commit = vi.spyOn(ComponentMutationReader.prototype, 'commit').mockImplementation(() => {});
         const at = (revision: number, worldRevision = 1) => ({ ...initial, revision, worldRevision });
         try {
-            expect(tracker.canReuse(app, nodes, at(10), at(11))).toBe(false);
-            expect(tracker.canReuse(app, nodes, at(11), at(12))).toBe(true);
-            expect(tracker.canReuse(app, nodes, at(10), at(12))).toBe(false);
-            expect(tracker.canReuse(app, nodes, at(12), at(12, 2))).toBe(false);
-            expect(tracker.canReuse(app, nodes, at(12, 2), at(14, 2))).toBe(false);
+            expect(tracker.updates(app, nodes, drawn, at(10), at(11))).toBe(drawn);
+            expect(tracker.updates(app, nodes, drawn, at(11), at(12))).toBeUndefined();
+            expect(tracker.updates(app, nodes, drawn, at(10), at(12))).toBe(drawn);
+            expect(tracker.updates(app, nodes, drawn, at(12), at(12, 2))).toEqual(drawn);
+            expect(tracker.updates(app, nodes, drawn, at(12, 2), at(14, 2))).toBe(drawn);
             expect(read).toHaveBeenCalledTimes(4);
             expect(read).toHaveBeenLastCalledWith({ refreshWorld: false });
         } finally {
@@ -503,6 +504,68 @@ describe('incremental terrain pages', () => {
         expect(components.get(MeshRenderer)).toMatchObject({ enabled: true });
         place();
         expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it('repairs only changed nodes on a stable cut and checks every node after journal loss', () => {
+        const terrain = new TerrainPlugin();
+        const table = new PageTable(PAGE_SIDE * 2);
+        const drawn = new Map<string, TerrainNode>();
+        const nodes = new Map<string, number>();
+        for (let ix = 0; ix < 3; ix++) {
+            const key = '0:' + ix + ':0';
+            drawn.set(key, { level: 0, ix, iz: 0, x0: ix * 64, z0: 0, size: 64 });
+            nodes.set(key, ix + 2);
+            table.claim(key, 0, 40);
+        }
+        let revision = 0;
+        const registry = { componentTypeId: () => 1 };
+        const reads: number[] = [];
+        const meshes = new Map<number, typeof MeshRenderer._default>();
+        const world = {
+            getCppRegistry: () => registry, flushEngineStamps() {}, mutationRevision: () => 0,
+            onCoreDisconnect: () => () => {}, valid: () => true,
+            get: (entity: number) => ({ position: { x: (entity - 2) * 64, y: 0, z: 0 }, scale: { x: 64, y: 40, z: 64 } }),
+            tryGet: (entity: number) => { reads.push(entity); return meshes.get(entity); },
+            insert: (entity: number, component: unknown, data: typeof MeshRenderer._default) => {
+                if (component === MeshRenderer) meshes.set(entity, data);
+            },
+        };
+        const app = { world, wasmModule: { registry_componentMutationRevision: () => revision, registry_readEntityChanges() {} } } as unknown as App;
+        const built = { table, nodes, spare: [], instance: 1, mesh: 3 };
+        const place = () => terrain['place'](app, 1 as never, built as never, drawn, new Map());
+        const batch = (full: boolean) => ({ entities: new Set([3, 99]), full } as unknown as ComponentMutationBatch);
+        const read = vi.spyOn(ComponentMutationReader.prototype, 'read')
+            .mockReturnValueOnce(batch(true)).mockReturnValueOnce(batch(false)).mockReturnValueOnce(null)
+            .mockReturnValueOnce(batch(false));
+        const commit = vi.spyOn(ComponentMutationReader.prototype, 'commit').mockImplementation(() => {});
+        try {
+            place();
+            revision++;
+            place();
+            reads.length = 0;
+            meshes.delete(3);
+            revision++;
+            place();
+            expect(meshes.get(3)?.enabled).toBe(true);
+            expect(reads.splice(0)).toEqual([3]);
+            meshes.delete(4);
+            revision++;
+            place();
+            expect(reads).toEqual([2, 3, 4]);
+            expect(meshes.get(4)?.enabled).toBe(true);
+
+            reads.length = 0;
+            revision++;
+            const lookup = vi.spyOn(world, 'tryGet').mockImplementationOnce(() => { throw new Error('interrupted'); });
+            expect(place).toThrow('interrupted');
+            lookup.mockRestore();
+            place();
+            expect(reads).toEqual([2, 3, 4]);
+        } finally {
+            terrain['placementTracker_'].dispose(app);
+            read.mockRestore();
+            commit.mockRestore();
+        }
     });
 
     it('keeps stale pages drawable and suppresses resident children under a fallback page', () => {
