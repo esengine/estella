@@ -43,7 +43,7 @@ import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parse
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { PageJoins, pageJoinRows } from './pageJoins';
-import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type TerrainBounds, type QuadtreeParams, type TerrainLodEye, type TerrainNode } from './quadtree';
+import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, sameTerrainZoomCells, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type TerrainBounds, type QuadtreeParams, type TerrainLodEye, type TerrainNode } from './quadtree';
 import { orthographicLodDistance, perspectiveLodRangeScale } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { discardUnwantedPageReplies, uploadPageReplies, pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
@@ -1872,10 +1872,11 @@ export class TerrainPlugin implements Plugin {
         const budget = Math.floor(built.table.capacity * PAGE_SHARE);
         // Keep the input share in the key. A fit can regain more range over subsequent frames at the same eye.
         const input = [...eye, leafSize, range, reach, budget, built.fit, minHeight, maxHeight, ...(bounds ?? [])];
-        if (zoomBounds) input.push(...zoomBounds, baseRange);
+        if (zoomBounds) input.push(baseRange);
         if (otherEyes) for (const other of otherEyes) input.push(...other);
         const previous = built.cut;
-        if (previous && previous.input.length === input.length && input.every((value, i) => Object.is(value, previous.input[i]))) return previous;
+        if (previous && previous.input.length === input.length && input.every((value, i) => Object.is(value, previous.input[i]))
+            && sameTerrainZoomCells(previous.tree.zoom?.bounds, zoomBounds, leafSize)) return previous;
         // Detail pressure can shorten the split distances without changing the
         // coverage or the root grid of an unbounded terrain.
         const levels = terrainLevelCount(leafSize, reach);

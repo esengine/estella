@@ -115,6 +115,28 @@ export function terrainZoomBounds(eye: TerrainLodEye, forward: Vec3, fov: number
         Math.max(eye[0], x + pad), Math.max(eye[2], z + pad)];
 }
 
+/**
+ * Only parents can split. Every tested edge is on the level-one grid or a
+ * coarser subset of it. A turn within those cells keeps every overlap test
+ * identical, including the trials made while fitting the page budget.
+ */
+export function sameTerrainZoomCells(a: TerrainBounds | undefined, b: TerrainBounds | undefined, leafSize: number): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    const step = 2 * leafSize;
+    for (let i = 0; i < 4; i++) {
+        if (a[i] === b[i]) continue;
+        const lo = Math.min(a[i]!, b[i]!);
+        const hi = Math.max(a[i]!, b[i]!);
+        const cell = Math.floor(lo / step);
+        // Recheck at boundaries. With fractional cells, x0 + size and the next
+        // cell's origin may round differently, even on the coarser grids.
+        const margin = 4 * Number.EPSILON * Math.max(Math.abs(lo), Math.abs(hi), step);
+        if (!(lo > cell * step + margin && hi < (cell + 1) * step - margin)) return false;
+    }
+    return true;
+}
+
 function overlapsTerrainBounds(bounds: TerrainBounds, x0: number, z0: number, size: number): boolean {
     return x0 < bounds[2] && z0 < bounds[3] && x0 + size > bounds[0] && z0 + size > bounds[1];
 }

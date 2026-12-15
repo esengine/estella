@@ -10,7 +10,7 @@ import { Renderer } from '../src/render/renderer';
 import { PageJoins } from '../src/terrain/pageJoins';
 import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, resolvePageCut, uploadPageReplies, type PageCutCache, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
-import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
+import { parentOf, terrainZoomBounds, type TerrainNode } from '../src/terrain/quadtree';
 import { SurfaceCache, type SurfaceRequest } from '../src/terrain/surfaceCache';
 import type { TerrainSource } from '../src/terrain/source';
 import { Terrain, TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
@@ -723,6 +723,45 @@ describe('incremental terrain pages', () => {
         const limited = select(12);
         expect(limited.share).toBeLessThan(1);
         expect(limited.nodes.length).toBeLessThanOrEqual(Math.floor(0.85 * built.table.capacity));
+    });
+
+    it('reuses a zoom cut within split cells and matches fresh selection across signed grid edges', () => {
+        const terrain = new TerrainPlugin();
+        const source: TerrainSource = {
+            infinite: true, bounds: null, minHeight: 0, maxHeight: 100,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+        };
+        const state = () => ({ data: { cellSize: 4, detail: 1, drawDistance: 1024 }, table: new PageTable(2048), fit: 1 });
+        const built = state();
+        const select = (left: number, right: number, target = built) =>
+            terrain['cutOf'](target as never, source, [0, 850, 0], undefined, 12, [left, -100, right, 100]);
+        const first = select(-150, 120);
+        expect(select(-250, 255)).toBe(first);
+        for (const [lo, hi] of [[-256, 256], [-256.01, 256], [-256.01, 256.01], [-255, 257], [-255, 255]] as const) {
+            const cut = select(lo, hi);
+            expect(cut.nodes).toEqual(select(lo, hi, state()).nodes);
+            expect(select(lo, hi)).toBe(cut);
+            if (lo < -256 || hi > 256) expect(cut.nodes).not.toEqual(first.nodes);
+        }
+    });
+
+    it('matches uncached cuts through camera turns on a fractional terrain grid', () => {
+        const terrain = new TerrainPlugin();
+        const source: TerrainSource = {
+            infinite: true, bounds: null, minHeight: 0, maxHeight: 10,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+        };
+        const state = () => ({ data: { cellSize: 0.3, detail: 1, drawDistance: 180 }, table: new PageTable(2048), fit: 1 });
+        const built = state();
+        const eye = [-51, 66, 38] as const;
+        for (let i = 0; i < 48; i++) {
+            const yaw = i * Math.PI / 24;
+            const forward = { x: 0.6 * Math.sin(yaw), y: -0.8, z: 0.6 * Math.cos(yaw) };
+            const bounds = terrainZoomBounds(eye, forward, 12, 1.5, 300, 0, 10);
+            const cut = terrain['cutOf'](built as never, source, eye, undefined, 12, bounds);
+            const fresh = terrain['cutOf'](state() as never, source, eye, undefined, 12, bounds);
+            expect(cut.nodes).toEqual(fresh.nodes);
+        }
     });
 
     it('retains a settled quadtree cut and fits again when the eye or ground range changes', () => {
