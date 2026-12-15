@@ -1,0 +1,236 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-backlit-ridge",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 94,
+       "y": 78,
+       "z": 190
+      },
+      "rotation": {
+       "x": -0.05996400647944459,
+       "y": 0,
+       "z": 0,
+       "w": 0.9982005399352042
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 165,
+      "nearPlane": 0.001,
+      "farPlane": 3000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "fov": 55
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.23
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 6.103650095040615e-17,
+       "x": -4.893363708709382e-18,
+       "y": 0.9968017063026194,
+       "z": 0.0799146939691727
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 2.8
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "extent": 1,
+      "sizeX": 520,
+      "sizeZ": 520,
+      "height": 100,
+      "cellSize": 4,
+      "detail": 0.925,
+      "seed": 41,
+      "frequency": 5,
+      "octaves": 5,
+      "persistence": 0.55,
+      "ridged": 0.4,
+      "warp": 0,
+      "erosion": 0,
+      "rockSlope": 0.52,
+      "dirtHeight": 0.28,
+      "snowHeight": 0.83,
+      "layerColor0": {
+       "r": 0.22,
+       "g": 0.33,
+       "b": 0.1,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.46,
+       "g": 0.23,
+       "b": 0.08,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.69,
+       "g": 0.62,
+       "b": 0.5,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.31,
+       "g": 0.25,
+       "b": 0.18,
+       "a": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_clouds": 0,
+         "u_haze": 0.7,
+         "u_sunBrightness": 400,
+         "u_sunSize": 2
+        }
+       },
+       {
+        "type": "heightFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.0015,
+         "u_heightFalloff": 0.01,
+         "u_skyFog": 0,
+         "u_inscatter": 0,
+         "u_volumetric": 0
+        },
+        "colors": {
+         "u_fogColor": {
+          "r": 0.5,
+          "g": 0.5,
+          "b": 0.5,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

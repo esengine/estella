@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { ambient, camera, entity, HALF, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
+import { ambient, camera, entity, HALF, mesh, probe, scene, SIZE, sun, transform, volume } from './scene.mjs';
 import { axisAngle, dot, encodeLinear8, mulQ, norm, rotate, smoothstep, srgbDecode, sub, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
@@ -161,6 +161,36 @@ function proceduralTerrainLodLighting() {
     about: 'Procedural terrain shades the fine side of an LOD join with the neighbouring coarse normals' };
 }
 
+function terrainBacklitRidge() {
+  const id = 'oracle-terrain-backlit-ridge';
+  const { doc, quality } = proceduralTerrainLodLighting();
+  doc.name = id;
+  const [view, , light] = doc.entities;
+  view.components[0] = transform([94, 78, 190], axisAngle([1, 0, 0], -0.12 * 180 / Math.PI));
+  Object.assign(view.components[1].data, { projectionType: 0, fov: 55, nearPlane: 0.001, farPlane: 3000 });
+  light.components[0] = transform([0, 0, 0], sunAim(0.16 * 180 / Math.PI, 180).rotation);
+  doc.entities.push(volume([
+    { type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_haze: 0.7, u_sunBrightness: 400, u_sunSize: 2 } },
+    { type: 'heightFog', enabled: true, uniforms: {
+      u_density: 0.0015, u_heightFalloff: 0.01, u_skyFog: 0, u_inscatter: 0, u_volumetric: 0,
+    }, colors: { u_fogColor: { r: 0.5, g: 0.5, b: 0.5, a: 1 } } },
+  ]));
+  const width = 640, height = 360;
+  // Independent reference at the destination with a stationary camera and near = 1
+  // (ordinary depth). Sample the sun, sky gradient, both sides of the skyline,
+  // adjacent exposed and shaded ridges and the shadow towards the camera.
+  const points = [[320, 80, [255, 254, 253]], [320, 110, [253, 227, 194]], [32, 40, [143, 163, 177]],
+    [32, 128, [234, 211, 157]], [280, 137, [254, 224, 198]],
+    [280, 143, [94, 83, 74]], [123, 165, [80, 55, 26]], [387, 175, [183, 158, 138]], [420, 330, [81, 52, 11]]];
+  return { id, doc, width, height, quality, colorSpace: 'linear', outputTransform: 'neutral', msaa: 1, warm: true, steps: 24,
+    setField: { entity: view.id, component: 'Transform', key: 'position.x', value: 110, steps: 48 },
+    counters: { 'render.depth.logarithmic': 1 },
+    // Allow a bright solar disc (~40 pixels), but no white plateau over the ridge.
+    count: [{ rgb: [255, 255, 255], tol: 7, atLeast: 12, atMost: 100 }],
+    expect: points.map(([x, y, rgb]) => ({ x: x / (width - 1), y: y / (height - 1), rgb, tol: 10 })),
+    about: 'A moving camera preserves backlit terrain contrast through fog with logarithmic depth and neutral output' };
+}
+
 function terrainReliefFootprint() {
   const id = 'oracle-terrain-relief-footprint';
   const material = `${id}.esmaterial`;
@@ -254,7 +284,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), terrainSnowlinePaint(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), terrainSnowlinePaint(), proceduralTerrainLodLighting(), terrainBacklitRidge(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';
