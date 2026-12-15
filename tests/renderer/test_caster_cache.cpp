@@ -164,6 +164,32 @@ void testPostProcessParamReuse(MockGfxDevice& device, RenderContext& context,
     post->clearPasses();
 }
 
+void testDistantOrthoFrame() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    context.init();
+    const auto projection = glm::orthoRH_NO(-48.0f, 48.0f, -48.0f, 48.0f, -1000.0f, 1000.0f);
+    for (const auto range : {ClipDepthRange::MinusOneToOne, ClipDepthRange::ZeroToOne}) {
+        device.clipRange = range;
+        for (float x : {536870976.0f, -536871040.0f}) {
+            const auto view = glm::translate(projection, glm::vec3(-x, 0, 0));
+            int writes = 0;
+            device.observeUpdateBuffer = [&](const void* data, u32 size) {
+                if (size != sizeof(FrameConstants)) return;
+                FrameConstants frame;
+                std::memcpy(&frame, data, size);
+                const glm::vec4 centre = frame.inverseViewProjection * glm::vec4(0, 0, range == ClipDepthRange::ZeroToOne ? 0.5f : 0.0f, 1);
+                CHECK(centre.x / centre.w == x, "orthographic inverse keeps the distant centre on the lamp");
+                ++writes;
+            };
+            context.updateCameraConstants(view);
+            context.prepareFrameConstants(context.frameUbo(), toClipDepthRange(view, range));
+            device.observeUpdateBuffer = {};
+            CHECK(writes == 2, "camera and staged view both upload their inverse");
+        }
+    }
+}
+
 void testRigidMeshRecords() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -1200,6 +1226,7 @@ void testPlacementPlaneMask() {
 }  // namespace
 
 int main() {
+    testDistantOrthoFrame();
     testRigidMeshRecords();
     testMeshProbeActivation();
     testCausticReceiverLists();

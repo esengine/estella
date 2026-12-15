@@ -23,6 +23,7 @@
 #include <limits>
 #include <vector>
 
+#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace esengine {
@@ -228,11 +229,21 @@ static void setFrameRenderOrigin(FrameConstants& frame) {
     frame.renderOriginLow = glm::vec4(low, 0.0f);
 }
 
+static glm::mat4 inverseForFrame(const glm::mat4& projection) {
+    // For an affine view the inverse translation is the centre of the clip
+    // volume. A float cofactor error can displace it by an entire light radius
+    // far from the origin. Solve the smaller affine system before rounding.
+    if (projection[0].w == 0 && projection[1].w == 0 && projection[2].w == 0 && projection[3].w == 1) {
+        return glm::mat4(glm::affineInverse(glm::dmat4(projection)));
+    }
+    return glm::inverse(projection);
+}
+
 void RenderContext::prepareFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection,
                                           std::optional<glm::vec4> sceneCamera) {
     if (ubo == BufferHandle::Invalid) return;
     FrameConstants frame{viewProjection, cameraFromViewProjection(viewProjection),
-                         glm::inverse(viewProjection)};
+                         inverseForFrame(viewProjection)};
     frame.sceneCamera = sceneCamera.value_or(frame.camera);
     setFrameRenderOrigin(frame);
     frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
@@ -262,7 +273,7 @@ void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat
     // The viewpoint from `engine` and the un-projection from `upload`: the two
     // agree about where the eye is, but only the uploaded one describes the clip
     // space a shader will hand back.
-    FrameConstants frame{upload, cameraFromViewProjection(engine), glm::inverse(upload), {},
+    FrameConstants frame{upload, cameraFromViewProjection(engine), inverseForFrame(upload), {},
                          raster, distanceFog, perspectiveClipPlanes};
     frame.sceneCamera = frame.camera;
     setFrameRenderOrigin(frame);

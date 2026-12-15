@@ -1541,9 +1541,11 @@ function froxelDistantCamera() {
     about: 'Froxel fog preserves slant range for both extinction and scattered light far from the world origin' };
 }
 
-function froxelDistantOrthographic(history = false) {
-  const id = 'oracle-froxel-distant-orthographic' + (history ? '-history' : '');
-  const eyeX = 2 ** 29, depth = 8, density = 0.02;
+function froxelDistantOrthographic(mode = '') {
+  const history = mode === 'history', tiled = mode === 'tiled';
+  const id = 'oracle-froxel-distant-orthographic' + (mode ? `-${mode}` : '');
+  // One representable step past the power of two exposes rounding in the inverse translation.
+  const eyeX = 2 ** 29 + (tiled ? 64 : 0), depth = 8, density = 0.02;
   const doc = scene(id, () => {
     const view = camera({ orthoSize: 48, nearPlane: -1000, farPlane: 1000 });
     view.components[0] = transform([eyeX, 0, 0], { x: 0, y: 0, z: 0, w: 1 });
@@ -1551,6 +1553,8 @@ function froxelDistantOrthographic(history = false) {
       view,
       mesh('Wall', 'cube', [eyeX, 0, -depth - 1], [4, 4, 0.02], [0, 0, 0], { lit: false }),
       lamp([eyeX, 0, 0], 1, [0, 0, 1], { radius: 20, innerRadius: 16 }),
+      // Higher intensity fills the loop slots. Black contributes no scattered light.
+      ...Array.from({ length: tiled ? 16 : 0 }, () => lamp([eyeX, 0, 0], 2, [0, 0, 0], { radius: 20 })),
       volume([{ type: 'froxelFog', enabled: true, uniforms: {
         u_density: density, u_near: 1, u_far: 128, u_blend: history ? 0.1 : 1, u_anisotropy: 0,
       } }]),
@@ -1738,7 +1742,8 @@ export const VOLUMETRIC_SCENES = [
   froxelTransmission(true, 0.00003),
   froxelDistantCamera(),
   froxelDistantOrthographic(),
-  froxelDistantOrthographic(true),
+  froxelDistantOrthographic('history'),
+  froxelDistantOrthographic('tiled'),
   froxelOrthographicPlane(),
   froxelGridCut(),
   froxelAfterUpscaling(),
