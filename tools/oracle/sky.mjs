@@ -2939,6 +2939,27 @@ function cloudSamplingProfile(baked) {
     about: `The ${baked ? 'baked' : 'live'} cloud pass respects custom cloud sampling on the medium profile` };
 }
 
+function backlitUpperDetail(baked, thin = false) {
+  const id = thin ? 'oracle-sky-baked-upper-cloud-detail-thin' : `oracle-sky-${baked ? 'baked' : 'live'}-upper-cloud-detail`;
+  const { doc } = twilightCloudLight({ upper: true, baked, elevation: 46 });
+  doc.name = id;
+  doc.entities[0].components[1].data.fov = 35;
+  Object.assign(doc.entities[1].components[1].data.effects[0].uniforms, {
+    u_sunBrightness: 3, u_sunGlow: 0.05, u_intensity: 0.6, u_cloud2Coverage: 0.41,
+    u_cloud2Scale: 3.5, u_cloudSilver: 1.2, u_cloudBrightness: 0.6,
+    u_clouds: thin ? 0.011 : 0,
+  });
+  // Live upper deck at fixed sample positions. Preserve both small highlights
+  // and the darker gaps beside the sun when the dome takes over.
+  const expect = [[230, 265, [231, 229, 232]], [335, 411, [212, 214, 221]],
+    [295, 271, [179, 184, 197]], [254, 287, [181, 186, 199]]]
+    .map(([x, y, rgb]) => ({ x: x / 511, y: y / 511, rgb, tol: 14 }));
+  return { id, doc, width: 512, height: 512, colorSpace: 'linear', msaa: 1, steps: 36, expect,
+    quality: { mode: 'medium', asyncShaderCompile: false, prewarmShaders: false },
+    about: thin ? 'Crossing the lower cloud coverage threshold preserves fine detail in the upper deck'
+      : `The ${baked ? 'baked' : 'live'} upper cloud preserves detail around the sun without a lower deck` };
+}
+
 function lowerCloudInShade(baked) {
   const id = baked ? 'oracle-sky-baked-lower-cloud-in-shade' : 'oracle-sky-live-lower-cloud-in-shade';
   const { doc } = twilightCloudLight({ upper: true, baked, elevation: 25 });
@@ -3224,6 +3245,9 @@ export const SKY_SCENES = [
   evenUpperCloudSampling(),
   cloudSamplingProfile(false),
   cloudSamplingProfile(true),
+  backlitUpperDetail(false),
+  backlitUpperDetail(true),
+  backlitUpperDetail(true, true),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.

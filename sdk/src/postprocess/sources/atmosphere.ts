@@ -780,9 +780,12 @@ const float CLOUD_VIEW_MIN_Y = 0.01;
 bool cloudSlabAbove(float altitude, float coverage, float base, float thick) {
     return coverage > CLOUD_COVERAGE_MIN && altitude < base + thick;
 }
+float lowerCloudCoverage(float overcast) {
+    return max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE});
+}
 bool cloudsOnRay(vec3 dir, float altitude, float overcast) {
     return dir.y > CLOUD_VIEW_MIN_Y && (
-        cloudSlabAbove(altitude, max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE}), u_cloudBase, u_cloudThickness)
+        cloudSlabAbove(altitude, lowerCloudCoverage(overcast), u_cloudBase, u_cloudThickness)
         || cloudSlabAbove(altitude, u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness));
 }
 float cloudBayer(vec2 p) {
@@ -794,7 +797,7 @@ float cloudBayer(vec2 p) {
 void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift, out vec2 D, out float T) {
     D = vec2(0.0);
     T = 1.0;
-    float coverage = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE});
+    float coverage = lowerCloudCoverage(overcast);
     if (cloudSlabAbove(origin.y, coverage, u_cloudBase, u_cloudThickness)) {
         float base = u_cloudBase;
         float thick = u_cloudThickness;
@@ -900,13 +903,24 @@ const CLOUD_VIEW_ORIGIN_GLSL = `vec3 cloudViewOrigin(vec3 entry, vec3 eye, mat3 
 
 /** Reads the direct scattering and transmittance of a sky direction from the panorama. */
 const SKY_CLOUD_PANORAMA_READ_GLSL = `vec4 readCloudPanorama(vec3 dir) {
-    if (dir.y <= 0.01) return vec4(0.0, 0.0, 0.0, 1.0);
-    // Four bilinear reads a texel off each way: the march's jitter is baked into the panorama, and near the horizon one texel is drawn
-    // over more pixels than the composite's own filter covers.
+    if (dir.y <= CLOUD_VIEW_MIN_Y) return vec4(0.0, 0.0, 0.0, 1.0);
     vec2 at = dir.xz / (1.0 + dir.y) * 0.5 + 0.5;
-    vec2 px = vec2(1.0 / 512.0);
-    vec4 baked = (texture(u_cloudPanorama, at - px) + texture(u_cloudPanorama, at + vec2(px.x, -px.y))
-        + texture(u_cloudPanorama, at + vec2(-px.x, px.y)) + texture(u_cloudPanorama, at + px)) * 0.25;
+    // Only the lower march uses Bayer jitter. The upper deck uses fixed nodes,
+    // so widening the filter there erases small backlit clouds and fills gaps.
+    float coverage = lowerCloudCoverage(clamp(u_overcast, 0.0, 1.0));
+    vec4 baked;
+    if (cloudSlabAbove(u_altitude, coverage, u_cloudBase, u_cloudThickness)) {
+        // Fade the footprint with the lower density ramp and its top profile.
+        // Crossing the slab boundary must not switch the upper deck's sharpness.
+        float h = (u_altitude - u_cloudBase) / u_cloudThickness;
+        float radius = smoothstep(CLOUD_COVERAGE_MIN, CLOUD_COVERAGE_MIN + u_cloudSoftness, coverage)
+                     * lowerCloudShape(max(LOWER_TOP_FADE, h));
+        vec2 px = vec2(radius / 512.0);
+        baked = (texture(u_cloudPanorama, at - px) + texture(u_cloudPanorama, at + vec2(px.x, -px.y))
+            + texture(u_cloudPanorama, at + vec2(-px.x, px.y)) + texture(u_cloudPanorama, at + px)) * 0.25;
+    } else {
+        baked = texture(u_cloudPanorama, at);
+    }
     return vec4(baked.rg * ${CLOUD_SCATTER_MAX}, 0.0, baked.a);
 }`;
 
