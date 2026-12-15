@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PageJoins, pageJoinRows, PAGE_JOIN_SHADE_ONLY, OVERVIEW_JOIN, OVERVIEW_CONTINUE_END, TERRAIN_JOIN_CLIP_HIGH, TERRAIN_JOIN_CLIP_LOW, TERRAIN_JOIN_RECORDS } from '../src/terrain/pageJoins';
 import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
-import { nodeKey, type TerrainNode } from '../src/terrain/quadtree';
+import { nodeKey, terrainDisplacementData, terrainMorphEdges, type TerrainNode } from '../src/terrain/quadtree';
 
 describe('streamed terrain page joins', () => {
     it('packs the coarse edge and midpoint for the fine pages on its negative X side', () => {
@@ -61,6 +61,17 @@ describe('streamed terrain page joins', () => {
         const upload = vi.fn<(y: number, rows: number, bytes: Uint8Array) => void>();
         joins.sync(drawn, 0, upload);
 
+        const edges = joins.edgesFor(drawn);
+        for (const [id, node] of drawn) expect(edges?.get(id)).toBe(terrainMorphEdges(node, drawn));
+        const expected = terrainDisplacementData(drawn);
+        const lookup = vi.spyOn(drawn, 'has');
+        expect(terrainDisplacementData(drawn, edges)).toEqual(expected);
+        expect(lookup).not.toHaveBeenCalled();
+        joins.sync(drawn, 0, upload);
+        expect(joins.edgesFor(drawn)).toBe(edges);
+        joins.clear();
+        expect(joins.edgesFor(drawn)).toBeUndefined();
+
         const bytes = upload.mock.calls[0]![2];
         const edge = (finePage.slot * TERRAIN_JOIN_RECORDS + 1) * 4;
         expect([...bytes.slice(edge, edge + 4)]).toEqual([
@@ -92,6 +103,7 @@ describe('streamed terrain page joins', () => {
 
         drawn.delete(key(coarseBeside));
         table.forget(page => page === key(coarseBeside));
+        expect(joins.edgesFor(drawn)).toBeUndefined();
         joins.sync(drawn, 0.75, upload);
         expect(flags(near)).toBe(128 + 1);
     });
@@ -144,9 +156,13 @@ describe('streamed terrain page joins', () => {
         expect(upload.mock.lastCall?.slice(0, 2)).toEqual([joins.firstRow, pageJoinRows(table)]);
         expect(joins.bounds.get('0:-1:0')).toEqual([-20, 60]);
 
+        const priorEdges = joins.edgesFor(drawn);
+        expect(priorEdges?.get('0:-1:0')).toBe(2 << 2);
         const onlyFine = new Map([['0:-1:0', fine]]);
         upload.mockImplementationOnce(() => { throw new Error('upload failed'); });
         expect(() => joins.sync(onlyFine, 0, upload)).toThrow('upload failed');
+        expect(joins.edgesFor(onlyFine)).toBeUndefined();
+        expect(joins.edgesFor(drawn)).toBe(priorEdges);
         // A camera can return to the cut with resident join records before
         // the failed cut is retried. Its joined heights still count for culling.
         joins.sync(drawn, 0, upload);
@@ -155,6 +171,8 @@ describe('streamed terrain page joins', () => {
         joins.sync(onlyFine, 0, upload);
         expect(upload).toHaveBeenCalledTimes(3);
         expect(joins.bounds.has('0:-1:0')).toBe(false);
+        expect(joins.edgesFor(onlyFine)?.get('0:-1:0')).toBe(0);
+        expect(joins.edgesFor(drawn)).toBeUndefined();
         const [row, height, pixels] = upload.mock.lastCall!;
         expect([row, height]).toEqual([joins.firstRow + 1, 1]);
         expect(pixels).toEqual(new Uint8Array(table.atlasSize * 4));

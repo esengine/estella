@@ -400,7 +400,9 @@ export function terrainCornerKey(node: TerrainNode, x: number, z: number): strin
 interface TerrainDisplacementData { edges: number; corners: number }
 
 /** Use the coarsest incident grid at a shared displacement sample, including diagonal neighbours. */
-export function terrainDisplacementData(drawn: ReadonlyMap<string, TerrainNode>): Map<string, TerrainDisplacementData> {
+export function terrainDisplacementData(
+    drawn: ReadonlyMap<string, TerrainNode>, morphEdges?: ReadonlyMap<string, number>,
+): Map<string, TerrainDisplacementData> {
     const joins = new Map<string, { finest: number; coarsest: number }>();
     const data = new Map<string, TerrainDisplacementData>();
     const record = (node: TerrainNode, x: number, z: number): void => {
@@ -414,7 +416,7 @@ export function terrainDisplacementData(drawn: ReadonlyMap<string, TerrainNode>)
         }
     };
     for (const [key, node] of drawn) {
-        const edges = terrainMorphEdges(node, drawn);
+        const edges = morphEdges?.get(key) ?? terrainMorphEdges(node, drawn);
         data.set(key, { edges, corners: 0 });
         for (let corner = 0; corner < 4; corner++) record(node, corner & 1, corner >> 1);
         // Two fine edges can meet at the midpoint of an otherwise continuous coarse edge.

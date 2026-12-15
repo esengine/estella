@@ -2843,7 +2843,8 @@ export class TerrainPlugin implements Plugin {
         // Native can copy a row into a reusable buffer without building a new Transform.
         // On Wasm the ordinary read already uses the heap, and a second read on writes costs more.
         const pose: Partial<TransformData> | undefined = app.wasmModule ? undefined : {};
-        const displacement = padding > 0 ? terrainDisplacementData(drawn) : undefined;
+        const morphEdges = built.pageJoins?.edgesFor(drawn);
+        const displacement = padding > 0 ? terrainDisplacementData(drawn, morphEdges) : undefined;
         for (const [key, n] of drawn) {
             // Draw already marked this page in use before it made any pages.
             const page = table.get(key)!;
@@ -2867,7 +2868,7 @@ export class TerrainPlugin implements Plugin {
             const g = (oy + 0.5) / table.atlasSize;
             // Preserve the rounded level and edge codes. The remaining fraction holds the surface fade.
             const joins = displacement?.get(key);
-            const edges = joins?.edges ?? terrainMorphEdges(n, drawn);
+            const edges = joins?.edges ?? morphEdges?.get(key) ?? terrainMorphEdges(n, drawn);
             const b = (n.level + 1 + (edges + surface - slot) / TERRAIN_EDGE_ENCODING) / TERRAIN_LEVEL_ENCODING;
             // The rounded surface slot is unchanged. Its fraction holds four two-bit displacement corner levels.
             const a = (2 + slot) + (joins?.corners ?? 0) / TERRAIN_CORNER_ENCODING;

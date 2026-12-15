@@ -57,6 +57,7 @@ export class PageJoins {
     private previous?: Uint8Array;
     private next: Uint8Array;
     private drawn?: ReadonlyMap<string, TerrainNode>;
+    private publishedEdges?: ReadonlyMap<string, number>;
     private revision = -1;
     private overviewSpacing = 0;
     private clip: readonly [number, number, number, number] | null = null;
@@ -72,8 +73,14 @@ export class PageJoins {
         this.next = new Uint8Array(this.width * this.rows * 4);
     }
 
+    /** Mesh placement needs the same neighbour codes that went into the atlas. */
+    edgesFor(drawn: ReadonlyMap<string, TerrainNode>): ReadonlyMap<string, number> | undefined {
+        return this.drawn === drawn && this.revision === this.table.revision ? this.publishedEdges : undefined;
+    }
+
     clear(): void {
         this.drawn = undefined;
+        this.publishedEdges = undefined;
         this.previous = undefined;
         this.publishedBounds.clear();
         this.nextBounds.clear();
@@ -143,7 +150,8 @@ export class PageJoins {
         }
         const old = this.previous;
         uploadPageJoinRows(this.firstRow, this.width, this.next, old, upload);
-        // Culling bounds and atlas records describe the same published cut.
+        // Publish the edges and culling bounds only after the atlas upload succeeds.
+        this.publishedEdges = edges;
         this.nextBounds = this.publishedBounds;
         this.publishedBounds = bounds;
         this.previous = this.next;
