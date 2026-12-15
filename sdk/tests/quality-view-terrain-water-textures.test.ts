@@ -8,6 +8,7 @@ import { QUALITY_SETTINGS, parseQualitySetting, qualityEffectUniforms, type Qual
 import { waterQualityOf, FULL_WATER } from '../src/water/waterPlugin';
 import { textureStreamingOptionsOf, TEXTURE_STREAMING_DEFAULTS } from '../src/render/textureStreaming';
 import { selectSphereNodes, levelsFor } from '../src/terrain/sphere';
+import { UNDERWATER_SHADER } from '../src/water/underwater';
 import { CAUSTICS_GLSL } from '../src/render/waterCaustics';
 import { waterReflectionGrowth } from '../src/water/waterShader';
 import { RUNTIME_BUILD_DEFAULTS, RuntimeConfig, applyBuildRuntimeConfig, parseRuntimeBuildConfig } from '../src/defaults';
@@ -127,6 +128,15 @@ describe('what reaches the renderer', () => {
 });
 
 describe('the shaders stop where the level says', () => {
+    it('reserves caustic atlas sampling for underwater shafts, outside procedural receiver lighting', () => {
+        expect(CAUSTICS_GLSL).not.toContain('u_causticField');
+        expect(UNDERWATER_SHADER).toContain('waterMoment(uv,base)');
+        for (const shader of [CAUSTICS_GLSL, UNDERWATER_SHADER]) {
+            expect(shader).toContain('causticPatternAt(receiver, meanRay, travel, time, footprint)');
+            expect(shader).not.toContain('waterSunBundle(receiver,');
+        }
+    });
+
     it('lays only the asked layers of caustics, up to the three compiled in', () => {
         expect(CAUSTICS_GLSL).toMatch(/float causticPattern\(vec2 \w+, float t, float layers, float pixel\)/);
         expect(CAUSTICS_GLSL).toMatch(/for \(int i = 0; i < 3; \+\+i\) \{\s+if \(float\(i\) >= layers\) break;/);

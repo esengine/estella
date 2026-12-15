@@ -158,7 +158,7 @@ float waterSunFlux(float airCos, float waterCos) {
 
 // Surface receivers use the render frame. Underwater receivers are relative
 // to the eye, so rebase the field before adding its low coordinate bits.
-export function causticsGlsl(origin: string): string {
+function causticsGlsl(origin: string): string {
     return `precision highp int;
 ${PIXEL_FOOTPRINT_GLSL}
 float causticHash(ivec2 cell) {
@@ -201,78 +201,13 @@ float causticPattern(vec2 local, float t, float layers, float pixel) {
 
 // Receiver positions are render-relative. Subtract each world-space window in the same frame before sampling.
 ${SUN_OPTICS_GLSL}
-${CAUSTIC_RECEIVER_GLSL}
-vec4 waterMoment(vec2 uv, float layer) {
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
-    float border = 0.5 * ${CAUSTIC_ATLAS_SIDE}.0 * u_causticRect.w / u_causticRect.z;
-    vec2 tile = vec2(mod(layer, ${CAUSTIC_ATLAS_SIDE}.0), floor(layer / ${CAUSTIC_ATLAS_SIDE}.0));
-    vec2 at = (tile + clamp(uv,vec2(border),vec2(1.0-border))) / ${CAUSTIC_ATLAS_SIDE}.0;
-    return textureLod(u_causticField, vec2((at.x+2.0)/3.0,at.y), 0.0) * (255.0 / 32.0);
-}
-vec3 waterMomentRay(vec4 moment) {
-    vec2 h = clamp(2.0 * moment.gb / moment.r - 1.0, -1.0, 1.0);
-    return normalize(vec3(h.x,sqrt(max(1.0-dot(h,h),1e-5)),h.y));
-}
 vec2 causticCornerInFrame(vec2 high, vec2 low) {
     return clamp((high - u_renderOrigin.xz) - ${origin}.xz, vec2(-1e30), vec2(1e30)) + (low - u_renderOriginLow.xz);
 }
-float causticHeightInFrame(float height) {
-    return ((u_causticHeightOrigin - u_renderOrigin.y) - ${origin}.y) + (height - u_renderOriginLow.y);
-}
-// Coordinates refer to the receiver actually sampled by the view. The atlas stores an additive
-// sum over all incident surface cells, including multiple branches at a fold.
-bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float time, bool surface, float footprint,
-                    out vec3 ray, out float travel, out float focus) {
-    ray = meanRay;
-    travel = max(depth, 0.0) / max(dot(meanRay, up), 0.08);
-    bool baked = u_causticRect.z > 0.0;
-    float planeDepth = causticHeightInFrame(u_causticElevation.z) - receiver.y;
-    float stepDepth = u_causticElevation.w;
-    vec2 uv = vec2(0.0);
-    float fade = 0.0;
-    if (baked && planeDepth >= -stepDepth && planeDepth < ${CAUSTIC_SLICES - 1}.0 * stepDepth) {
-        uv = (receiver.xz - causticCornerInFrame(u_causticRect.xy, u_causticRectLow) + meanRay.xz * (planeDepth/max(meanRay.y,0.08))) / u_causticRect.z;
-        vec2 edge = min(uv, 1.0-uv);
-        fade = smoothstep(0.025,0.09,min(edge.x,edge.y)) * (1.0-smoothstep(${CAUSTIC_SLICES - 2}.0,${CAUSTIC_SLICES - 1}.0,planeDepth/stepDepth));
-    }
-    // A procedural pattern serves previews and the low tier. A baked receiver uses it outside
-    // the field and through its border fade. Share the call across these paths for inlining drivers.
-    bool wantPattern = depth > 0.0 && (u_causticRect.z == 0.0 || (baked && surface)) && fade < 1.0;
+float causticPatternAt(vec3 receiver, vec3 meanRay, float travel, float time, float footprint) {
     vec2 entry = (receiver.xz - causticCornerInFrame(u_causticPatternAnchor.xy, u_causticPatternAnchor.zw)) + meanRay.xz * travel;
     float cell = max(u_causticScale, 1e-4);
-    float far = wantPattern ? causticPattern(entry / cell, time*u_causticSpeed, u_causticLayers, footprint / cell) : 0.0;
-    focus = far;
-    if (fade <= 0.0) return true;
-    int n = textureSize(u_causticField,0).y;
-    ivec2 texel = clamp(ivec2(uv*float(n)),ivec2(0),ivec2(n-1));
-    vec4 record = texelFetch(u_causticField, ivec2(n,0)+texel, 0);
-    float behind = planeDepth - receiverPlaneDepth(record,u_causticElevation);
-    float tolerance = 2.5*u_causticRect.w;
-    // Geometry hidden from the refracted sun receives no concentrated light.
-    if (record.a > 0.25 && behind > tolerance) return false;
-    vec4 m;
-    if (surface && record.a > 0.25 && behind >= -tolerance) {
-        m = textureLod(u_causticField, vec2(uv.x/3.0,uv.y), 0.0) * (255.0/32.0);
-    } else {
-        // The water between the wave and its first solid hit samples a coarser 3D field.
-        float layer = clamp(planeDepth/stepDepth,0.0,${CAUSTIC_SLICES - 1}.0);
-        float base = floor(layer), nextLayer = min(base+1.0,${CAUSTIC_SLICES - 1}.0), part = fract(layer);
-        m = mix(waterMoment(uv,base), waterMoment(uv,nextLayer), part);
-        // The coordinates remove the flat sun ray's drift. A bent bundle still moves sideways
-        // between slices. Follow its measured direction to the two footprints that reach this depth.
-        if (m.r > 1e-4 && part > 0.0) {
-            vec3 localRay = waterMomentRay(m);
-            vec2 drift = (meanRay.xz/max(meanRay.y,0.08) - localRay.xz/max(localRay.y,0.08)) * (stepDepth/u_causticRect.z);
-            m = mix(waterMoment(uv - part*drift,base), waterMoment(uv + (1.0-part)*drift,nextLayer), part);
-        }
-    }
-    if (m.r <= 1e-4) { focus = far * (1.0 - fade); return true; }
-    vec3 arriving = waterMomentRay(m);
-    ray = normalize(mix(meanRay,arriving,fade));
-    float projectedPath = max(planeDepth,0.0)/max(meanRay.y,0.08) + (m.a/m.r-1.0)*(16.0*stepDepth);
-    travel = max(mix(travel, projectedPath, fade), 0.0);
-    focus = mix(far, max(m.r-1.0,0.0), fade);
-    return true;
+    return causticPattern(entry / cell, time*u_causticSpeed, u_causticLayers, footprint / cell);
 }
 
 vec3 waterReceiverLight(vec3 receiver, vec3 receiverN, vec3 up, float depth, vec3 sun, vec4 sunlight,
@@ -294,13 +229,80 @@ vec3 waterReceiverLight(vec3 receiver, vec3 receiverN, vec3 up, float depth, vec
     vec2 entryDx = receiverDx.xz - slope * dot(receiverDx, up);
     vec2 entryDy = receiverDy.xz - slope * dot(receiverDy, up);
     float footprint = pixelFootprintMajorAxis(vec3(entryDx, 0.0), vec3(entryDy, 0.0));
-    vec3 ray;
-    float travel, focus;
-    if (!waterSunBundle(receiver, depth, up, meanRay, time, true, footprint, ray, travel, focus)) return vec3(0.0);
-    return sunlight.rgb * (strength * focus * max(dot(receiverN, ray), 0.0) * waterSunFlux(airCos, dot(meanRay, up))
+    // Both callers require a procedural receiver (u_causticRect.z == 0).
+    // Baked light is already in the scene colour they read.
+    if (depth <= 0.0) return vec3(0.0);
+    float travel = depth / max(dot(meanRay, up), 0.08);
+    float focus = causticPatternAt(receiver, meanRay, travel, time, footprint);
+    return sunlight.rgb * (strength * focus * max(dot(receiverN, meanRay), 0.0) * waterSunFlux(airCos, dot(meanRay, up))
          * min(sunlight.a, 2.0) * 0.5) * exp(-extinction * travel);
 }
 `;
 }
 
 export const CAUSTICS_GLSL = causticsGlsl('vec3(0.0)');
+
+// Only underwater shafts trace the baked volume between the surface and the first receiver.
+export function underwaterCausticsGlsl(origin: string): string {
+    return `${causticsGlsl(origin)}
+${CAUSTIC_RECEIVER_GLSL}
+vec4 waterMoment(vec2 uv, float layer) {
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
+    float border = 0.5 * ${CAUSTIC_ATLAS_SIDE}.0 * u_causticRect.w / u_causticRect.z;
+    vec2 tile = vec2(mod(layer, ${CAUSTIC_ATLAS_SIDE}.0), floor(layer / ${CAUSTIC_ATLAS_SIDE}.0));
+    vec2 at = (tile + clamp(uv,vec2(border),vec2(1.0-border))) / ${CAUSTIC_ATLAS_SIDE}.0;
+    return textureLod(u_causticField, vec2((at.x+2.0)/3.0,at.y), 0.0) * (255.0 / 32.0);
+}
+vec3 waterMomentRay(vec4 moment) {
+    vec2 h = clamp(2.0 * moment.gb / moment.r - 1.0, -1.0, 1.0);
+    return normalize(vec3(h.x,sqrt(max(1.0-dot(h,h),1e-5)),h.y));
+}
+float causticHeightInFrame(float height) {
+    return ((u_causticHeightOrigin - u_renderOrigin.y) - ${origin}.y) + (height - u_renderOriginLow.y);
+}
+// Coordinates refer to the receiver actually sampled by the view. The atlas stores an additive
+// sum over all incident surface cells, including multiple branches at a fold.
+bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float time,
+                    out vec3 ray, out float travel, out float focus) {
+    ray = meanRay;
+    travel = max(depth, 0.0) / max(dot(meanRay, up), 0.08);
+    bool baked = u_causticRect.z > 0.0;
+    float planeDepth = causticHeightInFrame(u_causticElevation.z) - receiver.y;
+    float stepDepth = u_causticElevation.w;
+    vec2 uv = vec2(0.0);
+    float fade = 0.0;
+    if (baked && planeDepth >= -stepDepth && planeDepth < ${CAUSTIC_SLICES - 1}.0 * stepDepth) {
+        uv = (receiver.xz - causticCornerInFrame(u_causticRect.xy, u_causticRectLow) + meanRay.xz * (planeDepth/max(meanRay.y,0.08))) / u_causticRect.z;
+        vec2 edge = min(uv, 1.0-uv);
+        fade = smoothstep(0.025,0.09,min(edge.x,edge.y)) * (1.0-smoothstep(${CAUSTIC_SLICES - 2}.0,${CAUSTIC_SLICES - 1}.0,planeDepth/stepDepth));
+    }
+    focus = depth > 0.0 && u_causticRect.z == 0.0 ? causticPatternAt(receiver, meanRay, travel, time, 0.0) : 0.0;
+    if (fade <= 0.0) return true;
+    int n = textureSize(u_causticField,0).y;
+    ivec2 texel = clamp(ivec2(uv*float(n)),ivec2(0),ivec2(n-1));
+    vec4 record = texelFetch(u_causticField, ivec2(n,0)+texel, 0);
+    float behind = planeDepth - receiverPlaneDepth(record,u_causticElevation);
+    float tolerance = 2.5*u_causticRect.w;
+    // Geometry hidden from the refracted sun receives no concentrated light.
+    if (record.a > 0.25 && behind > tolerance) return false;
+    // The water between the wave and its first solid hit samples a coarser 3D field.
+    float layer = clamp(planeDepth/stepDepth,0.0,${CAUSTIC_SLICES - 1}.0);
+    float base = floor(layer), nextLayer = min(base+1.0,${CAUSTIC_SLICES - 1}.0), part = fract(layer);
+    vec4 m = mix(waterMoment(uv,base), waterMoment(uv,nextLayer), part);
+    // The coordinates remove the flat sun ray's drift. A bent bundle still moves sideways
+    // between slices. Follow its measured direction to the two footprints that reach this depth.
+    if (m.r > 1e-4 && part > 0.0) {
+        vec3 localRay = waterMomentRay(m);
+        vec2 drift = (meanRay.xz/max(meanRay.y,0.08) - localRay.xz/max(localRay.y,0.08)) * (stepDepth/u_causticRect.z);
+        m = mix(waterMoment(uv - part*drift,base), waterMoment(uv + (1.0-part)*drift,nextLayer), part);
+    }
+    if (m.r <= 1e-4) { focus = 0.0; return true; }
+    vec3 arriving = waterMomentRay(m);
+    ray = normalize(mix(meanRay,arriving,fade));
+    float projectedPath = max(planeDepth,0.0)/max(meanRay.y,0.08) + (m.a/m.r-1.0)*(16.0*stepDepth);
+    travel = max(mix(travel, projectedPath, fade), 0.0);
+    focus = mix(0.0, max(m.r-1.0,0.0), fade);
+    return true;
+}
+`;
+}

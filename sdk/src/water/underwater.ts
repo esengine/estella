@@ -11,7 +11,7 @@ import type { Entity, Vec3 } from '../types';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { WATER_DENSITY } from './waterShader';
 import { Material } from '../render/material';
-import { causticsGlsl, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_CAUSTICS,
+import { underwaterCausticsGlsl, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_CAUSTICS,
     waterReceiverNormalGlsl } from '../render/waterCaustics';
 import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterResolver, lensReach, type UnderwaterState } from '../postprocess/underwater';
@@ -70,7 +70,7 @@ const int SHAFT_STEPS = ${MOST_WATER_SHAFT_STEPS};
 
 ${WATER_ZONE_LAYER_GLSL}
 ${RAY_START_GLSL}
-${causticsGlsl('viewRayOrigin(vec2(0.5))')}
+${underwaterCausticsGlsl('viewRayOrigin(vec2(0.5))')}
 ${SUN_MESH_SHADOW_GLSL}
 ${VIEW_RAY_DIRECTION_GLSL}
 ${FOG_RAY_SPAN_GLSL}
@@ -156,7 +156,7 @@ vec3 underwaterShafts(float len, vec3 eye, vec3 entry, vec3 dir, vec3 sigma, vec
             if (below > 0.0) {
                 vec3 beam;
                 float travel, focus;
-                bool visible = waterSunBundle(p, below, lightUp, sunWater, u_time.x, false, 0.0, beam, travel, focus);
+                bool visible = waterSunBundle(p, below, lightUp, sunWater, u_time.x, beam, travel, focus);
                 // The waves' pattern is a web of thin bright sheets, which a walk of this many steps finds or misses a pixel at a time:
                 // it is kept where it is near enough to be seen as shafts and to be walked finely (the first quarter of the range), and
                 // further off the water has the light the pattern holds on average, which is all of it.
