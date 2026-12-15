@@ -869,8 +869,16 @@ function skyAmbientSceneSun(refused) {
     : 'Diffuse sky lighting uses the same retained directional light as the rendered sky when the loop fills' };
 }
 
-function upscaledFogRidge(froxel) {
-  const id = froxel ? 'oracle-upscaled-fog-ridge-froxel' : 'oracle-upscaled-fog-ridge';
+function upscaledFogRidge(mode = '') {
+  const id = 'oracle-upscaled-fog-ridge' + (mode ? '-' + mode : '');
+  const froxel = mode === 'froxel';
+  const exposure = [];
+  const ev = -2, contrast = 0.5;
+  // The bright fog and negative bias pin the meter to its lower limit.
+  if (mode === 'auto') exposure.push({ type: 'autoExposure', enabled: true, uniforms: { u_bias: -4, u_minEV: ev, u_maxEV: 0 } });
+  if (mode === 'local') exposure.push({ type: 'localExposure', enabled: true, uniforms: {
+    u_highlightContrast: contrast, u_shadowContrast: contrast, u_edge: 0.1,
+  } });
   const paint = froxel ? [1, 1, 1] : [0, 0, 0];
   const density = froxel ? 0.02 : 0.05;
   const fog = froxel
@@ -882,13 +890,17 @@ function upscaledFogRidge(froxel) {
     camera({ clearFlags: 3 }),
     mesh('Ridge', 'cube', [-50, 0, -1500], [1, 2, 0.1], paint, { lit: false }),
     mesh('Near marker', 'cube', [-70, 0, -6], [0.2, 0.2, 0.02], paint, { lit: false }),
-    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunBrightness: 0 } }, fog]),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunBrightness: 0 } }, fog, ...exposure]),
   ]);
   doc.entities[0].components[0] = transform([0, 0, 0]);
   // At least 29 optical depths hide the ridge. The near marker still shows through five units of fog.
   const output = distance => {
     const transmission = Math.exp(-density * distance);
-    return encodeLinear8(pbrNeutral(paint.map(c => c * transmission + (1 - c) * (1 - transmission))));
+    let light = paint.map(c => c * transmission + (1 - c) * (1 - transmission));
+    if (mode === 'auto') light = scale(light, 2 ** ev);
+    // Each probe is in a uniform grey field, so the local base equals its own luminance.
+    if (mode === 'local') light = light.map(c => 0.18 * (c / 0.18) ** contrast);
+    return encodeLinear8(pbrNeutral(light));
   };
   const expect = [-6, -2, -1, 0, 1, 5].map(dx => ({ x: (SIZE / 2 + dx) / (SIZE - 1), y: 0.5, rgb: output(1495), tol: 3 }));
   expect.push({ x: 0.15, y: 0.5, rgb: output(5), tol: 3 });
@@ -3066,8 +3078,10 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
   backlitRidge('fog'),
-  upscaledFogRidge(false),
-  upscaledFogRidge(true),
+  upscaledFogRidge(),
+  upscaledFogRidge('froxel'),
+  upscaledFogRidge('auto'),
+  upscaledFogRidge('local'),
   backlitRidge('shoulder'),
   perspectiveBacklitRidge(),
   perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-wide' }),

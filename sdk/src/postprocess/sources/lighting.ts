@@ -2248,7 +2248,10 @@ void main() {
         fragColor = keepSurface ? vec4(foreground * scale, surface.a) : vec4(combined * scale, scene.a);
         return;
     }
-    fragColor = keepSurface ? surface : vec4(applyExposureGain(scene.rgb, exposureCoverage(scene.a), gain), scene.a);
+    // Upscaling can mix an opaque texel with sky after exposure. Keep the same gain in both images.
+    if (keepSurface && surface.a <= 0.0) { fragColor = surface; return; }
+    vec3 exposed = applyExposureGain(scene.rgb, exposureCoverage(scene.a), gain);
+    fragColor = vec4(esFitHDRTarget(exposed), keepSurface ? surface.a : scene.a);
 }
 #pragma end
 
