@@ -396,6 +396,10 @@ interface Built extends GroundLayerState {
     /** The nodes drawn now, by key, and spare ones to place again. */
     nodes: Map<string, Entity>;
     placement?: NodePlacement;
+    placedPatches?: Map<string, {
+        entity: Entity; x: number; y: number; z: number; size: number; height: number;
+        r: number; g: number; b: number; a: number;
+    }>;
     nodeAnchor?: { entity: Entity; x: number; z: number };
     patchFrame?: TerrainPatchFrame;
     spare: Entity[];
@@ -2830,11 +2834,19 @@ export class TerrainPlugin implements Plugin {
             return;
         }
 
+        // A new cut can keep most of its patches. Trust the last encoded values only
+        // when the mutation journal also rules out external edits to that entity.
+        const previous = built.placement;
+        const retained = updates === drawn && previous && placement && previous.mesh === placement.mesh
+            && previous.material === placement.material && previous.drawRoot === placement.drawRoot
+            ? this.placementTracker_.changedEntities(app, previous, placement) : null;
+        const placed = placement ? (built.placedPatches ??= new Map()) : undefined;
         // A failed placement can leave a mixture of old and new nodes. Retry the full cut.
         built.placement = undefined;
         if (updates === drawn) for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
             built.nodes.delete(key);
+            built.placedPatches?.delete(key);
             if (!world.valid(e)) continue;
             const mr = world.tryGet(e, MeshRenderer);
             if (mr?.enabled) {
@@ -2880,6 +2892,10 @@ export class TerrainPlugin implements Plugin {
             const min = joined?.[0] ?? page.min, max = joined?.[1] ?? page.max;
             const x = Math.fround(n.x0 - anchorX), y = Math.fround(min - padding), z = Math.fround(n.z0 - anchorZ);
             const size = Math.fround(n.size), height = Math.fround(Math.max(max - min + padding * 2, 1e-3));
+            const last = retained && placed?.get(key);
+            if (last && last.entity === e && last.x === x && last.y === y && last.z === z
+                && last.size === size && last.height === height && last.r === r && last.g === g
+                && last.b === b && last.a === a && !retained.has(e)) continue;
             if (pose) readProjection(world, e, Transform, pose);
             const t = pose ? pose as TransformData : world.get(e, Transform);
             if (t.position.x !== x || t.position.y !== y || t.position.z !== z
@@ -2892,6 +2908,7 @@ export class TerrainPlugin implements Plugin {
                 changed = true;
             }
             if (syncPageMesh(world, e, built.mesh, built.instance, r, g, b, a)) changed = true;
+            placed?.set(key, { entity: e, x, y, z, size, height, r, g, b, a });
         }
         built.placement = placement;
         // Reusing a node changes its drawn contents without adding an entity or component.
@@ -2920,6 +2937,7 @@ export class TerrainPlugin implements Plugin {
         built.drawRoot = undefined;
         built.nodeAnchor = undefined;
         built.placement = undefined;
+        built.placedPatches = undefined;
         built.nodes.clear();
         built.spare.length = 0;
         built.wanted.clear();

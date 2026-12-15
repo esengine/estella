@@ -47,6 +47,8 @@ interface MutationWindow {
     entities: ReadonlySet<Entity> | null;
 }
 
+const unchanged: ReadonlySet<Entity> = new Set();
+
 export class NodePlacementTracker {
     private readonly types_ = new WeakMap<CppRegistry, { transform: number; mesh: number }>();
     private readonly windows_ = new WeakMap<App, MutationWindow>();
@@ -79,8 +81,21 @@ export class NodePlacementTracker {
     updates<T>(app: App, nodes: ReadonlyMap<string, Entity>, drawn: ReadonlyMap<string, T>,
                previous: NodePlacement | undefined, next: NodePlacement | undefined): ReadonlyMap<string, T> | undefined {
         if (!previous || !next || !sameNodePlacement(previous, next)) return drawn;
-        if (previous.revision === next.revision && previous.worldRevision === next.worldRevision) return undefined;
-        if (!engineApi(app)?.registry_readEntityChanges) return drawn;
+        const entities = this.changedEntities(app, previous, next);
+        if (!entities) return drawn;
+        if (!entities.size) return undefined;
+        let repairs: Map<string, T> | undefined;
+        for (const [key, entity] of nodes) {
+            if (entities.has(entity)) (repairs ??= new Map()).set(key, drawn.get(key)!);
+        }
+        return repairs;
+    }
+
+    /** A null result means the journal cannot rule out changes to any patch. */
+    changedEntities(app: App, previous: NodePlacement, next: NodePlacement): ReadonlySet<Entity> | null {
+        if (previous.registry !== next.registry) return null;
+        if (previous.revision === next.revision && previous.worldRevision === next.worldRevision) return unchanged;
+        if (!engineApi(app)?.registry_readEntityChanges) return null;
 
         let window = this.windows_.get(app);
         if (window?.registry !== next.registry) {
@@ -99,13 +114,8 @@ export class NodePlacementTracker {
             if (batch) window.reader.commit(batch);
         }
         // Another terrain can reuse this window only if it covers its last placement.
-        if (!window.entities || previous.revision < window.from || previous.worldRevision < window.worldFrom) return drawn;
-        if (!window.entities.size) return undefined;
-        let repairs: Map<string, T> | undefined;
-        for (const [key, entity] of nodes) {
-            if (window.entities.has(entity)) (repairs ??= new Map()).set(key, drawn.get(key)!);
-        }
-        return repairs;
+        if (previous.revision < window.from || previous.worldRevision < window.worldFrom) return null;
+        return window.entities;
     }
 
     dispose(app: App): void {

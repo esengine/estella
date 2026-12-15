@@ -506,7 +506,7 @@ describe('incremental terrain pages', () => {
         expect(request).toHaveBeenCalledTimes(1);
     });
 
-    it('repairs only changed nodes on a stable cut and checks every node after journal loss', () => {
+    it('repairs changed nodes across cuts and checks every node after journal loss', () => {
         const terrain = new TerrainPlugin();
         const table = new PageTable(PAGE_SIDE * 2);
         const drawn = new Map<string, TerrainNode>();
@@ -532,10 +532,13 @@ describe('incremental terrain pages', () => {
         };
         const app = { world, wasmModule: { registry_componentMutationRevision: () => revision, registry_readEntityChanges() {} } } as unknown as App;
         const built = { table, nodes, spare: [], instance: 1, mesh: 3 };
-        const place = () => terrain['place'](app, 1 as never, built as never, drawn, new Map());
+        let cut = drawn;
+        const surfaces = new Map<string, number>();
+        const place = () => terrain['place'](app, 1 as never, built as never, cut, new Map(surfaces));
         const batch = (full: boolean) => ({ entities: new Set([3, 99]), full } as unknown as ComponentMutationBatch);
         const read = vi.spyOn(ComponentMutationReader.prototype, 'read')
-            .mockReturnValueOnce(batch(true)).mockReturnValueOnce(batch(false)).mockReturnValueOnce(null)
+            .mockReturnValueOnce(batch(true)).mockReturnValueOnce(batch(false))
+            .mockReturnValueOnce(batch(false)).mockReturnValueOnce(null)
             .mockReturnValueOnce(batch(false));
         const commit = vi.spyOn(ComponentMutationReader.prototype, 'commit').mockImplementation(() => {});
         try {
@@ -548,6 +551,25 @@ describe('incremental terrain pages', () => {
             place();
             expect(meshes.get(3)?.enabled).toBe(true);
             expect(reads.splice(0)).toEqual([3]);
+
+            // A fresh cut retains two patches but changes the surface of the third.
+            cut = new Map(drawn);
+            surfaces.set('0:2:0', 5);
+            place();
+            expect(reads.splice(0)).toEqual([4]);
+            expect(meshes.get(4)?.color.a).toBe(7);
+
+            // A simultaneous external edit must still be repaired on a retained patch.
+            cut = new Map(drawn);
+            surfaces.set('0:0:0', 2);
+            meshes.delete(3);
+            revision++;
+            place();
+            expect(reads.splice(0)).toEqual([2, 3]);
+            expect(meshes.get(3)?.enabled).toBe(true);
+            expect(meshes.get(2)?.color.a).toBe(4);
+
+            cut = new Map(drawn);
             meshes.delete(4);
             revision++;
             place();
