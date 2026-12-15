@@ -9,7 +9,9 @@
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
-import { Camera, MeshRenderer, RuntimeOnly, Transform, getComponent, type MeshRendererData } from '../ecs/component';
+import { Camera, MeshRenderer, RuntimeOnly, Transform, getComponent, isBuiltinComponent,
+    type AnyComponentDef, type MeshRendererData } from '../ecs/component';
+import { ENTITY_CHANGE_NO_COMPONENT } from '../wasm/constants.generated';
 import { ClearFlags, ProjectionType } from '../wasm/wasm.generated';
 import { linearColorSpace, playModeOnly } from '../ecs/env';
 import { Assets } from '../asset/AssetPlugin';
@@ -113,6 +115,27 @@ export function impostorKindKey(mr: MeshRendererData, imp: ImpostorData): string
     return [mr.mesh, mr.material, mr.texture, mr.normalMap, c.r, c.g, c.b, c.a, mr.lit ? 1 : 0, imp.frames, imp.resolution].join('|');
 }
 
+// The query owns active membership (including disabled ancestors). Its array
+// can stay the same across field edits, so also check both producers of writes.
+function atlasInputs(app: App, def: AnyComponentDef, members: readonly Entity[], generation: number) {
+    const world = app.world, registry = world.getCppRegistry(), api = engineApi(app);
+    if (!isBuiltinComponent(def) || !registry?.componentTypeId || !api?.registry_componentMutationRevision) return;
+    const meshType = registry.componentTypeId(MeshRenderer._cppName);
+    const impostorType = registry.componentTypeId(def._cppName);
+    if (!(meshType >= 0 && impostorType >= 0)) return;
+    world.flushEngineStamps();
+    const entities = api.registry_componentMutationRevision(registry, ENTITY_CHANGE_NO_COMPONENT, false);
+    const meshes = api.registry_componentMutationRevision(registry, meshType, false);
+    const impostors = api.registry_componentMutationRevision(registry, impostorType, false);
+    if (!(entities >= 0 && meshes >= 0 && impostors >= 0)) return;
+    // Revisions share a counter within each producer, never across them.
+    const native = Math.max(entities, meshes, impostors);
+    const sdk = Math.max(world.mutationRevision(MeshRenderer, 'write'), world.mutationRevision(MeshRenderer, 'topology'),
+        world.mutationRevision(def, 'write'), world.mutationRevision(def, 'topology'),
+        world.mutationRevision(RuntimeOnly, 'topology'));
+    return { registry, members, generation, native, sdk };
+}
+
 /** @experimental */
 export class ImpostorPlugin implements Plugin {
     name = 'impostor';
@@ -205,6 +228,7 @@ export class ImpostorPlugin implements Plugin {
             busy = false;
         };
 
+        let settled: ReturnType<typeof atlasInputs>;
         const seen = new Set<Entity>();
         const used = new Set<ImpostorKind>();
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
@@ -216,6 +240,12 @@ export class ImpostorPlugin implements Plugin {
             if (state.kinds.size && getDeviceStatus() !== DeviceStatus.Live) return;
             const generation = state.kinds.size ? deviceGeneration() : 0;
             for (const [key, until] of retryAfter) if (frame >= until) retryAfter.delete(key);
+            const members = world.getEntitiesWithComponents([def, MeshRenderer]);
+            const inputs = !busy && !retryAfter.size && members.length
+                ? atlasInputs(app, def, members, generation) : undefined;
+            if (inputs && settled && inputs.registry === settled.registry && members === settled.members
+                && generation === settled.generation && inputs.native === settled.native && inputs.sdk === settled.sdk) return;
+            settled = undefined;
             const compiling = busy && pendingShaders(app) > 0;
             for (const kind of state.kinds.values()) {
                 if (kind.ready || kind.since < 0) continue;
@@ -230,7 +260,7 @@ export class ImpostorPlugin implements Plugin {
             }
             seen.clear();
             used.clear();
-            for (const e of world.getEntitiesWithComponents([def, MeshRenderer])) {
+            for (const e of members) {
                 const imp = world.get(e, def) as ImpostorData;
                 const mr = world.get(e, MeshRenderer) as MeshRendererData;
                 if (!imp.enabled || !mr.enabled || mr.mesh === 0 || world.has(e, RuntimeOnly)) continue;
@@ -254,6 +284,8 @@ export class ImpostorPlugin implements Plugin {
                 handOver(e, null);
                 state.given.delete(e);
             }
+            // A dropped atlas may need to be baked on the next tick after device recovery.
+            if (!busy && !retryAfter.size && used.size === state.kinds.size) settled = inputs;
             // Release only after every old reference has been detached. A pending
             // bake owns its target until finish removes its cameras and copy.
             for (const [key, kind] of state.kinds) {

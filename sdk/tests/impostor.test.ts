@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { bootMockApp } from './helpers/mockApp';
 import { Assets } from '../src/asset/AssetPlugin';
-import { Camera, Impostor, MeshRenderer, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
+import { Camera, Impostor, MeshRenderer, RuntimeOnly, ensureBuiltinComponentsRegistered } from '../src/ecs/component';
 import { linearColorSpace, setLinearColorSpace } from '../src/ecs/env';
 import * as renderer from '../src/render/renderer';
 import { RenderTexture } from '../src/render/renderTexture';
@@ -184,5 +184,58 @@ it('waits for two fresh frames when a device rebuild interrupts the bake', async
     } finally {
         generation.mockRestore();
         create.mockRestore();
+    }
+});
+
+it('skips unchanged atlas inputs but follows SDK writes, native revisions and membership', async () => {
+    const { app, module } = bootMockApp();
+    ensureBuiltinComponentsRegistered();
+    const assign = vi.fn();
+    let nativeRevision = 0;
+    Object.assign(module, { renderer_setImpostorAtlas: assign,
+        registry_componentMutationRevision: (_registry: unknown, id: number) => id === 2 ? nativeRevision : 0 });
+    Object.assign(app.world.getCppRegistry()!, { componentTypeId: (name: string) =>
+        name === 'Impostor' ? 1 : name === 'MeshRenderer' ? 2 : -1 });
+    const create = vi.spyOn(RenderTexture, 'create').mockImplementation(() => ({
+        target: 7, textureId: 12, _generation: renderer.deviceGeneration(),
+    } as ReturnType<typeof RenderTexture.create>));
+    const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
+    const reads = vi.spyOn(app.world, 'get');
+    const tick = async (count = 1) => { for (let i = 0; i < count; i++) await app.tick(1 / 60); };
+    try {
+        app.insertResource(Assets, { readMeshData: async () => ({
+            aabbMin: [-1, -1, -1], aabbMax: [1, 1, 1],
+        }) } as never);
+        app.addPlugin(impostorPlugin);
+        const a = app.world.spawn(), b = app.world.spawn();
+        for (const e of [a, b]) {
+            app.world.insert(e, MeshRenderer, { mesh: 3, enabled: true });
+            app.world.insert(e, Impostor, { enabled: true, frames: 2 });
+        }
+        await tick(6);
+        expect(assign).toHaveBeenCalledWith(a, 12, 2);
+        reads.mockClear();
+        await tick(3);
+        expect(reads).not.toHaveBeenCalledWith(a, MeshRenderer);
+        nativeRevision++;
+        await tick();
+        expect(reads).toHaveBeenCalledWith(a, MeshRenderer);
+        app.world.update(a, MeshRenderer, m => { m.material = 42; });
+        await tick();
+        expect(assign).toHaveBeenLastCalledWith(a, 0, 0);
+        await tick(5);
+        expect(create).toHaveBeenCalledTimes(2);
+        expect(assign).toHaveBeenLastCalledWith(a, 12, 2);
+        app.world.insert(b, RuntimeOnly);
+        await tick();
+        expect(assign).toHaveBeenLastCalledWith(b, 0, 0);
+        app.world.update(a, Impostor, imp => { imp.enabled = false; });
+        await tick();
+        expect(assign).toHaveBeenLastCalledWith(a, 0, 0);
+        expect(release).toHaveBeenCalledTimes(2);
+    } finally {
+        reads.mockRestore();
+        create.mockRestore();
+        release.mockRestore();
     }
 });
