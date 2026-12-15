@@ -2261,10 +2261,10 @@ export interface WebAppOptions {
      */
     colorSpace?: 'gamma' | 'linear';
     /**
-     * The curve the frame applies on its way to the display, once and last. `aces`
-     * engages the capture the way an effect does, so a scene that asks for one goes
-     * through the graph even with an empty stack. Declared by the host for now — it
-     * is not yet a field of the project manifest. See {@link OutputTransform}.
+     * Final display curve, also available in Project Settings under Rendering.
+     * For a backlit 3D scene, pair `colorSpace: 'linear'` with `outputTransform: 'neutral'`
+     * to retain detail in bright skies. Both `neutral` and `aces` capture the frame
+     * even with an empty effect stack. See {@link OutputTransform}.
      */
     outputTransform?: OutputTransform;
     /**
