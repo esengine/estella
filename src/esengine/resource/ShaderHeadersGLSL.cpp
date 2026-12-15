@@ -62,8 +62,8 @@ const char* const kFrameHeader =
     "highp float sceneClipNearZ() { return u_raster.w; }\n"
     "// Where the world's z = 0 is, from the render origin: flat geometry sent as x and y alone stands there.\n"
     "highp float flatPlaneZ() { return -(u_renderOrigin.z + u_renderOriginLow.z); }\n"
-    "// A 2D surface's position as lighting measures it: v_worldPos on that plane. vec3(v_worldPos, 0.0) is the plane only while the\n"
-    "// render origin's z is zero.\n"
+    // A 2D surface's position as lighting measures it: its world xy on that plane. A z of 0 is the plane only while the render
+    // origin's z is zero. A C++ comment, not GLSL text: this header reaches every stage, and stage text is searched by name.
     "highp vec3 planePosition(in highp vec2 p) { return vec3(p, flatPlaneZ()); }\n"
     "// Cancel the eye before adding local detail. sceneDepthRasterClip restores the Z offset.\n"
     "highp vec4 sceneMeshClip(highp mat4 model, highp vec3 local, highp vec4 world) {\n"
