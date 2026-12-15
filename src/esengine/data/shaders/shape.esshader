@@ -12,7 +12,7 @@ out vec4 v_color;
 out vec4 v_shapeInfo;
 
 void main() {
-    gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
+    gl_Position = u_projection * vec4(a_position, flatPlaneZ(), 1.0);
     v_uv = a_texCoord;
     v_color = a_color;
     v_shapeInfo = a_shapeInfo;
@@ -73,7 +73,7 @@ struct VSOut {
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
-    out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
+    out.pos = frame.projection * vec4f(v.a_position, flatPlaneZ(), 1.0);
     out.v_uv = v.a_texCoord;
     out.v_color = v.a_color;
     out.v_shapeInfo = v.a_shapeInfo;

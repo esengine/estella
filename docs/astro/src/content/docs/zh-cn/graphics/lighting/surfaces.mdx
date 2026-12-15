@@ -83,7 +83,7 @@ const applyLit = defineSystem([Query(Mut(Sprite))], (q) => {
 `applyLighting2D` 是不反射的情形。其一般形式通过微表面 BRDF 计算相同的光源，任何 Lit 着色器都可调用：
 
 ```glsl
-highp vec3 P = vec3(v_worldPos, 0.0);
+highp vec3 P = planePosition(v_worldPos);
 highp vec3 lit = applyLightingPBR(
   base.rgb,                 // albedo
   N,                        // 表面法线

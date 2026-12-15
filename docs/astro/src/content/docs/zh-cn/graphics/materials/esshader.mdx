@@ -69,7 +69,7 @@ void main() {
 |---|---|---|
 | `v_color` | `vec4` | 每实例色调（精灵的 `color`）。 |
 | `v_texCoord` | `vec2` | 纹理 UV。 |
-| `v_worldPos` | `highp vec2` | 世界坐标（仅 `Lit` 域）。 |
+| `v_worldPos` | `highp vec2` | 世界坐标（仅 `Lit` 域），从渲染原点量起。光照用的三维点是 `planePosition(v_worldPos)`；不要写 `vec3(v_worldPos, 0.0)`，原点在 z 上移动后它就离开了那个平面。 |
 
 在带第二套 UV 的**网格**上（`MESH_LIGHTMAP` 变体），顶点阶段还会传递 `v_texCoord1`（`vec2`）：即原样的第二套 UV，与引擎由其推导出的光照贴图坐标并列。非烘焙材质可用它读取遮罩或溶解贴图。
 

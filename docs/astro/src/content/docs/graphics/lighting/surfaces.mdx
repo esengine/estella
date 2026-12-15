@@ -95,7 +95,7 @@ each light's direction. Declare the normal texture with `#pragma param … textu
 can be called from any Lit shader:
 
 ```glsl
-highp vec3 P = vec3(v_worldPos, 0.0);
+highp vec3 P = planePosition(v_worldPos);
 highp vec3 lit = applyLightingPBR(
   base.rgb,                 // albedo
   N,                        // surface normal

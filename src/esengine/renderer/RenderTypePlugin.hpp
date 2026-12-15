@@ -444,12 +444,23 @@ inline glm::vec3 rebased(const ecs::Transform& transform) {
     return glm::vec3((glm::dvec3(transform.worldPosition) - origin) + glm::dvec3(transform.worldPositionLow_));
 }
 
+/**
+ * @brief How far a layer with @p parallax is carried by the camera: the world centre it is measured from times what the layer does
+ *        not keep of its own place. The centre the view gives is from the render origin, and the shift is the world's, so the
+ *        origin goes back in first; measured from the origin instead, a layer slid by the origin times (1 - parallax) on a rebase.
+ */
+inline glm::vec2 parallaxShift(const CameraView& camera, const glm::vec2& parallax) {
+    const glm::dvec2 centre = glm::dvec2(camera.parallaxCenter) + glm::dvec2(renderOrigin());
+    return glm::vec2(centre * (glm::dvec2(1.0) - glm::dvec2(parallax)));
+}
+
 inline glm::vec3 parallaxedWorldPosition(ecs::Transform& transform, const glm::vec2& parallax,
                                          const CameraView& camera) {
     transform.ensureDecomposed();
     glm::vec3 position = rebased(transform);
-    position.x += camera.parallaxCenter.x * (1.0f - parallax.x);
-    position.y += camera.parallaxCenter.y * (1.0f - parallax.y);
+    const glm::vec2 shift = parallaxShift(camera, parallax);
+    position.x += shift.x;
+    position.y += shift.y;
     return position;
 }
 

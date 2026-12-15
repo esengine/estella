@@ -362,8 +362,9 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
         glm::vec4 finalColor(tint.r, tint.g, tint.b, tint.a * opacity);
         u32 packedColor = packColor(finalColor);
 
-        f32 parallaxOffsetX = cam.parallaxCenter.x * (1.0f - parallax.x);
-        f32 parallaxOffsetY = cam.parallaxCenter.y * (1.0f - parallax.y);
+        const glm::vec2 shift = parallaxShift(cam, parallax);
+        f32 parallaxOffsetX = shift.x;
+        f32 parallaxOffsetY = shift.y;
         // The layer's own offset rides here rather than in the chunk vertices:
         // those are cached, and this is read every frame, so moving the grid is
         // live in the editor and costs no rebuild.
@@ -434,7 +435,9 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
         // A layer that has not moved draws from strips the GPU holds. A parallax layer places its tiles by where the camera is, which changes
         // every frame it moves, so it keeps the path that builds the vertices each frame; so does a layer being faded, tinted or carried, until
         // it has stood still for a while.
-        const Placement place{adjOriginX, adjOriginY, originX, originY, originOffset.x, originOffset.y, angle, depth, packedColor};
+        // The layer's depth sorts as authored and stands at that z of the world, which the frame draws from the origin.
+        const f32 drawZ = static_cast<f32>(static_cast<f64>(depth) - renderOrigin().z);
+        const Placement place{adjOriginX, adjOriginY, originX, originY, originOffset.x, originOffset.y, angle, drawZ, packedColor};
         constexpr u64 SETTLE_COLLECTS = 30;
         if (layerCache.lastPlacementKnown && !(layerCache.lastPlacement == place)) {
             if (layerCache.movingUntil <= collect_serial_) releaseLayer(layerCache);
@@ -487,9 +490,9 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
                                     const f32 lx = v.position.x + originOffset.x, ly = v.position.y + originOffset.y;
                                     strip_vertices_scratch_.push_back({
                                         angle == 0
-                                            ? glm::vec3{v.position.x + adjOriginX, v.position.y + adjOriginY, depth}
+                                            ? glm::vec3{v.position.x + adjOriginX, v.position.y + adjOriginY, drawZ}
                                             : glm::vec3{originX + parallaxOffsetX + lx * cosAngle - ly * sinAngle,
-                                                        originY + parallaxOffsetY + lx * sinAngle + ly * cosAngle, depth},
+                                                        originY + parallaxOffsetY + lx * sinAngle + ly * cosAngle, drawZ},
                                         packedColor, v.texCoord });
                                 }
                                 for (u32 idx : mesh.indices) strip_indices_scratch_.push_back(baseVertex + idx);
@@ -597,9 +600,9 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
                         const f32 lx = v.position.x + originOffset.x, ly = v.position.y + originOffset.y;
                         slotVertices[si].push_back({
                             angle == 0
-                                ? glm::vec3{v.position.x + adjOriginX, v.position.y + adjOriginY, depth}
+                                ? glm::vec3{v.position.x + adjOriginX, v.position.y + adjOriginY, drawZ}
                                 : glm::vec3{originX + parallaxOffsetX + lx * cosAngle - ly * sinAngle,
-                                            originY + parallaxOffsetY + lx * sinAngle + ly * cosAngle, depth},
+                                            originY + parallaxOffsetY + lx * sinAngle + ly * cosAngle, drawZ},
                             packedColor, v.texCoord });
                     }
                     for (u32 idx : mesh.indices) {

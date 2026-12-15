@@ -19,7 +19,7 @@ out float v_shadow;
 out vec4 v_channel;
 
 void main() {
-    gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
+    gl_Position = u_projection * vec4(a_position, flatPlaneZ(), 1.0);
     v_shadow = a_shadow;
     v_channel = a_channel;
 }
@@ -52,7 +52,7 @@ struct VSOut {
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
-    out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
+    out.pos = frame.projection * vec4f(v.a_position, flatPlaneZ(), 1.0);
     out.v_shadow = v.a_shadow;
     out.v_channel = v.a_channel;
     // Clip y turned over: a target's rows land bottom-up, as GL lays them (see WebGPUDevice::ensurePipeline).

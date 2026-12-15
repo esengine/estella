@@ -838,7 +838,7 @@ out vec2 v_texCoord;
 out vec4 v_channel;
 
 void main() {
-    gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
+    gl_Position = u_projection * vec4(a_position, flatPlaneZ(), 1.0);
     v_texCoord = a_texCoord;
     v_channel = a_channel;
 }
@@ -875,7 +875,7 @@ struct VSOut {
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
-    out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
+    out.pos = frame.projection * vec4f(v.a_position, flatPlaneZ(), 1.0);
     out.v_texCoord = v.a_texCoord;
     out.v_channel = v.a_channel;
 
@@ -1943,7 +1943,7 @@ out vec2 v_last;
 
 void main() {
 #if defined(ES_RC_SCENE) || defined(ES_RC_GLOW)
-    gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
+    gl_Position = u_projection * vec4(a_position, flatPlaneZ(), 1.0);
 #else
     gl_Position = vec4(a_position, 0.0, 1.0);
 #endif
@@ -2206,7 +2206,7 @@ struct VSOut {
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
 #if defined(ES_RC_SCENE) || defined(ES_RC_GLOW)
-    out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
+    out.pos = frame.projection * vec4f(v.a_position, flatPlaneZ(), 1.0);
 #else
     out.pos = vec4f(v.a_position, 0.0, 1.0);
 #endif
@@ -2452,7 +2452,7 @@ out float v_shadow;
 out vec4 v_channel;
 
 void main() {
-    gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
+    gl_Position = u_projection * vec4(a_position, flatPlaneZ(), 1.0);
     v_shadow = a_shadow;
     v_channel = a_channel;
 }
@@ -2485,7 +2485,7 @@ struct VSOut {
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
-    out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
+    out.pos = frame.projection * vec4f(v.a_position, flatPlaneZ(), 1.0);
     out.v_shadow = v.a_shadow;
     out.v_channel = v.a_channel;
 
@@ -2521,7 +2521,7 @@ out vec4 v_color;
 out vec4 v_shapeInfo;
 
 void main() {
-    gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
+    gl_Position = u_projection * vec4(a_position, flatPlaneZ(), 1.0);
     v_uv = a_texCoord;
     v_color = a_color;
     v_shapeInfo = a_shapeInfo;
@@ -2582,7 +2582,7 @@ struct VSOut {
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
-    out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
+    out.pos = frame.projection * vec4f(v.a_position, flatPlaneZ(), 1.0);
     out.v_uv = v.a_texCoord;
     out.v_color = v.a_color;
     out.v_shapeInfo = v.a_shapeInfo;

@@ -12,6 +12,10 @@ namespace esengine::resource {
 // kTimeHeader's twin. Injected into every WGSL stage; the device's explicit
 // layouts make a declared-but-unused block legal, same as GL.
 const char* const kFrameHeaderWGSL =
+    "fn flatPlaneZ() -> f32 {\n"
+    "    return -(frame.renderOrigin.z + frame.renderOriginLow.z);\n"
+    "}\n"
+    "fn planePosition(p : vec2f) -> vec3f { return vec3f(p, flatPlaneZ()); }\n"
     "fn viewDirection(worldPos : vec3f) -> vec3f {\n"
     "    if (frame.camera.w > 0.5) { return normalize(frame.camera.xyz - worldPos); }\n"
     "    return frame.camera.xyz;\n"
@@ -1372,7 +1376,7 @@ fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, r
 #ifdef ES_SURFACE_ONLY
     return albedo;
 #else
-    let P = vec3f(worldPos, 0.0);
+    let P = planePosition(worldPos);
     g_probePos = P;
     var lit = indirectIrradiance(N) * ao;
 #ifndef ES_LIGHT_DIRECT

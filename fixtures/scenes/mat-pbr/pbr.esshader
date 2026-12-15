@@ -21,7 +21,7 @@ out vec4 fragColor;
 // microfacet lobe differs, so the two materials over this shader isolate it.
 void main() {
     vec4 base = texture(u_textures[0], v_texCoord) * v_color;
-    highp vec3 P = vec3(v_worldPos, 0.0);
+    highp vec3 P = planePosition(v_worldPos);
     highp vec3 lit = applyLightingPBR(base.rgb, vec3(0.0, 0.0, 1.0), P, viewDirection(P),
                                       u_metallic, u_roughness, u_specular, 1.0);
     fragColor = vec4(lit, base.a);
@@ -31,7 +31,7 @@ void main() {
 #pragma fragment wgsl
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
     let base = textureSampleLevel(t0, s0, v.v_texCoord, 0.0) * v.v_color;
-    let P = vec3f(v.v_worldPos, 0.0);
+    let P = planePosition(v.v_worldPos);
     let lit = applyLightingPBR(base.rgb, vec3f(0.0, 0.0, 1.0), P, viewDirection(P),
                                mc.u_metallic, mc.u_roughness, mc.u_specular, 1.0);
     return vec4f(lit, base.a);

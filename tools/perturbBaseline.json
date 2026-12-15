@@ -40,12 +40,6 @@
       "origin-xy",
       "origin-z"
     ],
-    "light-cookie": [
-      "origin-z"
-    ],
-    "mat-pbr": [
-      "origin-z"
-    ],
     "mesh-shadow-cascade": [
       "origin-xy",
       "origin-z"
@@ -217,10 +211,6 @@
       "origin-z-back",
       "device"
     ],
-    "parallax-shape": [
-      "origin-xy",
-      "origin-z"
-    ],
     "particle-align-front": [
       "device"
     ],
@@ -243,83 +233,11 @@
       "origin-z-back",
       "device"
     ],
-    "postprocess-lut": [
-      "origin-z"
-    ],
-    "radiance2d": [
-      "origin-z"
-    ],
-    "radiance2d-bounce": [
-      "origin-z"
-    ],
-    "radiance2d-glow": [
-      "origin-z"
-    ],
-    "radiance2d-nobounce": [
-      "origin-z"
-    ],
-    "radiance2d-normal": [
-      "origin-z"
-    ],
-    "radiance2d-offscreen": [
-      "origin-z"
-    ],
-    "radiance2d-smooth": [
-      "origin-z"
-    ],
-    "radiance2d-thin": [
-      "origin-z"
-    ],
-    "radiance2d-tiles": [
-      "origin-z"
-    ],
-    "radiance2d-wall-moves": [
-      "origin-z"
-    ],
     "reflection-probe-ssr": [
       "device"
     ],
-    "shadow-both-kinds": [
-      "origin-z"
-    ],
     "shadow-vertex-displacement": [
       "origin-xy",
-      "origin-z"
-    ],
-    "shadow2d-directional": [
-      "origin-z"
-    ],
-    "shadow2d-hard": [
-      "origin-z"
-    ],
-    "shadow2d-light-cap": [
-      "origin-z"
-    ],
-    "shadow2d-light-moves": [
-      "origin-z"
-    ],
-    "shadow2d-load": [
-      "origin-z"
-    ],
-    "shadow2d-many-occluders": [
-      "origin-z"
-    ],
-    "shadow2d-outline": [
-      "origin-z"
-    ],
-    "shadow2d-point": [
-      "origin-z"
-    ],
-    "shadow2d-self-off": [
-      "origin-z"
-    ],
-    "shadow2d-soft": [
-      "origin-z"
-    ],
-    "shadow2d-split": [
-      "origin-z"
-    ],
-    "shadow2d-turned": [
       "origin-z"
     ],
     "soft-shadow": [
@@ -335,42 +253,6 @@
     ],
     "sun-shadow": [
       "origin-xy",
-      "origin-z"
-    ],
-    "tilemap-flip": [
-      "origin-z"
-    ],
-    "tilemap-hex": [
-      "origin-z"
-    ],
-    "tilemap-lit": [
-      "origin-z"
-    ],
-    "tilemap-material": [
-      "origin-z"
-    ],
-    "tilemap-multiset": [
-      "origin-z"
-    ],
-    "tilemap-oob": [
-      "origin-z"
-    ],
-    "tilemap-shadow2d": [
-      "origin-z"
-    ],
-    "tilemap-shadow2d-hex": [
-      "origin-z"
-    ],
-    "tilemap-shadow2d-iso": [
-      "origin-z"
-    ],
-    "tilemap-spacing": [
-      "origin-z"
-    ],
-    "tilemap-transform": [
-      "origin-z"
-    ],
-    "ysort-on": [
       "origin-z"
     ]
   }

@@ -74,7 +74,7 @@ fragment-only `Unlit` or `Lit` shader receives these varyings:
 |---|---|---|
 | `v_color` | `vec4` | Per-instance tint (the sprite's `color`). |
 | `v_texCoord` | `vec2` | Texture UV. |
-| `v_worldPos` | `highp vec2` | World-space position (`Lit` domain only). |
+| `v_worldPos` | `highp vec2` | World-space position (`Lit` domain only), measured from the render origin. `planePosition(v_worldPos)` is the 3D point lighting uses; write it rather than `vec3(v_worldPos, 0.0)`, which is off the plane once the origin moves in z. |
 
 On a **mesh** with a second UV set (the `MESH_LIGHTMAP` variant), the vertex stage also passes `v_texCoord1` (`vec2`):
 the second UV set as authored, alongside the lightmap coordinates the engine derives from it. A material that is not a
