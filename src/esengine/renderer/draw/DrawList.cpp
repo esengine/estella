@@ -266,6 +266,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
     run_entities_.clear();
     run_first_.clear();
     // Choose the walk once so already ordered lists can still compact in place without a per-command order check.
+    u32 entries = 0, shapeTexels = 0;
     const auto mergeCommands = [&](auto order) {
         constexpr bool usePermutation = decltype(order)::value;
         auto& output = usePermutation ? sorted_scratch_ : commands_;
@@ -349,6 +350,12 @@ void DrawList::finalize(TransientBufferPool& pool) {
                 else if (writeIdx != i) output[writeIdx] = source;
                 DrawCommand& head = output[writeIdx];
                 run_first_.push_back(static_cast<u32>(run_entities_.size()));
+                // A merge may relocate the records, but never changes whether the
+                // head needs an entry. Count here while the draw is already hot.
+                if (readsRecords(head)) {
+                    ++entries;
+                    if (head.morph_index) shapeTexels += 1u + static_cast<u32>(morph_shapes_[head.morph_index - 1].info.x);
+                }
                 head.probe_base = 0;
                 if (head.probe_index != 0) recordProbes(head, 0, head.instance_count, head.probe_index);
                 head.break_reason = blocker;
@@ -374,7 +381,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
 
     merged_away_ = count + premerged_ - merged_draw_calls_;
     // Before the pool uploads: the entries are texels of the same record texture the records are.
-    writeEntries(pool);
+    writeEntries(pool, entries, shapeTexels);
 }
 
 std::span<const Entity> DrawList::runEntities(u32 index) const {
@@ -418,71 +425,50 @@ void DrawList::recordProbes(DrawCommand& cmd, u32 firstInstance, u32 count, u32 
     probe_slots_.insert(probe_slots_.end(), std::min(count, PROBE_MAX_INSTANCES - firstInstance), probe);
 }
 
-void DrawList::writeEntries(TransientBufferPool& pool) {
+void DrawList::writeEntries(TransientBufferPool& pool, u32 entries, u32 shapeTexels) {
     run_length_.assign(merged_draw_calls_, 1u);
     entry_texel_.assign(merged_draw_calls_, 0u);
-    // The runs: draws that differ only by their geometry's range and their records, drawn by one call where the device can. Their
-    // instances share the run's probe block, so a run that carries light holds no more instances than the block does. Decided here,
-    // with the entries, because an entry says where its draw's instances start in that block.
-    if (pool.device().supportsMultiDraw()) {
-        u32 head = 0, instances = 0;
-        bool lit = false;
-        for (u32 i = 0; i < merged_draw_calls_; ++i) {
-            const DrawCommand& cmd = commands_[i];
-            const bool cmdLit = cmd.probe_base != 0;
-            if (i > 0 && run_length_[head] < MULTI_DRAW_MAX && joinsRun(commands_[i - 1], cmd)
-                && !((lit || cmdLit) && instances + cmd.instance_count > PROBE_MAX_INSTANCES)) {
-                ++run_length_[head];
-                run_length_[i] = 0;
-                instances += cmd.instance_count;
-                lit = lit || cmdLit;
-                continue;
-            }
-            head = i;
-            instances = cmd.instance_count;
-            lit = cmdLit;
-        }
-    }
-
-    // One texel per draw that reads records, in draw order so a run's entries follow its head's; then each morphed draw's shapes.
-    u32 entries = 0, shapeTexels = 0;
-    for (u32 i = 0; i < merged_draw_calls_; ++i) {
-        const DrawCommand& cmd = commands_[i];
-        if (!readsRecords(cmd)) continue;
-        ++entries;
-        if (cmd.morph_index > 0) shapeTexels += 1u + static_cast<u32>(morph_shapes_[cmd.morph_index - 1].info.x);
-    }
     if (entries == 0) return;
     // Whole records, so the records written after these still start on one.
     const u32 bytes = (entries + shapeTexels) * 16u;
     const u32 padded = (bytes + MESH_INSTANCE_STRIDE - 1) / MESH_INSTANCE_STRIDE * MESH_INSTANCE_STRIDE;
     u32 offset = 0;
     auto* records = pool.allocMeshRecords(padded, offset);
-    std::memset(records, 0, padded);
+    std::memset(records + bytes, 0, padded - bytes);
     auto* texels = reinterpret_cast<glm::vec4*>(records);
     const u32 first = offset / 16u;
     u32 entry = 0, shapes = entries;
-    for (u32 i = 0; i < merged_draw_calls_;) {
-        const u32 length = std::max(run_length_[i], 1u);
-        u32 runInstance = 0;
-        for (u32 k = 0; k < length; ++k) {
-            const DrawCommand& cmd = commands_[i + k];
-            if (!readsRecords(cmd)) continue;
-            entry_texel_[i + k] = first + entry;
-            glm::vec4& e = texels[entry++];
-            e.x = static_cast<f32>(cmd.vertex_byte_offset / MESH_INSTANCE_STRIDE);
-            e.y = static_cast<f32>(runInstance);
-            runInstance += cmd.instance_count;
-            if (cmd.morph_index > 0) {
-                const MorphConstants& shaped = morph_shapes_[cmd.morph_index - 1];
-                const u32 live = static_cast<u32>(shaped.info.x);
-                e.z = static_cast<f32>(first + shapes);
-                texels[shapes] = shaped.info;
-                std::memcpy(&texels[shapes + 1], shaped.shape, live * sizeof(glm::vec4));
-                shapes += 1u + live;
-            }
+    // Discover runs in draw order as we write the entries. A run shares a probe
+    // block, so the entry needs the number of instances preceding it in that run.
+    const bool multi = pool.device().supportsMultiDraw();
+    u32 head = 0, instances = 0;
+    bool lit = false;
+    for (u32 i = 0; i < merged_draw_calls_; ++i) {
+        const DrawCommand& cmd = commands_[i];
+        if (!readsRecords(cmd)) continue;
+        const bool cmdLit = cmd.probe_base != 0;
+        if (multi && i > 0 && run_length_[head] < MULTI_DRAW_MAX && joinsRun(commands_[i - 1], cmd)
+            && !((lit || cmdLit) && instances + cmd.instance_count > PROBE_MAX_INSTANCES)) {
+            ++run_length_[head];
+            run_length_[i] = 0;
+            lit = lit || cmdLit;
+        } else {
+            head = i;
+            instances = 0;
+            lit = cmdLit;
         }
-        i += length;
+        entry_texel_[i] = first + entry;
+        glm::vec4& e = texels[entry++];
+        e = glm::vec4(static_cast<f32>(cmd.vertex_byte_offset / MESH_INSTANCE_STRIDE), static_cast<f32>(instances), 0, 0);
+        instances += cmd.instance_count;
+        if (cmd.morph_index > 0) {
+            const MorphConstants& shaped = morph_shapes_[cmd.morph_index - 1];
+            const u32 live = static_cast<u32>(shaped.info.x);
+            e.z = static_cast<f32>(first + shapes);
+            texels[shapes] = shaped.info;
+            std::memcpy(&texels[shapes + 1], shaped.shape, live * sizeof(glm::vec4));
+            shapes += 1u + live;
+        }
     }
 }
 

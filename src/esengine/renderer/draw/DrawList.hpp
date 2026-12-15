@@ -337,7 +337,7 @@ private:
     static bool readsRecords(const DrawCommand& cmd);
     void recordProbes(DrawCommand& cmd, u32 firstInstance, u32 count, u32 probe);
     /** The runs, then every record-reading draw's entry and every morphed one's shapes, into the pool's record texture. */
-    void writeEntries(TransientBufferPool& pool);
+    void writeEntries(TransientBufferPool& pool, u32 entries, u32 shapeTexels);
     void stageBlocks(const PerDrawBlockSet& blocks, bool drawRuns);
     /// The sorted order of the last finalize and the keys, in emit order, it was sorted from. The order is a function of the keys alone (ties break on
     /// emit index), and in 2D the key holds no position, so a frame of moving sprites has the keys of the frame before it.

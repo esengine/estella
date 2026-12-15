@@ -15,6 +15,7 @@
 #include "esengine/renderer/draw/BatchBuilder.hpp"
 #include "esengine/renderer/draw/ImmediateDraw.hpp"
 #include "esengine/renderer/draw/DrawList.hpp"
+#include "esengine/renderer/store/InstanceConstants.hpp"
 #include "esengine/renderer/store/MaterialStore.hpp"
 #include "esengine/renderer/rhi/TransientBufferPool.hpp"
 #include "esengine/renderer/rhi/ParticleInstanceData.hpp"
@@ -3407,6 +3408,72 @@ TEST_CASE("probe staging: a multi-draw run preserves the order of lit and unlit 
     CHECK(rows[0].reflection.x == (h.list.command(0).index_offset == 6 ? 5.0f : 0.0f));
     CHECK(rows[1].reflection.x == (h.list.command(1).index_offset == 6 ? 5.0f : 0.0f));
     blocks.shutdown();
+}
+
+TEST_CASE("finalize: sorted transparent entries preserve run offsets, shape addresses and zero padding") {
+    for (bool multi : {false, true}) {
+        Harness h;
+        h.device.multiDrawSupported = multi;
+        MorphConstants morph{};
+        morph.info = {1, 40, 2, 128};
+        morph.shape[0] = {7, 0.25f, 0, 0};
+        const u32 shape = h.list.addMorphShapes(morph);
+        // Two pairs with a non-record draw and a morphed mesh between them.
+        for (u32 key : {5u, 4u, 3u, 2u, 1u, 0u}) {
+            DrawCommand cmd{};
+            cmd.sort_key = key;
+            cmd.blend_mode = BlendMode::Normal;
+            cmd.stage = RenderStage::Transparent;
+            if (key != 2) {
+                cmd.layout_id = LayoutId::MeshInstance;
+                cmd.vertex_buffer = BufferHandle{5};
+                cmd.index_buffer = BufferHandle{6};
+                cmd.instance_count = 1;
+                cmd.instance_stride = MESH_INSTANCE_STRIDE;
+                cmd.vertex_byte_offset = h.pool.allocVertices(LayoutId::MeshInstance, MESH_INSTANCE_STRIDE);
+                if (key == 3) cmd.morph_index = shape;
+            }
+            h.list.push(cmd);
+        }
+        const u32 offset = h.pool.vertexBytesUsed(LayoutId::MeshInstance);
+        h.list.finalize(h.pool);
+        REQUIRE(h.list.commandCount() == 6);
+        REQUIRE(h.pool.vertexBytesUsed(LayoutId::MeshInstance) == offset + MESH_INSTANCE_STRIDE);
+        const auto* entries = reinterpret_cast<const glm::vec4*>(h.pool.vertexData(LayoutId::MeshInstance) + offset);
+        const f32 second = multi ? 1.0f : 0.0f;
+        CHECK(entries[0] == glm::vec4(4, 0, 0, 0));
+        CHECK(entries[1] == glm::vec4(3, second, 0, 0));
+        CHECK(entries[2] == glm::vec4(2, 0, offset / 16 + 5, 0));
+        CHECK(entries[3] == glm::vec4(1, 0, 0, 0));
+        CHECK(entries[4] == glm::vec4(0, second, 0, 0));
+        CHECK(entries[5] == morph.info);
+        CHECK(entries[6] == morph.shape[0]);
+        CHECK(entries[7] == glm::vec4(0));
+    }
+}
+
+TEST_CASE("finalize: transparent run offsets restart at the draw and probe limits") {
+    Harness h;
+    h.device.multiDrawSupported = true;
+    auto mesh = meshKey(5);
+    mesh.instanceStride = MESH_INSTANCE_STRIDE;
+    mesh.blend = BlendMode::Normal;
+    mesh.stage = RenderStage::Transparent;
+    mesh.depthWrite = false;
+    for (u32 i = 0; i < MULTI_DRAW_MAX; ++i) pushMeshInstance(h, mesh, 1.0f);
+    mesh.probeIndex = h.list.addProbe(ProbeConstants{});
+    pushMeshInstance(h, mesh, 1.0f);
+    mesh.probeIndex = 0;
+    pushMeshInstances(h, mesh, PROBE_MAX_INSTANCES - 1, 1.0f, 0.0f);
+    pushMeshInstance(h, mesh, 1.0f);
+    const u32 offset = h.pool.vertexBytesUsed(LayoutId::MeshInstance);
+    h.list.finalize(h.pool);
+    REQUIRE(h.list.commandCount() == MULTI_DRAW_MAX + 3);
+    const auto* entries = reinterpret_cast<const glm::vec4*>(h.pool.vertexData(LayoutId::MeshInstance) + offset);
+    for (u32 i = 0; i < MULTI_DRAW_MAX; ++i) CHECK(entries[i].y == static_cast<f32>(i));
+    CHECK(entries[MULTI_DRAW_MAX].y == 0);
+    CHECK(entries[MULTI_DRAW_MAX + 1].y == 1);
+    CHECK(entries[MULTI_DRAW_MAX + 2].y == 0);
 }
 
 TEST_CASE("finalize: contiguous mesh placements merge without copying records") {
