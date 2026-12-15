@@ -4,6 +4,22 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { skyEffectSource } from '../customSky';
 
+// For an unresolved disc a fixed smoothstep edge still lights half the centre pixel as the radius
+// goes to zero. Spread its angular area over a normalized Gaussian instead. Its per-axis variance
+// combines the pixel filter (0.32 px²) and a uniform disc (r² / 4). Return smoothly to the resolved
+// edge. Sample the halo at the RMS distance across the pixel so its centre also fades with radius.
+const filterSun = (wgsl: boolean) => {
+    const local = wgsl ? 'let' : 'float';
+    return `if (radius < 1.1 * esSkyPixel) {
+            ${local} pixel2 = esSkyPixel * esSkyPixel;
+            ${local} area = radius * radius;
+            ${local} spread = 0.64 * pixel2 + 0.5 * area;
+            ${local} resolved = smoothstep(0.5 * esSkyPixel, 1.1 * esSkyPixel, radius);
+            disc = mix(area / spread * exp(-off * off / spread), disc, resolved);
+            haloOff = mix(sqrt(off * off + pixel2 / 6.0), off, resolved);
+        }`;
+};
+
 const LAYERS = [[70, 0.5, 2.6, 5], [190, 0.42, 0.9, 6], [460, 0.3, 0.3, 4]] as const;
 
 // Use the chord for small sun angles where the cosine rounds to one. A zero pixel
@@ -49,7 +65,9 @@ vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) {
         float radius = radians(u_sunSize) * 0.5;
         float disc = esSkyPixel > 0.0 ? 1.0 - smoothstep(radius - esSkyPixel, radius + esSkyPixel, off)
                                       : 1.0 - step(radius, off);
-        float halo = u_sunGlow * (0.035 / (1.0 + pow(off / (radius * 2.2), 2.4)) + 0.004 / (1.0 + pow(off / (radius * 14.0), 2.0)));
+        float haloOff = off;
+        ${filterSun(false)}
+        float halo = u_sunGlow * (0.035 / (1.0 + pow(haloOff / (radius * 2.2), 2.4)) + 0.004 / (1.0 + pow(haloOff / (radius * 14.0), 2.0)));
         col += sunColor * (disc * 24.0 + halo * 24.0);
     }
     if (u_density <= 0.0 || esSkyPixel <= 0.0) return col;
@@ -100,7 +118,9 @@ fn skyRadiance(dir : vec3f, sun : vec3f, sunColor : vec3f, env : f32) -> vec3f {
         let radius = radians(mc.u_sunSize) * 0.5;
         var disc = 1.0 - step(radius, off);
         if (esSkyPixel > 0.0) { disc = 1.0 - smoothstep(radius - esSkyPixel, radius + esSkyPixel, off); }
-        let halo = mc.u_sunGlow * (0.035 / (1.0 + pow(off / (radius * 2.2), 2.4)) + 0.004 / (1.0 + pow(off / (radius * 14.0), 2.0)));
+        var haloOff = off;
+        ${filterSun(true)}
+        let halo = mc.u_sunGlow * (0.035 / (1.0 + pow(haloOff / (radius * 2.2), 2.4)) + 0.004 / (1.0 + pow(haloOff / (radius * 14.0), 2.0)));
         col = col + sunColor * (disc * 24.0 + halo * 24.0);
     }
     if (mc.u_density <= 0.0 || esSkyPixel <= 0.0) { return col; }

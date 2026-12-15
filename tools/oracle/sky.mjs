@@ -636,6 +636,30 @@ function starfieldNoStars(narrow) {
   return { ...common, expect, about: 'A narrow field of view preserves the soft edge of a small starfield sun' };
 }
 
+function starfieldSubpixelSun(corner) {
+  const id = 'oracle-starfield-subpixel-' + (corner ? 'corner' : 'centre');
+  // Odd and even viewports place the same sun on a pixel centre and a four-pixel junction.
+  const size = corner ? 256 : 257, fov = 60, diameter = 0.064, colour = [1, 0.65, 0.27];
+  const doc = scene(id, () => {
+    const cam = camera({ projectionType: 0, fov, clearFlags: 3 });
+    cam.components[0] = transform([0, 0, 0]);
+    return [cam, sun(sunAim(0, 180), 1, colour, { meshShadows: false }),
+      volume([{ type: 'starfield', enabled: true, uniforms: { u_density: 0, u_sunSize: diameter, u_sunGlow: 0 } }])];
+  });
+  // A unit-integral Gaussian with the variance of the pixel filter and the disc.
+  const radius = diameter * Math.PI / 360 * size / (2 * Math.tan(fov * Math.PI / 360));
+  const variance = 0.32 + radius ** 2 / 4;
+  const flux = Math.PI * radius ** 2 * 24;
+  const expect = [];
+  for (let y = 126; y <= 129; y++) for (let x = 126; x <= 129; x++) {
+    const distance = Math.hypot(x - (size - 1) / 2, y - (size - 1) / 2);
+    const light = flux * Math.exp(-(distance ** 2) / (2 * variance)) / (2 * Math.PI * variance);
+    expect.push({ x: x / (size - 1), y: y / (size - 1), rgb: encodeLinear8(colour.map(c => srgbDecode(c) * light)), tol: 3 });
+  }
+  return { id, doc, width: size, height: size, colorSpace: 'linear', msaa: 1, warm: true, expect,
+    about: 'A subpixel starfield sun distributes its light by angular area without saturating the central pixel' };
+}
+
 function starfieldRolledFootprint() {
   const id = 'oracle-starfield-rolled-footprint';
   const size = 129, centre = (size - 1) / 2, sunX = 114;
@@ -2841,6 +2865,8 @@ export const SKY_SCENES = [
   moonlessStars(true),
   starfieldNoStars(false),
   starfieldNoStars(true),
+  starfieldSubpixelSun(false),
+  starfieldSubpixelSun(true),
   starfieldRolledFootprint(),
   starsAtAltitude(true),
   starsAtAltitude(false),
