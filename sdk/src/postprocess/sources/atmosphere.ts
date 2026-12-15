@@ -1950,7 +1950,7 @@ void main() {
     vec4 geometry;
     float surfaceDepth;
     bool layered = skyFogLayers(v_texCoord, depth, geometry, surfaceDepth);
-    if (!layered && u_skyGeometryOnly > 0.5) { fragColor = geometry; return; }
+    if (!layered && skipSingleLayerFog(geometry)) { fragColor = geometry; return; }
     // fogLayer is called from one place, in a loop over the layers: D3D's compiler (ANGLE on Windows) inlines every call,
     // and with its march written out three times the program took a minute or more to link, fogged nothing meanwhile and
     // held every pass fused after it.

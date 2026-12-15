@@ -364,7 +364,7 @@ void main() {
         fragColor = compositeSkyFog(surface, geometry.a, skyColor, src.a);
         return;
     }
-    if (u_skyGeometryOnly > 0.5) { fragColor = geometry; return; }
+    if (skipSingleLayerFog(geometry)) { fragColor = geometry; return; }
     vec4 fog = fogAtDepth(depth);
     fragColor = vec4(esFitHDRTarget(src.rgb * fog.a + fog.rgb), src.a);
 }

@@ -869,6 +869,34 @@ function skyAmbientSceneSun(refused) {
     : 'Diffuse sky lighting uses the same retained directional light as the rendered sky when the loop fills' };
 }
 
+function upscaledFogRidge(froxel) {
+  const id = froxel ? 'oracle-upscaled-fog-ridge-froxel' : 'oracle-upscaled-fog-ridge';
+  const paint = froxel ? [1, 1, 1] : [0, 0, 0];
+  const density = froxel ? 0.02 : 0.05;
+  const fog = froxel
+    ? { type: 'froxelFog', enabled: true, uniforms: { u_density: density, u_far: 1500, u_blend: 1 } }
+    : { type: 'heightFog', enabled: true, uniforms: {
+        u_density: density, u_heightFalloff: 0, u_skyFog: 1, u_skyFogDistance: 1500, u_inscatter: 0, u_volumetric: 0,
+      }, colors: { u_fogColor: { r: 1, g: 1, b: 1, a: 1 } } };
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }),
+    mesh('Ridge', 'cube', [-50, 0, -1500], [1, 2, 0.1], paint, { lit: false }),
+    mesh('Near marker', 'cube', [-70, 0, -6], [0.2, 0.2, 0.02], paint, { lit: false }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunBrightness: 0 } }, fog]),
+  ]);
+  doc.entities[0].components[0] = transform([0, 0, 0]);
+  // At least 29 optical depths hide the ridge. The near marker still shows through five units of fog.
+  const output = distance => {
+    const transmission = Math.exp(-density * distance);
+    return encodeLinear8(pbrNeutral(paint.map(c => c * transmission + (1 - c) * (1 - transmission))));
+  };
+  const expect = [-6, -2, -1, 0, 1, 5].map(dx => ({ x: (SIZE / 2 + dx) / (SIZE - 1), y: 0.5, rgb: output(1495), tol: 3 }));
+  expect.push({ x: 0.15, y: 0.5, rgb: output(5), tol: 3 });
+  return { id, doc, colorSpace: 'linear', outputTransform: 'neutral', warm: true, steps: 12, msaa: 1, expect,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { renderScale: 0.75, skipEffects: [] } } },
+    about: 'Upscaling and tone mapping keep a fully fogged silhouette invisible against the same fog on the sky' };
+}
+
 function backlitRidge(mode = 'clear') {
   const id = `oracle-sky-backlit-ridge${mode === 'clear' ? '' : `-${mode}`}`;
   const withShoulder = mode === 'shoulder';
@@ -3038,6 +3066,8 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-sun-glow-low', elevation: 14, azimuth: 40, pitch: 14, yaw: 220, intensity: 0.06, sunBrightness: 1, glow: true, disc: false }),
   backlitRidge(),
   backlitRidge('fog'),
+  upscaledFogRidge(false),
+  upscaledFogRidge(true),
   backlitRidge('shoulder'),
   perspectiveBacklitRidge(),
   perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-wide' }),

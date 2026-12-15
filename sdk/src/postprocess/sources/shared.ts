@@ -540,6 +540,12 @@ bool skyFogLayers(vec2 uv, float depth, out vec4 geometry, out float surfaceDept
     return true;
 }
 
+// A later filter can mix an opaque texel with sky. Its stored surface must match
+// the fogged composite or tone mapping will reveal the pre-fog silhouette.
+bool skipSingleLayerFog(vec4 geometry) {
+    return u_skyGeometryOnly > 0.5 && geometry.a < ${SCENE_FULL_COVERAGE_ALPHA};
+}
+
 vec4 compositeSkyFog(vec3 surface, float coverage, vec3 sky, float alpha) {
     vec3 combined = surface + sky;
     // Keep the geometry and the composite on the same scale so the next effect can subtract the geometry to recover the sky.
