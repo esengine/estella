@@ -9,8 +9,8 @@
  * after), and steps a RippleField through the same frames with the same disturbance: their heights must agree within the precision a
  * half float carries, RMS within RMS_TOL and every cell within MAX_TOL of the reference's peak.
  *
- *   node tools/water-ripple-gpu.mjs --write     writes the scene into fixtures/scenes/water-ripples/
- *   node tools/water-ripple-gpu.mjs [--backend webgpu] [--no-build]
+ *   node tools/water-ripple-gpu.mjs --write     writes the scenes into fixtures/scenes/water-ripples/
+ *   node tools/water-ripple-gpu.mjs [--backend webgpu] [--no-build] [--headless] [--long-view]
  */
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,14 +18,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { ROOT } from './lib/repo.mjs';
-import { runElectron } from './lib/electronRun.mjs';
 import { runTool } from './lib/runTool.mjs';
 
 const DIR = path.join(ROOT, 'fixtures', 'scenes', 'water-ripples');
 const N = 64, SIZE = 2000, SPEED = 600, DAMPING = 0.8, FOAM_FADE = 0.4;
-/** The disturbance: x, z, radius, strength (a dip of 30 cm over 1.5 m). */
-const DROP = [100, -50, 150, -30];
-const STEPS = 40;
+const longView = process.argv.includes('--long-view');
+/** The disturbance: x, z, radius, strength. */
+const DROP = longView ? [0, -1220, 140, -40] : [100, -50, 150, -30];
+const STEPS = longView ? 13 : 40;
 /** A half float holds about three decimal digits, and forty steps of the scheme carry its rounding along: measured 1.1% and 5.4%. */
 const RMS_TOL = 0.02, MAX_TOL = 0.08;
 
@@ -36,14 +36,23 @@ const tf = (p, r) => ({ type: 'Transform', data: { position: { x: p[0], y: p[1],
 if (process.argv.includes('--write')) {
   const down = { x: Math.sin((-89.9 * Math.PI) / 360), y: 0, z: 0, w: Math.cos((-89.9 * Math.PI) / 360) };
   mkdirSync(DIR, { recursive: true });
-  writeFileSync(path.join(DIR, 'ocean.esscene'), JSON.stringify({ version: 4, name: 'water-ripples', entities: [
+  const ocean = { version: 4, name: 'water-ripples', entities: [
     ent('Camera', [tf([0, 2500, 0], down), { type: 'Camera', data: { projectionType: 0, fov: 50, nearPlane: 5, farPlane: 20000, isActive: true, priority: 0 } }]),
     ent('Sun', [tf([0, 0, 0], { x: -0.403, y: 0.2725, z: 0.1271, w: 0.8644 }), { type: 'Light', data: { type: 1, color: { r: 1, g: 1, b: 1, a: 1 }, intensity: 3, enabled: true } }]),
     ent('Zone', [tf([0, 0, 0]), { type: 'WaterZone', data: { sizeX: 4000, sizeZ: 4000, resolution: 128, waveLength: 600, surf: 0, ripples: N, rippleSize: SIZE,
       rippleSpeed: SPEED, rippleDamping: DAMPING, foamFade: FOAM_FADE, farDistance: false } }]),
     ent('Sea', [tf([0, 0, 0]), { type: 'WaterBody', data: { form: 0, waveHeight: 20, affectsTerrain: false } }]),
-  ] }, null, 1) + '\n');
-  console.log(`water-ripple-gpu: wrote the scene into ${path.relative(ROOT, DIR)}`);
+  ] };
+  const write = name => writeFileSync(path.join(DIR, name + '.esscene'), JSON.stringify(ocean, null, 1) + '\n');
+  write('ocean');
+  // The centre ray hits z = -700 * sqrt(3). The projected far face rounds to infinity in float32.
+  const [transform, camera] = ocean.entities[0].components;
+  transform.data.position.y = 700;
+  transform.data.rotation = { x: Math.sin(-Math.PI / 12), y: 0, z: 0, w: Math.cos(Math.PI / 12) };
+  camera.data.farPlane = 1e9;
+  ocean.entities[3].components[1].data.waveHeight = 0;
+  write('long-view');
+  console.log(`water-ripple-gpu: wrote both scenes into ${path.relative(ROOT, DIR)}`);
   process.exit(0);
 }
 
@@ -57,16 +66,28 @@ try {
   await build({ entryPoints: [path.join(ROOT, 'sdk/src/water/ripples.ts')], bundle: true, format: 'esm', platform: 'node', outfile: reference, logLevel: 'warning' });
   const { RippleField } = await import(pathToFileURL(reference).href);
 
-  const r = runElectron(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 240000, env: {
+  const run = process.argv.includes('--headless')
+    ? (args, opts) => runTool(process.execPath, args, { ...opts, env: { ...process.env, ...opts.env } })
+    : (await import('./lib/electronRun.mjs')).runElectron;
+  const r = run(['tools/render-host/run.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 240000, env: {
     ESTELLA_VERIFY_HOST: 'engine', ESTELLA_VERIFY_TIMEOUT_MS: '200000', ESTELLA_VERIFY_BACKEND: backend,
-    ESTELLA_VERIFY_SCENE: '/scenes/water-ripples/ocean.esscene', ESTELLA_VERIFY_W: '320', ESTELLA_VERIFY_H: '320',
-    ESTELLA_VERIFY_STEPS: String(STEPS), ESTELLA_VERIFY_WARM: '1', ESTELLA_VERIFY_OUT: path.join(work, 'frame.png'),
+    ESTELLA_VERIFY_SCENE: longView ? '/scenes/water-ripples/long-view.esscene' : '/scenes/water-ripples/ocean.esscene', ESTELLA_VERIFY_W: '320', ESTELLA_VERIFY_H: '320',
+    ESTELLA_VERIFY_STEPS: String(STEPS), ESTELLA_VERIFY_WARM: '150000', ESTELLA_VERIFY_OUT: path.join(work, 'frame.png'),
     ESTELLA_VERIFY_WATER_DISTURB: JSON.stringify(DROP), ESTELLA_VERIFY_WATER_PROBE: '[[0,0]]' } });
   const text = `${r.stdout}${r.stderr}`;
+  if (r.status !== 0) throw new Error(text.slice(-2000));
   const at = Number(text.match(/\[verify:water-disturb\] (-?\d+)/)?.[1]);
   const gpu = JSON.parse(text.match(/\[verify:water-ripples\] (.*)/)?.[1] ?? 'null');
   if (!gpu || !(at > 0)) throw new Error(`no ripples read back (disturbance taken in frame ${at}):\n${text.slice(-2000)}`);
 
+  if (gpu.n !== N || gpu.size !== SIZE || gpu.heights.length !== N * N || !gpu.heights.every(Number.isFinite)) {
+    throw new Error('invalid ripple grid readback');
+  }
+  if (longView) {
+    const cell = SIZE / N;
+    const expectedZ = Math.round(-0.8 * SIZE / cell) * cell; // half the window plus the 30% forward limit
+    if (gpu.originZ !== expectedZ) throw new Error(`ripple window starts at ${gpu.originZ}, expected ${expectedZ}`);
+  }
   const field = new RippleField(gpu.n, gpu.size);
   field.originX = gpu.originX;
   field.originZ = gpu.originZ;

@@ -7,8 +7,8 @@
  *          matches the shader, so {@link Waters.sample} answers for the surface on screen.
  */
 import { EditorView } from '../camera/EditorView';
-import { renderViewpoint } from '../camera/RenderViewpoint';
-import { oceanDetailCentre } from './oceanDetailCentre';
+import { renderViewpoint, type Viewpoint } from '../camera/RenderViewpoint';
+import { oceanDetailCentre, rippleWindowCentre } from './oceanDetailCentre';
 import type { WaterQueryData } from './waterQuery';
 import { riverBedModifiers } from './riverBed';
 import { BLEND_ADDITIVE, BLEND_ALPHA, BLEND_MAX, BLEND_MIN, ChannelFalloff, FALLOFF_ANGLE, FALLOFF_WIDTH, islandModifier, lakeChannelModifier, lakeFloorModifier, type ChannelSettings, type OutlineSpace } from './landShape';
@@ -72,7 +72,6 @@ import {
     type ZonePixels, type ZoneRanges,
 } from './zone';
 import { Quality } from '../render/qualityRuntime';
-import { invertMatrix4 } from '../math/mat4';
 import { DEFAULT_PRECIPITATION_RING, PRECIPITATION_CELL_METRES, PRECIPITATION_LAYERS, currentPrecipitation, precipitationDensity } from '../render/precipitation';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 import { splitOpticalRect, WaterOpticalField, type OpticalField, type CausticBodies } from './opticalField';
@@ -1110,8 +1109,8 @@ export class WaterPlugin implements Plugin {
             const detail = view && ocean && single
                 ? oceanDetailCentre(origin, view.forward, ocean.level) : [origin[0], origin[2]] as const;
             app.measureFrameScope('water.ripples', () => {
-                const zoneRipples = this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
-                const rainRipples = this.rainRipple(app, eye, app.getResource(Time).delta);
+                const zoneRipples = this.ripple(app, inputs.zone, view, app.getResource(Time).delta);
+                const rainRipples = this.rainRipple(app, view, app.getResource(Time).delta);
                 this.shareSurface(app, zoneRipples, rainRipples, inputs.zone, origin, detail, app.getResource(Time).delta);
             });
             if (!app.hasResource(Assets)) return;
@@ -1760,7 +1759,7 @@ export class WaterPlugin implements Plugin {
      * step it, then tells the Water shader where its window lies; shareRipples points it at the state they end on. Ripples are drawn, so a
      * host that draws nothing keeps none. True where the grid was stepped this frame.
      */
-    private ripple(app: App, zone: WaterZoneData, eye: [number, number, number] | null, dt: number): boolean {
+    private ripple(app: App, zone: WaterZoneData, view: Viewpoint | null, dt: number): boolean {
         const waters = this.waters_;
         const s = this.surface_;
         if (zone.ripples <= 0 || waters.quality.rippleCells <= 0 || !s || !s.instance || !app.hasResource(Assets)) { this.dropRipples(); return false; }
@@ -1774,7 +1773,7 @@ export class WaterPlugin implements Plugin {
         }
         const field = waters.ripples_;
         if (!field.usable) return false;
-        if (eye) { const [cx, cz] = this.rippleCentre(app, eye, field.size); field.recenter(cx, cz); }
+        if (view) this.centreRipples(field, view);
         // The most height a cell holds either way: twice the tallest waves, or a fiftieth of the window where the water is calm.
         field.limit = Math.max((waters.field_ ? waters.field_.ranges().amp : 0) * weatherWaves() * 2, zone.rippleSize * 0.02);
         const set = (name: string, value: number | { x: number; y: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
@@ -1795,13 +1794,13 @@ export class WaterPlugin implements Plugin {
      * land in it this frame put in as small dents (as many as the precipitation lattice lets fall there, at random places), spread by
      * the wave equation at the ring's speed and gone in its life. Rings that meet add and cancel, and run on past each other.
      */
-    private rainRipple(app: App, eye: [number, number, number] | null, dt: number): boolean {
+    private rainRipple(app: App, view: Viewpoint | null, dt: number): boolean {
         const waters = this.waters_;
         const s = this.surface_;
         const precipitation = currentPrecipitation();
         const intensity = precipitation?.intensity ?? rainOnWater();
         const n = Math.min(waters.quality.rippleCells * RAIN_RIPPLE_CELLS_PER_RIPPLE_CELL, RAIN_RIPPLE_MOST_CELLS);
-        if (!(intensity > 0) || n < 8 || !eye || !s || !s.instance) { this.dropRainRipples(); return false; }
+        if (!(intensity > 0) || n < 8 || !view || !s || !s.instance) { this.dropRainRipples(); return false; }
         const unit = worldUnitsPerMeter();
         const size = n * RAIN_RIPPLE_CELL_METRES * unit;
         if (!waters.rainRipples_ || waters.rainRipples_.n !== n || waters.rainRipples_.size !== size) {
@@ -1811,8 +1810,7 @@ export class WaterPlugin implements Plugin {
         }
         const field = waters.rainRipples_;
         if (!field.usable) return false;
-        const [cx, cz] = this.rippleCentre(app, eye, field.size);
-        field.recenter(cx, cz);
+        this.centreRipples(field, view);
         const [speed, life, , strength] = precipitation?.ring ?? DEFAULT_PRECIPITATION_RING;
         const depth = RAIN_DROP_DEPTH_METRES * unit * Math.max(strength, 0);
         field.limit = Math.max(depth * RAIN_RIPPLE_LIMIT, 1e-6);
@@ -2106,36 +2104,12 @@ export class WaterPlugin implements Plugin {
         this.waters_.rainRipples_ = null;
     }
 
-    /**
-     * Where the ripple window is centred: from the point under the eye toward where the view looks onto the water, by at most 0.3 of
-     * the window, so what is near stays in it and what the camera looks at is in it too. A camera looking at the horizon from a shore
-     * would otherwise keep its ripples behind it.
-     */
-    private rippleCentre(app: App, eye: [number, number, number], size: number): [number, number] {
-        const camera = app.hasResource(UICameraInfo) ? app.getResource(UICameraInfo) : null;
-        if (!camera?.valid) return [eye[0], eye[2]];
-        const inv = invertMatrix4(camera.viewProjection, this.rippleInverse_);
-        const at = (z: number): [number, number, number] => {
-            const w = inv[11]! * z + inv[15]!;
-            return [(inv[8]! * z + inv[12]!) / w, (inv[9]! * z + inv[13]!) / w, (inv[10]! * z + inv[14]!) / w];
-        };
-        const near = at(-1), far = at(1);
-        const level = this.waters_.field_?.sample(eye[0], eye[2])?.height ?? 0;
-        const dy = far[1] - near[1];
-        let hx = far[0] - near[0], hz = far[2] - near[2];
-        // Where the middle of the view meets the water's rest plane; looking level or up, as far along the view as the window allows.
-        if (dy < 0 && near[1] > level) {
-            const t = (near[1] - level) / -dy;
-            hx = near[0] + hx * t - eye[0];
-            hz = near[2] + hz * t - eye[2];
-        }
-        const reach = Math.hypot(hx, hz), most = size * 0.3;
-        if (!(reach > 1e-6)) return [eye[0], eye[2]];
-        const k = Math.min(reach, most) / reach;
-        return [eye[0] + hx * k, eye[2] + hz * k];
+    private centreRipples(field: GpuRipples, view: Viewpoint): void {
+        const { position, forward } = view;
+        const level = this.waters_.field_?.sample(position.x, position.z)?.height ?? 0;
+        const [x, z] = rippleWindowCentre(position, forward, level, field.size);
+        field.recenter(x, z);
     }
-
-    private readonly rippleInverse_ = new Float32Array(16);
 
     private dropRipples(): void {
         const s = this.surface_;
