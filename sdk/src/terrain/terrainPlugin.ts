@@ -2017,7 +2017,7 @@ export class TerrainPlugin implements Plugin {
         }
         // Only clip extra detail when this footprint covers every view of the cut.
         const zoomBounds = !others?.length && eye?.aspect && eye.far && fov && perspectiveLodRangeScale(fov) > 1
-            ? terrainZoomBounds(lodEye, eye.forward, fov, eye.aspect, eye.far, source.minHeight, source.maxHeight)
+            ? terrainZoomBounds(lodEye, eye.forward, fov, eye.aspect, eye.far, source.minHeight, source.maxHeight, eye.right)
             : undefined;
         const fitted = this.cutOf(built, source, lodEye, others?.map(view => view.eye), fov, zoomBounds);
         if (fitted.share < 1 && !built.fitSaid) {

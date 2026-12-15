@@ -27,6 +27,24 @@ function finiteTerrainShadow() {
     about: 'Only the visible footprint of a finite terrain projects a shadow onto the receiver' };
 }
 
+function terrainZoomBudget() {
+  const id = 'oracle-terrain-zoom-budget', width = 640, height = 360;
+  const { doc } = proceduralTerrainLodLighting();
+  doc.name = id;
+  const [pose, lens] = doc.entities[0].components;
+  pose.data.position = { x: 10, y: 600, z: 1250 };
+  pose.data.rotation = axisAngle([1, 0, 0], -25);
+  Object.assign(lens.data, { projectionType: 0, fov: 12, nearPlane: 1, farPlane: 3500 });
+  Object.assign(doc.entities[3].components[1].data, { drawDistance: 4096, detail: 2.5 });
+  // Sample the ridges resolved by the same low profile with room for the full cut (2048 atlas).
+  const points = [[107, 241, [254, 189, 121]], [189, 108, [255, 198, 125]], [276, 207, [255, 204, 130]],
+    [419, 183, [255, 207, 132]], [564, 103, [255, 199, 127]]];
+  return { id, doc, width, height, colorSpace: 'linear', msaa: 1, warm: true, steps: 220,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainAtlasSize: 1024 } } },
+    expect: points.map(([x, y, rgb]) => ({ x: x / (width - 1), y: y / (height - 1), rgb, tol: 8 })),
+    about: 'A zoomed oblique camera keeps visible ridge detail under a small terrain page budget' };
+}
+
 function terrainPerspectiveZoom() {
   const id = 'oracle-terrain-perspective-zoom';
   const { doc, quality } = proceduralTerrainLodLighting();
@@ -167,7 +185,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';

@@ -25,6 +25,8 @@ export interface Viewpoint {
     orthoHalfDepth?: number;
     /** The world-space direction of the centre ray for either projection. */
     forward: Vec3;
+    /** Screen right, including roll, for bounding the visible perspective footprint. */
+    right?: Vec3;
 }
 
 interface ResolvedViewpoint extends Viewpoint {
@@ -69,9 +71,9 @@ export function renderViewpoint(app: App): Viewpoint | null {
         const view = app.getResource(EditorView);
         const position = editorViewpoint(view);
         if (position) {
-            const forward = editorViewBasis(view).forward;
+            const { forward, right } = editorViewBasis(view);
             const resolved = app.hasResource(RenderViewpoint) ? app.getResource(RenderViewpoint) : null;
-            return view.perspective ? { position, forward, perspective: true, fov: view.fov,
+            return view.perspective ? { position, forward, right, perspective: true, fov: view.fov,
                 aspect: resolved?.camera === undefined ? resolved?.aspect : undefined, far: editorViewClipFar(view) }
                 : { position, forward, perspective: false, orthoHalfHeight: view.orthoSize, orthoHalfDepth: editorViewClipFar(view) };
         }

@@ -99,11 +99,13 @@ function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: numbe
     return balanceTerrainCut(selection, out, budget);
 }
 
-/** Conservative footprint of the perspective frustum clipped to the terrain height slab.
- * Enclose each cross section in its circumscribed circle so camera roll cannot clip a corner. */
+/** Bound the extra zoom detail by the perspective frustum inside the terrain height slab. */
 export function terrainZoomBounds(eye: TerrainLodEye, forward: Vec3, fov: number, aspect: number, far: number,
-                                  minHeight: number, maxHeight: number): TerrainBounds {
-    const spread = Math.tan(fov * Math.PI / 360) * Math.hypot(1, aspect);
+                                  minHeight: number, maxHeight: number, right?: Vec3): TerrainBounds {
+    const half = Math.tan(fov * Math.PI / 360);
+    if (right) return clippedZoomBounds(eye, forward, right, half * aspect, half, far, minHeight, maxHeight);
+    // Without roll information any corner can be on the circumscribed circle.
+    const spread = half * Math.hypot(1, aspect);
     const vertical = spread * Math.sqrt(Math.max(0, 1 - forward.y ** 2));
     let end = far;
     if (forward.y < -vertical) end = Math.min(end, (eye[1] - minHeight) / (-forward.y - vertical));
@@ -113,6 +115,40 @@ export function terrainZoomBounds(eye: TerrainLodEye, forward: Vec3, fov: number
     const pad = end * spread;
     return [Math.min(eye[0], x - pad), Math.min(eye[2], z - pad),
         Math.max(eye[0], x + pad), Math.max(eye[2], z + pad)];
+}
+
+// The extrema are vertices of the clipped pyramid: the eye, the four far
+// corners and intersections of its eight edges with the two height planes.
+// Keep the apex instead of clipping at near so the result stays conservative.
+function clippedZoomBounds(eye: TerrainLodEye, f: Vec3, r: Vec3, width: number, height: number,
+                           far: number, low: number, high: number): TerrainBounds {
+    const ux = r.y * f.z - r.z * f.y, uy = r.z * f.x - r.x * f.z, uz = r.x * f.y - r.y * f.x;
+    const bottom = low - eye[1], top = high - eye[1];
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    const include = (x: number, z: number) => {
+        minX = Math.min(minX, x);
+        minZ = Math.min(minZ, z);
+        maxX = Math.max(maxX, x);
+        maxZ = Math.max(maxZ, z);
+    };
+    if (bottom <= 0 && top >= 0) include(0, 0);
+    const edge = (x: number, y: number, z: number, dx: number, dy: number, dz: number) => {
+        if (dy === 0) return;
+        const a = (bottom - y) / dy, b = (top - y) / dy;
+        if (a >= 0 && a <= far) include(x + dx * a, z + dz * a);
+        if (b >= 0 && b <= far) include(x + dx * b, z + dz * b);
+    };
+    for (let i = 0; i < 4; i++) {
+        const w = i & 1 ? width : -width, h = i & 2 ? height : -height;
+        const dx = f.x + w * r.x + h * ux, dy = f.y + w * r.y + h * uy, dz = f.z + w * r.z + h * uz;
+        edge(0, 0, 0, dx, dy, dz);
+        const x = far * dx, y = far * dy, z = far * dz;
+        if (y >= bottom && y <= top) include(x, z);
+        // A thin slab can cut the far face without containing any far corner.
+        if (w < 0) edge(x, y, z, 2 * width * r.x, 2 * width * r.y, 2 * width * r.z);
+        if (h < 0) edge(x, y, z, 2 * height * ux, 2 * height * uy, 2 * height * uz);
+    }
+    return [eye[0] + minX, eye[2] + minZ, eye[0] + maxX, eye[2] + maxZ];
 }
 
 /**

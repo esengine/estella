@@ -10,6 +10,54 @@ const covers = (nodes: TerrainNode[], x: number, z: number): number =>
     nodes.filter((n) => x >= n.x0 && x < n.x0 + n.size && z >= n.z0 && z < n.z0 + n.size).length;
 
 describe('the ground\'s quadtree', () => {
+    it('spends a small atlas on the sloping camera footprint instead of the ground below the eye', () => {
+        const eye = [10, 600, 1250] as const;
+        const pitch = 25 * Math.PI / 180, c = Math.cos(pitch), s = Math.sin(pitch);
+        const t = Math.tan(Math.PI / 30);
+        const bounds = terrainZoomBounds(eye, { x: 0, y: -s, z: -c }, 12, 16 / 9, 3500, 0, 100, { x: 1, y: 0, z: 0 });
+        // The top edge meets the lowest terrain furthest away. The bottom edge hits the hilltops first.
+        const end = 600 / (s - c * t), start = 500 / (s + c * t);
+        expect(bounds[0]).toBeCloseTo(10 - end * t * 16 / 9);
+        expect(bounds[1]).toBeCloseTo(1250 - end * (c + s * t));
+        expect(bounds[3]).toBeCloseTo(1250 - start * (c - s * t));
+        const fit = fitRange(share => ({
+            leafSize: 128, levels: 6, range0: 400 * Math.tan(Math.PI / 6) / t * share,
+            bounds: null, reach: 4096, minHeight: 0, maxHeight: 100, zoom: { bounds, baseRange: 400 * share },
+        }), ...eye, 191);
+        expect(fit.nodes.length).toBeLessThanOrEqual(191);
+        expect(covers(fit.nodes.filter(n => n.level === 0), 10, 0)).toBe(1);
+        expect(covers(fit.nodes, 10, 1250)).toBe(1);
+    });
+
+    it('clips far edges when a rolled perspective view straddles a thin height slab', () => {
+        const s = Math.SQRT1_2;
+        const bounds = terrainZoomBounds([0, 0, 0], { x: 0, y: 0, z: -1 }, 40, 2, 100, -1, 1, { x: s, y: s, z: 0 });
+        // Neither far corner is in the slab. At y = 0, the vertical FOV limits the rotated diamond.
+        const extent = Math.SQRT2 * 100 * Math.tan(Math.PI / 9) + 1;
+        expect(bounds[0]).toBeCloseTo(-extent);
+        expect(bounds[2]).toBeCloseTo(extent);
+        expect(bounds[1]).toBeCloseTo(-100);
+        expect(bounds[3]).toBeCloseTo(0);
+    });
+
+    it('keeps the ordinary ground cut when a zoomed camera looks entirely above the terrain', () => {
+        const eye = [0, 80, 0] as const;
+        const bounds = terrainZoomBounds(eye, { x: 0, y: 0.6, z: -0.8 }, 12, 2, 1000, 0, 50, { x: 1, y: 0, z: 0 });
+        const zoom = { bounds, baseRange: area.range0 };
+        expect(selectNodes({ ...area, range0: 800, zoom }, ...eye)).toEqual(selectNodes(area, ...eye));
+    });
+
+    it('preserves the rolled footprint when the terrain is far from the world origin', () => {
+        const x = 2 ** 29, z = -x;
+        // Looking straight down with 90 degrees of roll exchanges the landscape frame's two extents.
+        const bounds = terrainZoomBounds([x, 500, z], { x: 0, y: -1, z: 0 }, 30, 2, 800, 0, 100, { x: 0, y: 0, z: 1 });
+        const half = 500 * Math.tan(Math.PI / 12);
+        expect(bounds[0] - x).toBeCloseTo(-half, 5);
+        expect(bounds[1] - z).toBeCloseTo(-2 * half, 5);
+        expect(bounds[2] - x).toBeCloseTo(half, 5);
+        expect(bounds[3] - z).toBeCloseTo(2 * half, 5);
+    });
+
     it('limits extra zoom detail to the visible slab while retaining balanced coverage', () => {
         const eye = [0, 850, 0] as const;
         const bounds = terrainZoomBounds(eye, { x: 0, y: -1, z: 0 }, 12, 2, 5000, 0, 100);

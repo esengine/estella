@@ -92,6 +92,7 @@ interface CameraInfo {
     perspective: boolean;
     fov: number;
     forward: Vec3;
+    right?: Vec3;
     orthoVerticalSpan: number;
     clipNear: number;
     clipFar: number;
@@ -429,6 +430,7 @@ export function buildCameraInfo(
     cam.perspective = pov.projection === ProjectionType.Perspective;
     cam.fov = pov.fov;
     cam.forward = { x: -view[2], y: -view[6], z: -view[10] };
+    cam.right = cam.perspective ? { x: view[0], y: view[4], z: view[8] } : undefined;
     cam.orthoVerticalSpan = Math.abs(view[4]) * halfW + Math.abs(view[5]) * halfH;
     cam.clipNear = clipNear;
     cam.clipFar = clipFar;
@@ -879,7 +881,7 @@ function cameraViewpoint(camera: CameraInfo): Viewpoint {
         forward: camera.forward,
         perspective: camera.perspective,
         ...(camera.perspective ? {
-            fov: camera.fov, aspect: Math.max(1, camera.viewport.w) / Math.max(1, camera.viewport.h), far: camera.clipFar,
+            right: camera.right, fov: camera.fov, aspect: Math.max(1, camera.viewport.w) / Math.max(1, camera.viewport.h), far: camera.clipFar,
         } : { orthoHalfHeight: camera.halfH, orthoHalfDepth: camera.clipFar }),
     };
 }

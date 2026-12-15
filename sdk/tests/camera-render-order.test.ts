@@ -15,7 +15,7 @@ import { bootMockApp } from './helpers/mockApp';
 import { setPlatform } from '../src/platform/base';
 import type { PlatformAdapter } from '../src/platform/types';
 import { cameraPlugin, collectCameras, renderCameraFrame } from '../src/camera/CameraPlugin';
-import { DEFAULT_EDITOR_VIEW, EditorView, editorViewClipFar } from '../src/camera/EditorView';
+import { DEFAULT_EDITOR_VIEW, EditorView, editorViewBasis, editorViewClipFar } from '../src/camera/EditorView';
 import { RenderViewpoint, renderViewpoint } from '../src/camera/RenderViewpoint';
 import { RenderPipeline } from '../src/render/renderPipeline';
 import { setRendererBackend, type RendererBackend } from '../src/render/renderer';
@@ -136,7 +136,7 @@ describe('render order: transforms resolve before cameras are read', () => {
         app.insertResource(EditorView, view);
         try {
             await app.tick(1 / 60);
-            expect(renderViewpoint(app)).toMatchObject({ perspective: true, fov: 24, aspect: 800 / 600, far: editorViewClipFar(view) });
+            expect(renderViewpoint(app)).toMatchObject({ perspective: true, fov: 24, aspect: 800 / 600, right: editorViewBasis(view).right, far: editorViewClipFar(view) });
         } finally {
             app.quit();
         }
@@ -170,7 +170,7 @@ describe('render order: transforms resolve before cameras are read', () => {
                 camera: cameras[1], position: { x: 2000, y: 40, z: 12 }, perspective: false,
                 orthoHalfHeight: 540, orthoHalfDepth: 1000, forward,
             }];
-            const expected = { position: { x: 100, y: 40, z: 12 }, perspective: true, fov: 24, aspect: 800 / 600, far: 1000, forward, camera: cameras[2], onScreen: true, otherViews };
+            const expected = { position: { x: 100, y: 40, z: 12 }, perspective: true, fov: 24, aspect: 800 / 600, far: 1000, forward, right: { x: 1, y: 0, z: 0 }, camera: cameras[2], onScreen: true, otherViews };
             expect(observed).toEqual([expected]);
             expect(app.getResource(RenderViewpoint)).toEqual(expected);
             setViewTarget(app, cameras[0]!);
