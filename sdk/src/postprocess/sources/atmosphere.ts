@@ -124,15 +124,19 @@ mat3 planetSkyFrame(vec3 eye) {
     if (dot(radial, radial) > 0.0) return upFrame(normalize(radial));
     return mat3(1.0);
 }
-vec3 planetCloudPosition(vec3 p, vec3 eye, mat3 frame) {
-    vec3 anchor = planetSkyPosition(eye);
-    // Keep the cloud pattern's world phase as the eye moves. Its deltas and height use the local tangent plane.
-    return vec3(anchor.x, 0.0, anchor.z) + frame * (p - eye);
+// Subtracting two world positions can erase the entire orthographic
+// camera plane at high altitude. Read its offset from the inverse axes.
+vec3 cloudRayOffset(vec2 uv) {
+    if (u_camera.w > 0.5) return vec3(0.0);
+    return fogOrthoOffset(uv * 2.0 - 1.0);
 }
-vec3 cloudFieldPosition(vec3 p, vec3 eye, mat3 frame, bool spherical) {
-    if (spherical) return planetCloudPosition(p, eye, frame);
-    // Altitude is measured from the center of the camera plane. Orthographic pixels have different ray origins.
-    return vec3(p.x + u_renderOrigin.x, p.y - eye.y, p.z + u_renderOrigin.z);
+vec3 cloudFieldPosition(vec3 p, vec3 eye, vec3 offset, mat3 frame, bool spherical) {
+    if (spherical) {
+        vec3 anchor = planetSkyPosition(eye);
+        // Keep the world phase while measuring height in the local tangent plane.
+        return vec3(anchor.x, 0.0, anchor.z) + frame * offset;
+    }
+    return vec3(p.x + u_renderOrigin.x, offset.y, p.z + u_renderOrigin.z);
 }`;
 const SCATTER_GLSL = `const int SCATTER_STEPS_MAX = ${qualityUniformMax('skyScatterSteps')};
 vec3 directSunTransmission(float altitude, vec3 ray, float haze) {
@@ -369,7 +373,7 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
     vec3 cloudDir = dir;
     if (cloudShadowed) {
         bool spherical = u_skyPlanetRadius > 0.0;
-        cloudEntry = cloudFieldPosition(entry, skyEye(), cloudFrame, spherical);
+        cloudEntry = cloudFieldPosition(entry, skyEye(), cloudRayOffset(v_texCoord), cloudFrame, spherical);
         cloudDir = cloudFrame * dir;
     }
     float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
@@ -876,8 +880,9 @@ void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift,
 
 // Use the same tangent frame and per-ray height as the cloud shadows. Without shadows the cloud pattern moves with the eye.
 const CLOUD_VIEW_ORIGIN_GLSL = `vec3 cloudViewOrigin(vec3 entry, vec3 eye, mat3 frame, bool spherical) {
+    vec3 offset = cloudRayOffset(v_texCoord);
     vec3 point = u_cloudShadow > ${CLOUD_SHADOW_MIN_STRENGTH}
-        ? cloudFieldPosition(entry, eye, frame, spherical) : frame * (entry - eye);
+        ? cloudFieldPosition(entry, eye, offset, frame, spherical) : frame * offset;
     return point / max(u_unitsPerKm, 1e-3) + vec3(0.0, u_altitude, 0.0);
 }`;
 
@@ -980,6 +985,7 @@ ${HASH13_GLSL}
 ${IGN_GLSL}
 ${VALUE_NOISE3_GLSL}
 
+${FOG_ORTHO_OFFSET_GLSL}
 ${planetSkyFrameSource()}
 
 ${CLOUD_GLSL}
@@ -1278,6 +1284,7 @@ vec3 lin(vec3 c) {
 ${SPHERE_HALF_CHORD_GLSL}
 
 /// The turn that takes up to +Y by the shortest way: the sky is worked out where up is +Y, so on a round world it is worked out in the frame of the ground the camera stands on.
+${FOG_ORTHO_OFFSET_GLSL}
 ${planetSkyFrameSource()}
 
 /// The air between p and the top of the atmosphere along d, as (Rayleigh, Mie, ozone) optical depth; w is 0 where the planet is in the way.
@@ -1466,7 +1473,7 @@ void main() {
             frame = planetSkyFrame(eye);
             sun = frame * sun;
         }
-        vec3 cloudPoint = cloudFieldPosition(point, eye, frame, spherical);
+        vec3 cloudPoint = cloudFieldPosition(point, eye, point - eye, frame, spherical);
         float overcast = clamp(u_overcast, 0.0, 1.0);
         // The atlas and staging target share the same dither for a world texel.
         vec2 grid = u_cloudShadowGrid.xy + floor(inTile * u_cloudShadowGrid.z);

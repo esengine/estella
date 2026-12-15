@@ -784,6 +784,20 @@ function orthographicCloudSlab() {
   };
 }
 
+function distantCloudHeight(shadow) {
+  const id = 'oracle-sky-cloud-height-' + (shadow ? 'anchored' : 'local');
+  const { doc, expect } = orthographicCloudSlab();
+  doc.name = id;
+  const [view, sky] = doc.entities;
+  view.components[0].data.position.y = 2 ** 32;
+  view.components[1].data.orthoSize = 100;
+  Object.assign(sky.components[1].data.effects[0].uniforms, {
+    u_unitsPerKm: 100, u_cloudShadow: shadow ? 1 : 0, u_bakedClouds: 0,
+  });
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 12, expect,
+    about: 'An orthographic camera retains the cloud layer across its image even when its position dwarfs the view height' };
+}
+
 function southPoleSky() {
   const o = skyDome({ id: 'oracle-sky-planet-south', elevation: 40, azimuth: 40, pitch: 30, yaw: 200 });
   o.doc.entities.push(sun(sunAim(40, 40), 1));
@@ -2926,6 +2940,8 @@ export const SKY_SCENES = [
   starsAtAltitude(false),
   overcastNightSky(),
   orthographicCloudSlab(),
+  distantCloudHeight(false),
+  distantCloudHeight(true),
   twilightCloudLight({ upper: false }),
   twilightCloudLight({ upper: true }),
   twilightCloudLight({ upper: true, baked: true }),
