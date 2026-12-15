@@ -135,7 +135,7 @@ export interface LoadContext {
      * authored pixel coordinates. The receipt and its retained copies keep
      * that upload at the imported dimensions until their last release.
      */
-    acquireTexture(path: string, flipY?: boolean, resolution?: 'imported'): Promise<AssetLease<TextureResult>>;
+    acquireTexture(path: string, flipY?: boolean, resolution?: 'imported', texel?: 'data'): Promise<AssetLease<TextureResult>>;
     /** Say that material @p material binds texture @p texture, before it is acquired: a mesh material's textures may start small. */
     noteMaterialTexture?(material: string, texture: string): void;
     /**

@@ -90,13 +90,14 @@ const materialFake = vi.hoisted(() => {
             setUniform: vi.fn(),
             tex: vi.fn((handle: number) => ({ kind: 'tex', handle })),
             compileShader: vi.fn(() => 7),
+            getShader: vi.fn(() => 7),
             noteProgram: vi.fn(),
             releaseShader: vi.fn(),
             release: vi.fn((h: number) => { live.delete(h); }),
         },
     };
 });
-vi.mock('../src/render/material', () => ({ Material: materialFake.Material }));
+vi.mock('../src/render/material', () => ({ Material: materialFake.Material, shaderReadsData: () => false }));
 
 /** A `.tmj` whose one tileset lives in an external `.tsj`. */
 const MAP_WITH_EXTERNAL = JSON.stringify({

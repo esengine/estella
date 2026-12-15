@@ -1389,6 +1389,20 @@ export const SCENES = [
   // both halves take the same light. Its texels point -X and +X, so the lit half
   // and the unlit one are the tangent frame, derived per pixel from derivatives.
   { id: "mesh-normalmap", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_PREFAB: "/scenes/normalmap-quad.esprefab", ESTELLA_VERIFY_SCENE: "/scenes/mesh-normalmap.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/mesh-normalmap.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "4", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.375,\"y\":0.5,\"rgb\":[180,180,180],\"tol\":45},{\"x\":0.625,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":30}]" } },
+  // The old importer marked this normal map sRGB. Match the same quad with a linear upload:
+  // the facing lobe stays bright and the grazing transition does not collapse to black.
+  { id: 'mesh-normalmap-linear-runtime', tier: 'pr', webgpu: true, env: {
+    ESTELLA_VERIFY_PREFAB: '/scenes/normalmap-quad.esprefab',
+    ESTELLA_VERIFY_SCENE: '/scenes/mesh-normalmap.esscene',
+    ESTELLA_VERIFY_MANIFEST: '/scenes/mesh-normalmap.textures.json',
+    ESTELLA_VERIFY_TEXTURES: 'runtime', ESTELLA_VERIFY_COLORSPACE: 'linear',
+    ESTELLA_VERIFY_W: '384', ESTELLA_VERIFY_H: '384', ESTELLA_VERIFY_STEPS: '8',
+    ESTELLA_VERIFY_EXPECT: JSON.stringify([
+      { x: 136 / 384, y: 0.5, rgb: [252, 252, 252], tol: 15 },
+      { x: 216 / 384, y: 0.5, rgb: [137, 137, 137], tol: 18 },
+      { x: 240 / 384, y: 0.5, rgb: [0, 0, 0], tol: 10 },
+    ]),
+  } },
   // Zero strength makes both oppositely tilted texels flat, even when their Z
   // is zero. Negative strength reverses which half faces the light.
   ...[

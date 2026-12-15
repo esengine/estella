@@ -3,7 +3,7 @@
 import type { AssetLoader, LoadContext, MaterialResult } from '../AssetLoader';
 import { resolveIndexedSiblingRef } from '../documentRef';
 import type { MaterialAssetData } from '../../render/material';
-import { Material } from '../../render/material';
+import { Material, shaderReadsData } from '../../render/material';
 import { assetPropertyProblems } from '../../render/materialProblems';
 import type { MaterialShaderSource } from './MaterialShaderAssetLoader';
 import { log } from '../../util/logger';
@@ -43,7 +43,9 @@ export class MaterialAssetLoader implements AssetLoader<MaterialResult> {
             textures.push({ name, path: texPath });
         }
         // The preparation owns these acquisitions. Let every map settle before committing it.
-        const results = textures.length ? await Promise.allSettled(textures.map(async ({ path }) => ctx.acquireTexture(path))) : [];
+        const shader = parent?.shaderHandle ?? shaderHandle;
+        const results = textures.length ? await Promise.allSettled(textures.map(async ({ name, path }) =>
+            shaderReadsData(shader, name) ? ctx.acquireTexture(path, true, undefined, 'data') : ctx.acquireTexture(path))) : [];
         return () => {
             const handle = Material.createFromAsset(data, shaderHandle, parent?.handle);
             try {

@@ -21,6 +21,7 @@ import { assetPairKey } from './assetPairKey';
 import { collectMaterialTextures, SurfaceTextureUses, type SurfaceAsset, type SurfaceClaim, type SurfaceUse } from './surfaceTextureUses';
 import { atlasBindingSettings, atlasPageBinding, bindingFile, bindingRecord, manifestBindingKey, manifestFileReads,
     sceneBindingBase, sceneBindingProfile, sceneImportBinding } from './manifestBinding';
+import { samplesAsSrgb } from '../ecs/env';
 import { atlasTextureSettingsKey, type ParsedTextureImportSettings } from './textureImportSettings';
 import { SceneTextureImports, SceneTextureInputs } from './sceneTextureImports';
 import { SCENE_HANDLE_TYPES, emptySceneAssetValue, isSceneHandleType, type SceneHandleType } from './sceneHandleTypes';
@@ -665,10 +666,10 @@ export class Assets {
     }
 
     private async acquireTextureVariant_(
-        ref: string, flip: boolean, resolution?: 'imported', inputs = this.sceneTextureImports_.current,
+        ref: string, flip: boolean, resolution?: 'imported', inputs = this.sceneTextureImports_.current, texel?: 'data',
     ): Promise<{ result: TextureResult; lease: AssetRefLease<number>; path: string; releaseSize?: () => void }> {
         this.assertLoading_();
-        const { path, settings } = this.textureBinding_(ref, undefined, inputs);
+        const { path, settings } = this.textureBinding_(ref, undefined, inputs, texel);
         const cacheKey = this.textureCacheKey_(path, flip);
         const epoch = this.resetEpoch_;
         const load = await this.textureCache_.getOrLoad(cacheKey, async () => {
@@ -700,7 +701,7 @@ export class Assets {
         const result = load.value;
         const lease = this.textureRefs_.acquireLoad(cacheKey, result.handle, load);
         // The last holder may release between a cache hit and this continuation.
-        if (!lease) return this.acquireTextureVariant_(ref, flip, resolution, inputs);
+        if (!lease) return this.acquireTextureVariant_(ref, flip, resolution, inputs, texel);
         const releaseSize = resolution === 'imported' ? this.textureLoader_.holdImportedSize(result.handle) : undefined;
         try {
             if (this.textureLoader_.mayHoldReducedTextures && (resolution === 'imported'
@@ -1755,8 +1756,8 @@ export class Assets {
      * Pass 'imported' to use pixel coordinates. The texture is full size when
      * this resolves and stays there until the last imported-size receipt is released.
      */
-    async acquireTexture(ref: string, flipY = true, resolution?: 'imported'): Promise<AssetLease<TextureResult>> {
-        const { result, lease, releaseSize } = await this.acquireTextureVariant_(ref, flipY, resolution);
+    async acquireTexture(ref: string, flipY = true, resolution?: 'imported', texel?: 'data'): Promise<AssetLease<TextureResult>> {
+        const { result, lease, releaseSize } = await this.acquireTextureVariant_(ref, flipY, resolution, this.sceneTextureImports_.current, texel);
         return this.textureLease_(lease, result, lease.key, releaseSize);
     }
 
@@ -2896,7 +2897,7 @@ export class Assets {
     }
 
     /** A held upload carries its sampler across scene publication, pool revival and device recovery. */
-    private textureBinding_(ref: string, file?: string, inputs = this.sceneTextureImports_.current) {
+    private textureBinding_(ref: string, file?: string, inputs = this.sceneTextureImports_.current, texel?: 'data') {
         const profile = sceneBindingProfile(ref);
         if (profile !== undefined) return { path: ref, settings: JSON.parse(profile) as ParsedTextureImportSettings };
         const held = atlasBindingSettings(ref);
@@ -2911,6 +2912,12 @@ export class Assets {
         const path = file ?? this.resolveLoadPath_(ref);
         const atlas = texture?.asset.metadata?.atlasFrame || this.atlasFrameIn_(this.catalog, ref, path);
         const base = atlas ? path : name !== undefined ? ref : texture ? manifestBindingKey(texture.key, path) : path;
+        // A single image may supply both colour and packed values. Keep its sampler, but give the
+        // numeric slot a distinct resident upload only when the colour path would decode sRGB.
+        if (texel === 'data' && samplesAsSrgb(settings?.srgb)) {
+            const numeric = { ...settings, srgb: false };
+            return { path: this.sceneBinding_('texture', base, atlasTextureSettingsKey(numeric)), settings: numeric };
+        }
         if (fallback) return { path: this.sceneBinding_('texture', base, atlasTextureSettingsKey(fallback)), settings };
         return { path: atlas ? atlasPageBinding(base, settings) : base, settings };
     }
@@ -2919,9 +2926,9 @@ export class Assets {
         const known = this.sceneTextureReaders_.get(inputs);
         if (known) return known;
         const reader: NonNullable<SceneAssetResult['textureReader']> = {
-            acquireTexture: async (ref, flip = true, resolution) => {
-                if (inputs === this.sceneTextureImports_.current) return this.acquireTexture(ref, flip, resolution);
-                const { result, lease, releaseSize } = await this.acquireTextureVariant_(ref, flip, resolution, inputs);
+            acquireTexture: async (ref, flip = true, resolution, texel) => {
+                if (inputs === this.sceneTextureImports_.current) return this.acquireTexture(ref, flip, resolution, texel);
+                const { result, lease, releaseSize } = await this.acquireTextureVariant_(ref, flip, resolution, inputs, texel);
                 return this.textureLease_(lease, result, lease.key, releaseSize);
             },
             acquireSpine: (skeleton, atlas) => inputs === this.sceneTextureImports_.current
@@ -3264,10 +3271,10 @@ export class Assets {
                 recorder.read(path);
                 return read(path, () => base.decodePixels!(path));
             },
-            acquireTexture: async (path, flipY, resolution) => {
+            acquireTexture: async (path, flipY, resolution, texel) => {
                 const endSource = recorder.beginSource(path);
                 try {
-                    return await take(path, () => forMaterial('texture', path, () => textures.acquireTexture(path, flipY, resolution)), 'texture');
+                    return await take(path, () => forMaterial('texture', path, () => textures.acquireTexture(path, flipY, resolution, texel)), 'texture');
                 } finally { endSource(); }
             },
             acquireAsset,
@@ -3315,7 +3322,7 @@ export class Assets {
                 }
                 return self.loadTexture(path);
             },
-            acquireTexture: (path, flipY, resolution) => self.acquireTexture(path, flipY, resolution),
+            acquireTexture: (path, flipY, resolution, texel) => self.acquireTexture(path, flipY, resolution, texel),
             noteAssetProblems(asset: string, problems: readonly string[]): void {
                 const path = self.assetIdentity_(asset);
                 const same = (self.assetProblems_.get(path) ?? []).join('\n') === problems.join('\n');

@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../src/render/material', () => ({
+    shaderReadsData: () => false,
     Material: {
         createFromAsset: vi.fn().mockReturnValue(11),
         getShader: vi.fn().mockReturnValue(7),

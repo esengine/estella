@@ -277,7 +277,7 @@ function detachTextureReceipt(handle: MaterialHandle, name: string, value: Textu
 // Reverse index parent -> instances, so editing a base material re-flushes its instances.
 const childrenOf = new Map<MaterialHandle, Set<MaterialHandle>>();
 // Params each compiled shader declares, recorded in compileShader so every route is covered. Raw GLSL has none.
-const declaredParams = new Map<ShaderHandle, Map<string, ShaderParam['type']>>();
+const declaredParams = new Map<ShaderHandle, Map<string, ShaderParam>>();
 /** A compiled program's features, plus its variant compiler when an asset owns the source. */
 interface ShaderProgram {
     features: readonly string[];
@@ -363,6 +363,10 @@ function shaderOf(handle: MaterialHandle): ShaderHandle | undefined {
     const owner = shaderOwnerOf(handle);
     const data = owner === undefined ? undefined : materials.get(owner);
     return data?.ownShader ?? data?.shader;
+}
+
+export function shaderReadsData(shader: ShaderHandle, name: string): boolean {
+    return declaredParams.get(shader)?.get(name)?.texel === 'data';
 }
 
 /** Warn when a param name is not declared by the shader: the engine drops it silently. Lists what is declared. */
@@ -539,9 +543,9 @@ function parseAssetProperties(properties: Record<string, unknown>, shader: Shade
     const uniforms: Record<string, UniformValue> = {};
     const params = shader === undefined ? undefined : declaredParams.get(shader);
     for (const [key, value] of Object.entries(properties)) {
-        const uniform = readMaterialProperty(value, params?.get(key));
+        const uniform = readMaterialProperty(value, params?.get(key)?.type);
         if (uniform !== undefined && typeof uniform !== 'string') {
-            uniforms[key] = uniform === 0 && params?.get(key) === 'texture' ? Material.tex(0) : uniform;
+            uniforms[key] = uniform === 0 && params?.get(key)?.type === 'texture' ? Material.tex(0) : uniform;
         }
     }
     return uniforms;
@@ -623,7 +627,7 @@ export const Material = {
         // The same `#pragma param` lines the engine reflected into the layout, kept on this
         // side so a write to a name that is not among them can be reported (warnUndeclared).
         if (handle > 0) {
-            declaredParams.set(handle, new Map(reflectEsshader(esshaderSource).params.map(p => [p.name, p.type])));
+            declaredParams.set(handle, new Map(reflectEsshader(esshaderSource).params.map(p => [p.name, p])));
             shaderPrograms.set(handle, { features: features.slice() });
             declarationsRevision++;
         }

@@ -22,6 +22,8 @@ import { initRuntime, prepareRuntimeScene, publishRuntimeScene, type RuntimeAsse
 import { loadSceneWithAssets, type SceneData } from '../src/scene/scene';
 import { SceneManager } from '../src/scene/sceneManager';
 import { sceneManagerPlugin } from '../src/scene/scenePlugin';
+import { MaterialAssetLoader } from '../src/asset/loaders/MaterialAssetLoader';
+import { initMaterialAPI, Material, shutdownMaterialAPI, type TextureRef } from '../src/render/material';
 import { Terrain } from '../src/terrain/terrainPlugin';
 import { Tilemaps } from '../src/tilemap/tilemapAPI';
 import { TilemapPlugin } from '../src/tilemap/tilemapPlugin';
@@ -279,6 +281,35 @@ it('preserves linear data and sRGB color uploads of the same image through a pre
         await scenes.switchTo('next');
         expect(await raw()).toMatchObject({ format: 2 });
     } finally { setLinearColorSpace(previous); close(); }
+});
+
+it.each([true, false])('keeps colour and numeric shader slots across material instances (linear %s)', async isLinear => {
+    const home = document('home', { type: 'Name', data: {} }, smoothData);
+    const { assets, uploads, close } = await game(sprite, {}, { home });
+    const previous = linearColorSpace();
+    initMaterialAPI({ material_compileEsshader: () => 7, material_define: vi.fn(), material_setTexture: vi.fn(),
+        material_setUniform: vi.fn(), material_undefine: vi.fn() } as never);
+    try {
+        setLinearColorSpace(isLinear);
+        const shader = Material.compileShader('#pragma param paint texture\n#pragma param packed texture texel(data)');
+        assets.register({ type: 'material-shader', extensions: ['.esshader'], async load() {
+            return { compileDocument: () => shader };
+        }, unload() {} });
+        const loader = new MaterialAssetLoader();
+        assets.register({ type: 'material', extensions: ['.esmaterial'], bindsTextures: true, async load(path, ctx) {
+            const data = path.endsWith('child.esmaterial')
+                ? { instanceOf: './floor.esmaterial', properties: { packed: './tiles.png' } }
+                : { properties: { paint: './tiles.png', packed: './tiles.png' } };
+            return (await loader.prepareDocument({ version: '1.0', type: 'material', shader: './test.esshader', ...data }, path, ctx))();
+        }, unload: result => loader.unload(result) });
+        const held = await assets.acquireTyped<{ handle: number }>('material', 'art/child.esmaterial');
+        try {
+            const get = (key: string) => (Material.getUniform(held.value.handle, key) as TextureRef).textureId;
+            expect(uploads.get(get('paint'))).toMatchObject({ format: isLinear ? 2 : 1, ...linear });
+            expect(uploads.get(get('packed'))).toMatchObject({ format: 1, ...linear });
+            expect(uploads.size).toBe(isLinear ? 2 : 1);
+        } finally { held.release(); }
+    } finally { setLinearColorSpace(previous); close(); shutdownMaterialAPI(); }
 });
 
 it('retains both material and texture profiles and invalidates both warm uploads when their shared file changes', async () => {
