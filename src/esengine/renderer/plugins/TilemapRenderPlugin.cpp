@@ -432,11 +432,11 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
             layerCache.chunksErasedSeen = layer.chunks_erased;
         }
 
+        // The layer's depth sorts as authored and stands at that z of the world, which the frame draws from the origin.
+        const f32 drawZ = static_cast<f32>(static_cast<f64>(depth) - renderOrigin().z);
         // A layer that has not moved draws from strips the GPU holds. A parallax layer places its tiles by where the camera is, which changes
         // every frame it moves, so it keeps the path that builds the vertices each frame; so does a layer being faded, tinted or carried, until
         // it has stood still for a while.
-        // The layer's depth sorts as authored and stands at that z of the world, which the frame draws from the origin.
-        const f32 drawZ = static_cast<f32>(static_cast<f64>(depth) - renderOrigin().z);
         const Placement place{adjOriginX, adjOriginY, originX, originY, originOffset.x, originOffset.y, angle, drawZ, packedColor};
         constexpr u64 SETTLE_COLLECTS = 30;
         if (layerCache.lastPlacementKnown && !(layerCache.lastPlacement == place)) {
