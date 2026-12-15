@@ -4,6 +4,7 @@ const sources = vi.hoisted(() => [] as string[]);
 vi.mock('../src/render/material', () => {
     let next = 100;
     return {
+        shaderDeclaresUniform: () => false,
         Material: {
             createShader: vi.fn(() => ++next),
             compileShader: vi.fn((source: string) => { sources.push(source); return ++next; }),

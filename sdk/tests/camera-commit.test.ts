@@ -216,6 +216,7 @@ describe('the camera a frame was drawn with', () => {
         vi.spyOn(pp, 'resize').mockImplementation(() => {});
         vi.spyOn(pp, 'setOutputViewport').mockImplementation(() => {});
         vi.spyOn(pp, 'setPresentRequired').mockImplementation(() => {});
+        vi.spyOn(pp, 'setPresentPixelArt').mockImplementation(() => {});
         vi.spyOn(pp, 'begin').mockImplementation(() => {});
         vi.spyOn(pp, 'end').mockImplementation(() => {});
         if (support !== 'missing') app.pipeline!.setPostProcess(pp);
@@ -225,6 +226,7 @@ describe('the camera a frame was drawn with', () => {
         if (support === 'ready') {
             expect(submit.mock.lastCall?.[2]).toEqual({ x: 0, y: 0, w: 533, h: 400 });
             expect(pp.setOutputViewport).toHaveBeenCalledWith(133, 100, 533, 400);
+            expect(pp.setPresentPixelArt).toHaveBeenCalledWith(false);
             expect(app.getResource(CameraCommit)).toMatchObject({ vpX: 133, vpY: 100, vpW: 533, vpH: 400 });
         } else {
             expect(submit.mock.lastCall?.[2]).toEqual({ x: 0, y: 0, w: 800, h: 600 });
