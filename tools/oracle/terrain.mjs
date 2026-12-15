@@ -318,7 +318,7 @@ for (const detail of ['macro', 'relief']) {
     } },
   ]))]);
   TERRAIN_SCENES.push({
-    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36, softwareWatchdogMs: 120_000,
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36,
     files: {
       ...Object.fromEntries(names.map(name => [name, { ...layer(10), tint }])),
       [material]: materialDoc('builtin:terrain-layers', properties),
@@ -459,7 +459,7 @@ for (const infinite of [false, true]) {
       } }])];
   });
   TERRAIN_SCENES.push({ id, doc, width: SIZE * 2, height: SIZE, colorSpace: 'linear', msaa: 1,
-    originStep: 512, warm: true, steps: 90, stepWaitMs: 15, softwareWatchdogMs: 120_000,
+    originStep: 512, warm: true, steps: 90, stepWaitMs: 15,
     quality: { mode: 'off', asyncShaderCompile: false },
     count: [{ rgb: [0, 0, 0], tol: 2, atMost: 0 }],
     about: 'Distant split-screen views each retain coverage from the same endless terrain' });
@@ -528,7 +528,7 @@ for (const far of [false, true]) {
   });
   // 56 frames at 640x360: 14 s on a software rasteriser with cores to spare, past 45 s on a runner's two.
   TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 56, msaa: 1,
-    softwareWatchdogMs: 120_000, quality: { mode: 'off', asyncShaderCompile: false },
+    quality: { mode: 'off', asyncShaderCompile: false },
     // The first three points fell in separate holes between LOD 0 and LOD 2. The fourth is an interior reference.
     expect: [[134, 158], [320, 178], [410, 180], [320, 330]].map(([x, y]) => ({
       x: x / (width - 1), y: y / (height - 1), rgb: [109, 223, 133], tol: 12,
@@ -554,7 +554,7 @@ for (const directional of [false, true]) {
   const lit = directional ? { rgb: [170, 153, 136], tol: 42 } : { rgb: [108, 231, 134], tol: 20 };
   // 48 frames of 1200-cell hills at 640x360: 14 s on a software rasteriser with cores to spare, past 45 s on a runner's two.
   TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', outputTransform: directional ? 'neutral' : undefined,
-    softwareWatchdogMs: 120_000, originStep: 1024, warm: true, steps: 48, msaa: 1, uniform: true, count: [{ ...lit, atLeast: width * height }],
+    originStep: 1024, warm: true, steps: 48, msaa: 1, uniform: true, count: [{ ...lit, atLeast: width * height }],
     about: directional ? 'Grazing hills with flat relief keep their ordinary lighting at the atlas border'
       : 'Shallow orthographic hills cover the entire frame across resident LOD seams' });
 }
@@ -1013,7 +1013,7 @@ for (const seam of [false, true]) {
       } }]),
     ];
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 96, stepWaitMs: 15, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 96, stepWaitMs: 15,
     expect: [
       { x: 0.275, y: 0.5, rgb: encodeLinear8([0.144, 0.144, 0.144]), tol: 6 },
       { x: 0.725, y: 0.5, rgb: [178, 178, 178], tol: 8 },
@@ -1055,7 +1055,7 @@ for (const seam of [false, true]) {
     [436, 25, [141, 191, 109]], [474, 102, [137, 194, 110]], [36, 134, [196, 146, 82]], [475, 349, [193, 150, 85]],
     [252, 31, [165, 176, 100]], [259, 445, [160, 179, 102]]]
     .map(([x, y, rgb]) => ({ x: x / 511, y: y / 511, rgb, tol: 6 }));
-  TERRAIN_SCENES.push({ id: painted, doc: paintedDoc, width: 512, height: 512, colorSpace: 'linear', warm: true, steps: 120, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id: painted, doc: paintedDoc, width: 512, height: 512, colorSpace: 'linear', warm: true, steps: 120,
     stableRasterization: true, expect: paintedExpect,
     about: 'Planet paint fades across the fine and coarse page boundary without a sharpened band' });
   const moved = `${id}-moved`;
@@ -1781,7 +1781,6 @@ for (const blend of [false, true]) {
   const moved = doc.entities[2].id;
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
     // Three plots baked, moved and rebaked: about 20 s on a desktop in software, about 2 minutes on CI's software WebGL.
-    softwareWatchdogMs: 240_000,
     files: { [material]: {
       version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
       properties: { u_macroVariation: 0, u_wetLevel: 10, u_wetBand: 5 },
@@ -1847,7 +1846,6 @@ for (const blend of [false, true]) {
   TERRAIN_SCENES.push({
     id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36, twins: { pairs, tol: 6 },
     // Two plots bake their pages before the frame is read: 17 s on a software rasteriser with cores to spare, past 45 s on a runner's two.
-    softwareWatchdogMs: 120_000,
     countersMin: { 'render.bakes.drawn': 4 },
     // The live slope gives two distinct reference bands, so an empty frame cannot satisfy the pairs.
     expect: [[167, [216, 163, 95]], [189, [117, 130, 165]]].map(([x, rgb]) => ({
@@ -2191,7 +2189,7 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
     .map(([x, y]) => [x / (2 * SIZE - 1), y / (SIZE - 1), (x + SIZE) / (2 * SIZE - 1), y / (SIZE - 1)]);
   TERRAIN_SCENES.push({
     // Two views of relief at twice the width: 15 s on a software rasteriser with cores to spare, past 45 s on a runner's two.
-    ...crest, id, doc, width: 2 * SIZE, softwareWatchdogMs: 120_000,
+    ...crest, id, doc, width: 2 * SIZE,
     expect: [[167, 165, [176, 131, 104]], [80, 180, [49, 87, 130]]]
       .map(([x, y, rgb]) => ({ x: x / (2 * SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
     files: {
@@ -2315,7 +2313,6 @@ for (const yaw of [90, 270]) {
     terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
   ]);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
-    softwareWatchdogMs: 240_000,
     textureWrites: [2, 4].map(i => ({ entity: doc.entities[i].id, component: 'Terrain',
       field: i === 2 ? 'colorMap' : 'occlusionMap', rgba: [255, 255, 255, 255] })),
     countersMin: { 'render.bakes.drawn': 16 },
@@ -2410,7 +2407,7 @@ for (const yaw of [90, 270]) {
       u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, ...properties,
     },
   });
-  const oracle = { id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
+  const oracle = { id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
     files: {
       [filename('colorMap')]: material({ u_occlusionMap: black, u_occlusionStrength: 1 }),
       [filename('occlusionMap')]: material({ u_colorMap: grey, u_colorMapStrength: 1 }),
@@ -2622,7 +2619,7 @@ for (const mode of ['live', 'baked', 'legacy']) {
     [138, 186, lit], [139, 186, dark], [185, 186, dark], [186, 186, lit],
     [160, 162, lit], [160, 163, dark], [160, 205, dark], [160, 206, lit],
   ];
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 16, msaa: 1, runtimeTextures: true, warm: true, steps: 64, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 16, msaa: 1, runtimeTextures: true, warm: true, steps: 64,
     expect: samples.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 6 })),
     ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
     files: {
@@ -2653,7 +2650,7 @@ for (const mode of ['live', 'baked', 'legacy']) {
       u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, [name]: map, [strength]: 1,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 240_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
     files: { [filename('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [filename('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     setField: plots.map(([, name], i) => ({ entity: doc.entities[i + 2].id, component: 'Terrain', key: name, value: 0, steps: 22 })),
@@ -2688,7 +2685,7 @@ for (const mode of ['live', 'baked', 'legacy']) {
       u_macroVariation: 0, u_colorMapArea: { x: -21, y: -26, z: 42, w: 52 }, [map]: image, [strength]: 1,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12, softwareWatchdogMs: 240_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
     files: { [file('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [file('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     textureWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'colorMap', rgba: [255, 255, 255, 255] }],
@@ -2710,7 +2707,6 @@ for (const mode of ['live', 'baked', 'legacy']) {
   ]);
   const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1), terrain(-30, false), terrain(30, true)]);
   TERRAIN_SCENES.push({ id, doc, runtimeTextures: true, warm: true, steps: 12, colorSpace: 'linear', msaa: 4,
-    softwareWatchdogMs: 120_000,
     files: {
       [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
         depthWrite: true, cull: 0, properties: { u_macroVariation: 0, u_wetBand: 10, u_wetLevel: -100 } },
@@ -3195,7 +3191,7 @@ function foliageWaterDepthEdge() {
         u_refractionStrength: 0, u_edgeSoftness: 0,
       } },
   };
-  return { id, doc, files, colorSpace: 'linear', warm: true, steps: 80, msaa: 1, softwareWatchdogMs: 120_000,
+  return { id, doc, files, colorSpace: 'linear', warm: true, steps: 80, msaa: 1,
     // The first four rays lie inside the pool where blended grid density previously planted blades.
     expect: [
       [116, 50, [119, 117, 103], 8], [120, 74, [119, 117, 103], 8],
@@ -3538,7 +3534,7 @@ for (const far of [false, true]) {
   const white = { r: 1, g: 1, b: 1, a: 1 };
   const standard = material('builtin:terrain');
   Object.assign(standard.properties, { u_tint0: white, u_tint1: white, u_tint2: white, u_tint3: white, u_relief: 0 });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
     files: { [rock]: standard, [layered]: material('builtin:terrain-layers'), [soil]: layer(4) },
     countersMin: { 'render.bakes.drawn': 2 },
     // The black and white checks cover equal areas, and each pixel
@@ -3619,7 +3615,7 @@ for (const far of [false, true]) {
   ]);
   const groundMaterial = { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
     depthWrite: true, cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0 } };
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
     files: {
       [material]: groundMaterial,
       [hexMaterial]: { ...groundMaterial, properties: { ...groundMaterial.properties, u_antiTile: 1, u_antiTileTurn: 0 } },
@@ -3775,7 +3771,6 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
   const ly = aim.toLight[1], bearing = (450 - yaw) % 360 / 45;
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 12,
     // Six layered plots: past the 45 s a scene is given on CI's software WebGL.
-    softwareWatchdogMs: 240_000,
     expect: plots.map(([x, , , , way]) => {
       const arc = Math.abs(way - bearing);
       const rise = way < 0 || overhead ? 0 : 0.502 * Math.max(1 - Math.min(arc, 8 - arc), 0);
@@ -4155,7 +4150,7 @@ for (const baked of [false, true]) {
   const pixels = baked ? [[217, 47], [222, 51], [225, 54]] : [[211, 100], [213, 102], [221, 109]];
   const rgb = baked ? [195, 232, 150] : [199, 237, 153];
   const { width, height } = source;
-  TERRAIN_SCENES.push({ ...source, id, doc, softwareWatchdogMs: 120_000,
+  TERRAIN_SCENES.push({ ...source, id, doc,
     expect: pixels.map(([px, py]) => ({ x: px / (width - 1), y: py / (height - 1), rgb, tol: 10 })),
     count: [{ rgb: [0, 0, 0], tol: 0, atMost: 0 }],
     about: `The ${mode} terrain covers the corners and collapsed edge vertices shared by different detail levels` });

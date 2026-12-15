@@ -36,7 +36,6 @@ const expectedPixels = (points) => JSON.stringify([
 export const oracleEntry = (o) => ({
   id: o.id, tier: 'pr',
   ...(o.watchdogMs ? { watchdogMs: o.watchdogMs } : {}),
-  ...(o.softwareWatchdogMs ? { softwareWatchdogMs: o.softwareWatchdogMs } : {}),
   ...(o.softwareGpu === false ? { softwareGpu: false } : {}),
   webgpu: o.webgpuExpect || o.webglExpect || o.webgpuCounters ? {
     ...(o.webgpuExpect || o.webglExpect ? {

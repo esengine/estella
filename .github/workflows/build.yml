@@ -685,7 +685,8 @@ jobs:
         if-no-files-found: warn
 
   # Parallel engine-host pixel verification under Xvfb using SwiftShader WebGL.
-  # Two shards hit the 25-minute budget with over 200 scenes still unmeasured; four hit it again at 240 scenes a shard.
+  # The tier takes near three hours of runner on the software rasteriser; five shards of 25 minutes left over 200 scenes
+  # unmeasured. Eight shards take about 22 minutes each.
   verify-render:
     name: Render verify (headless) (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -693,7 +694,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
 
     steps:
     - uses: actions/checkout@v7
@@ -746,7 +747,7 @@ jobs:
       # policy correctly retries each outage and the tier outgrows the job's
       # minutes — which GitHub answers by killing it, so the run says nothing at
       # all. A budget makes it report what it measured and name what it did not.
-      run: node tools/verify-render.mjs --tier pr --host engine --no-build --budget 25 --shard ${{ matrix.shard }}/5
+      run: node tools/verify-render.mjs --tier pr --host engine --no-build --budget 30 --shard ${{ matrix.shard }}/8
 
   # The golden corpus, packaged and opened the way a player opens it: every
   # project exports, boots, draws what its points say, and answers the input it

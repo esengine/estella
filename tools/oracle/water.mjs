@@ -107,7 +107,7 @@ function underwaterRebasedLake() {
     const length = level - top + Math.hypot(x, z, depth);
     return { x: u, y: v, rgb: encodeLinear8(color.map((c, i) => c * Math.exp(-ABSORPTION[i] * density * length))), tol: 5 };
   });
-  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 24, stepWaitMs: 20, softwareWatchdogMs: 120_000,
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 24, stepWaitMs: 20,
     expect,
     about: 'A camera inside a narrow parented lake receives the underwater look after rebasing' };
 }
@@ -395,7 +395,7 @@ function underwaterSplitView() {
   ]);
   // The submerged panel is 40 under the surface, and the light that reached it crossed that water too (Bed Shade).
   const wet = color.map((value, i) => value * Math.exp(-ABSORPTION[i] * WATER_DENSITY * (faceDistance + 40)));
-  return { id, doc, colorSpace: 'linear', quality: { mode: 'low' }, warm: true, softwareWatchdogMs: 120_000, expect: [
+  return { id, doc, colorSpace: 'linear', quality: { mode: 'low' }, warm: true, expect: [
     { x: 0.25, y: 0.5, rgb: encodeLinear8(color), tol: 4 },
     { x: 0.75, y: 0.5, rgb: encodeLinear8(wet), tol: 4 },
   ], about: 'Each split-screen camera sees the water at its own eye' };
@@ -723,7 +723,7 @@ function waterCausticShelfEdge(immersed = false) {
       u_causticScale: 200000, u_causticSpeed: 0, u_causticStrength: 4, u_crestScatter: 0,
     },
   } };
-  return { id, doc, files, colorSpace: 'linear', msaa: 1, warm: true, steps: 72, softwareWatchdogMs: 120_000,
+  return { id, doc, files, colorSpace: 'linear', msaa: 1, warm: true, steps: 72,
     quality: { mode: 'off', asyncShaderCompile: false },
     uniform: true, count: [{ rgb: litRock, tol: 4, atLeast: SIZE * SIZE }],
     expect: [67, 70, 71, 74, 174, 176, 177, 180].map(x => ({
@@ -1401,7 +1401,7 @@ function planetSeaShallowCoast(perspective = false, split = false) {
   ];
   const expect = pixels.map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol }));
   // A cold software GPU links the planet sea's programs past the default watchdog.
-  return { id, doc, colorSpace: 'linear', warm: true, steps: 80, expect, softwareWatchdogMs: 120_000,
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 80, expect,
     about: split ? 'Two cameras see shallow water above each of their coasts in the same frame'
       : perspective ? 'The denser sea surface follows an oblique perspective view over shallow terrain'
       : 'A shallow coast retains water over the submerged slope even on a smaller planet' };
@@ -1429,7 +1429,7 @@ function planetSeaDistantFoam() {
   // foam crest shorter than one pixel. They should reflect the mean coverage.
   const pairs = [[70, 66, 71, 66], [84, 112, 85, 112], [92, 144, 93, 144], [103, 194, 104, 194]]
     .map(pair => pair.map(pixel => pixel / (SIZE - 1)));
-  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 46, stepWaitMs: 10, softwareWatchdogMs: 120_000,
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 46, stepWaitMs: 10,
     expect: [
       { x: 84 / (SIZE - 1), y: 112 / (SIZE - 1), rgb: [117, 144, 150], tol: 5 },
       { x: 103 / (SIZE - 1), y: 194 / (SIZE - 1), rgb: [117, 144, 150], tol: 5 },
@@ -1763,7 +1763,7 @@ function rebasedLakeShore() {
     root.children = [zone, ...pools].map(item => item.id);
     return [view, ambient(1), root, zone, ...pools];
   });
-  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20, softwareWatchdogMs: 120_000,
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20,
     quality: { mode: 'off', asyncShaderCompile: false },
     expect: [
       { x: 7 / 24, y: 0.5, rgb: [119, 137, 110], tol: 8 },
@@ -1808,7 +1808,7 @@ function raisedLakeSurfaces() {
       u_detailStrength0: 0, u_detailStrength1: 0, u_reflectance: 0, u_causticStrength: 0,
     },
   } };
-  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20, softwareWatchdogMs: 120_000,
+  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20,
     quality: { mode: 'off', asyncShaderCompile: false }, expect: [
       // Above the sandbar only the higher lake is in view; below it only the lower lake remains.
       { x: 70 / 255, y: 75 / 255, rgb: [194, 151, 89], tol: 3 },
@@ -2019,7 +2019,7 @@ function waterGrazingShelf(steep = false) {
   const probes = steep
     ? [[165, 80, [221, 166, 93]], [170, 147, [178, 138, 94]], [60, 192, [156, 125, 100]]]
     : [[60, 199, [54, 73, 111]], [80, 204, [61, 74, 108]], [170, 147, [169, 133, 96]], [172, 198, [214, 162, 94]]];
-  return { id, doc, colorSpace: 'linear', warm: true, msaa: 1, steps: 72, softwareWatchdogMs: 120_000,
+  return { id, doc, colorSpace: 'linear', warm: true, msaa: 1, steps: 72,
     quality: { mode: 'off', asyncShaderCompile: false },
     files: { [foamMaterial]: material(true), [edgeMaterial]: material(false) },
     expect: probes.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 10 })),
