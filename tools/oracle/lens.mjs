@@ -1385,8 +1385,8 @@ function splitCameraLinearOverlay(neutral = false) {
   ], about: 'A depth-only split camera blends its translucent foreground in linear light within its own view' };
 }
 
-function impostorView() {
-  const id = 'oracle-impostor-view';
+function impostorView(neutral = false) {
+  const id = neutral ? 'oracle-impostor-view-neutral' : 'oracle-impostor-view';
   const doc = scene(id, () => {
     const eye = camera({ cullingMask: 1 });
     eye.components[0] = transform([0, 0, 900]);
@@ -1397,10 +1397,14 @@ function impostorView() {
   });
   // The +Z frame is in the bottom row. Its lit face should match the real
   // mesh on the left. Require 12 cube triangles and 2 card triangles to rule out a mesh fallback.
+  // The red and green channels exceed 1 before display. Neutral maps them
+  // to distinct values, exposing any clamp when the picture was baked.
+  const rgb = neutral ? [251, 194, 147] : [255, 255, 175];
   const expect = [0.225, 0.775].flatMap(x => [0.35, 0.5, 0.65].map(y =>
-    ({ x, y, rgb: [255, 255, 175], tol: 4 })));
+    ({ x, y, rgb, tol: 4 })));
+  const output = neutral ? { outputTransform: 'neutral' } : {};
   expect.push({ x: 0.55, y: 0.5, rgb: [0, 0, 0], tol: 1 });
-  return { id, doc, size: 512, play: true, steps: 12, colorSpace: 'linear', msaa: 1,
+  return { id, doc, ...output, size: 512, play: true, steps: 12, colorSpace: 'linear', msaa: 1,
     quality: { mode: 'off', asyncShaderCompile: false }, counters: { 'render.triangles': 14 }, expect,
     about: 'A baked impostor samples the front view and matches the original mesh in linear light' };
 }
@@ -1860,6 +1864,7 @@ export const LENS_SCENES = [
   adjacentScissorMasks(),
   fractionalCameraGrid(),
   impostorView(),
+  impostorView(true),
   splitCameraLinearOverlay(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),

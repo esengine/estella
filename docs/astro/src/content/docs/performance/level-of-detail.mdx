@@ -111,6 +111,10 @@ world.insert(tree, Impostor, { screenSize: 0.06, frames: 8, resolution: 1024 });
   of the mesh from directions over the upper hemisphere, each into its own atlas cell. They are ordinary cameras, so the
   pictures include the mesh's material, textures and the scene's light on every backend. Entities with the same mesh,
   material, texture and colour share one atlas; kinds are captured one after another, a frame or two each.
+- **Memory.** At the default 1024 × 1024 resolution, linear rendering uses an 8 MiB RGBA16F colour texture per atlas
+  to preserve highlights for tone mapping. Gamma rendering and devices without half-float target support use 4 MiB
+  RGBA8 textures. Depth storage is extra. Halving the resolution cuts the texture size to one quarter. The engine
+  releases a completed atlas when its last user leaves or changes kind and bakes it again if needed.
 - **Drawing.** Each view draws the picture taken closest to its direction on a square facing it. Cards are drawn through
   the sprite batch, so cards whose atlases fit in one draw's texture slots are one draw. The quality level's **LOD distance
   scale** also applies to `screenSize`.

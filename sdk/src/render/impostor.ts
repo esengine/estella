@@ -11,7 +11,7 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
 import { Camera, MeshRenderer, RuntimeOnly, Transform, getComponent, type MeshRendererData } from '../ecs/component';
 import { ClearFlags, ProjectionType } from '../wasm/wasm.generated';
-import { playModeOnly } from '../ecs/env';
+import { linearColorSpace, playModeOnly } from '../ecs/env';
 import { Assets } from '../asset/AssetPlugin';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { RENDER_PASS_DATA, RenderTexture, type RenderTextureHandle } from './renderTexture';
@@ -139,7 +139,11 @@ export class ImpostorPlugin implements Plugin {
             if (!(radius > 0)) { state.kinds.delete(key); busy = false; return; }
 
             const side = Math.max(128, Math.min(4096, Math.round(imp.resolution)));
-            kind.target = RenderTexture.create({ width: side, height: side, depth: true, filter: 'linear' });
+            // Keep radiance above 1 until the screen camera tone maps it. RenderTarget
+            // falls back to RGBA8 on devices without blendable half-float targets.
+            kind.target = RenderTexture.create({
+                width: side, height: side, depth: true, filter: 'linear', floatColor: linearColorSpace(),
+            });
 
             // The copy: the mesh as it looks, alone on the bake layer, unturned and at its own size.
             const copy = world.spawn();
@@ -185,6 +189,8 @@ export class ImpostorPlugin implements Plugin {
             busy = false;
         };
 
+        const seen = new Set<Entity>();
+        const used = new Set<ImpostorKind>();
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
             frame++;
             const def = getComponent('Impostor');
@@ -197,12 +203,12 @@ export class ImpostorPlugin implements Plugin {
                 if (compiling) kind.since = frame;
                 else if (frame - kind.since >= 2) finish(kind);
             }
-            const seen = new Set<Entity>();
+            seen.clear();
+            used.clear();
             for (const e of world.getEntitiesWithComponents([def, MeshRenderer])) {
                 const imp = world.get(e, def) as ImpostorData;
                 const mr = world.get(e, MeshRenderer) as MeshRendererData;
                 if (!imp.enabled || !mr.enabled || mr.mesh === 0 || world.has(e, RuntimeOnly)) continue;
-                seen.add(e);
                 const key = impostorKindKey(mr, imp);
                 const kind = state.kinds.get(key);
                 if (!kind) {
@@ -210,12 +216,23 @@ export class ImpostorPlugin implements Plugin {
                     continue;
                 }
                 if (!kind.ready) continue;
+                // Leave the mesh visible while a replacement atlas is baking.
+                seen.add(e);
+                used.add(kind);
                 if (state.given.get(e) !== key) { handOver(e, kind); state.given.set(e, key); }
             }
             for (const [e] of state.given) {
                 if (seen.has(e)) continue;
-                if (world.valid(e)) handOver(e, null);
+                // The renderer indexes by raw entity ID, even after despawn.
+                handOver(e, null);
                 state.given.delete(e);
+            }
+            // Release only after every old reference has been detached. A pending
+            // bake owns its target until finish removes its cameras and copy.
+            for (const [key, kind] of state.kinds) {
+                if (!kind.ready || used.has(kind)) continue;
+                if (kind.target) RenderTexture.release(kind.target);
+                state.kinds.delete(key);
             }
         }, { name: 'ImpostorBakeSystem' }), { runIf: playModeOnly });
     }
