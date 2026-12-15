@@ -846,6 +846,18 @@ function hasViewportPixels(cam: CameraInfo): boolean {
     return cam.viewport.w > 0 && cam.viewport.h > 0;
 }
 
+// A screen effect may run as the last camera pass only if that camera owns
+// every output pixel, with no letterbox or second camera to composite.
+function fullScreenCamera(cameras: CameraInfo[], width: number, height: number, policy?: RenderResolution): Entity | undefined {
+    if (cameras.length !== 1 || (policy ?? RenderResolution.Surface) !== RenderResolution.Surface) return;
+    const cam = cameras[0];
+    const { x, y, w, h } = cam.viewport;
+    if (cam.renderTarget === 0 && cam.clearFlags === ClearFlags.ColorAndDepth && x === 0 && y === 0 && w === width && h === height) {
+        return cam.entity as Entity;
+    }
+    return undefined;
+}
+
 function screenCamerasClearDepth(cameras: CameraInfo[]): boolean {
     return cameras.every(cam => cam.renderTarget !== 0 || !hasViewportPixels(cam)
         || (cam.clearFlags & ClearFlags.Depth) !== 0);
@@ -1239,7 +1251,8 @@ export function cameraPlugin(
                         } else {
                             const xrRig = xr ? primaryScreenCamera(cameras) : null;
                             const independentScreenDepth = !xr && screenCamerasClearDepth(cameras);
-                            pipeline.beginScreenCapture(independentScreenDepth && screenCamerasShareColor(cameras));
+                            pipeline.beginScreenCapture(independentScreenDepth && screenCamerasShareColor(cameras),
+                                xr ? undefined : fullScreenCamera(cameras, width, height, renderPolicy));
                             for (const cam of cameras) {
                                 if (xr && cam.renderTarget === 0) {
                                     // A headset shows one camera through both eyes; other screen cameras have no screen there.
@@ -1387,7 +1400,8 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
             Renderer.end();
         }
         const independentScreenDepth = !target && screenCamerasClearDepth(cameras);
-        if (!target) pipeline.beginScreenCapture(independentScreenDepth && screenCamerasShareColor(cameras));
+        if (!target) pipeline.beginScreenCapture(independentScreenDepth && screenCamerasShareColor(cameras),
+            fullScreenCamera(cameras, width, height, policy));
         const colorOnlyTarget = !!target && options?.colorOnly === true && cameras.every(cam =>
             cameraPassTarget(cam, target) !== target || (cam.clearFlags & ClearFlags.Depth) !== 0);
         for (const cam of cameras) {

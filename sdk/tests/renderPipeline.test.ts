@@ -55,6 +55,8 @@ vi.mock('../src/postprocess', () => ({
         isInitialized: vi.fn().mockReturnValue(false),
         init: vi.fn().mockReturnValue(true),
         _applyScreenStack: vi.fn(),
+        _canAppendScreenStack: vi.fn(),
+        _appendScreenStack: vi.fn(),
         _beginScreenCapture: vi.fn(),
         _endScreenCapture: vi.fn(),
         _executeScreenPasses: vi.fn(),
@@ -801,6 +803,24 @@ describe('RenderPipeline', () => {
             pipeline.endScreenCapture();
             expect(postProcessFixture._endScreenCapture).toHaveBeenCalled();
             expect(postProcessFixture._executeScreenPasses).toHaveBeenCalled();
+        });
+
+        it('keeps a full-screen sky grade in one camera graph and restores composition for shared views', () => {
+            (PostProcess as any).screenStack = { enabledPassCount: 1 };
+            vi.mocked(postProcessFixture.getStack).mockReturnValue({} as any);
+            vi.mocked(postProcessFixture._canAppendScreenStack).mockReturnValue(true);
+            const camera = { registry, viewProjection, viewportPixels: { x: 0, y: 0, w: 800, h: 600 },
+                clearFlags: 3, cameraEntity: 0 as any, elapsed: 0 };
+            pipeline.beginScreenCapture(false, camera.cameraEntity);
+            pipeline.renderCamera(camera);
+            pipeline.endScreenCapture();
+            expect(postProcessFixture._appendScreenStack).toHaveBeenCalledOnce();
+            expect(postProcessFixture._beginScreenCapture).not.toHaveBeenCalled();
+            pipeline.beginScreenCapture(true);
+            pipeline.renderCamera(camera);
+            pipeline.endScreenCapture();
+            expect(postProcessFixture._executeScreenPasses).toHaveBeenCalledOnce();
+            expect(postProcessFixture._appendScreenStack).toHaveBeenCalledOnce();
         });
 
         it('keeps private camera captures for linear screen composition and resets after presenting', () => {

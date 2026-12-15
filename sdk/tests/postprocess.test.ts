@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 vi.mock('../src/render/material', () => ({
-    shaderDeclaresUniform: () => false,
+    shaderDeclaresUniform: vi.fn((_shader: number, _name: string) => false),
     Material: {
         createShader: vi.fn().mockReturnValue(42),
         compileShader: vi.fn().mockReturnValue(42),
@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
 import { PostProcessAPI, PostProcessStack, postProcessEffects, initPostProcessAPI, shutdownPostProcessAPI, getEffectDef } from '../src/postprocess';
 import { bindSceneCamera } from '../src/postprocess/PostProcessAPI';
-import { Material } from '../src/render/material';
+import { Material, shaderDeclaresUniform } from '../src/render/material';
 import { setLinearColorSpace } from '../src/ecs/env';
 import type { ESEngineModule } from '../src/wasm';
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
@@ -68,6 +68,34 @@ describe('PostProcess API', () => {
 
     afterEach(() => {
         shutdownPostProcessAPI();
+    });
+
+    it('appends only layer-aware screen passes and keeps camera and screen uniforms distinct', () => {
+        const declares = vi.mocked(shaderDeclaresUniform);
+        declares.mockImplementation((shader, name) => shader === 1 ? name === 'u_skyLayers'
+            : shader === 2 && (name === 'u_skyGeometryOnly' || name === 'u_skySource'));
+        try {
+            const camera = 0 as any;
+            const scene = pp.createStack().addPass('sky', 1 as any).addPass('grade', 2 as any);
+            scene.setUniform('grade', 'u_exposure', 1);
+            pp.bind(camera, scene);
+            const screen = pp.createStack().addPass('grade', 2 as any);
+            screen.setUniform('grade', 'u_exposure', -1);
+            pp.setScreenStack(screen);
+            expect(pp._canAppendScreenStack(camera)).toBe(true);
+            pp._applyForCamera(camera);
+            pp._appendScreenStack();
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('grade', 'u_exposure', 1);
+            expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith('screen:grade', 'u_exposure', -1);
+            expect(screen.passes[0].name).toBe('grade');
+            scene.setDisplayLut(12, 1);
+            expect(pp._canAppendScreenStack(camera)).toBe(false);
+            scene.setDisplayLut(0, 0);
+            screen.addPass('blur', 3 as any);
+            expect(pp._canAppendScreenStack(camera)).toBe(false);
+        } finally {
+            declares.mockImplementation(() => false);
+        }
     });
 
     it('requests a frame after applying live output and multisample settings', () => {

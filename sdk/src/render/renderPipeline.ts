@@ -145,6 +145,7 @@ export class RenderPipeline {
     private presentationTarget_ = 0;
     private screenCaptureActive_ = false;
     private composeCameras_ = false;
+    private screenEffectCamera_?: Entity;
     /** The last camera that drew to this frame's output surface. */
     private overScreenView_: {
         viewProjection: Float32Array;
@@ -346,11 +347,18 @@ export class RenderPipeline {
         return !!(pp && pp.screenStack && pp.screenStack.enabledPassCount > 0);
     }
 
-    beginScreenCapture(camerasShareColor = false): void {
+    beginScreenCapture(camerasShareColor = false, fullScreenCamera?: Entity): void {
         const pp = this.postProcess_;
         const screenEffects = this.screenEffectsActive;
         const composeCameras = camerasShareColor && linearColorSpace() && !screenEffects;
         if (!pp || (!screenEffects && !composeCameras) || !this.ensurePostProcess()) return;
+        // A separate screen target contains only the mixed HDR colour. Keep the
+        // sky and geometry in the camera graph until the final display curve.
+        if (screenEffects && !camerasShareColor && fullScreenCamera !== undefined
+            && (this.quality_?.renderScale ?? 1) === 1 && pp._canAppendScreenStack(fullScreenCamera)) {
+            this.screenEffectCamera_ = fullScreenCamera;
+            return;
+        }
         // Keep each camera's own capture (including MSAA), then composite its
         // scene values before applying the display transform to the whole frame.
         this.composeCameras_ = composeCameras;
@@ -360,6 +368,7 @@ export class RenderPipeline {
     }
 
     endScreenCapture(): void {
+        this.screenEffectCamera_ = undefined;
         const pp = this.postProcess_;
         if (!pp || !this.screenCaptureActive_) return;
         this.screenCaptureActive_ = false;
@@ -485,7 +494,10 @@ export class RenderPipeline {
             ? vp
             : { x: 0, y: 0, w: plan.renderWidth, h: plan.renderHeight };
 
-        if (useStack) pp._applyForCamera(cameraEntity, params.renderOrigin);
+        if (useStack) {
+            pp._applyForCamera(cameraEntity, params.renderOrigin);
+            if (cameraEntity === this.screenEffectCamera_) pp._appendScreenStack();
+        }
         if (pp && (usePostProcess || pp.isInitialized())) {
             pp.resize(scene.w, scene.h);
             pp.setOutputViewport(present.x, present.y, present.w, present.h);

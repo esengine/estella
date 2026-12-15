@@ -715,6 +715,27 @@ export class PostProcessAPI {
         }
     }
 
+    /** @internal Only full-resolution sky-aware passes can share the camera chain. */
+    _canAppendScreenStack(camera: Entity): boolean {
+        const scene = this.state.cameraBindings.activeStack(camera);
+        const screen = this.state.screenStack;
+        return !!scene && !scene.isDestroyed && scene.displayLut.amount === 0
+            && scene.passes.some(p => p.enabled && this.allowQualityPass_(p.name) && shaderDeclaresUniform(p.shader, 'u_skyLayers'))
+            && !scene.passes.some(p => p.name.startsWith('screen:'))
+            && !!screen && !screen.isDestroyed && screen.passes.every(p => !p.enabled
+                || (!p.native && !p.compute && !p.continuesEffect && p.scale === 1 && !p.textureUniforms.size
+                    && shaderDeclaresUniform(p.shader, 'u_skyGeometryOnly') && shaderDeclaresUniform(p.shader, 'u_skySource')));
+    }
+
+    /** @internal The camera may already have a grade with the same name. */
+    _appendScreenStack(): void {
+        const m = getModule();
+        for (const pass of this.state.screenStack?.passes ?? []) {
+            if (!pass.enabled || !this.allowQualityPass_(pass.name)) continue;
+            pushPass(m, { ...pass, name: 'screen:' + pass.name }, 1, [], renderOrigin(), this.requestFrame_);
+        }
+    }
+
     _applyScreenStack(): void {
         const stack = this.state.screenStack;
 

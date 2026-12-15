@@ -1146,6 +1146,7 @@ ResourceDef<AssetsClass>
 @internal isCurrentBindingLease: (type: string, ref: string, lease: AssetLease) => boolean
 @internal leaseForBinding: (scope: AssetScope, type: string, value: unknown) => AssetLease | undefined
 @internal meshGIForHandle: (handle: number) => MeshGIRefs | null
+@internal normalMapBinding: (ref: string) => string
 @internal preparePrefab: (ref: string, overrides?: readonly PrefabOverride[]) => Promise<PreparedPrefab>
 @internal prepareProjectLocaleTables: (configured: readonly string[], discovered: readonly string[], scope: AssetScope, assertCurrent: () => void) => Promise<PreparedProjectLocaleTables>
 @internal publishedRegistryAssets: <T>(type: string) => T[]
@@ -1161,7 +1162,7 @@ ResourceDef<AssetsClass>
 @internal syncAssetFieldReferences: (world: World, entity: Entity, component: AnyComponentDef) => void
 @internal takeTrackedAsset: (type: string, ref: string, scope: AssetScope) => boolean
 acquireSpine: (skeletonRef: string, atlasRef?: string) => Promise<AssetLease<SpineResult>>
-acquireTexture: (ref: string, flipY?: boolean, resolution?: "imported") => Promise<AssetLease<TextureResult>>
+acquireTexture: (ref: string, flipY?: boolean, resolution?: "imported", texel?: "data") => Promise<AssetLease<TextureResult>>
 acquireTyped: <T>(type: string, ref: string) => Promise<AssetLease<T>>
 applyUpdate: (onProgress?: (loaded: number, total: number) => void) => Promise<ApplyUpdateResult>
 backend: Backend
@@ -9515,6 +9516,8 @@ ResourceDef<PostProcessAPI>
 
 ## PostProcessAPI — class @experimental
 ```
+@internal _appendScreenStack: () => void
+@internal _canAppendScreenStack: (camera: Entity) => boolean
 @internal _pictureIncomplete: () => boolean
 _applyForCamera: (camera: Entity, origin?: Readonly<Vec3>) => void
 _applyScreenStack: () => void
@@ -10054,6 +10057,7 @@ minHeight: number
 otherEyes: readonly TerrainLodEye[] | undefined
 range0: number
 reach: number | undefined
+zoom: { bounds: TerrainBounds; baseRange: number; } | undefined
 ```
 
 ## Quality — const @experimental
@@ -10760,7 +10764,7 @@ width: number
 addPreFlushCallback: (cb: PassCallback, owner?: App) => () => void
 addScreenOverlayCallback: (cb: PassCallback, still?: PassStill, owner?: App) => () => void
 beginFrame: (elapsedSec?: number, presentationTarget?: number) => void
-beginScreenCapture: (camerasShareColor?: boolean) => void
+beginScreenCapture: (camerasShareColor?: boolean, fullScreenCamera?: Entity) => void
 demand: RenderDemand
 endFrame: () => void
 endScreenCapture: () => void
@@ -19359,6 +19363,7 @@ InputRouter
 ## invertMatrix4 — function @experimental
 ```
 (m: Float32Array, result?: Float32Array): Float32Array
+<T extends Float32Array | Float64Array>(m: Float32Array, result: T): T
 ```
 
 ## invokeAction — function @experimental
@@ -21008,7 +21013,7 @@ Plugin
 
 ## screenRay — function @experimental
 ```
-(screenX: number, screenY: number, inverseVP: Float32Array, vpX: number, vpY: number, vpW: number, vpH: number): WorldRay
+(screenX: number, screenY: number, inverseVP: Float32Array | Float64Array, vpX: number, vpY: number, vpW: number, vpH: number): WorldRay
 ```
 
 ## screenToUiLayout — function @experimental
@@ -21023,7 +21028,7 @@ Plugin
 
 ## screenToWorld — function @experimental
 ```
-(screenX: number, screenY: number, inverseVP: Float32Array, vpX: number, vpY: number, vpW: number, vpH: number, planeZ?: number): { x: number; y: number; }
+(screenX: number, screenY: number, inverseVP: Float32Array | Float64Array, vpX: number, vpY: number, vpW: number, vpH: number, planeZ?: number): { x: number; y: number; }
 ```
 
 ## screenWorkAxes — function @experimental
@@ -21568,7 +21573,7 @@ StatsPlugin
 
 ## strongestFade — function @experimental
 ```
-(fades: readonly ScreenFadeData[]): { amount: number; color: Color; } | null
+(fades: readonly ScreenFadeData[]): ScreenFadeData | null
 ```
 
 ## studioPreviewReport — function @experimental

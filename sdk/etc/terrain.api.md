@@ -646,6 +646,7 @@ minHeight: number
 otherEyes: readonly TerrainLodEye[] | undefined
 range0: number
 reach: number | undefined
+zoom: { bounds: TerrainBounds; baseRange: number; } | undefined
 ```
 
 ## ReachGround — interface @experimental
