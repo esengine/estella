@@ -1322,22 +1322,36 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     }
     let occlusion: Uint8Array | null = null, horizonRest: Uint8Array | null = null;
     if ((source.occlusion ?? 0) > 0) {
-        const horizon = g.horizon(), sum = new Uint16Array(m * m);
+        const { side, ways } = g.horizon();
         occlusion = new Uint8Array(m * m * 4);
         horizonRest = new Uint8Array(m * m * 4);
-        // A way at a time: each is read at the land's own size, written, and let go.
-        for (let way = 0; way < 7; way++) {
-            const whole = growGrid(horizon.ways[way]!, horizon.side, n), into = way < 3 ? occlusion : horizonRest, at = way < 3 ? 1 + way : way - 3;
-            for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
-                const o = j * m + i, v = Math.round(clamp(whole[j * n + i]!, 0, 1) * 255);
-                into[o * 4 + at] = v; sum[o] = sum[o]! + v;
-            }
+        // The height grid includes both endpoints. The terrain samples the maps
+        // at texel centres, halfway between vertices. Project those centres
+        // straight onto the horizon grid, even when it was computed at lower resolution.
+        const base = new Uint32Array(m), fraction = new Float32Array(m);
+        for (let i = 0; i < m; i++) {
+            const at = (i + 0.5) * (side - 1) / m;
+            base[i] = Math.floor(at);
+            fraction[i] = at - base[i]!;
         }
-        // Red is worked from the bytes written, so north-east read back from the eight is the north-east that was meant.
-        const last = growGrid(horizon.ways[7]!, horizon.side, n);
-        for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
-            const o = j * m + i;
-            occlusion[o * 4] = 255 - Math.round((sum[o]! + Math.round(clamp(last[j * n + i]!, 0, 1) * 255)) / 8);
+        for (let way = 0; way < ways.length; way++) {
+            const grid = ways[way]!, into = way < 3 ? occlusion : horizonRest, channel = way < 3 ? way + 1 : way - 3;
+            for (let j = 0; j < m; j++) {
+                const row = base[j]! * side, v = fraction[j]!;
+                for (let i = 0; i < m; i++) {
+                    const k = row + base[i]!, u = fraction[i]!, o = (j * m + i) * 4;
+                    const top = mix(grid[k]!, grid[k + 1]!, u);
+                    const bottom = mix(grid[k + side]!, grid[k + side + 1]!, u);
+                    const value = Math.round(clamp(mix(top, bottom, v), 0, 1) * 255);
+                    if (way < 7) into[o + channel] = value;
+                    else {
+                        // The shader recovers north-east from the mean and the seven stored bytes.
+                        const sum = occlusion[o + 1]! + occlusion[o + 2]! + occlusion[o + 3]! + horizonRest[o]!
+                            + horizonRest[o + 1]! + horizonRest[o + 2]! + horizonRest[o + 3]! + value;
+                        occlusion[o] = 255 - Math.round(sum / 8);
+                    }
+                }
+            }
         }
     }
     const cover = weights.map((w) => { let sum = 0; for (const v of w.values) sum += v; return { name: w.name, cover: +(sum / 255 / (m * m)).toFixed(3) }; });

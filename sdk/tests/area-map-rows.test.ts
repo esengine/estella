@@ -31,6 +31,14 @@ describe('the rows of an image over an area', () => {
         }
     });
 
+    it('skips both horizon textures when shadows are off or the ground lies outside the map', () => {
+        const wgsl = withWgslTwin(TERRAIN_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1]!;
+        const horizon = wgsl.slice(wgsl.indexOf('fn tnHorizon('));
+        const guard = horizon.slice(0, horizon.indexOf('textureSampleGrad('));
+        expect(guard).toContain('mc.u_horizonShadow <= 0.0');
+        expect(guard).toContain('!area.inside');
+    });
+
     it('a layer read from the side takes its height through the strata warp, in both languages, and the warp is off by default', () => {
         const source = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
         expect(source).toContain('#pragma param u_strataWarp float default(0)');

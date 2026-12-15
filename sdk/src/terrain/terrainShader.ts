@@ -136,10 +136,11 @@ fn tnApplyAreaMaps(colour : vec3f, localXZ : vec2f, dpx : vec3f, dpy : vec3f) ->
 }
 struct TnHorizon { first : vec4f, rest : vec4f };
 fn tnHorizon(localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> TnHorizon {
+    if (mc.u_horizonShadow <= 0.0) { return TnHorizon(vec4f(0.0), vec4f(0.0)); }
     let area = tnAreaMap(localXZ, dpx, dpy, mc.u_componentAreaMaps.y);
+    if (!area.inside) { return TnHorizon(vec4f(0.0), vec4f(0.0)); }
     let a = textureSampleGrad(u_occlusionMap, u_occlusionMap_s, area.uv, area.dx, area.dy);
     let b = textureSampleGrad(u_horizonMap, u_horizonMap_s, area.uv, area.dx, area.dy);
-    if (mc.u_horizonShadow <= 0.0 || !area.inside) { return TnHorizon(vec4f(0.0), vec4f(0.0)); }
     let last = clamp(8.0 * (1.0 - a.r) - a.g - a.b - a.a - b.r - b.g - b.b - b.a, 0.0, 1.0);
     return TnHorizon(vec4f(a.g, a.b, a.a, b.r), vec4f(b.g, b.b, b.a, last));
 }

@@ -289,6 +289,23 @@ describe('a land that is worn, and laid by its water', () => {
         expect(() => land([{ op: 'fill', height: 1, where: { hollow: { across: 0 } } }])).toThrow(/where.hollow wants `across`/);
     });
 
+    it('centres horizon and occlusion texels on the cells of a symmetrical hill', () => {
+        const { m, occlusion, horizon } = land([
+            { op: 'fill', height: 0 }, { op: 'hill', at: [0, 0], radius: 96, height: 62 },
+        ], { occlusion: 1 });
+        // The summit lies between four texels. Opposite faces at equal distances
+        // see the same amount of sky and the same rise towards the summit.
+        for (let i = 0; i < 16; i++) {
+            const lo = m / 2 - 1 - i, hi = m / 2 + i;
+            const west = 4 * (m / 2 * m + lo), east = 4 * (m / 2 * m + hi);
+            const north = 4 * (lo * m + m / 2), south = 4 * (hi * m + m / 2);
+            expect(occlusion![west]).toBe(occlusion![east]);
+            expect(occlusion![north]).toBe(occlusion![south]);
+            expect(occlusion![west + 1]).toBe(horizon![east + 1]);
+            expect(occlusion![north + 3]).toBe(horizon![south + 3]);
+        }
+    });
+
     it('writes how much sky the ground sees when asked to, and not otherwise', () => {
         const steps: LandStep[] = [{ op: 'fill', height: 100 }, { op: 'valley', path: [[-400, 0, 0], [400, 0, 0]], width: 60, walls: 3, straight: true }];
         expect(land(steps).occlusion).toBeNull();
