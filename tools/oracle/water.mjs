@@ -1227,6 +1227,28 @@ function waterDepthlessBackdrop(sky = true) {
   };
 }
 
+function waterPartialBackdrop() {
+  const id = 'oracle-water-partial-backdrop';
+  const { doc } = waterDepthlessBackdrop();
+  doc.name = id;
+  const expect = [];
+  const sea = [0.025, 0.2, 0.35];
+  const panels = doc.entities.flatMap(e => e.components)
+    .filter(c => c.type === 'MeshRenderer' && c.data.material?.endsWith('-panel.esmaterial'));
+  for (const [i, x] of [0.25, 0.75].entries()) {
+    const panel = panels[i].data;
+    panel.material = '/scenes/refraction-coverage-pane.esmaterial';
+    const alpha = i === 0 ? 0.5 : 0.25;
+    panel.color.a = alpha;
+    // The panel covers part of the white sky. The surface transmits 98% of that composite.
+    const through = [panel.color.r, panel.color.g, panel.color.b].map(c => c * alpha + (1 - alpha));
+    expect.push({ x, y: 0.5, rgb: encodeLinear8(through.map((c, j) => 0.98 * c + 0.02 * sea[j] + 0.02)), tol: 5 },
+      { x, y: 0.16, rgb: [255, 255, 255], tol: 5 });
+  }
+  return { id, doc, colorSpace: 'linear', warm: true, expect,
+    about: 'Partial coverage over clear depth transmits both the panel and the sky through near water and the ocean apron' };
+}
+
 function waterOrthographicReflection(shift = 0) {
   const id = shift ? 'oracle-water-orthographic-reflection-shifted' : 'oracle-water-orthographic-reflection';
   const material = 'oracle-water-reflection-depth-edge.esmaterial';
@@ -2239,6 +2261,7 @@ export const WATER_SCENES = [
   underwaterReflectionFallback('snell-window'),
   waterDepthlessBackdrop(),
   waterDepthlessBackdrop(false),
+  waterPartialBackdrop(),
   waterOrthographicReflection(),
   waterOrthographicReflection(100),
   waterHDRGlint(),

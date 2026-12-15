@@ -1376,10 +1376,15 @@ vec4 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, vec3 rece
     return filteredWaterColor(uv, taps, weights, total);
 }
 
-bool waterNeedsSky(vec4 depth, vec4 colour) {
-    // The depth copy tags clear pixels with 0.25 when scene alpha represents coverage.
-    // The scene colour copy halves that coverage.
-    return depth.g > 0.5 && (depth.a > 0.375 || colour.a < ${SCENE_FULL_COVERAGE_ALPHA} * 0.5);
+// The grab contains premultiplied colour and half the scene coverage. On
+// clear depth only the uncovered fraction still needs the refracted sky.
+// A camera clear without coverage (depth.a == 0.5) contributes no backdrop.
+// Return the retained RGB and the weight still owed by the sky.
+vec4 waterBackdrop(vec4 depth, vec4 colour) {
+    if (depth.g <= 0.5) return vec4(colour.rgb, 0.0);
+    if (depth.a > 0.375) return vec4(0.0, 0.0, 0.0, 1.0);
+    float coverage = colour.a * 2.0;
+    return vec4(colour.rgb, coverage < ${SCENE_FULL_COVERAGE_ALPHA} ? 1.0 - coverage : 0.0);
 }
 
 bool waterUncoveredReceiver(vec3 surface, vec3 normal, inout vec2 uv, inout vec4 depth) {
@@ -1664,9 +1669,12 @@ ${SCENE_LOG_DEPTH_GLSL}
                 vec3 bent = refract(-viewDir, oceanNormal, WATER_IOR);
                 vec4 picture = haveColor ? texture(u_sceneColor, uv) : vec4(0.0);
                 vec3 through = picture.rgb;
-                bool emptyRay = haveDepth && waterNeedsSky(sceneDepthAt(uv), picture);
-                if ((!haveColor || emptyRay) && dot(bent, bent) > 0.5)
-                    through = envRadiance(normalize(bent), 0.0, reflectionColumn(), P);
+                if (dot(bent, bent) > 0.5) {
+                    vec4 depth = haveDepth ? sceneDepthAt(uv) : vec4(0.0);
+                    vec4 backdrop = haveColor ? waterBackdrop(depth, picture) : vec4(0.0, 0.0, 0.0, 1.0);
+                    if (backdrop.a > 0.0)
+                        through = backdrop.rgb + backdrop.a * envRadiance(normalize(bent), 0.0, reflectionColumn(), P);
+                }
                 transmitted += through * (1.0 - fresnel);
             }
         }
@@ -1818,6 +1826,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         vec3 behind = vec3(0.0);
         float column = column0;
         float receiverDepth = column0 * incidence;
+        bool refracted = dot(bentWave, bentWave) > 0.5;
+        float skyWeight = haveColor && !haveReceiverColor ? 1.0 : 0.0;
         if (haveReceiverColor) {
             vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
             float dist1 = haveDepth ? sceneDistance(depthSample) : behindDist;
@@ -1838,10 +1848,11 @@ ${SCENE_LOG_DEPTH_GLSL}
                 ? waterRefractionColor(uv1, straightUv, P, Ngeo, receiver, dist1, depthSample.g > 0.5)
                 : texture(u_sceneColor, uv1);
             behind = picture.rgb;
-            // A fully covered backdrop can leave depth clear. Only fall back to the sky
-            // along the bent ray when the grab leaves room for it.
-            if (below && haveDepth && waterNeedsSky(depthSample, picture) && dot(bentWave, bentWave) > 0.5)
-                behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
+            if (below && haveDepth && refracted) {
+                vec4 backdrop = waterBackdrop(depthSample, picture);
+                behind = backdrop.rgb;
+                skyWeight = backdrop.a;
+            }
             column = max(dist1 - waterDist, 0.0);
             // The refracted bed lies on a different view ray. Its depth under this
             // surface comes from the reconstructed point, in the surface's normal direction.
@@ -1865,8 +1876,8 @@ ${SCENE_LOG_DEPTH_GLSL}
                 }
             }
         }
-        if (haveColor && !haveReceiverColor && dot(bentWave, bentWave) > 0.5) {
-            behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
+        if (skyWeight > 0.0 && refracted) {
+            behind += skyWeight * envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
         }
 
         // The water in between takes the light out of it, red first, and gives back its own colour: more of it the deeper it goes.
