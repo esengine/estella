@@ -159,24 +159,45 @@ function snowCoverGrainOrigin(originStep) {
     about: 'Partly covered ground retains the same snow drifts across different render origins' };
 }
 
+const weatherCards = [[48, 1], [128, 0.5], [208, 0.25]];
+const weatherProbes = [...weatherCards, [8, 0], [89, 0], [244, 0]];
+
+function spriteWeatherScene(id, weather, afterSky) {
+  return scene(id, () => {
+    const view = camera({ orthoSize: 128, clearFlags: 3, farPlane: 512 });
+    view.components[0] = transform([0, 0, 100]);
+    const sprites = weatherCards.map(([x, a]) => entity('Red sprite ' + a, [transform([x - 128, 0, 0]), { type: 'Sprite', data: {
+      size: { x: 56, y: 160 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a },
+    } }]));
+    const sky = fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0, u_sunElevation: 60, u_followSun: 0 });
+    return [view, ...sprites, volume(afterSky ? [sky, weather] : [weather, sky])];
+  });
+}
+
+function rain2dCoverage() {
+  const id = 'oracle-rain-2d-puddle-coverage';
+  // Stop falling rain to isolate standing water on the sprites from airborne streaks.
+  const rain = fx('rain2d', { u_intensity: 0, u_wetness: 1, u_puddles: 1, u_puddleScale: 220 },
+    { u_streakColor: { r: 0, g: 1, b: 1, a: 1 } });
+  const doc = spriteWeatherScene(id, rain, false);
+  const expect = weatherProbes.map(([x, alpha]) => ({
+    x: x / 255, y: 96 / 255,
+    // Full puddles darken the red ground twice. The cyan reflection adds 4% on covered samples.
+    rgb: encodeLinear8([0.7 * 0.7 * alpha, 0.04 * alpha, 0.04 * alpha]), tol: 3,
+  }));
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, expect,
+    about: 'Puddle reflections follow the coverage of the ground, leaving gaps open to the sky' };
+}
+
 function mist2dCoverage(afterSky) {
   const id = 'oracle-mist-2d-' + (afterSky ? 'after-sky' : 'before-sky');
   const density = 0.6;
-  const cards = [[48, 1], [128, 0.5], [208, 0.25]];
-  const doc = scene(id, () => {
-    const view = camera({ orthoSize: 128, clearFlags: 3, farPlane: 512 });
-    view.components[0] = transform([0, 0, 100]);
-    const sprites = cards.map(([x, a]) => entity('Red sprite ' + a, [transform([x - 128, 0, 0]), { type: 'Sprite', data: {
-      size: { x: 56, y: 160 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a },
-    } }]));
-    const mist = fx('mist2d', { u_scale: 120, u_speed: 0, u_coverage: 1, u_density: density, u_glow: 0 },
-      { u_fogColor: { r: 0, g: 1, b: 1, a: 1 } });
-    const sky = fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0, u_sunElevation: 60, u_followSun: 0 });
-    return [view, ...sprites, volume(afterSky ? [sky, mist] : [mist, sky])];
-  });
+  const mist = fx('mist2d', { u_scale: 120, u_speed: 0, u_coverage: 1, u_density: density, u_glow: 0 },
+    { u_fogColor: { r: 0, g: 1, b: 1, a: 1 } });
+  const doc = spriteWeatherScene(id, mist, afterSky);
   // All probes lie inside the bank's constant-density region. Red isolates the original sprite,
   // cyan isolates the added mist. Only the latter depends on whether the sky has filled the gaps.
-  const expect = [...cards, [8, 0], [89, 0], [244, 0]].map(([x, alpha]) => {
+  const expect = weatherProbes.map(([x, alpha]) => {
     const fog = density * (afterSky ? 1 : alpha);
     return { x: x / 255, y: 96 / 255, rgb: encodeLinear8([alpha * (1 - density), fog, fog]), tol: 3 };
   });
@@ -1434,6 +1455,7 @@ export const LENS_SCENES = [
   snowCoverWorldAltitude(true),
   snowCoverGrainOrigin(37),
   snowCoverGrainOrigin(251),
+  rain2dCoverage(),
   mist2dCoverage(false),
   mist2dCoverage(true),
   mist2dOrigin(37),

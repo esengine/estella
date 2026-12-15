@@ -7,8 +7,8 @@
  */
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
-import { HASH11_GLSL, HASH21_GLSL } from '../../render/shaderLib';
-import { RAIN_STREAKS_GLSL } from './shared';
+import { HASH11_GLSL, HASH21_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
+import { RAIN_STREAKS_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
 
 
 const GLSL = `
@@ -52,6 +52,7 @@ const SOURCE = `#pragma shader "PP Rain 2D"
 #pragma param u_maskW float default(0) range(0,1000000000)
 #pragma param u_maskH float default(0) range(0,1000000000)
 #pragma param u_shelterMask texture default(black)
+${SCENE_ALPHA_COVERAGE_PARAM}
 
 #pragma fragment
 precision highp float;
@@ -78,6 +79,10 @@ void main() {
     float ground = 1.0 - min(m.y * 1.15, 1.0);
     float wet = u_wetness * (1.0 - dry) * ground;
     float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - dry) * ground;
+    // The ground colour is already premultiplied. Only the added ground light needs
+    // coverage before the sky fills the gaps. Airborne streaks still cross those gaps.
+    float coverage = u_sceneAlphaIsCoverage > 0.5 && src.a < ${SCENE_FULL_COVERAGE_ALPHA} ? src.a : 1.0;
+    vec3 groundTint = tint * coverage;
     vec3 col = src.rgb;
 
     // Standing water where a slow noise of the ground passes a threshold; the rest of the ground is only darker.
@@ -85,7 +90,7 @@ void main() {
     float puddle = u_puddles > 0.001 ? smoothstep(lo, lo + 0.1, puddleNoise(w / u_puddleScale)) * wet : 0.0;
     col *= 1.0 - 0.3 * wet;
     col *= 1.0 - 0.3 * puddle;
-    col += tint * 0.04 * puddle;
+    col += groundTint * 0.04 * puddle;
 
     // Rings where drops land, on a grid in the world; denser and clearer on standing water.
     vec2 g = w / u_rippleScale;
@@ -96,7 +101,7 @@ void main() {
     float phase = fract(T * 0.9 + h);
     float ring = (1.0 - smoothstep(0.0, 0.05, abs(length(f - centre) - phase * 0.5)))
                * (1.0 - phase) * (1.0 - phase) * step(hash21(id + 3.0), mix(0.4, 0.9, puddle));
-    col += tint * ring * mix(0.18, 0.6, puddle) * u_wetness * falling;
+    col += groundTint * ring * mix(0.18, 0.6, puddle) * u_wetness * falling;
     // Splashes: the small quick crown of a drop that lands on ground that is not water.
     vec2 g2 = w / (u_rippleScale * 0.3);
     vec2 id2 = floor(g2);
@@ -105,7 +110,7 @@ void main() {
     vec2 c2 = (vec2(hash21(id2 + 5.0), hash21(id2 + 11.0)) - 0.5) * 0.4;
     float splash = (1.0 - smoothstep(0.0, 0.08, abs(length(f2 - c2) - ph2 * 0.3)))
                  * (1.0 - ph2) * (1.0 - ph2) * (1.0 - ph2) * step(hash21(id2 + 2.0), 0.4);
-    col += tint * splash * 0.35 * u_wetness * falling * (1.0 - puddle);
+    col += groundTint * splash * 0.35 * u_wetness * falling * (1.0 - puddle);
 
     // Three layers of falling streaks; none where the ground under them is dry.
     float rain = streaks(v_texCoord, aspect, 70.0, u_speed * 1.0, 1.0, T) * 0.35
