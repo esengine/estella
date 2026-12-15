@@ -70,6 +70,11 @@ describe('the baked cloud panorama', () => {
             sky.uniforms.set('u_altitude', 9);
             applyCloudBake(effects, { x: 0, z: 0 }, [0, 0]);
             expect(create).not.toHaveBeenCalled();
+            sky.uniforms.set('u_altitude', 0.65);
+            sky.uniforms.set('u_airScale', 0.01);
+            applyCloudBake(effects, { x: 0, z: 0 }, [0, 0], null);
+            expect(create).not.toHaveBeenCalled();
+            sky.uniforms.delete('u_airScale');
             sky.uniforms.set('u_altitude', 5);
             applyCloudBake(effects, { x: 0, z: 0 }, [0, 0]);
             expect(create).not.toHaveBeenCalled();
@@ -92,6 +97,8 @@ describe('the baked cloud panorama', () => {
         expect(pass?.when?.(sky.uniforms)).toBe(false);
         applyCloudBake(new Map([['skyAtmosphere', sky]]), { x: 0, z: 0 }, [0, 0], null, false);
         expect(pass?.when?.(sky.uniforms)).toBe(true);
+        sky.uniforms.set('u_airScale', 0.01);
+        expect(pass?.when?.(sky.uniforms)).toBe(false);
         expect(sky.textures.has('u_cloudPanorama')).toBe(false);
     });
 

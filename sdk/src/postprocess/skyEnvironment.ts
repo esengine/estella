@@ -21,7 +21,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, skyCloudOvercast, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, skyCloudOvercast, SKY_AIR_HEIGHT_KM, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
 import { clamp01, fract, lerp as mix, smoothstep } from '../math/scalar';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
@@ -44,7 +44,7 @@ export interface SkyEnvironmentInput {
 
 // The constants of the effect's own shader (sources/atmosphere.ts): kilometres, per kilometre.
 export const SKY_GROUND_RADIUS_KM = 6360;
-export const SKY_ATMOSPHERE_RADIUS_KM = 6420;
+export const SKY_ATMOSPHERE_RADIUS_KM = SKY_GROUND_RADIUS_KM + SKY_AIR_HEIGHT_KM;
 export const SKY_SUN_RADIUS_DEGREES = 0.265;
 /**
  * The ground and the top of the air of the sky being worked out, kilometres from its centre: the Earth's, or a planet's (`u_skyGroundKm`, which
@@ -862,6 +862,11 @@ export function skySunOf(params: (name: string) => number, light: [number, numbe
 export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
     const P = input.params;
     const altitude = P('u_altitude');
+    // Quantize by optical height: on a small planet even a few metres can
+    // span most of the atmosphere. Cloud slab intersections stay in world km.
+    const airScale = airScaleOf(P);
+    const opticalHeight = altitude / airScale;
+    const inAir = opticalHeight < SKY_AIR_HEIGHT_KM;
     const overcast = P('u_overcast');
     const lowerCoverage = Math.max(P('u_clouds'), clamp01(overcast) * OVERCAST_CLOUD_COVERAGE);
     const lowerBase = P('u_cloudBase');
@@ -869,12 +874,12 @@ export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
     const upperCoverage = P('u_cloud2Coverage');
     const upperBase = P('u_cloud2Base');
     const upperThickness = P('u_cloud2Thickness');
-    const lowerVisible = cloudSlabAbove(altitude, lowerCoverage, lowerBase, lowerThickness);
-    const upperVisible = cloudSlabAbove(altitude, upperCoverage, upperBase, upperThickness);
+    const lowerVisible = inAir && cloudSlabAbove(altitude, lowerCoverage, lowerBase, lowerThickness);
+    const upperVisible = inAir && cloudSlabAbove(altitude, upperCoverage, upperBase, upperThickness);
     const r = (v: number, step: number): number => Math.round(v / step);
     const parts = [
         r(input.sun[0], 0.004), r(input.sun[1], 0.004), r(input.sun[2], 0.004),
-        r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(airScaleOf(P), 0.0001), r(P('u_skyGroundKm'), 0.01), r(P('u_groundAlbedo'), 0.01), r(P('u_groundShade'), 0.01),
+        r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(opticalHeight, 0.05), r(airScale, 0.0001), r(P('u_skyGroundKm'), 0.01), r(P('u_groundAlbedo'), 0.01), r(P('u_groundShade'), 0.01),
         Number(input.linear), Number(lowerVisible), Number(upperVisible),
         ...(input.air ?? EARTH_AIR).map((beta) => r(beta, 0.0002)), ...(input.haze ?? WHITE).map((c) => r(c, 0.01)), ...(input.ground ?? WHITE).map((c) => r(c, 0.01)),
     ];

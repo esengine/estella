@@ -5,6 +5,8 @@
  * @brief   Params by which a sky draws the sun's cloud shadow map.
  * @details Only the sun is dimmed, not sky light or emission.
  */
+// The sky composite fades both flat cloud decks out at the top of the air.
+export const SKY_AIR_HEIGHT_KM = 60;
 export const CLOUD_MIN_COVERAGE = 0.01;
 export const CLOUD_DEFAULT_COVERAGE = 0.45;
 export const CLOUD_SHADOW_MIN_STRENGTH = 0.001;
@@ -123,10 +125,13 @@ export function cloudSlabAbove(altitude: number, coverage: number, base: number,
 
 /** True when neither slab can be seen on an upward ray. Cloud shadows have a separate test. */
 export function emptyCloudView(uniforms: ReadonlyMap<string, number>): boolean {
-    // Parallel rays can start below a slab even when the view's centre is above it.
-    if ((uniforms.get('u_cloudParallelRays') ?? 0) > 0.5) return emptyCloudCoverage(uniforms);
     const defaults = CLOUD_VERTICAL_DEFAULTS;
     const altitude = uniforms.get('u_altitude') ?? defaults.altitude;
+    // The orbital fade uses the eye, even for parallel rays. Match SKY_ALT in the composite.
+    const airScale = Math.max(Math.fround(uniforms.get('u_airScale') ?? 1), 1e-4);
+    if (Math.fround(Math.fround(altitude) / airScale) >= SKY_AIR_HEIGHT_KM) return true;
+    // Parallel rays can start below a slab even when the view's centre is above it.
+    if ((uniforms.get('u_cloudParallelRays') ?? 0) > 0.5) return emptyCloudCoverage(uniforms);
     const [lower, upper] = skyCloudCoverage(uniforms);
     const lowerVisible = cloudSlabAbove(altitude, lower,
         uniforms.get('u_cloudBase') ?? defaults.base, uniforms.get('u_cloudThickness') ?? defaults.thickness);

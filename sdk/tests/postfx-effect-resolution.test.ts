@@ -760,6 +760,9 @@ describe('what the engine is told', () => {
         check({ u_altitude: 4, u_cloud2Coverage: 0.5 }, true);
         check({ u_altitude: 6.6, u_cloud2Coverage: 0.5 }, false);
         check({ u_altitude: 6.59, u_cloud2Coverage: 0.5 }, true);
+        check({ u_altitude: 0.52, u_airScale: 0.01 }, true);
+        check({ u_altitude: 0.65, u_airScale: 0.01 }, false);
+        check({ u_altitude: 0.65, u_airScale: 1 }, true);
     });
 
     it('tells the engine the new size on the next frame once the level changes, with the stack itself unchanged', () => {

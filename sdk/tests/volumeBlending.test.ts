@@ -771,6 +771,10 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         uniforms.u_planetRadius = 0;
         uniforms.u_sunElevation = 2;
         expect(casts()).toBe(1);
+        // An orbital camera skips the visible deck, but the ground can still receive its shadow.
+        uniforms.u_altitude = 0.65;
+        uniforms.u_airScale = 0.01;
+        expect(casts()).toBe(1);
         uniforms.u_castCloudShadows = 0;
         expect(casts()).toBe(0);
     });

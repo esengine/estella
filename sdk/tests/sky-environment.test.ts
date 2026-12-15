@@ -55,6 +55,16 @@ describe('sky environment', () => {
             expect(setSky).toHaveBeenCalledWith(5);
             expect(sky.environment).toBe(5);
 
+            // A 21 m climb spans 21 atmospheric kilometres on this small planet.
+            const thin = (u_altitude: number) => clear(25, { u_skyGroundKm: 6.36, u_airScale: 0.001, u_altitude });
+            sky.update(null, thin(0.001), 1);
+            const low = sky.panorama;
+            sky.update(null, thin(0.022), 1.5);
+            expect(sky.panorama).toBe(low);
+            sky.update(null, thin(0.022), 2);
+            expect(sky.panorama).not.toBe(low);
+            expect(sky.panorama?.rgb).toEqual(skyPanorama(thin(0.022), 32).rgb);
+
             sky.release(null);
             expect(setSky).toHaveBeenLastCalledWith(0);
             expect(releaseEnvironment).toHaveBeenCalledWith(5);
@@ -469,6 +479,15 @@ describe('sky environment', () => {
 });
 
 describe('air scale', () => {
+    it('ignores cloud drift beyond the atmosphere but tracks it through the orbital fade', () => {
+        const key = (u_altitude: number, u_cloudDriftX: number) => skyEnvironmentKey(clear(30, {
+            u_airScale: 0.01, u_skyGroundKm: 63.6, u_clouds: 0.8, u_altitude, u_cloudDriftX,
+        }));
+        expect(key(0.52, 0)).not.toBe(key(0.52, 2));
+        expect(key(0.65, 0)).toBe(key(0.65, 2));
+        expect(key(0.52, 0)).toBe(key(0.52001, 0));
+    });
+
     it('measures twilight at the same optical height without scaling the cloud column', () => {
         const layer = { u_altitude: 0, u_intensity: 0, u_cloudBrightness: 1, u_cloudSilver: 0, u_haze: 0.6,
             u_cloud2Coverage: 1, u_cloud2Thickness: 2, u_cloud2Scale: 0.05 };
