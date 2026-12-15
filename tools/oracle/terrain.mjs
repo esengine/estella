@@ -58,6 +58,24 @@ function terrainRolledNormals() {
   return shot;
 }
 
+function terrainLayeredNormals() {
+  const shot = terrainRolledNormals();
+  shot.id = shot.doc.name = 'oracle-terrain-layered-normals';
+  shot.doc.entities[2].components[1].data.intensity = 0.78;
+  const ground = shot.doc.entities[3].components[1].data;
+  // Neutral layers isolate the page normal from albedo, normal maps and baked surfaces.
+  ground.layers = Array(4).fill('/scenes/terrain-layer-occlusion/open.esterrainlayer');
+  ground.virtualTexture = false;
+  shot.runtimeTextures = true;
+  shot.steps = 20;
+  // Linear-light averages of 3x3 pixels from the same view at 1920x1080.
+  const points = [[598, 277, 225], [525, 201, 216],
+    [458, 329, 180], [495, 131, 236], [404, 78, 201]];
+  shot.expect = points.map(([x, y, c]) => ({ x: x / (shot.width - 1), y: y / (shot.height - 1), rgb: [c, c, c], tol: 15 }));
+  shot.about = 'Layered terrain filters oblique ground normals even when the layers have no normal map';
+  return shot;
+}
+
 function terrainZoomBudget() {
   const id = 'oracle-terrain-zoom-budget', width = 640, height = 360;
   const { doc } = proceduralTerrainLodLighting();
@@ -216,7 +234,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainRolledNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';

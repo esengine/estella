@@ -291,6 +291,30 @@ vec2 tnOverviewNormal(vec3 overview, vec2 nxz) {
     vec2 coarse = decodeGroundNormalAxes(textureLod(u_heightPages, overview.xy, 0.0).ba);
     return mix(nxz, coarse, overview.z);
 }
+vec2 tnPageNormal(vec2 pageUv, vec2 lo, vec2 hi, vec3 overview) {
+    // The principal axis of J*transpose(J) follows the texel footprint even
+    // when both screen derivatives span the slope. Its eigenvalue gap is
+    // the extra squared width beyond the short axis. Subtract at least one
+    // texel for bilinear filtering, so a round footprint needs no direction.
+    vec2 dx = dFdx(pageUv) * u_atlasTexels, dy = dFdy(pageUv) * u_atlasTexels;
+    vec2 diagonal = dx * dx + dy * dy;
+    vec2 skew = vec2(diagonal.x - diagonal.y, 2.0 * (dx.x * dx.y + dy.x * dy.y));
+    float spread = length(skew);
+    float extent2 = 0.5 * (diagonal.x + diagonal.y + spread);
+    float excess = min(extent2 - 1.0, spread);
+    vec2 axes = textureLod(u_heightPages, pageUv, 0.0).ba;
+    if (excess > 1e-4) {
+        // Use the longer eigenvector form to avoid cancellation. Take the
+        // midpoint of each third of the span, capped at 2.5 texels per side.
+        vec2 major = vec2(spread + abs(skew.x), skew.y);
+        vec2 axis = skew.x < 0.0 ? major.yx : major;
+        vec2 stepUv = axis * (sqrt(min(excess / 9.0, 6.25) / dot(axis, axis)) / u_atlasTexels);
+        vec2 a = textureLod(u_heightPages, clamp(pageUv - stepUv, lo, hi), 0.0).ba;
+        vec2 b = textureLod(u_heightPages, clamp(pageUv + stepUv, lo, hi), 0.0).ba;
+        axes = (a + b + axes) / 3.0;
+    }
+    return tnOverviewNormal(overview, decodeGroundNormalAxes(axes));
+}
 `;
 
 const TERRAIN_JOIN_SAMPLE_WGSL = `
@@ -984,28 +1008,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         paint = textureLod(u_paintPages, pageUv, 0.0);
         overview = tnOverviewSample(pageUv);
         if (overview.z > 0.0) paint = mix(paint, textureLod(u_paintPages, overview.xy, 0.0), overview.z);
-        // The principal axis of J*transpose(J) follows the texel footprint even
-        // when both screen derivatives span the slope. Its eigenvalue gap is
-        // the extra squared width beyond the short axis. Subtract at least one
-        // texel for bilinear filtering, so a round footprint needs no direction.
-        vec2 dx = dFdx(pageUv) * u_atlasTexels, dy = dFdy(pageUv) * u_atlasTexels;
-        vec2 diagonal = dx * dx + dy * dy;
-        vec2 skew = vec2(diagonal.x - diagonal.y, 2.0 * (dx.x * dx.y + dy.x * dy.y));
-        float spread = length(skew);
-        float extent2 = 0.5 * (diagonal.x + diagonal.y + spread);
-        float excess = min(extent2 - 1.0, spread);
-        vec2 axes = textureLod(u_heightPages, pageUv, 0.0).ba;
-        if (excess > 1e-4) {
-            // Use the longer eigenvector form to avoid cancellation. Take the
-            // midpoint of each third of the span, capped at 2.5 texels per side.
-            vec2 major = vec2(spread + abs(skew.x), skew.y);
-            vec2 axis = skew.x < 0.0 ? major.yx : major;
-            vec2 stepUv = axis * (sqrt(min(excess / 9.0, 6.25) / dot(axis, axis)) / u_atlasTexels);
-            vec2 a = textureLod(u_heightPages, clamp(pageUv - stepUv, lo, hi), 0.0).ba;
-            vec2 b = textureLod(u_heightPages, clamp(pageUv + stepUv, lo, hi), 0.0).ba;
-            axes = (a + b + axes) / 3.0;
-        }
-        vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(axes));
+        vec2 nxz = tnPageNormal(pageUv, lo, hi, overview);
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     float softness = groundEdgeSoftness(overview.z);
@@ -1549,8 +1552,14 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec2 localXZ = u_terrainPages > 0.5 ? local.xz : P.xz;
     vec3 overview = vec3(0.0);
     if (u_terrainPages > 0.5) {
-        overview = tnOverviewSample(v_color.xy);
-        vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba));
+        // Layered terrain uses zw for its surface cache, so recover the normal
+        // page from the atlas coordinates before bounding the side samples.
+        float side = u_pageTexels + 3.0;
+        vec2 lo = (floor(v_color.xy * u_atlasTexels / side) * side + 0.5) / u_atlasTexels;
+        vec2 hi = lo + vec2((u_pageTexels + 2.0) / u_atlasTexels);
+        vec2 pageUv = clamp(v_color.xy, lo, hi);
+        overview = tnOverviewSample(pageUv);
+        vec2 nxz = tnPageNormal(pageUv, lo, hi, overview);
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     // Use the same ground-normal footprint for live layers and cached pages.
