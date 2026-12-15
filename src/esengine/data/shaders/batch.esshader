@@ -11,6 +11,9 @@
 // so a circular mask sprite would clip a rectangle. Off for ordinary sprites, so
 // they keep an unconditional (early-Z friendly) fragment path.
 #pragma feature ALPHA_CLIP
+// An opaque impostor atlas filters the silhouette against transparent black.
+// After clipping, remove that coverage from RGB and write a solid surface.
+#pragma feature IMPOSTOR_CUTOUT
 
 // The vertex tint arrives straight; multiply coverage after color conversion.
 #pragma feature PREMULTIPLIED_COLOR
@@ -168,7 +171,11 @@ void main() {
   #ifdef ALPHA_CLIP
         if (texColor.a < 0.5) discard;
   #endif
+  #ifdef IMPOSTOR_CUTOUT
+        fragColor = vec4(texColor.rgb / max(texColor.a, 0.5), 1.0) * tint;
+  #else
         fragColor = texColor * tint;
+  #endif
     }
 #endif
 #ifdef PREMULTIPLIED_COLOR
@@ -356,7 +363,11 @@ struct BatchFragmentOut {
   #ifdef ALPHA_CLIP
         if (texColor.a < 0.5) { discard; }
   #endif
+  #ifdef IMPOSTOR_CUTOUT
+        shown = vec4f(texColor.rgb / max(texColor.a, 0.5), 1.0) * tint;
+  #else
         shown = texColor * tint;
+  #endif
     }
 #endif
     // The framebuffer y the scissor counts (the vertex stage turned clip y, so this position runs as GL's does).

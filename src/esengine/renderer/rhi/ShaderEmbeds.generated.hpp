@@ -17,6 +17,9 @@ inline constexpr const char* BATCH = R"esshader(#pragma shader "Batch"
 #pragma feature ALPHA_CLIP
 
 
+#pragma feature IMPOSTOR_CUTOUT
+
+
 #pragma feature PREMULTIPLIED_COLOR
 
 
@@ -172,7 +175,11 @@ void main() {
   #ifdef ALPHA_CLIP
         if (texColor.a < 0.5) discard;
   #endif
+  #ifdef IMPOSTOR_CUTOUT
+        fragColor = vec4(texColor.rgb / max(texColor.a, 0.5), 1.0) * tint;
+  #else
         fragColor = texColor * tint;
+  #endif
     }
 #endif
 #ifdef PREMULTIPLIED_COLOR
@@ -360,7 +367,11 @@ struct BatchFragmentOut {
   #ifdef ALPHA_CLIP
         if (texColor.a < 0.5) { discard; }
   #endif
+  #ifdef IMPOSTOR_CUTOUT
+        shown = vec4f(texColor.rgb / max(texColor.a, 0.5), 1.0) * tint;
+  #else
         shown = texColor * tint;
+  #endif
     }
 #endif
 
@@ -372,7 +383,8 @@ struct BatchFragmentOut {
 #ifdef ES_LINEAR
   #ifdef DISPLAY_OUTPUT
     #ifdef PREMULTIPLIED_COLOR
-    var result = vec4f(linearToSrgb(shown.rgb / max(shown.a, 1e-5)) * shown.a, shown.a);
+)esshader"
+    R"esshader(    var result = vec4f(linearToSrgb(shown.rgb / max(shown.a, 1e-5)) * shown.a, shown.a);
     #else
     var result = vec4f(linearToSrgb(shown.rgb), shown.a);
     #endif
@@ -384,8 +396,7 @@ struct BatchFragmentOut {
 #endif
 #ifdef PREMULTIPLY_OUTPUT
     result = vec4f(result.rgb * result.a, result.a);
-)esshader"
-    R"esshader(#endif
+#endif
 #ifdef ES_LOG_SCENE_DEPTH
     var depth = v.pos.z;
     if (frame.perspectiveClipPlanes.z > 0.5) {

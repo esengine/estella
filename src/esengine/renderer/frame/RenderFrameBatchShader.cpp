@@ -27,6 +27,7 @@ const std::vector<std::string>& batchVariantFeatures(BatchVariant variant) {
     static const std::vector<std::string> kPlain{};
     static const std::vector<std::string> kLit{"LIT"};
     static const std::vector<std::string> kAlphaClip{"ALPHA_CLIP"};
+    static const std::vector<std::string> kImpostorCutout{"ALPHA_CLIP", "IMPOSTOR_CUTOUT"};
     static const std::vector<std::string> kPremultipliedColor{"PREMULTIPLIED_COLOR"};
     static const std::vector<std::string> kDisplayOutput{"DISPLAY_OUTPUT"};
     switch (variant) {
@@ -35,6 +36,7 @@ const std::vector<std::string>& batchVariantFeatures(BatchVariant variant) {
         case BatchVariant::AlphaClip: return kAlphaClip;
         case BatchVariant::PremultipliedColor: return kPremultipliedColor;
         case BatchVariant::DisplayOutput: return kDisplayOutput;
+        case BatchVariant::ImpostorCutout: return kImpostorCutout;
         case BatchVariant::Count: break;
     }
     return kPlain;

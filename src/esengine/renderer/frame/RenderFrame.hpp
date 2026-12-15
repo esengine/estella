@@ -70,7 +70,7 @@ inline constexpr u32 kShadowCascadeCells = 2;
 /** @brief What a light's shadow map covers: a box (sun), a cone (spot) or six cones (point). */
 enum class ShadowShape : u8 { Box, Cone, Cube };
 
-enum class BatchVariant : u8 { Plain, Lit, AlphaClip, PremultipliedColor, DisplayOutput, Count };
+enum class BatchVariant : u8 { Plain, Lit, AlphaClip, PremultipliedColor, DisplayOutput, ImpostorCutout, Count };
 
 class RenderFrame {
 public:

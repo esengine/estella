@@ -1409,6 +1409,37 @@ function impostorView(neutral = false) {
     about: 'A baked impostor samples the front view and matches the original mesh in linear light' };
 }
 
+function impostorFog() {
+  const id = 'oracle-impostor-fog';
+  const doc = scene(id, () => {
+    const eye = camera({ cullingMask: 1 });
+    eye.components[0] = transform([0, 0, 900]);
+    const box = x => mesh(x < 0 ? 'Mesh' : 'Card', 'cube', [x, 0, 0], [0.8, 0.8, 0.8], [1, 0, 0], { lit: false });
+    const card = box(55);
+    card.components.push({ type: 'Impostor', data: { frames: 3, resolution: 768, screenSize: 1, enabled: true } });
+    return [eye, box(-55), card, volume([fx('heightFog', {
+      u_density: 0.001, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0,
+    }, { u_fogColor: { r: 0, g: 0, b: 1, a: 1 } })])];
+  });
+  // The near face of the cube is 40 units ahead of the card through its
+  // centre. Both surfaces attenuate red in blue fog at their own distance.
+  const fogged = distance => {
+    const transmission = Math.exp(-0.001 * distance);
+    return encodeLinear8([transmission, 0, 1 - transmission]);
+  };
+  // Pixel 294 samples the filtered left edge of the card. The empty parts
+  // inside the card's bounding square should leave the background untouched.
+  const expect = [0.35, 0.5, 0.65].flatMap(y => [
+    { x: 0.225, y, rgb: fogged(860), tol: 2 },
+    { x: 0.775, y, rgb: fogged(900), tol: 2 },
+    { x: 294 / 511, y, rgb: fogged(900), tol: 2 },
+    { x: 0.55, y, rgb: [0, 0, 0], tol: 1 },
+  ]);
+  return { id, doc, size: 512, play: true, steps: 12, colorSpace: 'linear', msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false }, counters: { 'render.triangles': 14 }, expect,
+    about: 'Opaque impostors write fog depth only inside their silhouette and retain colour at filtered edges' };
+}
+
 function fractionalCameraGrid() {
   const id = 'oracle-fractional-camera-grid';
   const doc = scene(id, () => {
@@ -1865,6 +1896,7 @@ export const LENS_SCENES = [
   fractionalCameraGrid(),
   impostorView(),
   impostorView(true),
+  impostorFog(),
   splitCameraLinearOverlay(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
