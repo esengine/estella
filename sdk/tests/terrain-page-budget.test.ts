@@ -791,6 +791,32 @@ describe('incremental terrain pages', () => {
         expect(crossed.nodes).toEqual(select(0.001, 2000, state()).nodes);
     });
 
+    it('rechecks nearby splits without rebuilding the whole zoomed cut on sideways motion', () => {
+        const terrain = new TerrainPlugin();
+        const source: TerrainSource = {
+            infinite: true, bounds: null, minHeight: 0, maxHeight: 100,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+        };
+        const state = (fit: number) => ({ data: { cellSize: 4, detail: 1.25, drawDistance: 4096 }, table: new PageTable(1024), fit });
+        const built = state(1);
+        const pitch = 25 * Math.PI / 180;
+        const forward = { x: 0, y: -Math.sin(pitch), z: -Math.cos(pitch) };
+        let lastTree, fits = 0;
+        for (let i = 0; i < 120; i++) {
+            const angle = i * Math.PI / 60;
+            const eye = [10 + 6 * Math.sin(angle), 600, 1250 + 3 * Math.cos(angle)] as const;
+            const bounds = terrainZoomBounds(eye, forward, 12, 16 / 9, 3500, 0, 100, { x: 1, y: 0, z: 0 });
+            const cut = terrain['cutOf'](built as never, source, eye, undefined, 12, bounds);
+            const fresh = terrain['cutOf'](state(built.fit) as never, source, eye, undefined, 12, bounds);
+            expect(cut.share).toBe(fresh.share);
+            expect(cut.nodes).toEqual(fresh.nodes);
+            if (cut.tree !== lastTree) fits++;
+            lastTree = cut.tree;
+            built.fit = cut.share;
+        }
+        expect(fits).toBeLessThan(15);
+    });
+
     it('keeps page-budget hysteresis identical to a fresh fit while moving and zooming', () => {
         const terrain = new TerrainPlugin();
         const source: TerrainSource = {

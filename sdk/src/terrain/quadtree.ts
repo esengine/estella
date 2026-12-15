@@ -175,15 +175,30 @@ function sameGridCell(a: number, b: number, step: number): boolean {
     return lo > cell * step + margin && hi < (cell + 1) * step - margin;
 }
 
+interface SplitCheck {
+    x: number;
+    z: number;
+    size: number;
+    range: number;
+    split: boolean;
+}
+
 export interface TerrainMotion {
     readonly origin: TerrainLodEye;
     radius: number;
+    checks?: SplitCheck[];
 }
 
 /** Compare with the eye that ran selection, never the previous frame's eye. */
 export function retainsTerrainCut(p: QuadtreeParams, motion: TerrainMotion, eye: TerrainLodEye): boolean {
     const [x, y, z] = motion.origin;
     if (!(Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z) < motion.radius)) return false;
+    if (motion.checks) {
+        for (const check of motion.checks) {
+            const distance = boxDistance(check.x, check.z, check.size, p.minHeight, p.maxHeight, eye[0], eye[1], eye[2]);
+            if ((distance <= check.range) !== check.split) return false;
+        }
+    }
     if (p.bounds) return true;
     // Streaming clips even the leaves, so its edges use the finest grid.
     const r = p.reach;
@@ -211,7 +226,14 @@ function visit(p: TerrainSelection, level: number, ix: number, iz: number, ex: n
     if (motion && level > finest) {
         // Distance to a fixed box changes by at most the travel distance.
         const gap = Math.abs(distance - range) - 8 * Number.EPSILON * Math.max(distance, range);
-        motion.radius = Math.min(motion.radius, gap);
+        // Moving along a split boundary need not cross it. Recheck a bounded
+        // number of close calls exactly, including those from rejected fits.
+        // Every other decision still limits travel via the conservative radius.
+        if (gap < p.leafSize / 8 && (motion.checks?.length ?? 0) < 16) {
+            (motion.checks ??= []).push({ x: x0, z: z0, size, range, split: distance <= range });
+        } else {
+            motion.radius = Math.min(motion.radius, gap);
+        }
     }
     if (level <= finest || (distance > range
         && !p.otherEyes?.some(eye => boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ...eye) <= range))) {
