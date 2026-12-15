@@ -1385,6 +1385,41 @@ function splitCameraLinearOverlay(neutral = false) {
   ], about: 'A depth-only split camera blends its translucent foreground in linear light within its own view' };
 }
 
+function adjacentScissorMasks() {
+  const id = 'oracle-scaled-adjacent-scissors';
+  const { doc, width, height } = splitCameraScissorMask();
+  doc.name = id;
+  const [, , , mask, panel] = doc.entities;
+  // In the half-size inset the edges are at 16.4, 31.8, 40.4 and 48 pixels.
+  // Rounding widths separately leaves a gap at the first join and double coverage at the second.
+  const edges = [-31.2, -0.4, 16.8, 32];
+  for (let i = 0; i < edges.length - 1; ++i) {
+    const window = i ? structuredClone(mask) : mask;
+    if (i) {
+      const child = structuredClone(panel);
+      window.id = doc.entities.length;
+      child.id = window.id + 1;
+      window.children = [child.id];
+      child.parent = window.id;
+      doc.entities.push(window, child);
+    }
+    window.name = 'Window ' + i;
+    window.components[0] = transform([(edges[i] + edges[i + 1]) / 2, 0, 16]);
+    window.components[1].data.size.x = edges[i + 1] - edges[i];
+    window.components[2].data.softness = { x: 0, y: 12 };
+  }
+  const expect = [159, 160, 189, 190, 191, 192, 207, 208, 209, 210, 223, 224].flatMap(x =>
+    [71, 72, 76, 96, 118, 120].map(y => {
+      // Each pair of rows samples the same internal pixel centre. Fade only the vertical edges.
+      const centre = 2 * Math.floor(y / 2) + 1;
+      const alpha = x >= 160 && x < 224 ? 0.5 * clamp01(Math.min(centre - 72, 120 - centre) / 12) : 0;
+      return { x: x / (width - 1), y: y / (height - 1), rgb: encodeLinear8([alpha, 0, 1 - alpha]), tol: 3 };
+    }));
+  return { id, doc, width, height, colorSpace: 'linear', msaa: 1, expect,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { renderScale: 0.5, msaaSamples: 1 } } },
+    about: 'Adjacent fractional scissor masks cover each pixel once across translucent panels and soft edges' };
+}
+
 function splitCameraScissorMask() {
   const id = 'oracle-split-camera-scissor-mask';
   const doc = scene(id, () => {
@@ -1773,6 +1808,7 @@ export const LENS_SCENES = [
   lightShaftDepthOnlyOverlay(),
   splitCameraLinearOverlay(),
   splitCameraScissorMask(),
+  adjacentScissorMasks(),
   splitCameraLinearOverlay(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),

@@ -122,12 +122,20 @@ ScreenRect computeMaskScreenRect(
 ) {
     const MaskScreenBox b = computeMaskScreenBox(registry, entity, vp, vpX, vpY, vpW, vpH);
     if (!b.present) return {0, 0, 0, 0};
-    return {
-        static_cast<i32>(std::round(b.minX)),
-        static_cast<i32>(std::round(b.minY)),
-        static_cast<i32>(std::round(b.maxX - b.minX)),
-        static_cast<i32>(std::round(b.maxY - b.minY)),
-    };
+    // Clip before converting to integers: a projected box can extend far
+    // beyond the viewport, especially near the camera.
+    const f32 x0 = std::max(b.minX, static_cast<f32>(vpX));
+    const f32 y0 = std::max(b.minY, static_cast<f32>(vpY));
+    const f32 x1 = std::min(b.maxX, static_cast<f32>(vpX + vpW));
+    const f32 y1 = std::min(b.maxY, static_cast<f32>(vpY + vpH));
+    if (!(x1 > x0 && y1 > y0)) return {0, 0, 0, 0};
+    // Quantize shared edges identically. Rounding the extent instead can
+    // leave a gap or blend the same pixel twice between adjacent masks.
+    const i32 left = static_cast<i32>(std::round(x0));
+    const i32 bottom = static_cast<i32>(std::round(y0));
+    const i32 right = static_cast<i32>(std::round(x1));
+    const i32 top = static_cast<i32>(std::round(y1));
+    return {left, bottom, right - left, top - bottom};
 }
 
 /// The soft edge a Scissor mask with softness puts on what it holds: its box in framebuffer pixels and the softness turned from its own
@@ -348,8 +356,7 @@ void RenderFrame::processMasks(ecs::Registry& registry, const glm::mat4& project
         }
 
         for (auto entity : rootScissors) {
-            ScreenRect rect = computeMaskScreenRect(registry, entity, projection, vpX, vpY, vpW, vpH);
-            rect = intersectRects(rect, {vpX, vpY, vpW, vpH});
+            const ScreenRect rect = computeMaskScreenRect(registry, entity, projection, vpX, vpY, vpW, vpH);
             applyScissorToDescendants(registry, *this, entity, rect, maskSet, projection, vpX, vpY, vpW, vpH, mask_scissor_walk_scratch_,
                                       mask_soft_walk_scratch_);
         }

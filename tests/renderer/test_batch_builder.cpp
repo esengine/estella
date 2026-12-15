@@ -1830,10 +1830,9 @@ TEST_CASE("UI scissor: affine corners determine the projected clip rectangle") {
     registry.emplace<ecs::UIMask>(mask).mode = ecs::MaskMode::Scissor;
     const auto half = glm::abs(glm::vec3(transform.cachedMatrix_[0])) * 10.0f
                     + glm::abs(glm::vec3(transform.cachedMatrix_[1])) * 15.0f;
-    const std::array<i32, 4> expected{static_cast<i32>(std::round(100-half.x)),
-                                     static_cast<i32>(std::round(100-half.y)),
-                                     static_cast<i32>(std::round(2*half.x)),
-                                     static_cast<i32>(std::round(2*half.y))};
+    const i32 left = static_cast<i32>(std::round(100 - half.x));
+    const i32 bottom = static_cast<i32>(std::round(100 - half.y));
+    const std::array<i32, 4> expected{left, bottom, 200 - 2 * left, 200 - 2 * bottom};
     const f32 vertices[36] = {};
     const u16 indices[] = {0, 1, 2, 2, 3, 0};
     const glm::mat4 identity(1);
@@ -1850,13 +1849,17 @@ TEST_CASE("UI scissor: affine corners determine the projected clip rectangle") {
 }
 
 TEST_CASE("UI scissor: a ContentRect gives world content a clip box, about its pivot") {
-    struct Case { glm::vec2 pivot; std::array<i32, 4> expected; };
+    struct Case { glm::vec2 pivot; std::array<i32, 4> expected; glm::vec2 size{20, 30}; };
     // The entity stands at the world origin, which the orthographic view puts at pixel (100, 100). A 20 x 30 rectangle hangs from its
     // pivot: pivot (0,0) reaches right and up from the origin; pivot (0.5,0.5) is centred on it; pivot (1,1) reaches left and down.
     const Case cases[] = {
         {{0.0f, 0.0f}, {100, 100, 20, 30}},
         {{0.5f, 0.5f}, {90, 85, 20, 30}},
         {{1.0f, 1.0f}, {80, 70, 20, 30}},
+        // The projected corners are (92.3, 95.7) and (107.7, 104.3).
+        // Rounding the size separately loses a column and adds a row.
+        {{0.5f, 0.5f}, {92, 96, 16, 8}, {15.4f, 8.6f}},
+        {{0.5f, 0.5f}, {0, 85, 200, 30}, {1.0e10f, 30}},
     };
     for (const auto& c : cases) {
         MockGfxDevice device;
@@ -1870,7 +1873,7 @@ TEST_CASE("UI scissor: a ContentRect gives world content a clip box, about its p
         registry.emplace<ecs::Parent>(child).entity = mask;
         registry.emplace<ecs::Transform>(mask);
         auto& rect = registry.emplace<ecs::ContentRect>(mask);
-        rect.size = {20, 30};
+        rect.size = c.size;
         rect.pivot = c.pivot;
         registry.emplace<ecs::UIMask>(mask).mode = ecs::MaskMode::Scissor;
         const f32 vertices[36] = {};
