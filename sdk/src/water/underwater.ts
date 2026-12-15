@@ -183,8 +183,7 @@ void main() {
     vec4 geometry;
     float surfaceDepth;
     bool split = skyFogLayers(v_texCoord, depth, geometry, surfaceDepth);
-    bool keepGeometry = u_skyGeometryOnly > 0.5;
-    if (keepGeometry && !split) { fragColor = geometry; return; }
+    if (!split && skipSingleLayerFog(geometry)) { fragColor = geometry; return; }
 
     bool ortho = u_camera.w <= 0.5;
     // Orthographic views can draw layers behind the plane their view rays start on.

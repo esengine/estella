@@ -12,7 +12,7 @@
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
 import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, sun, SIZE } from './scene.mjs';
-import { axisAngle, dot, encodeLinear8, highlightCompression, mulQ, norm, srgbDecode, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, highlightCompression, mulQ, norm, pbrNeutral, srgbDecode, sunAim } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.6 a metre at 100 units a metre. */
 const WATER_DENSITY = 0.006;
@@ -399,6 +399,30 @@ function underwaterSplitView() {
     { x: 0.25, y: 0.5, rgb: encodeLinear8(color), tol: 4 },
     { x: 0.75, y: 0.5, rgb: encodeLinear8(wet), tol: 4 },
   ], about: 'Each split-screen camera sees the water at its own eye' };
+}
+
+function underwaterUpscaledEdge() {
+  const id = 'oracle-underwater-upscaled-edge';
+  const sky = [0.1, 0.2, 0.9], absorption = [0.6, 0.4, 0.3];
+  const density = 0.02, depth = 100, bedDepth = 300, range = bedDepth + depth;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3 });
+    view.components[0] = transform([0, -bedDepth, 0]);
+    return [view, mesh('Ledge', 'cube', [-50, -bedDepth, -depth - 1], [1, 1.5, 0.02], sky, { lit: false }),
+      volume([{ type: 'verifySky', enabled: true, uniforms: {} }, {
+        type: 'underwater', enabled: true,
+        uniforms: { u_density: density, u_range: range, u_shaftStrength: 0, u_causticStrength: 0 },
+        colors: { u_absorption: { r: absorption[0], g: absorption[1], b: absorption[2], a: 1 },
+          u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } },
+      }])];
+  });
+  // At the centre row, light travels as far through water on its way to and from the ledge as from the sky.
+  const shade = distance => encodeLinear8(pbrNeutral(sky.map((c, i) => c * Math.exp(-density * absorption[i] * distance))));
+  const expect = [-5, -2, -1, 0, 1, 4].map(dx => ({ x: (SIZE / 2 + dx) / (SIZE - 1), y: 0.5, rgb: shade(range), tol: 3 }));
+  expect.push({ x: 0.25, y: 0.25, rgb: shade(range - 50), tol: 3 });
+  return { id, doc, colorSpace: 'linear', outputTransform: 'neutral', warm: true, steps: 12, msaa: 1, expect,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { renderScale: 0.75, skipEffects: [] } } },
+    about: 'A submerged ledge and sky with equal transmission meet without a bright rim after upscaling' };
 }
 
 function underwaterSkyEdge(waterFirst = false, amount = 1) {
@@ -2224,6 +2248,7 @@ export const WATER_SCENES = [
   underwaterFarPlane(),
   underwaterLongShafts(),
   underwaterLongScatter(),
+  underwaterUpscaledEdge(),
   underwaterSkyEdge(),
   underwaterSkyEdge(true),
   underwaterSkyEdge(false, 0.35),
