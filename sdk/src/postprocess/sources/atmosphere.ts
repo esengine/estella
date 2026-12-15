@@ -1341,6 +1341,18 @@ vec3 sunGlowProjection(vec3 worldSun, float sunR) {
     return vec3(offset, sunR * sqrt(skyPixelAreaScale(px, py, pw, clip.w, size)));
 }
 
+vec3 skyStar(vec3 dir) {
+    vec3 p = dir * 180.0;
+    vec3 id = floor(p);
+    float h = hash13(id);
+    if (h <= 0.965) return vec3(0.0);
+    vec3 c = vec3(hash13(id + 7.1), hash13(id + 13.3), hash13(id + 3.7)) * 0.6 + 0.2;
+    float spot = smoothstep(-0.22, -0.02, -length(fract(p) - c));
+    float bright = (0.4 + hash13(id + 1.7) * 1.6) * (h > 0.995 ? 3.0 : 1.0);
+    vec3 tint = mix(lin(vec3(1.0, 0.85, 0.7)), lin(vec3(0.7, 0.8, 1.0)), hash13(id + 5.3));
+    return tint * (spot * bright);
+}
+
 float skyDiscCoverage(vec3 delta, vec2 chordSquared) {
     return 1.0 - smoothstep(chordSquared.x, chordSquared.y, dot(delta, delta));
 }
@@ -1567,18 +1579,26 @@ void main() {
 
     // Stars: a point in some of the cells of a lattice over the sphere, brighter and more coloured at random.
     if (showStars) {
-        vec3 p = dir * 180.0;
-        vec3 id = floor(p);
-        vec3 fr = p - id;
-        float h = hash13(id);
-        if (h > 0.965) {
-            vec3 c = vec3(hash13(id + 7.1), hash13(id + 13.3), hash13(id + 3.7)) * 0.6 + 0.2;
-            float spot = smoothstep(-0.22, -0.02, -length(fr - c));
-            float bright = (0.4 + hash13(id + 1.7) * 1.6) * (h > 0.995 ? 3.0 : 1.0);
-            vec3 tint = mix(lin(vec3(1.0, 0.85, 0.7)), lin(vec3(0.7, 0.8, 1.0)), hash13(id + 5.3));
-            float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, horizonClearance) * (1.0 - moonStarMask);
-            col += tint * (spot * bright * 2.5 * u_stars * seen * celestialVisibility);
+        // A star is smaller than a pixel on a phone. Integrate its light before
+        // display encoding, including cells across the pixel's boundaries.
+        vec3 starlight = vec3(0.0);
+        if (u_camera.w > 0.5) {
+            vec3 centre = perspectiveRayPerViewDepth(v_texCoord);
+            vec2 stepUV = 1.0 / vec2(textureSize(u_sceneTexture, 0));
+            vec3 dx = frame * (perspectiveRayPerViewDepth(v_texCoord + vec2(stepUV.x, 0.0)) - centre);
+            vec3 dy = frame * (perspectiveRayPerViewDepth(v_texCoord + vec2(0.0, stepUV.y)) - centre);
+            vec3 localCentre = frame * centre;
+            for (int y = -1; y <= 1; ++y) {
+                for (int x = -1; x <= 1; ++x) {
+                    starlight += skyStar(normalize(localCentre + (dx * float(x) + dy * float(y)) / 3.0));
+                }
+            }
+            starlight *= 1.0 / 9.0;
+        } else {
+            starlight = skyStar(dir);
         }
+        float seen = night * night * smoothstep(-0.05, 0.15, -se) * smoothstep(0.0, 0.15, horizonClearance) * (1.0 - moonStarMask);
+        col += starlight * (2.5 * u_stars * seen * celestialVisibility);
     }
 
     // Clouds: read from the half-size pass, worked out here only where it has nothing for this pixel (a gap in a skyline).

@@ -578,8 +578,8 @@ function revealedSkyHistory(effect) {
     about: 'Newly revealed sky beside a shaded ridge rejects history from the previously covering surface' };
 }
 
-function moonlessStars() {
-  const id = 'oracle-sky-moonless-stars';
+function moonlessStars(shifted = false) {
+  const id = shifted ? 'oracle-sky-moonless-stars-shifted' : 'oracle-sky-moonless-stars';
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 40 }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
@@ -587,15 +587,20 @@ function moonlessStars() {
       u_intensity: 0, u_moon: 0, u_stars: 0.25, u_clouds: 0,
     } }]),
   ]);
+  // Tilt by a quarter of a pixel at the centre, without changing the stars.
+  const tilt = shifted ? Math.atan(0.5 * Math.tan(20 * Math.PI / 180) / SIZE) * 180 / Math.PI : 0;
   Object.assign(doc.entities[0].components[0].data, {
-    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(37.5, 0),
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(37.5 + tilt, 0),
   });
-  // The star samples match a reference with the unused moon direction 90 degrees away.
+  // Reference: average 5x5 centre samples from a 1280px render in linear light.
+  // Use one fifth star intensity to avoid clipping, then restore the star contribution.
   const expect = [
-    [147, 86, [214, 188, 172]], [107, 115, [149, 136, 134]],
-    [160, 139, [112, 105, 109]], [128, 128, [1, 2, 6]],
+    [147, 86, shifted ? [158, 139, 127] : [164, 144, 131]],
+    [107, 115, shifted ? [118, 107, 106] : [115, 105, 103]],
+    [160, 139, shifted ? [84, 78, 81] : [83, 77, 80]], [128, 128, [1, 2, 6]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 }));
-  return { id, doc, colorSpace: 'linear', expect, about: 'Disabling the atmospheric moon leaves nearby stars at their full brightness' };
+  return { id, doc, colorSpace: 'linear', expect, about: shifted ? 'A quarter-pixel camera tilt keeps the energy of unresolved stars'
+    : 'Disabling the atmospheric moon leaves nearby stars at their full brightness' };
 }
 
 function starfieldRolledFootprint() {
@@ -2800,6 +2805,7 @@ export const SKY_SCENES = [
   revealedSkyHistory('taa'),
   revealedSkyHistory('tsr'),
   moonlessStars(),
+  moonlessStars(true),
   starfieldRolledFootprint(),
   starsAtAltitude(true),
   starsAtAltitude(false),
