@@ -150,19 +150,21 @@ function modelWetMask(far) {
 function modelDetailFrame(far) {
   const id = `oracle-model-detail-frame-${far ? 'rebased' : 'near'}`;
   // Translate by whole repeat and mirror periods so all stripes share the near reference's phase.
+  // A 500-unit grid leaves opposite nonzero X/Z offsets (+92 and -92) in the rebased frame.
+  // Aligning the origin to the anchor would let a missing or swapped phase pass unnoticed.
   const shift = far ? 3 * 2 ** 26 : 0;
   const material = 'oracle-model-detail-frame.esmaterial';
   const doc = scene(id, () => {
     const view = camera({ orthoSize: 6.5, farPlane: 20, clearFlags: 3 });
-    view.components[0].data.position = { x: shift, y: 6, z: shift };
-    const anchor = entity('Courtyard anchor', [transform([shift, 0, shift])]);
+    view.components[0].data.position = { x: shift, y: 6, z: -shift };
+    const anchor = entity('Courtyard anchor', [transform([shift, 0, -shift])]);
     const stone = mesh('Carved stone', 'cube', [0, -0.5, 0], [0.106, 0.01, 0.08], [1, 1, 1],
       { material: `/scenes/${material}`, castShadows: false });
     anchor.children = [stone.id];
     stone.parent = anchor.id;
     return [view, ambient(1), anchor, stone];
   });
-  return { id, doc, colorSpace: 'linear', originStep: 16, warm: true, steps: 24, msaa: 1,
+  return { id, doc, colorSpace: 'linear', originStep: 500, warm: true, steps: 24, msaa: 1,
     // Interior samples from both the carved grooves and the surrounding stone.
     expect: [[45, 86, [137, 120, 95]], [54, 76, [178, 155, 122]], [104, 82, [139, 121, 96]],
       [128, 104, [123, 107, 85]], [150, 144, [178, 155, 122]], [208, 123, [172, 150, 119]],
