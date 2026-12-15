@@ -78,6 +78,31 @@ describe('what is counted as made while a program compiles', () => {
         expect(sky.uniforms.get('u_skyStillOn')).toBe(1);
     });
 
+    it('keeps a moving sun live without allocating a panorama, then bakes once when the clock stops', () => {
+        setSkyStillWanted(true);
+        drawn = 1;
+        const sky = effect({});
+        const view = (angle: number) => {
+            applySkyStill(new Map([['waitingNebula', sky]]), [Math.sin(angle), Math.cos(angle), 0]);
+            return sky.uniforms.get('u_skyStillOn');
+        };
+        const step = (angle: number) => {
+            noteSkyStillFrame({ direction: [0, 1, 0], radiance: [1, 0.2, 0.1] });
+            expect(view(angle)).toBe(0);
+            expect(view(angle)).toBe(0); // A second camera in this frame is not another stable frame.
+        };
+        for (let i = 0; i <= 30; ++i) step(i / 30);
+        expect(Renderer.createRenderTarget).not.toHaveBeenCalled();
+        expect(Renderer.bakeMaterial).not.toHaveBeenCalled();
+        for (let i = 0; i < SKY_STILL_STRIPS; ++i) step(1);
+        noteSkyStillFrame({ direction: [0, 1, 0], radiance: [1, 0.2, 0.1] });
+        expect(view(1)).toBe(1);
+        expect(Renderer.createRenderTarget).toHaveBeenCalledTimes(1);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
+        for (let i = 1; i < 20; ++i) step(1 + i / 30);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
+    });
+
     it('finishes exactly one panorama when two views use different parameters of the same sky', () => {
         setSkyStillWanted(true);
         drawn = 1;
@@ -88,7 +113,7 @@ describe('what is counted as made while a program compiles', () => {
         };
         for (let frame = 0; frame < SKY_STILL_STRIPS * 3; ++frame) {
             noteSkyStillFrame();
-            const ready = frame >= SKY_STILL_STRIPS ? 1 : 0;
+            const ready = frame > SKY_STILL_STRIPS ? 1 : 0;
             expect(view(1)).toBe(ready);
             expect(view(2)).toBe(0);
             expect(view(1)).toBe(ready);
@@ -98,6 +123,9 @@ describe('what is counted as made while a program compiles', () => {
         noteSkyStillFrame();
         expect(view(2)).toBe(0);
         expect(view(1)).toBe(0);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
+        noteSkyStillFrame();
+        expect(view(2)).toBe(0);
         expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS + 1);
     });
 
@@ -110,6 +138,8 @@ describe('what is counted as made while a program compiles', () => {
             return sky.uniforms.get('u_skyStillOn');
         };
         expect(step()).toBe(0);
+        expect(step()).toBe(0);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(1);
         sky.uniforms.set('u_gain', 2);
         expect(step()).toBe(0);
         drawn = 1;
@@ -131,15 +161,18 @@ describe('what is counted as made while a program compiles', () => {
             applySkyStill(new Map([['waitingNebula', sky]]), selected);
             return sky.uniforms.get('u_skyStillOn');
         };
-        for (let i = 0; i < SKY_STILL_STRIPS; ++i) expect(step([1, 0, 0])).toBe(0);
+        for (let i = 0; i <= SKY_STILL_STRIPS; ++i) expect(step([1, 0, 0])).toBe(0);
         expect(step([1, 0, 0])).toBe(1);
         expect(vi.mocked(Renderer.bakeMaterial).mock.calls[0]![7]).toEqual([1, 0, 0, 0]);
         expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_skyStillLight', { x: 2, y: 0.4, z: 0.1, w: 0 });
         expect(step([1, 0, 0], 1)).toBe(0);
         expect(step([0, 0, -1], 1)).toBe(0);
         expect(step(null)).toBe(0);
-        expect(sky.colors.get('u_skyStillLight')).toEqual({ r: 0, g: 0, b: 0, a: 0 });
-        expect(vi.mocked(Renderer.bakeMaterial).mock.calls.slice(-3).map(call => call[4])).toEqual([0, 0, 0]);
+        expect(sky.colors.has('u_skyStillLight')).toBe(false);
+        expect(Renderer.bakeMaterial).toHaveBeenCalledTimes(SKY_STILL_STRIPS);
+        expect(step(null)).toBe(0);
+        expect(Material.setUniform).toHaveBeenLastCalledWith(4, 'u_skyStillLight', { x: 0, y: 0, z: 0, w: 0 });
+        expect(vi.mocked(Renderer.bakeMaterial).mock.calls[SKY_STILL_STRIPS]![4]).toBe(0);
     });
 
     it('never publishes a panorama whose final strip failed', () => {
@@ -151,7 +184,7 @@ describe('what is counted as made while a program compiles', () => {
             return sky.uniforms.get('u_skyStillOn');
         };
         drawn = 1;
-        for (let i = 0; i < SKY_STILL_STRIPS; ++i) expect(step()).toBe(0);
+        for (let i = 0; i <= SKY_STILL_STRIPS; ++i) expect(step()).toBe(0);
         drawn = -1;
         expect(step()).toBe(0);
         expect(step()).toBe(0);

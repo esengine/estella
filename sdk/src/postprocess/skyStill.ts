@@ -34,12 +34,18 @@ interface Baker {
     shader: ShaderHandle;
     key: string;
     next: number;
-    frame: number;
     last: number;
     failed: boolean;
 }
 
-const bakers = new Map<string, Baker>();
+interface SkyCache {
+    frame: number;
+    key: string;
+    stable: boolean;
+    baker?: Baker;
+}
+
+const caches = new Map<string, SkyCache>();
 let wanted = false;
 let frame = 0;
 
@@ -50,7 +56,7 @@ export function setSkyStillWanted(on: boolean): void {
 
 /** Avoid reading ECS lights for views that have never requested a panorama. */
 export function wantsStillSun(): boolean {
-    return wanted && bakers.size > 0;
+    return wanted && caches.size > 0;
 }
 
 /** Snapshot the light alongside the previous view's selected direction. */
@@ -59,9 +65,9 @@ export function noteSkyStillFrame(sun: StillSun | null = null): void {
     frame++;
 }
 
-function ready(type: string, make: () => ShaderHandle): Baker | null {
-    let baker = bakers.get(type);
-    if (baker && baker.generation !== deviceGeneration()) { bakers.delete(type); baker = undefined; }
+function ready(cache: SkyCache, make: () => ShaderHandle): Baker | null {
+    let baker = cache.baker;
+    if (baker && baker.generation !== deviceGeneration()) { cache.baker = undefined; baker = undefined; }
     if (baker) return baker.failed ? null : baker;
     const target = Renderer.createRenderTarget(SKY_STILL_WIDTH, SKY_STILL_HEIGHT, 2 | 4);
     const id = target ? Renderer.getTargetTexture(target) : 0;
@@ -71,8 +77,8 @@ function ready(type: string, make: () => ShaderHandle): Baker | null {
         if (target) Renderer.releaseRenderTarget(target);
         return null;
     }
-    baker = { target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader, key: '', next: 0, frame: -1, last: 0, failed: false };
-    bakers.set(type, baker);
+    baker = { target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader, key: '', next: 0, last: 0, failed: false };
+    cache.baker = baker;
     return baker;
 }
 
@@ -102,6 +108,8 @@ function bakeStrip(b: Baker, sky: BlendedEffect, sun: StillSun): void {
     for (const [name, c] of sky.colors) {
         if (name !== 'u_skyStillSun') Material.setUniform(b.material, name, { x: c.r, y: c.g, z: c.b, w: c.a });
     }
+    const [r, g, blue] = sun.radiance;
+    Material.setUniform(b.material, 'u_skyStillLight', { x: r, y: g, z: blue, w: 0 });
     const h = SKY_STILL_HEIGHT / SKY_STILL_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, SKY_STILL_WIDTH, h, [...sun.direction, 0], [SKY_STILL_WIDTH, SKY_STILL_HEIGHT, 0, 0]);
     if (!b.last) { b.failed = true; return; }
@@ -116,36 +124,51 @@ export function applySkyStill(effects: Map<string, BlendedEffect>, selected?: St
     for (const [type, sky] of effects) {
         const make = sky.enabled ? stillSkyBake(type) : undefined;
         if (!make) continue;
-        const b = wanted ? ready(type, make) : null;
-        // The first frame has no selection yet. Do not queue a placeholder strip.
-        if (!b || (selected === undefined && Renderer.hasPrimarySun())) {
-            sky.uniforms.set('u_skyStillOn', 0);
-            continue;
+        sky.uniforms.set('u_skyStillOn', 0);
+        sky.colors.delete('u_skyStillSun');
+        sky.colors.delete('u_skyStillLight');
+        sky.textures.delete('u_skyStill');
+        if (!wanted) continue;
+        let cache = caches.get(type);
+        if (!cache) {
+            cache = { frame: -1, key: '', stable: false };
+            caches.set(type, cache);
         }
+        // The first frame has no selection yet. Do not queue a placeholder strip.
+        if (selected === undefined && Renderer.hasPrimarySun()) continue;
         // The renderer selects a direction per camera. A shader-side check
         // rejects stale or differently modulated light before reading the cache.
         const sun = selected === null || !sceneSun ? DARK : { direction: selected ?? sceneSun.direction, radiance: sceneSun.radiance };
-        const [x, y, z] = sun.direction;
-        const [r, g, blue] = sun.radiance;
         const key = `${keyOf(sky)}sun=${sun.direction};light=${sun.radiance};`;
-        sky.colors.set('u_skyStillSun', { r: x, g: y, b: z, a: 0 });
-        sky.colors.set('u_skyStillLight', { r, g, b: blue, a: 0 });
-        // One target per type. A second view with a different sky must not
-        // restart the first view's bake or sample a panorama made for it.
-        if (b.frame !== frame) {
-            b.frame = frame;
+        // Only the first view advances the candidate. A clock or a changing
+        // volume can invalidate strip zero every frame, so wait for the same
+        // inputs on consecutive frames before allocating a target or drawing.
+        const firstView = cache.frame !== frame;
+        if (firstView) {
+            cache.stable = cache.frame === frame - 1 && cache.key === key;
+            cache.frame = frame;
+            cache.key = key;
+        }
+        if (!cache.stable || cache.key !== key) continue;
+        const b = ready(cache, make);
+        if (!b) continue;
+        if (firstView) {
             if (key !== b.key) { b.key = key; b.next = 0; }
             if (b.last || b.next < SKY_STILL_STRIPS) bakeStrip(b, sky, sun);
         }
-        const whole = key === b.key && !b.failed && !b.last && b.next === SKY_STILL_STRIPS;
+        if (b.failed || b.last || b.next !== SKY_STILL_STRIPS || b.key !== key) continue;
+        const [x, y, z] = sun.direction;
+        const [r, g, blue] = sun.radiance;
+        sky.colors.set('u_skyStillSun', { r: x, g: y, b: z, a: 0 });
+        sky.colors.set('u_skyStillLight', { r, g, b: blue, a: 0 });
         sky.textures.set('u_skyStill', runtimeTextureRef(`skyStill:${type}`, b.texture));
-        sky.uniforms.set('u_skyStillOn', whole ? 1 : 0);
+        sky.uniforms.set('u_skyStillOn', 1);
     }
 }
 
 /** Lets the panoramas go: a device lost, an app shut down, a test. */
 export function resetSkyStill(): void {
-    for (const b of bakers.values()) if (b.target) Renderer.releaseRenderTarget(b.target);
-    bakers.clear();
+    for (const { baker } of caches.values()) if (baker?.target) Renderer.releaseRenderTarget(baker.target);
+    caches.clear();
     sceneSun = null;
 }
