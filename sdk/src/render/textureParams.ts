@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { resolveTextureId, type DrawTexture } from './drawTexture';
 import { Renderer } from './renderer';
 import { getResourceManager, requireResourceManager } from '../wasm/resourceManager';
 
@@ -45,22 +46,26 @@ export function textureProjectionPhase(coordinate: number, tile: number, wrap: n
     return (period ? coordinate % period : coordinate) / tile;
 }
 
-export function setTextureFilter(textureId: number, filter: TextureFilter): void {
-    Renderer.setTextureParams(textureId, filter, filter, TextureWrap.ClampToEdge, TextureWrap.ClampToEdge);
+/** Set both filters and clamp both axes. Pass a loaded texture object or a numeric device ID. */
+export function setTextureFilter(texture: DrawTexture, filter: TextureFilter): void {
+    setTextureParams(texture, filter, filter, TextureWrap.ClampToEdge, TextureWrap.ClampToEdge);
 }
 
-export function setTextureWrap(textureId: number, wrap: TextureWrap): void {
-    Renderer.setTextureParams(textureId, TextureFilter.Linear, TextureFilter.Linear, wrap, wrap);
+/** Set both wrap axes with linear filtering. Pass a loaded texture object or a numeric device ID. */
+export function setTextureWrap(texture: DrawTexture, wrap: TextureWrap): void {
+    setTextureParams(texture, TextureFilter.Linear, TextureFilter.Linear, wrap, wrap);
 }
 
+/** Pass the loaded texture object (skipped while unavailable) or a device ID. A bare asset handle is not a device ID. */
 export function setTextureParams(
-    textureId: number,
+    texture: DrawTexture,
     minFilter: TextureFilter,
     magFilter: TextureFilter,
     wrapS: TextureWrap,
     wrapT: TextureWrap,
 ): void {
-    Renderer.setTextureParams(textureId, minFilter, magFilter, wrapS, wrapT);
+    const id = resolveTextureId(texture);
+    if (id !== null) Renderer.setTextureParams(id, minFilter, magFilter, wrapS, wrapT);
 }
 
 /** The texture's 9-slice border in texels, shared by every NineSlice `UIVisual`. Set at load; call to re-slice. */

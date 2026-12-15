@@ -5,7 +5,9 @@
  * @brief   textureParams helpers delegate to Renderer.setTextureParams
  *          with the right min/mag/wrap combinations.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CppResourceManager } from '../src/wasm';
+import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 
 const rendererCalls: Array<{
     textureId: number;
@@ -90,5 +92,37 @@ describe('setTextureParams', () => {
             wrapS: TextureWrap.Repeat,
             wrapT: TextureWrap.MirroredRepeat,
         }]);
+    });
+});
+
+describe('loaded texture sampling', () => {
+    afterEach(shutdownResourceManager);
+
+    it('resolves the current device ID for each setter, including after restoration', () => {
+        rendererCalls.length = 0;
+        const getTextureGLId = vi.fn().mockReturnValueOnce(31).mockReturnValue(77);
+        initResourceManager({ getTextureGLId } as unknown as CppResourceManager);
+        const texture = { handle: 12 };
+        setTextureFilter(texture, TextureFilter.Nearest);
+        setTextureWrap(texture, TextureWrap.MirroredRepeat);
+        setTextureParams(texture, TextureFilter.Linear, TextureFilter.Nearest, TextureWrap.Repeat, TextureWrap.MirroredRepeat);
+        expect(getTextureGLId.mock.calls).toEqual([[12], [12], [12]]);
+        expect(rendererCalls).toEqual([
+            { textureId: 31, minFilter: 0, magFilter: 0, wrapS: 1, wrapT: 1 },
+            { textureId: 77, minFilter: 1, magFilter: 1, wrapS: 2, wrapT: 2 },
+            { textureId: 77, minFilter: 1, magFilter: 0, wrapS: 0, wrapT: 2 },
+        ]);
+    });
+
+    it('skips unavailable textures without using an asset handle as a device ID', () => {
+        rendererCalls.length = 0;
+        const getTextureGLId = vi.fn(() => 0);
+        initResourceManager({ getTextureGLId } as unknown as CppResourceManager);
+        setTextureWrap({ handle: 0 }, TextureWrap.Repeat);
+        setTextureFilter({ handle: 12 }, TextureFilter.Nearest);
+        shutdownResourceManager();
+        setTextureParams({ handle: 12 }, TextureFilter.Linear, TextureFilter.Linear, TextureWrap.Repeat, TextureWrap.Repeat);
+        expect(getTextureGLId.mock.calls).toEqual([[12]]);
+        expect(rendererCalls).toEqual([]);
     });
 });

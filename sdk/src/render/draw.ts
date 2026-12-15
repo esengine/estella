@@ -16,16 +16,7 @@ import { BlendMode } from './blend';
 import { CoreApiBridge } from '../wasm/CoreApiBridge';
 import { handleWasmError } from '../wasm/wasmError';
 import { log } from '../util/logger';
-import { getResourceManager } from '../wasm/resourceManager';
-
-type DrawTexture = number | { readonly handle: number };
-
-function resolveTextureId(texture: DrawTexture): number | null {
-    if (typeof texture === 'number') return texture;
-    if (!texture.handle) return null;
-    // Device restoration can reassign the ID while the asset handle stays valid.
-    return getResourceManager()?.getTextureGLId(texture.handle) || null;
-}
+import { resolveTextureId, type DrawTexture } from './drawTexture';
 
 export { BlendMode } from './blend';
 

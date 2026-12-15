@@ -21174,12 +21174,12 @@ ServicesPlugin
 
 ## setTextureFilter — function @experimental
 ```
-(textureId: number, filter: TextureFilter): void
+(texture: DrawTexture, filter: TextureFilter): void
 ```
 
 ## setTextureParams — function @experimental
 ```
-(textureId: number, minFilter: TextureFilter, magFilter: TextureFilter, wrapS: TextureWrap, wrapT: TextureWrap): void
+(texture: DrawTexture, minFilter: TextureFilter, magFilter: TextureFilter, wrapS: TextureWrap, wrapT: TextureWrap): void
 ```
 
 ## setTextureSliceBorder — function @experimental
@@ -21189,7 +21189,7 @@ ServicesPlugin
 
 ## setTextureWrap — function @experimental
 ```
-(textureId: number, wrap: TextureWrap): void
+(texture: DrawTexture, wrap: TextureWrap): void
 ```
 
 ## setTheme — function @experimental
