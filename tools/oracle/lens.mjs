@@ -189,6 +189,24 @@ function rain2dCoverage() {
     about: 'Puddle reflections follow the coverage of the ground, leaving gaps open to the sky' };
 }
 
+function fogOfWarCoverage(afterSky) {
+  const id = 'oracle-fog-of-war-' + (afterSky ? 'after-sky' : 'before-sky');
+  const fog = fx('fog2d', {}, { u_unexploredColor: { r: 0, g: 1, b: 1, a: 1 } });
+  const doc = spriteWeatherScene(id, fog, afterSky);
+  doc.entities.push(entity('Fog map', [transform([0, 0, 0]), { type: 'FogOfWar', data: {
+    width: 256, height: 256, texels: 128, viewRadius: 22, rays: 64, enabled: true,
+  } }]));
+  doc.entities.push(entity('Viewer', [transform([0, 0, 0]), { type: 'SightViewer', data: { radius: 22, enabled: true } }]));
+  const expect = weatherProbes.map(([x, alpha]) => {
+    const coverage = afterSky ? 1 : alpha;
+    return { x: x / 255, y: 80 / 255, rgb: encodeLinear8([0, coverage, coverage]), tol: 3 };
+  });
+  // The centre of the half-transparent sprite is in sight and retains its original colour.
+  expect.push({ x: 0.5, y: 0.5, rgb: encodeLinear8([0.5, 0, 0]), tol: 3 });
+  return { id, doc, colorSpace: 'linear', msaa: 1, play: true, warm: true, steps: 8, expect,
+    about: 'Unexplored colour follows sprite coverage before the sky and fills the composed frame after it' };
+}
+
 function mist2dCoverage(afterSky) {
   const id = 'oracle-mist-2d-' + (afterSky ? 'after-sky' : 'before-sky');
   const density = 0.6;
@@ -1565,6 +1583,8 @@ export const LENS_SCENES = [
   snowCoverGrainOrigin(37),
   snowCoverGrainOrigin(251),
   rain2dCoverage(),
+  fogOfWarCoverage(false),
+  fogOfWarCoverage(true),
   mist2dCoverage(false),
   mist2dCoverage(true),
   mist2dOrigin(37),

@@ -6,13 +6,12 @@
  */
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
-import { SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { linearColorSpace } from '../../ecs/env';
 import { registerEffectSources, registerComputeSource } from '../effectSources';
 import { stageShaderSource, viewTransformShaderSource, type EffectStage } from '../effectStage';
 import { SHARPEN_TAP_COLOR, SHARPEN_WGSL } from '../computeEffects';
 import { lensEffects } from '../lensEffects';
-import { ADDITIVE_SKY_LAYER_GLSL, SKY_GEOMETRY_PASS_PARAMS, SSAO_GLSL, GBUFFER_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
+import { ADDITIVE_SKY_LAYER_GLSL, SKY_GEOMETRY_PASS_PARAMS, SSAO_GLSL, GBUFFER_GLSL, sceneCoverageGlsl, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
 
 /** Extract light before filtering it into the half-size bloom target. */
 function bloomPrefilterSource(): string {
@@ -409,7 +408,7 @@ void main() {
             glsl: `vec4 esColorGrade(vec4 src, vec2 at) {
     // Grade the covered surface and premultiply again for the sky composite.
     // Preserve empty pixels and additive light when there is no surface to grade.
-    float coverage = u_sceneAlphaIsCoverage > 0.5 && src.a < ${SCENE_FULL_COVERAGE_ALPHA} ? src.a : 1.0;
+    float coverage = ${sceneCoverageGlsl('src.a')};
     if (coverage <= 0.0) return src;
     vec3 c = src.rgb / coverage;
 

@@ -10,6 +10,7 @@
  */
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
+import { sceneCoverageGlsl, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
 
 const GLSL = `
 /// What is known of a world point: x is how much of it has ever been seen, y how much is seen now. Outside the rectangle nothing is known.
@@ -23,6 +24,7 @@ vec2 fogAt(vec2 w) {
 const SOURCE = `#pragma shader "PP Fog 2D"
 #pragma version 300 es
 #pragma domain PostProcess
+${SCENE_ALPHA_COVERAGE_PARAM}
 #pragma param u_forgetLight float default(0.4) range(0,1)
 #pragma param u_forgetDesat float default(0.7) range(0,1)
 #pragma param u_unexploredColor color default(0,0,0,1)
@@ -48,6 +50,8 @@ void main() {
 #ifdef ES_LINEAR
     dark = srgbToLinear(dark);
 #endif
+    // Remembered and visible colours already carry the sprite's coverage.
+    dark *= ${sceneCoverageGlsl('src.a')};
     vec2 known = fogAt(w);
     float seen = max(known.x, known.y);
     // Ground left behind is dimmed and drained of colour: remembered, not watched.

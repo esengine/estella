@@ -40,6 +40,13 @@ float skySunVisibility(vec3 sun, float weight, float transmission) {
 }`;
 
 export const SCENE_ALPHA_COVERAGE_PARAM = '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)';
+
+// Only the scene awaiting sky composition carries fractional surface coverage.
+// A subsurface marker represents a full pixel, and additive light covers none of it.
+export function sceneCoverageGlsl(alpha: string): string {
+    return `(u_sceneAlphaIsCoverage > 0.5 && ${alpha} < ${SCENE_FULL_COVERAGE_ALPHA} ? ${alpha} : 1.0)`;
+}
+
 export const EXPOSURE_COVERAGE_GLSL = `float exposureCoverage(float alpha) {
     // Resolved edges carry premultiplied colour. Only the renderer can identify
     // coverage, and zero-alpha light can still be additive.

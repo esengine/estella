@@ -7,8 +7,8 @@
  */
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
-import { HASH11_GLSL, HASH21_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
-import { RAIN_STREAKS_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
+import { HASH11_GLSL, HASH21_GLSL } from '../../render/shaderLib';
+import { RAIN_STREAKS_GLSL, sceneCoverageGlsl, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
 
 
 const GLSL = `
@@ -81,7 +81,7 @@ void main() {
     float falling = clamp(u_intensity, 0.0, 1.0) * (1.0 - dry) * ground;
     // The ground colour is already premultiplied. Only the added ground light needs
     // coverage before the sky fills the gaps. Airborne streaks still cross those gaps.
-    float coverage = u_sceneAlphaIsCoverage > 0.5 && src.a < ${SCENE_FULL_COVERAGE_ALPHA} ? src.a : 1.0;
+    float coverage = ${sceneCoverageGlsl('src.a')};
     vec3 groundTint = tint * coverage;
     vec3 col = src.rgb;
 
