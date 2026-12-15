@@ -6,6 +6,8 @@ import { skyEffectSource } from '../customSky';
 
 const LAYERS = [[70, 0.5, 2.6, 5], [190, 0.42, 0.9, 6], [460, 0.3, 0.3, 4]] as const;
 
+// Use the chord for small sun angles where the cosine rounds to one. A zero pixel
+// footprint is an orthographic view. Only the sun has a size in angular units.
 const GLSL = `float sfHash(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yxz + 33.33);
@@ -43,12 +45,14 @@ vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) {
     vec3 band = vec3(sin(tilt) * cos(turn), cos(tilt), sin(tilt) * sin(turn));
     vec3 col = vec3(0.0);
     if (u_sunSize > 0.0) {
-        float off = acos(clamp(dot(dir, sun), -1.0, 1.0));
+        float off = 2.0 * atan(length(dir - sun), max(length(dir + sun), 1e-7));
         float radius = radians(u_sunSize) * 0.5;
-        float disc = 1.0 - smoothstep(radius - esSkyPixel, radius + esSkyPixel, off);
+        float disc = esSkyPixel > 0.0 ? 1.0 - smoothstep(radius - esSkyPixel, radius + esSkyPixel, off)
+                                      : 1.0 - step(radius, off);
         float halo = u_sunGlow * (0.035 / (1.0 + pow(off / (radius * 2.2), 2.4)) + 0.004 / (1.0 + pow(off / (radius * 14.0), 2.0)));
         col += sunColor * (disc * 24.0 + halo * 24.0);
     }
+    if (u_density <= 0.0 || esSkyPixel <= 0.0) return col;
 ${LAYERS.map(([cells, keep, gain, steep]) => `    col += sfLayer(dir, band, ${cells.toFixed(1)}, ${keep.toFixed(2)}, ${gain.toFixed(2)}, ${steep.toFixed(1)});`).join('\n')}
     return col;
 }`;
@@ -92,12 +96,14 @@ fn skyRadiance(dir : vec3f, sun : vec3f, sunColor : vec3f, env : f32) -> vec3f {
     let band = vec3f(sin(tilt) * cos(turn), cos(tilt), sin(tilt) * sin(turn));
     var col = vec3f(0.0);
     if (mc.u_sunSize > 0.0) {
-        let off = acos(clamp(dot(dir, sun), -1.0, 1.0));
+        let off = 2.0 * atan2(length(dir - sun), max(length(dir + sun), 1e-7));
         let radius = radians(mc.u_sunSize) * 0.5;
-        let disc = 1.0 - smoothstep(radius - esSkyPixel, radius + esSkyPixel, off);
+        var disc = 1.0 - step(radius, off);
+        if (esSkyPixel > 0.0) { disc = 1.0 - smoothstep(radius - esSkyPixel, radius + esSkyPixel, off); }
         let halo = mc.u_sunGlow * (0.035 / (1.0 + pow(off / (radius * 2.2), 2.4)) + 0.004 / (1.0 + pow(off / (radius * 14.0), 2.0)));
         col = col + sunColor * (disc * 24.0 + halo * 24.0);
     }
+    if (mc.u_density <= 0.0 || esSkyPixel <= 0.0) { return col; }
 ${LAYERS.map(([cells, keep, gain, steep]) => `    col = col + sfLayer(dir, band, ${cells.toFixed(1)}, ${keep.toFixed(2)}, ${gain.toFixed(2)}, ${steep.toFixed(1)});`).join('\n')}
     return col;
 }`;

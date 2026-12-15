@@ -603,6 +603,39 @@ function moonlessStars(shifted = false) {
     : 'Disabling the atmospheric moon leaves nearby stars at their full brightness' };
 }
 
+function starfieldNoStars(narrow) {
+  const id = narrow ? 'oracle-starfield-small-sun' : 'oracle-starfield-zero-density';
+  const width = narrow ? 257 : 640, height = narrow ? 257 : 360;
+  const fov = narrow ? 1 : 90, diameter = narrow ? 0.02 : 1;
+  const intensity = 0.03, colour = [1, 0.65, 0.27];
+  const doc = scene(id, () => {
+    const cam = camera({ projectionType: 0, fov, clearFlags: 3 });
+    cam.components[0] = transform([0, 0, 0]);
+    return [cam, sun(sunAim(0, 180), intensity, colour, { meshShadows: false }),
+      volume([{ type: 'starfield', enabled: true, uniforms: { u_density: 0, u_sunSize: diameter, u_sunGlow: 0 } }])];
+  });
+  const common = { id, doc, width, height, colorSpace: 'linear', msaa: 1, warm: true };
+  if (!narrow) {
+    // Only the central sun may light the frame. Its radius (1.57 pixels) plus
+    // the one-pixel transition fits inside the middle six rows and columns.
+    const rgb = encodeLinear8(colour.map(c => srgbDecode(c) * intensity * 24));
+    return { ...common, expect: [{ x: 0.5, y: 0.5, rgb, tol: 4 }],
+      count: [{ rgb: [0, 0, 0], tol: 1, atLeast: width * height - 36 }],
+      about: 'Zero density leaves the sun but no stars even in cells whose hash is zero' };
+  }
+  // The sun points down the view axis. Measure the angle directly on the image plane.
+  const step = 2 * Math.tan(fov * Math.PI / 360) / height;
+  const radius = diameter * Math.PI / 360;
+  const expect = [[0, 0], [2, 0], [2, 1], [2, 2], [3, 0], [0, -3], [-3, 1], [4, 0]].map(([x, y]) => {
+    const r = Math.hypot(x, y) * step;
+    const span = step / (1 + r * r) ** 0.75;
+    const disc = 1 - smoothstep(radius - span, radius + span, Math.atan(r));
+    const rgb = encodeLinear8(colour.map(c => srgbDecode(c) * intensity * 24 * disc));
+    return { x: 0.5 + x / (width - 1), y: 0.5 + y / (height - 1), rgb, tol: 4 };
+  });
+  return { ...common, expect, about: 'A narrow field of view preserves the soft edge of a small starfield sun' };
+}
+
 function starfieldRolledFootprint() {
   const id = 'oracle-starfield-rolled-footprint';
   const size = 129, centre = (size - 1) / 2, sunX = 114;
@@ -2806,6 +2839,8 @@ export const SKY_SCENES = [
   revealedSkyHistory('tsr'),
   moonlessStars(),
   moonlessStars(true),
+  starfieldNoStars(false),
+  starfieldNoStars(true),
   starfieldRolledFootprint(),
   starsAtAltitude(true),
   starsAtAltitude(false),
