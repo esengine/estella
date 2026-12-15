@@ -1409,6 +1409,31 @@ function impostorView(neutral = false) {
     about: 'A baked impostor samples the front view and matches the original mesh in linear light' };
 }
 
+function impostorScale() {
+  const id = 'oracle-impostor-scale';
+  const doc = scene(id, () => {
+    const eye = camera({ cullingMask: 1 });
+    eye.components[0] = transform([0, 0, 900]);
+    const box = (x, y) => {
+      const item = mesh(x < 0 ? 'Mesh' : 'Card', 'cube', [x, y, 0], [0.28, 0.8, 0.4], [0.3, 0.85, 0.65], { lit: false });
+      if (y < 0) item.components[0].data.rotation = axisAngle([0, 0, 1], 90);
+      if (x > 0) item.components.push({ type: 'Impostor', data: { frames: 3, resolution: 768, screenSize: 1, enabled: true } });
+      return item;
+    };
+    return [eye, box(-50, 50), box(50, 50), box(-50, -50), box(50, -50)];
+  });
+  // The boxes cover 28 by 80 world units in a 200-unit view. Probe the
+  // long ends and empty side margins of each, then swap axes for the turn.
+  const colour = encodeLinear8([0.3, 0.85, 0.65]);
+  const expect = [0.25, 0.75].flatMap(x => [0.25, 0.75].flatMap(y =>
+    [[0, 0], [0.06, 0], [-0.06, 0], [0, 0.18], [0, -0.18], [0.08, 0], [-0.08, 0], [0, 0.21], [0, -0.21]]
+      .map(([u, v]) => ({ x: x + (y < 0.5 ? u : v), y: y + (y < 0.5 ? v : u),
+        rgb: Math.abs(u) < 0.07 && Math.abs(v) < 0.2 ? colour : [0, 0, 0], tol: 2 }))));
+  return { id, doc, size: 512, play: true, steps: 12, colorSpace: 'linear', msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false }, counters: { 'render.triangles': 28 }, expect,
+    about: 'Nonuniformly scaled impostors keep their original proportions before and after a quarter turn' };
+}
+
 function impostorAlpha() {
   const id = 'oracle-impostor-alpha';
   const doc = scene(id, () => {
@@ -1922,6 +1947,7 @@ export const LENS_SCENES = [
   impostorView(true),
   impostorFog(),
   impostorAlpha(),
+  impostorScale(),
   splitCameraLinearOverlay(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),

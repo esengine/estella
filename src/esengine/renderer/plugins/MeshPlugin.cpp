@@ -1123,16 +1123,12 @@ namespace {
  *          Every impostor sharing an atlas shares this key but for its depth, so a crowd of them merges into a few draws.
  */
 void emitImpostorCard(RenderCollectContext& collect, const RenderFrame::ImpostorAtlas& atlas, const ecs::MeshRenderer& mesh,
-                      Entity entity, const glm::vec3& centre, f32 radius, const glm::quat& rotation, u32 program) {
+                      Entity entity, const glm::vec3& centre, f32 localRadius, const glm::quat& rotation,
+                      const glm::vec3& scale, u32 program) {
     const glm::vec4 eye = collect.camera.eye;
     glm::vec3 toward = eye.w > 0.5f ? glm::vec3(eye) - centre : glm::vec3(eye);
     if (glm::dot(toward, toward) < 1e-12f) return;
-    const glm::vec3 local = glm::inverse(rotation) * glm::normalize(toward);
-    const glm::uvec2 frame = impostor::nearestFrame(local, atlas.frames);
-    const glm::vec3 d = impostor::frameDirection(frame.x, frame.y, atlas.frames);
-    const glm::vec3 upLocal = impostor::pictureUp(d);
-    const glm::vec3 up = rotation * upLocal * radius;
-    const glm::vec3 right = rotation * glm::cross(upLocal, d) * radius;
+    const auto [frame, right, up] = impostor::cardFrame(toward, rotation, scale, localRadius, atlas.frames);
     const f32 n = static_cast<f32>(atlas.frames);
     const f32 u0 = static_cast<f32>(frame.x) / n, u1 = static_cast<f32>(frame.x + 1u) / n;
     const f32 v0 = static_cast<f32>(frame.y) / n, v1 = static_cast<f32>(frame.y + 1u) / n;
@@ -1880,10 +1876,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         if (ctx.purpose == RenderPurpose::Scene && resident && !placements && !kept && ctx.frame) {
             const auto* stand = registry.tryGet<ecs::Impostor>(entity);
             const RenderFrame::ImpostorAtlas* atlas = stand && stand->enabled ? ctx.frame->impostorAtlas(entity) : nullptr;
-            if (atlas) {
+            if (atlas && glm::all(glm::greaterThan(glm::abs(scale), glm::vec3(1e-8f)))) {
                 glm::vec3 centre;
                 f32 radius = 0.0f;
-                lod::boundingSphere(position, transform.worldRotation, scale, resident->localMin, resident->localMax, centre, radius);
+                lod::boundingSphere(position, rotation, scale, resident->localMin, resident->localMax, centre, radius);
                 if (radius > 0.0f && lod::screenRelativeSize(ctx.view_projection, centre, radius) * ctx.frame->lodDistanceScale() < stand->screenSize) {
                     if (collect_ctx.frustum.intersectsAABB(centre, glm::vec3(radius))) {
                         u32& cardProgram = mesh.opaque ? cutoutCard : blendedCard;
@@ -1891,7 +1887,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                             cardProgram = ctx.frame->batchProgram(mesh.opaque ? BatchVariant::ImpostorCutout
                                                                               : BatchVariant::PremultipliedColor);
                         }
-                        emitImpostorCard(collect_ctx, *atlas, mesh, entity, centre, radius, transform.worldRotation, cardProgram);
+                        const f32 localRadius = 0.5f * glm::length(resident->localMax - resident->localMin);
+                        emitImpostorCard(collect_ctx, *atlas, mesh, entity, centre, localRadius, rotation, scale, cardProgram);
                     }
                     continue;
                 }

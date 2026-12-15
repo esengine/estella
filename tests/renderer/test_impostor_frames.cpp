@@ -56,10 +56,26 @@ static void testUp() {
     CHECK(near(impostor::pictureUp(glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(0.0f, 0.0f, -1.0f)), "straight overhead, -z is up");
 }
 
+static void testCardFrame() {
+    // A local diagonal ray becomes (6, 0, 1) under scale, then (0, 6, 1)
+    // after a quarter turn. Rotation alone would select the wrong picture.
+    const f32 h = std::sqrt(0.5f);
+    const glm::quat turn(h, 0.0f, 0.0f, h);
+    const auto card = impostor::cardFrame({0, 6, 1}, turn, {6, 2, 1}, 2.0f, 5);
+    CHECK(card.cell == glm::uvec2(4, 2), "the ray selects the view in unscaled mesh space");
+    CHECK(near(card.up, {-4, 0, 0}), "the scaled vertical axis rotates with the model");
+    CHECK(near(card.right, {0, 12 * h, -2 * h}), "an oblique picture scales along both local axes");
+
+    const glm::quat identity(1, 0, 0, 0);
+    const auto mirrored = impostor::cardFrame({0, 0, 1}, identity, {-2, 3, 1}, 1.0f, 3);
+    CHECK(near(mirrored.right, {-2, 0, 0}) && near(mirrored.up, {0, 3, 0}), "a reflected instance mirrors the picture");
+}
+
 int main() {
     testFolding();
     testFrames();
     testUp();
+    testCardFrame();
     std::printf(g_failures ? "\n%d FAILED\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

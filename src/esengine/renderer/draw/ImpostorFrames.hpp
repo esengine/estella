@@ -59,4 +59,23 @@ inline glm::vec3 pictureUp(const glm::vec3& d) {
     return glm::normalize(up);
 }
 
+struct CardFrame {
+    glm::uvec2 cell;
+    glm::vec3 right;
+    glm::vec3 up;
+};
+
+/** The atlas was baked at unit scale. Take the viewing ray back through the
+ * instance transform, then bring the selected picture's half-axes forward.
+ * The caller keeps the original mesh for a singular scale. */
+inline CardFrame cardFrame(const glm::vec3& toward, const glm::quat& rotation, const glm::vec3& scale,
+                           f32 localRadius, u32 frames) {
+    const glm::vec3 local = glm::normalize((glm::inverse(rotation) * toward) / scale);
+    const glm::uvec2 cell = nearestFrame(local, frames);
+    const glm::vec3 d = frameDirection(cell.x, cell.y, frames);
+    const glm::vec3 up = pictureUp(d);
+    const glm::vec3 extent = scale * localRadius;
+    return {cell, rotation * (glm::cross(up, d) * extent), rotation * (up * extent)};
+}
+
 }  // namespace esengine::impostor
