@@ -1,0 +1,390 @@
+{
+ "version": 4,
+ "name": "oracle-sprite-sky-froxel",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -300,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 128,
+      "nearPlane": 1,
+      "farPlane": 1000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Red sprite 0.25",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -112,
+       "y": -300,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 26,
+       "y": 120
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.25
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Red sprite 0.5",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -80,
+       "y": -300,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 26,
+       "y": 120
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Red sprite 0.9",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -48,
+       "y": -300,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 26,
+       "y": 120
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.9
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Red sprite 0.98",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -16,
+       "y": -300,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 26,
+       "y": 120
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.98
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Red sprite 0.99",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 16,
+       "y": -300,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 26,
+       "y": 120
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.99
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Red sprite 0.994",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 48,
+       "y": -300,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 26,
+       "y": 120
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.994
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Red sprite 0.996",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 80,
+       "y": -300,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 26,
+       "y": 120
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 0.996
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "Red sprite 1",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 112,
+       "y": -300,
+       "z": -100
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 26,
+       "y": 120
+      },
+      "pivot": {
+       "x": 0.5,
+       "y": 0.5
+      },
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_sunBrightness": 0,
+         "u_intensity": 0,
+         "u_clouds": 0,
+         "u_stars": 0,
+         "u_moon": 0
+        }
+       },
+       {
+        "type": "froxelFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.02,
+         "u_far": 400,
+         "u_blend": 1
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

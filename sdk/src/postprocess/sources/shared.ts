@@ -530,7 +530,10 @@ bool skyFogLayers(vec2 uv, float depth, out vec4 geometry, out float surfaceDept
     surfaceDepth = depth;
     if (u_hasSkySource < 0.5 || u_hasSceneDepth < 0.5) return false;
     geometry = texture(u_skySource, uv);
-    if (geometry.a <= 0.0 || geometry.a >= ${SCENE_FULL_COVERAGE_ALPHA}) return false;
+    if (geometry.a <= 0.0) return false;
+    // A blended sprite can cover every sample without writing depth. Keep it in
+    // front of the fog just as at partial coverage. A camera clear has no such coverage.
+    if (geometry.a >= ${SCENE_FULL_COVERAGE_ALPHA}) return depth >= 1.0 && u_sceneAlphaIsCoverage > 0.5;
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 pixel = fogDepthTexel(uv, size);
     if (skySurface(pixel, size, geometry.a, depth, true)) return false;

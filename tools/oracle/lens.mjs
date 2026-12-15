@@ -174,6 +174,34 @@ function spriteWeatherScene(id, weather, afterSky) {
   });
 }
 
+function depthlessSpriteFog(effect) {
+  const id = 'oracle-sprite-sky-' + effect;
+  const cards = [0.25, 0.5, 0.9, 0.98, 0.99, 0.994, 0.996, 1];
+  const blue = effect === 'height';
+  const shade = blue ? fx('heightFog', {
+    u_density: 0.02, u_heightFalloff: 0, u_skyFog: 1, u_skyFogDistance: 400, u_inscatter: 0,
+  }, { u_fogColor: { r: 0, g: 0, b: 1, a: 1 } }) : effect === 'water'
+    ? fx('underwater', { u_density: 0.02, u_range: 400, u_shaftStrength: 0, u_causticStrength: 0 }, {
+      u_absorption: { r: 0.6, g: 0.4, b: 0.3, a: 1 }, u_scatterColor: { r: 0, g: 0, b: 0, a: 1 },
+    })
+    : fx('froxelFog', { u_density: 0.02, u_far: 400, u_blend: 1 });
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 128, clearFlags: 3, farPlane: 1000 });
+    view.components[0] = transform([0, -300, 0]);
+    const sprites = cards.map((a, i) => entity('Red sprite ' + a, [transform([i * 32 - 112, -300, -100]), {
+      type: 'Sprite', data: { size: { x: 26, y: 120 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a } },
+    }]));
+    return [view, ...sprites, volume([fx('skyAtmosphere', {
+      u_sunBrightness: 0, u_intensity: 0, u_clouds: 0, u_stars: 0, u_moon: 0,
+    }), shade])];
+  });
+  // A sprite leaves depth clear even at full coverage. Only the uncovered sky travels the full fog range.
+  const expect = cards.map((a, i) => ({ x: (16 + 32 * i) / 255, y: 0.5,
+    rgb: encodeLinear8([a, 0, blue ? (1 - a) * (1 - Math.exp(-8)) : 0]), tol: 4 }));
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 12, expect,
+    about: 'Depthless sprite coverage stays continuous up to fully opaque against a fogged sky' };
+}
+
 function rain2dCoverage() {
   const id = 'oracle-rain-2d-puddle-coverage';
   // Stop falling rain to isolate standing water on the sprites from airborne streaks.
@@ -1585,6 +1613,9 @@ export const LENS_SCENES = [
   rain2dCoverage(),
   fogOfWarCoverage(false),
   fogOfWarCoverage(true),
+  depthlessSpriteFog('height'),
+  depthlessSpriteFog('froxel'),
+  depthlessSpriteFog('water'),
   mist2dCoverage(false),
   mist2dCoverage(true),
   mist2dOrigin(37),
