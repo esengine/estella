@@ -27,7 +27,7 @@ vi.mock('../src/render/renderer', async original => ({
     getDeviceStatus: () => device.status,
 }));
 
-function boot(load: () => Promise<never>): App {
+function boot(load: () => Promise<{ compile(features: string[]): number }>): App {
     setDefaultContext(new AppContext());
     setEditorMode(false);
     setPlayMode(false);
@@ -49,11 +49,14 @@ function spawn(app: App, over: Record<string, unknown> = {}): Entity {
 
 describe('a terrain whose material cannot be made', () => {
     it('asks for it once, fails with the reason, and stops', async () => {
-        const load = vi.fn(async () => { throw new Error('Failed to compile material shader: builtin:terrain'); });
+        const compile = vi.fn(() => { throw new Error('Failed to compile material shader: builtin:terrain'); });
+        const load = vi.fn(async () => ({ compile }));
         const app = boot(load);
         const terrain = spawn(app);
         await tick(app, 30);
         expect(load).toHaveBeenCalledTimes(1);
+        expect(compile).toHaveBeenCalledTimes(1);
+        expect(compile).toHaveBeenCalledWith(['ES_TERRAIN_WHITE_LAYERS']);
         expect(app.getResource(TerrainsRes).status(terrain)).toEqual({ state: 'failed', reason: 'Failed to compile material shader: builtin:terrain' });
     });
 

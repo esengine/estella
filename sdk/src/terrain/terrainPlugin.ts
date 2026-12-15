@@ -1667,7 +1667,9 @@ export class TerrainPlugin implements Plugin {
         if (this.stock_) return this.stock_;
         const source = await app.getResource(Assets).load<MaterialShaderSource>('material-shader', 'builtin:terrain');
         if (getDeviceStatus() !== DeviceStatus.Live) return 0;
-        const shader = source.compile([]);
+        // Only this private material has four fixed white defaults. Authored materials
+        // using builtin:terrain can bind textures even after their first draw.
+        const shader = source.compile(['ES_TERRAIN_WHITE_LAYERS']);
         if (this.stock_) return this.stock_;
         this.stock_ = Material.createFromAsset({
             version: MATERIAL_FORMAT_VERSION, type: 'material', shader: 'builtin:terrain', blendMode: BlendMode.None,

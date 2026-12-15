@@ -1004,6 +1004,13 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Only the layers the ground has are read, from gradients taken here, where every lane runs. Near the eye each is read a second time
     // and blended by slow noise of its own tile's scale, so no repeat is seen; far off, where a repeat is too small to see, it is not.
     vec3 dpx = dFdx(P), dpy = dFdy(P);
+#ifdef ES_TERRAIN_WHITE_LAYERS
+    // A skipped layer must still contribute zero to the relief and height blend.
+    vec3 s0 = vec3(w.x > 1e-3 ? 1.0 : 0.0);
+    vec3 s1 = vec3(w.y > 1e-3 ? 1.0 : 0.0);
+    vec3 s2 = vec3(w.z > 1e-3 ? 1.0 : 0.0);
+    vec3 s3 = vec3(w.w > 1e-3 ? 1.0 : 0.0);
+#else
     float eye = u_camera.w > 0.5 ? length(P - u_camera.xyz) : 0.0;
     vec3 s0 = vec3(0.0), s1 = vec3(0.0), s2 = vec3(0.0), s3 = vec3(0.0);
     if (w.x > 1e-3) s0 = tnRead(u_layer0, 0, repeatAt.xz, u_tile0, eye, dpx.xz, dpy.xz);
@@ -1020,6 +1027,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         if (axis.x > 0.0) s3 += textureGrad(u_layer3, vec2(sideZ, rockUV.y), dpx.zy / u_tile3, dpy.zy / u_tile3).rgb * axis.x;
         if (axis.z > 0.0) s3 += textureGrad(u_layer3, rockUV.xy, dpx.xy / u_tile3, dpy.xy / u_tile3).rgb * axis.z;
     }
+#endif
     // Then by relief: each layer stands as high as it is bright, and where two meet the higher one shows.
     vec4 heights = vec4(tnLuma(s0), tnLuma(s1), tnLuma(s2), tnLuma(s3));
     vec4 stand = heights + w * 1.5;
@@ -1197,6 +1205,13 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     // Derivatives taken here, in uniform control flow; the layers are read only where the ground has them.
     let dpx = dpdx(P);
     let dpy = dpdy(P);
+#ifdef ES_TERRAIN_WHITE_LAYERS
+    // A skipped layer must still contribute zero to the relief and height blend.
+    let s0 = vec3f(select(0.0, 1.0, w.x > 1e-3));
+    let s1 = vec3f(select(0.0, 1.0, w.y > 1e-3));
+    let s2 = vec3f(select(0.0, 1.0, w.z > 1e-3));
+    let s3 = vec3f(select(0.0, 1.0, w.w > 1e-3));
+#else
     var eye = 0.0;
     if (frame.camera.w > 0.5) { eye = length(P - frame.camera.xyz); }
     var s0 = vec3f(0.0);
@@ -1215,6 +1230,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
         if (axis.x > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, vec2f(sideZ, rockUV.y), dpx.zy / mc.u_tile3, dpy.zy / mc.u_tile3).rgb * axis.x; }
         if (axis.z > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, rockUV.xy, dpx.xy / mc.u_tile3, dpy.xy / mc.u_tile3).rgb * axis.z; }
     }
+#endif
     let heights = vec4f(tnLuma(s0), tnLuma(s1), tnLuma(s2), tnLuma(s3));
     let stand = heights + w * 1.5;
     let top = max(max(stand.x, stand.y), max(stand.z, stand.w)) - 0.35;

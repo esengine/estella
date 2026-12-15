@@ -20,6 +20,21 @@ function dynamicVectorIndexes(glsl: string): string[] {
 }
 
 describe('the ground\'s layers are one piece of shader code', () => {
+    it('keeps the stock terrain shortcut consistent with the four default textures and the layer cutoff', () => {
+        const source = TERRAIN_SHADER_TEMPLATE.source;
+        const branches = source.split('#ifdef ES_TERRAIN_WHITE_LAYERS').slice(1);
+        expect(branches).toHaveLength(2);
+        for (const [i, axis] of [...'xyzw'].entries()) {
+            expect(source).toContain(`#pragma param u_layer${i} texture default(white)`);
+            for (const branch of branches) {
+                const [stock, textured] = branch.split('#endif')[0]!.split('#else');
+                expect(stock).toContain(`w.${axis} > 1e-3`);
+                expect(stock).not.toContain('tnRead(');
+                expect(textured).toContain(`tnRead(u_layer${i},`);
+            }
+        }
+    });
+
     it('lifts a vertex by its layers\' height in both languages, flat by default and only where Terrain Layers draws', () => {
         const layers = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
         expect(layers).toContain('#pragma param u_layerDisplace float default(0)');
