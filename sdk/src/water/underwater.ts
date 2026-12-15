@@ -100,17 +100,101 @@ vec3 underwaterReceiver(vec2 uv, float depth) {
 }
 ${waterReceiverNormalGlsl('readUnderwaterReceiverDepth', 'underwaterReceiver', 'u_camera.w > 0.5 ? -centre : u_camera.xyz')}
 
-vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
+vec3 underwaterLayerScatter(vec3 sigma, vec3 dim, float scatterDepth, float descent, float len) {
+    // Integrate the light coming down to each point and traveling back to the eye.
+    // The authored lighting depth can reach zero before the ray ends. Beyond that
+    // point the incident light stays at its surface value, with view absorption.
+    float dimmedLength = descent < 0.0 ? min(len, scatterDepth / -descent) : len;
+    vec3 start = dim * scatterDepth;
+    vec3 end = sigma * dimmedLength + dim * max(scatterDepth + descent * dimmedLength, 0.0);
+    vec3 change = (sigma + dim * descent) * dimmedLength;
+    vec3 gathered = sigma * dimmedLength * exp(-min(start, end)) * averageTransmission(abs(change));
+    if (dimmedLength < len) {
+        vec3 remaining = sigma * (len - dimmedLength);
+        gathered += exp(-sigma * dimmedLength) * remaining * averageTransmission(remaining);
+    }
+    return gathered;
+}
+
+vec3 underwaterShafts(float len, vec3 eye, vec3 entry, vec3 dir, vec3 sigma, vec3 lightUp, float lightSurface,
+                      vec3 sunWater, float slant, float cosUp, vec4 sunColor, ivec2 tiles, float shadowStrength) {
+    // Sun scattered along the ray. The open-water sum is analytic (one exponential per colour); the march only finds
+    // the share shadows and waves leave, so there is no jitter grain and light bluens with depth.
+    float extinction = max(dot(u_absorption.rgb, vec3(1.0 / 3.0)) * u_density, 1e-5);
+    float span = min(len, u_shaftRange);
+    float sink = -dot(lightUp, dir);
+    float depth0 = lightSurface - dot(lightUp, entry);
+    // The stretch of the ray that is under the surface: all of it, as the sum has no need of a range (the walk has: u_shaftRange).
+    float s0 = depth0 < 0.0 && sink > 0.0 ? min(len, -depth0 / sink) : 0.0;
+    float s1 = sink < 0.0 ? min(len, max(depth0, 0.0) / -sink) : len;
+    s1 = depth0 < 0.0 && sink <= 0.0 ? s0 : max(s1, s0);
+    float segment = s1 - s0;
+    float pathSlope = 1.0 + sink / slant;
+    // Anchor the exponential at the less attenuated endpoint. Its exponent
+    // stays nonpositive even for rays rising steeply from deep water.
+    float endpoint = pathSlope < 0.0 ? s1 : s0;
+    float path = endpoint + max(depth0 + sink * endpoint, 0.0) / slant;
+    vec3 thickness = sigma * (segment * abs(pathSlope));
+    vec3 open = segment * exp(-sigma * path) * averageTransmission(thickness);
+    float phase = phaseHG(dot(dir, sunWater));
+    // Where the water's light is switched off for its cost (u_shaftWalk 0: no shadow or pattern is asked for) the sum stands as
+    // it is, the light of open water: the water keeps its colour at every level, and only the shafts in it are left out.
+    float kept = 1.0;
+    if (u_shaftWalk > 0.5) {
+        // The step a ray through the whole range takes: a shorter ray (the bed a metre off) takes as many of them as it needs, not all of
+        // them, so the water near the eye is sampled as finely as far off and the pixels that see something close are cheap.
+        float most = clamp(floor(u_shaftSteps + 0.5), 1.0, float(SHAFT_STEPS));
+        float steps = clamp(ceil(span / (u_shaftRange / most)), min(4.0, most), most);
+        float ds = span / steps;
+        float jitter = ign(gl_FragCoord.xy);
+        float through = 1.0;
+        float lit = 0.0, even = 0.0;
+        for (int i = 0; i < SHAFT_STEPS; ++i) {
+            if (float(i) >= steps) break;
+            vec3 p = entry + dir * ((float(i) + jitter) * ds);
+            float below = lightSurface - dot(lightUp, p);
+            if (below > 0.0) {
+                vec3 beam;
+                float travel, focus;
+                bool visible = waterSunBundle(p, below, lightUp, sunWater, u_time.x, false, 0.0, beam, travel, focus);
+                // The waves' pattern is a web of thin bright sheets, which a walk of this many steps finds or misses a pixel at a time:
+                // it is kept where it is near enough to be seen as shafts and to be walked finely (the first quarter of the range), and
+                // further off the water has the light the pattern holds on average, which is all of it.
+                float near = exp(-(float(i) + jitter) * ds / max(0.25 * u_shaftRange, 1e-4));
+                float shaft = mix(1.0, 0.3 + min(focus, 3.0) * 0.7, near);
+                float weight = through * exp(-extinction * travel);
+                even += weight * phase;
+                if (visible) {
+                    float visibility = shadowStrength > 0.0 ? sunVisibilityInMedium(eye + p, tiles.x, tiles.y) : 1.0;
+                    lit += weight * mix(1.0, visibility, shadowStrength) * shaft * phaseHG(dot(dir, beam));
+                }
+            }
+            through *= exp(-extinction * ds);
+        }
+        kept = even > 1e-6 ? lit / even : 1.0;
+    }
+    vec3 sunTint = sunColor.rgb / max(max(sunColor.r, sunColor.g), max(sunColor.b, 1e-3));
+    return sunTint * open * (phase * kept) * extinction * 0.5 * waterSunFlux(max(cosUp, 0.0), slant) * u_shaftStrength * clamp(sunColor.a, 0.0, 8.0) * 8.0;
+}
+
+void main() {
+    vec4 src = texture(u_texture, v_texCoord);
+    float depth = readFogDepth(v_texCoord);
+    vec4 geometry;
+    float surfaceDepth;
+    bool split = skyFogLayers(v_texCoord, depth, geometry, surfaceDepth);
+    bool keepGeometry = u_skyGeometryOnly > 0.5;
+    if (keepGeometry && !split) { fragColor = geometry; return; }
+
     bool ortho = u_camera.w <= 0.5;
     // Orthographic views can draw layers behind the plane their view rays start on.
-    if (ortho && depth <= rayStartDepth()) return src;
+    if (!split && ortho && depth <= rayStartDepth()) { fragColor = src; return; }
 
     // Keep the entire path relative to the centre of the camera. Reconstructing
     // absolute endpoints first can erase the near plane or the waterline.
     vec3 eye = viewRayOrigin(vec2(0.5));
     vec3 entry = underwaterRayOrigin(v_texCoord);
     vec3 lens = ortho ? entry : fogRaySpan(v_texCoord, 0.0);
-    vec3 target = sky ? entry : underwaterReceiver(v_texCoord, depth);
     vec3 dir = esViewRayDirection(v_texCoord);
 
     // The waterline: this pixel is under water where its place on the camera's near plane is below the surface at the camera.
@@ -147,27 +231,19 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     bool risingFromWater = managed ? !ortho && entryDepth > 0.0 && lensDepth < entryDepth : descent < 0.0;
     float maskDepth = risingFromWater ? max(immersion, entryDepth) : immersion;
     float wet = smoothstep(-u_band, u_band, maskDepth);
-    if (wet <= 0.0 || u_amount <= 0.0) return src;
+    vec3 surface = split ? geometry.rgb : src.rgb;
+    vec3 skyColor = split ? max(src.rgb - geometry.rgb, vec3(0.0)) : vec3(0.0);
+    if (wet <= 0.0 || u_amount <= 0.0) {
+        fragColor = split ? compositeSkyFog(surface, geometry.a, skyColor, src.a) : src;
+        return;
+    }
 
     // The lens mask lives at the near plane, but light also crossed the water in
     // front of that plane. Keep any part of that interval that lies under water.
     if (!risingFromWater && descent > 0.0 && lensDepth < length(lens - entry) * descent) {
         entry = lens - dir * (max(lensDepth, 0.0) / descent);
     }
-    // The water between the eye and what it sees, as far as that is: only the sky, which is nowhere, is given a length (u_range).
-    // What is seen was cut off at that length too, and past it the water took nothing more out: the far surface and the far bed
-    // kept half their light whatever lay between, and met at the horizon in a line.
-    float len = sky ? u_range : length(target - entry);
-    // The displaced mesh supplies the exit depth unless the exit itself was clipped.
-    // In that case, interpolate between the sampled heights at the eye and the near plane.
-    if (managed && risingFromWater && lensDepth <= 0.0) {
-        len = min(len, length(lens - entry) * (entryDepth / (entryDepth - lensDepth)));
-    } else if (!managed && risingFromWater) {
-        len = min(len, max(entryDepth, 0.0) / -descent);
-    }
     vec3 sigma = u_absorption.rgb * u_density;
-    vec3 transmit = exp(-sigma * len);
-    float extinction = max(dot(u_absorption.rgb, vec3(1.0 / 3.0)) * u_density, 1e-5);
 
     vec4 sunDir, sunColor;
     ivec2 tiles;
@@ -181,15 +257,19 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     vec3 sunWater = waterSunRay(sunDir.xyz, lightUp);
     float slant = max(dot(sunWater, lightUp), 0.08);
 
+    // Only geometry receives bed shading and caustics. Preserve the unlit
+    // input for partial water coverage and the authored effect amount.
+    bool hasHit = surfaceDepth < 1.0 && (!ortho || surfaceDepth > rayStartDepth());
+    vec3 target = hasHit ? underwaterReceiver(v_texCoord, surfaceDepth) : vec3(0.0);
     // Managed surfaces arrive already lit. The standalone procedural effect has no world-space field.
-    vec3 colour = src;
-    if (u_causticRect.z == 0.0 && !sky && sunny && (u_causticStrength > 0.0 || u_causticBodyOcean.w > 0.5)) {
+    vec3 colour = surface;
+    if (u_causticRect.z == 0.0 && hasHit && sunny && (u_causticStrength > 0.0 || u_causticBodyOcean.w > 0.5)) {
         ivec2 size = textureSize(u_sceneDepth, 0);
         vec3 fallback = dot(up, dir) > 0.0 ? -up : up;
         vec3 receiverDx, receiverDy;
-        vec3 normal = waterReceiverNormal(fogDepthTexel(v_texCoord, size), size, depth, fallback, receiverDx, receiverDy);
+        vec3 normal = waterReceiverNormal(fogDepthTexel(v_texCoord, size), size, surfaceDepth, fallback, receiverDx, receiverDy);
         float below = lightSurface - dot(lightUp, target);
-        vec3 light = waterReceiverLight(target, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density,
+        vec3 light = waterReceiverLight(target, normal, lightUp, below, sunDir.xyz, sunColor, sigma,
                                         u_causticStrength, u_time.x, receiverDx, receiverDy);
         if (any(greaterThan(light, vec3(0.0)))) {
             float visibility = shadowStrength > 0.0 ? sunVisibility(eye + target, tiles.x, tiles.y) : 1.0;
@@ -198,7 +278,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     }
     // What lies under the water was lit through the water above it, colour by colour: the Water material dims the bed it is seen
     // through by the same law from above (its u_bedShade), and without this a bed seen from beside it was as bright as dry ground.
-    if (!sky) colour *= exp(-sigma * (max(lightSurface - dot(lightUp, target), 0.0) * u_bedShade));
+    if (hasHit) colour *= exp(-sigma * (max(lightSurface - dot(lightUp, target), 0.0) * u_bedShade));
 
     // The water gives back its own colour, less of it the deeper the camera is: the light it scatters is what reached it from above.
     vec3 scatter = u_scatterColor.rgb;
@@ -219,101 +299,31 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
         scatterDepth = max(u_managedSurface > 0.5 ? lensDepth
             : u_cameraDepth - dot(up, lens), 0.0);
     }
-    // Integrate the light coming down to each point and traveling back to the eye.
-    // The authored lighting depth can reach zero before the ray ends. Beyond that
-    // point the incident light stays at its surface value, with view absorption.
-    float dimmedLength = descent < 0.0 ? min(len, scatterDepth / -descent) : len;
-    vec3 start = dim * scatterDepth;
-    vec3 end = sigma * dimmedLength + dim * max(scatterDepth + descent * dimmedLength, 0.0);
-    vec3 change = (sigma + dim * descent) * dimmedLength;
-    vec3 gathered = sigma * dimmedLength * exp(-min(start, end)) * averageTransmission(abs(change));
-    if (dimmedLength < len) {
-        vec3 remaining = sigma * (len - dimmedLength);
-        gathered += exp(-sigma * dimmedLength) * remaining * averageTransmission(remaining);
-    }
-    vec3 col = colour * transmit + coverage * scatter * (skyLight + direct) * gathered;
 
-    // Sun scattered along the ray. The open-water sum is analytic (one exponential per colour); the march only finds
-    // the share shadows and waves leave, so there is no jitter grain and light bluens with depth.
-    if (sunny && u_shaftStrength > 0.0) {
-        float span = min(len, u_shaftRange);
-        float sink = -dot(lightUp, dir);
-        float depth0 = lightSurface - dot(lightUp, entry);
-        // The stretch of the ray that is under the surface: all of it, as the sum has no need of a range (the walk has: u_shaftRange).
-        float s0 = depth0 < 0.0 && sink > 0.0 ? min(len, -depth0 / sink) : 0.0;
-        float s1 = sink < 0.0 ? min(len, max(depth0, 0.0) / -sink) : len;
-        s1 = depth0 < 0.0 && sink <= 0.0 ? s0 : max(s1, s0);
-        float segment = s1 - s0;
-        float pathSlope = 1.0 + sink / slant;
-        // Anchor the exponential at the less attenuated endpoint. Its exponent
-        // stays nonpositive even for rays rising steeply from deep water.
-        float endpoint = pathSlope < 0.0 ? s1 : s0;
-        float path = endpoint + max(depth0 + sink * endpoint, 0.0) / slant;
-        vec3 thickness = sigma * (segment * abs(pathSlope));
-        vec3 open = segment * exp(-sigma * path) * averageTransmission(thickness);
-        float phase = phaseHG(dot(dir, sunWater));
-        // Where the water's light is switched off for its cost (u_shaftWalk 0: no shadow or pattern is asked for) the sum stands as
-        // it is, the light of open water: the water keeps its colour at every level, and only the shafts in it are left out.
-        float kept = 1.0;
-        if (u_shaftWalk > 0.5) {
-            // The step a ray through the whole range takes: a shorter ray (the bed a metre off) takes as many of them as it needs, not all of
-            // them, so the water near the eye is sampled as finely as far off and the pixels that see something close are cheap.
-            float most = clamp(floor(u_shaftSteps + 0.5), 1.0, float(SHAFT_STEPS));
-            float steps = clamp(ceil(span / (u_shaftRange / most)), min(4.0, most), most);
-            float ds = span / steps;
-            float jitter = ign(gl_FragCoord.xy);
-            float through = 1.0;
-            float lit = 0.0, even = 0.0;
-            for (int i = 0; i < SHAFT_STEPS; ++i) {
-                if (float(i) >= steps) break;
-                vec3 p = entry + dir * ((float(i) + jitter) * ds);
-                float below = lightSurface - dot(lightUp, p);
-                if (below > 0.0) {
-                    vec3 beam;
-                    float travel, focus;
-                    bool visible = waterSunBundle(p, below, lightUp, sunWater, u_time.x, false, 0.0, beam, travel, focus);
-                    // The waves' pattern is a web of thin bright sheets, which a walk of this many steps finds or misses a pixel at a time:
-                    // it is kept where it is near enough to be seen as shafts and to be walked finely (the first quarter of the range), and
-                    // further off the water has the light the pattern holds on average, which is all of it.
-                    float near = exp(-(float(i) + jitter) * ds / max(0.25 * u_shaftRange, 1e-4));
-                    float shaft = mix(1.0, 0.3 + min(focus, 3.0) * 0.7, near);
-                    float weight = through * exp(-extinction * travel);
-                    even += weight * phase;
-                    if (visible) {
-                        float visibility = shadowStrength > 0.0 ? sunVisibilityInMedium(eye + p, tiles.x, tiles.y) : 1.0;
-                        lit += weight * mix(1.0, visibility, shadowStrength) * shaft * phaseHG(dot(dir, beam));
-                    }
-                }
-                through *= exp(-extinction * ds);
-            }
-            kept = even > 1e-6 ? lit / even : 1.0;
-        }
-        vec3 sunTint = sunColor.rgb / max(max(sunColor.r, sunColor.g), max(sunColor.b, 1e-3));
-        col += coverage * sunTint * open * (phase * kept) * extinction * 0.5 * waterSunFlux(max(cosUp, 0.0), slant) * u_shaftStrength * clamp(sunColor.a, 0.0, 8.0) * 8.0;
-    }
-    return mix(src, col, u_amount * wet);
-}
-
-void main() {
-    vec4 src = texture(u_texture, v_texCoord);
-    float depth = readFogDepth(v_texCoord);
-    vec4 geometry;
-    float surfaceDepth;
-    bool split = skyFogLayers(v_texCoord, depth, geometry, surfaceDepth);
-    bool keepGeometry = u_skyGeometryOnly > 0.5;
-    if (keepGeometry && !split) { fragColor = geometry; return; }
-
-    // Only mixed pixels walk a second ray. Keep one shading call so inlining
-    // backends do not get a copy of the underwater shaft loop for each layer.
-    vec3 surface = vec3(0.0);
-    vec3 skyColor = vec3(0.0);
+    // Both samples follow the same ray, but stop at different depths. A
+    // clear depth in a mixed pixel leaves its geometry contribution intact.
     for (int layer = 0; layer < (split ? 2 : 1); ++layer) {
         bool skyLayer = layer == 1;
-        vec3 base = !split ? src.rgb : skyLayer ? max(src.rgb - geometry.rgb, vec3(0.0)) : geometry.rgb;
+        if (split && !skyLayer && !hasHit) continue;
+        bool sky = skyLayer || !hasHit;
+        vec3 base = skyLayer ? skyColor : surface;
         float coverage = !split ? 1.0 : skyLayer ? 1.0 - geometry.a : geometry.a;
-        float layerDepth = !split ? depth : skyLayer ? 1.0 : surfaceDepth;
-        vec3 shaded = split && !skyLayer && surfaceDepth >= 1.0 ? base
-            : underwaterLayer(base, coverage, layerDepth, layerDepth >= 1.0);
+        // Only the sky uses the authored range. The bed can be farther away.
+        float len = sky ? u_range : length(target - entry);
+        // The displaced mesh supplies the exit depth unless the exit itself was clipped.
+        // In that case, interpolate between the sampled heights at the eye and the near plane.
+        if (managed && risingFromWater && lensDepth <= 0.0) {
+            len = min(len, length(lens - entry) * (entryDepth / (entryDepth - lensDepth)));
+        } else if (!managed && risingFromWater) {
+            len = min(len, max(entryDepth, 0.0) / -descent);
+        }
+        vec3 gathered = underwaterLayerScatter(sigma, dim, scatterDepth, descent, len);
+        vec3 col = (sky ? base : colour) * exp(-sigma * len) + coverage * scatter * (skyLight + direct) * gathered;
+        if (sunny && u_shaftStrength > 0.0) {
+            col += coverage * underwaterShafts(len, eye, entry, dir, sigma, lightUp, lightSurface,
+                                               sunWater, slant, cosUp, sunColor, tiles, shadowStrength);
+        }
+        vec3 shaded = mix(base, col, u_amount * wet);
         if (skyLayer) skyColor = shaded;
         else surface = shaded;
     }

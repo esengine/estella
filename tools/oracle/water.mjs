@@ -401,15 +401,16 @@ function underwaterSplitView() {
   ], about: 'Each split-screen camera sees the water at its own eye' };
 }
 
-function underwaterSkyEdge(waterFirst = false) {
-  const id = waterFirst ? 'oracle-underwater-before-sky-edge' : 'oracle-underwater-after-sky-edge';
+function underwaterSkyEdge(waterFirst = false, amount = 1) {
+  const id = amount < 1 ? 'oracle-underwater-partial-sky-edge'
+    : waterFirst ? 'oracle-underwater-before-sky-edge' : 'oracle-underwater-after-sky-edge';
   const ledge = [0.8, 0.35, 0.1], sky = [0.1, 0.2, 0.9];
   const absorption = [0.4, 0.32, 0.24];
   const density = 0.01, depth = 100, range = 600, bedDepth = 300;
   const background = { type: 'verifySky', enabled: true, uniforms: {} };
   const grade = { type: 'colorGrade', enabled: true, uniforms: { u_exposure: 0 } };
   const fog = { type: 'underwater', enabled: true,
-    uniforms: { u_density: density, u_range: range, u_shaftStrength: 0, u_causticStrength: 0 },
+    uniforms: { ...(amount < 1 ? { u_amount: amount } : {}), u_density: density, u_range: range, u_shaftStrength: 0, u_causticStrength: 0 },
     colors: { u_absorption: { r: absorption[0], g: absorption[1], b: absorption[2], a: 1 },
       u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } } };
   const doc = scene(id, () => {
@@ -419,7 +420,7 @@ function underwaterSkyEdge(waterFirst = false) {
     return [view, mesh('Submerged ledge', 'cube', [(left + right) / 2, -bedDepth, -depth - 1], [(right - left) / 100, 1.2, 0.02],
       ledge, { lit: false }), volume(waterFirst ? [fog, background] : [background, grade, fog])];
   });
-  const shade = (color, distance) => color.map((c, i) => c * Math.exp(-absorption[i] * density * distance));
+  const shade = (color, distance) => color.map((c, i) => c * (1 - amount + amount * Math.exp(-absorption[i] * density * distance)));
   // The ledge receives light through its depth below the water, then the camera sees it through another segment.
   const darkSky = shade(sky, range), litLedge = shade(ledge, bedDepth + depth);
   const edge = litLedge.map((c, i) => (c + darkSky[i]) * 0.5);
@@ -427,7 +428,8 @@ function underwaterSkyEdge(waterFirst = false) {
     expect: [[63, darkSky], [64, edge], [65, litLedge]].map(([x, rgb]) => ({
       x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8(rgb), tol: 4,
     })),
-    about: 'An underwater silhouette applies separate transmission to surface and sky samples in either authored effect order' };
+    about: amount < 1 ? 'Partial underwater blending preserves the original ledge and sky contributions at a mixed pixel'
+      : 'An underwater silhouette applies separate transmission to surface and sky samples in either authored effect order' };
 }
 
 function underwaterFarPlane() {
@@ -2202,6 +2204,7 @@ export const WATER_SCENES = [
   underwaterLongScatter(),
   underwaterSkyEdge(),
   underwaterSkyEdge(true),
+  underwaterSkyEdge(false, 0.35),
   underwaterDistantCamera(false),
   underwaterDistantCamera(true),
   underwaterWideDepthRange(),

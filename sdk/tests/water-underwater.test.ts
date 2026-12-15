@@ -73,7 +73,8 @@ describe('applyUnderwaterToEffects', () => {
         applyUnderwaterToEffects(new Map([['underwater', authored]]), state({ bedShade: 0.4 }));
         expect(authored.uniforms.get('u_bedShade')).toBe(0);
         // Each colour through the depth of water above the point it lands on, and never the sky, which is nowhere.
-        expect(UNDERWATER_SHADER).toContain('if (!sky) colour *= exp(-sigma * (max(lightSurface - dot(lightUp, target), 0.0) * u_bedShade));');
+        expect(UNDERWATER_SHADER).toContain('bool hasHit = surfaceDepth < 1.0 && (!ortho || surfaceDepth > rayStartDepth());');
+        expect(UNDERWATER_SHADER).toContain('if (hasHit) colour *= exp(-sigma * (max(lightSurface - dot(lightUp, target), 0.0) * u_bedShade));');
     });
 
     it('inherits surface optics when the volume only adjusts the light shafts', () => {
