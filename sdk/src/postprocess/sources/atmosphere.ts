@@ -2429,7 +2429,13 @@ void main() {
     vec3 along = vec3(0.0);
     if (u_rivulets > 0.0 && wall * falling * wetHere > 0.0) {
         along = normalize(vec3(Ns.z, 0.0, -Ns.x));
-        float pixel = dot(ax, ax) > 0.0 ? length(ax) : length(worldAt(c + ivec2(1, 0), size) - P);
+        // Measure across the stream, even when that direction runs vertically on screen.
+        // A known wall without puddles skipped the geometric normal above.
+        if (!poolable && surface.known) {
+            ax = surfaceTexelStep(c, ivec2(1, 0), size, d, P);
+            ay = surfaceTexelStep(c, ivec2(0, 1), size, d, P);
+        }
+        float pixel = length(vec2(dot(ax, along), dot(ay, along)));
         rivulet = wallRivulets(P, along, u_time.x, pixel);
         rivulet.xy *= clamp(u_rivulets * wall * falling * wetHere, 0.0, 1.0);
     }

@@ -513,32 +513,44 @@ function splashWorldProjection(originStep) {
     about: 'Visible rain splashes keep their shape on wet ground far from the world origin' };
 }
 
-function puddleRingRoll() {
-  const id = 'oracle-rain-ring-roll';
+function rainRoll(id, position, rotation, makeSurface, rain, count, about) {
   const size = 192, width = 2 * size;
   const doc = scene(id, () => {
     const views = [0, 90].map((roll, i) => {
       const view = camera({ orthoSize: 3, nearPlane: 0.1, farPlane: 80, clearFlags: 3, priority: i,
         viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
-      view.components[0] = transform([0, 5, 12], mulQ(axisAngle([1, 0, 0], -22.5), axisAngle([0, 0, 1], roll)));
+      view.components[0] = transform(position, mulQ(rotation, axisAngle([0, 0, 1], roll)));
       return view;
     });
-    return [...views, mesh('Black wet ground', 'cube', [0, -0.3, 0], [0.6, 0.006, 0.6], [0, 0, 0], { lit: false, castShadows: false }),
-      volume([fx('rain', {
-        u_metre: 1, u_intensity: 2, u_wetness: 1, u_puddles: 1, u_puddleScale: 3.5,
-        u_ringStrength: 4, u_ringWidth: 0.025, u_streakBrightness: 0, u_splashSize: 0, u_wetGlint: 0,
-      })])];
+    return [...views, makeSurface(), volume([fx('rain', {
+      u_metre: 1, u_intensity: 2, u_wetness: 1, ...rain, u_streakBrightness: 0, u_splashSize: 0, u_wetGlint: 0,
+    })])];
   });
-  // The same point on the floor moves from (x,y) to (size-1-y,x) in the second view.
-  // At this angle a pixel covers over twice as much ground along one axis as the other.
+  // The same surface point moves from (x,y) to (size-1-y,x) in the second view.
   const pairs = [];
   for (let y = 7; y < size; y += 16) for (let x = 7; x < size; x += 16) {
     pairs.push([x / (width - 1), y / (size - 1), (width - 1 - y) / (width - 1), x / (size - 1)]);
   }
   return { id, doc, width, height: size, colorSpace: 'linear', msaa: 1, steps: 40,
     quality: { mode: 'off', asyncShaderCompile: false },
-    count: [{ rgb: [0, 0, 0], tol: 2, atMost: Math.floor(width * size * 0.95) }],
-    twins: { pairs, tol: 4 }, about: 'Rain rings on a foreshortened floor retain their profile when the camera rolls' };
+    count: [{ ...count, atMost: Math.floor(width * size * 0.95) }],
+    twins: { pairs, tol: 4 }, about };
+}
+
+function puddleRingRoll() {
+  return rainRoll('oracle-rain-ring-roll', [0, 5, 12], axisAngle([1, 0, 0], -22.5),
+    () => mesh('Black wet ground', 'cube', [0, -0.3, 0], [0.6, 0.006, 0.6], [0, 0, 0], { lit: false, castShadows: false }),
+    { u_puddles: 1, u_puddleScale: 3.5, u_ringStrength: 4, u_ringWidth: 0.025 },
+    { rgb: [0, 0, 0], tol: 2 }, 'Rain rings on a foreshortened floor retain their profile when the camera rolls');
+}
+
+function wallRivuletRoll() {
+  return rainRoll('oracle-rain-rivulet-roll', [0, 0, 12], axisAngle([0, 1, 0], 0), () => {
+    const wall = mesh('Exposed wall', 'cube', [0, 0, 0], [0.4, 0.2, 0.006], [0.58, 0.49, 0.38], { lit: false, castShadows: false });
+    wall.components[0].data.rotation = axisAngle([0, 1, 0], 60);
+    return wall;
+  }, { u_puddles: 0, u_wetDarken: 1, u_rivulets: 2, u_rivuletWidth: 0.055, u_rivuletSpacing: 0.18, u_rivuletSpeed: 0 },
+  { rgb: [165, 152, 133], tol: 10 }, 'Rain flowing down an oblique wall retains its width when the camera rolls');
 }
 
 function puddleRingWorldProjection(originStep) {
@@ -1546,6 +1558,7 @@ export const LENS_SCENES = [
   puddleRingRange({ id: 'oracle-rain-puddles-far-clip', drop: 4000, near: 3000 }),
   puddleRingRange({ id: 'oracle-rain-puddles-far-units', drop: 800, metre: 20 }),
   puddleRingRoll(),
+  wallRivuletRoll(),
   puddleRingWorldProjection(37),
   puddleRingWorldProjection(251),
   splashWorldProjection(37),
