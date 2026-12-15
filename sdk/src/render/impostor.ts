@@ -14,7 +14,7 @@ import { ClearFlags, ProjectionType } from '../wasm/wasm.generated';
 import { playModeOnly } from '../ecs/env';
 import { Assets } from '../asset/AssetPlugin';
 import { engineApi } from '../ecs/bridge/engineApi';
-import { RenderTexture, type RenderTextureHandle } from './renderTexture';
+import { RENDER_PASS_DATA, RenderTexture, type RenderTextureHandle } from './renderTexture';
 import { setCameraClearColor } from '../camera/cameraClear';
 import { pendingShaders } from './shaderWarmup';
 import type { Entity } from '../types';
@@ -163,10 +163,11 @@ export class ImpostorPlugin implements Plugin {
                     world.insert(cam, Camera, {
                         projectionType: ProjectionType.Orthographic, orthoSize: radius, nearPlane: radius, farPlane: radius * 5,
                         isActive: true, priority: -100000, renderTarget: kind.target.target,
-                        // A viewport is placed from the top of its target and a texture is read from the bottom: row j of the
-                        // atlas is the (n - 1 - j)th from the top.
-                        viewport: { x: i / n, y: (n - 1 - j) / n, z: 1 / n, w: 1 / n },
-                        cullingMask: (1 << IMPOSTOR_BAKE_LAYER) >>> 0, clearFlags: ClearFlags.ColorAndDepth,
+                        // Both normalized viewports and the card's UVs count rows from the bottom.
+                        viewport: { x: i / n, y: j / n, z: 1 / n, w: 1 / n },
+                        cullingMask: (1 << IMPOSTOR_BAKE_LAYER) >>> 0,
+                        // The card samples scene colour. Apply exposure and output encoding only when presenting it.
+                        clearFlags: ClearFlags.ColorAndDepth | RENDER_PASS_DATA,
                     });
                     setCameraClearColor(cam, { x: 0, y: 0, z: 0, w: 0 });
                     kind.cameras.push(cam);

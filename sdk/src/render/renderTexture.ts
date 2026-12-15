@@ -7,7 +7,7 @@ import { warn } from '../util/logger';
 let warnedNoTarget = false;
 
 /** `Renderer.begin`'s flag for a pass that writes data (bit 4; 1 and 2 clear colour and depth). */
-const RENDER_PASS_DATA = 4;
+export const RENDER_PASS_DATA = 4;
 
 export interface RenderTextureOptions {
     width: number;

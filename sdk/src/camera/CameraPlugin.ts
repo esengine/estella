@@ -1423,7 +1423,8 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
                 colorOnlyTarget: colorOnlyTarget && passTarget === target,
                 renderOrigin: cam.renderOrigin, parallaxCenter: parallaxCenterFor(anchor, cam.renderOrigin),
                 viewportPixels: framebufferViewport(cam, height), clearFlags: cam.clearFlags, elapsed, cameraEntity: cam.entity,
-                clearColor, cullingMask: cam.cullingMask, worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget,
+                clearColor: cameraClearColor(cam.entity as Entity, clearColor), cullingMask: cam.cullingMask,
+                worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget,
                 pixelArt: cam.pixelPerfect });
             drewCamera = true;
         }

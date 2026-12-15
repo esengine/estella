@@ -15,6 +15,7 @@ import { bootMockApp } from './helpers/mockApp';
 import { setPlatform } from '../src/platform/base';
 import type { PlatformAdapter } from '../src/platform/types';
 import { cameraPlugin, renderCameraFrame, syncScreenCameras } from '../src/camera/CameraPlugin';
+import { setCameraClearColor } from '../src/camera/cameraClear';
 import { EditorView } from '../src/camera/EditorView';
 import { DEFAULT_SCREEN_SCALING, ScreenScaling } from '../src/camera/ScreenScaling';
 import { RenderResolution } from '../src/camera/presentPlan';
@@ -441,10 +442,13 @@ describe('the camera a frame was drawn with', () => {
         app.world.insert(offscreen, Camera, { isActive: true, renderTarget: target._handle, orthoSize: 50 });
         registry.getCameraEntities = () => [cam, offscreen];
         const draws = vi.spyOn(app.pipeline!, 'renderCamera');
+        const transparent = { x: 0, y: 0, z: 0, w: 0 };
+        setCameraClearColor(offscreen, transparent);
         try {
             expect(renderCameraFrame(app, 800, 600)).toBe(true);
             expect(draws.mock.calls.map(([p]) => [p.cameraEntity, p.renderTarget, p.viewportPixels.w, p.viewportPixels.h]))
                 .toEqual([[offscreen, 8, 128, 256], [cam, 0, 800, 600]]);
+            expect(draws.mock.calls[0]![0].clearColor).toEqual(transparent);
             draws.mockClear();
             expect(renderCameraFrame(app, 320, 180, undefined, 9)).toBe(true);
             expect(draws.mock.calls.map(([p]) => [p.cameraEntity, p.renderTarget, p.viewportPixels.w, p.viewportPixels.h]))
@@ -452,7 +456,7 @@ describe('the camera a frame was drawn with', () => {
             draws.mockClear();
             expect(renderCameraFrame(app, 320, 180, offscreen, 9)).toBe(true);
             const preview = draws.mock.lastCall?.[0];
-            expect(preview).toMatchObject({ cameraEntity: offscreen, renderTarget: 9, colorOnlyTarget: false,
+            expect(preview).toMatchObject({ clearColor: transparent, cameraEntity: offscreen, renderTarget: 9, colorOnlyTarget: false,
                 viewportPixels: { w: 320, h: 180 } });
             expect(preview!.viewProjection[5] / preview!.viewProjection[0]).toBeCloseTo(320 / 180);
 
@@ -462,7 +466,10 @@ describe('the camera a frame was drawn with', () => {
             app.world.update(cam, Camera, c => { c.clearFlags = ClearFlags.Color; });
             expect(renderCameraFrame(app, 320, 180, cam, 9, { colorOnly: true })).toBe(true);
             expect(draws.mock.lastCall?.[0].colorOnlyTarget).toBe(false);
-        } finally { RenderTexture.release(target); }
+        } finally {
+            setCameraClearColor(offscreen, null);
+            RenderTexture.release(target);
+        }
     });
 
     it('is a copy, so a later write cannot move it under a reader', async () => {
