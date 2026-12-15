@@ -2273,6 +2273,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 }
 
                 // While a program compiles, draw with the preview program and skip the prepass, which would leave nothing.
+                const MaterialRecord* previewMaterial = nullptr;
                 bool readyForPrepass = true;
                 if (checkPrograms && key.shaderId != 0) {
                     GfxDevice& device = buffers.device();
@@ -2289,12 +2290,28 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         || (!ctx.materials->hasVertexHook(key.materialId) && !ctx.materials->alphaIsCoverage(key.materialId)))) {
                         const u32 preview = previewProgram(ctx, drawVariant);
                         if (preview != 0 && device.programReady(ShaderHandle{preview})) {
+                            if (key.materialId != 0) previewMaterial = material;
                             key.shaderId = preview;
                             key.materialId = 0;
                             ES_PROFILE_COUNTER("render.mesh.previewing", ++waiting_materials_);
                         }
                     }
                 }
+                // Tint the staged copy only. A skin can draw the same record for
+                // several chunks, so apply this once before it splits into draws.
+                const auto tintPreview = [&](u32 offset, u32 count) {
+                    const auto multiplier = ctx.materials->previewTint(*previewMaterial);
+                    if (multiplier == glm::vec4(1.0f) || count == 0) return;
+                    auto* records = buffers.meshRecordData(offset, count * MESH_INSTANCE_STRIDE);
+                    for (u32 i = 0; i < count; ++i) {
+                        auto* colour = records + i * MESH_INSTANCE_STRIDE + MESH_INSTANCE_TEXEL_TINT * 16;
+                        glm::vec4 tint;
+                        std::memcpy(&tint, colour, sizeof(tint));
+                        tint *= multiplier;
+                        std::memcpy(colour, &tint, sizeof(tint));
+                    }
+                };
+                if (previewMaterial && !placements) tintPreview(instOffset, 1);
                 // Where an effect reads the G-buffer, the surface pass's program writes this draw's surface into it, drawn right after the
                 // colour (DrawList): the material's own surface with the lighting taken out, or the mesh shader's. Not a preview's: it
                 // stands in for a shape still compiling, and the record waits for that shape's own.
@@ -2395,6 +2412,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                     }
                 };
                 const auto emit = [&](const Mesh& geo, u32 offset, u32 count, u32 level = 0) {
+                    if (previewMaterial && placements) tintPreview(offset, count);
                     if (timing && sceneView && placements) {
                         placementTriangles[level] += static_cast<u64>(geo.indexCount / 3) * count;
                     }

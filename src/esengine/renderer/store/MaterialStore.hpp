@@ -183,6 +183,7 @@ struct MaterialUniformLayout {
         bool requiresSceneDepth = false;
         std::array<i32, 6> modelExtensions{-1, -1, -1, -1, -1, -1};
         i32 modelSheenColor = -1;
+        i32 tint = -1;
     } named;
 
     /** Resolves {@link named} from the names; called whenever params, textures or the special names change. */
@@ -222,6 +223,7 @@ struct MaterialUniformLayout {
         named.modelExtensions = {param("u_ior"), param("u_clearcoat"), param("u_anisotropy"),
                                  param("u_translucency"), param("u_iridescence"), param("u_transmission")};
         named.modelSheenColor = param("u_sheenColor");
+        named.tint = param("u_tint");
     }
 
     bool needsScenePicture(bool canCaptureDepth) const {
@@ -620,6 +622,16 @@ public:
         f32 value = 0.0f;
         std::memcpy(&value, m.uboBytes.data() + offset, sizeof(f32));
         return value;
+    }
+
+    /// The stock preview has no material block. Its coverage still comes from the mesh.
+    glm::vec4 previewTint(const MaterialRecord& material) const {
+        const auto* layout = layoutFor(material.shaderRef);
+        if (!layout || layout->named.tint < 0) return glm::vec4(1.0f);
+        const i32 slot = layout->named.tint;
+        if (layout->params[slot].arity != 4 || layout->params[slot].worldUnits != 0) return glm::vec4(1.0f);
+        return {paramValue(material, *layout, slot, 0), paramValue(material, *layout, slot, 1),
+                paramValue(material, *layout, slot, 2), 1.0f};
     }
 
     /// Whether @p materialId's shader reads the picture of what is behind it (declares `u_sceneColor`): refraction, a lens, anything

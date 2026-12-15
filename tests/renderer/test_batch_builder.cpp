@@ -187,6 +187,27 @@ TEST_CASE("scene input queries follow the live layouts of submitted materials") 
     expectInputs(false);
 }
 
+TEST_CASE("mesh previews follow the material tint without replacing instance coverage") {
+    MaterialStore materials;
+    MaterialRecord record;
+    record.shaderRef = resource::ShaderHandle{42};
+    materials.define(1, record);
+    const auto tint = [&] { return materials.previewTint(*materials.find(1)); };
+    CHECK(tint() == glm::vec4(1.0f));
+    MaterialUniformLayout layout;
+    layout.blockSize = 32;
+    layout.params.push_back({"u_other", 0, 4, {1, 0, 0, 0}});
+    layout.params.push_back({"u_tint", 16, 4, {0.25f, 0.5f, 0.75f, 0.0f}});
+    materials.registerLayout(record.shaderRef, layout);
+    CHECK(tint() == glm::vec4(0.25f, 0.5f, 0.75f, 1.0f));
+    const f32 changed[] = {0.5f, 0.25f, 1.0f, 0.5f};
+    materials.setUniform(1, "u_tint", changed, 4);
+    CHECK(tint() == glm::vec4(0.5f, 0.25f, 1.0f, 1.0f));
+    layout.params.back().arity = 1;
+    materials.registerLayout(record.shaderRef, layout);
+    CHECK(tint() == glm::vec4(1.0f));
+}
+
 TEST_CASE("standard Model draws keep the general program ready for live material edits") {
     MockGfxDevice device;
     resource::ResourceManager resources;
