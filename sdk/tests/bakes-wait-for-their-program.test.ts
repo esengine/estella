@@ -122,6 +122,26 @@ describe('what is counted as made while a program compiles', () => {
         expect(vi.mocked(Renderer.bakeMaterial).mock.calls[1]![4]).toBe(0);
     });
 
+    it('bakes the selected direction and linear light, invalidating on colour, direction or loss of sun', () => {
+        setSkyStillWanted(true);
+        drawn = 1;
+        const sky = effect({});
+        const step = (selected: [number, number, number] | null, red = 2) => {
+            noteSkyStillFrame({ direction: [0, 1, 0], radiance: [red, 0.4, 0.1] });
+            applySkyStill(new Map([['waitingNebula', sky]]), selected);
+            return sky.uniforms.get('u_skyStillOn');
+        };
+        for (let i = 0; i < SKY_STILL_STRIPS; ++i) expect(step([1, 0, 0])).toBe(0);
+        expect(step([1, 0, 0])).toBe(1);
+        expect(vi.mocked(Renderer.bakeMaterial).mock.calls[0]![7]).toEqual([1, 0, 0, 0]);
+        expect(Material.setUniform).toHaveBeenCalledWith(4, 'u_skyStillLight', { x: 2, y: 0.4, z: 0.1, w: 0 });
+        expect(step([1, 0, 0], 1)).toBe(0);
+        expect(step([0, 0, -1], 1)).toBe(0);
+        expect(step(null)).toBe(0);
+        expect(sky.colors.get('u_skyStillLight')).toEqual({ r: 0, g: 0, b: 0, a: 0 });
+        expect(vi.mocked(Renderer.bakeMaterial).mock.calls.slice(-3).map(call => call[4])).toEqual([0, 0, 0]);
+    });
+
     it('never publishes a panorama whose final strip failed', () => {
         setSkyStillWanted(true);
         const sky = effect({});

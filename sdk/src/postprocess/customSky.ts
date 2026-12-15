@@ -73,7 +73,10 @@ function colorPragma(c: EffectColorDef): string {
     return `#pragma param ${c.name} color default(${v.r},${v.g},${v.b},${v.a})`;
 }
 
+const STILL_LIGHT = '#pragma param u_skyStillLight vec4 default(0,0,0,0)';
 const STILL_PARAMS = [
+    STILL_LIGHT,
+    '#pragma param u_skyStillSun vec4 default(0,1,0,0)',
     '#pragma param u_skyStillOn float default(0) range(0,1)',
     '#pragma param u_skyStill texture default(black)',
 ];
@@ -126,6 +129,7 @@ fn esStillRadiance(d : vec3f) -> vec3f {
  */
 export function skyStillBakeSource(src: SkyEffectSource): string {
     const params = [
+        STILL_LIGHT,
         '#pragma param u_bakeA vec4 default(0,1,0,0)',
         '#pragma param u_bakeB vec4 default(2048,1024,0,0)',
         ...(src.uniforms ?? []).map(pragmaLine),
@@ -154,7 +158,7 @@ ${STILL_MAP_GLSL}
 void main() {
     esSkyPixel = 3.14159265 / u_bakeB.y;
     vec3 sun = normalize(u_bakeA.xyz);
-    vec3 c = max(skyRadiance(esStillDir(gl_FragCoord.xy / u_bakeB.xy), sun, vec3(1.0), 0.0), vec3(0.0));
+    vec3 c = max(skyRadiance(esStillDir(gl_FragCoord.xy / u_bakeB.xy), sun, u_skyStillLight.rgb, 0.0), vec3(0.0));
     float peak = max(max(c.r, c.g), c.b);
     float code = ${stillExponent};
     fragColor = vec4(c / max(${stillScale('code')}, peak), code);
@@ -171,7 +175,7 @@ ${STILL_MAP_WGSL}
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
     esSkyPixel = 3.14159265 / mc.u_bakeB.y;
     let sun = normalize(mc.u_bakeA.xyz);
-    let c = max(skyRadiance(esStillDir(v.pos.xy / mc.u_bakeB.xy), sun, vec3f(1.0), 0.0), vec3f(0.0));
+    let c = max(skyRadiance(esStillDir(v.pos.xy / mc.u_bakeB.xy), sun, mc.u_skyStillLight.rgb, 0.0), vec3f(0.0));
     let peak = max(max(c.r, c.g), c.b);
     let code = ${stillExponent};
     return vec4f(c / max(${stillScale('code')}, peak), code);
@@ -284,7 +288,10 @@ ${src.over ? `    // Add light to the sky alone. A following fog pass can still 
         // Project the pixel onto the tangent plane of the unit view sphere.
         esSkyPixel = sqrt(abs(dot(cross(dx, dy), dir)) / dot(ray, ray));
     }
-    vec3 col = ${src.still ? 'u_skyStillOn > 0.5 ? esStillRadiance(dir) * u_intensity : ' : ''}skyRadiance(dir, sun, sunColor, 0.0) * u_intensity;
+    vec3 col = ${src.still ? `u_skyStillOn > 0.5
+        && distance(sun, u_skyStillSun.xyz) < 1e-5
+        && distance(sunColor, u_skyStillLight.rgb) < 1e-5 * max(1.0, length(sunColor))
+        ? esStillRadiance(dir) * u_intensity : ` : ''}skyRadiance(dir, sun, sunColor, 0.0) * u_intensity;
     float room = 1.0 - src.a;
 ${src.over ? `    vec3 foreground = src.rgb;
     if (u_hasSkySource > 0.5) {
@@ -371,7 +378,9 @@ ${src.over ? `    var surface = vec4f(0.0);
         esSkyPixel = sqrt(abs(dot(cross(dx, dy), dir)) / dot(ray, ray));
     }
     ${src.still ? `var col : vec3f;
-    if (mc.u_skyStillOn > 0.5) { col = esStillRadiance(dir) * mc.u_intensity; } else { col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity; }` : 'var col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity;'}
+    if (mc.u_skyStillOn > 0.5
+        && distance(sun, mc.u_skyStillSun.xyz) < 1e-5
+        && distance(sunColor, mc.u_skyStillLight.rgb) < 1e-5 * max(1.0, length(sunColor))) { col = esStillRadiance(dir) * mc.u_intensity; } else { col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity; }` : 'var col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity;'}
     var a = 1.0;
     if (src.a > 0.99) { a = src.a; }
     var room = 1.0 - src.a;

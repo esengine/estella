@@ -16,10 +16,10 @@ import { EditorView } from '../camera/EditorView';
 import { linearColorSpace } from '../ecs/env';
 import type { Entity } from '../types';
 import { resolvedLightingSky } from './volumeSystem';
-import { SkyEnvironment, skyAirOf, skyGroundOf, skyHazeOf, skyParamsOf, skySunOf, skySunSetting } from './skyEnvironment';
+import { SkyEnvironment, skyChannelToLinear, skyAirOf, skyGroundOf, skyHazeOf, skyParamsOf, skySunOf, skySunSetting } from './skyEnvironment';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { noteCloudBakeFrame } from './cloudBake';
-import { noteSkyStillFrame, stillSkyKey } from './skyStill';
+import { noteSkyStillFrame, stillSkyKey, wantsStillSun, type StillSun } from './skyStill';
 import { probeCaptureSystem } from './probeCapture';
 import { dynamicGISystem } from '../gi/dynamicGISystem';
 import { rainDropsSystem } from './rainDrops';
@@ -28,7 +28,7 @@ import { Renderer } from '../render/renderer';
 import { pendingShaders } from '../render/shaderWarmup';
 
 /** Toward the sun from the first directional light that shines: the way the sky's shader finds it (the light's aim reversed). */
-function sunFromLights(lights: Iterable<[Entity, LightData, TransformData]>): [number, number, number] | null {
+function sunFromLights(lights: Iterable<[Entity, LightData, TransformData]>): StillSun | null {
     for (const [, light, transform] of lights) {
         if (!light.enabled || light.intensity <= 0 || light.type !== LightType.Directional) continue;
         const q = transform.worldRotation;
@@ -37,7 +37,12 @@ function sunFromLights(lights: Iterable<[Entity, LightData, TransformData]>): [n
         const ay = -(2 * (q.y * q.z - q.w * q.x));
         const az = -(1 - 2 * (q.x * q.x + q.y * q.y));
         const n = Math.hypot(ax, ay, az) || 1;
-        return [-ax / n, -ay / n, -az / n];
+        const { color, intensity } = light;
+        return {
+            direction: [-ax / n, -ay / n, -az / n],
+            radiance: [skyChannelToLinear(color.r) * intensity, skyChannelToLinear(color.g) * intensity,
+                skyChannelToLinear(color.b) * intensity],
+        };
     }
     return null;
 }
@@ -57,8 +62,10 @@ function skyEnvironmentSystem(app: App, sky: SkyEnvironment) {
     return defineSystem(
         [Query(Light, Transform)],
         (lights: Iterable<[Entity, LightData, TransformData]>) => {
-            noteCloudBakeFrame(Renderer.hasPrimarySun() ? null : sunFromLights(lights));
-            noteSkyStillFrame();
+            const hasSelection = Renderer.hasPrimarySun();
+            const light = !hasSelection || wantsStillSun() ? sunFromLights(lights) : null;
+            noteCloudBakeFrame(hasSelection ? null : light?.direction ?? null);
+            noteSkyStillFrame(light);
             if (!app.hasResource(PostProcess)) return;
             const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
             const pp = app.getResource(PostProcess);
@@ -77,7 +84,7 @@ function skyEnvironmentSystem(app: App, sky: SkyEnvironment) {
             const renderedSun = pp._renderedSunOf(lighting.camera);
             if (params('u_followSun') > 0.5 && renderedSun === undefined && Renderer.hasPrimarySun()) return;
             sky.update(app.wasmModule, {
-                sun: skySunOf(params, renderedSun === undefined ? sunFromLights(lights) : renderedSun),
+                sun: skySunOf(params, renderedSun === undefined ? light?.direction ?? null : renderedSun),
                 params, air: skyAirOf(effect), haze: skyHazeOf(effect), ground: skyGroundOf(effect), linear: linearColorSpace(), eye: lighting.eye,
             }, performance.now() / 1000);
         },

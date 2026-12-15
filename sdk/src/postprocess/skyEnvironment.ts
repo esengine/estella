@@ -85,7 +85,7 @@ const H_R = 8;
 const H_M = 1.2;
 const SUN_I = 22;
 const SKY_GLOW = 0.03;
-const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+export const skyChannelToLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 
 /**
@@ -445,7 +445,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const sun = input.sun;
     const overcast = clamp01(P('u_overcast'));
     const haze = P('u_haze') * (1 + overcast * 2);
-    const lin = toLinear;
+    const lin = skyChannelToLinear;
 
     const dome = new Float64Array(3);
     // Cloud geometry stays in world kilometres. Only atmospheric paths use scaled heights.

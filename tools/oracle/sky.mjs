@@ -340,6 +340,35 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, br
     about };
 }
 
+function stillLight(cut = false) {
+  const id = cut ? 'oracle-sky-still-light-cut' : 'oracle-sky-still-light';
+  const aim = sunAim(6, 169), color = [1, 0.62, 0.25], intensity = 0.85;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 52, farPlane: 5000 });
+    view.components[0] = transform([0, 0, 0]);
+    return [view, sun(aim, intensity, color, { meshShadows: false }),
+      mesh('Ridge', 'cube', [0, -156, -400], [10, 1.6, 0.01], [0.04, 0.06, 0.035], { lit: false }),
+      volume([{ type: 'oracleStillLight', enabled: true, uniforms: { u_lightScene: 0 } }])];
+  });
+  const expect = [[179, 100], [151, 101], [192, 120], [85, 110]].map(([x, y]) => {
+    const ray = pixelDir(x, y, 0, 0, 52);
+    const glow = (cut ? 0.2 : intensity) * Math.exp(-104 * (1 - dot(ray, aim.toLight)));
+    const rgb = encodeLinear8([0.035, 0.09, 0.21].map((c, i) => c + srgbDecode(color[i]) * glow));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  });
+  // Distinguish an actual panorama from a live fallback by its angular pixel size.
+  // A cut must use the live view immediately, even before the previous-view light cache updates.
+  const t = Math.tan(26 * Math.PI / 180);
+  const footprint = 2 * t / SIZE / Math.pow(1 + ((1 - 17 / SIZE) * t) ** 2 + (t / SIZE) ** 2, 0.75);
+  const patch = (cut ? footprint : Math.PI / 1024) * 128;
+  expect.push({ x: 0.5, y: 8 / (SIZE - 1), rgb: encodeLinear8([patch, patch, patch]), tol: 2 });
+  return { id, doc, colorSpace: 'linear', steps: 18, play: true, msaa: 1,
+    quality: { mode: 'medium', asyncShaderCompile: false, prewarmShaders: false }, expect,
+    ...(cut ? { setField: [{ entity: 1, component: 'Light', key: 'intensity', value: intensity, steps: 18 },
+      { entity: 1, component: 'Light', key: 'intensity', value: 0.2, steps: 1 }] } : {}),
+    about: cut ? 'A cached sky follows an intensity cut on the first frame' : 'A cached custom sky follows the low directional light and its linear colour and intensity' };
+}
+
 function stillSun() {
   const id = 'oracle-sky-still-sun';
   const doc = scene(id, () => {
@@ -3069,6 +3098,8 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
   lowQualityTwilightRidges(),
   sunAtHorizon({ id: 'oracle-sky-sea-level-sunset', altitude: 0, elevation: -0.5, size: 1, rows: [128], uniform: true }),
+  stillLight(),
+  stillLight(true),
   stillSun(),
   sunGlowAtHorizon(),
   sunGlowAtHorizon(55),

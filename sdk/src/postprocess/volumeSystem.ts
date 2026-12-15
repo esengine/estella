@@ -648,7 +648,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     // On a planet the sky is that planet's, seen from the eye's height over it: before the clouds are baked from it.
     applyPlanetSky(blended, { x, y, z });
     applyCloudBake(blended, { x, z }, masks, sun, perspective);
-    applySkyStill(blended);
+    applySkyStill(blended, sun);
     applyCloudsToFog(blended);
     // A 2D rain is told where the ground under a roof is dry, by a mask drawn this frame.
     applyRainSheltersToRain(blended);

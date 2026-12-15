@@ -12,7 +12,7 @@ describe('custom sky', () => {
 
     it('reads a still sky from its panorama once it is whole, in both languages, and works it out until then', () => {
         const src = skyEffectSource({ ...STILL, still: true });
-        for (const line of ['#pragma param u_skyStillOn float', '#pragma param u_skyStill texture', 'u_skyStillOn > 0.5 ? esStillRadiance(dir)', 'if (mc.u_skyStillOn > 0.5) { col = esStillRadiance(dir)']) {
+        for (const line of ['#pragma param u_skyStillOn float', '#pragma param u_skyStill texture', 'distance(sun, u_skyStillSun.xyz)', 'distance(sunColor, mc.u_skyStillLight.rgb)', '? esStillRadiance(dir)', 'col = esStillRadiance(dir)']) {
             expect(src).toContain(line);
         }
         expect(skyEffectSource(STILL)).not.toContain('u_skyStill');
