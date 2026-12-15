@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { getResourceManager } from '../wasm/resourceManager';
 import { isTextureRef, Material, setRuntimeMaterialUniform } from './material';
 import { periodicRenderPhase, renderOrigin } from './renderOrigin';
 import { PERIODIC_NOISE2D_CELLS } from './shaderLib';
-import { textureProjectionPhase } from './textureParams';
+import { projectionTextureWrap, textureProjectionPhase } from './textureParams';
 
 const NOISE = 'u_groundBlendNoisePhase';
 const LAYER = 'u_groundBlendLayerPhase';
@@ -16,7 +15,7 @@ export function updateGroundBlendProjection(): void {
     const relative = x !== 0 || y !== 0 || z !== 0;
     if (!relative && !published) return;
     published = relative;
-    const resources = getResourceManager();
+    const textureWrap = projectionTextureWrap();
     for (const material of Material.materialsDeclaring(NOISE)) {
         const authoredScale = Material.getUniform(material, 'u_blendNoiseScale');
         const noiseSize = Math.max(Math.fround(0.01), Math.fround(typeof authoredScale === 'number' ? authoredScale : 40));
@@ -29,9 +28,10 @@ export function updateGroundBlendProjection(): void {
 
         const size = Material.getUniform(material, 'u_layer2Tile');
         const tile = typeof size === 'number' ? Math.fround(size) : 0;
-        const texture = Material.getUniform(material, 'u_layer2');
-        const wrap = texture && isTextureRef(texture) ? resources?.getTextureWrap?.(texture.textureId) ?? -1 : -1;
-        setRuntimeMaterialUniform(material, LAYER, relative && tile > 0 && Number.isFinite(tile) ? {
+        const tiled = relative && tile > 0 && Number.isFinite(tile);
+        const texture = tiled ? Material.getUniform(material, 'u_layer2') : undefined;
+        const wrap = texture && isTextureRef(texture) ? textureWrap(texture.textureId) : -1;
+        setRuntimeMaterialUniform(material, LAYER, tiled ? {
             x: textureProjectionPhase(x, tile, wrap & 3),
             // World Y is S on an X-facing slope and T on a Z-facing slope. Keep both phases.
             y: textureProjectionPhase(y, tile, wrap & 3),

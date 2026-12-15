@@ -3,10 +3,9 @@
 /**
  * @file  The Model shader's repeating detail layer, as the shaders made from Model see it.
  */
-import { getResourceManager } from '../wasm/resourceManager';
 import { isTextureRef, Material, setRuntimeMaterialUniform } from './material';
 import { renderOrigin } from './renderOrigin';
-import { textureRepeatPeriod } from './textureParams';
+import { projectionTextureWrap, textureRepeatPeriod } from './textureParams';
 
 const PHASE_S = 'u_modelDetailPhaseS';
 const PHASE_T = 'u_modelDetailPhaseT';
@@ -18,12 +17,12 @@ export function updateModelDetailProjection(): void {
     const relative = x !== 0 || y !== 0 || z !== 0;
     if (!relative && !published) return;
     published = relative;
-    const resources = getResourceManager();
+    const textureWrap = projectionTextureWrap();
     for (const material of Material.materialsDeclaring(PHASE_S)) {
         const size = relative ? Material.getUniform(material, 'u_detailSize') : undefined;
         const tile = typeof size === 'number' ? Math.fround(size) : 0;
         const texture = tile > 0 && Number.isFinite(tile) ? Material.getUniform(material, 'u_detailMap') : undefined;
-        const wrap = texture !== undefined && isTextureRef(texture) ? resources?.getTextureWrap?.(texture.textureId) ?? -1 : -1;
+        const wrap = texture !== undefined && isTextureRef(texture) ? textureWrap(texture.textureId) : -1;
         setRuntimeMaterialUniform(material, PHASE_S, detailPhase(wrap < 0 ? -1 : wrap & 3, tile, x, y, z));
         setRuntimeMaterialUniform(material, PHASE_T, detailPhase(wrap < 0 ? -1 : wrap >> 2, tile, x, y, z));
     }

@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases } from './groundPhases';
 import { DEFAULT_LAYER_FAR_SCALE, LEGACY_TERRAIN_TILES } from './layerSurfaceShader';
-import { getResourceManager } from '../wasm/resourceManager';
 import { isTextureRef, Material, materialRevision, setRuntimeMaterialUniform, type MaterialData } from '../render/material';
 import { deviceGeneration } from '../render/renderer';
 import { renderOrigin } from '../render/renderOrigin';
-import { textureProjectionPhase } from '../render/textureParams';
+import { projectionTextureWrap, textureProjectionPhase } from '../render/textureParams';
 
 const FRAME = 'u_groundMeshFrame';
 const ROCK_SIDE = 'u_groundMeshRockZ';
@@ -20,22 +19,12 @@ export function updateTerrainMeshProjection(): void {
     const relative = origin.x !== 0 || origin.y !== 0 || origin.z !== 0;
     if (!relative && !published) return;
     published = relative;
-    const resources = getResourceManager();
+    const textureWrap = projectionTextureWrap();
     const generation = deviceGeneration();
     if (frame.x !== origin.x || frame.y !== origin.y || frame.z !== origin.z || frame.generation !== generation) {
         frame = { x: origin.x, y: origin.y, z: origin.z, generation };
         projected = new WeakMap();
     }
-    // Many terrain material instances share their layers. A sampler may change without a material edit.
-    const frameWraps = new Map<number, number>();
-    const textureWrap = (id: number): number => {
-        if (!id) return -1;
-        const known = frameWraps.get(id);
-        if (known !== undefined) return known;
-        const wrap = resources?.getTextureWrap?.(id) ?? -1;
-        frameWraps.set(id, wrap);
-        return wrap;
-    };
     for (const material of Material.materialsDeclaring(FRAME)) {
         const data = Material.get(material);
         if (!data) continue;
