@@ -224,11 +224,9 @@ public:
 
     bool hasEnvironment() const { return hasEnvironment_; }
 
-    /// How much of the ground's bounce a face turned from the sun loses (Environment::groundShade), in the first coefficient's
-    /// w, which std140 pads in whether read or not. Zero leaves every face lit by the nine as they are.
-    /// `up` is the ground's up (Environment::groundUp; a planet's away from its pole is not +Y): it rides in the w of the
-    /// second to fourth coefficients, and the light the nine hold from straight below it, in the w of the fifth to
-    /// seventh, so the shader does not work the nine out a second time. Call after setEnvironment.
+    /// Ground-bounce loss for faces turned from the sun (Environment::groundShade) in envIrradiance[0].w; 0 leaves the nine as they are.
+    /// `up` (Environment::groundUp, a planet's off its pole) rides in [1..3].w and the nine's light from below it in [4..6].w,
+    /// worked out here once instead of per pixel. Call after setEnvironment.
     void setEnvironmentGroundShade(f32 shade, const glm::vec3& up = glm::vec3(0.0f, 1.0f, 0.0f)) {
         const f32 length = glm::length(up);
         const glm::vec3 u = length > 1e-6f ? up / length : glm::vec3(0.0f, 1.0f, 0.0f);
