@@ -329,6 +329,39 @@ void main() {
     materials.clear();
 }
 
+TEST_CASE("large changing draw keys preserve exact order, ties and cached permutations") {
+    Harness h;
+    for (const u32 count : { 127u, 511u, 512u, 8193u, 1031u }) {
+        for (u32 pass = 0; pass < 5; ++pass) {
+            h.list.clear();
+            std::vector<std::pair<u64, u32>> expected;
+            u64 state = 0x791e32347f113b93ull;
+            for (u32 i = 0; i < count; ++i) {
+                state = state * 6364136223846793005ull + 1;
+                DrawCommand cmd{};
+                // Sparse high bits, a repeat with new payloads, every byte, ordered, then reverse.
+                cmd.sort_key = pass < 2 ? (state & 0x810000ff00000f00ull)
+                    : pass == 2 ? state : pass == 3 ? i : count - i;
+                cmd.shader_id = count * pass + i + 1;
+                cmd.index_count = 6;
+                h.list.push(cmd);
+                expected.emplace_back(cmd.sort_key, cmd.shader_id);
+            }
+            std::sort(expected.begin(), expected.end());
+            h.list.finalize(h.pool);
+            REQUIRE(h.list.commandCount() == count);
+            u64 lo = 0, hi = 0;
+            REQUIRE(h.list.finalizedSortKeyRange(lo, hi));
+            CHECK(lo == expected.front().first);
+            CHECK(hi == expected.back().first);
+            for (u32 i = 0; i < count; ++i) {
+                REQUIRE(h.list.command(i).sort_key == expected[i].first);
+                REQUIRE(h.list.command(i).shader_id == expected[i].second);
+            }
+        }
+    }
+}
+
 TEST_CASE("optional draw blocks bind zero once and restore it after a populated range") {
     Harness h;
     PerDrawBlocks clip, planar, probe;

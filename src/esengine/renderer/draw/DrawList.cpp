@@ -17,6 +17,40 @@
 namespace esengine {
 
 namespace {
+// Sort indices instead of moving whole commands. Walking each bucket in submission
+// order preserves equal keys, including transparent layers and nested UI masks.
+void orderDraws(const std::vector<u64>& keys, std::vector<u32>& order, std::vector<u32>& scratch) {
+    const u32 count = static_cast<u32>(keys.size());
+    order.resize(count);
+    for (u32 i = 0; i < count; ++i) order[i] = i;
+    if (count < 512) {
+        std::sort(order.begin(), order.end(), [&](u32 a, u32 b) {
+            return keys[a] < keys[b] || (keys[a] == keys[b] && a < b);
+        });
+        return;
+    }
+
+    // A moving camera often changes only depth. Skip every constant byte,
+    // without depending on a particular sort key layout.
+    u64 varying = 0;
+    for (const u64 key : keys) varying |= key ^ keys.front();
+    scratch.resize(count);
+    for (u32 shift = 0; varying; shift += 8, varying >>= 8) {
+        if (!(varying & 255u)) continue;
+        u32 offsets[256]{};
+        const auto bucket = [shift](u64 key) { return (key >> shift) & 255u; };
+        for (const u64 key : keys) ++offsets[bucket(key)];
+        u32 start = 0;
+        for (auto& offset : offsets) {
+            const u32 size = offset;
+            offset = start;
+            start += size;
+        }
+        for (const u32 index : order) scratch[offsets[bucket(keys[index])]++] = index;
+        order.swap(scratch);
+    }
+}
+
 /// relocateInstance: the first record of a run lands wherever the pool has room.
 constexpr u32 NO_EXPECTED_OFFSET = 0xFFFFFFFFu;
 
@@ -167,16 +201,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
             sorted_keys_[i] = commands_[i].sort_key;
         }
         keys_in_order_ = std::is_sorted(sorted_keys_.begin(), sorted_keys_.end());
-        if (!keys_in_order_) {
-            sort_entries_.resize(count);
-            for (u32 i = 0; i < count; ++i) sort_entries_[i] = { sorted_keys_[i], i };
-
-            // Ties keep submission order, so adjacent geometry can still coalesce.
-            std::sort(sort_entries_.begin(), sort_entries_.end(),
-                      [](const SortEntry& a, const SortEntry& b) {
-                          return a.key < b.key || (a.key == b.key && a.index < b.index);
-                      });
-        }
+        if (!keys_in_order_) orderDraws(sorted_keys_, sort_order_, sort_scratch_);
     }
 
     // Consume the sort permutation directly. On a reordered frame only run heads need to be copied into the final list.
@@ -205,7 +230,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
             }
         };
         for (u32 i = 0; i < count; ++i) {
-            const DrawCommand& source = commands_[reordered ? sort_entries_[i].index : i];
+            const DrawCommand& source = commands_[reordered ? sort_order_[i] : i];
             const bool ui = (source.state_flags & CMD_STATE_UI_STENCIL) != 0;
             const bool mask = ui && (source.state_flags & CMD_STATE_STENCIL_WRITE);
             const bool continuation = mask && !stencil_stack_scratch_.empty()
@@ -249,7 +274,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
         u32 breaks[static_cast<u32>(BatchBreak::Count)] = {};
 
         for (u32 i = 0; i < count; ++i) {
-            DrawCommand& source = commands_[usePermutation ? sort_entries_[i].index : i];
+            DrawCommand& source = commands_[usePermutation ? sort_order_[i] : i];
             bool didMerge = false;
             BatchBreak blocker = BatchBreak::RunStart;
             if (writeIdx > 0) {

@@ -59,8 +59,8 @@ public:
     /// Two lists can draw in sequence when the first range ends before the second begins.
     bool finalizedSortKeyRange(u64& lo, u64& hi) const {
         if (commands_.empty()) return false;
-        lo = keys_in_order_ ? sorted_keys_.front() : sort_entries_.front().key;
-        hi = keys_in_order_ ? sorted_keys_.back() : sort_entries_.back().key;
+        lo = keys_in_order_ ? sorted_keys_.front() : sorted_keys_[sort_order_.front()];
+        hi = keys_in_order_ ? sorted_keys_.back() : sorted_keys_[sort_order_.back()];
         return true;
     }
 
@@ -298,10 +298,6 @@ private:
     bool scene_distance_fog_ = false;
     bool explicit_sample_coverage_ = false;
     bool layerless_visible_ = true;
-    struct SortEntry {
-        u64 key;
-        u32 index;
-    };
 
     std::vector<DrawCommand> commands_;
     std::array<u32, static_cast<u32>(RenderType::Trail) + 1> entity_counts_{};
@@ -345,7 +341,8 @@ private:
     void stageBlocks(const PerDrawBlockSet& blocks, bool drawRuns);
     /// The sorted order of the last finalize and the keys, in emit order, it was sorted from. The order is a function of the keys alone (ties break on
     /// emit index), and in 2D the key holds no position, so a frame of moving sprites has the keys of the frame before it.
-    std::vector<SortEntry> sort_entries_;
+    std::vector<u32> sort_order_;
+    std::vector<u32> sort_scratch_;
     std::vector<u64> sorted_keys_;
     bool keys_in_order_ = true;
     std::vector<DrawCommand> sorted_scratch_;  // reused across frames to avoid a
