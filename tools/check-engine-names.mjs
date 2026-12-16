@@ -43,6 +43,8 @@ const NAMES = [
   ['PlayCanvas', /\bplaycanvas\b/i],
   ['Babylon', /\bbabylon(?:\.?js)?\b/i],
 ];
+/** Any of the names. Most lines have none, and the search of the history a quoted line costs is only for those that do. */
+const ANY_NAME = new RegExp(NAMES.map(([, re]) => re.source).join('|'), 'i');
 /** Spans a name may stand in, removed before the names are looked for. */
 const ALLOWED = [
   /\bunity\s+ads\b/gi,
@@ -71,7 +73,9 @@ for (const root of roots) {
     if (!SOURCE.test(file)) continue;
     let text;
     try { text = readFileSync(path.join(ROOT, file), 'utf8'); } catch { continue; }
+    if (!ANY_NAME.test(text)) continue;
     text.split('\n').forEach((raw, i) => {
+      if (!ANY_NAME.test(raw)) return;
       let line = quotesHistory(raw);
       for (const allow of ALLOWED) line = line.replace(allow, '');
       for (const [name, re] of NAMES) {
