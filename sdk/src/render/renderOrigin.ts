@@ -7,6 +7,7 @@
  *          Step 0 turns it off.
  */
 import type { World } from '../ecs/world';
+import { countedSource, readSource } from './derivedState';
 
 export interface RenderOriginState {
     /** The grid the origin is rounded to, and how far the camera goes from it before it moves; 0 draws relative to the world's own zero. */
@@ -20,13 +21,27 @@ const state: RenderOriginState = { step: 0, x: 0, y: 0, z: 0 };
 let pushed = { x: 0, y: 0, z: 0 };
 const originListeners = new WeakMap<World, Set<() => void>>();
 
-/** The origin now. Read-only: it moves by {@link followRenderOrigin}. */
+/** The origin now, as a source of kept state: state made from {@link renderOrigin} is stale once it moves. */
+export const RenderOriginSource = countedSource('render origin');
+/** The origin the renderer was last given: state laid out for what was drawn is stale once it moves. */
+export const SubmittedOriginSource = countedSource('submitted render origin');
+
+/** Moves the origin and says so when it changed. */
+function moveTo(x: number, y: number, z: number): void {
+    if (state.x === x && state.y === y && state.z === z) return;
+    state.x = x; state.y = y; state.z = z;
+    RenderOriginSource.bump();
+}
+
+/** The origin now. Read-only: it moves by {@link followRenderOrigin}. Reads {@link RenderOriginSource}. */
 export function renderOrigin(): Readonly<RenderOriginState> {
+    readSource(RenderOriginSource);
     return state;
 }
 
-/** @internal The origin submitted to the renderer for the last frame. */
+/** @internal The origin submitted to the renderer for the last frame. Reads {@link SubmittedOriginSource}. */
 export function submittedRenderOrigin(): Readonly<Pick<RenderOriginState, 'x' | 'y' | 'z'>> {
+    readSource(SubmittedOriginSource);
     return pushed;
 }
 
@@ -39,7 +54,7 @@ export function periodicRenderPhase(coordinate: number, cellSize: number, cells:
 /** Turns the origin on (a step above 0, in world units) or off (0). Turning it off returns it to zero. */
 export function setRenderOriginStep(step: number): void {
     state.step = Math.max(step, 0);
-    if (state.step === 0) { state.x = 0; state.y = 0; state.z = 0; }
+    if (state.step === 0) moveTo(0, 0, 0);
 }
 
 /**
@@ -50,9 +65,7 @@ export function followRenderOrigin(eyeX: number, eyeY: number, eyeZ: number): bo
     const step = state.step;
     if (step <= 0) return false;
     if (Math.abs(eyeX - state.x) <= step && Math.abs(eyeY - state.y) <= step && Math.abs(eyeZ - state.z) <= step) return false;
-    state.x = Math.round(eyeX / step) * step;
-    state.y = Math.round(eyeY / step) * step;
-    state.z = Math.round(eyeZ / step) * step;
+    moveTo(Math.round(eyeX / step) * step, Math.round(eyeY / step) * step, Math.round(eyeZ / step) * step);
     return true;
 }
 
@@ -63,7 +76,7 @@ export function followRenderOrigin(eyeX: number, eyeY: number, eyeZ: number): bo
  */
 export function placeRenderOrigin(x: number, y: number, z: number): void {
     if (state.step <= 0) return;
-    state.x = x; state.y = y; state.z = z;
+    moveTo(x, y, z);
 }
 
 /** @internal Refresh a world's origin-relative data before submission on a rebase. */
@@ -81,12 +94,15 @@ export function onRenderOriginPushed(world: World, callback: () => void): () => 
 export function pushRenderOrigin(set: (x: number, y: number, z: number) => void, world?: World): void {
     if (pushed.x === state.x && pushed.y === state.y && pushed.z === state.z) return;
     pushed = { x: state.x, y: state.y, z: state.z };
+    SubmittedOriginSource.bump();
     set(state.x, state.y, state.z);
     if (world) originListeners.get(world)?.forEach(listener => listener());
 }
 
 /** @internal Forgets what the engine was given (a new engine starts at zero). */
 export function resetRenderOrigin(): void {
-    state.step = 0; state.x = 0; state.y = 0; state.z = 0;
+    state.step = 0;
+    moveTo(0, 0, 0);
+    if (pushed.x !== 0 || pushed.y !== 0 || pushed.z !== 0) SubmittedOriginSource.bump();
     pushed = { x: 0, y: 0, z: 0 };
 }

@@ -933,6 +933,13 @@ add_test(NAME test_compressed_format COMMAND test_compressed_format)
 # Should be compiled with exceptions OFF to mirror the engine's release config:
 # proves malformed float specs like "{:.f}" no longer abort (the old std::stoi
 # path threw -> abort under -fno-exceptions).
+# Kept state's sources and the render origin as one (core/Derived.hpp). Header-only.
+add_executable(test_derived
+    core/test_derived.cpp
+)
+target_include_directories(test_derived PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/third_party/glm)
+add_test(NAME test_derived COMMAND test_derived)
+
 add_executable(test_log_format
     core/test_log_format.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/core/Log.cpp

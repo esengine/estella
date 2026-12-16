@@ -418,6 +418,28 @@ int main() {
         CHECK(d.isDeviceLive(), "and with nothing owed it is whole");
     }
 
+    // --- What the device does not restore reads it as a source of kept state (core/Derived.hpp) ---
+    {
+        MockGfxDevice d;
+        const std::vector<u8> bytes(16, 7);
+        BufferHandle transient = BufferHandle::Invalid;
+        const Inputs made = tracked([&] {
+            transient = d.createBuffer({GfxBufferUsage::Vertex, 16, true}, GfxContent::transient(), nullptr);
+        });
+        CHECK(made.reads(d.deviceSource()), "creating a Transient buffer reads the device");
+        const Inputs written = tracked([&] { d.updateBuffer(transient, 0, bytes.data(), 16); });
+        CHECK(written.reads(d.deviceSource()), "writing one reads the device");
+        const Inputs kept = tracked([&] {
+            d.createBuffer({GfxBufferUsage::Uniform, 16, true}, GfxContent::retained(), bytes.data());
+        });
+        CHECK(!kept.reads(d.deviceSource()), "Retained content comes back by itself and does not read it");
+        CHECK(!written.stale(), "the write is current on the device it was made on");
+        d.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "gone");
+        d.recoverDevice();
+        CHECK(written.stale(), "and stale once the device is rebuilt");
+        CHECK(written.changed().size() == 1 && std::string(written.changed()[0]) == "GPU device", "naming the device as what changed");
+    }
+
     // --- The transitions that must do nothing ---
     {
         MockGfxDevice live;

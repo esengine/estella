@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { worldUnitScale } from '../ecs/worldUnits';
 import { Material } from '../render/material';
-import { Renderer, deviceGeneration } from '../render/renderer';
+import { Renderer } from '../render/renderer';
+import { tracked, type Inputs } from '../render/derivedState';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { getResourceManager } from '../wasm/resourceManager';
 import { WATER_CAUSTIC_BAKE, WATER_DENSITY } from './waterShader';
@@ -44,7 +45,8 @@ export class WaterOpticalField {
     private material = 0;
     private ticket = 0;
     private bodyTexture = 0;
-    private generation = -1;
+    /** What the field's targets were made from: a new device makes them again. */
+    private inputs: Inputs | null = null;
     private size = 0;
     private ready = false;
     private failed = false;
@@ -56,18 +58,21 @@ export class WaterOpticalField {
     update(surface: number, size: number, eyeX: number, eyeZ: number, span: number,
            heightOrigin: number, low: number, heightRange: number, level: number, depthStep: number, time: number, bodies?: CausticBodies | null, farContrast = 1.24): OpticalField | null {
         size = size > 0 ? Math.min(512, Math.max(CAUSTIC_ATLAS_SIDE, Math.round(size / CAUSTIC_ATLAS_SIDE) * CAUSTIC_ATLAS_SIDE)) : 0;
-        const generation = deviceGeneration();
-        if (size !== this.size || generation !== this.generation) {
+        if (size !== this.size || this.inputs?.stale()) {
             this.release();
             this.size = size;
-            this.generation = generation;
         }
         if (!size || this.failed) return null;
         if (!this.source) {
             this.bake = Material.compileShader(WATER_CAUSTIC_BAKE, this.analyticWaves ? ['WATER_ANALYTIC_WAVES'] : []);
             this.projection = Material.compileShader(CAUSTIC_PROJECTION);
-            this.source = RenderTexture.create({ width: size, height: size, depth: false, filter: 'linear', floatColor: true });
-            this.target = Renderer.createRenderTarget(size * 3, size, 2 | 8);
+            const made = tracked(() => ({
+                source: RenderTexture.create({ width: size, height: size, depth: false, filter: 'linear', floatColor: true }),
+                target: Renderer.createRenderTarget(size * 3, size, 2 | 8),
+            }));
+            this.source = made.value.source;
+            this.target = made.value.target;
+            this.inputs = made.inputs;
             const id = this.target && Renderer.getTargetTexture(this.target);
             this.texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, size * 3, size) ?? 0 : 0;
             if (!this.bake || !this.projection || !this.source.texture || !this.texture) return this.refuse();
@@ -136,5 +141,6 @@ export class WaterOpticalField {
         this.material = this.projection = this.bake = this.target = this.texture = this.ticket = 0;
         this.bodyTexture = 0;
         this.ready = this.failed = false;
+        this.inputs = null;
     }
 }

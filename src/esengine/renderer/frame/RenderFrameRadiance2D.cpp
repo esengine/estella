@@ -356,7 +356,6 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
             put(radiance_2d_vertices_.data() + run.firstVertex * kRadiance2DFloats, run.vertexCount * kRadiance2DFloats * sizeof(f32));
         }
     }
-    const u64 generation = device_.deviceGeneration();
     if (!history.field || history.field->getSpecification().width != width || history.field->getSpecification().height != height) {
         FramebufferSpec spec;
         spec.width = width;
@@ -367,7 +366,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
         history.field = Framebuffer::create(device_, spec);
         history.fieldValid = false;
     }
-    const bool fieldHeld = history.field && history.fieldValid && history.fieldGeneration == generation
+    const bool fieldHeld = history.field && history.fieldValid && !history.fieldDrawn.stale()
         && history.fieldOf.size() == fieldOf.size()
         && std::memcmp(history.fieldOf.data(), fieldOf.data(), fieldOf.size() * sizeof(f32)) == 0;
     rg::ResourceId seeds = rg::kNoResource;
@@ -390,7 +389,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
             if (jump == 1) {
                 history.fieldValid = kept;
                 history.fieldOf = fieldOf;
-                history.fieldGeneration = generation;
+                history.fieldDrawn = tracked([&] { readSource(device_.deviceSource()); });
             }
         }
     }

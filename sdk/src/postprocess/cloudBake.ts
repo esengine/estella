@@ -6,7 +6,8 @@
  * @details R is direct scattering, A transmittance. Planet skies and orthographic views still march, since a
  *          panorama has one origin.
  */
-import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
+import { Renderer, type RenderTargetHandle } from '../render/renderer';
+import { tracked, type Inputs } from '../render/derivedState';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
 import { getEffectDef, postProcessEffects, uniformInUnits } from './effects';
@@ -47,7 +48,8 @@ interface CloudSample {
 interface Baker {
     target: RenderTargetHandle;
     texture: number;
-    generation: number;
+    /** What the panorama was made from: it is drawn again on a new device. */
+    inputs: Inputs;
     material: MaterialHandle;
     shader: ShaderHandle;
     next: number;
@@ -74,11 +76,11 @@ export function noteCloudBakeFrame(sun: [number, number, number] | null): void {
 }
 
 function ready(): Baker | null {
-    if (baker && baker.generation !== deviceGeneration()) baker = null;
+    if (baker && baker.inputs.stale()) baker = null;
     if (baker) return baker.failed ? null : baker;
     const make = postProcessEffects.createSkyCloudsBake;
     if (!make) return null;
-    const target = Renderer.createRenderTarget(CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, 2);
+    const { value: target, inputs } = tracked(() => Renderer.createRenderTarget(CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, 2));
     const id = target ? Renderer.getTargetTexture(target) : 0;
     const texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE) ?? 0 : 0;
     const shader = texture ? make() : 0;
@@ -87,7 +89,7 @@ function ready(): Baker | null {
         return null;
     }
     baker = {
-        target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader,
+        target, texture, inputs, material: Material.create({ shader }), shader,
         next: 0, whole: false, identical: 0, values: new Map(), last: 0, failed: false, samples: [], maskKey: '', geometryKey: '', clockRevision: -1,
     };
     return baker;

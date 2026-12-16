@@ -320,6 +320,7 @@ void GfxDevice::eraseTexture(u32 id) {
 
 BufferHandle GfxDevice::createBuffer(const BufferDesc& desc, GfxContent content, const void* initialData) {
     if (device_status_ == GfxDeviceStatus::Dead) return BufferHandle::Invalid;
+    if (content.kind() == GfxContentKind::Transient) readSource(device_source_);
     const bool usable = isDeviceUsable();
     GfxBufferRecord record{desc, content};
     if (content.kind() == GfxContentKind::Retained || (!usable && initialData)) {
@@ -351,6 +352,7 @@ void GfxDevice::updateBuffer(BufferHandle buffer, u32 offsetBytes, const void* d
     const u32 id = static_cast<u32>(buffer);
     auto* record = registry_.buffers.find(id);
     if (!record || !data || sizeBytes == 0) return;
+    if (record->content.kind() == GfxContentKind::Transient) readSource(device_source_);
     countGeometryWrite(record->desc);
     const bool whole = offsetBytes == 0 && sizeBytes >= record->desc.size;
     if (!record->bytes.empty() && static_cast<usize>(offsetBytes) + sizeBytes <= record->bytes.size()) {
@@ -371,6 +373,7 @@ void GfxDevice::resizeBuffer(BufferHandle buffer, u32 sizeBytes, const void* dat
     const u32 id = static_cast<u32>(buffer);
     auto* record = registry_.buffers.find(id);
     if (!record) return;
+    if (record->content.kind() == GfxContentKind::Transient) readSource(device_source_);
     countGeometryWrite(record->desc);
     record->desc.size = sizeBytes;
     if (record->content.kind() == GfxContentKind::Retained || (!record->realized && data)) {
@@ -456,6 +459,7 @@ void GfxDevice::invalidatePipelineCache() {
 TextureHandle GfxDevice::createTexture(const TextureDesc& desc, GfxContent content, const void* pixels) {
     ++texture_shapes_;
     if (device_status_ == GfxDeviceStatus::Dead) return TextureHandle::Invalid;
+    if (content.kind() == GfxContentKind::Transient) readSource(device_source_);
     if (desc.layered() && (desc.samples > 1 || desc.storage || (desc.volume && desc.mipmaps) || isDepthFormat(desc.format))) {
         ES_LOG_ERROR("GfxDevice::createTexture: a texture array or volume is sampled colour only");
         return TextureHandle::Invalid;
@@ -616,6 +620,7 @@ bool GfxDevice::updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u3
     if (x < 0 || y < 0 || width > desc.width || height > desc.height
         || static_cast<u32>(x) > desc.width - width || static_cast<u32>(y) > desc.height - height) return false;
     const bool whole = x == 0 && y == 0 && width == desc.width && height == desc.height;
+    if (record->content.kind() == GfxContentKind::Transient) readSource(device_source_);
     if (record->realized) {
         if (!backendUpdateTexture(id, x, y, width, height, pixels, flipY)) return false;
     } else if (record->bytes.empty() && !whole) return false;
@@ -1033,6 +1038,8 @@ void GfxDevice::uniformBlockBinding(ShaderHandle program, u32 blockIndex, u32 bi
 
 FramebufferHandle GfxDevice::createFramebuffer(const FramebufferDesc& desc) {
     if (device_status_ == GfxDeviceStatus::Dead) return FramebufferHandle::Default;
+    // What is drawn into it lasts as long as the device does.
+    readSource(device_source_);
     for (TextureHandle attachment : {desc.color0, desc.color1, desc.color2, desc.depthStencil,
                                      desc.resolveColor0, desc.resolveColor1, desc.resolveColor2, desc.resolveDepthStencil}) {
         if (auto* texture = registry_.textures.find(static_cast<u32>(attachment))) texture->externallyWritable = true;

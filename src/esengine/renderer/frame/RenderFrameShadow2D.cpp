@@ -790,11 +790,9 @@ void RenderFrame::executeShadow2DPass(u32 maskIndex) {
         if (mask.vbo == BufferHandle::Invalid) return;
     }
     // Geometry the buffer already holds, on the device it was written to, is not written again.
-    const u64 generation = device_.deviceGeneration();
-    if (rebuilt || !mask.uploaded || mask.uploadedOn != generation) {
-        device_.updateBuffer(mask.vbo, 0, mask.vertices.data(), bytes);
+    if (rebuilt || !mask.uploaded || mask.upload.stale()) {
+        mask.upload = tracked([&] { device_.updateBuffer(mask.vbo, 0, mask.vertices.data(), bytes); });
         mask.uploaded = true;
-        mask.uploadedOn = generation;
     }
 
     Shader* shader = resource_manager_.getShader(shadow_2d_shader_);

@@ -1465,7 +1465,7 @@ const MeshPlugin::ClusterCut* MeshPlugin::clusterCut(RenderCollectContext& colle
     }
 
     const bool stored = cut.buffer != BufferHandle::Invalid && cut.mesh == &mesh && cut.meshRevision == mesh.revision
-        && cut.deviceGeneration == device.deviceGeneration();
+        && !cut.written.stale();
     if (stored && cut.picked && cut.eye.position == eye.position && cut.eye.scale == eye.scale
         && cut.eye.threshold == eye.threshold && cut.eye.flat == eye.flat) {
         return &cut;
@@ -1476,28 +1476,36 @@ const MeshPlugin::ClusterCut* MeshPlugin::clusterCut(RenderCollectContext& colle
     if (!stored || signature != cut.signature || indexCount != cut.indexCount) {
         lod::assembleCut(hierarchy, cluster_picked_, mesh.arenaFirstVertex, cluster_indices_);
         const u32 bytes = indexCount * static_cast<u32>(sizeof(u32));
-        if (cut.buffer != BufferHandle::Invalid && cut.deviceGeneration == device.deviceGeneration() && indexCount <= cut.capacity) {
-            device.updateBuffer(cut.buffer, 0, cluster_indices_.data(), bytes);
-        } else {
-            // Room to spare: an eye that walks toward a mesh asks for a little more each time, and a buffer made to fit
-            // would be made again at every step.
-            const u32 capacity = std::min(indexCount + indexCount / 2 + 3 * 128, static_cast<u32>(hierarchy.indices.size()));
-            cluster_indices_.resize(capacity, 0);
-            BufferDesc desc;
-            desc.usage = GfxBufferUsage::Index;
-            desc.size = capacity * static_cast<u32>(sizeof(u32));
-            desc.dynamic = true;
-            if (cut.buffer != BufferHandle::Invalid) {
-                device.resizeBuffer(cut.buffer, desc.size, cluster_indices_.data());
+        const bool current = cut.buffer != BufferHandle::Invalid && !cut.written.stale() && indexCount <= cut.capacity;
+        bool made = true;
+        cut.written = tracked([&] {
+            if (current) {
+                device.updateBuffer(cut.buffer, 0, cluster_indices_.data(), bytes);
             } else {
-                // Rewritten whenever the pick changes, and again from here after a device loss: nothing has to keep its bytes.
-                cut.buffer = device.createBuffer(desc, GfxContent::transient(), cluster_indices_.data());
+                // Room to spare: an eye that walks toward a mesh asks for a little more each time, and a buffer made to fit
+                // would be made again at every step.
+                const u32 capacity = std::min(indexCount + indexCount / 2 + 3 * 128, static_cast<u32>(hierarchy.indices.size()));
+                cluster_indices_.resize(capacity, 0);
+                BufferDesc desc;
+                desc.usage = GfxBufferUsage::Index;
+                desc.size = capacity * static_cast<u32>(sizeof(u32));
+                desc.dynamic = true;
+                if (cut.buffer != BufferHandle::Invalid) {
+                    device.resizeBuffer(cut.buffer, desc.size, cluster_indices_.data());
+                } else {
+                    // Rewritten whenever the pick changes, and again from here after a device loss: nothing has to keep its bytes.
+                    cut.buffer = device.createBuffer(desc, GfxContent::transient(), cluster_indices_.data());
+                }
+                if (cut.buffer == BufferHandle::Invalid) {
+                    made = false;
+                    return;
+                }
+                cut.capacity = capacity;
             }
-            if (cut.buffer == BufferHandle::Invalid) {
-                cut = ClusterCut{};
-                return nullptr;
-            }
-            cut.capacity = capacity;
+        });
+        if (!made) {
+            cut = ClusterCut{};
+            return nullptr;
         }
         cut.signature = signature;
         cut.indexCount = indexCount;
@@ -1507,7 +1515,6 @@ const MeshPlugin::ClusterCut* MeshPlugin::clusterCut(RenderCollectContext& colle
     }
     cut.mesh = &mesh;
     cut.meshRevision = mesh.revision;
-    cut.deviceGeneration = device.deviceGeneration();
     cut.eye = eye;
     cut.picked = true;
     return &cut;

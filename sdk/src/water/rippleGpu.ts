@@ -7,7 +7,8 @@
  *          looks only, not physics. RippleField is the CPU reference.
  */
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
-import { Renderer, deviceGeneration } from '../render/renderer';
+import { Renderer } from '../render/renderer';
+import { tracked, type Inputs } from '../render/derivedState';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { nativeEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { captureTargetPixels, canCaptureTargetPixels } from '../render/framePixels';
@@ -211,7 +212,8 @@ export class GpuRipples {
     private carry = 0;
     private shiftI = 0;
     private shiftJ = 0;
-    private generation = -1;
+    /** What the state targets were made from: a new device makes them again, still. */
+    private inputs: Inputs | null = null;
     private failed = false;
     private warned = false;
     /** The last height read back, and the window and limit it was packed with. */
@@ -333,6 +335,7 @@ export class GpuRipples {
         if (this.dropTexture) { withdrawTextureContent(this.dropTexture); getResourceManager()?.releaseTexture(this.dropTexture); }
         this.states = [null, null];
         this.pack = null;
+        this.inputs = null;
         this.materials = [0, 0];
         this.shader = this.dropTexture = 0;
         this.readback = null;
@@ -342,13 +345,14 @@ export class GpuRipples {
 
     /** Makes the targets and materials, again after the device was lost (the ripples start still). */
     private ensure(module: ESEngineModule | null, api: EngineApi | null): boolean {
-        const generation = deviceGeneration();
-        if (generation !== this.generation) { this.release(); this.generation = generation; }
+        if (this.inputs?.stale()) this.release();
         if (this.shader) return true;
         this.shader = Material.compileShader(RIPPLE_SHADER);
         const make = (floatColor: boolean) => RenderTexture.create({ width: this.n, height: this.n, depth: false, filter: floatColor ? 'linear' : 'nearest', floatColor });
-        this.states = [make(true), make(true)];
-        this.pack = this.readable && canCaptureTargetPixels(api) ? make(false) : null;
+        this.inputs = tracked(() => {
+            this.states = [make(true), make(true)];
+            this.pack = this.readable && canCaptureTargetPixels(api) ? make(false) : null;
+        }).inputs;
         const bytes = this.dropBytes;
         this.dropTexture = createTextureFromPixels(module, { width: MAX_RIPPLE_DROPS * DROP_TEXELS, height: 1, pixels: bytes }, TextureContent.Retained, false,
             { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
@@ -458,7 +462,7 @@ export class GpuRipples {
 
     private async capturePacked(api: EngineApi, pack: RenderTextureHandle, drawn: PackedRippleFrame): Promise<RippleReadback | null> {
         const pixels = await captureTargetPixels(api, pack.target, this.n, this.n);
-        if (!pixels || this.pack !== pack || this.generation !== deviceGeneration()) return null;
+        if (!pixels || this.pack !== pack || this.inputs?.stale() !== false) return null;
         const heights = new Float32Array(this.n * this.n);
         for (let q = 0; q < heights.length; q++) {
             const code = pixels.rgba[q * 4]! * 256 + pixels.rgba[q * 4 + 1]!;
@@ -485,7 +489,8 @@ export class RippleAtlas {
     private target: RenderTextureHandle | null = null;
     private width = 0;
     private height = 0;
-    private generation = -1;
+    /** What the atlas target was made from. */
+    private inputs: Inputs | null = null;
 
     /** The texture the grids were last copied into, 0 before any. */
     get texture(): number {
@@ -509,13 +514,13 @@ export class RippleAtlas {
     update(grids: readonly AtlasGrid[], reserved = 0, reservedHeight = 0): RippleRect[] | null {
         const width = reserved + grids.reduce((sum, g) => sum + g.n, 0), height = Math.max(reservedHeight, ...grids.map((g) => g.n));
         if (width === 0) return [];
-        const generation = deviceGeneration();
-        if (!this.target || this.width !== width || this.height !== height || this.generation !== generation) {
+        if (!this.target || this.width !== width || this.height !== height || this.inputs?.stale() !== false) {
             if (this.target) RenderTexture.release(this.target);
-            this.target = RenderTexture.create({ width, height, depth: false, filter: 'linear', floatColor: true });
+            const made = tracked(() => RenderTexture.create({ width, height, depth: false, filter: 'linear', floatColor: true }));
+            this.target = made.value;
+            this.inputs = made.inputs;
             this.width = width;
             this.height = height;
-            this.generation = generation;
         }
         if (!this.target?.target) return null;
         const rects: RippleRect[] = [];
@@ -531,6 +536,7 @@ export class RippleAtlas {
     release(): void {
         if (this.target) RenderTexture.release(this.target);
         this.target = null;
+        this.inputs = null;
         this.width = this.height = 0;
     }
 }

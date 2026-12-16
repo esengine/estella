@@ -18,6 +18,7 @@ import { acquireWebGPUDevice } from './webgpuBoot';
 import { ATLAS_REFUSAL, LIGHT_REFUSAL } from './refusals';
 import { nativeEngineApi, worldEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { SKIN_CACHE_DEFAULTS, type SkinCacheConfig } from './skinCache';
+import { defineSource, readSource } from './derivedState';
 
 export enum RenderStage {
     Background = 0,
@@ -551,6 +552,12 @@ export function deviceGeneration(): number {
     return engine()?.renderer_deviceGeneration?.() ?? 0;
 }
 
+/**
+ * The GPU device as a source of kept state: what was drawn into a target or made on the GPU is gone once the device is lost and
+ * rebuilt. Creating a render target reads it.
+ */
+export const DeviceSource = defineSource('GPU device', deviceGeneration);
+
 /** Told that the device came back, with the generation it came back as. */
 export type DeviceRestoredListener = (generation: number) => void;
 
@@ -880,6 +887,8 @@ export const Renderer = {
      * drawn into is the one read.
      */
     createRenderTarget(width: number, height: number, flags: number = 1): RenderTargetHandle {
+        // What is drawn into it lasts as long as the device does.
+        readSource(DeviceSource);
         return engine()?.renderer_createTarget?.(width, height, flags) ?? 0;
     },
 

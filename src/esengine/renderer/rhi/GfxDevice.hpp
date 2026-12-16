@@ -10,6 +10,7 @@
 // Includes
 // =============================================================================
 
+#include "../../core/Derived.hpp"
 #include "../../core/Types.hpp"
 #include "../draw/BlendMode.hpp"
 #include "./GfxContent.hpp"
@@ -92,6 +93,13 @@ public:
      *          truly came back — a non-zero handle only looks like it did.
      */
     u64 deviceGeneration() const { return device_generation_; }
+
+    /**
+     * @brief The device as a source of kept state (core/Derived.hpp): what it does not restore is gone once it is rebuilt.
+     * @details Read by what writes such content: creating a framebuffer, creating or writing a Transient buffer or texture.
+     *          Retained and Sourced content comes back by itself and does not read it.
+     */
+    const Source& deviceSource() const { return device_source_; }
 
     /**
      * @brief How many times a static vertex or index buffer has been written or resized since the device was made.
@@ -1032,6 +1040,15 @@ private:
     GfxDeviceLostInfo device_info_;
     u64 device_frame_ = 0;
     u64 device_generation_ = 0;
+    class DeviceSource final : public Source {
+    public:
+        explicit DeviceSource(const u64& generation) : Source("GPU device"), generation_(generation) {}
+        u64 revision() const override { return generation_; }
+
+    private:
+        const u64& generation_;
+    };
+    DeviceSource device_source_{device_generation_};
     u64 geometry_writes_ = 0;
     u64 texture_shapes_ = 0;
     void countGeometryWrite(const BufferDesc& desc) {

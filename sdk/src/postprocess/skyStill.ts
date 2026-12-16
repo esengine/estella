@@ -4,7 +4,8 @@
  * @file  skyStill.ts
  * @brief A still sky baked into a 2048x1024 panorama an eighth per frame; live until complete.
  */
-import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
+import { Renderer, type RenderTargetHandle } from '../render/renderer';
+import { tracked, type Inputs } from '../render/derivedState';
 import { Material, type MaterialHandle, type ShaderHandle, type UniformValue } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
 import { stillSkyBake } from './customSky';
@@ -29,7 +30,8 @@ let sceneSun: StillSun | null = null;
 interface Baker {
     target: RenderTargetHandle;
     texture: number;
-    generation: number;
+    /** What the panorama was made from: it is drawn again on a new device. */
+    inputs: Inputs;
     material: MaterialHandle;
     shader: ShaderHandle;
     key: string;
@@ -67,9 +69,9 @@ export function noteSkyStillFrame(sun: StillSun | null = null): void {
 
 function ready(cache: SkyCache, make: () => ShaderHandle): Baker | null {
     let baker = cache.baker;
-    if (baker && baker.generation !== deviceGeneration()) { cache.baker = undefined; baker = undefined; }
+    if (baker && baker.inputs.stale()) { cache.baker = undefined; baker = undefined; }
     if (baker) return baker.failed ? null : baker;
-    const target = Renderer.createRenderTarget(SKY_STILL_WIDTH, SKY_STILL_HEIGHT, 2 | 4);
+    const { value: target, inputs } = tracked(() => Renderer.createRenderTarget(SKY_STILL_WIDTH, SKY_STILL_HEIGHT, 2 | 4));
     const id = target ? Renderer.getTargetTexture(target) : 0;
     const texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, SKY_STILL_WIDTH, SKY_STILL_HEIGHT) ?? 0 : 0;
     const shader = texture ? make() : 0;
@@ -77,7 +79,7 @@ function ready(cache: SkyCache, make: () => ShaderHandle): Baker | null {
         if (target) Renderer.releaseRenderTarget(target);
         return null;
     }
-    baker = { target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader, key: '', next: 0, last: 0, failed: false };
+    baker = { target, texture, inputs, material: Material.create({ shader }), shader, key: '', next: 0, last: 0, failed: false };
     cache.baker = baker;
     return baker;
 }
