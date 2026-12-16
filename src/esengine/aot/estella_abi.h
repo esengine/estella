@@ -128,6 +128,18 @@ static inline void es_set_f32(unsigned char *p, double v) { float f = (float)v; 
 static inline double es_f64(const unsigned char *p) { double v; memcpy(&v, p, 8); return v; }
 static inline void es_set_f64(unsigned char *p, double v) { memcpy(p, &v, 8); }
 
+/* Math.random: mulberry32, the engine's own (EngineRandom). The state is a
+   signed 32-bit integer held in an f64 slot of a host resource; every step is
+   the same 32-bit arithmetic the engine's TypeScript does with Math.imul. */
+static inline double es_random(unsigned char *state) {
+    uint32_t s = (uint32_t)(int32_t)es_f64(state) + 0x6d2b79f5u;
+    uint32_t t;
+    es_set_f64(state, (double)(int32_t)s);
+    t = (s ^ (s >> 15)) * (s | 1u);
+    t ^= t + (t ^ (t >> 7)) * (t | 61u);
+    return (double)(t ^ (t >> 14)) / 4294967296.0;
+}
+
 /* A bool in the C++ structs is ONE byte. Reading it as a float would read three
    bytes of whatever follows it, which is a value rather than an error. */
 static inline int es_bool(const unsigned char *p) { return *p != 0; }

@@ -20,7 +20,8 @@ import {
     engineAbiDigest, fnv1a64, projectShapeDigest,
 } from '../../sdk/src/ecs/aot/abiDigest';
 import { EXACT_COEFFICIENTS, exact } from '../../sdk/src/math/exact';
-import { stringId } from '../../sdk/src/math/hash';
+import { mulberry32At, mulberry32Next, stringId } from '../../sdk/src/math/hash';
+import { AOT_RANDOM_RESOURCE } from '../../sdk/src/ecs/aot/randomState';
 import { SCRIPT_SHAPES } from '../../sdk/src/ecs/scriptShapes.generated';
 
 export const estellaEngine: EngineFacts = {
@@ -40,6 +41,8 @@ export const estellaEngine: EngineFacts = {
     },
     // ScriptPool stores a string field as this id; scriptStrings holds the text.
     strings: { id: stringId },
+    // The SDK's one mulberry32; the emitted C repeats its steps.
+    random: { resource: AOT_RANDOM_RESOURCE, next: mulberry32Next, value: mulberry32At },
     exact: {
         coefficients: EXACT_COEFFICIENTS,
         sin: exact.sin,

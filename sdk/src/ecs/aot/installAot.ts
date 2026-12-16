@@ -22,6 +22,7 @@ import { missingCapabilities, whyInterpreted, WEB_AOT } from './executorCapabili
 import { log } from '../../util/logger';
 import { disposeAll } from '../../util/disposeAll';
 import { moduleStateOf } from './moduleState';
+import { AOT_RANDOM_RESOURCE, newRandomState } from './randomState';
 
 /**
  * The engine module a compiled system shares memory with. The Memory OBJECT,
@@ -106,7 +107,10 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
 
     // A module's own `let`s are a resource the world does not hold: their
     // accessors are registered by name, by code the build appended to it.
-    const readResource: ResourceReader = (name) => moduleStateOf(name) ?? opts.resources(name);
+    // And so is compiled `Math.random`'s state, one per installed module.
+    const random = newRandomState();
+    const readResource: ResourceReader = (name) =>
+        (name === AOT_RANDOM_RESOURCE ? random : undefined) ?? moduleStateOf(name) ?? opts.resources(name);
     const systems = new AotSystems();
     // Through the same question the loading road asks, though this road answers
     // yes to all of it: a road that does not DECLARE what it carries is a road

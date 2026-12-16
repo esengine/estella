@@ -18,6 +18,7 @@ import type { AotDispatcher, AotRuntime } from './AotRuntime';
 import { missingCapabilities, whyInterpreted, NATIVE_AOT } from './executorCapabilities';
 import { disposeAll } from '../../util/disposeAll';
 import { moduleStateOf } from './moduleState';
+import { AOT_RANDOM_RESOURCE, newRandomState } from './randomState';
 
 /** `sizeof(es_addr_t)` where a loaded library runs. */
 const NATIVE_ADDRESS_BYTES = 8;
@@ -117,7 +118,10 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
     }
     // A module's own `let`s are a resource the world does not hold: their
     // accessors are registered by name, by code the build appended to it.
-    const readResource: ResourceReader = (name) => moduleStateOf(name) ?? opts.resources?.(name);
+    // And so is compiled `Math.random`'s state, one per installed module.
+    const random = newRandomState();
+    const readResource: ResourceReader = (name) =>
+        (name === AOT_RANDOM_RESOURCE ? random : undefined) ?? moduleStateOf(name) ?? opts.resources?.(name);
     const resourceFields = (name: string) => resourceFieldNames(readResource(name));
     // Reject runtime shape/ABI mismatches before the host changes its module.
     systems.install(opts.manifest, exports, getComponent, {
