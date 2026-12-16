@@ -48,6 +48,7 @@ export const portraitDefaults = {
     neckWidth: 0,
     browArch: 0,
     skinGloss: 0,
+    eyeballs: 0,
 };
 
 export type PortraitParams = Partial<typeof portraitDefaults> & {
@@ -302,6 +303,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
 
     const positions: Vec3[] = [],
         faces: Face[] = [];
+    const ballUv = new Map<number, readonly [number, number]>();
     const centerDepth = front(0, 98.13);
     // Where each station stands on the head. The drawing puts the eyes 58% of the way down from the crown, with a short
     // nose and chin; a person's are near the middle, with the nose and chin longer. Realism moves the stations, so every
@@ -808,7 +810,23 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         const aqua = blend(deep, hue, 0.81 + 0.19 * q.irisTone),
             sun = blend(aqua, c(0.74, 0.986, 0.961), 0.24 + 0.14 * q.irisTone);
         const irisRadius = 4.89 * (1 + 0.21 * q.iris) * (1 - 0.14 * real);
-        const pupil = v(side * centerX, centerD, eyeDepth(centerX, centerD));
+        // A real eye, for the Eye shader: the opening is the front of a ball behind the lids, its pupil where the gaze falls,
+        // mapped as a picture of it seen from in front with the pupil at the middle and the iris 0.21 of the picture across.
+        // It keeps under the lids it shows between and over the skin they close on.
+        const ball = q.eyeballs > 0,
+            ballRadius = irisRadius / 0.42,
+            ballFront = eyeDepth(socketX, 97.64);
+        const eyeSurface = (x: number, d: number) => {
+            if (!ball) return eyeDepth(x, d);
+            const sphere = ballFront - ballRadius + sqrt(max(0, ballRadius ** 2 - (x - socketX) ** 2 - (d - 97.64) ** 2));
+            return max(front(x, d) + 0.24, min(eyeDepth(x, d), sphere));
+        };
+        const eyeVertex = (x: number, d: number) => {
+            const id = v(x * side, d, eyeSurface(x, d));
+            if (ball) ballUv.set(id, [0.5 + (side * (x - centerX)) / (2 * ballRadius), 0.5 - (d - centerD) / (2 * ballRadius)]);
+            return id;
+        };
+        const pupil = eyeVertex(centerX, centerD);
         last = undefined;
         const countEye = 76,
             rays = Array.from({ length: countEye }, (_, i) => ray(i));
@@ -827,7 +845,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                         : turn + (r - turn) * [0.22, 0.7, 1][j - radii.length];
                 const x = centerX + dx * rr,
                     d = centerD + dy * rr;
-                row.push(v(x * side, d, eyeDepth(x, d)));
+                row.push(eyeVertex(x, d));
                 const k = 0.5 - 0.5 * sin(a),
                     spark = 0.16 * sin(31 * a) + 0.07 * sin(17 * a + 0.2) + 0.045 * cos(9 * a);
                 const fiber = blend(deep, blend(sea, aqua, k + 0.09), k + 0.08 + spark * (0.33 + liner * 0.37));
@@ -856,8 +874,11 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 const warm = blend(tint, c(0.43, 0.097, 0.076), liner * 0.94 * tearDuct);
                 tones.push(blend(warm, c(0.025, 0.007, 0.014), liner * (0.59 * shade + 0.31 * tearDuct)));
             }
-            if (last) rings(last, row, 'eyes', (i) => tones[i], side < 0);
-            else for (let i = 0; i < countEye; i++) f([pupil, row[i], row[(i + 1) % countEye]], 'eyes', tones[i], side < 0);
+            // A ball is white under the Eye shader, which draws the iris, pupil and sclera itself.
+            const eyeTag = ball ? 'eyeball' : 'eyes',
+                tone = (i: number) => (ball ? c(1, 1, 1) : tones[i]!);
+            if (last) rings(last, row, eyeTag, tone, side < 0);
+            else for (let i = 0; i < countEye; i++) f([pupil, row[i], row[(i + 1) % countEye]], eyeTag, tone(i), side < 0);
             last = row;
         }
         const gloss = (x: number, d: number) => eyeDepth(x, d) + 0.23;
@@ -888,9 +909,11 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             const d = min(hi, max(lo, centerD + down));
             spot('catchlight', x, d, rx * size, ry * size, gloss, tint, side, count);
         }
-        reflection(-1.82, -1.14, 1.02, 0.94, blend(c(0.998, 0.992, 1), c(0.68, 0.88, 0.97), liner * 0.75), 14);
-        reflection(-2.87, 0.18, 0.24, 0.23, c(0.87, 0.96, 1), 9);
-        reflection(1.96, 2.08, 0.32, 0.31, c(0.91, 0.98, 1), 8);
+        if (!ball) reflection(-1.82, -1.14, 1.02, 0.94, blend(c(0.998, 0.992, 1), c(0.68, 0.88, 0.97), liner * 0.75), 14);
+        if (!ball) {
+            reflection(-2.87, 0.18, 0.24, 0.23, c(0.87, 0.96, 1), 9);
+            reflection(1.96, 2.08, 0.32, 0.31, c(0.91, 0.98, 1), 8);
+        }
         // The upper lid travels farther. Leave the eye and its reflections in
         // place, with a little overlap at the seam to cover the last sliver.
         function rim(u: number, upper: boolean) {
@@ -1153,6 +1176,8 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             }
         previous = row;
     }
+    for (const face of faces)
+        if (face.tag.endsWith('eyeball')) face.cornerUvs = face.v.map((i) => ballUv.get(i) ?? [0.5, 0.5]);
     const mesh = { positions, faces };
     if (q.faceSoftness !== 0) softenFeatures(mesh, [ox, oy, oz], unit, q.faceSoftness);
     return mesh;

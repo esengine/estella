@@ -180,6 +180,20 @@ describe('a portrait fitted to a character', () => {
         expect(alphaOf(wet, 'face').filter(a => a < 0.95).length).toBeLessThan(alphaOf(wet, 'face').length * 0.05);
     });
 
+    it('draws a real eye for the Eye shader on asking: a white ball mapped with the pupil at the middle, no painted iris', () => {
+        const painted = head(), real = head({ eyeballs: 1 });
+        expect(painted.faces.some(f => f.tag === 'eyeball')).toBe(false);
+        const balls = real.faces.filter(f => f.tag === 'eyeball');
+        expect(balls.length).toBeGreaterThan(0);
+        expect(real.faces.some(f => f.tag === 'eyes' || f.tag === 'catchlight')).toBe(false);
+        expect(balls.every(f => f.color!.every(c => c === 1))).toBe(true);
+        const uvs = balls.flatMap(f => f.cornerUvs!);
+        expect(uvs.every(([u, v]) => u > 0 && u < 1 && v > 0 && v < 1)).toBe(true);
+        // The fan's middle is the pupil, at the middle of the picture.
+        expect(uvs.some(([u, v]) => Math.abs(u - 0.5) < 1e-9 && Math.abs(v - 0.5) < 1e-9)).toBe(true);
+        expect(bakeModel(source({ eyeballs: 1 })).report).toMatchObject({ nonManifoldEdges: 0, degenerateFaces: 0 });
+    });
+
     it('covers the crown with a grid, not rings drawn in to a pole', () => {
         const mesh = head();
         const eyeY = Math.max(...points(mesh, 'eyes').map(p => p[1]));
