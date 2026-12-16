@@ -24,6 +24,7 @@ import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
     brokenPromises, lowerProgram, verifySystem, inlineSystem, builtinShapes, packLayout, CFLAGS, WASM_LINK_FLAGS, WASM_SHARED_MEMORY_FLAGS, emitC, moduleDeclarations, nativeLinkFlags,
+    type CallSite,
 } from '../../../compiler/src/index';
 import { AOT_SHARED_WASM, AOT_WASM, nativeAotModule } from './aotArtifacts';
 import { cachedManifestPath, linkCompiledModules, type CompiledLinkJob } from './compiledBuildCache';
@@ -70,7 +71,7 @@ export interface CompiledSystemsManifest {
    *  before it runs any system. Absent when the module holds none. */
   strings?: string[];
   /** The deferred calls the module records, by channel, for the runtime to make. */
-  calls?: Record<string, unknown>;
+  calls?: Record<string, CallSite>;
 }
 
 /**
