@@ -16,6 +16,7 @@ import { FACES, direction, facePlace } from '../terrain/sphere';
 import { planetNormalFrame, planetSurfaceNormal, tangentFrame } from '../terrain/planetPages';
 import type { EnvironmentInputs } from './fields';
 import { Zones, type ZoneDef } from './zones';
+import { dot } from '../math/tuple3';
 
 /** The metres a unit of a face's -1 to 1 is, at its middle. */
 export const faceUnit = (radius: number): number => radius * Math.PI / 4;
@@ -28,10 +29,6 @@ export interface PlaneFrame {
     dir: [number, number, number];
     eu: [number, number, number];
     ev: [number, number, number];
-}
-
-function dot(a: readonly [number, number, number], b: readonly [number, number, number]): number {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 /** Derivative of world position along one face-plane axis, including tan(x/radius) and the cube-to-sphere normalization. */

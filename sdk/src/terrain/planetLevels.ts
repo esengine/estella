@@ -8,6 +8,7 @@
  */
 import type { PlanetProvider, PlanetRegion, PlanetSamples } from './planetProvider';
 import { direction, nodeRect, type SphereNode } from './sphere';
+import { cross, dot } from '../math/tuple3';
 
 /** A plot levelled on a planet: plain data, so a worker is handed it as it is. */
 export interface PlanetLevel {
@@ -30,7 +31,6 @@ export interface PlanetLevel {
 
 type Vec3 = readonly [number, number, number];
 
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** How far a level reaches from its middle, outline and edge together, in world units along the ground. */
 export function reachOf(level: PlanetLevel): number {
@@ -67,7 +67,7 @@ export function levelPlanetHeights(heights: Float32Array, directions: Float32Arr
         // A cheap test first: a sample further round the sphere than the level reaches is left alone.
         const cosReach = Math.cos(Math.min(reachOf(level) / Math.max(radius, 1e-6), Math.PI / 2));
         const au: Vec3 = level.axisU ?? [0, 0, 0];
-        const av: Vec3 = [c[1] * au[2] - c[2] * au[1], c[2] * au[0] - c[0] * au[2], c[0] * au[1] - c[1] * au[0]];
+        const av: Vec3 = cross(c, au);
         const target = level.height;
         for (let i = 0; i < count; i++) {
             const dx = directions[i * 3]!, dy = directions[i * 3 + 1]!, dz = directions[i * 3 + 2]!;

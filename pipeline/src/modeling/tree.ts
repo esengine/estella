@@ -19,6 +19,7 @@ import type { PolyMesh, Vec3 } from './polyMesh';
 import { barked } from './treeBark';
 import { BARK_AT, BARK_INSET, BARK_STEP, SOLID, SOLID_AT, TUFT, dice, reads } from './treeLayout';
 import { SPECIES, TREE_LEAVES, TREE_SPECIES, growBranching, leafLiesAlong, type TreeLeaf, type TreeLevel, type TreeSpecies } from './treeGrowth';
+import { cross } from '../../../sdk/src/math/tuple3';
 
 export const TREE_SHAPES = ['round', 'tall', 'flat', 'bush', 'cone'] as const;
 export type TreeShape = typeof TREE_SHAPES[number];
@@ -237,10 +238,10 @@ export function tree(mesh: PolyMesh, p: TreeParams): PolyMesh {
             const tl = Math.hypot(tip[0], tip[1], tip[2]) || 1;
             const n: Vec3 = [tip[0] / tl, tip[1] / tl, tip[2] / tl];
             const pick: Vec3 = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
-            const side: Vec3 = [n[1] * pick[2] - n[2] * pick[1], n[2] * pick[0] - n[0] * pick[2], n[0] * pick[1] - n[1] * pick[0]];
+            const side: Vec3 = cross(n, pick);
             const sl = Math.hypot(side[0], side[1], side[2]) || 1, roll = r() * Math.PI * 2;
             const u: Vec3 = [side[0] / sl, side[1] / sl, side[2] / sl];
-            const w: Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+            const w: Vec3 = cross(n, u);
             const cu = Math.cos(roll), su = Math.sin(roll);
             const U: Vec3 = [u[0] * cu + w[0] * su, u[1] * cu + w[1] * su, u[2] * cu + w[2] * su];
             const V: Vec3 = [w[0] * cu - u[0] * su, w[1] * cu - u[1] * su, w[2] * cu - u[2] * su];

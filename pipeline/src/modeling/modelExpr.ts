@@ -11,6 +11,7 @@
  *        Angles are degrees everywhere, as they are in every step.
  */
 import { hash3 } from './hash';
+import { cross } from '../../../sdk/src/math/tuple3';
 
 export type ExprValue = number | ExprValue[];
 export type ExprScope = ReadonlyMap<string, ExprValue>;
@@ -132,7 +133,7 @@ const FUNCTIONS: Record<string, Fn> = {
     cross: (a) => {
         takes('cross', a, 2);
         const [p, q] = [vec3(a[0]!, 'cross'), vec3(a[1]!, 'cross')];
-        return [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+        return cross(p, q);
     },
     /** A point round the upright axis: `angle` from +z toward +x, `radius` out, `y` up. */
     polar: (a) => {

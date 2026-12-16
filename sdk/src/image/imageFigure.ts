@@ -10,6 +10,7 @@
 import { poseFrames, poseJoints, type HumanoidBuild, type PoseParams } from './figureSkeleton';
 import type { ImageLayer } from './imageSource';
 import type { FlatFigure } from './imageRaster';
+import { cross as crossed, normalize as unit } from '../math/tuple3';
 
 export type { FlatFigure } from './imageRaster';
 
@@ -39,11 +40,6 @@ interface Volume { tag: (typeof FIGURE_TAGS)[number]; rings: Ring[] }
 
 const plus = (p: V3, v: V3, k: number): V3 => [p[0] + v[0] * k, p[1] + v[1] * k, p[2] + v[2] * k];
 const between = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const unit = (v: V3): V3 => {
-    const len = Math.hypot(v[0], v[1], v[2]) || 1;
-    return [v[0] / len, v[1] / len, v[2] / len];
-};
-const crossed = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /** The blocks a figure drawing starts from, widths on a body 1.6 tall. */
 function volumesOf(frames: ReturnType<typeof poseFrames>, build: HumanoidBuild): Volume[] {

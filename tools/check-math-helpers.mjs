@@ -21,6 +21,9 @@ const DECLARATION = new RegExp(`^\\s*(?:export )?(?:function (${NAMES})\\(|const
 const HASH_CONSTANTS = /\b(0x01000193|16777619|0x6d2b79f5)\b/i;
 const OWN_HASH = 'pipeline/src/modeling/loadBake.ts';
 
+/** A cross product written out over tuples: that is `cross` of sdk/src/math/tuple3. */
+const TUPLE_CROSS = /\[(\w+)\[1\]!? \* (\w+)\[2\]!? - \1\[2\]!? \* \2\[1\]/;
+
 const roots = corpusRoots();
 const problems = censusFindings(roots);
 let read = 0;
@@ -28,6 +31,7 @@ for (const file of roots.flatMap((root) => sourceFiles(root))) {
   if (!HELD.test(file) || HOME.test(file)) continue;
   read++;
   readFileSync(path.join(ROOT, file), 'utf8').split('\n').forEach((line, i) => {
+    if (TUPLE_CROSS.test(line)) problems.push(`${file}:${i + 1}  writes out a cross product; use cross from sdk/src/math/tuple3`);
     if (file !== OWN_HASH && HASH_CONSTANTS.test(line)) problems.push(`${file}:${i + 1}  writes its own hash or generator; import it from sdk/src/math/hash`);
     const found = DECLARATION.exec(line);
     const name = found?.[1] ?? found?.[2];
@@ -42,4 +46,4 @@ if (problems.length) {
   console.error(`\ncheck-math-helpers: ${problems.length} problem(s).`);
   process.exit(1);
 }
-console.log(`check-math-helpers: ${read} file(s), no second declaration of a scalar formula or hash.`);
+console.log(`check-math-helpers: ${read} file(s), no second declaration of a scalar formula, hash or cross product.`);

@@ -15,6 +15,7 @@
 import type { OrganicPart } from './organic';
 import type { Face, PolyMesh, Vec3 } from './polyMesh';
 import { BARK_AT, BARK_INSET, BARK_STEP, reads } from './treeLayout';
+import { cross } from '../../../sdk/src/math/tuple3';
 
 /** A stretch of a limb between two of its chain's points, with the frame the way round it is measured in. */
 interface Stretch { a: Vec3; d: Vec3; len2: number; len: number; ra: number; rb: number; from: number; side: Vec3; over: Vec3 }
@@ -47,11 +48,11 @@ export function barked(mesh: PolyMesh, wood: readonly OrganicPart[], off: readon
             // for each would start the bark again at every bend.
             const pick: Vec3 = side ?? (Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
             let s: Vec3 = side ? [pick[0] - ax[0] * (pick[0] * ax[0] + pick[1] * ax[1] + pick[2] * ax[2]), pick[1] - ax[1] * (pick[0] * ax[0] + pick[1] * ax[1] + pick[2] * ax[2]), pick[2] - ax[2] * (pick[0] * ax[0] + pick[1] * ax[1] + pick[2] * ax[2])]
-                : [ax[1] * pick[2] - ax[2] * pick[1], ax[2] * pick[0] - ax[0] * pick[2], ax[0] * pick[1] - ax[1] * pick[0]];
+                : cross(ax, pick);
             let sl = Math.hypot(s[0], s[1], s[2]);
-            if (sl < 1e-6) { const other: Vec3 = Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; s = [ax[1] * other[2] - ax[2] * other[1], ax[2] * other[0] - ax[0] * other[2], ax[0] * other[1] - ax[1] * other[0]]; sl = Math.hypot(s[0], s[1], s[2]); }
+            if (sl < 1e-6) { const other: Vec3 = Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; s = cross(ax, other); sl = Math.hypot(s[0], s[1], s[2]); }
             side = [s[0] / sl, s[1] / sl, s[2] / sl];
-            limb.push({ a, d, len2, len, ra: pts[i]![3]!, rb: pts[i + 1]![3]!, from: run, side, over: [ax[1] * side[2] - ax[2] * side[1], ax[2] * side[0] - ax[0] * side[2], ax[0] * side[1] - ax[1] * side[0]] });
+            limb.push({ a, d, len2, len, ra: pts[i]![3]!, rb: pts[i + 1]![3]!, from: run, side, over: cross(ax, side) });
             run += len;
         }
         if (!limb.length) continue;

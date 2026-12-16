@@ -15,6 +15,7 @@ import { direction, facePlace, nodeRect, writeNodeDirections, type SphereNode } 
 import type { PlanetPageSource } from './planetPages';
 import { reachOf, type PlanetLevel } from './planetLevels';
 import { copyCollisionPatchIndices, TERRAIN_PATCH_CELLS as TILE_CELLS } from './patchTopology';
+import { cross, dot } from '../math/tuple3';
 
 /** How a planet's ground collides: whether it does, how far round a mover its tiles are built, its layer and friction, and its cells. */
 export interface PlanetCollisionOptions {
@@ -47,9 +48,10 @@ export function tileOf(src: PlanetPageSource, node: SphereNode, key: string): Ti
         }
         // Which way a cell's first triangle faces depends on the face's handedness: measured once, then every triangle is wound the same way.
         const p = (q: number, c: number): number => positions[q * 3 + c]!;
-        const ex = [p(1, 0) - p(0, 0), p(1, 1) - p(0, 1), p(1, 2) - p(0, 2)], ez = [p(n, 0) - p(0, 0), p(n, 1) - p(0, 1), p(n, 2) - p(0, 2)];
-        const cross = [ex[1]! * ez[2]! - ex[2]! * ez[1]!, ex[2]! * ez[0]! - ex[0]! * ez[2]!, ex[0]! * ez[1]! - ex[1]! * ez[0]!];
-        const outward = cross[0]! * mid[0] + cross[1]! * mid[1] + cross[2]! * mid[2] > 0;
+        const ex: [number, number, number] = [p(1, 0) - p(0, 0), p(1, 1) - p(0, 1), p(1, 2) - p(0, 2)];
+        const ez: [number, number, number] = [p(n, 0) - p(0, 0), p(n, 1) - p(0, 1), p(n, 2) - p(0, 2)];
+        const normal = cross(ex, ez);
+        const outward = dot(normal, mid) > 0;
         return { key, origin, positions, indices: copyCollisionPatchIndices(outward) };
     };
     const got = src.provider.sample({ world: src.world, seed: src.seed, version: src.version, radius: src.radius, directions: new Float32Array(dirs), count: n * n });

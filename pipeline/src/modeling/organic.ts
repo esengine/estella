@@ -21,6 +21,7 @@ import { curveThrough } from './surfaces';
 import { hash3 } from './hash';
 import { rockField, type RockKind, type RockParams } from './rock';
 import { lerp as mix } from '../../../sdk/src/math/scalar';
+import { cross } from '../../../sdk/src/math/tuple3';
 
 /** What a stone part takes of a `rock` step's stone, written on the part: its bedding, its chips, its wear. */
 const STONE_KEYS = ['cuts', 'blocky', 'wear', 'strata', 'layers', 'tilt', 'chips', 'chipSize', 'lumps', 'rough'] as const;
@@ -373,13 +374,13 @@ export function shapeField(part: OrganicPart, cell = Infinity): { field: (x: num
                 const next = rows[i + 1]!;
                 const [ex, ey, ez] = [next[0]! - row[0]!, next[1]! - row[1]!, next[2]! - row[2]!];
                 const len = Math.hypot(ex, ey, ez) || 1;
-                const t = [ex / len, ey / len, ez / len];
+                const t: [number, number, number] = [ex / len, ey / len, ez / len];
                 const dotted = side[0] * t[0]! + side[1] * t[1]! + side[2] * t[2]!;
-                const u = [side[0] - t[0]! * dotted, side[1] - t[1]! * dotted, side[2] - t[2]! * dotted];
+                const u: [number, number, number] = [side[0] - t[0] * dotted, side[1] - t[1] * dotted, side[2] - t[2] * dotted];
                 const ul = Math.hypot(u[0]!, u[1]!, u[2]!) || 1;
                 u[0]! /= ul; u[1]! /= ul; u[2]! /= ul;
                 // Its front: across crossed with the way along, flipped to a limb running up +y having +z in front, and so on down a limb.
-                const v = [u[1]! * t[2]! - u[2]! * t[1]!, u[2]! * t[0]! - u[0]! * t[2]!, u[0]! * t[1]! - u[1]! * t[0]!];
+                const v = cross(u, t);
                 const toFront = v[2]! !== 0 ? Math.sign(v[2]!) : Math.sign(v[1]!) || 1;
                 return { t, u, v: [v[0]! * toFront, v[1]! * toFront, v[2]! * toFront], len };
             });

@@ -15,6 +15,7 @@
  */
 import { TriangleTree, trianglesOf } from './triangleTree';
 import { selectFaces, type Face, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
+import { cross } from '../../../sdk/src/math/tuple3';
 
 export interface ClothPanel {
     name: string;
@@ -392,7 +393,7 @@ export function cloth(mesh: PolyMesh, p: ClothParams): PolyMesh {
             layerGap[offset[k]! + i] = gap + (panel.layer ?? 0) * (thickness + 0.004);
             if (!panel.along) {
                 const r = panel.right ?? [1, 0, 0], u = panel.up ?? [0, 1, 0];
-                const n = [r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0]];
+                const n = cross(r, u);
                 const l = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
                 stood.set([n[0]! / l, n[1]! / l, n[2]! / l], (offset[k]! + i) * 3);
             }

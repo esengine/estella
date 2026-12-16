@@ -13,6 +13,7 @@ import { boundsOf, compact, dot, faceArea, faceNormal, normalize, selectFaces, t
 import { hash3 } from './hash';
 import { triangulateFace } from './triangulate';
 import { lerp as mix, smoothstep as smooth } from '../../../sdk/src/math/scalar';
+import { cross } from '../../../sdk/src/math/tuple3';
 
 export const DISPLACE_PATTERNS = ['bumps', 'wrinkles', 'cracks', 'scales', 'pores', 'ribs', 'weave', 'scratches', 'pleats', 'folds'] as const;
 export type DisplacePattern = typeof DISPLACE_PATTERNS[number];
@@ -107,7 +108,7 @@ function scratches(x: number, y: number, z: number, seed: number, width: number,
         // A way for this layer's scratches to run, and two more square to it.
         const along = normalize([hash3(1, layer, 3, s), hash3(5, layer, 7, s), hash3(11, layer, 13, s)]);
         const side = normalize(Math.abs(along[1]) < 0.9 ? [along[2], 0, -along[0]] : [0, -along[2], along[1]]);
-        const up: Vec3 = [along[1] * side[2] - along[2] * side[1], along[2] * side[0] - along[0] * side[2], along[0] * side[1] - along[1] * side[0]];
+        const up: Vec3 = cross(along, side);
         const p: Vec3 = [x, y, z];
         // A thin sheet and not a thin line: a line in space meets a surface at a point, and a sheet meets it along a curve.
         const b = dot(p, side);
@@ -358,7 +359,7 @@ export function patternField(p: DisplaceParams): (x: number, y: number, z: numbe
     const along = p.pattern === 'folds' ? normalize(p.along ?? [0, -1, 0]) : null;
     const long = p.long ?? 4;
     const across1: Vec3 | null = along ? normalize(Math.abs(along[1]) < 0.9 ? [along[2], 0, -along[0]] : [1, 0, 0]) : null;
-    const across2: Vec3 | null = along && across1 ? [along[1] * across1[2] - along[2] * across1[1], along[2] * across1[0] - along[0] * across1[2], along[0] * across1[1] - along[1] * across1[0]] : null;
+    const across2: Vec3 | null = along && across1 ? cross(along, across1) : null;
     return (px, py, pz, n) => {
         let [x, y, z] = along && across1 && across2
             ? [dot([px, py, pz], across1) / sx, dot([px, py, pz], along) / (sy * long), dot([px, py, pz], across2) / sz]

@@ -22,6 +22,7 @@ import { getResourceManager } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
 import { panoramaDirection, panoramaUV } from '../lightmap/panorama';
 import { SKY_FACE_SIZE } from './skyEnvironment';
+import { cross, dot, normalize as unit } from '../math/tuple3';
 
 /** Pixels a face is across: the light a room sends is smooth, and six of these are drawn one a frame. */
 export const PROBE_CAPTURE_FACE = 32;
@@ -31,10 +32,6 @@ const RANGE = 8;
 const FACE_DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 const FACE_UP = [[0, 1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [0, 1, 0], [0, 1, 0]] as const;
 
-const cross = (a: readonly number[], b: readonly number[]): number[] =>
-    [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
-const dot = (a: readonly number[], b: readonly number[]): number => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
-const unit = (a: number[]): number[] => { const l = Math.hypot(a[0]!, a[1]!, a[2]!) || 1; return [a[0]! / l, a[1]! / l, a[2]! / l]; };
 
 // A lookAt camera's right and up for each face: what the direction's x and y are measured along.
 const FACE_BASIS = FACE_DIR.map((f, i) => {

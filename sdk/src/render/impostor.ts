@@ -23,6 +23,7 @@ import { deviceGeneration, DeviceStatus, getDeviceStatus } from './renderer';
 import { pendingShaders } from './shaderWarmup';
 import type { Entity } from '../types';
 import type { ImpostorData } from '../ecs/component.generated';
+import { cross } from '../math/tuple3';
 
 type Vec3 = [number, number, number];
 
@@ -59,7 +60,7 @@ export function impostorPictureUp(d: Vec3): Vec3 {
 
 /** A rotation whose -Z looks along `-back` and whose +Y is `up`: how a camera looking back along `back` is turned. */
 export function lookRotation(back: Vec3, up: Vec3): { x: number; y: number; z: number; w: number } {
-    const right: Vec3 = [up[1] * back[2] - up[2] * back[1], up[2] * back[0] - up[0] * back[2], up[0] * back[1] - up[1] * back[0]];
+    const right: Vec3 = cross(up, back);
     // Columns right, up, back; the trace method.
     const m00 = right[0], m01 = up[0], m02 = back[0];
     const m10 = right[1], m11 = up[1], m12 = back[1];
