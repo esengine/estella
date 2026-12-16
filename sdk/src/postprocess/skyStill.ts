@@ -6,6 +6,7 @@
  */
 import { Renderer, type RenderTargetHandle } from '../render/renderer';
 import { Derived, readSource } from '../render/derivedState';
+import { textureRevision } from '../render/textureSource';
 import { DeviceSource } from '../render/deviceSource';
 import { Material, type MaterialHandle, type ShaderHandle, type UniformValue } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
@@ -100,7 +101,8 @@ function keyOf(sky: BlendedEffect): string {
         key += `${name}=${c.r},${c.g},${c.b},${c.a};`;
     }
     for (const [name, ref] of sky.textures) {
-        if (name !== 'u_skyStill') key += `${name}=${ref};`;
+        // The texture's content too: one written again under the same reference is baked again.
+        if (name !== 'u_skyStill') key += `${name}=${ref}@${textureRevision(runtimeTextureHandle(ref) ?? 0)};`;
     }
     return key;
 }

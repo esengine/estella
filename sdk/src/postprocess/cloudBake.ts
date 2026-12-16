@@ -8,6 +8,7 @@
  */
 import { Renderer, type RenderTargetHandle } from '../render/renderer';
 import { Derived, readSource } from '../render/derivedState';
+import { textureRevision } from '../render/textureSource';
 import { DeviceSource } from '../render/deviceSource';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
@@ -175,7 +176,8 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonl
         return;
     }
     const anchor = cloudAnchorOf(eye, params);
-    const maskKey = `${masks[0]}:${params('u_cloudMaskTile')}:${masks[1]}:${params('u_cloudMask2Tile')}`;
+    // The masks' content too: one written again under the same handle is baked again.
+    const maskKey = `${masks[0]}@${textureRevision(masks[0])}:${params('u_cloudMaskTile')}:${masks[1]}@${textureRevision(masks[1])}:${params('u_cloudMask2Tile')}`;
     let geometryKey = cloudGeometryKey(params);
     for (const { key, high } of CLOUD_QUALITY) geometryKey += `|${level?.[key] ?? high}`;
     const weather = { coverage: skyCloudCoverage(sky.uniforms), overcast: skyCloudOvercast(sky.uniforms) };

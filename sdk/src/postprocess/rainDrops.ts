@@ -361,6 +361,8 @@ export class RainCover {
     private revision = 0;
     private readonly matrix = new Float32Array(16);
     private origin = submittedRenderOrigin();
+    /** The origin the cover's matrix is read against: bound again once it moves. */
+    private readonly originRead = new Stamp();
     private scratch: { core: WasmAllocator; ptr: number } | null = null;
 
     update(core: EngineApi | null): void {
@@ -390,9 +392,8 @@ export class RainCover {
             this.revision++;
         }
         if (!this.texture) return false;
-        const origin = submittedRenderOrigin();
-        if (this.origin !== origin) {
-            this.origin = origin;
+        if (!this.originRead.current()) {
+            this.origin = this.originRead.take(() => submittedRenderOrigin());
             this.revision++;
         }
         const heap = core.HEAPF32;

@@ -15,6 +15,10 @@
  *          A cache uses one of two things, and nothing else: {@link Derived} for state it makes and frees itself, {@link Stamp} for
  *          work it did into something it keeps (content drawn, bytes uploaded, a refusal remembered). tools/check-derived-state.mjs
  *          refuses a device generation compared by hand.
+ *
+ *          A cache that moves what it kept to a new render origin (a history reprojected by the step between two origins) keeps the
+ *          origin's value; one that is simply out of date once the origin moves uses a Stamp. A texture's content is a source too
+ *          (textureSource.ts): a key built from a texture's handle folds its revision.
  */
 
 /** Something kept state can be made from: a revision that moves whenever it changes. */

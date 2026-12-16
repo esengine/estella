@@ -5,6 +5,9 @@ import {
 } from '../src/render/renderOrigin';
 import { Renderer } from '../src/render/renderer';
 import { DeviceSource } from '../src/render/deviceSource';
+import { textureRevision, textureSource } from '../src/render/textureSource';
+import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
+import type { CppResourceManager } from '../src/wasm';
 
 describe('derived state', () => {
     it('records the sources read while state is made and goes stale when one moves', () => {
@@ -103,6 +106,21 @@ describe('derived state', () => {
         value.get();
         value.release();
         expect(release).not.toHaveBeenCalled();
+    });
+
+    it('a texture is a source whose revision is the one the engine gives it, read when a key folds it in', () => {
+        const revisions = new Map([[7, 3]]);
+        initResourceManager({ getTextureRevision: (h: number) => revisions.get(h) ?? 0 } as unknown as CppResourceManager);
+        try {
+            const made = tracked(() => textureRevision(7));
+            expect(made.value).toBe(3);
+            expect(made.inputs.reads(textureSource(7))).toBe(true);
+            expect(textureRevision(0)).toBe(0);
+            revisions.set(7, 4);
+            expect(made.inputs.stale()).toBe(true);
+        } finally {
+            shutdownResourceManager();
+        }
     });
 
     it('renderOrigin() reads the origin, which moves only when the origin does', () => {

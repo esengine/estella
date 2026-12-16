@@ -643,15 +643,12 @@ void VoxelGI::writeParams(const VoxelGIParams& p) {
     // A change of voxel size makes every voxel a different place, so what was gathered under the old one is not history.
     if (previousVoxelSize_ != vs) historyValid_ = false;
     previousVoxelSize_ = vs;
-    // A view of a frame drawn from another origin is taken to this one, and what was gathered under it is not history.
-    if (previousOrigin_ != renderOrigin()) historyValid_ = false;
+    // What was gathered under another origin is not history: the last frame's view is only read while the origin is the same.
+    if (!history_origin_.current()) historyValid_ = false;
     block.view[1] = historyValid_ ? 1.0f : 0.0f;
     block.view[2] = std::clamp(p.blend, 0.01f, 1.0f);
-    {
-        const glm::mat4 previous = viewProjectionFromOrigin(glm::make_mat4(previousViewProjection_), previousOrigin_);
-        std::copy(glm::value_ptr(previous), glm::value_ptr(previous) + 16, block.prevViewProjection);
-    }
-    previousOrigin_ = renderOrigin();
+    std::copy(previousViewProjection_, previousViewProjection_ + 16, block.prevViewProjection);
+    history_origin_.takeSource(renderOriginSource());
     const glm::mat4& vp = context_.viewProjection();
     for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) previousViewProjection_[c * 4 + r] = vp[c][r];
     device_.updateBuffer(params_, 0, &block, sizeof(block));
