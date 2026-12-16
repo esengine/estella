@@ -2845,7 +2845,9 @@ for (const mode of ['live', 'baked', 'legacy']) {
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
     files: { [file('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [file('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
-    textureWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'colorMap', rgba: [255, 255, 255, 255] }],
+    // The occlusion map is read as data, so it is an upload of its own beside the colour one: write both.
+    textureWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'colorMap', rgba: [255, 255, 255, 255] },
+      { entity: doc.entities[4].id, component: 'Terrain', field: 'material', uniform: 'u_occlusionMap', rgba: [255, 255, 255, 255] }],
     countersMin: { 'render.bakes.drawn': 16 },
     expect: [-75, -25, 25, 75].map(x => ({ ...probe(x, 0), rgb: [255, 255, 255], tol: 4 })),
     about: 'Changing pixels of inherited material maps updates the same distant surfaces as component maps',

@@ -165,9 +165,10 @@ function modelDetailFrame(far) {
     return [view, ambient(1), anchor, stone];
   });
   return { id, doc, colorSpace: 'linear', originStep: 500, warm: true, steps: 24, msaa: 1,
-    // Interior samples from both the carved grooves and the surrounding stone.
-    expect: [[45, 86, [137, 120, 95]], [54, 76, [178, 155, 122]], [104, 82, [139, 121, 96]],
-      [128, 104, [123, 107, 85]], [150, 144, [178, 155, 122]], [208, 123, [172, 150, 119]],
+    // Interior samples from both the carved grooves and the surrounding stone. The grain is read as data
+    // (`texel(data)`), not decoded from sRGB.
+    expect: [[45, 86, [187, 163, 128]], [54, 76, [214, 187, 147]], [104, 82, [188, 164, 129]],
+      [128, 104, [175, 152, 120]], [150, 144, [214, 187, 147]], [208, 123, [211, 184, 145]],
       [236, 110, [0, 0, 0]]].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
     files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0, depthTest: true, depthWrite: true,
       properties: { u_tint: { r: 0.52, g: 0.38, b: 0.22, a: 1 }, u_roughness: 1, u_metallic: 0,

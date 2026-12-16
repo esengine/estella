@@ -2789,7 +2789,7 @@ function mixedCloudViewports() {
   // These points agree with the same cloud march at a higher sample count, away from narrow cloud edges.
   const setField = { entity: bakedCamera.id, component: 'Camera', key: 'isActive', value: true, steps: 40 };
   const expect = [
-    [44, 176, [123, 139, 155]], [61, 99, [117, 122, 132]], [88, 147, [106, 118, 135]], [109, 81, [140, 140, 144]],
+    [98, 167, [111, 126, 144]], [61, 99, [117, 122, 132]], [88, 147, [106, 118, 135]], [109, 81, [140, 140, 144]],
     [188, 91, [166, 164, 165]], [220, 160, [108, 122, 141]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'A baked sky and a realtime sky can share a frame' };

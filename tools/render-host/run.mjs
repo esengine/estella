@@ -485,7 +485,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
       await exec(`(async () => {
         const api = window.__estellaHeadless.api;
         await api.step(24, 1 / 60);
-        for (const write of ${JSON.stringify(textures)}) api.fillBoundTexture(write.entity, write.component, write.field, write.rgba);
+        for (const write of ${JSON.stringify(textures)}) api.fillBoundTexture(write.entity, write.component, write.field, write.rgba, write.uniform);
         for (const write of ${JSON.stringify(materials)}) api.writeBoundMaterialUniform(write.entity, write.component, write.field, write.name, write.value);
         await api.step(24, 1 / 60);
       })()`);

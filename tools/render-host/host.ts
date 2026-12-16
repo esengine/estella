@@ -950,11 +950,14 @@ const api = {
     },
 
     /** Replace the pixels behind an existing texture binding without assigning a new asset. */
-    fillBoundTexture(id: number, component: string, field: string, rgba: [number, number, number, number]): void {
+    fillBoundTexture(id: number, component: string, field: string, rgba: [number, number, number, number], uniform?: string): void {
         const type = getComponent(component);
         if (!app || !module || !type) throw new Error(`No component ${component} available for texture write`);
         const data = app.world.get(requireEntity(id), type) as Record<string, number>;
-        const handle = data[field];
+        // With `uniform`, the field holds a material and the write goes to the texture that material binds there: a map the
+        // shader reads as data is its own upload, apart from a colour field naming the same file.
+        const bound = uniform ? Material.getUniform(data[field], uniform) : undefined;
+        const handle = uniform ? (bound as { textureId?: number } | undefined)?.textureId ?? 0 : data[field];
         if (!handle) throw new Error(`${component}.${field} has no texture to fill`);
         const rm = module.getResourceManager();
         const size = rm.getTextureDimensions(handle);
