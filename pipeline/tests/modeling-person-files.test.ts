@@ -31,7 +31,11 @@ describe.skipIf(!findMakeHumanData())('a person\'s files', () => {
         expect(renderer('Body')).toMatchObject({ mesh: 'assets/people/mei.esmesh', material: 'assets/people/mei_skin.esmaterial', texture: 'assets/people/mei_skin.png', opaque: true });
         expect(renderer('Eyes')).toMatchObject({ mesh: 'assets/people/mei_eyes.esmesh', material: 'assets/people/mei_eye.esmaterial' });
         expect(renderer('Mouth').mesh).toBe('assets/people/mei_mouth.esmesh');
-        expect(renderer('Lashes').mesh).toBe('assets/people/mei_lashes.esmesh');
+        expect(renderer('Lashes')).toMatchObject({ mesh: 'assets/people/mei_lashes.esmesh', texture: 'assets/people/mei_lashes.png' });
+        // The lashes are cut into hairs by their picture's alpha.
+        expect(JSON.parse(text(made.files, 'mei_lashes.esmaterial')).properties.u_alphaCutoff).toBeGreaterThan(0);
+        const lashes = PNG.sync.read(Buffer.from(made.files.find((f) => f.name === 'mei_lashes.png')!.bytes));
+        expect(lashes.width).toBeGreaterThan(lashes.height);
         const skinMaterial = JSON.parse(text(made.files, 'mei_skin.esmaterial')) as { shader: string; properties: Record<string, unknown> };
         expect(skinMaterial.shader).toBe('builtin:skin');
         expect(skinMaterial.properties.u_ormMap).toBe('assets/people/mei_skin_surface.png');

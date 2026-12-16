@@ -166,6 +166,18 @@ describe.skipIf(!folder)('the skin\'s picture', () => {
         expect(at(tex, FACE_LANDMARKS.browMidL!)).toEqual([255, 0, 0]);
     });
 
+    it('smudges shadow under the eye only when asked, along the lower lid and not over the cheek', () => {
+        const positions = shapePositions(data, who);
+        const off = { strength: 0 };
+        const plain = { size: 1024, skin: [0.8, 0.65, 0.58] as [number, number, number], variation: 0, lips: off, blush: off, brows: off, liner: off, shadow: off };
+        const bare = paintSkin(data.base(), positions, plain);
+        const under = paintSkin(data.base(), positions, { ...plain, under: { color: [0.2, 0.1, 0.1], strength: 1 } });
+        expect(paintSkin(data.base(), positions, { ...plain, under: { strength: 0 } }).rgba).toEqual(bare.rgba);
+        expect(at(under, FACE_LANDMARKS.lidLowerL!)[0]).toBeLessThan(at(bare, FACE_LANDMARKS.lidLowerL!)[0]! - 40);
+        expect(at(under, FACE_LANDMARKS.cheekL!)).toEqual(at(bare, FACE_LANDMARKS.cheekL!));
+        expect(at(under, FACE_LANDMARKS.lidUpperL!)).toEqual(at(bare, FACE_LANDMARKS.lidUpperL!));
+    }, 60000);
+
     it('refuses a size that is not a picture\'s', () => {
         expect(() => paintSkin(data.base(), shapePositions(data, who), { size: 10 })).toThrow(/size 10 must be/);
     });

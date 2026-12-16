@@ -21,6 +21,7 @@ import { PERSON_TAGS, personData, personFaceVertices, personHeadVertices, person
 import { shapePositions } from '../people/personShape';
 import { paintSkin, poreNormals, type SkinPaint } from '../people/facePaint';
 import { eyeMaps } from '../people/eyeMaps';
+import { lashPicture } from '../people/lashPicture';
 import { faceFromMesh } from '../people/faceFromMesh';
 import { projectSkin } from '../people/faceProject';
 import { faceShadowMap } from '../people/faceShadow';
@@ -113,6 +114,9 @@ export async function personFiles(input: PersonFilesInput, stem: string, options
         { name: `${stem}_eye_depth.png`, bytes: png(256, 256, eye.depth), importer: DATA_MAP },
         { name: `${stem}_eye_normal.png`, bytes: png(256, 256, eye.normal), importer: DATA_MAP },
     ];
+    // The upper lashes are cards cut into hairs by this picture's alpha, not a solid strip.
+    const lashes = lashPicture(input.body.lashes?.density ?? 120);
+    files.push({ name: `${stem}_lashes.png`, bytes: png(lashes.width, lashes.height, lashes.rgba) });
 
     // The parts, each the whole person with all but its own faces taken away, so each is the same shape in the same place.
     const person = { op: 'person', ...body, painted: true };
@@ -122,7 +126,7 @@ export async function personFiles(input: PersonFilesInput, stem: string, options
         [stem, { version: 1, smoothAngle: 180, steps: [person, { op: 'delete', faces: { tag: [...BALL, ...MOUTH, 'lashes', 'lowerLashes'] } }] }],
         [`${stem}_eyes`, { version: 1, smoothAngle: 180, steps: [person, only(BALL)] }],
         [`${stem}_mouth`, { version: 1, smoothAngle: 180, material: { roughness: 0.35 }, steps: [{ op: 'person', ...body }, only(MOUTH)] }],
-        [`${stem}_lashes`, { version: 1, smoothAngle: 180, material: { roughness: 0.6 }, steps: [{ op: 'person', ...body }, only(['lashes'])] }],
+        [`${stem}_lashes`, { version: 1, smoothAngle: 180, material: { roughness: 0.6, alpha: 'cutout', cutoff: 0.35 }, steps: [{ op: 'person', ...body }, only(['lashes'])] }],
     ];
     for (const [name, source] of parts) {
         const made = await bakeModelFiles(source, name, options);
@@ -168,7 +172,7 @@ export async function personFiles(input: PersonFilesInput, stem: string, options
             part('eyes', 'Eyes', `${stem}_eyes`, `${stem}_eye.esmaterial`),
             // Shaded as the inside of a closed mouth is: lit as the face, teeth read as a white line between the lips.
             part('mouth', 'Mouth', `${stem}_mouth`, `${stem}_mouth.esmaterial`, { color: { r: 0.4, g: 0.36, b: 0.34, a: 1 } }),
-            part('lashes', 'Lashes', `${stem}_lashes`, `${stem}_lashes.esmaterial`, { color: { r: 0.12, g: 0.09, b: 0.08, a: 1 } }),
+            part('lashes', 'Lashes', `${stem}_lashes`, `${stem}_lashes.esmaterial`, { color: { r: 0.12, g: 0.09, b: 0.08, a: 1 }, texture: placed(`${stem}_lashes.png`) }),
         ],
     }) });
     notes.push('the person is in metres, 1.5 to 1.9 tall: in a scene whose unit is a centimetre, scale the prefab by 100. A light that shadows it wants a `shadowExtent` near the head\'s size for a portrait, or the nose\'s shadow breaks into blocks');

@@ -33,6 +33,8 @@ export interface SkinPaint {
     brows?: FaceLayer & { /** Millimetres thick where it starts; it thins to its tail. Default 3.4. */ thickness?: number; /** How far the tail runs past the corner of the eye, in millimetres. Default 7. */ tail?: number; /** How much it arches, in millimetres. Default 1. */ arch?: number; /** How far above the corner of the eye it starts, in millimetres. Default 11. */ height?: number; /** How far its inner end sits below that, in millimetres: a level or lowered brow. Default 1. */ slant?: number };
     liner?: FaceLayer & { /** Millimetres. Default 0.9. */ thickness?: number; /** How far the line runs out past the corner, in millimetres. Default 3. */ wing?: number };
     shadow?: FaceLayer;
+    /** Shadow smudged along the lower lash line, darkest under the outer half of the eye. Default off. */
+    under?: FaceLayer & { /** Millimetres it spreads below the lid. Default 2.5. */ width?: number };
     blush?: FaceLayer;
     /** The scalp under the hair, in the hair's own colour, so that a thin place in the hair shows hair and not skin. Painted on `scalpFaces`. */
     scalp?: FaceLayer;
@@ -97,6 +99,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
     const brows = { color: [0.2, 0.17, 0.16] as Rgb, strength: 0.85, thickness: 3.4, tail: 7, arch: 1, height: 11, slant: 1, ...paint.brows };
     const liner = { color: [0.1, 0.07, 0.07] as Rgb, strength: 0.85, thickness: 0.9, wing: 3, ...paint.liner };
     const shadow = { color: [0.62, 0.38, 0.36] as Rgb, strength: 0.3, ...paint.shadow };
+    const under = { color: [0.42, 0.28, 0.27] as Rgb, strength: 0, width: 2.5, ...paint.under };
     const blush = { color: [0.9, 0.52, 0.5] as Rgb, strength: 0.16, ...paint.blush };
     const lips = { color: [0.74, 0.36, 0.38] as Rgb, strength: 0.9, depth: 0.35, ...paint.lips };
 
@@ -177,6 +180,12 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
                 const [d, t] = nearCurve(x, py, eyeIn, [lidUp[0], lidUp[1] + 1.5 * mm], [eyeOut[0] + 4 * mm, eyeOut[1] + 2.5 * mm]);
                 const above = py > lidLow[1] ? 1 : 0;
                 lay(shadow.color, shadow.strength * above * (1 - smooth(1 * mm, 6.5 * mm, d)) * (0.45 + 0.55 * t));
+            }
+            // Under the eye: a smudge along the lower lash line, fading downward, strongest under the outer half.
+            if (under.strength > 0) {
+                const [d, t] = nearCurve(x, py, [eyeIn[0] + 1 * mm, eyeIn[1]], [lidLow[0], lidLow[1] - 0.4 * mm], [eyeOut[0] + 1.5 * mm, eyeOut[1] + 0.3 * mm]);
+                const below = py < lidLow[1] + 0.6 * mm || t > 0.85 ? 1 : 0;
+                lay(under.color, under.strength * below * (1 - smooth(0.4 * mm, under.width * mm, d)) * (0.35 + 0.65 * smooth(0.15, 0.7, t)) * (t >= 0.999 ? 0 : 1));
             }
             // The line along the upper lid, thickening outward and running on into a wing.
             if (liner.strength > 0) {

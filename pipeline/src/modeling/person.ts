@@ -27,6 +27,8 @@ export interface PersonParams extends Omit<PersonShape, 'origin'> {
     lips?: readonly number[];
     /** The skin takes its colour from a picture laid out as the template maps it (people/facePaint.ts), and is white under it; the eyes are white too, for the Eye shader to draw. */
     painted?: boolean;
+    /** The upper lashes: `length` times the template's (default 1), `lift` in millimetres the tips curl up by (default 0), `flare` how much longer they grow toward the outer corner, 0..1 (default 0), and `density` how many hairs the picture they are cut from has across the lid (default 120; person_write draws it). */
+    lashes?: { length?: number; lift?: number; flare?: number; density?: number };
     tag?: string;
 }
 
@@ -186,6 +188,8 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
         for (const v of vertices) r = Math.max(r, Math.hypot(positions[v * 3]! - c[0], positions[v * 3 + 1]! - c[1], positions[v * 3 + 2]! - c[2]));
         eyes.set(group, { c, r });
     }
+    const lashUv = lashLayout(base, positions, eyes);
+    longLashes(base, positions, eyes, p.lashes);
     const put = (loop: readonly number[], tag: string, color: readonly [number, number, number, number], extra: Partial<Face> = {}): void => {
         out.faces.push({ v: loop.map(at), tag: p.tag ?? tag, color, smooth: true, ...extra });
     };
@@ -217,11 +221,71 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
         } else if (face.group === 'helper-upper-teeth' || face.group === 'helper-lower-teeth') put(face.v, 'teeth', colour(undefined, TEETH), { roughness: 0.25 });
         else if (face.group === 'helper-tongue') put(face.v, 'tongue', colour(undefined, TONGUE));
         // The lower lashes are their own tag: drawn solid, with no picture to cut them into hairs, they are a dark rim under the eye.
-        else if (face.group.includes('eyelashes')) put(face.v, face.group.endsWith('-1') ? 'lowerLashes' : 'lashes', colour(undefined, LASHES));
+        else if (face.group.includes('eyelashes')) {
+            const upper = !face.group.endsWith('-1');
+            put(face.v, upper ? 'lashes' : 'lowerLashes', colour(undefined, LASHES), upper ? { cornerUvs: face.v.map((v) => lashUv.get(v) ?? [0, 0]) } : {});
+        }
     }
     const top = out.positions.slice(mesh.positions.length).reduce((h, q) => Math.max(h, q[1]), 0);
     out.notes = [`person: ${top.toFixed(3)} m tall`];
     return out;
+}
+
+/**
+ * Where each upper lash vertex is on the picture its hairs are cut from (people/lashPicture.ts): u along the lid from the
+ * inner corner to the outer, v from the root to the tip. Read before the lashes are grown, so a longer lash stretches the
+ * same hairs.
+ */
+function lashLayout(base: ReturnType<MakeHumanData['base']>, positions: Float32Array, eyes: ReadonlyMap<string, { c: Vec3; r: number }>): Map<number, readonly [number, number]> {
+    const out = new Map<number, readonly [number, number]>();
+    for (const side of ['l', 'r'] as const) {
+        const vertices = base.groups.get(`helper-${side}-eyelashes-2`), eye = eyes.get(`helper-${side}-eye`);
+        if (!vertices || !eye) continue;
+        const { c } = eye;
+        const far = (v: number): number => Math.hypot(positions[v * 3]! - c[0], positions[v * 3 + 1]! - c[1], positions[v * 3 + 2]! - c[2]);
+        let root = Infinity, tip = 0, inner = Infinity, outer = -Infinity;
+        for (const v of vertices) {
+            const d = far(v), across = Math.abs(positions[v * 3]!);
+            root = Math.min(root, d); tip = Math.max(tip, d); inner = Math.min(inner, across); outer = Math.max(outer, across);
+        }
+        const reach = Math.max(tip - root, 1e-6), span = Math.max(outer - inner, 1e-6);
+        for (const v of vertices) out.set(v, [(Math.abs(positions[v * 3]!) - inner) / span, (far(v) - root) / reach]);
+    }
+    return out;
+}
+
+/**
+ * Grows the upper lashes in @p positions: each vertex moves out from its eye's middle, keeping its root on the lid, so a
+ * lash `length` times as long leaves the same way the template's does; `lift` curls the tips up, most at the ends, and
+ * `flare` lengthens them toward the outer corner, where a made-up eye's lashes are longest.
+ */
+function longLashes(base: ReturnType<MakeHumanData['base']>, positions: Float32Array, eyes: ReadonlyMap<string, { c: Vec3; r: number }>, lashes: PersonParams['lashes']): void {
+    if (!lashes) return;
+    const length = lashes.length ?? 1, lift = (lashes.lift ?? 0) * 0.001, flare = lashes.flare ?? 0;
+    if (!(length > 0)) throw new Error(`lashes.length ${length} must be above 0`);
+    if (!(flare >= 0 && flare <= 1)) throw new Error(`lashes.flare ${flare} must be 0..1`);
+    if (length === 1 && lift === 0 && flare === 0) return;
+    for (const side of ['l', 'r'] as const) {
+        const vertices = base.groups.get(`helper-${side}-eyelashes-2`), eye = eyes.get(`helper-${side}-eye`);
+        if (!vertices || !eye) continue;
+        const { c } = eye;
+        const far = (v: number): number => Math.hypot(positions[v * 3]! - c[0], positions[v * 3 + 1]! - c[1], positions[v * 3 + 2]! - c[2]);
+        let root = Infinity, tip = 0, inner = Infinity, outer = -Infinity;
+        for (const v of vertices) {
+            const d = far(v);
+            root = Math.min(root, d); tip = Math.max(tip, d);
+            const across = Math.abs(positions[v * 3]!);
+            inner = Math.min(inner, across); outer = Math.max(outer, across);
+        }
+        const reach = Math.max(tip - root, 1e-6), span = Math.max(outer - inner, 1e-6);
+        for (const v of vertices) {
+            const d = far(v), out = (d - root) / reach;
+            const toward = (Math.abs(positions[v * 3]!) - inner) / span;
+            const grown = root + (d - root) * length * (1 + flare * toward * toward);
+            for (let k = 0; k < 3; k++) positions[v * 3 + k] = c[k]! + (positions[v * 3 + k]! - c[k]!) * (grown / d);
+            positions[v * 3 + 1] = positions[v * 3 + 1]! + lift * out * out;
+        }
+    }
 }
 
 /**
