@@ -198,7 +198,7 @@ async function collectSideModules(
  */
 /** The packaged fields minus what a playable's host cannot serve. */
 function playableRuntimeFields(rc: Parameters<typeof packagedRuntimeFields>[0]) {
-    const { renderBackend: _glOnly, ...rest } = packagedRuntimeFields(rc);
+    const { renderBackend: _glOnly, ...rest } = packagedRuntimeFields(rc, 'playable');
     return rest;
 }
 

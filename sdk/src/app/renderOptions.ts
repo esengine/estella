@@ -82,6 +82,6 @@ export function applyAppOptions(app: App, options: RenderOptions | undefined): v
         app.insertResource(ScreenScaling, { ...options.screenFit });
     }
     // A block with no level in it (a build carrying only its delivery choices) has named none either.
-    const mode = options?.quality?.mode ?? defaultQualityMode(getPlatform().isHandheld?.() ?? false);
+    const mode = options?.quality?.mode ?? defaultQualityMode(getPlatform().isHandheld?.() ?? false, options?.quality?.handheldMode);
     if (options?.quality || mode !== 'off') installQuality(app, { ...options?.quality, mode }, options?.msaaSamples ?? 4);
 }

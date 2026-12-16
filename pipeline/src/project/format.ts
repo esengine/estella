@@ -22,9 +22,9 @@ import { IDENT_MAX_MS, IDENT_MIN_MS, SPLASH_FADE_MAX_MS } from '../../../sdk/src
 import { parseSkinningConfig, type SkinningConfig } from './skinning';
 import {
   parseAudioProjectConfig, parseQualityConfig, parseRuntimeBuildConfig, physics3DPluginConfigOf, THEME_COLOR_ROLES,
-  type AudioProjectConfig, type Physics3DWorldConfig, type QualityConfig, type RuntimeBuildConfig,
+  type AudioProjectConfig, type Physics3DWorldConfig, type QualityConfig, type QualityMode, type RuntimeBuildConfig,
 } from 'esengine';
-import { normalizePlatform, type ExportPlatform } from './platforms';
+import { DELIVERY_TARGETS, normalizePlatform, type DeliveryTarget, type ExportPlatform } from './platforms';
 import { cspConnectSources } from '../export/cspConnect';
 import { parseProjectTools, type ProjectTools } from '../tools/projectTools';
 import { parseProjectServer, type ProjectServer } from './serverConfig';
@@ -199,7 +199,7 @@ export interface ProjectFeatures {
      *  what a browser gives its own drawing buffer. Clamped by what the device
      *  supports. A low-end target turns this down; nothing else should. */
     msaa?: 1 | 2 | 4 | 8;
-    quality?: QualityConfig;
+    quality?: ProjectQuality;
     /** GPU backend a shipped build asks for. 'webgpu' takes it where the machine
      *  serves one and falls back to WebGL2 where it does not, so a project can
      *  opt in without giving up the browsers that have neither. Absent ⇒ WebGL2,
@@ -769,11 +769,63 @@ const versionNum = (v: string): number => {
 };
 
 /** Keep device and export defaults unresolved while a quality setting lives in the project file. */
-export function parseProjectQuality(value: unknown): QualityConfig {
-  const quality = parseQualityConfig(value);
-  const source = value as QualityConfig | null | undefined;
+/** The quality choices a project makes per delivery target. */
+export interface TargetQuality {
+  /** The level a phone or tablet runs when the project names none. */
+  handheldMode?: QualityMode;
+  /** Compile shaders in parallel and draw each material once its program is ready. */
+  asyncShaderCompile?: boolean;
+}
+
+/** The project's quality block: what every build runs, plus what differs by target. */
+export interface ProjectQuality extends QualityConfig {
+  targets?: Partial<Record<DeliveryTarget, TargetQuality>>;
+}
+
+/**
+ * What each target runs when the project says nothing, shown as the defaults of the per-target rows in Project Settings. A phone in a browser or a
+ * native app runs medium; a mini-game host keeps its full picture (its water already runs the low profile). Background compilation is on in a
+ * browser, where KHR_parallel_shader_compile hides a link, and off where the host links synchronously anyway.
+ */
+export const TARGET_QUALITY_DEFAULTS: Readonly<Record<DeliveryTarget, Required<TargetQuality>>> = {
+  web: { handheldMode: 'medium', asyncShaderCompile: true },
+  playable: { handheldMode: 'medium', asyncShaderCompile: false },
+  minigame: { handheldMode: 'off', asyncShaderCompile: false },
+  native: { handheldMode: 'medium', asyncShaderCompile: false },
+};
+
+/**
+ * One target's quality choices: its own, else the project-wide value an older project wrote, else the target's default. With no target, the
+ * project-wide answer alone, for a caller that ships nowhere.
+ */
+export function targetQualityOf(quality: ProjectQuality | undefined, target: DeliveryTarget | undefined): TargetQuality {
+  const own = target ? quality?.targets?.[target] : undefined;
+  const fallback: TargetQuality = target ? TARGET_QUALITY_DEFAULTS[target] : {};
+  const handheldMode = own?.handheldMode ?? quality?.handheldMode ?? fallback.handheldMode;
+  const asyncShaderCompile = own?.asyncShaderCompile ?? quality?.asyncShaderCompile ?? fallback.asyncShaderCompile;
+  return {
+    ...(handheldMode !== undefined ? { handheldMode } : {}),
+    ...(asyncShaderCompile !== undefined ? { asyncShaderCompile } : {}),
+  };
+}
+
+const QUALITY_MODES: readonly string[] = ['off', 'auto', 'low', 'medium', 'high'];
+
+export function parseProjectQuality(value: unknown): ProjectQuality {
+  const quality: ProjectQuality = parseQualityConfig(value);
+  const source = value as ProjectQuality | null | undefined;
   if (source?.mode !== quality.mode) delete quality.mode;
   if (typeof source?.asyncShaderCompile !== 'boolean') delete quality.asyncShaderCompile;
+  const targets: NonNullable<ProjectQuality['targets']> = {};
+  for (const target of DELIVERY_TARGETS) {
+    const raw = source?.targets?.[target];
+    if (!raw || typeof raw !== 'object') continue;
+    const own: TargetQuality = {};
+    if (QUALITY_MODES.includes(raw.handheldMode as string)) own.handheldMode = raw.handheldMode;
+    if (typeof raw.asyncShaderCompile === 'boolean') own.asyncShaderCompile = raw.asyncShaderCompile;
+    if (Object.keys(own).length > 0) targets[target] = own;
+  }
+  if (Object.keys(targets).length > 0) quality.targets = targets;
   return quality;
 }
 

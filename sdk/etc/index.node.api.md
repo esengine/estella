@@ -9818,6 +9818,7 @@ uniform: QualityEffectUniform | undefined
 asyncShaderCompile: boolean | undefined
 deviceRules: DeviceQualityRule[] | undefined
 dynamicResolution: boolean | undefined
+handheldMode: QualityMode | undefined
 mode: QualityMode | undefined
 power: PowerPolicy | undefined
 prewarmShaders: boolean | undefined
@@ -18048,7 +18049,7 @@ PluralSelector
 
 ## defaultQualityMode — function @experimental
 ```
-(handheld: boolean): QualityMode
+(handheld: boolean, handheldMode?: QualityMode): QualityMode
 ```
 
 ## defaultQualityProfile — function @experimental

@@ -43,6 +43,8 @@ export interface QualityPreferences extends QualitySettingPreferences {
 /** @experimental */
 export interface QualityConfig {
     mode?: QualityMode;
+    /** The level a phone or tablet runs when `mode` names none. Absent: medium. A desktop runs unmanaged (`off`) then. */
+    handheldMode?: QualityMode;
     targetFps?: number;
     dynamicResolution?: boolean;
     /**
@@ -98,12 +100,12 @@ function finite(value: unknown, fallback: number, min: number, max: number): num
 }
 
 /**
- * The level a project gets that names none. A phone or tablet takes medium: all of a level's picture at a fraction of the cost (a full-screen sea on a
- * Snapdragon 8 Elite is 25.7 ms a frame as authored and 9.0 at medium, mostly by leaving four samples behind). Elsewhere nothing is managed. Naming a
- * level, `off` among them, always wins.
+ * The level a project gets that names none: on a phone or tablet its `handheldMode`, medium when it says nothing (all of a level's picture at a
+ * fraction of the cost: a full-screen sea on a Snapdragon 8 Elite is 25.7 ms a frame as authored and 9.0 at medium, mostly by leaving four samples
+ * behind). Elsewhere nothing is managed. Naming a level, `off` among them, always wins.
  */
-export function defaultQualityMode(handheld: boolean): QualityMode {
-    return handheld ? 'medium' : 'off';
+export function defaultQualityMode(handheld: boolean, handheldMode?: QualityMode): QualityMode {
+    return handheld ? (handheldMode ?? 'medium') : 'off';
 }
 
 /** @experimental */
@@ -118,6 +120,8 @@ export function parseQualityConfig(value: unknown): QualityConfig {
         prewarmShaders: raw.prewarmShaders === true,
         renderOnDemand: raw.renderOnDemand === true,
         waitForGpu: raw.waitForGpu === true,
+        ...(raw.handheldMode === 'auto' || raw.handheldMode === 'off' || LEVELS.includes(raw.handheldMode as QualityLevel)
+            ? { handheldMode: raw.handheldMode as QualityMode } : {}),
         renderOnDemandTail: finite(raw.renderOnDemandTail, 30, 1, 600),
         prewarmTimeoutMs: finite(raw.prewarmTimeoutMs, 30000, 1000, 600000),
     };

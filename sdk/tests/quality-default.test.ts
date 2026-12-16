@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { QualityController, defaultQualityMode, defaultQualityProfile } from '../src/render/quality';
+import { QualityController, defaultQualityMode, defaultQualityProfile, parseQualityConfig } from '../src/render/quality';
+import { MiniGamePlatformAdapter } from '../src/platform/minigame/adapter';
 import { browserIsHandheld } from '../src/platform/web';
 import { withReducedDynamicGI, withTemporalAntialiasing } from '../src/postprocess/volumeSystem';
 import type { PostProcessAPI } from '../src/postprocess/PostProcessAPI';
@@ -12,6 +13,22 @@ describe('the level a project gets that names none', () => {
         expect(defaultQualityMode(false)).toBe('off');
         expect(new QualityController({ mode: defaultQualityMode(true) }).report().level).toBe('medium');
         expect(new QualityController({ mode: defaultQualityMode(false) }).enabled).toBe(false);
+    });
+
+    it('is the level the project set for phones, where it set one', () => {
+        expect(defaultQualityMode(true, 'off')).toBe('off');
+        expect(defaultQualityMode(true, 'low')).toBe('low');
+        expect(defaultQualityMode(false, 'low')).toBe('off');
+        expect(parseQualityConfig({ handheldMode: 'high' }).handheldMode).toBe('high');
+        expect(parseQualityConfig({ handheldMode: 'ultra' })).not.toHaveProperty('handheldMode');
+    });
+
+    it('tells a mini-game phone from the same game in a desktop client', () => {
+        const host = (platform: string) => new MiniGamePlatformAdapter({
+            id: 'wechat', global: { getSystemInfoSync: () => ({ platform }) },
+        } as never);
+        expect(['ios', 'android', 'ohos'].map((p) => host(p).isHandheld())).toEqual([true, true, true]);
+        expect(['windows', 'mac', 'devtools'].map((p) => host(p).isHandheld())).toEqual([false, false, false]);
     });
 
     it('tells a handheld browser, an iPad that says it is a Mac among them', () => {

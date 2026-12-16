@@ -14,7 +14,8 @@ import {
   DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, runtimeConfigOf, withAudioLoadTypes,
 } from '../src/project/runtimeConfig';
 import { importerDefaults } from '../src/project/importSettings';
-import { parseManifest } from '../src/project/format';
+import { DELIVERY_TARGETS, deliveryTargetOf } from '../src/project/platforms';
+import { parseManifest, TARGET_QUALITY_DEFAULTS, targetQualityOf } from '../src/project/format';
 import { audioLoadTypeOf } from '../src/assets/audioCook';
 
 describe('runtimeConfigOf', () => {
@@ -217,9 +218,11 @@ describe('Web shader compilation through a saved project', () => {
   it('enables compilation for a Web export without selecting a device tier or enabling warm-up', () => {
     for (const rc of [DEFAULT_RUNTIME_CONFIG, reopened({}), reopened({ targetFps: 30 })]) {
       expect(packagedRuntimeFields(rc, 'web').quality).toEqual({ asyncShaderCompile: true });
-      for (const target of ['desktop', 'android', 'wechat', 'playable']) {
+      for (const target of ['desktop', 'android', 'playable']) {
         expect(packagedRuntimeFields(rc, target).quality).toBeUndefined();
       }
+      // A mini-game phone runs its full picture unless the project picks a level for it: that is shipped, as the runtime's own answer is medium.
+      expect(packagedRuntimeFields(rc, 'wechat').quality).toEqual({ handheldMode: 'off' });
     }
     const settings = packagedRuntimeFields(reopened({ prewarmShaders: true }), 'web').quality;
     expect(settings).toMatchObject({ asyncShaderCompile: true, prewarmShaders: true });
@@ -279,5 +282,47 @@ describe('the runtime tuning', () => {
   it('drops a field of the wrong type instead of inventing a value', () => {
     const rc = runtimeConfigOf({ features: { runtime: { maxDeltaTime: '1', defaultFontFamily: 5, sceneTransitionColor: 'red' } as never } });
     expect(rc.runtime).toEqual({});
+  });
+});
+
+/**
+ * What differs by where a package runs is a setting with a column per target, each showing its default: a rule in the
+ * export that only its description named was a setting nobody could see or change per target.
+ */
+describe('the quality choices a project makes per target', () => {
+  function reopened(quality: Record<string, unknown>) {
+    const manifest = parseManifest({ name: 'Targets', features: { rendering: { quality } } });
+    return runtimeConfigOf(parseManifest(JSON.parse(JSON.stringify(manifest))));
+  }
+
+  it('reach the package of their own target and no other, through saving and reopening', () => {
+    const rc = reopened({ targets: { minigame: { handheldMode: 'medium', asyncShaderCompile: true }, web: { asyncShaderCompile: false } } });
+    expect(packagedRuntimeFields(rc, 'wechat').quality).toEqual({ asyncShaderCompile: true });
+    expect(packagedRuntimeFields(rc, 'web').quality).toEqual({ asyncShaderCompile: false });
+    expect(packagedRuntimeFields(rc, 'android').quality).toBeUndefined();
+  });
+
+  it('take each target\'s default where the project says nothing, the defaults the settings rows show', () => {
+    for (const target of DELIVERY_TARGETS) {
+      expect(targetQualityOf(undefined, target)).toEqual(TARGET_QUALITY_DEFAULTS[target]);
+    }
+    expect(targetQualityOf({ targets: { native: { handheldMode: 'low' } } }, 'native'))
+      .toEqual({ handheldMode: 'low', asyncShaderCompile: false });
+  });
+
+  it('read a project-wide value an older project wrote as every target\'s, below a target\'s own', () => {
+    const quality = { asyncShaderCompile: false, targets: { playable: { asyncShaderCompile: true } } };
+    expect(targetQualityOf(quality, 'web').asyncShaderCompile).toBe(false);
+    expect(targetQualityOf(quality, 'playable').asyncShaderCompile).toBe(true);
+  });
+
+  it('drop what no target means', () => {
+    expect(reopened({ targets: { web: { handheldMode: 'ultra', asyncShaderCompile: 'yes' }, moon: { handheldMode: 'low' } } }).quality)
+      .not.toHaveProperty('targets');
+  });
+
+  it('name the target each platform packages for', () => {
+    expect(['web', 'playable', 'wechat', 'huawei', 'android', 'desktop'].map(deliveryTargetOf))
+      .toEqual(['web', 'playable', 'minigame', 'minigame', 'native', 'native']);
   });
 });

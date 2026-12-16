@@ -296,6 +296,7 @@ const BLOCKS = [
       targetFps: { ui: 'project.rendering.qualityTargetFps' },
       dynamicResolution: { ui: 'project.rendering.dynamicResolution' },
       asyncShaderCompile: { ui: 'project.rendering.quality.asyncShaderCompile' },
+      handheldMode: { ui: 'project.rendering.quality.handheldMode' },
       prewarmShaders: { ui: 'project.rendering.quality.prewarmShaders' },
       prewarmTimeoutMs: { ui: 'project.rendering.quality.prewarmTimeoutMs' },
       renderOnDemand: { ui: 'project.rendering.quality.renderOnDemand' },

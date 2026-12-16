@@ -66,6 +66,17 @@ export function isNativePlatform(platform: ExportPlatform): platform is NativePl
 export const MINIGAME_PLATFORMS = ['wechat', 'douyin', 'kuaishou', 'bilibili', 'quickgame', 'alipay', 'huawei'] as const;
 export type MiniGamePlatform = (typeof MINIGAME_PLATFORMS)[number];
 
+/** Where a package runs, for the settings that differ by it: a browser page (Web and editor Play), a playable ad, a mini-game host, or a native app. */
+export type DeliveryTarget = 'web' | 'playable' | 'minigame' | 'native';
+export const DELIVERY_TARGETS: readonly DeliveryTarget[] = ['web', 'playable', 'minigame', 'native'];
+
+export function deliveryTargetOf(platform: ExportPlatform | undefined): DeliveryTarget {
+    if (platform === 'playable') return 'playable';
+    if (platform !== undefined && isNativePlatform(platform)) return 'native';
+    if ((MINIGAME_PLATFORMS as readonly string[]).includes(platform ?? '')) return 'minigame';
+    return 'web';
+}
+
 /**
  * Which engine build a web-runtime target packages: the browser one, the
  * CommonJS mini-game one, or that one again without wasm SIMD — for the

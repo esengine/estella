@@ -658,7 +658,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // field the runtime is guaranteed to ignore.
   const runtime = opts.runtime ?? DEFAULT_RUNTIME_CONFIG;
   const { renderBackend: _webgpuNotHere, ...packaged } =
-    packagedRuntimeFields(withAudioLoadTypes(forTargetModules(runtime, moduleChoiceMap), cook.audioLoadTypes, cook.audioEncoded));
+    packagedRuntimeFields(withAudioLoadTypes(forTargetModules(runtime, moduleChoiceMap), cook.audioLoadTypes, cook.audioEncoded), undefined, 'minigame');
   const themeColors = packaged.uiThemeColors;
   const runtimeArgs = Object.entries(packaged)
     .map(([k, v]) => (k === 'uiThemeColors'

@@ -7590,6 +7590,7 @@ fileExists: (path: string) => Promise<boolean>
 getStorageItem: (key: string) => string | null
 hasCacheStorage: () => boolean
 instantiateWasm: (pathOrBuffer: string | ArrayBuffer, imports: WebAssembly.Imports) => Promise<WasmInstantiateResult>
+isHandheld: () => boolean
 language: () => string
 listCacheFiles: () => Promise<{ name: string; size: number; lastAccess: number; }[]>
 loadImagePixels: (path: string, maxEdge?: number) => Promise<ImageLoadResult>
@@ -10128,6 +10129,7 @@ uniform: QualityEffectUniform | undefined
 asyncShaderCompile: boolean | undefined
 deviceRules: DeviceQualityRule[] | undefined
 dynamicResolution: boolean | undefined
+handheldMode: QualityMode | undefined
 mode: QualityMode | undefined
 power: PowerPolicy | undefined
 prewarmShaders: boolean | undefined
@@ -18332,7 +18334,7 @@ PluralSelector
 
 ## defaultQualityMode — function @experimental
 ```
-(handheld: boolean): QualityMode
+(handheld: boolean, handheldMode?: QualityMode): QualityMode
 ```
 
 ## defaultQualityProfile — function @experimental

@@ -645,6 +645,15 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         }
     }
 
+    /** A phone or tablet host; the same mini-game opened in a PC or Mac client is not. */
+    isHandheld(): boolean {
+        try {
+            return /^(ios|android|ohos|harmony)/i.test(this.g_.getSystemInfoSync?.()?.platform ?? '');
+        } catch {
+            return false;
+        }
+    }
+
     deviceQualityInfo(): { model?: string; memoryGB?: number } {
         try {
             const info = this.g_.getDeviceInfo?.() ?? this.g_.getSystemInfoSync?.();

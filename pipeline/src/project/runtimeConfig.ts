@@ -31,8 +31,8 @@ import type {
   AudioProjectConfig, PackagedGameConfig, Physics2DPluginConfig, Physics3DWorldConfig, QualityConfig, RuntimeBuildConfig,
 } from 'esengine';
 import { moduleChoices } from '../bundle/engineInstalls';
-import { parseProjectQuality, resolveScreenFit, SORTING_LAYER_COUNT, type ModuleChoice, type ProjectFeatures, type ProjectManifest, type ProjectPackaging, type WebpImages } from './format';
-import type { ExportPlatform } from './platforms';
+import { parseProjectQuality, resolveScreenFit, SORTING_LAYER_COUNT, targetQualityOf, type ModuleChoice, type ProjectFeatures, type ProjectManifest, type ProjectPackaging, type ProjectQuality, type WebpImages } from './format';
+import { deliveryTargetOf, type DeliveryTarget, type ExportPlatform } from './platforms';
 import { skinCacheOf, isDefaultSkinCache } from './skinning';
 import type { SkinCacheConfig } from '../../../sdk/src/render/skinCache';
 
@@ -91,8 +91,8 @@ export interface RuntimeProjectConfig {
   msaaSamples: number;
   /** The compute skin cache (Project Settings > Rendering > Skinning). */
   skinCache: SkinCacheConfig;
-  /** The shader compilation default depends on the export platform. An explicit boolean takes precedence. */
-  quality: QualityConfig;
+  /** The quality block; what differs by delivery target is resolved per package (`targetQualityOf`). */
+  quality: ProjectQuality;
   /** Whether the project names a level, `off` among them. One that names none takes the device's default (see `defaultQualityMode`). */
   qualityModeNamed: boolean;
   /** GPU backend the build asks for; 'webgl2' is the default. Boot-fixed, and a
@@ -244,10 +244,22 @@ export type PackagedRuntimeFields = Pick<
  * list, which is what makes "the export forgot a setting" impossible to write
  * rather than merely unlikely.
  */
-export function packagedRuntimeFields(rc: RuntimeProjectConfig, platform?: ExportPlatform): PackagedRuntimeFields {
+export function packagedRuntimeFields(
+  rc: RuntimeProjectConfig, platform?: ExportPlatform,
+  deliveryTarget: DeliveryTarget | undefined = platform === undefined ? undefined : deliveryTargetOf(platform),
+): PackagedRuntimeFields {
   // An unnamed level lets the device choose its tier. Shader compilation is a separate export setting.
   const declared = rc.qualityModeNamed ? rc.quality : qualityShips(rc.quality) ? withoutMode(rc.quality) : undefined;
-  const quality = platform === 'web' ? { ...declared, asyncShaderCompile: rc.quality.asyncShaderCompile ?? true } : declared;
+  const { targets: _perTarget, handheldMode: _handheld, asyncShaderCompile: _async, ...shared } = declared ?? {};
+  const target = targetQualityOf(rc.quality, deliveryTarget);
+  const own = {
+    // Off is the runtime's own answer, but a project that said it keeps it said.
+    ...(target.asyncShaderCompile || said(rc.quality, deliveryTarget) || (declared && target.asyncShaderCompile !== undefined)
+      ? { asyncShaderCompile: target.asyncShaderCompile } : {}),
+    // The runtime's own answer is medium; a target that says otherwise ships it.
+    ...(target.handheldMode !== undefined && target.handheldMode !== 'medium' ? { handheldMode: target.handheldMode } : {}),
+  };
+  const quality: QualityConfig | undefined = declared || Object.keys(own).length > 0 ? { ...shared, ...own } : undefined;
   return {
     ...(rc.ySortLayers ? { ySortLayers: rc.ySortLayers } : {}),
     ...(rc.depthLayers ? { depthLayers: rc.depthLayers } : {}),
@@ -284,7 +296,12 @@ export function packagedRuntimeFields(rc: RuntimeProjectConfig, platform?: Expor
   };
 }
 
-function withoutMode(quality: QualityConfig): QualityConfig {
+/** Whether the project itself chose background compilation for this target, rather than taking its default. */
+function said(quality: ProjectQuality, target: DeliveryTarget | undefined): boolean {
+  return (target ? quality.targets?.[target]?.asyncShaderCompile : undefined) !== undefined || quality.asyncShaderCompile !== undefined;
+}
+
+function withoutMode(quality: ProjectQuality): ProjectQuality {
   const { mode: _unnamed, ...rest } = quality;
   return rest;
 }
