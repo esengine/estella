@@ -4,7 +4,7 @@
 // Two screens read this list — a web page's overlay and a mini-game's host
 // indicator — and they are only comparable while both read the same one.
 import { describe, it, expect } from 'vitest';
-import { BOOT_STAGES, BOOT_TOTAL, bootPercent, bootSays, type BootStage } from '../src/runtime/bootStages';
+import { BOOT_STAGES, BOOT_TOTAL, bootPercent, type BootStage } from '../src/runtime/bootStages';
 
 const ids = BOOT_STAGES.map((s) => s.id) as BootStage[];
 
@@ -28,17 +28,6 @@ describe('the boot a package reports', () => {
         // through the longest leg of a cold start.
         const engine = BOOT_STAGES.find((s) => s.id === 'engine');
         expect(engine!.weight / BOOT_TOTAL).toBeGreaterThan(1 / BOOT_STAGES.length);
-    });
-
-    it('says what it is about to do, not what it just did', () => {
-        expect(bootSays([])).toBe(BOOT_STAGES[0].says);
-        expect(bootSays(['config'])).toBe(BOOT_STAGES[1].says);
-    });
-
-    it('says the last stage once everything is done, rather than nothing', () => {
-        // A host that finished has an indicator up for one more moment; blank
-        // there reads as a boot that lost track of itself.
-        expect(bootSays(ids)).toBe(BOOT_STAGES[BOOT_STAGES.length - 1].says);
     });
 
     it('ignores a repeated stage, so a retried leg cannot overcount', () => {

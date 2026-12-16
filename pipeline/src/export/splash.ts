@@ -53,9 +53,9 @@ export interface SplashLook {
   identMs?: number;
   /** How long the start screen takes to fade out, in ms; 0 cuts. */
   fadeMs?: number;
-  /** CSS colour of the title, the bar and the loading label. */
+  /** CSS colour of the title, the bar and the loading line. */
   textColor?: string;
-  /** One line shown for the whole load, in place of the engine's English stage labels. */
+  /** One line under the bar for the whole load; absent, the screen carries no words of the engine's. */
   loadingText?: string;
   scriptElsewhere?: boolean;
   /**
@@ -63,6 +63,8 @@ export interface SplashLook {
    * page and nothing else: what the project did not make, the preview does not add.
    */
   shown?: boolean;
+  /** Markup of the project's own start screen, in place of everything here. */
+  own?: string;
 }
 
 /**
@@ -116,12 +118,12 @@ export const escapeHtml = (text: string): string =>
 /** The start screen's markup — no script of its own, so the page adds no CSP hash.
  *  `minMs` rides on a data attribute for the same reason. */
 export function splashHtml(title: string, look: SplashLook = {}): string {
+  if (look.own !== undefined) return look.own;
   if (look.shown === false) return '';
   const marked = look.engineMark !== false;
   const safe = escapeHtml(title);
   const hold = (look.minMs ? ` data-min-ms="${Math.round(look.minMs)}"` : '') + (marked ? ` data-ident-ms="${look.identMs ?? IDENT_MS}"` : '')
-    + (look.fadeMs !== undefined ? ` data-fade-ms="${Math.round(look.fadeMs)}"` : '')
-    + (look.loadingText ? ` data-loading="${escapeHtml(look.loadingText)}"` : '');
+    + (look.fadeMs !== undefined ? ` data-fade-ms="${Math.round(look.fadeMs)}"` : '');
   // A game with a logo shows the logo; the title is then the alt text rather
   // than a second heading saying the same thing.
   const mark = look.logo
@@ -131,7 +133,7 @@ export function splashHtml(title: string, look: SplashLook = {}): string {
     + mark
     + (marked ? `<canvas id="${MARK}" role="img" aria-label="Estella"></canvas>` : '')
     + `<div class="es-splash-track"><div id="${BAR}"></div></div>`
-    + `<div id="${LABEL}">${look.loadingText ? escapeHtml(look.loadingText) : `${BOOT_STAGES[0].says}…`}</div>`
+    + (look.loadingText ? `<div id="${LABEL}">${escapeHtml(look.loadingText)}</div>` : '')
     + '</div>'
     + (marked && !look.scriptElsewhere ? `<script>${MARK_SCRIPT}</script>` : '');
 }
@@ -144,8 +146,8 @@ export interface Splash {
    *  `engine` alone is 40 of the 100, so a bar that only moves on completion
    *  stands still for most of a cold start. */
   within(stage: BootStage, fraction: number): void;
-  /** The boot is in a stretch nothing measures: the track shows it is alive, and the label says `says` if given. */
-  busy(says?: string): void;
+  /** The boot is in a stretch nothing measures: the track shows it is alive. */
+  busy(): void;
   gone(): Promise<void>;
   /** Fade out and remove. Safe to call twice. */
   done(): void;
@@ -184,9 +186,6 @@ export function attachSplash(doc: Document = document, weights: Partial<Record<B
   const total = BOOT_STAGES.reduce((n, s) => n + weightOf(s.id), 0) || BOOT_TOTAL;
   const root = doc.getElementById(ROOT);
   const bar = root && doc.getElementById(BAR);
-  const label = root && doc.getElementById(LABEL);
-  /** The project's own loading line holds: no stage writes over it. */
-  const fixedLabel = root?.hasAttribute('data-loading') === true;
   const headless = /[?&]headless/.test(doc.defaultView?.location.search ?? '');
   const sincePage = typeof performance !== 'undefined' ? performance.now() : 0;
   const showUntil = Date.now() + Math.max(Number(root?.getAttribute('data-min-ms') ?? 0), headless ? 0 : Number(root?.getAttribute('data-ident-ms') ?? 0) - sincePage);
@@ -239,15 +238,11 @@ export function attachSplash(doc: Document = document, weights: Partial<Record<B
       done += weightOf(stage);
       const progress = Math.min(1, done / total);
       show(progress);
-      const at = BOOT_STAGES.findIndex((s) => s.id === stage);
-      const next = BOOT_STAGES[at + 1];
-      if (label && next && !fixedLabel) label.textContent = `${next.says}…`;
       announce(BOOT_PROGRESS_EVENT, { stage, progress });
     },
-    busy(says) {
+    busy() {
       if (finished || !root) return;
       root.classList.add('es-splash-busy');
-      if (label && says && !fixedLabel && label.textContent !== `${says}…`) label.textContent = `${says}…`;
     },
     gone() {
       return removed ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });

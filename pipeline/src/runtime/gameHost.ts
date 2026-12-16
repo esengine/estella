@@ -1088,7 +1088,7 @@ async function boot(startup: GameStartup): Promise<void> {
       const warmed = await warmShaders(app, {
         timeoutMs: cfg.quality.prewarmTimeoutMs,
         // The stage list has no stage for this, and it can be most of a boot: say so rather than sit on "Ready".
-        onProgress: (pending) => splash?.busy(pending > 0 ? 'Compiling shaders' : 'Preparing the scene'),
+        onProgress: () => splash?.busy(),
       });
       if (warmed.diagnostic) console.warn(`[game] ${warmed.diagnostic}`);
     } catch (error) {

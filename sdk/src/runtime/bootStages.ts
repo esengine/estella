@@ -15,14 +15,14 @@
 
 /** A boot stage, in the order a host reaches them. */
 export const BOOT_STAGES = [
-    { id: 'config', weight: 4, says: 'Reading the build' },
-    { id: 'scripts', weight: 6, says: 'Loading scripts' },
-    { id: 'manifest', weight: 4, says: 'Reading the asset list' },
-    { id: 'scene', weight: 6, says: 'Loading the scene' },
-    { id: 'engine', weight: 40, says: 'Starting the engine' },
-    { id: 'app', weight: 22, says: 'Preparing the renderer' },
-    { id: 'assets', weight: 13, says: 'Loading assets' },
-    { id: 'ready', weight: 5, says: 'Ready' },
+    { id: 'config', weight: 4 },
+    { id: 'scripts', weight: 6 },
+    { id: 'manifest', weight: 4 },
+    { id: 'scene', weight: 6 },
+    { id: 'engine', weight: 40 },
+    { id: 'app', weight: 22 },
+    { id: 'assets', weight: 13 },
+    { id: 'ready', weight: 5 },
 ] as const;
 
 export type BootStage = (typeof BOOT_STAGES)[number]['id'];
@@ -37,8 +37,19 @@ export function bootPercent(done: readonly BootStage[]): number {
     return Math.min(100, Math.round((sum / BOOT_TOTAL) * 100));
 }
 
-/** What the host should say it is doing, having finished `done`. */
-export function bootSays(done: readonly BootStage[]): string {
-    const seen = new Set(done);
-    return (BOOT_STAGES.find((s) => !seen.has(s.id)) ?? BOOT_STAGES[BOOT_STAGES.length - 1]).says;
+/** The global under which a mini-game entry with a start screen of its own leaves {@link BootSink}. */
+export const BOOT_SINK_GLOBAL = '__estellaBoot';
+
+/** Where the runtime reports a boot to a project's own start screen. */
+export interface BootSink {
+    /** The display canvas, when the entry already took it. */
+    canvas?: unknown;
+    /** 0..1. */
+    report(progress: number): void;
+    done(): void;
+}
+
+export function bootSink(): BootSink | undefined {
+    const scope = (globalThis as { GameGlobal?: object }).GameGlobal ?? globalThis;
+    return (scope as { [BOOT_SINK_GLOBAL]?: BootSink })[BOOT_SINK_GLOBAL];
 }

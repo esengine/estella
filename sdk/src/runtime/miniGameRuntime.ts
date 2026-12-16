@@ -16,7 +16,7 @@
 
 import { createWebApp } from './webAppFactory';
 import type { RenderOptions } from '../app/renderOptions';
-import { bootPercent, bootSays, type BootStage } from './bootStages';
+import { bootPercent, bootSink, type BootStage } from './bootStages';
 import { markIdentDone, playIdent, type IdentRun } from './ident';
 import type { ESEngineModule } from '../wasm';
 import { initRuntime } from './runtimeLoader';
@@ -139,10 +139,10 @@ export function hostProgress(global: {
     const hide = (): void => {
         try { global.hideLoading?.(); } catch { /* as above */ }
     };
-    const say = (title = `${text ?? bootSays(done)} ${bootPercent(done)}%`): void => {
+    const say = (): void => {
         try {
             global.showLoading?.({
-                title,
+                title: `${text ? `${text} ` : ''}${bootPercent(done)}%`,
                 mask: true,
                 complete: () => { if (finished) hide(); },
             });
@@ -154,9 +154,6 @@ export function hostProgress(global: {
             if (finished || done.includes(stage)) return;
             done.push(stage);
             say();
-        },
-        busy(title: string): void {
-            if (!finished) say(title);
         },
         /** Some hosts apply a queued show after the hide. Dismiss each show that
          *  reports completion after boot ends, independently of earlier calls. */
@@ -265,9 +262,11 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
     }
     const reached: BootStage[] = [];
     let booted = false;
-    let toast = hostProgress(ident ? {} : adapter.host, config.loadingText);
+    // A start screen of the project's own is told how far the boot is; the host's indicator stays quiet.
+    const own = bootSink();
+    let toast = hostProgress(ident || own ? {} : adapter.host, config.loadingText);
     const progress = {
-        reach(stage: BootStage): void { reached.push(stage); toast.reach(stage); },
+        reach(stage: BootStage): void { reached.push(stage); toast.reach(stage); own?.report(bootPercent(reached) / 100); },
         finish(): void { booted = true; toast.finish(); },
     };
     startup.onFailure(() => { progress.finish(); ident?.stop(); });
@@ -381,7 +380,6 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
     });
 
     if (config.quality?.asyncShaderCompile && config.quality.prewarmShaders) {
-        toast.busy(config.loadingText ?? 'Preparing shaders');
         try {
             const warmed = await warmShaders(app, { timeoutMs: config.quality.prewarmTimeoutMs });
             if (warmed.diagnostic) log.warn(tag, warmed.diagnostic);
@@ -395,6 +393,7 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
     progress.reach('ready');
     // Before run(), which may hand control to the engine's loop and not return.
     progress.finish();
+    own?.done();
     reportFirstFrame(app, adapter.host as { launchSuccess?: () => void });
     if (ident) {
         const drawn = countDraws(gl);

@@ -5,4 +5,4 @@ commits:
   - "feat(settings): start screen text colour, loading line and rotate prompt"
   - "fix(export): a mini-game says the project's loading line from its first notice"
 ---
-**The words and colour a player meets before the game are project settings.** Project Settings > Start screen now has Text colour and Loading text (one line in place of the English stage labels, also used by a mini-game's loading prompt), and the Web page has Rotate prompt for the "rotate your device" overlay. Unset keeps what the engine showed before.
+**The words and colour a player meets before the game are project settings.** Project Settings > Start screen now has Text colour and Loading text (one line under the bar, also used by a mini-game's loading prompt), and the Web page has Rotate prompt for the "rotate your device" overlay. Unset colour and rotate prompt keep what the engine showed before.

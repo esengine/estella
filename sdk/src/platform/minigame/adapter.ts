@@ -33,6 +33,7 @@ import type {
 import type { PlatformAudioBackend } from '../../audio/PlatformAudioBackend';
 import type { PlatformVideoBackend, VideoBackendContext } from '../../video/PlatformVideoBackend';
 import { log } from '../../util/logger';
+import { bootSink } from '../../runtime/bootStages';
 import type {
     MiniGameGlobal, MiniGameProfile, MiniGameCanvas, MiniGameFileSystemManager, MiniGameTouchEvent,
     MiniGameOpenDataContext,
@@ -487,7 +488,8 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
      * boot, before anything else touches createCanvas.
      */
     createScreenCanvas(): MiniGameCanvas {
-        const canvas = this.g_.createCanvas();
+        // A start screen of the project's own has already taken the first canvas.
+        const canvas = (bootSink()?.canvas as MiniGameCanvas | undefined) ?? this.g_.createCanvas();
         this.sizeScreenCanvas_(canvas, this.g_.getSystemInfoSync());
         // The window is not fixed — a rotation, a foldable, a host that opens in
         // the other orientation. Sized once, the canvas keeps the old space while

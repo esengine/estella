@@ -52,6 +52,7 @@ import type { AddressableManifest } from '../../../sdk/src/asset/AddressableMani
 import { atlasCatalogFields, type CatalogData, type CatalogEntry } from '../../../sdk/src/asset/Catalog';
 import type { ModuleChoice, PlayableReady, ProjectFeatures, ProjectPackaging, WebpImages } from '../project/format';
 import { PAGE_BACKGROUND, splashCss, splashHtml, splashScript } from './splash';
+import { webBootScript } from './bootScript';
 
 export interface ExportPlayableResult {
   ok: boolean;
@@ -123,7 +124,10 @@ function indexHtml(
   network: { head: string; body: string; bridge: string },
   ident: boolean,
   timing: { identMs?: number; fadeMs?: number; textColor?: string; loadingText?: string },
+  bootScript?: string,
 ): string {
+  const own = bootScript === undefined ? undefined : `<script>${inlineSafe(webBootScript(bootScript))}</script>`;
+  if (own !== undefined) ident = false;
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -134,12 +138,12 @@ function indexHtml(
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: ${PAGE_BACKGROUND}; }
       #canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-      ${splashCss(PAGE_BACKGROUND, ident, timing)}
+      ${own === undefined ? splashCss(PAGE_BACKGROUND, ident, timing) : ''}
     </style>
   </head>
   <body>
     <canvas id="canvas"></canvas>
-    ${splashHtml(title, { engineMark: ident, ...timing, scriptElsewhere: true })}${network.body ? `\n    ${network.body}` : ''}${network.bridge ? `\n    <script>${inlineSafe(network.bridge)}</script>` : ''}${ident ? `\n    <script>${inlineSafe(splashScript())}</script>` : ''}
+    ${splashHtml(title, { engineMark: ident, ...timing, scriptElsewhere: true, own })}${network.body ? `\n    ${network.body}` : ''}${network.bridge ? `\n    <script>${inlineSafe(network.bridge)}</script>` : ''}${ident ? `\n    <script>${inlineSafe(splashScript())}</script>` : ''}
     <script>${inlineSafe(globals)}</script>
     <script>${inlineSafe(loader)}</script>
   </body>
@@ -250,6 +254,8 @@ export async function exportPlayable(opts: {
   identMs?: number;
   fadeMs?: number;
   textColor?: string;
+  /** The project's own start screen, run before the engine with `boot`. */
+  bootScript?: string;
   loadingText?: string;
   ready?: PlayableReady;
   onProgress?: OnExportProgress;
@@ -515,7 +521,7 @@ export async function exportPlayable(opts: {
         ? { ...packed, m: value.mime }
         : `data:${value.mime};base64,${Buffer.from(value.data).toString('base64')}`;
     }
-    const html = Buffer.from(indexHtml(title, beforeAssets + `window.__GAME_ASSETS__=${JSON.stringify(urls)};` + afterAssets, loader, network, opts.ident === true, { identMs: opts.identMs, fadeMs: opts.fadeMs, textColor: opts.textColor, loadingText: opts.loadingText }));
+    const html = Buffer.from(indexHtml(title, beforeAssets + `window.__GAME_ASSETS__=${JSON.stringify(urls)};` + afterAssets, loader, network, opts.ident === true, { identMs: opts.identMs, fadeMs: opts.fadeMs, textColor: opts.textColor, loadingText: opts.loadingText }, opts.bootScript));
     const delivery = zipFile ? makeZip([{ name: 'index.html', data: html },
       ...archiveFiles.map(file => ({ name: file.name, data: Buffer.from(file.content) }))]) : html;
     return { html, delivery, htmlBytes: html.byteLength, deliveryBytes: delivery.byteLength };

@@ -72,6 +72,7 @@ import { serverUrlOf } from '../project/serverConfig';
 import { orientationCss, orientationOverlayHtml, orientationLockScript, orientationLockCspHash, type ScreenOrientation } from './orientationHtml';
 import { createHash } from 'node:crypto';
 import { PAGE_BACKGROUND, splashCss, splashHtml, splashScript, type SplashLook } from './splash';
+import { readBootScript, webBootScript } from './bootScript';
 import { emitIosXcodeProject, type IosProjectSources } from '../../../build-tools/utils/iosProject.js';
 import { emitAndroidGradleProject } from '../../../build-tools/utils/gradleProject.js';
 import { androidPhysXLibs, androidSpineLibs, androidTemplateSources, packageAbis } from '../../../build-tools/utils/nativeTemplate.js';
@@ -879,6 +880,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       ident: opts.splash?.ident !== false,
       identMs: opts.splash?.identMs,
       loadingText: opts.splash?.loadingText,
+      bootScript: await readBootScript(opts.root, opts.splash?.script),
       outDir: opts.outDir,
       hostsDir: opts.hostsDir,
       packagesDir: opts.packagesDir,
@@ -927,6 +929,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       ident: opts.splash?.ident !== false,
       identMs: opts.splash?.identMs,
       loadingText: opts.splash?.loadingText,
+      bootScript: await readBootScript(opts.root, opts.splash?.script),
       outDir: opts.outDir,
       hostsDir: opts.hostsDir,
       packagesDir: opts.packagesDir,
@@ -989,6 +992,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       fadeMs: opts.splash?.fadeMs,
       textColor: opts.splash?.textColor,
       loadingText: opts.splash?.loadingText,
+      bootScript: await readBootScript(opts.root, opts.splash?.script),
       onProgress: opts.onProgress,
     });
   }
@@ -1411,10 +1415,16 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     // A development preview is the project's own page, opened in a browser to debug and reloaded on every save: it carries
     // no start screen at all, as nothing the project did not make belongs on it. A shipped page carries the one it was given.
     const authored = await splashLook(opts.root, opts.splash, warnings);
+    const script = opts.developmentPreview ? undefined : await readBootScript(opts.root, opts.splash?.script);
+    const boot = script === undefined ? undefined : webBootScript(script);
+    if (boot !== undefined) await writeFile(path.join(payloadDir, 'boot.js'), boot);
     const look: SplashLook = opts.developmentPreview
       ? { shown: false, engineMark: false }
-      : { ...authored, engineMark: opts.splash?.ident !== false };
-    splashBytes = look.shown === false ? 0 : Buffer.byteLength(splashCss(look.background ?? PAGE_BACKGROUND, look.engineMark !== false, look) + splashHtml(title, look));
+      : boot !== undefined
+        ? { shown: false, engineMark: false, own: '<script src="./boot.js"></script>' }
+        : { ...authored, engineMark: opts.splash?.ident !== false };
+    splashBytes = boot !== undefined ? Buffer.byteLength(boot)
+      : look.shown === false ? 0 : Buffer.byteLength(splashCss(look.background ?? PAGE_BACKGROUND, look.engineMark !== false, look) + splashHtml(title, look));
     await writeFile(
       path.join(payloadDir, 'index.html'),
       indexHtml(title, engineMap, look, platform === 'web' ? orientation : undefined, debugChannel, platform === 'web' ? opts.webChannel : undefined, platform === 'web' ? (opts.developmentPreview ? [...PREVIEW_CONNECT, ...(opts.webConnect ?? [])] : opts.webConnect) : undefined, opts.serverUrl, platform === 'web' && opts.webRotateHint === true),

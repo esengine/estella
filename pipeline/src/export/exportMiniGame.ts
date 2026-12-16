@@ -61,6 +61,7 @@ import { planSideModules, spineRefusalMessage, sideModuleFiles, textureDecoderBy
 import { exportedAssetFiles, pruneExportedAssets } from './assetCleanup';
 import { isInsideRoot } from '../fs/pathSandbox';
 import { GAME_BUNDLE_GLOBAL, isEsModule } from './miniGameExportProfile';
+import { miniGameBootScript } from './bootScript';
 import { hasMiniGameFeature } from '../project/miniGameFeatures';
 import type { RpkSigningKey } from './rpk';
 import { loadProjectModules, sideModuleDeclarations, stageProjectModules } from './projectModules';
@@ -358,6 +359,8 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   ident?: boolean;
   identMs?: number;
   loadingText?: string;
+  /** The project's own start screen, run by the entry before the engine. */
+  bootScript?: string;
   outDir: string;
   /** Where the runtime hosts live — sources in dev, a prebuilt tree in a packaged
    *  editor. A built-in vendor's platform profile is resolved against it. */
@@ -745,7 +748,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     `}\n` +
     `export async function boot(engineFactory, sideModuleFactories) {\n` +
     `  const projectPlugin = await (projectReady ??= prepareProject());\n` +
-    `  return ${profile.runtimeInit}({ projectPlugin, engineFactory, engineWasmPath: ${JSON.stringify(engineWasmPath)}${sideModuleArgs}, sideModuleFactories, sceneNames: ${JSON.stringify(scenes.map((s) => s.name))}${sceneFileArg}, firstScene: ${JSON.stringify(sceneName)}${opts.ident === true && !(opts.engineGlx === true && profile.emscriptenGLX === true) ? `, ident: true${opts.identMs !== undefined ? `, identMs: ${opts.identMs}` : ''}` : ''}${opts.loadingText ? `, loadingText: ${JSON.stringify(opts.loadingText)}` : ''}${runtimeArgs}${projectDeclarations.length > 0 ? `, sideModules: ${JSON.stringify(projectDeclarations)}` : ''}${aotArg}${debugArg}${hotUpdateArg} });\n` +
+    `  return ${profile.runtimeInit}({ projectPlugin, engineFactory, engineWasmPath: ${JSON.stringify(engineWasmPath)}${sideModuleArgs}, sideModuleFactories, sceneNames: ${JSON.stringify(scenes.map((s) => s.name))}${sceneFileArg}, firstScene: ${JSON.stringify(sceneName)}${opts.ident === true && !opts.bootScript && !(opts.engineGlx === true && profile.emscriptenGLX === true) ? `, ident: true${opts.identMs !== undefined ? `, identMs: ${opts.identMs}` : ''}` : ''}${opts.loadingText ? `, loadingText: ${JSON.stringify(opts.loadingText)}` : ''}${runtimeArgs}${projectDeclarations.length > 0 ? `, sideModules: ${JSON.stringify(projectDeclarations)}` : ''}${aotArg}${debugArg}${hotUpdateArg} });\n` +
     `}\n`;
   progress({ phase: 'Bundling game' });
   /** What each subsystem costs in the bundle — empty if esbuild wrote no metafile. */
@@ -848,7 +851,9 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   await writeFile(path.join(absOut, profile.entryFile ?? 'game.js'),
     profile.emitEntry({ sideModules, engineGlueFile, runtimeDir: runtimeLayout.runtimeDir,
       engineSubpackage: runtimeLayout.engineSubpackage, bundlePath: runtimeLayout.bundlePath, hostGlobal: profile.hostGlobal,
-      loadingText: opts.loadingText }));
+      loadingText: opts.loadingText,
+      ...(opts.bootScript ? { bootScript: miniGameBootScript(opts.bootScript,
+        opts.engineGlx === true && profile.emscriptenGLX === true ? null : profile.hostGlobal) } : {}) }));
   const configFiles = profile.emitConfigFiles({
     title,
     appid: opts.appid ?? '',

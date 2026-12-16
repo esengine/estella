@@ -97,8 +97,8 @@ describe('mini-game entry with the engine in a subpackage, executed', () => {
             if (m) expect(Number(m[1]), t).toBeGreaterThanOrEqual(0);
             if (m) expect(Number(m[1]), t).toBeLessThanOrEqual(100);
         }
-        expect(r.titles).toContain('Fetching the engine 40%');
-        expect(r.titles).toContain('Fetching the engine 50%');
+        expect(r.titles).toContain('40%');
+        expect(r.titles).toContain('50%');
     });
 
     it('a progress event after the subpackage loaded does not put the notice back over the game', () => {

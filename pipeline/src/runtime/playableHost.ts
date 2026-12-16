@@ -209,7 +209,7 @@ async function boot(startup: GameStartup): Promise<void> {
     const made = mostMaking > 0 ? 1 - making / mostMaking : 1;
     splash.within('assets', LOAD_SHARE + COMPILE_SHARE * compiled + (1 - LOAD_SHARE - COMPILE_SHARE) * made);
     // With none left compiling the warm-up is waiting on what is still being made (a ground's pages, a field's cells).
-    splash.busy(pending > 0 ? 'Compiling shaders' : 'Preparing the scene');
+    splash.busy();
   };
   let bakes: ModelBakes | null = null;
   if (typeof __GAME_MODEL_BAKES__ !== 'undefined' && typeof __GAME_BAKE_WORKER__ !== 'undefined' && __GAME_MODEL_BAKES__ && __GAME_BAKE_WORKER__) {

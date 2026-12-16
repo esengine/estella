@@ -237,3 +237,40 @@ node build-tools/cli.js native --target ios # the native mobile host
 - [微信小游戏](/docs/zh-cn/publishing/wechat/)——分包与微信专属选项。
 - [资产](/docs/zh-cn/assets/overview/)——烘焙、交付组与内容寻址。
 - [性能剖析与诊断](/docs/zh-cn/performance/profiling/overview/)——发布前检查帧耗时和绘制调用。
+
+## 启动页
+
+游戏跑起来之前玩家看到的画面。引擎默认的启动页是背景、你的 Logo 和一条进度条（小游戏是宿主加载提示里的百分比），在
+**项目设置 > 打包 > 启动页** 里调整。不填 **加载文字** 时不带任何文字。
+
+想自己画，就在 **自定义启动页（脚本）**（`packaging.splash.script`）里指定一个 `.js` 文件。它在引擎之前运行，此后引擎
+不再画任何东西。支持网页、试玩广告和小游戏导出。脚本拿到一个变量 `boot`：
+
+| 成员 | 说明 |
+|---|---|
+| `boot.onProgress(fn)` | `fn(p)`，`p` 从 0 到 1，不会倒退 |
+| `boot.onDone(fn)` | 游戏首帧出现时调用 `fn()` |
+| `boot.present(canvas)` | 小游戏：把一张 2D 画布画满屏幕 |
+| `boot.width`、`boot.height` | 小游戏：屏幕的像素尺寸 |
+
+网页上用 DOM 画，并在 `onDone` 里移除自己加的元素。小游戏里画在你自己创建的画布上再交给 `boot.present`；不要直接画在屏幕
+画布上，引擎要用它做 WebGL。网页上没有 `boot.present`，使用 EmscriptenGLX 的微信导出也没有。小游戏脚本示例：
+
+```js
+var page = boot.present && wx.createCanvas();
+if (page) {
+  page.width = boot.width;
+  page.height = boot.height;
+  var ink = page.getContext('2d');
+  boot.onProgress(function (p) {
+    ink.fillStyle = '#1d2b3a';
+    ink.fillRect(0, 0, page.width, page.height);
+    ink.fillStyle = '#ffb347';
+    ink.font = 'bold 64px sans-serif';
+    ink.textAlign = 'center';
+    ink.fillText('我的游戏', page.width / 2, page.height * 0.4);
+    ink.fillRect(page.width * 0.2, page.height * 0.7, page.width * 0.6 * p, 12);
+    boot.present(page);
+  });
+}
+```

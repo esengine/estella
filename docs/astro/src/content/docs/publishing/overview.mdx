@@ -295,3 +295,43 @@ A project is packaged without the editor by `pipeline/bin/estella.mjs export <pr
 - [WeChat MiniGame](/docs/publishing/wechat/) — subpackages and WeChat-specific options.
 - [Assets](/docs/assets/overview/) — cooking, delivery groups and content addressing.
 - [Profiling & Diagnostics](/docs/performance/profiling/overview/) — frame time and draw calls before release.
+
+## Start screen
+
+What the player sees before the game is running. The engine's own screen is a background, your logo and a progress bar
+(a percentage in a mini-game's loading prompt), set under **Project Settings > Packaging > Start screen**. It carries no
+words unless you give it a **Loading text**.
+
+To draw the screen yourself, name a `.js` file in **Own start screen (script)** (`packaging.splash.script`). It runs
+before the engine, and the engine then draws nothing of its own. Web, playable and mini-game exports. It gets one
+variable, `boot`:
+
+| Member | What it is |
+|---|---|
+| `boot.onProgress(fn)` | `fn(p)` with `p` from 0 to 1, never backwards |
+| `boot.onDone(fn)` | `fn()` when the game's first frame is up |
+| `boot.present(canvas)` | Mini-games: draws a 2D canvas over the whole screen |
+| `boot.width`, `boot.height` | Mini-games: the screen's size in pixels |
+
+On a page, use the DOM and remove what you added in `onDone`. In a mini-game, draw on a canvas of your own and hand it
+to `boot.present`; do not draw on the screen canvas, which the engine needs for WebGL. `boot.present` is absent on a
+page, and in a WeChat export that uses EmscriptenGLX. A mini-game script:
+
+```js
+var page = boot.present && wx.createCanvas();
+if (page) {
+  page.width = boot.width;
+  page.height = boot.height;
+  var ink = page.getContext('2d');
+  boot.onProgress(function (p) {
+    ink.fillStyle = '#1d2b3a';
+    ink.fillRect(0, 0, page.width, page.height);
+    ink.fillStyle = '#ffb347';
+    ink.font = 'bold 64px sans-serif';
+    ink.textAlign = 'center';
+    ink.fillText('我的游戏', page.width / 2, page.height * 0.4);
+    ink.fillRect(page.width * 0.2, page.height * 0.7, page.width * 0.6 * p, 12);
+    boot.present(page);
+  });
+}
+```

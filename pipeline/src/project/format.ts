@@ -567,8 +567,10 @@ export interface SplashPackaging {
     fadeMs?: number;
     /** CSS colour of the title, bar and loading label. */
     textColor?: string;
-    /** One loading line in place of the engine's English stage labels; mini-games show it in the host's loading toast. */
+    /** One loading line; mini-games show it before the percentage in the host's loading toast. */
     loadingText?: string;
+    /** Project-relative script that is the whole start screen, run before the engine with `boot`. */
+    script?: string;
 }
 
 /** Committed project identity + config (`project.esproject`). */
@@ -1085,6 +1087,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
       }
       if (typeof sp.textColor === 'string' && sp.textColor.trim()) splash.textColor = sp.textColor.trim();
       if (typeof sp.loadingText === 'string' && sp.loadingText.trim()) splash.loadingText = sp.loadingText.trim();
+      if (typeof sp.script === 'string' && sp.script.trim()) splash.script = sp.script.trim();
       if (typeof sp.ident === 'boolean') splash.ident = sp.ident;
       if (typeof sp.identMs === 'number' && sp.identMs >= IDENT_MIN_MS && sp.identMs <= IDENT_MAX_MS) {
         splash.identMs = Math.round(sp.identMs);

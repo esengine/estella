@@ -52,7 +52,7 @@ describe('driving the start screen', () => {
     // still has to be told the game is drawing.
     expect(frames).toBe(1);
     // And a stretch nothing measures is nothing to a page with no screen.
-    expect(() => splash.busy('Compiling shaders')).not.toThrow();
+    expect(() => splash.busy()).not.toThrow();
   });
 
   it('weighs the bar as its host says, for a boot shaped unlike that of a web page', () => {
@@ -69,19 +69,13 @@ describe('driving the start screen', () => {
     expect(bar()).toBe('100%');
   });
 
-  it('shows a stretch nothing measures as alive, and says what it is', () => {
+  it('shows a stretch nothing measures as alive, with no words of the engine\'s', () => {
     const doc = mount();
     const splash = attachSplash(doc);
     splash.reach('config');
-    const root = doc.getElementById('es-splash')!;
-    const label = doc.getElementById('es-splash-label')!;
     const bar = doc.getElementById('es-splash-bar')!.style.width;
     splash.busy();
-    // Without words it leaves the stage's own label alone.
-    expect(root.classList.contains('es-splash-busy')).toBe(true);
-    expect(label.textContent).toBe(`${BOOT_STAGES[1].says}…`);
-    splash.busy('Compiling shaders');
-    expect(label.textContent).toBe('Compiling shaders…');
+    expect(doc.getElementById('es-splash')!.classList.contains('es-splash-busy')).toBe(true);
     // It is not progress: the bar stays where the stages put it.
     expect(doc.getElementById('es-splash-bar')!.style.width).toBe(bar);
   });
@@ -119,12 +113,12 @@ describe('the engine’s ident on the start screen', () => {
     expect(splashCss(PAGE_BACKGROUND)).toContain('#es-splash>canvas{position:absolute;inset:0;width:100%;height:100%;}');
   });
 
-  it('keeps the bar and the stage line for the runtime and for a screen reader, out of sight', () => {
+  it('keeps the bar for the runtime, out of sight, and writes no words on it', () => {
     const root = mount();
     const splash = attachSplash(document);
     splash.reach(BOOT_STAGES[0].id);
     expect(document.getElementById('es-splash-bar')!.style.width).not.toBe('');
-    expect(document.getElementById('es-splash-label')!.textContent).toBe(`${BOOT_STAGES[1].says}…`);
+    expect(document.getElementById('es-splash-label')).toBeNull();
     expect(root.classList.contains('es-splash-marked')).toBe(true);
     expect(splashCss(PAGE_BACKGROUND)).toMatch(/\.es-splash-marked \.es-splash-track,#es-splash\.es-splash-marked #es-splash-label\{position:absolute;width:1px;height:1px;/);
   });
@@ -246,7 +240,7 @@ describe('the engine’s ident on the start screen', () => {
     expect(label()).toBe('加载中 <1>');
     const splash = attachSplash(document);
     splash.reach('config');
-    splash.busy('Compiling shaders');
+    splash.busy();
     expect(label()).toBe('加载中 <1>');
     expect(splashCss('#000', false, { textColor: '#ff8800' })).toContain('color:#ff8800;');
     document.body.innerHTML = '';
