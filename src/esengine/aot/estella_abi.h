@@ -307,12 +307,37 @@ static inline double es_fround(double x) { return (double)(float)x; }
    --------------------------------------------------------------------------- */
 /* The whole-number test is a round trip through uint32_t, defined once the
    range test has passed: trunc() is a library call on baseline x86-64. */
-static inline int es_at(double i, uint32_t n) { return i >= 0.0 && i < (double)n && (double)(uint32_t)i == i; }
-#define ES_ARRAY(T, ELEM, STORE) \
+static inline int es_at(double i, uint32_t n) {
+    uint32_t k;
+    if (!(i >= 0.0 && i < 4294967296.0)) return 0;
+    k = (uint32_t)i;
+    return k < n && (double)k == i;
+}
+/* A shadow: an index local as an int64, while it is a whole number within
+   2^53, where the int64 and the double are the same number; ES_FAR otherwise. */
+#define ES_FAR INT64_MIN
+static inline int64_t es_shadow(double x) {
+    return (x >= -9007199254740992.0 && x <= 9007199254740992.0 && (double)(int64_t)x == x) ? (int64_t)x : ES_FAR;
+}
+/* A counted loop's entry test: the counter is a whole number an index can be. */
+static inline int es_isidx(double i) { return i >= 0.0 && i < 4294967296.0 && (double)(uint32_t)i == i; }
+/* es_ld/es_st test each access; es_lx/es_sx are the accesses a counted loop
+   proved inside the array before it began (loops.ts). */
+#define ES_ARRAY(T, ELEM, STORE, ZERO) \
     static inline double es_ld_##ELEM(const T *p, uint32_t n, double i) { \
         return es_at(i, n) ? (double)p[(uint32_t)i] : (double)NAN; } \
     static inline void es_st_##ELEM(T *p, uint32_t n, double i, double v) { \
-        if (es_at(i, n)) p[(uint32_t)i] = STORE; }
+        if (es_at(i, n)) p[(uint32_t)i] = STORE; } \
+    static inline double es_lx_##ELEM(const T *p, uint32_t k) { return (double)p[k]; } \
+    static inline void es_sx_##ELEM(T *p, uint32_t k, double v) { p[k] = STORE; } \
+    static inline double es_ldk_##ELEM(const T *p, uint32_t n, int64_t k) { \
+        return (uint64_t)k < n ? (double)p[k] : (double)NAN; } \
+    static inline void es_stk_##ELEM(T *p, uint32_t n, int64_t k, double v) { \
+        if ((uint64_t)k < n) p[k] = STORE; } \
+    static inline T es_raw_##ELEM(const T *p, uint32_t n, double i) { return es_at(i, n) ? p[(uint32_t)i] : ZERO; } \
+    static inline T es_rawk_##ELEM(const T *p, uint32_t n, int64_t k) { return (uint64_t)k < n ? p[k] : ZERO; } \
+    static inline void es_wraw_##ELEM(T *p, uint32_t n, double i, T v) { if (es_at(i, n)) p[(uint32_t)i] = v; } \
+    static inline void es_wrawk_##ELEM(T *p, uint32_t n, int64_t k, T v) { if ((uint64_t)k < n) p[k] = v; }
 static inline uint8_t es_clamp8(double v) {
     double f;
     if (!(v > 0.0)) return 0u;
@@ -325,16 +350,22 @@ static inline uint8_t es_clamp8(double v) {
 /* The signed stores write the same bits the unsigned conversion makes; C's
    own conversion to a narrower signed type is implementation-defined. */
 static inline int32_t es_i32_bits(uint32_t u) { int32_t r; memcpy(&r, &u, 4); return r; }
+/* ToInt32 for the store to an Int32Array: one test for the values it holds. */
+static inline int32_t es_to_i32(double v) {
+    if (v >= -2147483648.0 && v < 2147483648.0) return (int32_t)v;
+    return es_i32_bits(es_u32(v));
+}
 static inline int16_t es_i16_bits(uint32_t u) { uint16_t h = (uint16_t)u; int16_t r; memcpy(&r, &h, 2); return r; }
 static inline int8_t es_i8_bits(uint32_t u) { uint8_t h = (uint8_t)u; int8_t r; memcpy(&r, &h, 1); return r; }
-ES_ARRAY(double, f64, v)
-ES_ARRAY(float, f32, (float)v)
-ES_ARRAY(int32_t, i32, es_i32_bits(es_u32(v)))
-ES_ARRAY(uint32_t, u32, es_u32(v))
-ES_ARRAY(int16_t, i16, es_i16_bits(es_u32(v)))
-ES_ARRAY(uint16_t, u16, (uint16_t)es_u32(v))
-ES_ARRAY(int8_t, i8, es_i8_bits(es_u32(v)))
-ES_ARRAY(uint8_t, u8, (uint8_t)es_u32(v))
-ES_ARRAY(uint8_t, u8c, es_clamp8(v))
+/* ZERO is what the store would make of the NaN an outside read gives. */
+ES_ARRAY(double, f64, v, (double)NAN)
+ES_ARRAY(float, f32, (float)v, (float)NAN)
+ES_ARRAY(int32_t, i32, es_to_i32(v), 0)
+ES_ARRAY(uint32_t, u32, es_u32(v), 0u)
+ES_ARRAY(int16_t, i16, es_i16_bits(es_u32(v)), 0)
+ES_ARRAY(uint16_t, u16, (uint16_t)es_u32(v), 0u)
+ES_ARRAY(int8_t, i8, es_i8_bits(es_u32(v)), 0)
+ES_ARRAY(uint8_t, u8, (uint8_t)es_u32(v), 0u)
+ES_ARRAY(uint8_t, u8c, es_clamp8(v), 0u)
 
 #endif /* ESTELLA_ABI_H */
