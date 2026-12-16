@@ -76,6 +76,9 @@ function terrainLayeredNormals() {
     [458, 329, 180], [495, 131, 236], [404, 78, 201]];
   shot.expect = points.map(([x, y, c]) => ({ x: x / (shot.width - 1), y: y / (shot.height - 1), rgb: [c, c, c], tol: 15 }));
   shot.about = 'Layered terrain filters oblique ground normals even when the layers have no normal map';
+  // On a 4-core runner's software rasteriser its hidden warm-up frames leave the page workers too little CPU: 218 s, 267 s and
+  // six runs past 420 s, where it takes 95 s here on four cores. The second backend still draws it.
+  shot.softwareGpu = false;
   return shot;
 }
 
