@@ -192,6 +192,8 @@ function terrainBacklitRidge() {
     [32, 128, [234, 211, 157]], [280, 137, [254, 224, 198]],
     [280, 143, [94, 83, 74]], [123, 165, [80, 55, 26]], [387, 175, [183, 158, 138]], [420, 330, [81, 52, 11]]];
   return { id, doc, width, height, quality, colorSpace: 'linear', outputTransform: 'neutral', msaa: 1, warm: true, steps: 24,
+    // Some 140 s on a runner's software rasteriser, and past the default 240 s on a slow one.
+    watchdogMs: 420_000,
     setField: { entity: view.id, component: 'Transform', key: 'position.x', value: 110, steps: 48 },
     counters: { 'render.depth.logarithmic': 1 },
     // Allow a bright solar disc (~40 pixels), but no white plateau over the ridge.
@@ -1221,7 +1223,8 @@ for (const seam of [false, true]) {
     [436, 25, [141, 191, 109]], [474, 102, [137, 194, 110]], [36, 134, [196, 146, 82]], [475, 349, [193, 150, 85]],
     [252, 31, [165, 176, 100]], [259, 445, [160, 179, 102]]]
     .map(([x, y, rgb]) => ({ x: x / 511, y: y / 511, rgb, tol: 6 }));
-  TERRAIN_SCENES.push({ id: painted, doc: paintedDoc, width: 512, height: 512, colorSpace: 'linear', warm: true, steps: 120,
+  // Some 170 s on a runner's software rasteriser, and past the default 240 s on a slow one.
+  TERRAIN_SCENES.push({ id: painted, doc: paintedDoc, width: 512, height: 512, colorSpace: 'linear', warm: true, steps: 120, watchdogMs: 420_000,
     stableRasterization: true, expect: paintedExpect,
     about: 'Planet paint fades across the fine and coarse page boundary without a sharpened band' });
   const moved = `${id}-moved`;
