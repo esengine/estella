@@ -38,7 +38,7 @@ describe('derived state', () => {
         const a = countedSource('a');
         let made = 0;
         const release = vi.fn();
-        const value = new Derived(() => { readSource(a); return ++made; }, release);
+        const value = new Derived((_key: string) => { readSource(a); return ++made; }, release);
         expect(value.get('k')).toBe(1);
         expect(value.get('k')).toBe(1);
         a.bump();

@@ -16,7 +16,6 @@ import { getTextureDimensions, initResourceManager, shutdownResourceManager, tex
 import { createLayerArrays, ImageRevisions, refreshGroundLayers, releaseLayerArrays } from '../src/terrain/layerArrays';
 import type { PackedLayers } from '../src/terrain/layers';
 import { setDeviceGenerationReader } from '../src/render/deviceSource';
-import { setDeviceGenerationReader } from '../src/render/deviceSource';
 
 const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
 vi.mock('../src/render/renderer', async (importOriginal) => ({
@@ -351,6 +350,3 @@ describe('terrain layer arrays after a device loss', () => {
         expect(handles.map((h) => textureRefill(h))).toEqual([undefined, undefined]);
     });
 });
-
-// The device source reads the generation the mocked renderer reports.
-setDeviceGenerationReader(() => device.generation);

@@ -20,7 +20,6 @@ import * as atlases from '../src/terrain/atlases';
 import * as layerArrays from '../src/terrain/layerArrays';
 import type { Entity } from '../src/types';
 import { setDeviceGenerationReader } from '../src/render/deviceSource';
-import { setDeviceGenerationReader } from '../src/render/deviceSource';
 
 const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
 vi.mock('../src/render/renderer', async original => ({
@@ -204,6 +203,3 @@ describe('a published terrain whose maps change', () => {
         }
     });
 });
-
-// The device source reads the generation the mocked renderer reports.
-setDeviceGenerationReader(() => device.generation);

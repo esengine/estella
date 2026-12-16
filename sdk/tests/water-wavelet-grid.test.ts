@@ -5,6 +5,7 @@
  *        own cells, and each band's amplitude all in its own wave's heading. What it does to the drawn water (a breakwater's shadow, the
  *        open sea left as it was) is tools/water-wavelets.mjs and tools/water-surface-height.mjs, on the GPU.
  */
+import { Stamp } from '../src/render/derivedState';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WAVELET_CELLS, WAVELET_DIRECTIONS, WaveletGrid, waveletAmbient, waveletExtent, waveletPlan } from '../src/water/waveletGrid';
 import { WAVE_SET, WAVE_SET_SIZE } from '../src/water/waves';
@@ -25,7 +26,7 @@ describe('the wavelet grid', () => {
         let id = 10;
         const create = vi.spyOn(RenderTexture, 'create').mockImplementation(({ width, height }) => {
             const target = ++id as RenderTargetHandle;
-            return { target, _handle: target, textureId: id, texture: id, width, height, _depth: false, _filter: 'linear', _generation: 0 };
+            return { target, _handle: target, textureId: id, texture: id, width, height, _depth: false, _filter: 'linear', _drawn: new Stamp() };
         });
         vi.spyOn(Material, 'create').mockImplementation(() => ++id);
         vi.spyOn(Material, 'getUniform').mockImplementation((water, name) => name === 'u_surfTransport' ? (water === 3 ? 1.23 : undefined) : 1);
@@ -113,7 +114,7 @@ describe('the wavelet grid', () => {
         let id = 10;
         const create = vi.spyOn(RenderTexture, 'create').mockImplementation(({ width, height }) => {
             const target = ++id as RenderTargetHandle;
-            return { target, _handle: target, textureId: id, texture: id, width, height, _depth: false, _filter: 'linear', _generation: 0 };
+            return { target, _handle: target, textureId: id, texture: id, width, height, _depth: false, _filter: 'linear', _drawn: new Stamp() };
         });
         const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
         const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(1);

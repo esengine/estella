@@ -56,7 +56,6 @@ vi.mock('../src/wasm/resourceManager', () => ({
 import { SurfaceCache, surfaceAtlasLayout, SURFACE_FADE_ENCODING, SURFACE_FADE_STEPS, SURFACE_PERSPECTIVE_SLOT, type SurfaceRequest } from '../src/terrain/surfaceCache';
 import { selectNodes, type QuadtreeParams } from '../src/terrain/quadtree';
 import { setDeviceGenerationReader } from '../src/render/deviceSource';
-import { setDeviceGenerationReader } from '../src/render/deviceSource';
 
 const node = (key: string, source = 's'): SurfaceRequest => ({ key, source, x0: 0, z0: 0, size: 32, viewDistance: 120, pageX: 4, pageY: 5 });
 
@@ -334,6 +333,3 @@ describe('a terrain\'s baked surface pages', () => {
         expect(engine.released).toEqual([7, 7, 7]);
     });
 });
-
-// The device source reads the generation the mocked renderer reports.
-setDeviceGenerationReader(() => engine.generation);

@@ -20,7 +20,6 @@ import { Renderer } from '../src/render/renderer';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 import type { CppResourceManager } from '../src/wasm';
 import { deviceStamp, setDeviceGenerationReader } from '../src/render/deviceSource';
-import { deviceStamp, setDeviceGenerationReader } from '../src/render/deviceSource';
 import { Stamp } from '../src/render/derivedState';
 
 // The device source reads the generation the mocked renderer reports.
@@ -257,6 +256,3 @@ describe('RenderTexture', () => {
         });
     });
 });
-
-// The device source reads the generation the mocked renderer reports.
-setDeviceGenerationReader(() => generation);
