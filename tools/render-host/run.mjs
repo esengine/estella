@@ -987,7 +987,10 @@ Promise.resolve(app?.whenReady()).then(async () => {
                 await api.step(1, 1 / 60);
                 await new Promise((r2) => setTimeout(r2, 16));
               }
-              return { supported: true, lost, live: d.status() === 0 };
+              // A rebuilt device is a scene to prepare again, as at load: pages and bakes made on workers come back in real time,
+              // which frames stepped back to back do not wait for.
+              const warmed = d.status() === 0 ? await api.warm(60000) : null;
+              return { supported: true, lost, live: d.status() === 0, ...(warmed?.timedOut ? { warm: warmed.diagnostic } : {}) };
             })()`);
             await settle();
             steps.push({ ...round, ...(round.supported ? await measure('device') : { kind: 'device', differing: null }) });

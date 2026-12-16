@@ -59,8 +59,7 @@
     "oracle-planet-sea-terminator": [
       "origin-xy-back",
       "origin-z",
-      "origin-z-back",
-      "device"
+      "origin-z-back"
     ],
     "oracle-planet-sea-transparent-foreground": [
       "origin-xy",
@@ -109,8 +108,7 @@
       "origin-xy",
       "origin-xy-back",
       "origin-z",
-      "origin-z-back",
-      "device"
+      "origin-z-back"
     ]
   }
 }

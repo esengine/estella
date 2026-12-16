@@ -39,6 +39,9 @@ function terrainGrazingNormals() {
     [375, 69, [134, 99, 64]], [80, 156, [186, 139, 91]], [491, 20, [217, 162, 105]]];
   return { id, doc, width, height, colorSpace: 'linear', msaa: 1, warm: true, steps: 48,
     quality: { mode: 'off', asyncShaderCompile: false },
+    // Remade after a device loss, the ground draws 0 to 2 of its 230k pixels across a fine shadow edge, at a different place
+    // each run, and 400 more by 1/255.
+    perturbTolerance: 4,
     expect: points.map(([x, y, rgb, tol = 12]) => ({ x: x / (width - 1), y: y / (height - 1), rgb, tol })),
     about: 'Grazing terrain slopes retain the light level of a supersampled view' };
 }

@@ -48,6 +48,8 @@ export const oracleEntry = (o) => ({
     ESTELLA_VERIFY_SCENE: `/scenes/${o.id}.esscene`,
     ESTELLA_VERIFY_W: String(o.width ?? o.size ?? SIZE), ESTELLA_VERIFY_H: String(o.height ?? o.size ?? SIZE), ESTELLA_VERIFY_STEPS: String(o.steps ?? 3),
     ...(o.stepWaitMs ? { ESTELLA_VERIFY_STEP_WAIT_MS: String(o.stepWaitMs) } : {}),
+    // Pixels a disturbed frame may differ by under verify-perturb, for a scene whose own frame varies by that much between runs.
+    ...(o.perturbTolerance ? { ESTELLA_VERIFY_LOSS_TOLERANCE: String(o.perturbTolerance) } : {}),
     ...(o.colorSpace === 'linear' ? { ESTELLA_VERIFY_COLORSPACE: 'linear' } : {}),
     ...(o.outputTransform ? { ESTELLA_VERIFY_OUTPUT_TRANSFORM: o.outputTransform } : {}),
     ...(o.screenEffect ? { ESTELLA_VERIFY_SCREEN_EFFECT: JSON.stringify(o.screenEffect) } : {}),

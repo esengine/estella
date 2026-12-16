@@ -63,7 +63,9 @@ const JOBS = Math.max(1, Number(ARGS.jobs) || 4);
 const SETUP = new Set(['SCENE', 'MANIFEST', 'W', 'H', 'STEPS', 'PLAY', 'SET_FIELD', 'COLORSPACE', 'PREFAB', 'SETTLE_MS',
   'SETTLE_STEPS', 'SEED', 'PERSPECTIVE', 'TEXTURES', 'MSAA', 'QUALITY', 'PREPASS', 'WARM', 'UNIFORM', 'STEP_WAIT_MS',
   'RUNTIME', 'OUTPUT_TRANSFORM', 'NO_COMPUTE', 'YSORT', 'RENDER_RESOLUTION', 'PROBES_PER_OBJECT', 'FLATTEN',
-  'DEPTH_LAYERS', 'PLACEMENTS', 'ORBIT', 'CAMERA_PASS', 'SCREEN_EFFECT']);
+  'DEPTH_LAYERS', 'PLACEMENTS', 'ORBIT', 'CAMERA_PASS', 'SCREEN_EFFECT',
+  // How many pixels this scene's own frame varies by between runs (an oracle's perturbTolerance): the answer's scale, not a disturbance.
+  'LOSS_TOLERANCE']);
 /** A scene whose own subject is one of these is about something this run would undo or cannot reach. */
 const OWN_SUBJECT = new Set(['DEVICE_LOSS', 'ORIGIN_STEP', 'MOVE', 'MESH_ASSET', 'MESH_MATERIAL', 'MESH_PREVIEW',
   'MESH_RESIDENT', 'GRID', 'STUDIO', 'SHADING', 'PREVIEW', 'CAMERA_PREVIEW', 'SKIN_WEIGHTS', 'LIGHTING_SPLIT',
