@@ -66,6 +66,9 @@ export interface CompiledSystemsManifest {
   /** Digest of the system call layouts embedded in the module. A body-only edit can retain it. */
   moduleContract: string;
   systems: CompiledSystemInfo[];
+  /** String literals the module stores and compares, which the runtime registers
+   *  before it runs any system. Absent when the module holds none. */
+  strings?: string[];
 }
 
 /**
@@ -319,6 +322,7 @@ export async function buildCompiledSystems(
     // installs a module it just compiled — this was a second copy of the C
     // table the artifact carries.
     systems: moduleDeclarations(lowered.module, inlined),
+    ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
   };
   try {
     const modules = await linkCompiledModules(root, generated, `${JSON.stringify(manifest, null, 2)}\n`, jobs, opts.run);

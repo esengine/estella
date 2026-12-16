@@ -9,6 +9,7 @@
 import type { AnyComponentDef } from '../component';
 import { engineAbiDigest, projectShapeDigest, type ShapeDigestInput } from './abiDigest';
 import { eventFieldsOf } from '../event';
+import { scriptStrings } from '../scriptStrings';
 
 /** One system's declaration, as the build wrote it beside the module. */
 export interface AotSystemDecl {
@@ -76,6 +77,12 @@ export interface AotManifest {
      */
     readonly moduleContract?: string;
     readonly systems: readonly AotSystemDecl[];
+    /**
+     * The string literals the compiled code stores and compares, each as its
+     * `stringId`. Registered before any system runs, so the text behind an id
+     * a compiled system writes is known. Absent when there are none.
+     */
+    readonly strings?: readonly string[];
 }
 
 /** Compiled system artifacts for the engine heaps a package supports. @experimental */
@@ -161,6 +168,13 @@ export class AotSystems {
             throw new Error(
                 `AOT module refused: built for components ${manifest.projectShapes}, this project `
                 + `has ${shapes}. Rebuild the project — a component's fields moved under it.`);
+        }
+        // Last of the refusals and the only one that changes anything: pinning is
+        // all or nothing, so a refused module leaves the table as it found it.
+        const clash = scriptStrings.pin(manifest.strings ?? []);
+        if (clash !== null) {
+            throw new Error(`AOT module refused: its string ${JSON.stringify(clash)} has the id of `
+                + 'another string this game already holds. Its systems stay interpreted.');
         }
         for (const decl of manifest.systems) {
             for (const r of decl.resources) {

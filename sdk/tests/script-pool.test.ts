@@ -31,10 +31,16 @@ describe('which shapes can be rows at all', () => {
         ]);
     });
 
+    it('takes a string, held as its id', () => {
+        expect(poolShape({ name: 'hero', hp: 3 })).toEqual([
+            { name: 'name', kind: 'string' },
+            { name: 'hp', kind: 'number' },
+        ]);
+    });
+
     it('refuses anything with no fixed width', () => {
         // Each of these is a component the compiler also refuses, and for the
         // same reason: there is no offset to give it.
-        expect(poolShape({ name: 'hero' })).toBeNull();
         expect(poolShape({ target: null })).toBeNull();
         expect(poolShape({ nested: { x: 1 } })).toBeNull();
         expect(poolShape({ path: [1, 2] })).toBeNull();

@@ -2,16 +2,21 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ScriptPool.ts
- * @brief   Script components with only scalar fields, stored in one Float64Array so compiled code can address them.
+ * @brief   Script components with scalar and string fields, stored in one Float64Array so compiled code can address them.
  * @details Layout is the ABI's (declaration order, f64 per field, as `packLayout` gives `host`). Callers hold a
  *          live view of a row.
  */
 
 import { entityIndex, type Entity } from '../types';
 import { disposeAll } from '../util/disposeAll';
+import { scriptStrings } from './scriptStrings';
 
-/** What a pooled field holds. Booleans are 0/1 in the slot, `true`/`false` out. */
-export type PoolKind = 'number' | 'boolean';
+/**
+ * What a pooled field holds. Booleans are 0/1 in the slot, `true`/`false` out.
+ * A string is its `stringId` in the slot; a non-string written to a string
+ * field is kept beside the row with 0 in the slot, which equals no literal.
+ */
+export type PoolKind = 'number' | 'boolean' | 'string';
 
 export interface PoolField {
     readonly name: string;
@@ -76,8 +81,8 @@ export const POOL_ABSENT = 0;
 export const POOL_NO_OWNER = 0xffffffff;
 
 /**
- * The fields a pool can back, or null when the defaults are not all scalars.
- * Anything else — a string, an asset ref, a nested object, an array — has no
+ * The fields a pool can back, or null when a default is not a number, boolean
+ * or string. Anything else — a nested object, an array, null — has no
  * fixed-width encoding, and a component holding one keeps the JS object path.
  */
 export function poolShape(defaults: unknown): PoolField[] | null {
@@ -86,6 +91,7 @@ export function poolShape(defaults: unknown): PoolField[] | null {
     for (const [name, v] of Object.entries(defaults as Record<string, unknown>)) {
         if (typeof v === 'number') fields.push({ name, kind: 'number' });
         else if (typeof v === 'boolean') fields.push({ name, kind: 'boolean' });
+        else if (typeof v === 'string') fields.push({ name, kind: 'string' });
         else return null;
     }
     return fields.length > 0 ? fields : null;
@@ -123,6 +129,10 @@ export class ScriptPool {
     // them beside the row until resolved, without giving compiled code an
     // address that would silently reinterpret a string as zero.
     private refs_: Map<number, Map<number, string>> | undefined;
+    // What a string field holds when it is not a string (or collides with one
+    // that has its id): slot -> field index -> value, valid while the slot is 0.
+    private others_: Map<number, Map<number, unknown>> | undefined;
+    private readonly unwatch_: (() => void) | undefined;
     private disposed_ = false;
 
     get disposed(): boolean { return this.disposed_; }
@@ -136,7 +146,8 @@ export class ScriptPool {
             () => this.rebuild_(),
             () => disposeAll(views, view => view.detach()),
             () => {
-                this.slotOf_.clear(); this.views_.clear(); this.refs_?.clear();
+                this.unwatch_?.();
+                this.slotOf_.clear(); this.views_.clear(); this.refs_?.clear(); this.others_?.clear();
                 this.free_.length = 0; this.next_ = 0;
                 this.slots_ = EMPTY_F64; this.sparse_ = EMPTY_U32; this.owners_ = EMPTY_U32;
                 this.rows_ = this.sparseBlock_ = this.ownersBlock_ = EMPTY_BLOCK;
@@ -157,6 +168,11 @@ export class ScriptPool {
     ) {
         this.fields = fields;
         this.stride = fields.length * POOL_SLOT_BYTES;
+        const strings = fields.flatMap((f, i) => (f.kind === 'string' ? [i] : []));
+        if (strings.length > 0) {
+            // The ids this pool holds are live; the table may drop any other.
+            this.unwatch_ = scriptStrings.watch(() => this.stringIds_(strings));
+        }
         this.capacity_ = Math.max(1, capacity);
         // BOTH allocations before EITHER view. The second can grow the heap, and
         // a grown heap detaches a view built after the first — which is a bug
@@ -326,6 +342,7 @@ export class ScriptPool {
         this.slotOf_.delete(entity);
         this.views_.delete(entity);
         this.refs_?.delete(slot);
+        this.others_?.delete(slot);
         this.mark_(entity, POOL_ABSENT);
         this.owners_[slot] = POOL_NO_OWNER;
         this.free_.push(slot);
@@ -423,6 +440,19 @@ export class ScriptPool {
     private writeValue_(slot: number, index: number, at: number, value: unknown): void {
         this.ensureCurrent_();
         const field = this.fields[index];
+        if (field?.kind === 'string') {
+            const id = typeof value === 'string' ? scriptStrings.intern(value) : 0;
+            if (id !== 0) {
+                this.others_?.get(slot)?.delete(index);
+            } else {
+                this.others_ ??= new Map();
+                let others = this.others_.get(slot);
+                if (!others) this.others_.set(slot, others = new Map());
+                others.set(index, value);
+            }
+            this.slots_[at] = id;
+            return;
+        }
         if (typeof value === 'string' && field?.kind === 'number'
             && this.assetRefs_?.fields().some(f => f.field === field.name)) {
             this.refs_ ??= new Map();
@@ -443,6 +473,26 @@ export class ScriptPool {
         this.slots_[at] = toSlot(value);
     }
 
+    /** A string field's value: the text behind its id, or what was kept beside
+     *  the row when the slot is 0 — written by JS, never by compiled code. */
+    private stringAt_(slot: number, index: number, at: number): unknown {
+        const id = this.slots_[at]!;
+        if (id !== 0) return scriptStrings.text(id);
+        return this.others_?.get(slot)?.get(index);
+    }
+
+    /** Every id in this pool's string columns, for the table's sweep. */
+    private *stringIds_(columns: readonly number[]): Iterable<number> {
+        this.ensureCurrent_();
+        const width = this.fields.length;
+        for (const slot of this.slotOf_.values()) {
+            for (const i of columns) {
+                const id = this.slots_[slot * width + i]!;
+                if (id !== 0) yield id;
+            }
+        }
+    }
+
     /** One object per entity, with an accessor per field onto its row. */
     private makeView_(slot: number): PoolView {
         const base = slot * this.fields.length;
@@ -454,7 +504,13 @@ export class ScriptPool {
             Object.defineProperty(view, f.name, {
                 enumerable: true,
                 configurable: true,
-                get: f.kind === 'boolean'
+                get: f.kind === 'string'
+                    ? (): unknown => {
+                        if (!owner) return detached![i];
+                        if (owner.slots_.length === 0) owner.rebuild_();
+                        return owner.stringAt_(slot, i, at);
+                    }
+                    : f.kind === 'boolean'
                     ? (): unknown => {
                         if (!owner) return detached![i];
                         if (owner.slots_.length === 0) owner.rebuild_();
@@ -478,9 +534,11 @@ export class ScriptPool {
                 if (!pool) return;
                 // Snapshot canonical columns, without invoking authored getters
                 // or redefining properties on sealed/frozen component objects.
-                detached = pool.fields.map((f, i) => f.kind === 'boolean'
-                    ? pool.slots_[base + i] !== 0
-                    : pool.refs_?.get(slot)?.get(i) ?? pool.slots_[base + i]!);
+                detached = pool.fields.map((f, i) => f.kind === 'string'
+                    ? pool.stringAt_(slot, i, base + i)
+                    : f.kind === 'boolean'
+                        ? pool.slots_[base + i] !== 0
+                        : pool.refs_?.get(slot)?.get(i) ?? pool.slots_[base + i]!);
                 owner = undefined;
             },
         };

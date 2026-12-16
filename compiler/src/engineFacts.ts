@@ -20,6 +20,7 @@ import {
     engineAbiDigest, fnv1a64, projectShapeDigest,
 } from '../../sdk/src/ecs/aot/abiDigest';
 import { EXACT_COEFFICIENTS, exact } from '../../sdk/src/math/exact';
+import { stringId } from '../../sdk/src/math/hash';
 
 export const estellaEngine: EngineFacts = {
     components: PTR_LAYOUTS,
@@ -34,6 +35,8 @@ export const estellaEngine: EngineFacts = {
         SYSCTX_WORDS, QUERYROWS_WORDS, EVENT_OUT_WORDS, CMD_WORDS, CMD_DESPAWN, CMD_REMOVE,
         engineAbiDigest, projectShapeDigest, fnv1a64,
     },
+    // ScriptPool stores a string field as this id; scriptStrings holds the text.
+    strings: { id: stringId },
     exact: {
         coefficients: EXACT_COEFFICIENTS,
         sin: exact.sin,

@@ -44,3 +44,15 @@ export function mulberry32(seed: number): () => number {
 export function scrambleSeed(seed: number): number {
     return (seed * 2654435761 + 0x9e3779b9) >>> 0;
 }
+
+/**
+ * A string's id where a script component stores one: two FNV-1a hashes of its
+ * UTF-16 code units from different bases, as 52 bits — a whole number an f64
+ * slot holds exactly — and never 0, which an empty slot reads as. Compiled
+ * systems compare these as constants, so this function is ABI.
+ */
+export function stringId(text: string): number {
+    const a = fnv1a(text);
+    const b = fnv1a(text, 0x01000193);
+    return (a & 0xfffff) * 0x100000000 + b || 1;
+}

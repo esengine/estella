@@ -26,6 +26,8 @@ import { RESOURCE_NAMES, resourceFields } from '../../sdk/src/ecs/resourceShapes
 const { CMD_DESPAWN, CMD_REMOVE, CMD_WORDS, QUERYROWS_WORDS, SYSCTX_WORDS } = estellaEngine.abi;
 
 const FIXTURE = resolve(fileURLToPath(new URL('./fixtures/in-subset.ts', import.meta.url)));
+/** The core's own string fixture, lowered here against Estella's facts. */
+const STRINGS = resolve(fileURLToPath(new URL('../core/tests/fixtures/strings.ts', import.meta.url)));
 
 /** The literal `defineComponent` passes, as the SDK holds it in `_default`. */
 const DRIFT_DEFAULTS = { rate: 40, wrap: 100, enabled: true };
@@ -59,15 +61,31 @@ describe('a script component has one layout, not two', () => {
     });
 
     it('a shape the pool refuses is a shape the compiler refuses', () => {
-        // Both sides admit exactly the all-scalar shapes, and they have to: a
+        // Both sides admit numbers, booleans and strings, and they have to: a
         // component the compiler lowers but the engine cannot lay out flat is a
         // system that compiles and then has nowhere to read from.
-        expect(poolShape({ label: 'hi' })).toBeNull();
+        expect(poolShape({ target: null })).toBeNull();
+        expect(poolShape({ nested: { x: 1 } })).toBeNull();
         expect(module.comps.get('FixtureDrift')!.storage).toBe('host');
         for (const [, spec] of module.comps.get('FixtureDrift')!.fields) {
             expect(spec.enc).toBe('f64');
             expect(spec.offset, 'a host record is laid out by the ABI, not by EHT').toBeNull();
         }
+    });
+
+    it('a string field is one slot, where the pool keeps its id', () => {
+        const strings = lowerProgram([STRINGS], builtinShapes()).module;
+        const unit = strings.comps.get('FixtureUnit')!;
+        const defaults = { kind: 'grunt', speed: 2, state: 'idle', hp: 10 };
+        expect(poolShape(defaults)!.map((f) => f.name)).toEqual([...unit.fields.keys()]);
+        expect(poolShape(defaults)!.map((f) => f.kind)).toEqual(['string', 'number', 'string', 'number']);
+        const layout = packLayout(strings.comps).comps.get('FixtureUnit')!;
+        const pool = new ScriptPool(poolShape(defaults)!);
+        expect(layout.stride).toBe(pool.stride);
+        pool.put(1 as never, defaults);
+        // What the compiled code reads at `state` is the id the engine gives it.
+        const at = layout.leaves.get('state')!.byteOffset / POOL_SLOT_BYTES;
+        expect(pool.buffer[at]).toBe(estellaEngine.strings!.id('idle'));
     });
 });
 
