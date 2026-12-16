@@ -11,6 +11,8 @@ import type { ThemeOverrides } from '../ui/theme/tokens';
 export interface RuntimeProjectSettings {
     /** Install 2D physics even when all bodies are spawned by game code. */
     physicsEnabled?: boolean;
+    /** Install a 3D world even when all bodies are spawned by game code. */
+    physics3dEnabled?: boolean;
     /** The 2D world, including gravity, solver settings and collision layers. */
     physicsConfig?: Physics2DPluginConfig;
     /** Defaults to Jolt. */
@@ -33,6 +35,7 @@ export interface RuntimeProjectSettings {
 export function runtimeProjectSettings(config: RuntimeProjectSettings): RuntimeProjectSettings {
     return {
         physicsEnabled: config.physicsEnabled,
+        physics3dEnabled: config.physics3dEnabled,
         physicsConfig: config.physicsConfig,
         physics3dBackend: config.physics3dBackend,
         physics3dWorld: config.physics3dWorld,

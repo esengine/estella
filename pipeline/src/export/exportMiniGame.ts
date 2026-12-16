@@ -38,7 +38,7 @@ import { liteEngineAnswer, scriptsMentionOmitted, scriptsMentionSkeletal } from 
 import type { ModuleChoice, ProjectFeatures, ProjectPackaging } from '../project/format';
 import { normalizeScenePath } from '../project/sceneNames';
 import {
-  DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
+  DEFAULT_RUNTIME_CONFIG, forTargetModules, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
 } from '../project/runtimeConfig';
 import { writeFile, mkdir, cp, readFile, rename, readdir, rm, rmdir, lstat } from 'node:fs/promises';
 import { brotliCompress as brotliCompressCb, constants as zlibConstants } from 'node:zlib';
@@ -658,7 +658,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // field the runtime is guaranteed to ignore.
   const runtime = opts.runtime ?? DEFAULT_RUNTIME_CONFIG;
   const { renderBackend: _webgpuNotHere, ...packaged } =
-    packagedRuntimeFields(withAudioLoadTypes(runtime, cook.audioLoadTypes, cook.audioEncoded));
+    packagedRuntimeFields(withAudioLoadTypes(forTargetModules(runtime, moduleChoiceMap), cook.audioLoadTypes, cook.audioEncoded));
   const themeColors = packaged.uiThemeColors;
   const runtimeArgs = Object.entries(packaged)
     .map(([k, v]) => (k === 'uiThemeColors'

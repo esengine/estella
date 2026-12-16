@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_PHYSICS3D_WORLD, physics3DInstallConfig } from 'esengine';
 import { parseManifest } from '../src/project/format';
-import { packagedRuntimeFields, runtimeConfigOf } from '../src/project/runtimeConfig';
+import { forTargetModules, packagedRuntimeFields, runtimeConfigOf } from '../src/project/runtimeConfig';
 
 const manifest = (physics: Record<string, unknown>) => parseManifest({ formatVersion: '1', name: 'g', features: { physics } });
 
@@ -43,5 +43,23 @@ describe('3D physics world settings', () => {
     const m = manifest({ world3d: { unitsPerMeter: 0, gravity: { x: 0, y: 'down', z: 0 }, collisionSteps: 1.5, maxBodies: -4 } });
     expect(m.features?.physics?.world3d).toBeUndefined();
     expect(runtimeConfigOf(m).physics3dWorld).toEqual(DEFAULT_PHYSICS3D_WORLD);
+  });
+
+  // Bodies only a script spawns are seen by no scan: the module row is where a project says it has them.
+  it('makes a world in every scene where the module row says Include, and only there', () => {
+    const settings = (features: Record<string, unknown>) => parseManifest({ formatVersion: '1', name: 'g', features });
+    const world3d = { unitsPerMeter: 1, gravity: { x: 0, y: -3.7, z: 0 } };
+    expect(packagedRuntimeFields(runtimeConfigOf(settings({ physics: { world3d } })))).not.toHaveProperty('physics3dEnabled');
+    const included = runtimeConfigOf(settings({ physics: { world3d }, modules: { 'esengine/physics3d': 'include' } }));
+    expect(packagedRuntimeFields(included).physics3dEnabled).toBe(true);
+    // One target can say otherwise, and its package is built with what it said.
+    expect(packagedRuntimeFields(forTargetModules(included, { 'esengine/physics3d': 'exclude' }))).not.toHaveProperty('physics3dEnabled');
+  });
+
+  it('reads the 2D module row by the same rule, the older physics.enabled included', () => {
+    const settings = (features: Record<string, unknown>) => parseManifest({ formatVersion: '1', name: 'g', features });
+    expect(runtimeConfigOf(settings({ modules: { 'esengine/physics': 'include' } })).physicsEnabled).toBe(true);
+    expect(runtimeConfigOf(settings({ physics: { enabled: true } })).physicsEnabled).toBe(true);
+    expect(runtimeConfigOf(settings({ physics: { enabled: true }, modules: { 'esengine/physics': 'exclude' } })).physicsEnabled).toBe(false);
   });
 });

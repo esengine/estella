@@ -30,7 +30,8 @@ import { DEFAULT_PHYSICS3D_WORLD, parseRuntimeBuildConfig } from 'esengine';
 import type {
   AudioProjectConfig, PackagedGameConfig, Physics2DPluginConfig, Physics3DWorldConfig, QualityConfig, RuntimeBuildConfig,
 } from 'esengine';
-import { parseProjectQuality, resolveScreenFit, SORTING_LAYER_COUNT, type ProjectFeatures, type ProjectManifest, type ProjectPackaging, type WebpImages } from './format';
+import { moduleChoices } from '../bundle/engineInstalls';
+import { parseProjectQuality, resolveScreenFit, SORTING_LAYER_COUNT, type ModuleChoice, type ProjectFeatures, type ProjectManifest, type ProjectPackaging, type WebpImages } from './format';
 import type { ExportPlatform } from './platforms';
 import { skinCacheOf, isDefaultSkinCache } from './skinning';
 import type { SkinCacheConfig } from '../../../sdk/src/render/skinCache';
@@ -59,8 +60,10 @@ export interface RuntimeProjectConfig {
   /** The Steam application id, when the desktop build ships to Steam. 0 ⇒ it does
    *  not, and no runtime tries to bring a client up. */
   steamAppId: number;
-  /** Install physics even when the static scene shows no bodies (runtime-spawned). */
+  /** Install physics even when the static scene shows no bodies (runtime-spawned): the 2D physics module set to Include. */
   physicsEnabled: boolean;
+  /** The same for the 3D world: the 3D physics module set to Include. */
+  physics3dEnabled: boolean;
   /** World solver + collision matrix (Project Settings → Physics). */
   physicsConfig: Physics2DPluginConfig;
   /** The 3D physics backend; 'jolt' is the default. */
@@ -154,6 +157,22 @@ function physicsConfigOf(features: ProjectManifest['features']): Physics2DPlugin
 }
 
 /**
+ * Whether a package makes each physics world in every scene: its module row set to Include, which is also what ships the
+ * module. One setting answers both, so a build never carries a world it cannot make or makes one it did not ship.
+ */
+export function physicsWorldsOf(choices: Readonly<Record<string, ModuleChoice>>): Pick<RuntimeProjectConfig, 'physicsEnabled' | 'physics3dEnabled'> {
+  return {
+    physicsEnabled: choices['esengine/physics'] === 'include',
+    physics3dEnabled: choices['esengine/physics3d'] === 'include',
+  };
+}
+
+/** The config with one target's module choices laid over the project's, as that target's package is built with them. */
+export function forTargetModules(rc: RuntimeProjectConfig, choices: Readonly<Record<string, ModuleChoice>>): RuntimeProjectConfig {
+  return { ...rc, ...physicsWorldsOf(choices) };
+}
+
+/**
  * The project's effective runtime settings. Takes the parsed manifest shape both
  * processes have — the editor's live project state satisfies it structurally.
  */
@@ -169,7 +188,7 @@ export function runtimeConfigOf(
     // hunt for a client.
     steamAppId: manifest.packaging?.platforms?.desktop?.channel === 'steam'
       ? (manifest.packaging?.platforms?.desktop?.steam?.appId ?? 0) : 0,
-    physicsEnabled: f?.physics?.enabled ?? false,
+    ...physicsWorldsOf(moduleChoices(f)),
     physicsConfig: physicsConfigOf(f),
     physics3dBackend: f?.physics?.backend3d === 'physx' ? 'physx' : 'jolt',
     physics3dWorld: { ...DEFAULT_PHYSICS3D_WORLD, ...f?.physics?.world3d },
@@ -214,7 +233,7 @@ export type PackagedRuntimeFields = Pick<
   'ySortLayers' | 'depthLayers' | 'colorSpace' | 'outputTransform' | 'renderBackend' | 'threadedRendering' | 'vr' | 'screenFit'
   | 'msaaSamples' | 'quality' | 'skinCache' | 'asyncCompute'
   | 'uiTheme' | 'uiThemeColors'
-  | 'physicsEnabled' | 'physicsConfig' | 'physics3dBackend' | 'physics3dWorld' | 'audioConfig' | 'achievements' | 'steamAppId' | 'runtime'
+  | 'physicsEnabled' | 'physics3dEnabled' | 'physicsConfig' | 'physics3dBackend' | 'physics3dWorld' | 'audioConfig' | 'achievements' | 'steamAppId' | 'runtime'
 >;
 
 /**
@@ -252,6 +271,7 @@ export function packagedRuntimeFields(rc: RuntimeProjectConfig, platform?: Expor
     // always had, byte for byte, and the runtime falls back to the same values
     // this would have spelled out.
     ...(rc.physicsEnabled ? { physicsEnabled: true } : {}),
+    ...(rc.physics3dEnabled ? { physics3dEnabled: true } : {}),
     ...(isDefaultPhysics(rc.physicsConfig) ? {} : { physicsConfig: rc.physicsConfig }),
     ...(rc.physics3dBackend === 'physx' ? { physics3dBackend: rc.physics3dBackend } : {}),
     ...(isDefaultPhysics3dWorld(rc.physics3dWorld) ? {} : { physics3dWorld: rc.physics3dWorld }),

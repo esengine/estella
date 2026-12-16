@@ -35,7 +35,7 @@ import { isScenePath, normalizeScenePath, projectSceneEntries, type ProjectScene
 import { isContentDir, isContentFile, isExcludedByProject } from '../assets/contentPolicy';
 import { readAssetExcludedFolders } from '../project/readProject';
 import {
-  DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
+  DEFAULT_RUNTIME_CONFIG, forTargetModules, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
 } from '../project/runtimeConfig';
 import { engineImportMap, FULL_IMPORT_MAP, NO_IMPORT_MAP, LEAN_ENTRY_FILE, FULL_ENTRY_FILE, type EngineImportMap } from '../bundle/importMap';
 import { engineInstalls, engineModuleRefusalMessage, forcedSideModules, moduleChoices, type EngineInstallPlan } from '../bundle/engineInstalls';
@@ -1460,7 +1460,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     // Read by the native host before any script runs, so it rides the packaged config rather than a script option.
     ...(platform === 'android' && (opts.androidGraphics === 'gles' || opts.androidGraphics === 'vulkan')
       ? { nativeGraphics: opts.androidGraphics === 'gles' ? 'gles' as const : 'webgpu' as const } : {}),
-    ...packagedRuntimeFields(withAudioLoadTypes(runtime, cook.audioLoadTypes, cook.audioEncoded), platform),
+    ...packagedRuntimeFields(withAudioLoadTypes(forTargetModules(runtime, choices), cook.audioLoadTypes, cook.audioEncoded), platform),
     ...(hotUpdate ? { hotUpdate } : {}),
     ...(sideModuleDeclarations(projectModules, platform).length > 0
       ? { sideModules: sideModuleDeclarations(projectModules, platform) } : {}),

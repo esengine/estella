@@ -78,6 +78,9 @@ const DECLARED_GAPS = {
   physicsEnabled: {
     editor: 'edit mode does not simulate — bodies are authored, not stepped',
   },
+  physics3dEnabled: {
+    editor: 'edit mode does not simulate — see physicsEnabled',
+  },
   physics3dBackend: {
     editor: 'edit mode does not simulate — see physicsEnabled',
   },
@@ -125,6 +128,7 @@ const PARSE_KEY = {
   achievements: 'p.achievements',
   steamAppId: 'dt.steam',
   physicsEnabled: 'p.enabled',
+  physics3dEnabled: 'f.modules',
   physicsConfig: 'physics',
   physics3dBackend: 'backend3d',
   physics3dWorld: 'world3d',
@@ -156,6 +160,7 @@ const AUTHORING = {
   achievements: { ui: 'project.packaging.achievements' },
   steamAppId: { ui: 'project.packaging.desktop.steam.appId' },
   physicsEnabled: { ui: 'project.physics.enabled' },
+  physics3dEnabled: { ui: 'project.modules.' },
   physics3dBackend: { ui: 'project.physics.backend3d' },
   physics3dWorld: { ui: ['project.physics.world3d.'] },
   physicsConfig: { ui: ['project.physics.gravityX', 'project.physics.gravityY', 'project.physics.fixedTimestep'] },

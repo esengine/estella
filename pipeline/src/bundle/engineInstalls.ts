@@ -17,7 +17,6 @@
  * one, and neither wants a second copy of this table.
  */
 import { SUBSYSTEM_INSTALL, type Subsystem } from '../project/targetSupport';
-import { declaresPhysics3DWorld } from 'esengine';
 import type { ModuleChoice, ProjectFeatures } from '../project/format';
 import { ESENGINE_SUBPATHS } from './engineSubpaths';
 
@@ -76,11 +75,6 @@ export function moduleChoices(
     // both means the one it was last edited with.
     if (features?.physics?.enabled && out['esengine/physics'] === undefined) {
         out['esengine/physics'] = 'include';
-    }
-    // The runtime makes a 3D world in every scene of a project that sets one out; its bodies may all be spawned
-    // from script, which no scan sees.
-    if (declaresPhysics3DWorld(features?.physics?.world3d) && out['esengine/physics3d'] === undefined) {
-        out['esengine/physics3d'] = 'include';
     }
     return { ...out, ...(perPlatform ?? {}) };
 }

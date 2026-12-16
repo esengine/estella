@@ -62,18 +62,6 @@ export function physics3DPluginConfigOf(world: Partial<Physics3DWorldConfig> | u
 }
 
 /**
- * Whether a project's 3D world settings ask for a 3D physics world in every scene. The scene unit alone does not:
- * it scales imported models and world-unit defaults in projects that simulate nothing. The runtime and the export
- * both decide by this, so a build ships the module whenever its runtime would install the world.
- */
-export function declaresPhysics3DWorld(world: Partial<Physics3DWorldConfig> | undefined): boolean {
-    const asked = physics3DPluginConfigOf(world);
-    const defaults = physics3DPluginConfigOf(DEFAULT_PHYSICS3D_WORLD);
-    return (Object.keys(asked) as (keyof typeof asked)[])
-        .some((k) => k !== 'pixelsPerUnit' && JSON.stringify(asked[k]) !== JSON.stringify(defaults[k]));
-}
-
-/**
  * Everything the 3D world is made with: the project's 3D world settings, plus the two a game has only one of —
  * the fixed step and the collision matrix — taken from the project's physics settings, as 2D takes them.
  */
