@@ -1110,9 +1110,11 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     const lastSeam = upperRows + seamRows;
     const softness = 0.5 + q.lipEdge * 0.5;
     // Realism takes the drawn red toward a lip's own rose.
-    const upperTone = blend(c(0.79, 0.102, 0.094), c(0.6, 0.25, 0.22), 0.8 * real),
-        lowerTone = blend(c(0.98, 0.22, 0.204), c(0.74, 0.34, 0.3), 0.8 * real);
-    const stain = (tone: Color) => blend(tone, q.lipColor > 0 ? c(0.55, 0.03, 0.073) : skin, abs(q.lipColor) * 0.62);
+    // A lip colour asked for keeps its strength: realism softens only the drawing's own red, not a colour laid on.
+    const muted = 0.8 * real * (1 - 0.7 * max(0, q.lipColor));
+    const upperTone = blend(c(0.79, 0.102, 0.094), c(0.6, 0.25, 0.22), muted),
+        lowerTone = blend(c(0.98, 0.22, 0.204), c(0.74, 0.34, 0.3), muted);
+    const stain = (tone: Color) => blend(tone, q.lipColor > 0 ? c(0.5, 0.045, 0.075) : skin, abs(q.lipColor) * (q.lipColor > 0 ? 0.9 : 0.62));
     const lineInk = blend(c(0.57, 0.105, 0.092), c(0.176, 0.014, 0.019), (q.lipLine + 1) * 0.5);
     function lipColumn(t: number) {
         const x = t * halfLip,
