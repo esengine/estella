@@ -45,6 +45,9 @@ export const portraitDefaults = {
     lipEdge: 0,
     lipGloss: 0,
     lipLine: 0,
+    neckWidth: 0,
+    browArch: 0,
+    skinGloss: 0,
 };
 
 export type PortraitParams = Partial<typeof portraitDefaults> & {
@@ -99,6 +102,10 @@ export function portrait(mesh: PolyMesh, p: PortraitParams): PolyMesh {
 const { cos, sin, exp, sqrt, abs, max, min, hypot } = Math;
 const tau = Math.PI * 2;
 const G = (x: number, w: number) => exp(-((x / w) ** 2));
+const smoothstep01 = (t: number) => {
+    const k = min(1, max(0, t));
+    return k * k * (3 - 2 * k);
+};
 const c = (r: number, g: number, b: number): Color => [r, g, b, 1];
 function blend(a: Color, b: Color, t: number): Color {
     const k = clamp01(t);
@@ -154,6 +161,10 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     const [ox, oy, oz] = p.at ?? [0, 0, 0];
     const unit = (p.height ?? 0.21) / 119.6;
     const skin = p.skin ? c(p.skin[0]!, p.skin[1]!, p.skin[2]!) : c(1, 0.708, 0.584);
+    // How wet a face is, kept in its colours' alpha for a Skin material that reads it (u_vertexGloss): the lips and the line
+    // between them, and a little the tip of the nose. Left at one unless asked, as other materials read alpha as coverage.
+    const glossy = clamp01(q.skinGloss);
+    const wetted = (tone: Color, wet: number): Color => (glossy ? [tone[0], tone[1], tone[2], 1 - glossy * wet] : tone);
     // The traced stations are a little uneven, and where their slope turns sharply the side of the face shades in bands
     // across the cheek. Breadth, ear plane and depths are averaged over a few units of height; the window closes toward the
     // crown and the chin, whose shape is in those last stations, and the nose's own columns are left as traced.
@@ -186,6 +197,12 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         );
         // A person's forehead leans back from the brow to the hairline; the drawing's stands upright.
         if (real) row[3] -= real * 4.5 * sin(Math.PI * clamp01((84 - d) / 55)) ** 0.8;
+        // The drawing's skull is a big one, as drawn faces have: a person's runs less far behind the ears, and its crown is
+        // narrower above the brow. Not at the ears, which stand where they are.
+        if (real) {
+            row[4] = row[2] - (row[2] - row[4]) * (1 - 0.3 * real);
+            row[1] *= 1 - 0.1 * real * (1 - smoothstep01((d - 84) / 16));
+        }
         // The face below the eyes is longer at realism, so it is wider too, or it reads drawn in; the drawing's pointed chin
         // rounds out toward a person's. On the head's own section, so a neck is not widened.
         if (real) row[1] *= 1 + real * (0.06 * G(d - 116, 18) + 0.13 * G(d - 133, 7) + 0.2 * G(d - 142, 5));
@@ -227,7 +244,11 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                   0.6 * G(x, 7) * G(d - 91, 3.5) +
                   1.1 * G(x - 27, 8) * G(d - 104, 6) +
                   1.2 * G(x - 20, 10) * G(d - 116, 9) +
-                  3 * G(x, 9) * G(d - 143.5, 4.2))
+                  3 * G(x, 9) * G(d - 143.5, 4.2) -
+                  // The corners of the mouth turn in (the modiolus) and the skin folds in under the lower lip: without them the
+                  // lips lie on the face like a sheet laid on it, a flap in three-quarter view.
+                  0.8 * G(x - halfLip * 1.06, 1.9) * G(d - mouthD, 2.4) -
+                  0.55 * G(x, 7) * G(d - mouthD - 6.6, 2.4))
             : 0;
         const cheeks = (2.07 + 1.9 * q.cheeks) * G(x - 22, 11) * G(d - 108, 10) - 0.33 * G(x - 22, 10) * G(d - 122, 9);
         const nd = nasalStation(d);
@@ -379,8 +400,9 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     const neck = p.neck ?? 0,
         neckTop = 112,
         neckBottom = 148.6 + 36 * neck,
-        neckWidth = 25,
-        neckDepth = 26,
+        // A slender neck reads young and drawn; a broad one, strong. The depth follows the width less, as a neck is round.
+        neckWidth = 25 * (1 + 0.25 * q.neckWidth),
+        neckDepth = 26 * (1 + 0.15 * q.neckWidth),
         seam = 5;
     const neckCentre = (d: number) => 768 - 0.16 * (d - neckTop);
     const neckRadius = (d: number, angle: number) => {
@@ -469,7 +491,11 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         rings(prev!, row, tag, (i) =>
             !faceColour || i >= sides * 2
                 ? skin
-                : complexion((positions[row[i]][0] + positions[row[i + 1]][0] - 2 * ox) / (2 * unit), (d + prevD) / 2),
+                : (() => {
+                      const x = (positions[row[i]][0] + positions[row[i + 1]][0] - 2 * ox) / (2 * unit),
+                          at = (d + prevD) / 2;
+                      return wetted(complexion(x, at), 0.35 * G(x, 3) * G(nasalStation(at) - 113, 3));
+                  })(),
         );
     };
     for (const d of levels) {
@@ -929,7 +955,8 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                     d =
                         88.71 -
                         3.2 * q.brow -
-                        3.12 * sin(Math.PI * u) -
+                        // How far the brow bows over the eye: down to nearly straight, a willow brow, or up to a high arch.
+                        3.12 * (1 + 0.7 * q.browArch) * sin(Math.PI * u) -
                         0.44 * u +
                         (w - 0.5) * (0.09 + 2.35 * sin(u * Math.PI) ** 0.61 * (1.28 - 0.74 * u)) * (1 + 0.45 * real);
                 return [x, d, front(x, d) + 0.23 + 0.089 * sin(Math.PI * w)];
@@ -1017,7 +1044,8 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     }
     function lipPoint(t: number, row: number) {
         const { x, centre, halfGap, top, bottom, envelope } = lipColumn(t);
-        const fullness = envelope * (1 + 0.56 * q.lipDepth) * (1 - G(1 - abs(t), 0.069));
+        // A person's lips are a volume, fullest in the middle: realism gives the drawn strip that body.
+        const fullness = envelope * (1 + 0.56 * q.lipDepth) * (1 - G(1 - abs(t), 0.069)) * (1 + real * 0.9 * (1 - abs(t) ** 2));
         let d, relief;
         if (row < upperRows || row > lastSeam) {
             const upper = row < upperRows;
@@ -1067,7 +1095,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         if (previous)
             for (let i = 0; i < across; i++) {
                 const [tag, tone] = lipPaint((2 * i + 1) / across - 1, j - 0.5);
-                f([previous[i], row[i], row[i + 1], previous[i + 1]], tag, tone);
+                f([previous[i], row[i], row[i + 1], previous[i + 1]], tag, wetted(tone, tag === 'lipLight' ? 0.75 : tag === 'mouth' ? 0.4 : 0.6));
             }
         previous = row;
     }

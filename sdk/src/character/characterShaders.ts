@@ -224,6 +224,10 @@ const SKIN = `#pragma shader "Skin"
 #pragma param u_fuzz float default(0.1) range(0,1) ui(slider)
 // Marks the surface for the Subsurface Scattering effect, which spreads what is left of the light on a larger scale. Off by default.
 #pragma param u_subsurface float default(0) range(0,1) ui(slider)
+// Where the mesh's vertex colours have alpha below one, the skin there is that much wetter or oilier (lips, the tip of the nose):
+// how much of that mark is read, and how smooth fully wet skin is. 0 reads none, so a mesh's alpha changes nothing.
+#pragma param u_vertexGloss float default(0) range(0,1) ui(slider)
+#pragma param u_wetRoughness float default(0.18) range(0.05,1) ui(slider)
 
 #pragma fragment
 precision highp float;
@@ -282,7 +286,8 @@ void main() {
     vec4 base = texture(u_textures[0], v_texCoord) * v_color * u_tint;
     vec4 orm = texture(u_ormMap, v_texCoord);
     float ao = mix(1.0, orm.r, u_occlusionStrength);
-    float rough = clamp(orm.g * u_roughness, 0.05, 1.0);
+    float wet = u_vertexGloss * (1.0 - v_color.a);
+    float rough = mix(clamp(orm.g * u_roughness, 0.05, 1.0), u_wetRoughness, wet);
     vec3 viewDir = viewDirection(P);
 
     // The diffuse light, from two softnesses of normal, with the terminator warmed and light let through a thin place.
@@ -301,7 +306,7 @@ void main() {
     shine.coat = vec4(u_lobe2, u_lobe2Roughness, 0.0, 0.0);
     shine.coatN = vec4(N, 0.0);
     shine.sheen = vec4(vec3(u_fuzz), 0.5);
-    vec3 spec = applyLightingSurface(vec3(0.0), N, P, viewDir, 0.0, rough, u_specular, ao, shine);
+    vec3 spec = applyLightingSurface(vec3(0.0), N, P, viewDir, 0.0, rough, u_specular * (1.0 + wet), ao, shine);
 
     float alpha = u_subsurface > 0.0 ? ${SCENE_SUBSURFACE_ALPHA} : 1.0;
     fragColor = vec4(diffuse + spec, alpha);

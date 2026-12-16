@@ -162,6 +162,24 @@ describe('a portrait fitted to a character', () => {
         expect(bakeModel(source({ realism: 1, neck: 1 })).report).toMatchObject({ nonManifoldEdges: 0, flippedEdges: 0, insideOutShells: 0, degenerateFaces: 0 });
     });
 
+    it('gives a realistic head a smaller skull behind the ears, a slimmer neck on asking, and a straighter brow', () => {
+        const depth = (m: PolyMesh) => span(points(m, 'face').filter(p => p[1] > 0.05), 2);
+        expect(depth(head({ realism: 1 }))).toBeLessThan(depth(head()) * 0.9);
+        const neckWidth = (m: PolyMesh) => span(points(m, 'face').filter(p => p[1] < -0.45), 0);
+        expect(neckWidth(head({ neck: 1, neckWidth: -1 }))).toBeLessThan(neckWidth(head({ neck: 1 })) * 0.8);
+        const arch = (m: PolyMesh) => span(points(m, 'brow'), 1);
+        expect(arch(head({ browArch: -1 }))).toBeLessThan(arch(head()));
+    });
+
+    it('marks wet lips and an oily nose in the colours\' alpha only when skinGloss asks', () => {
+        const alphaOf = (m: PolyMesh, tag: string) => m.faces.filter(f => f.tag === tag).map(f => f.color![3]!);
+        expect([...alphaOf(head(), 'lips'), ...alphaOf(head(), 'face')].every(a => a === 1)).toBe(true);
+        const wet = head({ skinGloss: 1 });
+        expect(Math.max(...alphaOf(wet, 'lips'))).toBeLessThan(1);
+        expect(Math.min(...alphaOf(wet, 'face'))).toBeLessThan(1);
+        expect(alphaOf(wet, 'face').filter(a => a < 0.95).length).toBeLessThan(alphaOf(wet, 'face').length * 0.05);
+    });
+
     it('covers the crown with a grid, not rings drawn in to a pole', () => {
         const mesh = head();
         const eyeY = Math.max(...points(mesh, 'eyes').map(p => p[1]));
