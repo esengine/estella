@@ -18,25 +18,9 @@
  *          Field offsets come from PTR_LAYOUTS via builtins.ts — the same EHT
  *          table the engine and the SDK's accessors already agree on.
  */
-import {
-    CMD_WORDS as CMD_WORDS_, CMD_DESPAWN as CMD_DESPAWN_, CMD_REMOVE as CMD_REMOVE_,
-    EVENT_OUT_WORDS as EVENT_OUT_WORDS_,
-    QUERYROWS_WORDS as QUERYROWS_WORDS_, SYSCTX_WORDS as SYSCTX_WORDS_,
-    engineAbiDigest, fnv1a64, projectShapeDigest, type ShapeDigestInput,
-} from '../../sdk/src/ecs/aot/abiDigest';
-import { resourceNames } from './builtins';
-import { resourceBlockBytes, resourceMethodBit } from '../../sdk/src/ecs/resourceShapes';
+import { engine, type ShapeDigestInput } from './engine';
 import { encBytes, type CompShape, type EirSystem, type EirType, type LeafEnc, type QueryArg } from './eir';
 import { runSystemOn, type EirHost, type Fns } from './interp';
-
-/**
- * The struct sizes and command kinds, from the SDK's `abiDigest.ts` — the one
- * author both sides read, so a field count cannot have two answers. Re-exported
- * because the code generator and this host both name them.
- */
-export {
-    CMD_WORDS, CMD_DESPAWN, CMD_REMOVE, SYSCTX_WORDS, QUERYROWS_WORDS, EVENT_OUT_WORDS,
-} from '../../sdk/src/ecs/aot/abiDigest';
 
 /**
  * Where a field lives and HOW it is encoded, both from the shape, which got them
@@ -90,7 +74,7 @@ export class AbiMemory {
         this.u32 = new Uint32Array(this.buffer);
         this.u8 = new Uint8Array(this.buffer);
         this.scratchNext = bytes;
-        this.cmdBuf = this.alloc(this.cmdCap * CMD_WORDS_ * 4);
+        this.cmdBuf = this.alloc(this.cmdCap * engine().abi.CMD_WORDS * 4);
     }
 
     private alloc(size: number): number {
@@ -167,7 +151,7 @@ export class AbiMemory {
      * point: a test placing it by hand would be a third answer.
      */
     setResourceBit(name: string, method: string, key: string | number, on: boolean): void {
-        const at = resourceMethodBit(name, method, key);
+        const at = engine().resources.methodBit(name, method, key);
         if (!at) throw new Error(`ABI: '${name}.${method}' is not a declared service question`);
         const byte = this.resourceBase(name) + at.offset;
         if (on) this.u8[byte] = (this.u8[byte]! | (1 << at.bit));
@@ -311,7 +295,7 @@ export interface AbiCall {
  */
 export function materialize(mem: AbiMemory, plan: SysPlan): AbiCall {
     mem.beginCall();
-    const queryTable = mem.scratch(Math.max(1, plan.queries.length) * QUERYROWS_WORDS_ * 4);
+    const queryTable = mem.scratch(Math.max(1, plan.queries.length) * engine().abi.QUERYROWS_WORDS * 4);
     plan.queries.forEach((args, k) => {
         const stride = 1 + args.length;
         const matched: number[] = [];
@@ -328,8 +312,8 @@ export function materialize(mem: AbiMemory, plan: SysPlan): AbiCall {
         }
         const rows = mem.scratch(Math.max(4, matched.length * 4));
         for (let i = 0; i < matched.length; i++) mem.u32[(rows >> 2) + i] = matched[i]!;
-        mem.u32[(queryTable >> 2) + k * QUERYROWS_WORDS_] = rows;
-        mem.u32[(queryTable >> 2) + k * QUERYROWS_WORDS_ + 1] = matched.length / stride;
+        mem.u32[(queryTable >> 2) + k * engine().abi.QUERYROWS_WORDS] = rows;
+        mem.u32[(queryTable >> 2) + k * engine().abi.QUERYROWS_WORDS + 1] = matched.length / stride;
     });
 
     const resTable = mem.scratch(Math.max(4, plan.resources.length * 4));
@@ -345,12 +329,12 @@ export function materialize(mem: AbiMemory, plan: SysPlan): AbiCall {
     const eventBuf = mem.scratch(Math.max(8, eventCap * 8));
     const eventCount = mem.scratch(4);
     mem.u32[eventCount >> 2] = 0;
-    const eventOut = mem.scratch(EVENT_OUT_WORDS_ * 4);
+    const eventOut = mem.scratch(engine().abi.EVENT_OUT_WORDS * 4);
     mem.u32[eventOut >> 2] = eventBuf;
     mem.u32[(eventOut >> 2) + 1] = eventCap;
     mem.u32[(eventOut >> 2) + 2] = eventCount;
 
-    const ctx = mem.scratch(SYSCTX_WORDS_ * 4);
+    const ctx = mem.scratch(engine().abi.SYSCTX_WORDS * 4);
     const w = ctx >> 2;
     mem.u32[w] = queryTable;
     mem.u32[w + 1] = resTable;
@@ -391,8 +375,8 @@ export function abiHost(mem: AbiMemory, layout: AbiLayout, plan: SysPlan, call: 
                 k = plan.readers.find((r) => r.event === args[0]!.comp)?.slot ?? -1;
             }
             if (k < 0) throw new Error(`ABI: '${plan.system}' walks a query it did not declare`);
-            const rows = mem.u32[(queryTable >> 2) + k * QUERYROWS_WORDS_]!;
-            const count = mem.u32[(queryTable >> 2) + k * QUERYROWS_WORDS_ + 1]!;
+            const rows = mem.u32[(queryTable >> 2) + k * engine().abi.QUERYROWS_WORDS]!;
+            const count = mem.u32[(queryTable >> 2) + k * engine().abi.QUERYROWS_WORDS + 1]!;
             const stride = 1 + args.length;
             for (let i = 0; i < count; i++) {
                 const at = (rows >> 2) + i * stride;
@@ -411,7 +395,7 @@ export function abiHost(mem: AbiMemory, layout: AbiLayout, plan: SysPlan, call: 
             // The mirrored answer, read as one bit — which is exactly what the
             // compiled code does, and the reason the interpreter over live
             // objects has to agree with it.
-            const at = resourceMethodBit(name, method, key);
+            const at = engine().resources.methodBit(name, method, key);
             if (!at) throw new Error(`ABI: '${name}.${method}' is not a declared service question`);
             const k = plan.resources.findIndex((r) => r.name === name);
             if (k < 0) throw new Error(`ABI: '${plan.system}' asks a resource it did not declare`);
@@ -439,8 +423,8 @@ export function abiHost(mem: AbiMemory, layout: AbiLayout, plan: SysPlan, call: 
             }
             const n = mem.u32[call.cmdCount >> 2]!;
             if (n >= cmdCap) throw new Error('ABI: command buffer overflow');
-            const at = (cmdBuf >> 2) + n * CMD_WORDS_;
-            mem.u32[at] = record === 'despawn' ? CMD_DESPAWN_ : CMD_REMOVE_;
+            const at = (cmdBuf >> 2) + n * engine().abi.CMD_WORDS;
+            mem.u32[at] = record === 'despawn' ? engine().abi.CMD_DESPAWN : engine().abi.CMD_REMOVE;
             mem.u32[at + 1] = args[0] as number;
             mem.u32[at + 2] = 0;
             mem.u32[at + 3] = 0;
@@ -461,8 +445,8 @@ export function flushCommands(mem: AbiMemory, call: AbiCall): void {
     const n = mem.u32[call.cmdCount >> 2]!;
     const at = mem.cmdBuf >> 2;
     for (let i = 0; i < n; i++) {
-        const kind = mem.u32[at + i * CMD_WORDS_]!;
-        if (kind === CMD_DESPAWN_) mem.despawn(mem.u32[at + i * CMD_WORDS_ + 1]!);
+        const kind = mem.u32[at + i * engine().abi.CMD_WORDS]!;
+        if (kind === engine().abi.CMD_DESPAWN) mem.despawn(mem.u32[at + i * engine().abi.CMD_WORDS + 1]!);
     }
     mem.u32[call.cmdCount >> 2] = 0;
 }
@@ -522,7 +506,7 @@ export function abiHandshake(
     // A project's own RESOURCE is a project shape; the ENGINE's is not, being
     // covered by `engineAbi`. Counting one twice puts it in a digest the
     // runtime computes without it.
-    for (const p of plans) for (const r of p.resources) if (!RESOURCES.has(r.name)) named.add(r.name);
+    for (const p of plans) for (const r of p.resources) if (!isEngineResource(r.name)) named.add(r.name);
 
     const shapes: ShapeDigestInput[] = [];
     for (const name of named) {
@@ -531,12 +515,13 @@ export function abiHandshake(
         if (!shape || shape.storage !== 'host') continue;
         shapes.push({ name, fields: [...shape.fields.keys()] });
     }
-    const engineAbi = engineAbiDigest(addressBytes);
-    const projectShapes = projectShapeDigest(shapes);
+    const { abi } = engine();
+    const engineAbi = abi.engineAbiDigest(addressBytes);
+    const projectShapes = abi.projectShapeDigest(shapes);
     return {
         engineAbi,
         projectShapes,
-        moduleContract: fnv1a64([projectShapes, ...plans.map(contractLine)].join('\n')),
+        moduleContract: abi.fnv1a64([projectShapes, ...plans.map(contractLine)].join('\n')),
     };
 }
 
@@ -599,10 +584,10 @@ export function packLayout(shapes: ReadonlyMap<string, CompShape>): AbiLayout {
         // tables differ only in which one a `Res(...)` parameter looks in. Its
         // SIZE is not derived here though: a service's bit sets are members no
         // field walk sees, and a block sized to the last scalar is too small.
-        const isResource = shape.storage === 'host' && RESOURCES.has(name);
+        const isResource = shape.storage === 'host' && isEngineResource(name);
         const packed: FieldOffsets = {
             leaves,
-            stride: isResource ? resourceBlockBytes(name) : Math.max(8, (end + 7) & ~7),
+            stride: isResource ? engine().resources.blockBytes(name) : Math.max(8, (end + 7) & ~7),
         };
         (isResource ? resources : comps).set(name, packed);
     }
@@ -610,8 +595,10 @@ export function packLayout(shapes: ReadonlyMap<string, CompShape>): AbiLayout {
 }
 
 /**
- * Which host-stored shapes are RESOURCES rather than components — the SDK's own
- * declarations, so this list has no second author to drift from.
+ * Whether a host-stored shape is a RESOURCE rather than a component — the
+ * engine's own declarations, so this list has no second author to drift from.
  */
-const RESOURCES = new Set(resourceNames());
+function isEngineResource(name: string): boolean {
+    return engine().resources.names.includes(name);
+}
 

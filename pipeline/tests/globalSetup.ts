@@ -7,7 +7,7 @@
  * @details Same owner as the compiler suite's prerequisite: a capability proved
  *          in one place, so the `skipIf`s below it mean what they say.
  */
-import { proveHostCC } from '../../compiler/src/hostCC';
+import { proveHostCC } from '../../compiler/src/index';
 import { proveEmcc } from '../../build-tools/utils/emscripten.js';
 
 export default async function setup(): Promise<void> {

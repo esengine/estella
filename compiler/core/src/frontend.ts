@@ -26,7 +26,7 @@
  */
 import { sep } from 'node:path';
 import ts from 'typescript';
-import { resourceMethodBit } from '../../sdk/src/ecs/resourceShapes';
+import { engine } from './engine';
 import {
     BOOL, ENTITY, F64, HOST_ENC,
     type CompShape, type EirModule, type EirSystem, type EirType,
@@ -912,10 +912,10 @@ class SystemLowerer {
                 // answer into a bit, so this is a load and a mask. The KEY has
                 // to be a literal — a bit index is chosen at compile time.
                 if (node.arguments.length === 1 && key !== null
-                    && resourceMethodBit(recv.type.name, method, key)) {
+                    && engine().resources.methodBit(recv.type.name, method, key)) {
                     return { e: 'svc', base: { p: 'local', id: recv.id }, method, key, type: BOOL };
                 }
-                throw new NotInSubset(node, resourceMethodBit(recv.type.name, method, '') !== null
+                throw new NotInSubset(node, engine().resources.methodBit(recv.type.name, method, '') !== null
                     ? `${recv.name}.${method}(…) needs a literal key the shape declares`
                     : `${recv.name}.${method}(…) is a resource method`
                         + ' — the contract wants it read as memory, and nothing lowers it yet');

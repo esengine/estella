@@ -20,11 +20,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CFLAGS, RUNTIME_H } from '../src/codegen';
+import { CFLAGS, runtimeHeader, findHostCC } from '../src/index';
 import { exact } from '../../sdk/src/math/exact';
 import { engineAbiParts, trigDigest } from '../../sdk/src/ecs/aot/abiDigest';
 import { EXACT_CONSTANTS } from '../../sdk/src/math/exact';
-import { findHostCC } from '../src/hostCC';
 
 const CC = findHostCC();
 
@@ -57,7 +56,7 @@ describe('the engine\'s trigonometry, on both sides of the compiler', () => {
     it.skipIf(!CC)('answers the same bits in C as in TypeScript', () => {
         const dir = mkdtempSync(join(tmpdir(), 'estella-trig-'));
         mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, 'estella_abi.h'), RUNTIME_H);
+        writeFileSync(join(dir, 'estella_abi.h'), runtimeHeader());
         writeFileSync(join(dir, 'main.c'), [
             '#include <stdio.h>',
             '#include <string.h>',
@@ -120,10 +119,10 @@ describe('the specified trigonometry has one author for its constants', () => {
     /** The trig section of the emitted header, by markers that must be found:
      *  a moved marker has to fail here, not quietly scan an empty string. */
     function trigSection(): string {
-        const from = RUNTIME_H.indexOf('#define ES_PIO2_HI');
-        const to = RUNTIME_H.indexOf('/* Math.sign');
+        const from = runtimeHeader().indexOf('#define ES_PIO2_HI');
+        const to = runtimeHeader().indexOf('/* Math.sign');
         expect([from, to].some((i) => i < 0), 'the trig section markers moved').toBe(false);
-        return RUNTIME_H.slice(from, to);
+        return runtimeHeader().slice(from, to);
     }
 
     /** A numeric literal, not the digits inside an identifier like `ES_PIO2_HI`. */

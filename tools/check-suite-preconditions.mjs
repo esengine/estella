@@ -32,7 +32,7 @@ import { ROOT, read } from './lib/repo.mjs';
  * below it means "not applicable" rather than "never looked".
  */
 const CAPABILITIES = [
-    { what: 'a host C compiler', probe: 'findHostCC', prover: 'proveHostCC', owner: 'compiler/src/hostCC.ts' },
+    { what: 'a host C compiler', probe: 'findHostCC', prover: 'proveHostCC', owner: 'compiler/core/src/hostCC.ts' },
     { what: 'an activated emsdk', probe: 'emccPath', prover: 'proveEmcc',
       owner: 'build-tools/utils/emscripten.js',
       // What INSTALLS it in CI. A job matching this provides the capability; a

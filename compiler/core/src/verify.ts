@@ -13,7 +13,7 @@
  *          and the failure this catches is a frontend that lowered something
  *          wrong, not a source file that was outside the subset.
  */
-import { resourceMethodBit } from '../../sdk/src/ecs/resourceShapes';
+import { engine } from './engine';
 import {
     MATH_FNS,
     type CompShape, type EirFn, type EirSystem, type EirType, type Expr, type Local, type Place, type Stmt,
@@ -96,7 +96,7 @@ class Verifier {
                 // Re-asked of the shape rather than trusted from the frontend:
                 // an undeclared method has no bit, and reading a bit that was
                 // never mirrored answers zero instead of failing.
-                if (base && !resourceMethodBit(base.name, e.method, e.key)) {
+                if (base && !engine().resources.methodBit(base.name, e.method, e.key)) {
                     this.fail(`'${base.name}.${e.method}(${JSON.stringify(e.key)})' is not a declared service question`);
                 }
                 if (e.type.k !== 'bool') this.fail(`'${e.method}(…)' is declared ${typeName(e.type)}, not bool`);

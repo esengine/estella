@@ -33,22 +33,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { lowerProgram } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { inlineSystem } from '../src/inline';
-import { builtinShapes } from '../src/builtins';
-import { AbiMemory, flushCommands, materialize, packLayout, planFor, runOnAbi } from '../src/abi';
-import { CFLAGS, cSymbol, emitC, type CModule } from '../src/codegen';
-import { findHostCC } from '../src/hostCC';
-import { abiHashFor } from '../src/abi';
-import type { AbiLayout } from '../src/abi';
-import { F64, type EirSystem } from '../src/eir';
-import type { Row } from '../src/interp';
+import {
+    lowerProgram, verifySystem, inlineSystem, builtinShapes, AbiMemory, flushCommands, materialize, packLayout, planFor, runOnAbi, CFLAGS, cSymbol, emitC, type CModule, findHostCC, abiHashFor, F64, type EirSystem, builtinShapes as shapesForPins,
+} from '../src/index';
+import type { AbiLayout } from '../src';
+import type { Row } from '../src';
 
 import { moveSystem } from '../../examples/ecs-basics/src/systems/move';
 import { driftSystem, gateSystem } from './fixtures/in-subset';
 import { PROBE } from './probe';
-import { builtinShapes as shapesForPins } from '../src/builtins';
 import type { StubSystem } from './stubs/esengine';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));

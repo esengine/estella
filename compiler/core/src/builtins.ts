@@ -13,8 +13,7 @@
  *          marked, because a shape with no generator is exactly the drift this
  *          file exists to avoid.
  */
-import { PTR_LAYOUTS } from '../../sdk/src/wasm/ptrLayouts.generated';
-import { RESOURCE_NAMES, RESOURCE_SHAPES, resourceLayout } from '../../sdk/src/ecs/resourceShapes';
+import { engine } from './engine';
 import { BOOL, F64, HOST_ENC, type CompShape, type FieldSpec, type LeafEnc } from './eir';
 
 /** Leaf member names per composite field, in memory order. Every one is f32. */
@@ -43,7 +42,7 @@ function engineLeaf(t: string, offset: number): FieldSpec {
  */
 export function builtinShapes(): Map<string, CompShape> {
     const out = new Map<string, CompShape>();
-    for (const [name, layout] of Object.entries(PTR_LAYOUTS)) {
+    for (const [name, layout] of Object.entries(engine().components)) {
         const fields = new Map<string, FieldSpec>();
         for (const f of layout.fields) {
             const members = MEMBERS[f.type];
@@ -63,7 +62,7 @@ export function builtinShapes(): Map<string, CompShape> {
         // engine-stored. Nothing downstream has to ask by name.
         out.set(name, { name, storage: 'engine', fields });
     }
-    for (const name of Object.keys(RESOURCE_SHAPES)) {
+    for (const name of engine().resources.names) {
         out.set(name, resourceShape(name));
     }
     return out;
@@ -75,12 +74,12 @@ export function builtinShapes(): Map<string, CompShape> {
  * declaration order, and it IS the layout.
  */
 function resourceShape(name: string): CompShape {
-    const declared = RESOURCE_SHAPES[name]!.fields;
+    const declared = engine().resources.declared(name) ?? {};
     const fields = new Map<string, FieldSpec>();
     // Offsets come from the shared layout rather than being repacked here: the
     // runtime mirrors a resource at those exact offsets, and a second answer to
     // where a field is would be read as a different field.
-    for (const member of resourceLayout(name) ?? []) {
+    for (const member of engine().resources.layout(name) ?? []) {
         if (member.kind !== 'scalar') continue;
         fields.set(member.name, {
             type: typeof declared[member.name] === 'boolean' ? BOOL : F64,
@@ -93,7 +92,7 @@ function resourceShape(name: string): CompShape {
 
 /** Which host-stored shapes are resources; see `abi.ts`, which asks. */
 export function resourceNames(): readonly string[] {
-    return RESOURCE_NAMES;
+    return engine().resources.names;
 }
 
 /**
@@ -104,7 +103,7 @@ export function resourceNames(): readonly string[] {
  */
 export function ehtStamp(): string {
     const parts: string[] = [];
-    for (const [name, layout] of Object.entries(PTR_LAYOUTS)) {
+    for (const [name, layout] of Object.entries(engine().components)) {
         const fields = layout.fields
             .map((f) => `${f.name}:${f.type}@${f.offset}`
                 + (f.members ? `{${f.members.map((m) => `${m.name}:${m.type}@${m.offset}`).join(',')}}` : ''))

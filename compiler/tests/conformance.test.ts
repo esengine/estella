@@ -15,12 +15,9 @@
 import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lowerProgram } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { runSystem, type EirWorld, type Row } from '../src/interp';
-import { inlineSystem } from '../src/inline';
-import { builtinShapes } from '../src/builtins';
-import { printSystem } from '../src/eir';
+import {
+    lowerProgram, verifySystem, runSystem, type EirWorld, type Row, inlineSystem, builtinShapes, printSystem,
+} from '../src/index';
 
 import {
     driftSystem, clampSystem, tunedSystem, helperSystem, mathSystem, gateSystem,

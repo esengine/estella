@@ -18,11 +18,9 @@ import { beforeAll, describe, it, expect } from 'vitest';
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { lowerProgram, brokenPromises } from '../../compiler/src/frontend';
-import { builtinShapes } from '../../compiler/src/builtins';
-import { inlineSystem } from '../../compiler/src/inline';
-import { packLayout } from '../../compiler/src/abi';
-import { emitC, moduleDeclarations } from '../../compiler/src/codegen';
+import {
+    lowerProgram, brokenPromises, builtinShapes, inlineSystem, packLayout, emitC, moduleDeclarations,
+} from '../../compiler/src/index';
 import { emccPath } from '../../build-tools/utils/emscripten.js';
 
 import { App } from '../src/app/app';

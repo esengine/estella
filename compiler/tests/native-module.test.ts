@@ -24,13 +24,9 @@ import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lowerProgram } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { inlineSystem } from '../src/inline';
-import { builtinShapes } from '../src/builtins';
-import { packLayout } from '../src/abi';
-import { CFLAGS, cSymbol, emitC } from '../src/codegen';
-import { nativeLinkFlags, findHostCC, nativeModuleExt } from '../src/hostCC';
+import {
+    lowerProgram, verifySystem, inlineSystem, builtinShapes, packLayout, CFLAGS, cSymbol, emitC, nativeLinkFlags, findHostCC, nativeModuleExt,
+} from '../src/index';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const CC = findHostCC();

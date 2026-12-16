@@ -18,14 +18,12 @@ import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { lowerProgram } from '../src/frontend';
-import { builtinShapes } from '../src/builtins';
-import { packLayout } from '../src/abi';
-import { encBytes } from '../src/eir';
+import { lowerProgram, builtinShapes, packLayout, encBytes, estellaEngine } from '../src/index';
 import { ScriptPool, poolShape, POOL_SLOT_BYTES } from '../../sdk/src/ecs/ScriptPool';
 import * as sdkAbi from '../../sdk/src/ecs/aot/AotContext';
 import { RESOURCE_NAMES, resourceFields } from '../../sdk/src/ecs/resourceShapes';
-import { CMD_DESPAWN, CMD_REMOVE, CMD_WORDS, QUERYROWS_WORDS, SYSCTX_WORDS } from '../src/abi';
+
+const { CMD_DESPAWN, CMD_REMOVE, CMD_WORDS, QUERYROWS_WORDS, SYSCTX_WORDS } = estellaEngine.abi;
 
 const FIXTURE = resolve(fileURLToPath(new URL('./fixtures/in-subset.ts', import.meta.url)));
 

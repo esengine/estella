@@ -9,7 +9,7 @@
  *          them: the differentials compile C for this machine, and the wasm
  *          suite compiles a module for the engine's own.
  */
-import { proveHostCC } from '../src/hostCC';
+import { proveHostCC } from '../src/index';
 import { proveEmcc } from '../../build-tools/utils/emscripten.js';
 
 export default async function setup(): Promise<void> {

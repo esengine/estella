@@ -30,8 +30,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CFLAGS, RUNTIME_H } from '../src/codegen';
-import { findHostCC } from '../src/hostCC';
+import { CFLAGS, runtimeHeader, findHostCC } from '../src/index';
 import {
     CMD_WORDS, EVENT_OUT_WORDS, QUERYROWS_WORDS, SYSCTX_WORDS, engineAbiParts,
 } from '../../sdk/src/ecs/aot/abiDigest';
@@ -43,7 +42,7 @@ const CC = findHostCC();
  * this platform and every anchor below is a newline; LF is what the emitted
  * artifact carries anyway.
  */
-const HEADER = RUNTIME_H.split('\r\n').join('\n');
+const HEADER = runtimeHeader().split('\r\n').join('\n');
 
 /** The four the header declares a check for, and the word count each claims. */
 const CHECKED = [

@@ -26,7 +26,7 @@ const SOURCE = /\.(ts|mts|js|mjs)$/;
  *  format writers it packages with, and the AOT compiler — which is a thing that
  *  BUILDS a project, the same category as build-tools, not a thing that edits
  *  one. */
-const REACHABLE = ['sdk/src', 'build-tools', 'tools', 'compiler/src'];
+const REACHABLE = ['sdk/src', 'build-tools', 'tools', 'compiler/src', 'compiler/core/src'];
 
 /** Packages that only exist inside a running editor. */
 const HOST_ONLY = new Set(['electron', 'react', 'react-dom', 'react-dom/client', 'zustand', 'dockview']);

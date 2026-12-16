@@ -60,7 +60,7 @@ const PROMISE = /\b(?:matching|matches|must match|mirrors|same as|kept in sync)\
 // Every root a copy could be written in, not just the one where the last one
 // was found — the editor reads these constants too, and its files are in its
 // own index.
-const ROOTS = ['sdk/src', 'pipeline/src', 'compiler/src', 'tools', 'build-tools', 'bench', 'desktop/src'];
+const ROOTS = ['sdk/src', 'pipeline/src', 'compiler/src', 'compiler/core/src', 'tools', 'build-tools', 'bench', 'desktop/src'];
 const { files: tracked, missing } = listTrackedSources(ROOTS);
 const SELF = 'tools/check-enum-twins.mjs';
 const sources = tracked.filter((f) => /\.(ts|tsx|mts|mjs|js)$/.test(f)

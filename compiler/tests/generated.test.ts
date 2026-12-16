@@ -18,12 +18,9 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { lowerProgram, brokenPromises } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { inlineSystem } from '../src/inline';
-import { builtinShapes } from '../src/builtins';
-import { packLayout } from '../src/abi';
-import { emitC } from '../src/codegen';
+import {
+    lowerProgram, brokenPromises, verifySystem, inlineSystem, builtinShapes, packLayout, emitC,
+} from '../src/index';
 import { engineAbiDigest } from '../../sdk/src/ecs/aot/abiDigest';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    engineFacts.ts
+ * @brief   Estella's facts, handed to the compiler core.
+ *
+ * @details Every value here has its author in the SDK: EHT's component table,
+ *          the resource declarations, the ABI's struct sizes and digests, and
+ *          the exact trig polynomial. This file only collects them; it must not
+ *          compute anything of its own, or the compiler and the runtime would
+ *          have two answers to the same question.
+ */
+import type { EngineFacts } from '../core/src/engine';
+import { PTR_LAYOUTS } from '../../sdk/src/wasm/ptrLayouts.generated';
+import {
+    RESOURCE_NAMES, RESOURCE_SHAPES, resourceBlockBytes, resourceLayout, resourceMethodBit,
+} from '../../sdk/src/ecs/resourceShapes';
+import {
+    CMD_DESPAWN, CMD_REMOVE, CMD_WORDS, EVENT_OUT_WORDS, QUERYROWS_WORDS, SYSCTX_WORDS,
+    engineAbiDigest, fnv1a64, projectShapeDigest,
+} from '../../sdk/src/ecs/aot/abiDigest';
+import { EXACT_COEFFICIENTS, exact } from '../../sdk/src/math/exact';
+
+export const estellaEngine: EngineFacts = {
+    components: PTR_LAYOUTS,
+    resources: {
+        names: RESOURCE_NAMES,
+        declared: (name) => RESOURCE_SHAPES[name]?.fields ?? null,
+        layout: resourceLayout,
+        blockBytes: resourceBlockBytes,
+        methodBit: resourceMethodBit,
+    },
+    abi: {
+        SYSCTX_WORDS, QUERYROWS_WORDS, EVENT_OUT_WORDS, CMD_WORDS, CMD_DESPAWN, CMD_REMOVE,
+        engineAbiDigest, projectShapeDigest, fnv1a64,
+    },
+    exact: {
+        coefficients: EXACT_COEFFICIENTS,
+        sin: exact.sin,
+        cos: exact.cos,
+    },
+};

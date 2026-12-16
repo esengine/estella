@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { CFLAGS } from '../../../compiler/src/codegen';
+import { CFLAGS } from '../../../compiler/src/index';
 import { AOT_MANIFEST } from './aotArtifacts';
 import { runSystemCompiler } from './emccPath';
 

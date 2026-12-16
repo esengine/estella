@@ -29,14 +29,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { lowerProgram } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { inlineSystem } from '../src/inline';
-import { builtinShapes } from '../src/builtins';
-import { AbiMemory, flushCommands, materialize, packLayout, planFor, runOnAbi } from '../src/abi';
-import { CFLAGS, cSymbol, emitC } from '../src/codegen';
-import type { AbiLayout } from '../src/abi';
-import type { EirSystem } from '../src/eir';
+import {
+    lowerProgram, verifySystem, inlineSystem, builtinShapes, AbiMemory, flushCommands, materialize, packLayout, planFor, runOnAbi, CFLAGS, cSymbol, emitC,
+} from '../src/index';
+import type { AbiLayout } from '../src';
+import type { EirSystem } from '../src';
 import { emccPath } from '../../build-tools/utils/emscripten.js';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));

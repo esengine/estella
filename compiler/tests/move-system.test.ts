@@ -14,11 +14,9 @@
 import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lowerProgram } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { runSystem, type EirWorld, type Row } from '../src/interp';
-import { builtinShapes } from '../src/builtins';
-import { printSystem } from '../src/eir';
+import {
+    lowerProgram, verifySystem, runSystem, type EirWorld, type Row, builtinShapes, printSystem,
+} from '../src/index';
 
 import { moveSystem } from '../../examples/ecs-basics/src/systems/move';
 import type { StubSystem } from './stubs/esengine';

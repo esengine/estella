@@ -11,9 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brokenPromises, lowerProgram } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { builtinShapes } from '../src/builtins';
+import { brokenPromises, lowerProgram, verifySystem, builtinShapes } from '../src/index';
 
 const HERE = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const OUTSIDE = resolve(HERE, 'fixtures/outside-subset.ts');

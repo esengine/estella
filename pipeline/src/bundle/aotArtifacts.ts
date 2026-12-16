@@ -4,7 +4,7 @@
  * @file    aotArtifacts.ts
  * @brief   Names of generated system modules and their build manifest.
  */
-import { nativeModuleExt } from '../../../compiler/src/hostCC';
+import { nativeModuleExt } from '../../../compiler/src/index';
 
 /** The compiled systems, as a module importing the engine's memory. */
 export const AOT_WASM = 'systems.wasm';

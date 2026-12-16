@@ -22,13 +22,9 @@
  */
 import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { brokenPromises, lowerProgram } from '../../../compiler/src/frontend';
-import { verifySystem } from '../../../compiler/src/verify';
-import { inlineSystem } from '../../../compiler/src/inline';
-import { builtinShapes } from '../../../compiler/src/builtins';
-import { packLayout } from '../../../compiler/src/abi';
-import { WASM_LINK_FLAGS, WASM_SHARED_MEMORY_FLAGS, emitC, moduleDeclarations } from '../../../compiler/src/codegen';
-import { nativeLinkFlags } from '../../../compiler/src/hostCC';
+import {
+    brokenPromises, lowerProgram, verifySystem, inlineSystem, builtinShapes, packLayout, WASM_LINK_FLAGS, WASM_SHARED_MEMORY_FLAGS, emitC, moduleDeclarations, nativeLinkFlags,
+} from '../../../compiler/src/index';
 import { AOT_SHARED_WASM, AOT_WASM, nativeAotModule } from './aotArtifacts';
 import { cachedManifestPath, linkCompiledModules, type CompiledLinkJob } from './compiledBuildCache';
 import type { runSystemCompiler } from './emccPath';

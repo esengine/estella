@@ -21,7 +21,7 @@ import { runSystemCompiler as run } from '../src/bundle/emccPath';
 import { compiledSystemModule } from './fixtures/compiledSystemModule';
 import { projectShapeDigest } from '../../sdk/src/ecs/aot/abiDigest';
 import { emccPath } from '../../build-tools/utils/emscripten.js';
-import { findHostCC, nativeModuleExt } from '../../compiler/src/hostCC';
+import { findHostCC, nativeModuleExt } from '../../compiler/src/index';
 import { ANDROID_AOT_LIBRARY, androidAotCompilers } from '../src/export/androidAot';
 import { androidSdk, ndkTool, requireNdk } from '../../build-tools/utils/android.js';
 

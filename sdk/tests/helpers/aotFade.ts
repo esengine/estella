@@ -13,7 +13,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { CFLAGS, WASM_LINK_FLAGS } from '../../../compiler/src/codegen';
+import { CFLAGS, WASM_LINK_FLAGS } from '../../../compiler/src/index';
 import { engineAbiDigest, projectShapeDigest } from '../../src/ecs/aot/abiDigest';
 import { resourceMethodBit } from '../../src/ecs/resourceShapes';
 import type { AotManifest } from '../../src/ecs/aot/AotSystems';

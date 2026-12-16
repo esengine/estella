@@ -64,7 +64,7 @@ import type { RpkSigningKey } from './rpk';
 import { buildCompiledSystems, compilesUnmarkedSystems, type BuildCompiledResult, type BuildMode } from '../bundle/buildCompiledSystems';
 import { stageCompiledSystems } from './stageCompiledSystems';
 import { resolveEmcc } from '../bundle/emccPath';
-import { findHostCC } from '../../../compiler/src/hostCC';
+import { findHostCC } from '../../../compiler/src/index';
 import { explainBundleErrors, type BundleMessage } from '../bundle/bundleDiagnostics';
 import { cspConnectSource, cspConnectSources } from './cspConnect';
 import { serverUrlOf } from '../project/serverConfig';

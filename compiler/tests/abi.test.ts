@@ -15,13 +15,9 @@
 import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lowerProgram } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { runSystem, type EirWorld, type Row } from '../src/interp';
-import { builtinShapes } from '../src/builtins';
-import { AbiMemory, abiHandshake, packLayout, runOnAbi, type SysPlan } from '../src/abi';
-import { emitC } from '../src/codegen';
-import { inlineSystem } from '../src/inline';
+import {
+    lowerProgram, verifySystem, runSystem, type EirWorld, type Row, builtinShapes, AbiMemory, abiHandshake, packLayout, runOnAbi, type SysPlan, emitC, inlineSystem,
+} from '../src/index';
 
 import { moveSystem } from '../../examples/ecs-basics/src/systems/move';
 import { lifetimeSystem } from '../../examples/ecs-basics/src/systems/lifetime';

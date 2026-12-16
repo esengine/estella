@@ -43,9 +43,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brokenPromises, lowerProgram } from '../src/frontend';
-import { verifySystem } from '../src/verify';
-import { builtinShapes } from '../src/builtins';
+import { brokenPromises, lowerProgram, verifySystem, builtinShapes } from '../src/index';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
