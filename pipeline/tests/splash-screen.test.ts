@@ -240,6 +240,18 @@ describe('the engine’s ident on the start screen', () => {
     expect(splashCss('#000', true, { fadeMs: 1200 })).toContain('transition:opacity 1.2s ease');
   });
 
+  it('says the project\'s own loading line through every stage, in its own colour', () => {
+    document.body.innerHTML = splashHtml('My Game', { engineMark: false, loadingText: '加载中 <1>' });
+    const label = (): string => document.getElementById('es-splash-label')!.textContent!;
+    expect(label()).toBe('加载中 <1>');
+    const splash = attachSplash(document);
+    splash.reach('config');
+    splash.busy('Compiling shaders');
+    expect(label()).toBe('加载中 <1>');
+    expect(splashCss('#000', false, { textColor: '#ff8800' })).toContain('color:#ff8800;');
+    document.body.innerHTML = '';
+  });
+
   it('runs its clock at the project\'s intro length', () => {
     mount();
     document.getElementById('es-splash')!.setAttribute('data-ident-ms', '1400');

@@ -357,6 +357,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   engineGlx?: boolean;
   ident?: boolean;
   identMs?: number;
+  loadingText?: string;
   outDir: string;
   /** Where the runtime hosts live — sources in dev, a prebuilt tree in a packaged
    *  editor. A built-in vendor's platform profile is resolved against it. */
@@ -744,7 +745,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     `}\n` +
     `export async function boot(engineFactory, sideModuleFactories) {\n` +
     `  const projectPlugin = await (projectReady ??= prepareProject());\n` +
-    `  return ${profile.runtimeInit}({ projectPlugin, engineFactory, engineWasmPath: ${JSON.stringify(engineWasmPath)}${sideModuleArgs}, sideModuleFactories, sceneNames: ${JSON.stringify(scenes.map((s) => s.name))}${sceneFileArg}, firstScene: ${JSON.stringify(sceneName)}${opts.ident === true && !(opts.engineGlx === true && profile.emscriptenGLX === true) ? `, ident: true${opts.identMs !== undefined ? `, identMs: ${opts.identMs}` : ''}` : ''}${runtimeArgs}${projectDeclarations.length > 0 ? `, sideModules: ${JSON.stringify(projectDeclarations)}` : ''}${aotArg}${debugArg}${hotUpdateArg} });\n` +
+    `  return ${profile.runtimeInit}({ projectPlugin, engineFactory, engineWasmPath: ${JSON.stringify(engineWasmPath)}${sideModuleArgs}, sideModuleFactories, sceneNames: ${JSON.stringify(scenes.map((s) => s.name))}${sceneFileArg}, firstScene: ${JSON.stringify(sceneName)}${opts.ident === true && !(opts.engineGlx === true && profile.emscriptenGLX === true) ? `, ident: true${opts.identMs !== undefined ? `, identMs: ${opts.identMs}` : ''}` : ''}${opts.loadingText ? `, loadingText: ${JSON.stringify(opts.loadingText)}` : ''}${runtimeArgs}${projectDeclarations.length > 0 ? `, sideModules: ${JSON.stringify(projectDeclarations)}` : ''}${aotArg}${debugArg}${hotUpdateArg} });\n` +
     `}\n`;
   progress({ phase: 'Bundling game' });
   /** What each subsystem costs in the bundle — empty if esbuild wrote no metafile. */

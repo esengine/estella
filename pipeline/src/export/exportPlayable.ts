@@ -122,7 +122,7 @@ function indexHtml(
   loader: string,
   network: { head: string; body: string; bridge: string },
   ident: boolean,
-  timing: { identMs?: number; fadeMs?: number },
+  timing: { identMs?: number; fadeMs?: number; textColor?: string; loadingText?: string },
 ): string {
   return `<!doctype html>
 <html lang="en">
@@ -249,6 +249,8 @@ export async function exportPlayable(opts: {
   ident?: boolean;
   identMs?: number;
   fadeMs?: number;
+  textColor?: string;
+  loadingText?: string;
   ready?: PlayableReady;
   onProgress?: OnExportProgress;
 }): Promise<ExportPlayableResult> {
@@ -513,7 +515,7 @@ export async function exportPlayable(opts: {
         ? { ...packed, m: value.mime }
         : `data:${value.mime};base64,${Buffer.from(value.data).toString('base64')}`;
     }
-    const html = Buffer.from(indexHtml(title, beforeAssets + `window.__GAME_ASSETS__=${JSON.stringify(urls)};` + afterAssets, loader, network, opts.ident === true, { identMs: opts.identMs, fadeMs: opts.fadeMs }));
+    const html = Buffer.from(indexHtml(title, beforeAssets + `window.__GAME_ASSETS__=${JSON.stringify(urls)};` + afterAssets, loader, network, opts.ident === true, { identMs: opts.identMs, fadeMs: opts.fadeMs, textColor: opts.textColor, loadingText: opts.loadingText }));
     const delivery = zipFile ? makeZip([{ name: 'index.html', data: html },
       ...archiveFiles.map(file => ({ name: file.name, data: Buffer.from(file.content) }))]) : html;
     return { html, delivery, htmlBytes: html.byteLength, deliveryBytes: delivery.byteLength };

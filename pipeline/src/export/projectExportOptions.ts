@@ -116,6 +116,7 @@ export async function projectExportOptions(
     ...((platform === 'web' || platform === 'desktop') && manifest.server?.url ? { serverUrl: manifest.server.url } : {}),
     ...(platform === 'web' && plat?.web?.engineJs === true ? { webEngineJs: true } : {}),
     ...(platform === 'web' && plat?.web?.rotateHint === true ? { webRotateHint: true } : {}),
+    ...(platform === 'web' && plat?.web?.rotateHintText ? { webRotateHintText: plat.web.rotateHintText } : {}),
     ...(platform === 'web' && plat?.web?.channel === 'crazygames' && plat.web.leaderboardEncryptionKey
       ? { leaderboardEncryptionKey: plat.web.leaderboardEncryptionKey } : {}),
     desktopProductName: plat?.desktop?.productName,

@@ -25,6 +25,8 @@ export { BOOT_STAGES, type BootStage };
  * page and this file cannot each name their own.
  */
 export const PAGE_BACKGROUND = '#0e121b';
+/** The start screen's title, bar and label when the project chose no colour. */
+export const SPLASH_TEXT_COLOR = '#c7d0e0';
 
 /** Ids the page and the runtime agree on; `es-` so a game's own markup cannot collide. */
 const ROOT = 'es-splash';
@@ -51,6 +53,10 @@ export interface SplashLook {
   identMs?: number;
   /** How long the start screen takes to fade out, in ms; 0 cuts. */
   fadeMs?: number;
+  /** CSS colour of the title, the bar and the loading label. */
+  textColor?: string;
+  /** One line shown for the whole load, in place of the engine's English stage labels. */
+  loadingText?: string;
   scriptElsewhere?: boolean;
   /**
    * False: the page carries no start screen at all, no title, bar or label. A development preview is the project's own
@@ -72,21 +78,21 @@ function engineMarkCss(identMs: number): string {
   );
 }
 
-export function splashCss(background: string, engineMark = true, timing: Pick<SplashLook, 'identMs' | 'fadeMs'> = {}): string {
-  const { identMs = IDENT_MS, fadeMs = SPLASH_FADE_MS } = timing;
+export function splashCss(background: string, engineMark = true, timing: Pick<SplashLook, 'identMs' | 'fadeMs' | 'textColor'> = {}): string {
+  const { identMs = IDENT_MS, fadeMs = SPLASH_FADE_MS, textColor = SPLASH_TEXT_COLOR } = timing;
   return (
     (engineMark ? engineMarkCss(identMs) : '')
     + 
     `#${ROOT} .es-splash-logo{max-width:min(220px,46vw);max-height:30vh;object-fit:contain;}`
     + `#${ROOT}{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;`
     + `align-items:center;justify-content:center;gap:18px;background:${background};`
-    + "color:#c7d0e0;font:500 14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;"
+    + `color:${textColor};font:500 14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;`
     + `transition:opacity ${fadeMs / 1000}s ease;padding:24px;text-align:center;}`
     + `#${ROOT}.es-splash-gone{opacity:0;pointer-events:none;}`
     + `#${ROOT} .es-splash-title{font-size:19px;font-weight:650;letter-spacing:.01em;}`
     + `#${ROOT} .es-splash-track{width:min(260px,62vw);height:3px;border-radius:2px;`
     + 'background:rgba(199,208,224,.18);overflow:hidden;}'
-    + `#${ROOT} #${BAR}{height:100%;width:0;border-radius:2px;background:#c7d0e0;`
+    + `#${ROOT} #${BAR}{height:100%;width:0;border-radius:2px;background:currentColor;`
     + 'transition:width .25s ease;}'
     + `#${ROOT} #${LABEL}{font-size:12px;opacity:.72;min-height:1.5em;}`
     // A stretch with no measure of its own (shaders compiling, a world being made): a light runs along the track, so a bar
@@ -103,14 +109,19 @@ export function splashCss(background: string, engineMark = true, timing: Pick<Sp
   );
 }
 
+/** Text as markup, safe inside an element and inside a quoted attribute. */
+export const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+
 /** The start screen's markup — no script of its own, so the page adds no CSP hash.
  *  `minMs` rides on a data attribute for the same reason. */
 export function splashHtml(title: string, look: SplashLook = {}): string {
   if (look.shown === false) return '';
   const marked = look.engineMark !== false;
-  const safe = title.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
+  const safe = escapeHtml(title);
   const hold = (look.minMs ? ` data-min-ms="${Math.round(look.minMs)}"` : '') + (marked ? ` data-ident-ms="${look.identMs ?? IDENT_MS}"` : '')
-    + (look.fadeMs !== undefined ? ` data-fade-ms="${Math.round(look.fadeMs)}"` : '');
+    + (look.fadeMs !== undefined ? ` data-fade-ms="${Math.round(look.fadeMs)}"` : '')
+    + (look.loadingText ? ` data-loading="${escapeHtml(look.loadingText)}"` : '');
   // A game with a logo shows the logo; the title is then the alt text rather
   // than a second heading saying the same thing.
   const mark = look.logo
@@ -120,7 +131,7 @@ export function splashHtml(title: string, look: SplashLook = {}): string {
     + mark
     + (marked ? `<canvas id="${MARK}" role="img" aria-label="Estella"></canvas>` : '')
     + `<div class="es-splash-track"><div id="${BAR}"></div></div>`
-    + `<div id="${LABEL}">${BOOT_STAGES[0].says}…</div>`
+    + `<div id="${LABEL}">${look.loadingText ? escapeHtml(look.loadingText) : `${BOOT_STAGES[0].says}…`}</div>`
     + '</div>'
     + (marked && !look.scriptElsewhere ? `<script>${MARK_SCRIPT}</script>` : '');
 }
@@ -174,6 +185,8 @@ export function attachSplash(doc: Document = document, weights: Partial<Record<B
   const root = doc.getElementById(ROOT);
   const bar = root && doc.getElementById(BAR);
   const label = root && doc.getElementById(LABEL);
+  /** The project's own loading line holds: no stage writes over it. */
+  const fixedLabel = root?.hasAttribute('data-loading') === true;
   const headless = /[?&]headless/.test(doc.defaultView?.location.search ?? '');
   const sincePage = typeof performance !== 'undefined' ? performance.now() : 0;
   const showUntil = Date.now() + Math.max(Number(root?.getAttribute('data-min-ms') ?? 0), headless ? 0 : Number(root?.getAttribute('data-ident-ms') ?? 0) - sincePage);
@@ -228,13 +241,13 @@ export function attachSplash(doc: Document = document, weights: Partial<Record<B
       show(progress);
       const at = BOOT_STAGES.findIndex((s) => s.id === stage);
       const next = BOOT_STAGES[at + 1];
-      if (label && next) label.textContent = `${next.says}…`;
+      if (label && next && !fixedLabel) label.textContent = `${next.says}…`;
       announce(BOOT_PROGRESS_EVENT, { stage, progress });
     },
     busy(says) {
       if (finished || !root) return;
       root.classList.add('es-splash-busy');
-      if (label && says && label.textContent !== `${says}…`) label.textContent = `${says}…`;
+      if (label && says && !fixedLabel && label.textContent !== `${says}…`) label.textContent = `${says}…`;
     },
     gone() {
       return removed ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });

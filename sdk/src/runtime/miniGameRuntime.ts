@@ -81,6 +81,8 @@ export interface MiniGameRuntimeConfig extends RenderOptions, RuntimeProjectSett
     ident?: boolean;
     /** How long the intro plays, in ms. */
     identMs?: number;
+    /** One loading line in place of the English stage labels. */
+    loadingText?: string;
     sceneNames: string[];
     /** Package-relative files indexed by logical scene name. */
     sceneFiles?: readonly { name: string; path: string }[];
@@ -131,13 +133,13 @@ export interface MiniGameRuntimeConfig extends RenderOptions, RuntimeProjectSett
 export function hostProgress(global: {
     showLoading?: (o: { title: string; mask?: boolean; complete?: () => void }) => void;
     hideLoading?: () => void;
-}) {
+}, text?: string) {
     const done: BootStage[] = [];
     let finished = false;
     const hide = (): void => {
         try { global.hideLoading?.(); } catch { /* as above */ }
     };
-    const say = (title = `${bootSays(done)} ${bootPercent(done)}%`): void => {
+    const say = (title = `${text ?? bootSays(done)} ${bootPercent(done)}%`): void => {
         try {
             global.showLoading?.({
                 title,
@@ -263,7 +265,7 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
     }
     const reached: BootStage[] = [];
     let booted = false;
-    let toast = hostProgress(ident ? {} : adapter.host);
+    let toast = hostProgress(ident ? {} : adapter.host, config.loadingText);
     const progress = {
         reach(stage: BootStage): void { reached.push(stage); toast.reach(stage); },
         finish(): void { booted = true; toast.finish(); },
@@ -272,7 +274,7 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
     if (ident) {
         void ident.finished.then(() => {
             if (booted) return;
-            toast = hostProgress(adapter.host);
+            toast = hostProgress(adapter.host, config.loadingText);
             for (const stage of reached) toast.reach(stage);
         });
     }
@@ -379,7 +381,7 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
     });
 
     if (config.quality?.asyncShaderCompile && config.quality.prewarmShaders) {
-        toast.busy('Preparing shaders');
+        toast.busy(config.loadingText ?? 'Preparing shaders');
         try {
             const warmed = await warmShaders(app, { timeoutMs: config.quality.prewarmTimeoutMs });
             if (warmed.diagnostic) log.warn(tag, warmed.diagnostic);

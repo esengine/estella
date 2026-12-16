@@ -495,6 +495,8 @@ export interface ProjectPackaging {
        */
       engineJs?: boolean;
       rotateHint?: boolean;
+      /** What the rotate overlay says; absent ⇒ the engine's English line. */
+      rotateHintText?: string;
     };
     wechat?: WeChatPackaging;
     douyin?: MiniGamePackaging;
@@ -563,6 +565,10 @@ export interface SplashPackaging {
     identMs?: number;
     /** How long the screen takes to fade out, in ms; 0 cuts. Web and playable pages. */
     fadeMs?: number;
+    /** CSS colour of the title, bar and loading label. */
+    textColor?: string;
+    /** One loading line in place of the engine's English stage labels; mini-games show it in the host's loading toast. */
+    loadingText?: string;
 }
 
 /** Committed project identity + config (`project.esproject`). */
@@ -1077,6 +1083,8 @@ export function parseManifest(raw: unknown): ProjectManifest {
       if (typeof sp.minMs === 'number' && sp.minMs >= 0 && sp.minMs <= 10_000) {
         splash.minMs = Math.round(sp.minMs);
       }
+      if (typeof sp.textColor === 'string' && sp.textColor.trim()) splash.textColor = sp.textColor.trim();
+      if (typeof sp.loadingText === 'string' && sp.loadingText.trim()) splash.loadingText = sp.loadingText.trim();
       if (typeof sp.ident === 'boolean') splash.ident = sp.ident;
       if (typeof sp.identMs === 'number' && sp.identMs >= IDENT_MIN_MS && sp.identMs <= IDENT_MAX_MS) {
         splash.identMs = Math.round(sp.identMs);
@@ -1111,6 +1119,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
         }
         if (typeof web.engineJs === 'boolean') config.engineJs = web.engineJs;
         if (typeof web.rotateHint === 'boolean') config.rotateHint = web.rotateHint;
+        if (typeof web.rotateHintText === 'string' && web.rotateHintText.trim()) config.rotateHintText = web.rotateHintText.trim();
         if (Object.keys(config).length) platforms.web = config;
       }
       const wx = pl.wechat as Record<string, unknown> | undefined;

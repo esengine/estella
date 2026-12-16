@@ -337,7 +337,7 @@ export const splashScriptCspHash = (): string => `sha256-${createHash('sha256').
 function indexHtml(
   title: string, map: EngineImportMap, look: SplashLook, orientation?: ScreenOrientation,
   debugChannel?: DebugChannelConfig, webChannel?: 'poki' | 'crazygames' | 'youtube', webConnect?: readonly string[],
-  serverUrl?: string, rotateHint = false,
+  serverUrl?: string, rotateHint = false, rotateHintText?: string,
 ): string {
   const server = serverUrl ? serverUrlOf(serverUrl) : undefined;
   // The addresses of the editor a development build dials are the ones beyond
@@ -384,7 +384,7 @@ function indexHtml(
   <body>
     <canvas id="canvas"></canvas>
     ${splashHtml(title, look)}
-    ${orientation && rotateHint ? orientationOverlayHtml(orientation) : ''}
+    ${orientation && rotateHint ? orientationOverlayHtml(orientation, rotateHintText) : ''}
     ${orientation ? orientationLockScript(orientation) : ''}
     <script type="module" src="./game.js"></script>
   </body>
@@ -409,7 +409,8 @@ const SPLASH_MIME: Readonly<Record<string, string>> = {
 async function splashLook(
   root: string, splash: ProjectPackaging['splash'], warnings: string[],
 ): Promise<SplashLook> {
-  const look: SplashLook = { minMs: splash?.minMs, background: splash?.background, identMs: splash?.identMs, fadeMs: splash?.fadeMs };
+  const look: SplashLook = { minMs: splash?.minMs, background: splash?.background, identMs: splash?.identMs, fadeMs: splash?.fadeMs,
+    textColor: splash?.textColor, loadingText: splash?.loadingText };
   if (!splash?.logo) return look;
   const file = path.join(root, splash.logo);
   const mime = SPLASH_MIME[path.extname(splash.logo).toLowerCase()];
@@ -877,6 +878,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       engineGlx: opts.miniGameGlx,
       ident: opts.splash?.ident !== false,
       identMs: opts.splash?.identMs,
+      loadingText: opts.splash?.loadingText,
       outDir: opts.outDir,
       hostsDir: opts.hostsDir,
       packagesDir: opts.packagesDir,
@@ -924,6 +926,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       engineGlx: opts.miniGameGlx,
       ident: opts.splash?.ident !== false,
       identMs: opts.splash?.identMs,
+      loadingText: opts.splash?.loadingText,
       outDir: opts.outDir,
       hostsDir: opts.hostsDir,
       packagesDir: opts.packagesDir,
@@ -984,6 +987,8 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       ident: opts.splash?.ident !== false,
       identMs: opts.splash?.identMs,
       fadeMs: opts.splash?.fadeMs,
+      textColor: opts.splash?.textColor,
+      loadingText: opts.splash?.loadingText,
       onProgress: opts.onProgress,
     });
   }

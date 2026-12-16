@@ -18,6 +18,7 @@
  *        and desktop sizes its own window.
  */
 import { createHash } from 'node:crypto';
+import { escapeHtml } from './splash';
 import type { ScreenOrientation } from '../project/format';
 
 export type { ScreenOrientation };
@@ -39,8 +40,8 @@ export function orientationCss(orientation: ScreenOrientation): string {
 }
 
 /** The overlay markup shown in the wrong orientation — sits alongside the canvas. */
-export function orientationOverlayHtml(orientation: ScreenOrientation): string {
-  return `<div id="rotate-hint" role="alert"><div class="rotate-glyph">📱</div><p>Rotate your device to ${orientation}</p></div>`;
+export function orientationOverlayHtml(orientation: ScreenOrientation, text?: string): string {
+  return `<div id="rotate-hint" role="alert"><div class="rotate-glyph">📱</div><p>${escapeHtml(text ?? `Rotate your device to ${orientation}`)}</p></div>`;
 }
 
 function orientationLockJs(orientation: ScreenOrientation): string {
