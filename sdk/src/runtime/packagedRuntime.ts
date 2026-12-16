@@ -25,6 +25,8 @@ import { Audio } from '../audio/Audio';
 import { parseThemeOverrides } from '../ui/theme/tokens';
 import { VideoPlayer } from '../video/VideoAPI';
 import type { App } from '../app/app';
+import { warmShaders } from '../render/shaderWarmup';
+import { log } from '../util/logger';
 import type { RuntimeAssetSource } from './runtimeAssets';
 import type { RuntimeInitConfig } from './runtimeLoader';
 import { parseSceneJson } from '../scene/sceneFormat';
@@ -240,6 +242,26 @@ export function applyPackagedRenderDemand(app: App, config: Pick<PackagedGameCon
     if (config.quality?.renderOnDemand) {
         app.pipeline?.demand.enable({ tailFrames: config.quality.renderOnDemandTail });
     }
+}
+
+/**
+ * @experimental What a host does between its first scene and its loop: draw out of sight until the shaders are compiled when the
+ * package asks for that, then apply its frame policy. Editor Play runs this too, so a game that only animates while it keeps asking
+ * for frames stops in Play as it stops in the build. Hosts that cover the canvas while warming wrap the warm-up themselves.
+ */
+export async function startPackagedRendering(
+    app: App, config: Pick<PackagedGameConfig, 'quality'>, tag: string,
+    warm: { onProgress?: (pending: number, making: number) => void } = {},
+): Promise<void> {
+    if (config.quality?.asyncShaderCompile && config.quality.prewarmShaders) {
+        try {
+            const warmed = await warmShaders(app, { timeoutMs: config.quality.prewarmTimeoutMs, onProgress: warm.onProgress });
+            if (warmed.diagnostic) log.warn(tag, warmed.diagnostic);
+        } catch (error) {
+            log.warn(tag, 'shader warm-up failed', error);
+        }
+    }
+    applyPackagedRenderDemand(app, config);
 }
 
 /**

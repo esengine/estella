@@ -28,14 +28,13 @@ import { getPlatform, platformInstantiateWasm } from '../platform';
 import { MiniGamePlatformAdapter } from '../platform/minigame';
 import {
     loadPackagedAssetIndex, createPackagedAssetSource, applyAssetRefResolvers,
-    registerPackagedSideModules, glContextAttributes, packagedAppOptions, loadPackagedSceneList, applyPackagedRenderDemand,
+    registerPackagedSideModules, glContextAttributes, packagedAppOptions, loadPackagedSceneList, startPackagedRendering,
 } from './packagedRuntime';
 import { createMiniGameSideModuleHost, type MiniGameSideModuleFactories, type MiniGameSideModuleBinary } from '../sideModules';
 import { startDebugChannel } from './debugChannelHook';
 import type { DebugChannelConfig } from './debugChannelProtocol';
 import type { PackagedGameConfig } from './packagedRuntime';
 import { log } from '../util/logger';
-import { warmShaders } from '../render/shaderWarmup';
 import { Schedule, defineSystem } from '../ecs/system';
 import type { App, Plugin } from '../app/app';
 
@@ -379,16 +378,7 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
         persistUpdateKey: config.hotUpdate?.persistUpdateKey,
     });
 
-    if (config.quality?.asyncShaderCompile && config.quality.prewarmShaders) {
-        try {
-            const warmed = await warmShaders(app, { timeoutMs: config.quality.prewarmTimeoutMs });
-            if (warmed.diagnostic) log.warn(tag, warmed.diagnostic);
-        } catch (error) {
-            log.warn(tag, `Shader warm-up failed: ${describeError(error)}`);
-        }
-    }
-    // Warm-up needs to draw even when the first scene is still.
-    applyPackagedRenderDemand(app, config);
+    await startPackagedRendering(app, config, tag);
 
     progress.reach('ready');
     // Before run(), which may hand control to the engine's loop and not return.

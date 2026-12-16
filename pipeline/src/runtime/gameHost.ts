@@ -15,13 +15,13 @@ import {
   createWebApp, setEditorMode, setPlayMode, Assets, Ads, extendPlatform, getPlatform,
   indexPackagedManifest, loadPackagedScenes, createPackagedAssetSource, applyAssetRefResolvers, initRuntime,
   HttpBackend, fetchDecodePixels, registerPackagedSideModules,
-  packagedAppOptions, applyPackagedRenderDemand, packagedRuntimeInit, Transform, SceneManager, UINode,
+  packagedAppOptions, startPackagedRendering, packagedRuntimeInit, Transform, SceneManager, UINode,
   acquireWebGPUDevice, CharacterController3D, AnimatorController,
   Animator, TPC_SPEED, TPC_GROUNDED, Particle,
   AnimatorRootMotion, Playthrough, Name,
   worldResidencyReport, worldCellDocumentPath, PostProcess, Renderer, Audio, Camera,
   getComponentRegistry, BakesRes,
-  startDebugChannel, glContextAttributes, warmShaders, pendingShaders, getResourceStats, textureRecipeStats, TextureStreamingRes,
+  startDebugChannel, glContextAttributes, pendingShaders, getResourceStats, textureRecipeStats, TextureStreamingRes,
   mountVRButton,
 } from 'esengine';
 import { installDevicePreview } from './devicePreviewClient';
@@ -1083,20 +1083,8 @@ async function boot(startup: GameStartup): Promise<void> {
   splash?.reach('assets');
   // With the shaders compiled in the background, the first scene is drawn out of sight until they are ready (the splash is still up), so the
   // game opens on a complete picture; without this it opens at once and fills in.
-  if (cfg.quality?.asyncShaderCompile && cfg.quality.prewarmShaders) {
-    try {
-      const warmed = await warmShaders(app, {
-        timeoutMs: cfg.quality.prewarmTimeoutMs,
-        // The stage list has no stage for this, and it can be most of a boot: say so rather than sit on "Ready".
-        onProgress: () => splash?.busy(),
-      });
-      if (warmed.diagnostic) console.warn(`[game] ${warmed.diagnostic}`);
-    } catch (error) {
-      console.warn('[game] shader warm-up failed', error);
-    }
-  }
-  // After the warm-up above: its frames exist to be drawn.
-  applyPackagedRenderDemand(app, cfg);
+  // The stage list has no stage for the warm-up, and it can be most of a boot: say so rather than sit on "Ready".
+  await startPackagedRendering(app, cfg, 'game', { onProgress: () => splash?.busy() });
   // Before run(), not after: run() may hand control to the emscripten loop and
   // never return, and the fade is what the first frames should arrive through.
   splash?.reach('ready');

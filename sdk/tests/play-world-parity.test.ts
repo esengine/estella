@@ -14,7 +14,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 // The runtime itself is not under test here; what it was HANDED is.
 const initRuntime = vi.hoisted(() => vi.fn());
 vi.mock('../src/runtime/runtimeLoader', () => ({ initRuntime }));
-vi.mock('../src/runtime/packagedRuntime', () => ({ applyAssetRefResolvers: vi.fn() }));
+const startPackagedRendering = vi.hoisted(() => vi.fn());
+vi.mock('../src/runtime/packagedRuntime', () => ({ applyAssetRefResolvers: vi.fn(), startPackagedRendering }));
 
 import { cutPlayWorld, initPlayRealmRuntime } from '../src/runtime/playRealmRuntime';
 import type { RuntimeInitConfig } from '../src/runtime/runtimeLoader';
@@ -268,6 +269,15 @@ describe('what Play hands the shipping runtime', () => {
         expect(await standalone.source.backend.fetchText(url)).toBe('saved');
         expect(await source.backend.fetchText('estella://project/other.json')).toBe('saved');
         expect(fetchFile).toHaveBeenCalledTimes(2);
+    });
+
+    // A game that animates only while it asks for frames stops in the build; it has to stop in Play too.
+    it('warms shaders and draws on demand by the package\'s quality block before its loop starts', async () => {
+        startPackagedRendering.mockClear();
+        const quality = { mode: 'off' as const, targetFps: 60, renderOnDemand: true, asyncShaderCompile: true, prewarmShaders: true };
+        await boot(scene(), { quality });
+        expect(startPackagedRendering).toHaveBeenCalledTimes(1);
+        expect(startPackagedRendering.mock.calls[0][1].quality).toEqual(quality);
     });
 
     it('checks declared achievements in Play using its local provider', async () => {

@@ -33,7 +33,8 @@ import type { AddressableManifest, ManifestModel } from '../asset/AddressableMan
 import type { PrefabAssetResolver, SceneData } from '../scene/scene';
 import type { PrefabData } from '../prefab/types';
 import { fetchDecodePixels } from '../asset/imageDecode';
-import { applyAssetRefResolvers, indexPackagedManifest } from './packagedRuntime';
+import { applyAssetRefResolvers, indexPackagedManifest, startPackagedRendering } from './packagedRuntime';
+import type { QualityConfig } from '../render/quality';
 import { assetRefId, localAssetPathWithoutSuffix, normalizeAssetPathSeparators } from '../asset/AssetRegistry';
 
 export interface PlayRealmRuntimeConfig extends RuntimeProjectSettings {
@@ -93,6 +94,8 @@ export interface PlayRealmRuntimeConfig extends RuntimeProjectSettings {
      * every distance, which a package does not.
      */
     makePlantLevels?: PlantLevelMaker;
+    /** The package's quality block: Play warms shaders and draws on demand as the build does. */
+    quality?: QualityConfig;
 }
 
 /**
@@ -394,6 +397,7 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
     // Per-phase / per-system frame timing for the editor profiler (enabled before
     // the loop starts so the runner instruments from frame zero).
     if (config.enableStats) app.enableStats();
+    await startPackagedRendering(app, config, 'play');
     // Stopped while it loaded: the App was released, and running it now would bring the game
     // back with nothing left to stop it.
     life.throwIfAborted();

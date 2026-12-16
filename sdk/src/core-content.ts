@@ -503,6 +503,7 @@ export {
     registerPackagedSideModules,
     packagedAppOptions,
     applyPackagedRenderDemand,
+    startPackagedRendering,
     packagedRuntimeInit,
     glContextAttributes,
     type PackagedAssetIndex,
