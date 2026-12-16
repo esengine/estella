@@ -538,7 +538,7 @@ void main() {
             if (m.a < 0.5) continue;
             ring = true;
             vec3 selected = worldFromDepth(v_texCoord, m.z);
-            float selectedDistance = u_camera.w > 0.5 ? length(selected - u_camera.xyz) : -dot(selected, u_camera.xyz);
+            float selectedDistance = distanceToEye(selected);
             if (here.g >= selectedDistance * 0.97) seen = true;
         }
     }
@@ -554,7 +554,7 @@ void main() {
     ivec2 sceneSize = textureSize(u_sceneDepth, 0);
     float sceneZ = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(sceneSize)), ivec2(0), sceneSize - ivec2(1)), 0).r;
     vec3 scenePoint = worldFromDepth(v_texCoord, sceneZ);
-    float sceneDistance = u_camera.w > 0.5 ? length(scenePoint - u_camera.xyz) : -dot(scenePoint, u_camera.xyz);
+    float sceneDistance = distanceToEye(scenePoint);
     fragColor = vec4(0.0, sceneZ >= 1.0 ? 1e30 : sceneDistance, 0.0, 0.0);
     return;
 #endif
@@ -745,8 +745,7 @@ fn mapOutput(inputColour : vec3f) -> vec3f {
             if (m.a < 0.5) { continue; }
             ring = true;
             let selected = worldFromDepth(v.v_texCoord, m.z);
-            var selectedDistance = -dot(selected, frame.camera.xyz);
-            if (frame.camera.w > 0.5) { selectedDistance = length(selected - frame.camera.xyz); }
+            let selectedDistance = distanceToEye(selected);
             if (here.g >= selectedDistance * 0.97) { seen = true; }
         }
     }
@@ -757,16 +756,15 @@ fn mapOutput(inputColour : vec3f) -> vec3f {
 #ifdef ES_SELECTION_SCENE_DEPTH
     let sceneSize = vec2i(textureDimensions(t7, 0));
     let sceneZ = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(sceneSize)), vec2i(0), sceneSize - vec2i(1)), 0);
-)esshader"
-    R"esshader(    let scenePoint = worldFromDepth(v.v_texCoord, sceneZ);
-    var sceneDistance = -dot(scenePoint, frame.camera.xyz);
-    if (frame.camera.w > 0.5) { sceneDistance = length(scenePoint - frame.camera.xyz); }
+    let scenePoint = worldFromDepth(v.v_texCoord, sceneZ);
+    let sceneDistance = distanceToEye(scenePoint);
     return vec4f(0.0, select(sceneDistance, 1e30, sceneZ >= 1.0), 0.0, 0.0);
 #endif
 #ifdef ES_OCCLUSION_DEPTH
 
     let depthSize = vec2i(textureDimensions(t7, 0));
-    let cell = vec2i(v.pos.xy);
+)esshader"
+    R"esshader(    let cell = vec2i(v.pos.xy);
     let pad = select(vec2i(0), vec2i(1), depthSize < vec2i(64));
     let lo = max(cell * depthSize / 64 - pad, vec2i(0));
     let hi = min(((cell + vec2i(1)) * depthSize + vec2i(63)) / 64 + pad, depthSize);

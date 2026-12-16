@@ -1548,7 +1548,7 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
         if (clip.w <= 1e-4) break;
         vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
-        float qDist = perspective ? length(q - u_camera.xyz) : -dot(q, u_camera.xyz);
+        float qDist = distanceToEye(q);
         // r how far the picture is, g whether it holds nothing there (the sky, painted after this copy was taken): nothing to meet, and the sky the lighting gave stays.
         vec4 scene = sceneDepthAt(uv);
         float sceneDist = sceneDistance(scene);
@@ -1565,7 +1565,7 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
             vec2 middleUv = middleClip.xy / middleClip.w * 0.5 + 0.5;
             vec4 middleScene = sceneDepthAt(middleUv);
             float middleDepth = sceneDistance(middleScene);
-            float middleRayDepth = perspective ? length(middle - u_camera.xyz) : -dot(middle, u_camera.xyz);
+            float middleRayDepth = distanceToEye(middle);
             float middleGap = middleRayDepth - middleDepth;
             if (middleScene.g < 0.5 && middleGap > 0.0 && middleGap < thickness && abs(middleDepth - previousDepth) < stride) {
                 uv = middleUv;
@@ -1609,7 +1609,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 viewDir = viewDirection(P);
     float viewKernel = viewSpecularKernel(viewDir);
     bool perspective = u_camera.w > 0.5;
-    float waterDist = perspective ? length(P - u_camera.xyz) : -dot(P, u_camera.xyz);
+    float waterDist = distanceToEye(P);
 
     bool managedWaveSpace = waterManagedSurface && u_waveSpace > 0.5;
     bool farSurface = waterManagedSurface && u_farSurface > 0.5 && u_waterMeshView < 0.5;

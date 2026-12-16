@@ -82,12 +82,6 @@
       "origin-xy",
       "origin-z"
     ],
-    "oracle-screen-color-depth": [
-      "origin-xy"
-    ],
-    "oracle-screen-color-depth-with-glass": [
-      "origin-xy"
-    ],
     "oracle-ssr-dielectric": [
       "device"
     ],
@@ -98,8 +92,6 @@
       "device"
     ],
     "oracle-ssr-orthographic-depth": [
-      "origin-xy",
-      "origin-z",
       "device"
     ],
     "oracle-terrain-brush-selection": [

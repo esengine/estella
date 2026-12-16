@@ -158,8 +158,12 @@ const char* const kFrameHeader =
     "    highp vec4 world = u_inverseViewProjection * clip;\n"
     "    return world.xyz / world.w;\n"
     "}\n"
+    // An orthographic view's distances run from the middle of its depth range, where the camera stands (its near plane is the far
+    // distance behind it). Measured from the render origin's plane, they changed whenever the origin moved.
     "highp float distanceToEye(in highp vec3 worldPos) {\n"
-    "    return u_camera.w > 0.5 ? length(worldPos - u_camera.xyz) : -dot(worldPos, u_camera.xyz);\n"
+    "    if (u_camera.w > 0.5) return length(worldPos - u_camera.xyz);\n"
+    "    highp vec4 eyePlane = u_inverseViewProjection * vec4(0.0, 0.0, 0.5 * (sceneClipNearZ() + 1.0), 1.0);\n"
+    "    return dot(eyePlane.xyz / eyePlane.w - worldPos, u_camera.xyz);\n"
     "}\n"
     "highp vec2 sceneUv(in highp vec3 worldPos) {\n"
     "    highp vec4 clip = u_projection * vec4(worldPos, 1.0);\n"
