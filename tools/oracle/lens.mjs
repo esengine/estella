@@ -196,8 +196,8 @@ function depthlessSpriteFog(effect) {
     }), shade])];
   });
   // A sprite leaves depth clear even at full coverage. Only the uncovered sky travels the full fog range.
-  const expect = cards.map((a, i) => ({ x: (16 + 32 * i) / 255, y: 0.5,
-    rgb: encodeLinear8([a, 0, blue ? (1 - a) * (1 - Math.exp(-8)) : 0]), tol: 4 }));
+  // Sprite colours reach the GPU as 8-bit vertex colours; near full coverage 1/255 of alpha is several sRGB steps of fog.
+  const expect = cards.map((a, i) => ({ x: (16 + 32 * i) / 255, y: 0.5, rgb: (q => encodeLinear8([q, 0, blue ? (1 - q) * (1 - Math.exp(-8)) : 0]))(Math.round(a * 255) / 255), tol: 4 }));
   return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 12, expect,
     about: 'Depthless sprite coverage stays continuous up to fully opaque against a fogged sky' };
 }
