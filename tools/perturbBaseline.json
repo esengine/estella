@@ -104,6 +104,13 @@
       "origin-xy",
       "origin-z"
     ],
+    "oracle-terrain-rolled-normals": [
+      "origin-xy",
+      "origin-z"
+    ],
+    "oracle-water-refraction-cascade-end": [
+      "origin-xy"
+    ],
     "particles-inputs": [
       "origin-xy",
       "origin-xy-back",

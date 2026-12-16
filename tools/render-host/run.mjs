@@ -971,6 +971,9 @@ Promise.resolve(app?.whenReady()).then(async () => {
               steps.push(await measure(`${name}-back`));
             }
           } else if (kind === 'device') {
+            // Each disturbance answers for itself: a frame an earlier one left changed is that one's failure, not the device's.
+            const before = steps[steps.length - 1];
+            if (before && before.differing !== 0) await readFrame('window.__estellaPerturbRef = px.slice(); return true;');
             const round = await exec(`(async () => {
               const d = window.__estellaHeadless.device;
               const api = window.__estellaHeadless.api;

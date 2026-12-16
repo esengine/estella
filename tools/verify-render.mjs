@@ -9,6 +9,7 @@
  *
  *   node tools/verify-render.mjs --tier pr
  *   node tools/verify-render.mjs --tier pr --backend webgpu --budget 35 --shard 1/2
+ *   node tools/verify-render.mjs --headless --jobs 6 --only a,b,c   six headless scenes at a time
  *   node tools/verify-render.mjs --tier nightly --only spine,video
  *   node tools/verify-render.mjs --tier pr --batch        one Electron for the scenes that pass (render-host/batch.mjs)
  *   node tools/verify-render.mjs --headless --only oracle-shafts-multisample-silhouette --screenshots build/render-shots
@@ -27,7 +28,7 @@ import { ROOT } from './lib/repo.mjs';
 const DESKTOP = path.join(ROOT, 'desktop');
 
 const ARGS = toolArgs({ tier: 'pr', host: '', only: '', backend: 'webgl2', budget: '', shard: '', batch: false, headless: false,
-  screenshots: '', 'no-build': false, 'no-xvfb': false, 'allow-stale-engine': false });
+  screenshots: '', 'no-build': false, 'no-xvfb': false, 'allow-stale-engine': false, jobs: '' });
 
 const TIER = ARGS.tier;
 // Which host's scenes to run. The engine's gates stand on their own, so a
@@ -37,8 +38,15 @@ const HOST_FILTER = ARGS.host || (ARGS.headless ? 'engine' : '');
 const ONLY = ARGS.only;
 const BACKEND = ARGS.backend;
 const BUDGET = ARGS.budget;
-// One of n runners' share of the tier, every n-th scene from the i-th: `--shard 2/3`.
+// One of n runners' share of the tier (or of the --only list), every n-th scene from the i-th: `--shard 2/3`.
 const SHARD = ARGS.shard;
+// Headless scenes measured this many at a time, each share by a process of its own (`--shard k/jobs`): one Chromium a scene
+// left a twenty-core machine running one scene at a time.
+const JOBS = Math.max(1, Math.floor(Number(ARGS.jobs) || 1));
+if (JOBS > 1 && (!ARGS.headless || SHARD)) {
+  console.error('verify-render: --jobs runs headless scenes and makes the shards itself; it does not take --shard');
+  process.exit(2);
+}
 const NO_BUILD = ARGS['no-build'];
 if (ARGS['no-xvfb']) process.env.ESTELLA_NO_XVFB = '1';
 
@@ -103,13 +111,13 @@ const LAUNCH_MARGIN_MS = 30_000;
 const softwareGpu = process.platform === 'linux' && Boolean(process.env.CI);
 const tierScenes = scenesAtTier(TIER);
 const needsGpu = BACKEND === 'webgl2' && softwareGpu ? tierScenes.filter((s) => s.softwareGpu === false) : [];
-const shardOf = (list) => (shardMatch && !only
+const shardOf = (list) => (shardMatch
   ? list.filter((_, i) => i % Number(shardMatch[2]) === Number(shardMatch[1]) - 1)
   : list);
 const selected = shardOf(only
   ? SCENES.filter((s) => only.has(s.id))
   : tierScenes.filter((s) => (BACKEND === 'webgpu' ? Boolean(s.webgpu) : !needsGpu.includes(s))));
-if (shardMatch && !only) console.log(`shard ${SHARD}: ${selected.length} scene(s)`);
+if (shardMatch) console.log(`shard ${SHARD}: ${selected.length} scene(s)`);
 if (!only && needsGpu.length > 0) {
   console.log(`not run on this machine's software rasteriser: ${needsGpu.map((s) => s.id).join(', ')}`);
 }
@@ -178,6 +186,60 @@ if (hostsUsed.has('editor')) {
   requireCurrentEngine(ROOT, path.join(DESKTOP, NO_BUILD ? 'dist' : 'public', 'wasm'));
   requirePage(path.join(DESKTOP, 'dist', 'headless.html'), 'editor',
     'pnpm --filter @estella/editor exec vite build');
+}
+
+if (JOBS > 1) process.exit(await runInShards());
+
+/**
+ * --jobs: the hosts are built above, once; each share runs as `--shard k/jobs --no-build` in a process of its own. A share's
+ * lines are passed on as they come (each names its scene), and the shares' verdicts are summed into one.
+ */
+async function runInShards() {
+  const { spawn } = await import('node:child_process');
+  const own = new Set(['--jobs', '--no-build']);
+  const args = [];
+  for (let i = 2; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg.startsWith('--jobs=')) continue;
+    if (own.has(arg)) { if (arg === '--jobs') i++; continue; }
+    args.push(arg);
+  }
+  const at = Date.now();
+  const totals = { passed: 0, measured: 0, failed: [], unmeasured: [] };
+  const share = (k) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join('tools', 'verify-render.mjs'), ...args, '--no-build', '--shard', `${k}/${JOBS}`],
+      { cwd: ROOT, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let tail = '';
+    let section = '';
+    const line = (text) => {
+      const summary = /^render .*?: (\d+)\/(\d+) scene\(s\) drew/.exec(text);
+      if (summary) { totals.passed += Number(summary[1]); totals.measured += Number(summary[2]); section = 'failed'; return; }
+      if (/budget ran out|never gave/.test(text)) { section = 'unmeasured'; return; }
+      if (section === 'failed' && /^  ✗ /.test(text)) { totals.failed.push(text.slice(4)); return; }
+      if (section === 'unmeasured' && /^  · /.test(text)) { totals.unmeasured.push(text.slice(4)); return; }
+      if (/^(shard |render |  not on this host)/.test(text) || !text.trim()) return;
+      console.log(text);
+    };
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      tail += chunk;
+      const lines = tail.split('\n');
+      tail = lines.pop();
+      for (const l of lines) line(l.replace(/\r$/, ''));
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+    child.on('close', (code) => { if (tail) line(tail); resolve(code ?? 1); });
+  });
+  const codes = await Promise.all(Array.from({ length: JOBS }, (_, i) => share(i + 1)));
+  console.log(`\nrender ${only ? 'named scenes' : TIER}: ${totals.passed}/${totals.measured} scene(s) drew what they claim`
+    + ` in ${((Date.now() - at) / 1000).toFixed(1)}s, ${JOBS} at a time`);
+  for (const id of new Set(totals.failed)) console.log(`  ✗ ${id}`);
+  if (totals.unmeasured.length) {
+    console.log(`\n${totals.unmeasured.length} scene(s) never ran`);
+    for (const id of new Set(totals.unmeasured)) console.log(`  · ${id}`);
+  }
+  return codes.some((code) => code !== 0) ? 1 : 0;
 }
 
 const screenshots = ARGS.screenshots ? path.resolve(ARGS.screenshots) : null;
