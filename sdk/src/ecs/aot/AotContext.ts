@@ -105,6 +105,8 @@ export class AotContext {
         w[3] = this.cmdCap;
         w[4] = base + countAt * 4;
         w[5] = base + evHeader * 4;
+        // No parallel-for: wasm runs a system's row loops on this one thread.
+        w[6] = 0;
         this.countAt_ = countAt;
         this.cmdAt_ = cmdBuf;
         this.evCountAt_ = evCountAt;

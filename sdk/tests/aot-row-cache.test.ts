@@ -277,6 +277,6 @@ describe('the rows a compiled system reads, kept across frames', () => {
         // The arena's shape is the ABI's, not the cache's: rows begin after the
         // SysCtx and one QueryRows record, cached or freshly packed.
         expect(h.seen[0]!.length).toBe(N);
-        expect(SYSCTX_WORDS).toBe(6);
+        expect(SYSCTX_WORDS).toBe(7);
     });
 });

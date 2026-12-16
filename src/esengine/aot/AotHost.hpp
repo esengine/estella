@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "estella_abi.h"
+#include "AotRowPool.hpp"
 
 namespace esengine::aot {
 
@@ -266,6 +267,8 @@ inline std::span<const EsCmd> run(SystemFn fn,
     arena.ctx_.cmdCap = arena.commandCapacity();
     arena.ctx_.cmdCount = reinterpret_cast<es_addr_t>(&arena.count_);
     arena.ctx_.events = 0;
+    // The engine's threads, for a row loop the compiler proved independent.
+    arena.ctx_.parallel = parallelEntry();
 
     fn(reinterpret_cast<es_addr_t>(&arena.ctx_));
 

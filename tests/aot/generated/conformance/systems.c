@@ -9,6 +9,23 @@
 ES_EXPORT uint32_t es_module_contract_lo(void) { return 0xd5701a2eu; }
 ES_EXPORT uint32_t es_module_contract_hi(void) { return 0xc3d0e057u; }
 
+#if !defined(ES_ADDR_BASE)
+typedef struct es_job_es_sys_ConfDrift_0 {
+    const es_addr_t *rows;
+    unsigned char *time_1;
+} es_job_es_sys_ConfDrift_0;
+static void es_body_es_sys_ConfDrift_0(void *es_job, uint32_t es_lo, uint32_t es_hi) {
+    const es_job_es_sys_ConfDrift_0 *es_j = (const es_job_es_sys_ConfDrift_0 *)es_job;
+    const es_addr_t *es_rows0 = es_j->rows;
+    unsigned char *time_1 = es_j->time_1;
+    for (uint32_t es_i0 = es_lo; es_i0 < es_hi; ++es_i0) {
+        const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
+        unsigned char *m_2 = ES_PTR(es_row0[1]);
+        es_set_f64(m_2 + ES_OFF_ConfMover_x, (es_f64(m_2 + ES_OFF_ConfMover_x) + (es_f64(m_2 + ES_OFF_ConfMover_speed) * es_f64(time_1 + ES_OFF_Time_delta))));
+    }
+}
+
+#endif
 ES_EXPORT void es_sys_ConfDrift(es_addr_t es_ctx) {
     const EsSysCtx *es_c = (const EsSysCtx *)ES_PTR(es_ctx);
     const EsQueryRows *es_queries = (const EsQueryRows *)ES_PTR(es_c->queries);
@@ -17,32 +34,76 @@ ES_EXPORT void es_sys_ConfDrift(es_addr_t es_ctx) {
     {
         const es_addr_t *es_rows0 = (const es_addr_t *)ES_PTR(es_queries[0].rows);
         const es_addr_t es_n0 = es_queries[0].count;
-        for (es_addr_t es_i0 = 0; es_i0 < es_n0; ++es_i0) {
-            const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
-            unsigned char *m_2 = ES_PTR(es_row0[1]);
-            es_set_f64(m_2 + ES_OFF_ConfMover_x, (es_f64(m_2 + ES_OFF_ConfMover_x) + (es_f64(m_2 + ES_OFF_ConfMover_speed) * es_f64(time_1 + ES_OFF_Time_delta))));
+#if !defined(ES_ADDR_BASE)
+        if (es_c->parallel != 0 && es_rows_enough((uint32_t)es_n0, ES_PARALLEL_MIN_ROWS)) {
+            es_job_es_sys_ConfDrift_0 es_j0;
+            es_j0.rows = es_rows0;
+            es_j0.time_1 = time_1;
+            ((es_parallel_fn)(uintptr_t)es_c->parallel)(&es_j0, (uint32_t)es_n0, es_body_es_sys_ConfDrift_0);
+        } else
+#endif
+        {
+            for (es_addr_t es_i0 = 0; es_i0 < es_n0; ++es_i0) {
+                const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
+                unsigned char *m_2 = ES_PTR(es_row0[1]);
+                es_set_f64(m_2 + ES_OFF_ConfMover_x, (es_f64(m_2 + ES_OFF_ConfMover_x) + (es_f64(m_2 + ES_OFF_ConfMover_speed) * es_f64(time_1 + ES_OFF_Time_delta))));
+            }
         }
     }
 }
 
+#if !defined(ES_ADDR_BASE)
+typedef struct es_job_es_sys_ConfClamp_0 {
+    const es_addr_t *rows;
+} es_job_es_sys_ConfClamp_0;
+static void es_body_es_sys_ConfClamp_0(void *es_job, uint32_t es_lo, uint32_t es_hi) {
+    const es_job_es_sys_ConfClamp_0 *es_j = (const es_job_es_sys_ConfClamp_0 *)es_job;
+    const es_addr_t *es_rows0 = es_j->rows;
+    for (uint32_t es_i0 = es_lo; es_i0 < es_hi; ++es_i0) {
+        const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
+        unsigned char *m_1 = ES_PTR(es_row0[1]);
+        if ((es_f64(m_1 + ES_OFF_ConfMover_x) > 10.0)) {
+            es_set_f64(m_1 + ES_OFF_ConfMover_x, 10.0);
+            es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
+            es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
+        } else {
+            if ((es_f64(m_1 + ES_OFF_ConfMover_x) < (-10.0))) {
+                es_set_f64(m_1 + ES_OFF_ConfMover_x, (-10.0));
+                es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
+                es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
+            }
+        }
+    }
+}
+
+#endif
 ES_EXPORT void es_sys_ConfClamp(es_addr_t es_ctx) {
     const EsSysCtx *es_c = (const EsSysCtx *)ES_PTR(es_ctx);
     const EsQueryRows *es_queries = (const EsQueryRows *)ES_PTR(es_c->queries);
     {
         const es_addr_t *es_rows0 = (const es_addr_t *)ES_PTR(es_queries[0].rows);
         const es_addr_t es_n0 = es_queries[0].count;
-        for (es_addr_t es_i0 = 0; es_i0 < es_n0; ++es_i0) {
-            const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
-            unsigned char *m_1 = ES_PTR(es_row0[1]);
-            if ((es_f64(m_1 + ES_OFF_ConfMover_x) > 10.0)) {
-                es_set_f64(m_1 + ES_OFF_ConfMover_x, 10.0);
-                es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
-                es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
-            } else {
-                if ((es_f64(m_1 + ES_OFF_ConfMover_x) < (-10.0))) {
-                    es_set_f64(m_1 + ES_OFF_ConfMover_x, (-10.0));
+#if !defined(ES_ADDR_BASE)
+        if (es_c->parallel != 0 && es_rows_enough((uint32_t)es_n0, ES_PARALLEL_MIN_ROWS)) {
+            es_job_es_sys_ConfClamp_0 es_j0;
+            es_j0.rows = es_rows0;
+            ((es_parallel_fn)(uintptr_t)es_c->parallel)(&es_j0, (uint32_t)es_n0, es_body_es_sys_ConfClamp_0);
+        } else
+#endif
+        {
+            for (es_addr_t es_i0 = 0; es_i0 < es_n0; ++es_i0) {
+                const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
+                unsigned char *m_1 = ES_PTR(es_row0[1]);
+                if ((es_f64(m_1 + ES_OFF_ConfMover_x) > 10.0)) {
+                    es_set_f64(m_1 + ES_OFF_ConfMover_x, 10.0);
                     es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
                     es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
+                } else {
+                    if ((es_f64(m_1 + ES_OFF_ConfMover_x) < (-10.0))) {
+                        es_set_f64(m_1 + ES_OFF_ConfMover_x, (-10.0));
+                        es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
+                        es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
+                    }
                 }
             }
         }
@@ -93,6 +154,23 @@ ES_EXPORT void es_sys_ConfAnnounce(es_addr_t es_ctx) {
     *es_ev_at = es_ev_n;
 }
 
+#if !defined(ES_ADDR_BASE)
+typedef struct es_job_es_sys_ConfAbsorb_0 {
+    const es_addr_t *rows;
+    unsigned char *h_2;
+} es_job_es_sys_ConfAbsorb_0;
+static void es_body_es_sys_ConfAbsorb_0(void *es_job, uint32_t es_lo, uint32_t es_hi) {
+    const es_job_es_sys_ConfAbsorb_0 *es_j = (const es_job_es_sys_ConfAbsorb_0 *)es_job;
+    const es_addr_t *es_rows1 = es_j->rows;
+    unsigned char *h_2 = es_j->h_2;
+    for (uint32_t es_i1 = es_lo; es_i1 < es_hi; ++es_i1) {
+        const es_addr_t *es_row1 = es_rows1 + es_i1 * 2u;
+        unsigned char *d_3 = ES_PTR(es_row1[1]);
+        es_set_f64(d_3 + ES_OFF_ConfDoomed_ttl, (es_f64(d_3 + ES_OFF_ConfDoomed_ttl) + es_f64(h_2 + ES_OFF_ConfBounced_amount)));
+    }
+}
+
+#endif
 ES_EXPORT void es_sys_ConfAbsorb(es_addr_t es_ctx) {
     const EsSysCtx *es_c = (const EsSysCtx *)ES_PTR(es_ctx);
     const EsQueryRows *es_queries = (const EsQueryRows *)ES_PTR(es_c->queries);
@@ -105,10 +183,20 @@ ES_EXPORT void es_sys_ConfAbsorb(es_addr_t es_ctx) {
             {
                 const es_addr_t *es_rows1 = (const es_addr_t *)ES_PTR(es_queries[1].rows);
                 const es_addr_t es_n1 = es_queries[1].count;
-                for (es_addr_t es_i1 = 0; es_i1 < es_n1; ++es_i1) {
-                    const es_addr_t *es_row1 = es_rows1 + es_i1 * 2u;
-                    unsigned char *d_3 = ES_PTR(es_row1[1]);
-                    es_set_f64(d_3 + ES_OFF_ConfDoomed_ttl, (es_f64(d_3 + ES_OFF_ConfDoomed_ttl) + es_f64(h_2 + ES_OFF_ConfBounced_amount)));
+#if !defined(ES_ADDR_BASE)
+                if (es_c->parallel != 0 && es_rows_enough((uint32_t)es_n1, ES_PARALLEL_MIN_ROWS)) {
+                    es_job_es_sys_ConfAbsorb_0 es_j1;
+                    es_j1.rows = es_rows1;
+                    es_j1.h_2 = h_2;
+                    ((es_parallel_fn)(uintptr_t)es_c->parallel)(&es_j1, (uint32_t)es_n1, es_body_es_sys_ConfAbsorb_0);
+                } else
+#endif
+                {
+                    for (es_addr_t es_i1 = 0; es_i1 < es_n1; ++es_i1) {
+                        const es_addr_t *es_row1 = es_rows1 + es_i1 * 2u;
+                        unsigned char *d_3 = ES_PTR(es_row1[1]);
+                        es_set_f64(d_3 + ES_OFF_ConfDoomed_ttl, (es_f64(d_3 + ES_OFF_ConfDoomed_ttl) + es_f64(h_2 + ES_OFF_ConfBounced_amount)));
+                    }
                 }
             }
         }

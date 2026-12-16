@@ -12,7 +12,7 @@ import { RESOURCE_NAMES, RESOURCE_SHAPES, resourceLayout } from '../resourceShap
 import { EXACT_CONSTANTS, exact } from '../../math/exact';
 
 /** Sizes of the four ABI structs, in address-wide words. */
-export const SYSCTX_WORDS = 6;
+export const SYSCTX_WORDS = 7;
 export const QUERYROWS_WORDS = 2;
 /**
  * The header a system's event queue starts with: buf, cap, count. Here rather

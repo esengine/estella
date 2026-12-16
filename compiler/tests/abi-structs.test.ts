@@ -123,9 +123,10 @@ describe('what the engine handshake is taken of', () => {
         const all = [...HEADER.matchAll(/typedef struct (Es\w+) \{\n([\s\S]*?)\n\} \1;/g)];
         expect(all.length).toBeGreaterThanOrEqual(CHECKED.length);
         const byWord = all
-            .filter(([, , body]) => body!.split('\n').every(
-                (line) => /^\s*es_addr_t \w+;\s*$/.test(line.replace(/\/\*[\s\S]*?\*\//g, '')),
-            ))
+            // Comments out of the whole body first: a field's may run over lines.
+            .filter(([, , body]) => body!.replace(/\/\*[\s\S]*?\*\//g, '').split('\n')
+                .filter((line) => line.trim() !== '')
+                .every((line) => /^\s*es_addr_t \w+;\s*$/.test(line)))
             .map(([, name]) => name!);
         expect(byWord.sort()).toEqual(
             CHECKED.filter((c) => c.struct !== 'EsCmd').map((c) => c.struct).sort(),

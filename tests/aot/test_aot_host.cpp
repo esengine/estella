@@ -25,6 +25,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -151,9 +152,9 @@ struct World {
 constexpr int ENTITY_COUNT = 24;
 
 /** The same starting world every time, spread over signs and magnitudes. */
-World makeWorld() {
+World makeWorld(int count = ENTITY_COUNT) {
     World w;
-    for (int i = 1; i <= ENTITY_COUNT; ++i) {
+    for (int i = 1; i <= count; ++i) {
         Entity e = w.registry.create();
         auto& t = w.registry.emplace<ecs::Transform>(e);
         t.position.x = static_cast<float>((i % 7) * 13 - 40);
@@ -338,6 +339,52 @@ TEST_CASE("a compiled system moves a real Registry exactly as C++ does") {
     const auto* moved = byCode.registry.tryGet<ecs::Transform>(Entity::fromRaw(byCode.entities[1]));
     const auto* start = fresh.registry.tryGet<ecs::Transform>(Entity::fromRaw(fresh.entities[1]));
     CHECK(moved->position.x != start->position.x);
+}
+
+TEST_CASE("the row pool runs every row once, the calling thread working too") {
+    aot::RowPool& pool = aot::RowPool::shared();
+    for (std::uint32_t count : {1u, 63u, 64u, 1000u, 100003u}) {
+        std::vector<int> hits(count, 0);
+        pool.run(&hits, count, [](void* job, std::uint32_t lo, std::uint32_t hi) {
+            auto& h = *static_cast<std::vector<int>*>(job);
+            for (std::uint32_t i = lo; i < hi; ++i) ++h[i];
+        });
+        CHECK(std::count(hits.begin(), hits.end(), 1) == static_cast<std::ptrdiff_t>(count));
+    }
+    // A loop handed out while one runs is run where it was asked for.
+    std::vector<int> outer(4096, 0);
+    pool.run(&outer, 4096u, [](void* job, std::uint32_t lo, std::uint32_t hi) {
+        auto& o = *static_cast<std::vector<int>*>(job);
+        std::vector<int> inner(8, 0);
+        aot::RowPool::shared().run(&inner, 8u, [](void* j, std::uint32_t l, std::uint32_t h) {
+            for (std::uint32_t i = l; i < h; ++i) ++(*static_cast<std::vector<int>*>(j))[i];
+        });
+        for (std::uint32_t i = lo; i < hi; ++i) o[i] = inner[i % 8];
+    });
+    CHECK(std::count(outer.begin(), outer.end(), 1) == 4096);
+}
+
+TEST_CASE("a compiled row loop on the pool moves a large Registry exactly as C++ does") {
+    // Past ES_PARALLEL_MIN_ROWS: the rows go to the pool's threads.
+    constexpr int LARGE = 5000;
+    World byHand = makeWorld(LARGE);
+    World byCode = makeWorld(LARGE);
+    aot::CallArena arena;
+    const EsSystemDecl* decl = declOf("MoveSystem");
+    REQUIRE(decl != nullptr);
+    const aot::BoundSystem bound = aot::bind(*decl, componentsOf(byCode), resourcesOf(byCode));
+    REQUIRE(bound.fn != nullptr);
+    for (int frame = 0; frame < 10; ++frame) {
+        moveByHand(byHand);
+        moveByCompiledCode(byCode, bound, arena);
+    }
+    std::size_t same = 0;
+    for (std::size_t i = 0; i < byHand.entities.size(); ++i) {
+        const auto* want = byHand.registry.tryGet<ecs::Transform>(Entity::fromRaw(byHand.entities[i]));
+        const auto* got = byCode.registry.tryGet<ecs::Transform>(Entity::fromRaw(byCode.entities[i]));
+        if (want && got && got->position.x == want->position.x && got->position.y == want->position.y) ++same;
+    }
+    CHECK(same == byHand.entities.size());
 }
 
 TEST_CASE("a component handed over as memory resolves without a call") {

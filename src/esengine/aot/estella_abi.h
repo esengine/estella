@@ -62,7 +62,21 @@ typedef struct EsCmd {
 #define ES_CMD_DESPAWN 1u
 #define ES_CMD_REMOVE  2u
 
-/* 6 addresses, and a number that needs a reason to grow. */
+/* A host's parallel-for: body(job, lo, hi) over ranges covering [0, count),
+   each range once, all of them done before it returns, in any order and on
+   any threads. A system hands it a row loop whose rows are independent. */
+typedef void (*es_row_body)(void *job, uint32_t lo, uint32_t hi);
+typedef void (*es_parallel_fn)(void *job, uint32_t count, es_row_body body);
+
+/* A row loop goes to the host's parallel-for at this many rows; a build may set it. */
+#ifndef ES_PARALLEL_MIN_ROWS
+#define ES_PARALLEL_MIN_ROWS 1024
+#endif
+/* A call, not an expression: a build that sets the minimum to 0 would have
+   the compiler warn that an unsigned count is always at least it. */
+static inline int es_rows_enough(uint32_t n, uint32_t min) { return n >= min; }
+
+/* 7 addresses, and a number that needs a reason to grow. */
 typedef struct EsSysCtx {
     es_addr_t queries;
     es_addr_t resources;
@@ -70,6 +84,9 @@ typedef struct EsSysCtx {
     es_addr_t cmdCap;
     es_addr_t cmdCount;
     es_addr_t events;
+    /* An es_parallel_fn, or 0: a host with no threads to lend, and every one
+       addressing its memory by offset, runs each loop as written. */
+    es_addr_t parallel;
 } EsSysCtx;
 
 /* What a host needs in order to CALL a system without glue written by hand.
@@ -115,7 +132,7 @@ typedef struct EsSystemDecl {
    matching them. Every struct a host addresses by word owes one: EsEventOut
    went without for as long as it existed, and a fourth field would have been
    read as the next struct by whichever side had not been told. */
-typedef char es_check_sysctx[sizeof(EsSysCtx) == 6 * sizeof(es_addr_t) ? 1 : -1];
+typedef char es_check_sysctx[sizeof(EsSysCtx) == 7 * sizeof(es_addr_t) ? 1 : -1];
 typedef char es_check_rows[sizeof(EsQueryRows) == 2 * sizeof(es_addr_t) ? 1 : -1];
 typedef char es_check_cmd[sizeof(EsCmd) == 4 * 4 ? 1 : -1];
 typedef char es_check_eventout[sizeof(EsEventOut) == 3 * sizeof(es_addr_t) ? 1 : -1];
