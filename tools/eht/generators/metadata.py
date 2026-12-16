@@ -141,6 +141,8 @@ class MetadataGenerator:
                 entries.append(('bitmask', '{ source: ' + json.dumps(a['bitmask_source'], ensure_ascii=False) + ' }'))
             if 'normalized_of' in a:
                 entries.append(('normalizedOf', json.dumps(a['normalized_of'], ensure_ascii=False)))
+            if 'max_field' in a:
+                entries.append(('maxField', json.dumps(a['max_field'], ensure_ascii=False)))
             if 'shown_when' in a:
                 entries.append(('shownWhen', self._shown_when(comp, prop, a['shown_when'])))
             if entries:

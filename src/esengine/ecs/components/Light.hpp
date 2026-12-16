@@ -131,8 +131,8 @@ struct Light {
                 tooltip="Cookie size in world units; 0 = the light's own reach.")
     glm::vec2 cookieSize{0.0f, 0.0f};
 
-    /** @brief Spot inner cone angle in degrees (full angle; fully lit inside). */
-    ES_PROPERTY(animatable, min=0, max=180, unit="°", advanced, shown_when=type:Spot)
+    /** @brief Spot inner cone angle in degrees (full angle; fully lit inside); at most the outer angle. */
+    ES_PROPERTY(animatable, min=0, max=180, max_field=outerAngle, unit="°", advanced, shown_when=type:Spot)
     f32 innerAngle{30.0f};
 
     /** @brief Spot outer cone angle in degrees (full angle; fades to dark by here). */

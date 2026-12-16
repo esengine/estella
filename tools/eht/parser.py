@@ -88,6 +88,9 @@ class CppParser:
         # offer a pixel view of it. The stored value stays the fraction — the
         # sibling is the denominator, never a second source of truth.
         'normalized_of',
+        # `max_field=<sibling>` caps this number at a sibling's value (a spot light's inner cone at its outer one), as the
+        # engine does when it reads them; the editor holds the stored value to it rather than keep one the engine clamps.
+        'max_field',
     })
     NUMERIC_ANNOTATIONS = frozenset({'min', 'max', 'step'})
 
@@ -297,6 +300,14 @@ class CppParser:
                     self.errors.append(
                         f"{loc}: shown_when='{rule}' names no field on this component"
                     )
+            cap = prop.annotations.get('max_field')
+            if cap is not None:
+                if cap == prop.name:
+                    self.errors.append(f"{loc}: max_field='{cap}' is the field itself")
+                elif cap not in by_name:
+                    self.errors.append(f"{loc}: max_field='{cap}' names no field on this component")
+                elif by_name[cap].cpp_type != prop.cpp_type:
+                    self.errors.append(f"{loc}: max_field='{cap}' is {by_name[cap].cpp_type}, not {prop.cpp_type}")
             denom = prop.annotations.get('normalized_of')
             if denom is None:
                 continue

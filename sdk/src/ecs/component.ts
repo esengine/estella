@@ -72,6 +72,8 @@ export function namedFieldDiscovery(fields: readonly AssetFieldMeta[] | undefine
 export interface FieldMeta {
     /** Whole numbers only: the engine stores the field as an integer and drops a fraction. */
     integer?: boolean;
+    /** At most this sibling's value, as the engine reads the pair (a spot light's inner cone within its outer one). */
+    maxField?: string;
     /** Render as a dropdown of these options; the stored value is the option's int. */
     enum?: ReadonlyArray<{ label: string; value: number }>;
     /**

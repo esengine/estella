@@ -5059,6 +5059,7 @@ label: string | undefined
 labelSource: string | undefined
 map: boolean | undefined
 max: number | undefined
+maxField: string | undefined
 min: number | undefined
 normalizedOf: string | undefined
 records: { columns: ReadonlyArray<{ key: string; label?: string; kind: "number" | "string"; enum?: ReadonlyArray<{ label: string; value: number; }>; placeholder?: string; min?: number; step?: number; }>; defaults: Readonly<Record<string, string | number>>; } | undefined

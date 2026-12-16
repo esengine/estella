@@ -12,6 +12,7 @@ import { pickFieldMeta } from '../src/project/extractSchemas';
 
 const every: Required<FieldMeta> = {
   integer: true,
+  maxField: 'outer',
   enum: [{ label: 'A', value: 0 }],
   enumSource: 'sortingLayers',
   labelSource: 'players',

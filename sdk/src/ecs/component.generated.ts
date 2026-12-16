@@ -657,7 +657,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             layerMax: { integer: true, min: -128, max: 127, step: 1, tooltip: "The highest sprite layer this light reaches (default: every layer).", shownWhen: { field: "type", values: [0, 1, 3] } },
             cookie: { tooltip: "A texture whose alpha shapes this light (a cookie).", shownWhen: { field: "type", values: [0, 3] } },
             cookieSize: { min: 0, tooltip: "Cookie size in world units; 0 = the light's own reach.", shownWhen: { field: "type", values: [0, 3] } },
-            innerAngle: { min: 0, max: 180, unit: "°", advanced: true, shownWhen: { field: "type", values: [3] } },
+            innerAngle: { min: 0, max: 180, unit: "°", advanced: true, maxField: "outerAngle", shownWhen: { field: "type", values: [3] } },
             outerAngle: { min: 0, max: 180, unit: "°", advanced: true, shownWhen: { field: "type", values: [3] } },
             shadowSoftness: { min: 0, tooltip: "Shadow softness (light-source size); 0 = hard edge.", shownWhen: { field: "type", values: [0, 1, 3] } },
             sourceAngle: { min: 0, max: 90, unit: "°", tooltip: "Angular size of a Directional light's source (the sun is 0.53); 0 = hard edge.", advanced: true, shownWhen: { field: "type", values: [1] } },

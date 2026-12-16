@@ -460,6 +460,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     "innerAngle": {
       "advanced": true,
       "max": 180,
+      "maxField": "outerAngle",
       "min": 0,
       "shownWhen": {
         "field": "type",
