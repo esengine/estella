@@ -25,6 +25,7 @@ import { buildAotModule, useBytesPlatform } from './helpers/aotFade';
 import { Schedule } from '../src/ecs/system';
 import type { AotManifest } from '../src/ecs/aot/AotSystems';
 import type { Entity } from '../src/types';
+import { Health } from '../src/gameplay/Health';
 
 const EMCC = emccPath();
 const FIXTURE = path.resolve(__dirname, 'fixtures/string-systems.ts');
@@ -68,6 +69,7 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     app.connectCpp(module.getRegistry(), module);
     const fixture = await import('./fixtures/string-systems');
     app.addSystemToSchedule(Schedule.Update, fixture.guardSystem);
+    app.addSystemToSchedule(Schedule.Update, fixture.bleedSystem);
     let runtime = null as { systems: { calls: number } } | null;
     if (compiled) {
         await app.useCompiledSystems({ host: new FakeEngine(), manifest: compiled.manifest, wasm: compiled.wasm });
@@ -81,10 +83,18 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     // Not a string, written the way a script can: insert validates, assignment
     // does not. Compiled code must read it as equal to no literal.
     (app.world.get(guards[4]!, fixture.Guard) as { kind: unknown }).kind = 42;
+    const wounded: Entity[] = [100, 40, 5].map((max) => {
+        const e = app.world.spawn();
+        app.world.insert(e, Health, { current: max, max } as never);
+        return e;
+    });
     const trace: unknown[][] = [];
     for (let f = 0; f < FRAMES; f++) {
         await app.tick(DT);
-        trace.push(guards.map((e) => ({ ...(app.world.get(e, fixture.Guard) as object) })));
+        trace.push([
+            ...guards.map((e) => ({ ...(app.world.get(e, fixture.Guard) as object) })),
+            ...wounded.map((e) => (app.world.get(e, Health) as { current: number }).current),
+        ]);
     }
     app.quit({ keepRenderer: true });
     return { trace, calls: runtime?.systems.calls ?? 0 };
@@ -96,12 +106,14 @@ describe.skipIf(!EMCC)('a string field, interpreted and compiled', () => {
         expect(artifact.manifest.strings).toEqual(['captain', 'command', 'flee', 'grunt', 'idle', 'patrol']);
         const interpreted = await play(null);
         const twins = await play(artifact);
-        expect(twins.calls).toBe(FRAMES);
+        expect(twins.calls).toBe(FRAMES * 2);
         expect(interpreted.calls).toBe(0);
         for (let f = 0; f < FRAMES; f++) expect([f, twins.trace[f]]).toEqual([f, interpreted.trace[f]]);
         // Strings the compiled code wrote, and a non-string it had to leave be.
-        const last = interpreted.trace[FRAMES - 1] as { state: unknown; kind: unknown }[];
+        const last = interpreted.trace[FRAMES - 1]!.slice(0, 5) as { state: unknown; kind: unknown }[];
         expect(last.map((g) => g.state)).toEqual(['patrol', 'command', 'flee', 'flee', 'flee']);
         expect(last[4]!.kind).toBe(42);
+        // The SDK's Health, written by compiled code.
+        expect(interpreted.trace[FRAMES - 1]!.slice(5)).not.toEqual([100, 40, 5]);
     });
 });

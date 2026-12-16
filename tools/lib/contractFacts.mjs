@@ -109,6 +109,21 @@ export const FACTS = [
         digest: { name: 'engine-abi', path: 'sdk/src/ecs/aot/abiDigest.ts', probe: /RESOURCE_NAMES/ },
     },
     {
+        id: 'sdkScriptShapes',
+        what: "The SDK's own script components, as the compiler is told about them: fields in the slot order ScriptPool gives them.",
+        surface: 'runtime-aot-abi',
+        authors: [
+            { path: 'sdk/src/ecs/ScriptPool.ts', probe: /export function poolShape/, kind: 'semantic' },
+        ],
+        projections: ['sdk/src/ecs/scriptShapes.generated.ts'],
+        verification: [
+            { path: 'sdk/tests/script-shapes-fresh.test.ts', how: 'test', probe: /ESTELLA_SHAPES_WRITE/ },
+        ],
+        // A compiled system names them, so the runtime recomputes their fields
+        // into the project-shape digest and refuses a module built from a stale table.
+        digest: { name: 'project-shapes', path: 'sdk/src/ecs/aot/abiDigest.ts', probe: /export function projectShapeDigest/ },
+    },
+    {
         id: 'aotFixtureModule',
         what: 'One compiled system, checked in so the C++ harness builds without running the compiler.',
         surface: 'internal',

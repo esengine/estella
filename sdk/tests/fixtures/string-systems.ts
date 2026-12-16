@@ -9,6 +9,7 @@ import { defineComponent } from '../../src/ecs/component';
 import { defineSystem } from '../../src/ecs/system';
 import { Query, Mut } from '../../src/ecs/query';
 import { Res, Time } from '../../src/ecs/resource';
+import { Health } from '../../src/gameplay/Health';
 
 export const Guard = defineComponent('StrGuard', { kind: 'grunt', state: 'idle', hp: 10, alert: 0 });
 
@@ -31,4 +32,20 @@ export const guardSystem = defineSystem(
         }
     },
     { name: 'StrGuardBrain' },
+);
+
+/**
+ * A component the SDK defines, which no project source declares: its shape
+ * reaches the compiler from scriptShapes.generated.ts.
+ *
+ * @compiled
+ */
+export const bleedSystem = defineSystem(
+    [Query(Mut(Health)), Res(Time)],
+    (query, time) => {
+        for (const [, h] of query) {
+            if (h.current > 0) h.current = h.current - h.max * time.delta;
+        }
+    },
+    { name: 'StrHealthBleed' },
 );

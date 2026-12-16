@@ -21,9 +21,12 @@ import {
 } from '../../sdk/src/ecs/aot/abiDigest';
 import { EXACT_COEFFICIENTS, exact } from '../../sdk/src/math/exact';
 import { stringId } from '../../sdk/src/math/hash';
+import { SCRIPT_SHAPES } from '../../sdk/src/ecs/scriptShapes.generated';
 
 export const estellaEngine: EngineFacts = {
     components: PTR_LAYOUTS,
+    // The SDK's own script components, as ScriptPool lays them out.
+    scriptComponents: SCRIPT_SHAPES,
     resources: {
         names: RESOURCE_NAMES,
         declared: (name) => RESOURCE_SHAPES[name]?.fields ?? null,
