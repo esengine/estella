@@ -363,24 +363,78 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     // the head where the grid meets them and turning toward the face's own spacing by `faceLevel`.
     const capLevel = 39,
         faceLevel = 80;
-    const levels = [
-        39, 42, 46, 51, 56, 61, 66, 71, 75, 79, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100, 102, 104,
-        106, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 124, 125, 126, 127, 128, 129, 130,
-        131, 132, 133, 134, 135, 136, 138, 140, 142, 144, 145, 146, 147, 148, 148.4,
-    ];
     const sides = 28,
         nape = 20,
         N = 2 * sides + nape,
         cells = N / 4;
+    // Where the surface turns fast (the tip and wings of the nose, the lips, the chin) a fixed spacing draws a polyline and
+    // shades it as a crease. Rows and the face's columns are placed by error equidistribution: each takes an equal share of
+    // the drawn spacing plus the angle the surface turns, so turns get rows and flat cheeks give theirs up.
+    function equidistribute(lo: number, hi: number, count: number, density: (t: number) => number): number[] {
+        const steps = 800,
+            run = [0];
+        let prevRho = density(lo);
+        for (let k = 1; k <= steps; k++) {
+            const rho = density(lo + ((hi - lo) * k) / steps);
+            run.push(run[k - 1]! + ((rho + prevRho) / 2) * ((hi - lo) / steps));
+            prevRho = rho;
+        }
+        const out: number[] = [];
+        for (let j = 0; j <= count; j++) {
+            const want = (run[steps]! * j) / count;
+            let k = 1;
+            while (k < steps && run[k]! < want) k++;
+            const share = run[k]! > run[k - 1]! ? (want - run[k - 1]!) / (run[k]! - run[k - 1]!) : 0;
+            out.push(lo + ((hi - lo) * (k - 1 + share)) / steps);
+        }
+        return out;
+    }
+    // How fast the surface's normal turns along a line of it, in radians per unit of its parameter.
+    const turning = (at: (t: number) => readonly [number, number], t: number, h: number) => {
+        const angle = (u: number) => {
+            const [a, b] = at(u - h / 2),
+                [c, e] = at(u + h / 2);
+            return Math.atan2(e - b, c - a);
+        };
+        let turn = abs(angle(t + h) - angle(t - h));
+        if (turn > Math.PI) turn = tau - turn;
+        return turn / (2 * h);
+    };
+    // Rows: the drawn spacing below the brow (a row every unit through the nose, two over the brow and the chin's fall),
+    // and the profile's turning at the middle and through the wings of the nose.
+    const drawnRow = (d: number) => (d < 106 ? 0.5 : d < 136 ? 1 : d < 144 ? 0.5 : 1);
+    const profileTurn = (d: number) =>
+        // Measured inside the traced stations: past the chin's last one the section has no breadth to read.
+        [0, 5].reduce((sum, x) => sum + turning((t) => [stand(t), front(x, t)], min(147.4, max(81, d)), 0.35), 0) / 2;
+    const levels: number[] = [
+        39, 42, 46, 51, 56, 61, 66, 71, 75, 79,
+        ...equidistribute(80, 148.4, 60, (d) => drawnRow(d) + 2.2 * profileTurn(d)).slice(1),
+    ];
     const smooth = (t: number) => {
         const k = clamp01(t);
         return k * k * (3 - 2 * k);
     };
     // Where vertex i lies around a section: 0..1 across the face from its right edge to its left, 1..2 round the back.
+    // Columns: the drawn spacing plus the turning through the nose and the lips, in the middle of the face only, so the
+    // face's edges keep the spacing that draws their silhouette.
+    const drawnTau = (a: number) => (a * 0.59 + 0.41 * a * abs(a) + 1) / 2;
+    const columnTurn = (a: number) => {
+        const f = sin(((2 * drawnTau(a) - 1) * Math.PI) / 2),
+            middle = 1 - smoothstep01((abs(f) - 0.35) / 0.25);
+        if (middle <= 0) return 0;
+        const across = (d: number) => {
+            const w = section(d)[1]!;
+            return turning((t) => {
+                const x = w * sin(((2 * drawnTau(t) - 1) * Math.PI) / 2);
+                return [x, front(x, d)];
+            }, a, 0.01);
+        };
+        return middle * ([104, 112, 115, 118, mouthD - 2, mouthD + 2].reduce((sum, d) => sum + across(d), 0) / 6);
+    };
+    const columnAs = equidistribute(-1, 1, 2 * sides, (a) => 1 + 0.35 * columnTurn(a));
     const faceTau = (i: number) => {
         if (i > 2 * sides) return 1 + (i - 2 * sides) / nape;
-        const a = (i - sides) / sides;
-        return (a * 0.59 + 0.41 * a * abs(a) + 1) / 2;
+        return drawnTau(columnAs[i]!);
     };
     // At the crown each half is spaced evenly; the face's crowding toward its middle comes in by `faceLevel`. The halves
     // keep their vertices throughout, so no column sweeps across the skull on the way down and shears it.
