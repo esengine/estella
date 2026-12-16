@@ -40,6 +40,17 @@ inline void markLightTiles(const glm::mat4& viewProjection, const glm::vec3& cen
             markAll();
             return;
         }
+        // Far from the render origin the projection rounds by more than a tile (at 2^29 a float translation alone is off
+        // by half the picture), and the shader reading the mask rounds differently: such a light reaches every tile.
+        for (u32 axis = 0; axis < 2; ++axis) {
+            const f32 magnitude = std::abs(viewProjection[0][axis] * p.x) + std::abs(viewProjection[1][axis] * p.y)
+                + std::abs(viewProjection[2][axis] * p.z) + std::abs(viewProjection[3][axis]);
+            const f32 tile = clip.w / static_cast<f32>(axis == 0 ? TILE_COLUMNS : TILE_ROWS);
+            if (magnitude * 1e-6f > 0.25f * tile) {
+                markAll();
+                return;
+            }
+        }
         const f32 x = clip.x / clip.w;
         const f32 y = clip.y / clip.w;
         minX = std::min(minX, x);

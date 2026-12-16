@@ -74,8 +74,9 @@ float falloff(float dist, float reach, vec4 fo) {
 vec3 scattered(vec4 posDir, vec4 color, vec4 spot, vec4 shadow, vec4 shadowMap, vec4 fo, vec3 eye, vec3 span, vec3 dir, bool shadowed) {
     if (color.a <= 0.0 || (posDir.z > 0.5 && posDir.z < 1.5)) return vec3(0.0);
     // Subtract the eye before the short ray offset so the phase angle and
-    // falloff survive even when a froxel is smaller than a world-space ULP.
-    vec3 toL = (vec3(posDir.x, posDir.y, shadow.z) - eye) - span;
+    // falloff survive even when a froxel is smaller than a world-space ULP. The clamp keeps a
+    // compiler that may regroup the sum (Metal) from adding the eye and the span first.
+    vec3 toL = clamp(vec3(posDir.x, posDir.y, shadow.z) - eye, -1e30, 1e30) - span;
     float dist = length(toL);
     float atten = falloff(dist, max(posDir.w, 1e-4), fo);
     if (atten <= 0.0) return vec3(0.0);
@@ -123,8 +124,9 @@ void main() {
     }
     int tiled = int(u_tileInfo.x);
     if (tiled > 0) {
-        vec4 clip = u_projection * vec4(eye + span, 1.0);
-        vec2 ndc = clip.xy / max(clip.w, 1e-4);
+        // The froxel lies on the ray through uv, so uv is its screen position: projecting eye + span
+        // back would lose the tile far from the world origin.
+        vec2 ndc = uv * 2.0 - 1.0;
         ivec2 grid = ivec2(int(u_tileInfo.y), int(u_tileInfo.z));
         ivec2 t = clamp(ivec2(floor((ndc * 0.5 + 0.5) * vec2(grid))), ivec2(0), grid - ivec2(1));
         uvec4 mask = u_tileMask[t.y * grid.x + t.x];

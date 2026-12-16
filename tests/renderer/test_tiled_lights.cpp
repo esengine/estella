@@ -184,6 +184,21 @@ int main() {
         CHECK(tilesWithBit(masks, 3) == kTiles, "and one bigger than the view marks them all");
     }
 
+    // --- far from the render origin the projection rounds by more than a tile, so the light reaches every tile
+    {
+        const f32 far = 536870912.0f;  // 2^29: a float translation of this view is off by half the picture
+        const glm::mat4 distant = glm::ortho(-48.0f, 48.0f, -48.0f, 48.0f, -1000.0f, 1000.0f)
+            * glm::translate(glm::mat4(1.0f), glm::vec3(-far, 0.0f, 0.0f));
+        std::memset(masks, 0, sizeof(masks));
+        markLightTiles(distant, glm::vec3(far, 0.0f, 0.0f), 20.0f, 3, masks);
+        CHECK(tilesWithBit(masks, 3) == kTiles, "a light whose projection rounds by more than a tile marks them all");
+        const glm::mat4 near = glm::ortho(-48.0f, 48.0f, -48.0f, 48.0f, -1000.0f, 1000.0f)
+            * glm::translate(glm::mat4(1.0f), glm::vec3(-4096.0f, 0.0f, 0.0f));
+        std::memset(masks, 0, sizeof(masks));
+        markLightTiles(near, glm::vec3(4096.0f, 0.0f, 0.0f), 20.0f, 3, masks);
+        CHECK(tilesWithBit(masks, 3) < kTiles, "and one a render origin keeps near still marks only its own");
+    }
+
     // --- the store carries what the tiles name, up to its cap, across view changes
     {
         LightStore store;
