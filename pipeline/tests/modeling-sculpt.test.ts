@@ -283,3 +283,59 @@ describe('a stain seen from a view', () => {
         expect(() => build([coloured, { op: 'stain', color: [0, 0, 0], line: { points: [[50, 50], [51, 50]], width: 0.1, from: '+z' } }])).toThrow(/within 0.1 of the line, seen from \+z/);
     });
 });
+
+describe('sculpt to planes, lines and both sides', () => {
+    // A dome on a plate, worked from the front.
+    const domed: ModelStep[] = [plate, { op: 'sculpt', from: '+z', strokes: [{ brush: 'inflate', at: [0, 0], radius: 0.3, by: 0.08 }] }];
+
+    it('flattens a dome toward one plane with an edge, and leaves what is past its radius', () => {
+        const dome = build(domed);
+        const flat = build([...domed, { op: 'sculpt', from: '+z', strokes: [{ brush: 'flatten', at: [0, 0], radius: 0.2 }] }]);
+        const spread = (m: Mesh) => {
+            const hs = [[0, 0], [0.05, 0], [0, 0.05], [-0.05, 0.03]].map(([x, y]) => heightAt(m, x!, y!, 1)!);
+            return Math.max(...hs) - Math.min(...hs);
+        };
+        expect(spread(flat)).toBeLessThan(spread(dome) * 0.3);
+        expect(heightAt(flat, 0.45, 0.45, 1)).toBeCloseTo(heightAt(dome, 0.45, 0.45, 1)!, 5);
+    });
+
+    it('pinches the surface beside a line toward it, across the surface and not into it', () => {
+        const ridge: ModelStep[] = [plate, { op: 'sculpt', from: '+z', strokes: [{ brush: 'press', points: [[0, -0.3], [0, 0.3]], width: 0.15, depth: -0.04, round: true }] }];
+        const before = build(ridge);
+        const after = build([...ridge, { op: 'sculpt', from: '+z', strokes: [{ brush: 'pinch', points: [[0, -0.3], [0, 0.3]], width: 0.15, strength: 0.8 }] }]);
+        // What stands above half the ridge's height lies nearer its line once pinched: the ridge is narrower.
+        const halfWidth = (m: Mesh) => {
+            const half = 0.1 + 0.02;
+            return Math.max(...m.positions.filter((p) => p[2] > half && Math.abs(p[1]) < 0.15).map((p) => Math.abs(p[0])));
+        };
+        expect(halfWidth(after)).toBeLessThan(halfWidth(before) * 0.9);
+    });
+
+    it('makes each stroke off the middle again on the other side with mirror x', () => {
+        const m = build([plate, { op: 'sculpt', from: '+z', mirror: 'x', strokes: [{ brush: 'inflate', at: [0.25, 0.1], radius: 0.12, by: 0.05 }] }]);
+        expect(heightAt(m, -0.25, 0.1, 1)).toBeCloseTo(heightAt(m, 0.25, 0.1, 1)!, 3);
+        expect(heightAt(m, -0.25, 0.1, 1)!).toBeGreaterThan(0.12);
+        expect(() => validateModelSource({ version: 1, steps: [plate, { op: 'sculpt', mirror: 'y', strokes: [{ brush: 'smooth', at: [0, 0, 0.1], radius: 0.1 }] }] })).not.toThrow();
+        expect(() => build([plate, { op: 'sculpt', mirror: 'y' as 'x', strokes: [{ brush: 'smooth', at: [0, 0, 0.1], radius: 0.1 }] }])).toThrow(/mirror/);
+    });
+
+    it('carries what lies on the worked surface along with it', () => {
+        // A thin sticker floating just over the plate's face, tagged apart from it.
+        const sticker: ModelStep = { op: 'box', size: [0.2, 0.2, 0.004], at: [0, 0, 0.104], tag: 'sticker' };
+        const stroke = { brush: 'inflate', at: [0, 0], radius: 0.3, by: 0.06 };
+        const left = build([plate, sticker, { op: 'sculpt', from: '+z', faces: { tag: 'plate' }, strokes: [stroke] }]);
+        const carried = build([plate, sticker, { op: 'sculpt', from: '+z', faces: { tag: 'plate' }, carry: { tag: 'sticker' }, strokes: [stroke] }]);
+        // Each corner of the sticker's top over the plate under it: the gap it had, carried; sunk into the plate, left.
+        const gaps = (m: Mesh) => {
+            const corners = [...new Set(m.faces.filter((f) => f.tag === 'sticker').flatMap((f) => f.v))].map((v) => m.positions[v]!).filter((p) => p[2] > 0.105);
+            const plateFaces = m.faces.filter((f) => f.tag === 'plate');
+            const plateVerts = [...new Set(plateFaces.flatMap((f) => f.v))].map((v) => m.positions[v]!).filter((p) => p[2] > 0.05);
+            return corners.map((c) => {
+                const under = plateVerts.reduce((a, b) => (Math.hypot(b[0] - c[0], b[1] - c[1]) < Math.hypot(a[0] - c[0], a[1] - c[1]) ? b : a));
+                return c[2] - under[2];
+            });
+        };
+        expect(Math.min(...gaps(left))).toBeLessThan(0);
+        for (const gap of gaps(carried)) expect(gap).toBeGreaterThan(0);
+    });
+});
