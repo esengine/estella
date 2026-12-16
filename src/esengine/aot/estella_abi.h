@@ -319,6 +319,10 @@ static inline int es_at(double i, uint32_t n) {
 static inline int64_t es_shadow(double x) {
     return (x >= -9007199254740992.0 && x <= 9007199254740992.0 && (double)(int64_t)x == x) ? (int64_t)x : ES_FAR;
 }
+/* A speculated local's guard: a whole number within 2^52, never NaN or -0. */
+static inline int es_guard_whole(double x) {
+    return x >= -4503599627370496.0 && x <= 4503599627370496.0 && (double)(int64_t)x == x && !(x == 0.0 && signbit(x));
+}
 /* A counted loop's entry test: the counter is a whole number an index can be. */
 static inline int es_isidx(double i) { return i >= 0.0 && i < 4294967296.0 && (double)(uint32_t)i == i; }
 /* es_ld/es_st test each access; es_lx/es_sx are the accesses a counted loop
