@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
 import { MeshChannel } from 'esengine';
-import { applyModelEdits, bakeModel, renderRigSheet, validateModelSource } from '../src/modeling';
+import { applyModelEdits, bakeModel, renderModelSheet, renderRigSheet, validateModelSource } from '../src/modeling';
 import { collectEdges, faceArea, faceNormal, type PolyMesh, type Vec3 } from '../src/modeling/polyMesh';
 import { buildPortrait, portraitDefaults, type PortraitParams } from '../src/modeling/portrait';
 
@@ -118,6 +118,50 @@ describe('a portrait fitted to a character', () => {
         const eyes = points(poly, 'eyes');
         expect(Math.min(...eyes.map(p => p[1]))).toBeLessThan(1.575);
         expect(Math.max(...eyes.map(p => p[1]))).toBeGreaterThan(1.575);
+    });
+
+    it('keeps the head about as deep, nose to back, as it is tall, its back rounded rather than sloping to the chin', () => {
+        const skull = points(head(), 'face');
+        // A person's is about 0.93; the drawing this head came from had it at 1.14.
+        expect(span(skull, 2) / span(skull, 1)).toBeLessThan(1.05);
+        // Halfway between the eyes and the chin, the back of the head is still well behind the ears.
+        const eyes = points(head(), 'eyes');
+        const eyeY = eyes.reduce((sum, p) => sum + p[1], 0) / eyes.length, chinY = Math.min(...skull.map(p => p[1]));
+        const band = skull.filter(p => Math.abs(p[1] - (eyeY + chinY) / 2) < 0.01);
+        const ears = points(head(), 'ear');
+        expect(Math.min(...band.map(p => p[2]))).toBeLessThan(Math.min(...ears.map(p => p[2])) - 0.03);
+    });
+
+    it('grows an optional neck out of the same skin, leaving the face above the jaw where it was', () => {
+        const bare = head(), mesh = head({ neck: 1 });
+        const skin = mesh.faces.filter(f => f.tag === 'face');
+        expect([...collectEdges({ positions: mesh.positions, faces: skin }).values()].every(e => e.faces.length === 2)).toBe(true);
+        const chinY = Math.min(...points(bare, 'face').map(p => p[1]));
+        const lowest = (m: PolyMesh) => Math.min(...points(m, 'face').map(p => p[1]));
+        expect(chinY - lowest(mesh)).toBeGreaterThan(0.2);
+        expect(chinY - lowest(mesh)).toBeLessThan(0.4);
+        expect(lowest(head({ neck: 0.5 }))).toBeGreaterThan(lowest(mesh));
+        expect(points(mesh, 'eyes')).toEqual(points(bare, 'eyes'));
+        expect(() => validateModelSource(source({ neck: 1.5 }))).toThrow(/neck/);
+        expect(bakeModel(source({ neck: 1 })).report).toMatchObject({ nonManifoldEdges: 0, flippedEdges: 0, insideOutShells: 0, degenerateFaces: 0 });
+    });
+
+    it('covers the crown with a grid, not rings drawn in to a pole', () => {
+        const mesh = head();
+        const eyeY = Math.max(...points(mesh, 'eyes').map(p => p[1]));
+        const around = new Map<number, number>();
+        for (const f of mesh.faces) if (f.tag === 'face') for (const i of f.v) around.set(i, (around.get(i) ?? 0) + 1);
+        const crown = [...around].filter(([i]) => mesh.positions[i]![1] > eyeY);
+        expect(crown.length).toBeGreaterThan(1000);
+        expect(Math.max(...crown.map(([, n]) => n))).toBeLessThanOrEqual(4);
+    });
+
+    it('draws every polygon edge of a smooth head on a wire sheet', () => {
+        const model = bakeModel(source());
+        const shaded = renderModelSheet(model, ['front'], 128);
+        const wired = renderModelSheet(model, ['front'], 128, undefined, true);
+        const dark = (rgba: Uint8Array) => rgba.reduce((n, _, i) => (i % 4 === 0 && rgba[i] === 30 && rgba[i + 1] === 30 && rgba[i + 2] === 30 ? n + 1 : n), 0);
+        expect(dark(wired.rgba)).toBeGreaterThan(dark(shaded.rgba) + 500);
     });
 
     it('edits the named portrait without shifting the mesh it follows or losing its tag prefix', () => {

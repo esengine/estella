@@ -50,6 +50,8 @@ export const portraitDefaults = {
 export type PortraitParams = Partial<typeof portraitDefaults> & {
     /** Internal target pose. The open and shut poses share every vertex. */
     closed?: boolean;
+    /** A neck under the head, 0..1 of its full length (about half the head's height). Default 0: none, for a head that sits on a neck of its own. */
+    neck?: number;
     at?: Vec3;
     height?: number;
     tag?: string;
@@ -64,6 +66,7 @@ export function checkPortrait(p: PortraitParams): string | null {
         return 'at needs three finite coordinates';
     if (p.tag !== undefined && typeof p.tag !== 'string') return 'tag must be a string';
     if (p.height !== undefined && !(Number.isFinite(p.height) && p.height > 0)) return 'height must be positive';
+    if (p.neck !== undefined && !(Number.isFinite(p.neck) && p.neck >= 0 && p.neck <= 1)) return 'neck must be in 0..1';
     for (const k of Object.keys(portraitDefaults) as (keyof typeof portraitDefaults)[]) {
         const v = p[k];
         if (v !== undefined && (!Number.isFinite(v) || v < -1 || v > 1)) return k + ' must be in -1..1';
@@ -98,31 +101,31 @@ function blend(a: Color, b: Color, t: number): Color {
 // The drawing's crown is at station 29, the eyes at 98.13 and the chin at 148.6.
 const guide = [
     [29, 0, 751, 751, 751, 0, 6],
-    [30, 10, 751, 764, 739, 0, 6],
-    [33, 19, 751, 777, 728, 0, 6],
-    [39, 29.5, 752, 792, 715, 0, 6],
-    [48, 38.5, 753, 804, 703, 0, 6],
-    [60, 44.5, 754, 813, 695, 0, 6],
-    [74, 46.4, 755, 816, 692, 0, 6],
-    [84, 44.8, 756, 816.3, 693, 0, 6],
-    [89, 43.8, 757, 815.8, 694, 0.6, 7],
-    [95, 42.35, 758, 815, 696, 1.7, 6.3],
-    [100, 41.6, 759, 814.7, 698, 3.7, 5.7],
-    [105, 40.7, 760, 815.4, 702, 6.25, 5],
-    [110, 40.22, 761, 816.35, 706, 9.7, 4.55],
-    [113, 39.66, 762, 817, 710, 10.78, 5.18],
-    [115, 39.16, 763, 817.5, 713, 9.43, 5.14],
-    [117, 38.4, 764, 817.95, 716, 7.21, 4.78],
-    [119, 37.68, 765, 818.3, 720, 4.25, 4.38],
-    [121, 36.7, 766, 818.52, 724, 2.14, 4.45],
-    [124, 34.56, 767, 818.75, 730, 0.55, 4.3],
-    [128, 31.91, 769, 818.52, 738, 0, 4.3],
-    [132, 28.27, 772, 817.98, 745, 0, 4.3],
-    [136, 23.69, 776.4, 817.19, 752, 0, 4.3],
-    [140, 18.55, 783, 816.24, 762, 0, 4],
-    [144, 12.71, 792, 815.3, 775, 0, 4],
-    [146.5, 8.6, 799, 813.55, 788, 0, 4],
-    [148, 5.1, 804, 809.95, 797, 0, 4],
+    [30, 10, 751, 764, 740, 0, 6],
+    [33, 19, 751, 777, 729, 0, 6],
+    [39, 29.5, 752, 792, 719, 0, 6],
+    [48, 38.5, 753, 804, 712, 0, 6],
+    [60, 44.5, 754, 813, 708, 0, 6],
+    [74, 46.4, 755, 816, 707, 0, 6],
+    [84, 44.8, 756, 816.3, 708, 0, 6],
+    [89, 43.8, 757, 815.8, 709, 0.6, 7],
+    [95, 42.35, 758, 815, 711, 1.7, 6.3],
+    [100, 41.6, 759, 814.7, 714, 3.7, 5.7],
+    [105, 40.7, 760, 815.4, 718, 6.25, 5],
+    [110, 40.22, 761, 816.35, 723, 9.7, 4.55],
+    [113, 39.66, 762, 817, 727, 10.78, 5.18],
+    [115, 39.16, 763, 817.5, 731, 9.43, 5.14],
+    [117, 38.4, 764, 817.95, 735, 7.21, 4.78],
+    [119, 37.68, 765, 818.3, 740, 4.25, 4.38],
+    [121, 36.7, 766, 818.52, 745, 2.14, 4.45],
+    [124, 34.56, 767, 818.75, 752, 0.55, 4.3],
+    [128, 31.91, 769, 818.52, 760, 0, 4.3],
+    [132, 28.27, 772, 817.98, 767, 0, 4.3],
+    [136, 23.69, 776.4, 817.19, 774, 0, 4.3],
+    [140, 18.55, 783, 816.24, 781, 0, 4],
+    [144, 12.71, 792, 815.3, 789, 0, 4],
+    [146.5, 8.6, 799, 813.55, 796, 0, 4],
+    [148, 5.1, 804, 809.95, 802, 0, 4],
     [148.6, 0, 805, 805, 805, 0, 4],
 ];
 export function buildPortrait(p: PortraitParams = {}): PolyMesh {
@@ -258,48 +261,268 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             f([A[i], B[i], B[n], A[n]], tag, typeof col === 'function' ? col(i) : col, reverse);
         }
     }
+    // The crown is a grid laid over the skull, not rings drawn in to a point: a pole gathers every column into one vertex,
+    // pinches the shading there and is the first thing a wire view shows. Rings start at `capLevel`, spread evenly around
+    // the head where the grid meets them and turning toward the face's own spacing by `faceLevel`.
+    const capLevel = 39,
+        faceLevel = 80;
     const levels = [
-        29.5, 30, 31, 32, 34, 36, 39, 42, 46, 51, 56, 61, 66, 71, 75, 79, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100, 102, 104,
+        39, 42, 46, 51, 56, 61, 66, 71, 75, 79, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100, 102, 104,
         106, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 124, 125, 126, 127, 128, 129, 130,
         131, 132, 133, 134, 135, 136, 138, 140, 142, 144, 145, 146, 147, 148, 148.4,
     ];
     const sides = 28,
         nape = 20,
-        N = 2 * sides + nape;
+        N = 2 * sides + nape,
+        cells = N / 4;
+    const smooth = (t: number) => {
+        const k = clamp01(t);
+        return k * k * (3 - 2 * k);
+    };
+    // Where vertex i lies around a section: 0..1 across the face from its right edge to its left, 1..2 round the back.
+    const faceTau = (i: number) => {
+        if (i > 2 * sides) return 1 + (i - 2 * sides) / nape;
+        const a = (i - sides) / sides;
+        return (a * 0.59 + 0.41 * a * abs(a) + 1) / 2;
+    };
+    // At the crown each half is spaced evenly; the face's crowding toward its middle comes in by `faceLevel`. The halves
+    // keep their vertices throughout, so no column sweeps across the skull on the way down and shears it.
+    const capTau = (i: number) => (i <= 2 * sides ? i / (2 * sides) : 1 + (i - 2 * sides) / nape);
+    const tauAt = (i: number, d: number) => capTau(i) + (faceTau(i) - capTau(i)) * smooth((d - capLevel) / (faceLevel - capLevel));
+    function around(tau: number, d: number, sec = section(d)): [number, number] {
+        const [, w, s, , back] = sec;
+        if (tau <= 1) {
+            const x = w * sin(((2 * tau - 1) * Math.PI) / 2);
+            return [x, front(x, d, sec)];
+        }
+        const a = (tau - 1) * Math.PI;
+        return [w * cos(a), s + (back - s) * sin(a)];
+    }
+    // The neck is the same skin as the head. Each section under `neckTop` is the head's section and the neck's ellipse
+    // joined with a rounded seam, so the back of the skull runs into the nape and the jaw's underside into the throat.
+    const neck = p.neck ?? 0,
+        neckTop = 112,
+        neckBottom = 148.6 + 36 * neck,
+        neckWidth = 25,
+        neckDepth = 26,
+        seam = 5;
+    const neckCentre = (d: number) => 768 - 0.16 * (d - neckTop);
+    const neckRadius = (d: number, angle: number) => {
+        // Flared a little where it meets the shoulders.
+        const flare = 1 + 0.1 * smooth((d - neckBottom + 12) / 12);
+        return flare / sqrt((cos(angle) / neckWidth) ** 2 + (sin(angle) / neckDepth) ** 2);
+    };
+    const softMax = (a: number, b: number) => {
+        const h = clamp01(0.5 + (a - b) / (2 * seam));
+        return b + (a - b) * h + seam * h * (1 - h);
+    };
+    // How far a ray from the centre reaches the outline, at its farthest crossing; 0 where it misses.
+    function reach(outline: readonly (readonly [number, number])[], cx: number, cs: number, angle: number) {
+        const ux = cos(angle),
+            us = sin(angle);
+        let far = 0;
+        for (let i = 0; i < outline.length; i++) {
+            const [ax, as] = outline[i]!,
+                [bx, bs] = outline[(i + 1) % outline.length]!;
+            const ex = bx - ax,
+                es = bs - as,
+                det = ux * -es + us * ex;
+            if (abs(det) < 1e-9) continue;
+            const t = ((ax - cx) * -es + (as - cs) * ex) / det,
+                k = (ux * (as - cs) - us * (ax - cx)) / det;
+            if (t > 0 && k >= 0 && k <= 1) far = max(far, t);
+        }
+        return far;
+    }
+    const unwrap = (angles: number[]) => {
+        for (let i = 1; i < angles.length; i++) {
+            while (angles[i]! > angles[i - 1]! + Math.PI) angles[i]! -= tau;
+            while (angles[i]! < angles[i - 1]! - Math.PI) angles[i]! += tau;
+        }
+        return angles;
+    };
+    // Round the neck the vertices end evenly spaced by length. Across the face they start where the face put them, crowded
+    // onto the chin as it narrows; from under the mouth to the top of the neck they slide along each ring toward even spacing,
+    // so the skin under the jaw has no fan of edges and no ring where they turn at once.
+    const spreadFrom = 134,
+        spreadTo = min(158, neckBottom);
+    const spreadAt = (d: number) => smooth((d - spreadFrom) / (spreadTo - spreadFrom));
+    const evenShare = (i: number) => (i - sides) / N;
+    // A ring traced `step` points to each vertex, vertex i at i * step: measured and walked on the fine trace, as vertices
+    // placed between the coarse ring's corners would sit inside the curve and dent the skin where rings run close together.
+    const lengthsOf = (ring: readonly (readonly [number, number])[]) =>
+        ring.map((p, i) => hypot(ring[(i + 1) % ring.length]![0] - p[0], ring[(i + 1) % ring.length]![1] - p[1]));
+    // Each vertex's share of the ring's length from the middle of the face, going round as its index does.
+    function sharesOf(ring: readonly (readonly [number, number])[], step: number) {
+        const lengths = lengthsOf(ring),
+            whole = lengths.reduce((a, b) => a + b, 0);
+        const out: number[] = new Array(N);
+        let run = 0;
+        for (let k = 0; k < ring.length; k++) {
+            const at = (sides * step + k) % ring.length;
+            // Measured the way the even shares are: the face's right half and the back ahead of the middle, its left half behind.
+            if (at % step === 0) out[at / step] = run / whole - (at / step < sides ? 1 : 0);
+            run += lengths[at]!;
+        }
+        return out;
+    }
+    // Points at the given shares of the ring's length from the middle of the face.
+    function alongRing(ring: readonly (readonly [number, number])[], shares: readonly number[], step: number) {
+        const lengths = lengthsOf(ring),
+            whole = lengths.reduce((a, b) => a + b, 0);
+        return shares.map((share) => {
+            let left = (((share % 1) + 1) % 1) * whole,
+                i = sides * step;
+            while (left > lengths[i]! && left > 1e-12) {
+                left -= lengths[i]!;
+                i = (i + 1) % ring.length;
+            }
+            const t = lengths[i]! > 0 ? min(1, left / lengths[i]!) : 0,
+                a = ring[i]!,
+                b = ring[(i + 1) % ring.length]!;
+            return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as [number, number];
+        });
+    }
+    const spread = (shares: readonly number[], d: number) => shares.map((share, i) => share + (evenShare(i) - share) * spreadAt(d));
     const skinRows: Vec3[][] = [];
     let prev: number[] | undefined,
-        prevD = 0;
+        prevD = 0,
+        jawShares: number[] = [],
+        jawAngles: number[] = [];
+    const joinRows = (row: number[], d: number, tag: string, faceColour: boolean) => {
+        rings(prev!, row, tag, (i) =>
+            !faceColour || i >= sides * 2
+                ? skin
+                : complexion((positions[row[i]][0] + positions[row[i + 1]][0] - 2 * ox) / (2 * unit), (d + prevD) / 2),
+        );
+    };
     for (const d of levels) {
-        const sec = section(d),
-            [, w, s, , back] = sec;
-        const row: number[] = [];
-        for (let i = 0; i < N; i++) {
-            if (i <= 2 * sides) {
-                const a = (i - sides) / sides,
-                    phi = a * 0.59 + 0.41 * a * abs(a);
-                const x = w * sin((phi * Math.PI) / 2);
-                row.push(v(x, d, front(x, d, sec)));
-            } else {
-                const a = ((i - 2 * sides) / nape) * Math.PI;
-                row.push(v(w * cos(a), d, s + (back - s) * sin(a)));
-            }
-        }
-        if (prev)
-            rings(prev, row, 'face', (i) =>
-                i >= sides * 2
-                    ? skin
-                    : complexion((positions[row[i]][0] + positions[row[i + 1]][0] - 2 * ox) / (2 * unit), (d + prevD) / 2),
+        const sec = section(d);
+        const outline = Array.from({ length: N }, (_, i) => around(tauAt(i, d), d, sec));
+        let points = outline;
+        if (neck && d >= neckTop) {
+            const cs = neckCentre(d);
+            const natural = unwrap(outline.map(([x, s]) => Math.atan2(s - cs, x)));
+            // Unwrapped about the face's middle, as the even spacing is.
+            const turn = Math.round((natural[sides]! - Math.PI / 2) / tau) * tau;
+            for (let i = 0; i < N; i++) natural[i]! -= turn;
+            // Behind the face the vertices turn evenly about the neck, for once the skull has gone the nape is all there is.
+            const even = smooth((d - neckTop - 2) / 14),
+                first = natural[2 * sides]!,
+                last = natural[0]! - tau;
+            const angles = natural.map((angle, i) =>
+                i > 2 * sides ? angle + (first + ((i - 2 * sides) / nape) * (last - first) - angle) * even : angle,
             );
+            angles.push(angles[0]! - tau);
+            const pushed = (x: number, s: number): [number, number] => {
+                const angle = Math.atan2(s - cs, x),
+                    r = softMax(hypot(x, s - cs), neckRadius(d, angle));
+                return [r * cos(angle), cs + r * sin(angle)];
+            };
+            const behind = (angle: number): [number, number] => {
+                const r = softMax(reach(outline, 0, cs, angle), neckRadius(d, angle));
+                return [r * cos(angle), cs + r * sin(angle)];
+            };
+            const step = 8,
+                trace: [number, number][] = [];
+            for (let i = 0; i < N; i++)
+                for (let k = 0; k < step; k++) {
+                    const t = k / step;
+                    if (i < 2 * sides) {
+                        const [x, s] = around(tauAt(i, d) + (tauAt(i + 1, d) - tauAt(i, d)) * t, d, sec);
+                        trace.push(pushed(x, s));
+                    } else if (i === 2 * sides || i === N - 1) {
+                        // Next to the face's edges a ray can cross the face again on its far side: these spans are drawn straight.
+                        const a = i === 2 * sides ? pushed(outline[i]![0], outline[i]![1]) : behind(angles[i]!),
+                            z = i === 2 * sides ? behind(angles[i + 1]!) : pushed(outline[0]![0], outline[0]![1]);
+                        trace.push([a[0] + (z[0] - a[0]) * t, a[1] + (z[1] - a[1]) * t]);
+                    } else trace.push(behind(angles[i]! + (angles[i + 1]! - angles[i]!) * t));
+                }
+            // Spread from the shares of the ring under the mouth, not each ring's own: the chin narrows fast, and following it
+            // would slide neighbouring rings' vertices far apart and shear the skin between them.
+            if (d <= spreadFrom) {
+                jawShares = sharesOf(trace, step);
+                points = trace.filter((_, k) => k % step === 0);
+            } else points = alongRing(trace, spread(jawShares, d), step);
+            // Which way each vertex now lies from the neck's middle, for the neck under the chin to go on from.
+            jawAngles = unwrap(points.map(([x, s]) => Math.atan2(s - cs, x)));
+            const turnBack = Math.round((jawAngles[sides]! - Math.PI / 2) / tau) * tau;
+            for (let i = 0; i < N; i++) jawAngles[i]! -= turnBack;
+        }
+        const row = points.map(([x, s]) => v(x, d, s));
+        if (prev) joinRows(row, d, 'face', true);
         else {
-            const top = v(0, 29, 751);
-            for (let i = 0; i < N; i++) f([top, row[i], row[(i + 1) % N]], 'face', skin);
+            // The crown: a grid of cells by cells whose rim is this first ring, each square inside it one ring further up.
+            const crownBreadth = section(capLevel)[1];
+            const stationOf = (share: number) => {
+                let lo = 29,
+                    hi = capLevel;
+                for (let k = 0; k < 40; k++) {
+                    const mid = (lo + hi) / 2;
+                    if (section(mid)[1] < share * crownBreadth) lo = mid;
+                    else hi = mid;
+                }
+                return (lo + hi) / 2;
+            };
+            // The back half of the ring is one side of the grid, from the corner where the face's right edge meets the back.
+            const rimIndex = (k: number) => (k - 1 + N) % N;
+            const grid: number[][] = [];
+            for (let a = 0; a <= cells; a++) {
+                grid.push([]);
+                for (let b = 0; b <= cells; b++) {
+                    const gx = -1 + (2 * a) / cells,
+                        gz = -1 + (2 * b) / cells,
+                        size = max(abs(gx), abs(gz));
+                    const ux = gx / size,
+                        uz = gz / size;
+                    // Walked like the ring: up the right side toward the face, across the face, down the left, round the back.
+                    const k =
+                        ux <= -1 + 1e-9 ? ((uz + 1) / 2) * cells
+                        : uz >= 1 - 1e-9 ? cells + ((ux + 1) / 2) * cells
+                        : ux >= 1 - 1e-9 ? 2 * cells + ((1 - uz) / 2) * cells
+                        : 3 * cells + ((1 - ux) / 2) * cells;
+                    if (size >= 1 - 1e-9) grid[a]!.push(row[Math.round(rimIndex(k)) % N]!);
+                    else {
+                        const station = stationOf(size);
+                        const [x, s] = around(capTau(rimIndex(k)), station);
+                        grid[a]!.push(v(x, station, s));
+                    }
+                }
+            }
+            for (let a = 0; a < cells; a++)
+                for (let b = 0; b < cells; b++) f([grid[a]![b]!, grid[a]![b + 1]!, grid[a + 1]![b + 1]!, grid[a + 1]![b]!], 'face', skin);
         }
         skinRows.push(row.slice(0, 2 * sides + 1).map((id) => positions[id]));
         prev = row;
         prevD = d;
     }
-    const chin = v(0, 148.6, 805);
-    for (let i = 0; i < N; i++) f([chin, prev![(i + 1) % N], prev![i]], 'face', skin);
+    if (!neck) {
+        const chin = v(0, 148.6, 805);
+        for (let i = 0; i < N; i++) f([chin, prev![(i + 1) % N], prev![i]], 'face', skin);
+    } else {
+        const evenAngles = Array.from({ length: N }, (_, i) => Math.PI / 2 + ((sides - i) * tau) / N);
+        // Under the chin, rings of neck alone: closer together where the jaw's underside turns into the throat.
+        const stations = [149.2, 150.4, 152, 154.5].filter((d) => d < neckBottom - 1);
+        for (let d = (stations.at(-1) ?? 148.6) + 3.5; d < neckBottom - 1; d += 3.5) stations.push(d);
+        stations.push(neckBottom);
+        // Each vertex goes on the way it lay under the jaw and turns the rest of the way to even: started afresh, the rings
+        // would shear against the last one round the jaw.
+        const left = 1 - spreadAt(148.4);
+        stations.forEach((d) => {
+            const cs = neckCentre(d),
+                turn = left > 0 ? (spreadAt(d) - spreadAt(148.4)) / left : 1;
+            const row = jawAngles.map((angle, i) => {
+                const a = angle + (evenAngles[i]! - angle) * turn,
+                    r = neckRadius(d, a);
+                return v(r * cos(a), d, cs + r * sin(a));
+            });
+            joinRows(row, d, 'face', false);
+            prev = row;
+            prevD = d;
+        });
+        const base = v(0, neckBottom, neckCentre(neckBottom));
+        for (let i = 0; i < N; i++) f([base, prev![(i + 1) % N], prev![i]], 'face', skin);
+    }
     // Relative to front screen, x right and d down. All face overlays look toward +Z.
     function panel(
         tag: string,
