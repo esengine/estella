@@ -23,7 +23,7 @@ function slotOf(pool: ScriptPool, entity: Entity, field: number): number {
 
 describe('a string field in a pool', () => {
     it('holds the id in the slot and reads back as the text', () => {
-        const pool = new ScriptPool(poolShape(DEFAULTS)!);
+        const pool = new ScriptPool(poolShape(DEFAULTS, true)!);
         const { view } = pool.put(e(1), DEFAULTS);
         expect({ ...view }).toEqual(DEFAULTS);
         expect(slotOf(pool, e(1), 0)).toBe(stringId('grunt'));
@@ -33,7 +33,7 @@ describe('a string field in a pool', () => {
     });
 
     it('reads what compiled code wrote, once its literal is pinned', () => {
-        const pool = new ScriptPool(poolShape(DEFAULTS)!);
+        const pool = new ScriptPool(poolShape(DEFAULTS, true)!);
         const { view } = pool.put(e(1), DEFAULTS);
         expect(scriptStrings.pin(['pinned-by-a-module'])).toBeNull();
         pool.buffer[pool.baseOf(e(1))! / 8 + 2] = stringId('pinned-by-a-module');
@@ -41,7 +41,7 @@ describe('a string field in a pool', () => {
     });
 
     it('keeps what is not a string beside the row, with 0 in the slot', () => {
-        const pool = new ScriptPool(poolShape(DEFAULTS)!);
+        const pool = new ScriptPool(poolShape(DEFAULTS, true)!);
         const { view } = pool.put(e(1), DEFAULTS);
         for (const value of [7, null, undefined, { a: 1 }, false]) {
             view['kind'] = value;
@@ -54,7 +54,7 @@ describe('a string field in a pool', () => {
     });
 
     it('a slot compiled code overwrote wins over what was kept beside it', () => {
-        const pool = new ScriptPool(poolShape(DEFAULTS)!);
+        const pool = new ScriptPool(poolShape(DEFAULTS, true)!);
         const { view } = pool.put(e(1), DEFAULTS);
         view['kind'] = 42;
         scriptStrings.pin(['boss']);
@@ -63,7 +63,7 @@ describe('a string field in a pool', () => {
     });
 
     it('a detached view keeps the text', () => {
-        const pool = new ScriptPool(poolShape(DEFAULTS)!);
+        const pool = new ScriptPool(poolShape(DEFAULTS, true)!);
         const { view } = pool.put(e(1), DEFAULTS);
         view['state'] = 'gone';
         pool.delete(e(1));
@@ -93,7 +93,7 @@ describe('the string table', () => {
     });
 
     it('stays bounded while strings churn through one field', () => {
-        const pool = new ScriptPool(poolShape(DEFAULTS)!);
+        const pool = new ScriptPool(poolShape(DEFAULTS, true)!);
         const { view } = pool.put(e(1), DEFAULTS);
         const before = scriptStrings.size;
         for (let i = 0; i < 20000; i++) view['state'] = `score ${i}`;

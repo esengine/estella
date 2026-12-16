@@ -48,7 +48,7 @@ export class ScriptStorage {
         if (this.releasingPools_) return;
         this.releasingPools_ = true;
         const pools = [...this.pools_.values()];
-        this.pools_.clear(); this.notPooled_.clear(); this.poolMemory_ = HEAP_MEMORY;
+        this.pools_.clear(); this.notPooled_.clear(); this.compiledReads_.clear(); this.poolMemory_ = HEAP_MEMORY;
         this.layoutEpoch_++;
         try { disposeAll(pools, pool => pool.dispose()); }
         finally { this.releasingPools_ = false; }
@@ -108,7 +108,7 @@ export class ScriptStorage {
         const held = this.pools_.get(component._id);
         if (held) return held;
         if (this.notPooled_.has(component._id)) return null;
-        const fields = poolShape(component._default);
+        const fields = poolShape(component._default, this.compiledReads_.has(component._name));
         if (!fields) { this.notPooled_.add(component._id); return null; }
         const pool = new ScriptPool(fields, 64, this.poolMemory_, {
             fields: () => component.assetFields,
@@ -121,6 +121,18 @@ export class ScriptStorage {
     }
 
     private notPooled_ = new Set<symbol>();
+
+    /** Components compiled code reads: pooled even with a string field. */
+    private readonly compiledReads_ = new Set<string>();
+
+    /**
+     * @internal Name the components a compiled module queries, before any entity
+     * carries them, so the ones with string fields get rows it can address. One
+     * already stored as objects stays so, and its systems stay interpreted.
+     */
+    poolForCompiledCode(names: Iterable<string>): void {
+        for (const name of names) this.compiledReads_.add(name);
+    }
 
     insert<T>(entity: Entity, component: ComponentDef<T>, data?: unknown): InsertResult<T> {
         let filtered: Partial<T> | undefined;

@@ -16424,6 +16424,7 @@ send: (data: string | ArrayBuffer) => void
 @internal onComponentRemoval: (component: AnyComponentDef, callback: (entity: Entity) => void) => () => void
 @internal onCoreDisconnect: (dispose: () => void) => () => void
 @internal openSpeculation: (log: { record(world: World, entity: Entity, component: AnyComponentDef): void; }) => void
+@internal poolForCompiledCode: (names: Iterable<string>) => void
 @internal queries_: QueryCache
 @internal queryCostEnabled: boolean
 @internal queryEntities: (components: AnyComponentDef[], withFilters?: AnyComponentDef[], withoutFilters?: AnyComponentDef[], precomputedKey?: string, filter?: QueryFilter, precomputedDepIds?: symbol[]) => readonly Entity[]

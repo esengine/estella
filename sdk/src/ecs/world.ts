@@ -2577,6 +2577,11 @@ export class World {
         this.scripts_.usePoolMemory(memory, validateOnly);
     }
 
+    /** @internal The components a compiled module queries; see ScriptStorage.poolForCompiledCode. */
+    poolForCompiledCode(names: Iterable<string>): void {
+        this.scripts_.poolForCompiledCode(names);
+    }
+
     /**
      * A component's address in compiled code's memory, or undefined; the resolver is cached per component.
      *

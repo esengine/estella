@@ -12,7 +12,7 @@ import { type World, feedsTransformComposition } from '../world';
 import type { SystemRunner } from '../system';
 import { ENTITY_INDEX_MASK, type Entity } from '../../types';
 import { WasmPoolMemory, type WasmHeap } from '../WasmPoolMemory';
-import { AotSystems, type AotManifest, type AotTwin } from './AotSystems';
+import { AotSystems, queriedComponents, type AotManifest, type AotTwin } from './AotSystems';
 import { AotResources, declaredResourceLayouts, resourceFieldNames, type ResourceReader } from './AotResources';
 import type { AotDispatcher, AotRuntime } from './AotRuntime';
 import { missingCapabilities, whyInterpreted, NATIVE_AOT } from './executorCapabilities';
@@ -140,6 +140,7 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
 
     try {
         opts.world.useScriptPoolMemory(memory);
+        opts.world.poolForCompiledCode(queriedComponents(opts.manifest));
 
         // The index the scheduler keeps. Whether the host can BIND one is settled at
         // the first run instead: a script pool does not exist until an entity has

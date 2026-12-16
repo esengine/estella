@@ -27,7 +27,7 @@ function table(): string {
         const d = def as { _default?: unknown; _builtin?: boolean };
         // Engine components have EHT's layout; builtins are not script-stored.
         if (name in PTR_LAYOUTS || d._builtin) continue;
-        const fields = poolShape(d._default);
+        const fields = poolShape(d._default, true);
         if (!fields) continue;
         rows.push(`    ${JSON.stringify(name)}: [${fields.map((f) => `[${JSON.stringify(f.name)}, '${f.kind}']`).join(', ')}],`);
     }

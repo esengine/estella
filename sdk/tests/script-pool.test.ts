@@ -31,8 +31,11 @@ describe('which shapes can be rows at all', () => {
         ]);
     });
 
-    it('takes a string, held as its id', () => {
-        expect(poolShape({ name: 'hero', hp: 3 })).toEqual([
+    it('takes a string, held as its id, only for compiled code', () => {
+        // A pooled string costs a view and a table entry per entity, which only
+        // compiled code gains from: every other component keeps the object path.
+        expect(poolShape({ name: 'hero', hp: 3 })).toBeNull();
+        expect(poolShape({ name: 'hero', hp: 3 }, true)).toEqual([
             { name: 'name', kind: 'string' },
             { name: 'hp', kind: 'number' },
         ]);

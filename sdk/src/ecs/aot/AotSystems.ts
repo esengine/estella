@@ -210,6 +210,13 @@ export class AotSystems {
     }
 }
 
+/** Every component a manifest's systems query, once each. */
+export function queriedComponents(manifest: AotManifest): Set<string> {
+    const out = new Set<string>();
+    for (const decl of manifest.systems) for (const q of decl.queries) for (const a of q) out.add(a.comp);
+    return out;
+}
+
 /**
  * The script-component shapes a manifest names, as this runtime has them. Engine
  * components are covered by the engine digest, from EHT's own table, so they are

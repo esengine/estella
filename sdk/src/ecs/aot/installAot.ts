@@ -15,7 +15,7 @@ import { WasmPoolMemory, type WasmHeap } from '../WasmPoolMemory';
 import { AotContext } from './AotContext';
 import { AotResources, declaredResourceLayouts, resourceFieldNames, type ResourceReader } from './AotResources';
 import { AotEvents, type EventBusAccess } from './AotEvents';
-import { AotSystems, type AotManifest } from './AotSystems';
+import { AotSystems, queriedComponents, type AotManifest } from './AotSystems';
 import type { AotAddresses, AotRuntime } from './AotRuntime';
 import { AotDispatch } from './AotDispatch';
 import { missingCapabilities, whyInterpreted, WEB_AOT } from './executorCapabilities';
@@ -121,6 +121,7 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
     opts.beforeCommit?.();
     if (!canAddress(opts.world)) throw new Error('The engine memory changed while installing compiled systems');
     opts.world.useScriptPoolMemory(memory);
+    opts.world.poolForCompiledCode(queriedComponents(opts.manifest));
     const resources = new AotResources(memory, opts.resources, declaredResourceLayouts(opts.manifest));
     const events = new AotEvents(memory, opts.events ?? (() => undefined));
     const ctx = new AotContext(memory);

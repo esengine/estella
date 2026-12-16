@@ -77,10 +77,10 @@ describe('a script component has one layout, not two', () => {
         const strings = lowerProgram([STRINGS], builtinShapes()).module;
         const unit = strings.comps.get('FixtureUnit')!;
         const defaults = { kind: 'grunt', speed: 2, state: 'idle', hp: 10 };
-        expect(poolShape(defaults)!.map((f) => f.name)).toEqual([...unit.fields.keys()]);
-        expect(poolShape(defaults)!.map((f) => f.kind)).toEqual(['string', 'number', 'string', 'number']);
+        expect(poolShape(defaults, true)!.map((f) => f.name)).toEqual([...unit.fields.keys()]);
+        expect(poolShape(defaults, true)!.map((f) => f.kind)).toEqual(['string', 'number', 'string', 'number']);
         const layout = packLayout(strings.comps).comps.get('FixtureUnit')!;
-        const pool = new ScriptPool(poolShape(defaults)!);
+        const pool = new ScriptPool(poolShape(defaults, true)!);
         expect(layout.stride).toBe(pool.stride);
         pool.put(1 as never, defaults);
         // What the compiled code reads at `state` is the id the engine gives it.
