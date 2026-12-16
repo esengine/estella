@@ -1376,10 +1376,9 @@ vec4 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, vec3 rece
     return filteredWaterColor(uv, taps, weights, total);
 }
 
-// The grab contains premultiplied colour and half the scene coverage. On
-// clear depth only the uncovered fraction still needs the refracted sky.
-// A camera clear without coverage (depth.a == 0.5) contributes no backdrop.
-// Return the retained RGB and the weight still owed by the sky.
+// The grab holds premultiplied colour and half the scene coverage: on clear depth only the uncovered
+// fraction still needs the refracted sky, and a camera clear without coverage (depth.a == 0.5) gives no
+// backdrop. Returns the retained RGB and the weight still owed by the sky.
 vec4 waterBackdrop(vec4 depth, vec4 colour) {
     if (depth.g <= 0.5) return vec4(colour.rgb, 0.0);
     if (depth.a > 0.375) return vec4(0.0, 0.0, 0.0, 1.0);

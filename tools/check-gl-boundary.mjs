@@ -63,8 +63,9 @@ if (violations.length > 0) {
 
 const SDK_ROOT = 'sdk/src';
 const BRIDGE = 'sdk/src/asset/glTextureUpload.ts';
-// The type surface declares these entry points; declaring is not calling.
-const SDK_EXEMPT = new Set([BRIDGE, 'sdk/src/wasm.ts']);
+// The type surface declares these entry points; declaring is not calling. The depth probe makes, binds and
+// deletes its scratch texture inside one call, so nothing it holds outlives a device loss.
+const SDK_EXEMPT = new Set([BRIDGE, 'sdk/src/wasm.ts', 'sdk/src/postprocess/depthSample.ts']);
 const SDK_RULES = [
     [/\.createTexture\s*\(\s*\)/, 'creates a GL texture (the device owns them: handOverNewTexture)'],
     [/\.bindTexture\s*\(/, 'binds a texture itself (writeDeviceTexture binds the one the device has)'],

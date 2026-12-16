@@ -531,7 +531,7 @@ describe('a registry-backed asset lives as long as it is held', () => {
         const acquire = vi.spyOn(assets, 'acquireTexture');
         try {
             const lease = await assets.acquireTyped('anim-clip', 'clip');
-            expect(acquire).toHaveBeenCalledWith(image, true, 'imported');
+            expect(acquire).toHaveBeenCalledWith(image, true, 'imported', undefined);
             expect(sprites.getClip('clip')?.frames[0].texture).toBeGreaterThan(0);
             lease.release();
             expect(assets.sizes().refRows).toBe(0);

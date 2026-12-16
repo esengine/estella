@@ -293,10 +293,9 @@ vec2 tnOverviewNormal(vec3 overview, vec2 nxz) {
     return mix(nxz, coarse, overview.z);
 }
 vec2 tnPageNormal(vec2 pageUv, vec2 lo, vec2 hi, vec3 overview) {
-    // The principal axis of J*transpose(J) follows the texel footprint even
-    // when both screen derivatives span the slope. Its eigenvalue gap is
-    // the extra squared width beyond the short axis. Subtract at least one
-    // texel for bilinear filtering, so a round footprint needs no direction.
+    // The principal axis of J*transpose(J) follows the texel footprint even when both screen derivatives
+    // span the slope; its eigenvalue gap is the extra squared width beyond the short axis. Subtract at least
+    // one texel for bilinear filtering, so a round footprint needs no direction.
     vec2 dx = dFdx(pageUv) * u_atlasTexels, dy = dFdy(pageUv) * u_atlasTexels;
     vec2 diagonal = dx * dx + dy * dy;
     vec2 skew = vec2(diagonal.x - diagonal.y, 2.0 * (dx.x * dx.y + dy.x * dy.y));

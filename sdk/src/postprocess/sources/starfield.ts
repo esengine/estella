@@ -4,10 +4,9 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { skyEffectSource } from '../customSky';
 
-// For an unresolved disc a fixed smoothstep edge still lights half the centre pixel as the radius
-// goes to zero. Spread its angular area over a normalized Gaussian instead. Its per-axis variance
-// combines the pixel filter (0.32 px²) and a uniform disc (r² / 4). Return smoothly to the resolved
-// edge. Sample the halo at the RMS distance across the pixel so its centre also fades with radius.
+// An unresolved disc spreads its angular area over a normalized Gaussian (per-axis variance: pixel filter
+// 0.32 px² plus uniform disc r² / 4), since a fixed smoothstep edge still lights half the centre pixel at
+// radius 0. It returns smoothly to the resolved edge; the halo is sampled at the RMS distance across the pixel.
 const filterSun = (wgsl: boolean) => {
     const local = wgsl ? 'let' : 'float';
     return `if (radius < 1.1 * esSkyPixel) {

@@ -1139,10 +1139,9 @@ void emitImpostorCard(RenderCollectContext& collect, const RenderFrame::Impostor
         {centre + right + up, 0xFFFFFFFFu, {u1, v1}},
         {centre - right + up, 0xFFFFFFFFu, {u0, v1}},
     };
-    // An opaque mesh still owns scene depth at distance. Clip the empty atlas
-    // corners before writing it so fog and other depth readers see the surface
-    // behind the silhouette. A translucent mesh was blended over transparent
-    // black during baking, so the atlas already contains RGB times coverage.
+    // An opaque mesh still owns scene depth at distance: clip the empty atlas corners before writing it, so
+    // fog and other depth readers see the surface behind the silhouette. A translucent mesh was baked over
+    // transparent black, so its atlas already holds RGB times coverage.
     const bool cutout = mesh.opaque && program != 0;
     BatchDrawKey key{
         .stage = cutout ? RenderStage::Opaque : RenderStage::Transparent,

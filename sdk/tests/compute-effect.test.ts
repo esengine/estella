@@ -6,6 +6,7 @@ vi.mock('../src/render/material', () => ({
         compileShader: vi.fn().mockReturnValue(42),
         releaseShader: vi.fn(),
     },
+    shaderDeclaresUniform: vi.fn().mockReturnValue(false),
 }));
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';

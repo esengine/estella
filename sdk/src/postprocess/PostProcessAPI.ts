@@ -351,11 +351,9 @@ function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string
  * pipeline.
  */
 /**
- * The display curve applied after the effect stack. The default `none` leaves colours
- * unchanged, useful for flat 2D art or a stack that already tone maps its output.
- * Values above display white can then clip on an SDR target. For HDR lighting,
- * `neutral` (Khronos PBR Neutral) compresses highlights while preserving hue,
- * and `aces` applies a filmic curve.
+ * The display curve applied after the effect stack. `none` (default) leaves colours unchanged, for flat 2D
+ * art or a stack that tone maps itself; above display white they clip on an SDR target. For HDR lighting,
+ * `neutral` (Khronos PBR Neutral) compresses highlights and keeps hue, `aces` applies a filmic curve.
  *
  * @experimental
  */

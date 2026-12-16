@@ -175,10 +175,9 @@ struct LightConstants {
     glm::vec4 waterRect{};
     glm::vec4 waterDepth{}; // surface datum, top margin, full depth span, slice spacing
     glm::vec4 waterSun{};   // mean refracted X/Z slopes, selected light slot, caustic strength x far contrast (for receivers past the window)
-    /// Per-tile projection terms shared by all shadow receivers. x is the clip x scale times tile width in texels,
-    /// y is the depth row length, z is 1 for perspective, 0 for fixed orthographic or -(1 + x12 + 4096*y12)
-    /// for a snapped cascade's fractional texel offsets. w is the cascade fade width in tile texels (zero otherwise).
-    /// Cloud tiles carry their own coverage encoding.
+    /// Per-tile projection terms shared by all shadow receivers (cloud tiles carry their own coverage encoding). x is the
+    /// clip x scale times tile width in texels, y the depth row length, z 1 for perspective, 0 for fixed orthographic or
+    /// -(1 + x12 + 4096*y12) for a snapped cascade's fractional texel offsets, w the cascade fade width in tile texels.
     glm::vec4 shadowProjection[MAX_SHADOW_TILES]{};
     // The render origin reduced modulo the far caustic noise period, in each of its two scales.
     glm::vec4 waterPatternPhase{};

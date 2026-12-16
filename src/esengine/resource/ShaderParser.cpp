@@ -1559,10 +1559,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         ++headerLines;
     }
 
-    // sRGB transfer helpers, available to every fragment stage in both modes —
-    // authored bodies branch on ES_LINEAR. Exact piecewise IEC 61966-2-1, so the
+    // sRGB transfer helpers for every fragment stage in both modes (authored bodies branch on ES_LINEAR), and for
+    // Batch's vertex stage, which decodes vertex colors before interpolation. Exact piecewise IEC 61966-2-1, so the
     // CPU-side conversions (light/clear colors) match bit-for-bit within fp32.
-    // Batch also decodes vertex colors before raster interpolation.
     if (stage == ShaderStage::Fragment || (stage == ShaderStage::Vertex && parsed.name == "Batch")) {
         assembled << kColorHelpers;
         headerLines += countNewlines(kColorHelpers);
