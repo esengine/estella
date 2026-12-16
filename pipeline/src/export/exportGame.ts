@@ -62,6 +62,7 @@ import { officialPackagesPlugin } from '../bundle/officialPackages';
 import { drawsOnlyThroughGL, glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import type { RpkSigningKey } from './rpk';
 import { buildCompiledSystems, compilesUnmarkedSystems, type BuildCompiledResult, type BuildMode } from '../bundle/buildCompiledSystems';
+import { moduleStatePlugin } from '../bundle/moduleStatePlugin';
 import { stageCompiledSystems } from './stageCompiledSystems';
 import { resolveEmcc } from '../bundle/emccPath';
 import { findHostCC } from '../../../compiler/src/index';
@@ -1036,13 +1037,17 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       await rm(path.join(payloadDir, name), { force: true });
     }
   }
+  // The scripts are bundled before the systems are compiled, so a build that may
+  // compile appends the module-state accessors whatever it ends up compiling.
+  const sharesModuleState = compileTargetFor(platform) !== null && (opts.aotMode ?? 'release') !== 'dev';
+  const stateful = sharesModuleState ? [moduleStatePlugin(opts.root)] : [];
   const common: BuildOptions = {
     bundle: true,
     format: 'esm',
     platform: 'browser',
     target: 'es2020',
     external: ESENGINE_EXTERNAL,
-    plugins: [officialPackagesPlugin(opts.packagesDir)],
+    plugins: [...stateful, officialPackagesPlugin(opts.packagesDir)],
     minify: minifiesScripts(opts),
     sourcemap: sourceMaps,
     write: true,
@@ -1164,7 +1169,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       const proj = nativeContent
         ? await build({
           ...common, format: 'iife', external: [],
-          plugins: [esengineGlobalPlugin(), officialPackagesPlugin(opts.packagesDir)],
+          plugins: [...stateful, esengineGlobalPlugin(), officialPackagesPlugin(opts.packagesDir)],
           entryPoints: [scriptsAbs], outfile: path.join(payloadDir, 'scripts.js'),
         })
         // Bundling the engine in rebuilds this below, once the plan is known; this pass is only evidence.

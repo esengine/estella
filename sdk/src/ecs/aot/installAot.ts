@@ -21,6 +21,7 @@ import { AotDispatch } from './AotDispatch';
 import { missingCapabilities, whyInterpreted, WEB_AOT } from './executorCapabilities';
 import { log } from '../../util/logger';
 import { disposeAll } from '../../util/disposeAll';
+import { moduleStateOf } from './moduleState';
 
 /**
  * The engine module a compiled system shares memory with. The Memory OBJECT,
@@ -103,6 +104,9 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
     // point, and the module has none.
     (exports['_initialize'] as (() => void) | undefined)?.();
 
+    // A module's own `let`s are a resource the world does not hold: their
+    // accessors are registered by name, by code the build appended to it.
+    const readResource: ResourceReader = (name) => moduleStateOf(name) ?? opts.resources(name);
     const systems = new AotSystems();
     // Through the same question the loading road asks, though this road answers
     // yes to all of it: a road that does not DECLARE what it carries is a road
@@ -113,7 +117,7 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
         return [decl.name, missing.length === 0];
     }));
     systems.install(opts.manifest, exports, componentNamed, {
-        resourceFields: opts.resourceFields ?? (name => resourceFieldNames(opts.resources(name))),
+        resourceFields: opts.resourceFields ?? (name => resourceFieldNames(readResource(name))),
         runs: (name) => takeable.get(name) ?? false,
         moduleContract: moduleContractOf(exports),
     });
@@ -122,7 +126,7 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
     if (!canAddress(opts.world)) throw new Error('The engine memory changed while installing compiled systems');
     opts.world.useScriptPoolMemory(memory);
     opts.world.poolForCompiledCode(queriedComponents(opts.manifest));
-    const resources = new AotResources(memory, opts.resources, declaredResourceLayouts(opts.manifest));
+    const resources = new AotResources(memory, readResource, declaredResourceLayouts(opts.manifest));
     const events = new AotEvents(memory, opts.events ?? (() => undefined));
     const ctx = new AotContext(memory);
     let disposed = false;

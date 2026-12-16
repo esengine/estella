@@ -149,7 +149,8 @@ export interface BuildCompiledResult {
 
 
 /** Every `.ts` under `src/`, which is the unit a project's program is. */
-function sources(root: string): string[] {
+/** The project's sources the compiler reads: `.ts` under `src/`. */
+export function compiledSources(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {
     if (!existsSync(dir)) return;
@@ -176,7 +177,7 @@ const anyPromise = (files: string[]): boolean =>
  * spawns one. Both read this, so they cannot disagree about what was promised.
  */
 export function promisesCompilation(root: string): boolean {
-  return anyPromise(sources(root));
+  return anyPromise(compiledSources(root));
 }
 
 /**
@@ -226,7 +227,7 @@ export async function buildCompiledSystems(
     // failure on a machine that has neither.
     return { ok: true, modulePath: null, manifest: null, errors: [], notes: [] };
   }
-  const files = sources(root);
+  const files = compiledSources(root);
   if (files.length === 0) {
     return { ok: true, modulePath: null, manifest: null, errors: [], notes: [] };
   }
@@ -238,7 +239,8 @@ export async function buildCompiledSystems(
 
   let lowered;
   try {
-    lowered = lowerProgram(files, builtinShapes());
+    // Rooted at the project, as moduleStatePlugin names the same resources.
+    lowered = lowerProgram(files, builtinShapes(), { root });
   } catch (err) {
     return { ok: false, modulePath: null, manifest: null, notes: [], errors: [String(err)] };
   }

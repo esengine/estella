@@ -482,6 +482,8 @@ export {
 // System
 // =============================================================================
 
+export { registerModuleState } from './ecs/aot/moduleState';
+
 export {
     Schedule,
     defineSystem,

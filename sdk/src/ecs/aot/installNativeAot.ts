@@ -17,6 +17,7 @@ import { AotResources, declaredResourceLayouts, resourceFieldNames, type Resourc
 import type { AotDispatcher, AotRuntime } from './AotRuntime';
 import { missingCapabilities, whyInterpreted, NATIVE_AOT } from './executorCapabilities';
 import { disposeAll } from '../../util/disposeAll';
+import { moduleStateOf } from './moduleState';
 
 /** `sizeof(es_addr_t)` where a loaded library runs. */
 const NATIVE_ADDRESS_BYTES = 8;
@@ -114,7 +115,10 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
             throw new Error(`AOT: ${decl.name} is the host's to call, not this runtime's`);
         };
     }
-    const resourceFields = (name: string) => resourceFieldNames(opts.resources?.(name));
+    // A module's own `let`s are a resource the world does not hold: their
+    // accessors are registered by name, by code the build appended to it.
+    const readResource: ResourceReader = (name) => moduleStateOf(name) ?? opts.resources?.(name);
+    const resourceFields = (name: string) => resourceFieldNames(readResource(name));
     // Reject runtime shape/ABI mismatches before the host changes its module.
     systems.install(opts.manifest, exports, getComponent, {
         addressBytes: NATIVE_ADDRESS_BYTES, runs: () => false, resourceFields,
@@ -177,7 +181,7 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
         // The resources, mirrored into the same heap the pools use. A resource has no
         // address of its own until something writes one down, and doing that per call
         // is what the contract promises — the address is good for one call.
-        const resources = new AotResources(memory, opts.resources ?? (() => undefined),
+        const resources = new AotResources(memory, readResource,
             declaredResourceLayouts(opts.manifest));
 
         let disposed = false;

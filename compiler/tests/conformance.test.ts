@@ -549,9 +549,11 @@ describe('conformance — a composite written whole, and constants made of const
         expect([0.5, 2]).toContain(row.scale.z);
     });
 
-    it('refuses a system that reads a module `let`: it is state, not a value known at build time', () => {
-        const d = diagnostics.find((x) => x.system === 'FixtureState');
-        expect(d?.message).toContain("'edgeHits'");
-        expect(module.systems.find((s) => s.name === 'FixtureState')).toBeUndefined();
+    it('reads a module `let` as the state it is, never as the value it had at build time', () => {
+        const sys = module.systems.find((s) => s.name === 'FixtureState');
+        expect(sys, JSON.stringify(diagnostics.filter((x) => x.system === 'FixtureState'))).toBeDefined();
+        // A field of the module's state resource, read where it is read.
+        expect(printSystem(sys!)).toContain('%module.edgeHits');
+        expect(sys!.params.at(-1)!.type).toMatchObject({ k: 'res', mut: true });
     });
 });
