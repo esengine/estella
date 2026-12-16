@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { CFLAGS } from '../../../compiler/src/index';
+import { CFLAGS, compilerFlags } from '../../../compiler/src/index';
 import { AOT_MANIFEST } from './aotArtifacts';
 import { runSystemCompiler } from './emccPath';
 
@@ -83,7 +83,7 @@ export async function linkCompiledModules(
       const out = path.join(work, file);
       mkdirSync(path.dirname(out), { recursive: true });
       if (existsSync(out)) throw new Error(`Compiled output path already exists: ${file}`);
-      const linked = await run(job.cc, [...CFLAGS, '-Wall', '-Wextra', ...job.flags, '-o', file, ...units], work);
+      const linked = await run(job.cc, [...CFLAGS, ...compilerFlags(job.cc), '-Wall', '-Wextra', ...job.flags, '-o', file, ...units], work);
       if (linked.code !== 0 || !existsSync(out)) {
         throw new Error(`${job.id}: ${linked.stderr.trim() || `linker exited with code ${linked.code} without a usable module`}`);
       }
