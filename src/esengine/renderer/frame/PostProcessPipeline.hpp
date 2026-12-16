@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "../../core/Derived.hpp"
 #include "../../core/Types.hpp"
 #include "../../resource/Handle.hpp"
 #include "../../math/Math.hpp"
@@ -340,13 +341,16 @@ public:
     /// The matrix the map was drawn through, for the effect to put a world point in it.
     void setCoverMatrix(const glm::mat4& viewProjection) { cover_matrix_ = viewProjection; cover_last_matrix_ = viewProjection; }
     u32 coverTargetId() const { return cover_serial_; }
+    /// The cover map was drawn into its target now, on this device.
+    void coverDrawn();
     /**
      * @brief The overhead cover map as the last frame left it, for what reads it outside the chain (falling rain, drawn in the scene):
      *        its colour texture, its side in texels and the matrix it was drawn through. False when no frame has drawn one, or the
-     *        target was made again since (a device loss, a new size) and holds nothing yet.
+     *        target was made again since (a new size) or its device rebuilt (a loss) and it holds nothing yet: a reader that took
+     *        the blank target for the map would take every place for a roof.
      */
     bool lastCover(glm::mat4& viewProjection, u32& texture, u32& size) const {
-        if (!cover_fbo_ || cover_last_serial_ != cover_serial_) return false;
+        if (!cover_fbo_ || cover_last_serial_ != cover_serial_ || !cover_drawn_.current()) return false;
         viewProjection = cover_last_matrix_;
         texture = static_cast<u32>(cover_fbo_->getColorAttachment());
         size = cover_fbo_->getWidth();
@@ -820,6 +824,8 @@ private:
     /// The matrix of the map the target holds and the target it was declared on (see lastCover): kept across chainDone.
     glm::mat4 cover_last_matrix_{1.0f};
     u32 cover_last_serial_ = 0;
+    /// What the map in the target was drawn on; cleared when the target is made again.
+    Stamp cover_drawn_;
     Unique<Framebuffer> velocity_fbo_;
     rg::ResourceId velocity_resource_ = rg::kNoResource;
     bool velocity_active_ = false;

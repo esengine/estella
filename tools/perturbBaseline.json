@@ -97,6 +97,9 @@
       "origin-xy",
       "origin-z"
     ],
+    "oracle-terrain-displacement-corner-live": [
+      "origin-z"
+    ],
     "oracle-terrain-relief-crest": [
       "origin-z"
     ],

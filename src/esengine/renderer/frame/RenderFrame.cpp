@@ -2164,6 +2164,7 @@ void RenderFrame::executeCoverPass() {
     cover_drawn_key_ = cover_key_;
     cover_drawn_valid_ = cover_trusted_ && cover_list_.skippedForProgram() == 0 && cover_mover_list_.skippedForProgram() == 0;
     cover_drawn_target_ = post_process_ ? post_process_->coverTargetId() : 0;
+    if (post_process_) post_process_->coverDrawn();
 #endif
     context_.updateCameraConstants(view_projection_, scene_jitter_, scene_raster_, {}, perspective_clip_planes_);
     device_.invalidatePipelineCache();

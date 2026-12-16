@@ -612,6 +612,10 @@ f32 PostProcessPipeline::coverBias() {
     return 40.0f;
 }
 
+void PostProcessPipeline::coverDrawn() {
+    cover_drawn_.takeSource(device_.deviceSource());
+}
+
 rg::ResourceId PostProcessPipeline::declareCover(u32 size) {
     cover_active_ = false;
     if (!graph_) return rg::kNoResource;
@@ -629,6 +633,7 @@ rg::ResourceId PostProcessPipeline::declareCover(u32 size) {
         }
         static u32 nextCoverSerial = 0;
         cover_serial_ = ++nextCoverSerial;
+        cover_drawn_.clear();
     }
     cover_resource_ = graph_->importTarget(cover_fbo_->handle(), size, size, /*output=*/false,
                                            cover_fbo_->getColorAttachment());
