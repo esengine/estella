@@ -53,7 +53,7 @@ import { runtimeHostEntry } from '../bundle/runtimeHosts';
 import { breakdownOf, type ModuleBytes } from './bundleBreakdown';
 import { esengineAlias, excludedEngineImportsPlugin } from '../bundle/esengineResolve';
 import { officialPackagesPlugin } from '../bundle/officialPackages';
-import { moduleStatePlugin } from '../bundle/moduleStatePlugin';
+import { projectSourcesPlugin } from '../bundle/projectSourcesPlugin';
 import { MODULE_STATE_PREFIX } from '../../../compiler/src/index';
 import { glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import { explainBundleErrors, type BundleMessage } from '../bundle/bundleDiagnostics';
@@ -763,9 +763,10 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       alias: esengineAlias(opts.sdkDir, lean ? leanEntry! : profile.sdkEntryFile),
       // A mini-game draws through WebGL only, so its shaders go without their WGSL twins.
       plugins: [
-        // Only when the module the build made reads a module's own `let`s.
-        ...(built.manifest?.systems.some((s) => s.resources.some((r) => r.name.startsWith(MODULE_STATE_PREFIX)))
-          ? [moduleStatePlugin(opts.root)] : []),
+        // Accessors only when the module the build made reads a module's own `let`s.
+        projectSourcesPlugin(opts.root, {
+          moduleState: built.manifest?.systems.some((s) => s.resources.some((r) => r.name.startsWith(MODULE_STATE_PREFIX))) ?? false,
+        }),
         excludedEngineImportsPlugin(moduleChoiceMap), glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir),
       ],
       minify: minifiesScripts(opts),

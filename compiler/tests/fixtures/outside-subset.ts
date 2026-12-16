@@ -36,15 +36,15 @@ export const typoField = defineSystem(
 );
 
 /**
- * A Math operation ECMAScript leaves implementation-defined. Refused on purpose:
- * a native backend and the interpreter would be free to disagree, and a pixel
- * gate would then go red on trig instead of on a bug.
+ * A Math operation with no exactly specified answer. Refused on purpose: a native
+ * backend and the interpreter would be free to disagree. (`Math.sin` compiles:
+ * Estella runs a project's as its own exact one on both roads.)
  */
 export const trig = defineSystem(
     [Query(Mut(Transform), Speed), Res(Time)],
     (query, time) => {
         for (const [_e, t, s] of query) {
-            t.position.x += Math.sin(s.value * time.delta);
+            t.position.x += Math.tan(s.value * time.delta);
         }
     },
     { name: 'FixtureTrig' },
@@ -103,7 +103,7 @@ export const promised = defineSystem(
     [Query(Mut(Transform), Speed), Res(Time)],
     (query, time) => {
         for (const [_e, t, s] of query) {
-            t.position.x += Math.cos(s.value * time.delta);
+            t.position.x += Math.tan(s.value * time.delta + 1);
         }
     },
     { name: 'FixturePromised' },

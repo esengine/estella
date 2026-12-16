@@ -45,6 +45,9 @@ export const estellaEngine: EngineFacts = {
     random: { resource: AOT_RANDOM_RESOURCE, next: mulberry32Next, value: mulberry32At },
     exact: {
         coefficients: EXACT_COEFFICIENTS,
+        // Every bundle of a project runs its Math.sin / Math.cos as these
+        // (pipeline projectSourcesPlugin), so a compiled one computes the same.
+        replacesMath: true,
         sin: exact.sin,
         cos: exact.cos,
     },

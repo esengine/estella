@@ -62,7 +62,7 @@ import { officialPackagesPlugin } from '../bundle/officialPackages';
 import { drawsOnlyThroughGL, glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import type { RpkSigningKey } from './rpk';
 import { buildCompiledSystems, compilesUnmarkedSystems, LINKED_AOT_MODULE, type BuildCompiledResult, type BuildMode } from '../bundle/buildCompiledSystems';
-import { moduleStatePlugin } from '../bundle/moduleStatePlugin';
+import { projectSourcesPlugin } from '../bundle/projectSourcesPlugin';
 import { stageCompiledSystems } from './stageCompiledSystems';
 import { resolveEmcc } from '../bundle/emccPath';
 import { findHostCC } from '../../../compiler/src/index';
@@ -1043,8 +1043,9 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   }
   // The scripts are bundled before the systems are compiled, so a build that may
   // compile appends the module-state accessors whatever it ends up compiling.
+  // The trig rewrite is every build's: a game computes alike in every package.
   const sharesModuleState = compileTargetFor(platform) !== null && (opts.aotMode ?? 'release') !== 'dev';
-  const stateful = sharesModuleState ? [moduleStatePlugin(opts.root)] : [];
+  const stateful = [projectSourcesPlugin(opts.root, { moduleState: sharesModuleState })];
   const common: BuildOptions = {
     bundle: true,
     format: 'esm',

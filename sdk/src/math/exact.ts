@@ -71,8 +71,9 @@ function kernelCos(x: number): number {
 }
 
 /**
- * Trigonometry a compiled system may call, answering the same bits as the
- * interpreted build. `Math.sin` is refused by the AOT subset and says so.
+ * Trigonometry answering the same bits in an interpreted build and a compiled
+ * one. A project's own `Math.sin` and `Math.cos` are bundled as these, so both
+ * spellings compile.
  *
  * @beta
  */

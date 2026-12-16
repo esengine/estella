@@ -19,6 +19,7 @@ import path from 'node:path';
 import { loadEsbuild } from './esbuildRuntime';
 import { explainBundleErrors, type BundleMessage } from './bundleDiagnostics';
 import { officialPackagesPlugin } from './officialPackages';
+import { projectSourcesPlugin } from './projectSourcesPlugin';
 
 /** esengine and any subpath import are left for the realm's import map to resolve. */
 const EXTERNAL = ['esengine', 'esengine/*'];
@@ -37,7 +38,8 @@ export interface BuildScriptsResult {
 }
 
 /** Bumped when what a build does changes in a way the stamp cannot see, so an older bundle is rebuilt. */
-const STAMP_VERSION = 1;
+// 2: the project's Math.sin and Math.cos run as the engine's exact ones.
+const STAMP_VERSION = 2;
 const STAMP = 'scripts.stamp.json';
 
 /** What a bundle was built from: enough to know, without building, whether building again would give the same bytes. */
@@ -121,7 +123,8 @@ export async function buildProjectScripts(
       platform: 'browser',
       target: 'es2020',
       external: EXTERNAL,
-      plugins: [officialPackagesPlugin(opts.packagesDir)],
+      // The trig a package computes, so Play and a package agree.
+      plugins: [projectSourcesPlugin(root), officialPackagesPlugin(opts.packagesDir)],
       outfile: outputPath,
       sourcemap: true,
       write: true,

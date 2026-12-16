@@ -257,7 +257,7 @@ export async function buildCompiledSystems(
 
   let lowered;
   try {
-    // Rooted at the project, as moduleStatePlugin names the same resources.
+    // Rooted at the project, as projectSourcesPlugin names the same resources.
     lowered = lowerProgram(files, builtinShapes(), { root });
   } catch (err) {
     return { ok: false, modulePath: null, manifest: null, notes: [], errors: [String(err)] };

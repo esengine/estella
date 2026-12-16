@@ -190,9 +190,9 @@ describe.skipIf(!EMCC)('compiled artifacts from overlapping exports', () => {
   }, 120_000);
 });
 
-/** Promised, and outside the subset: trig is refused on purpose (§3.3). */
+/** Promised, and outside the subset: Math.tan has no exactly specified answer to compile. */
 const BROKEN = PROMISED
-  .replace('mover.directionX * mover.speed', 'Math.sin(mover.directionX) * mover.speed')
+  .replace('mover.directionX * mover.speed', 'Math.tan(mover.directionX) * mover.speed')
   .replace("{ name: 'MoveSystem' }", "{ name: 'BrokenSystem' }");
 
 /** Inside the subset, but nobody promised it. */
@@ -278,7 +278,7 @@ describe('the AOT build step', () => {
     const root = project({ 'src/components.ts': COMPONENTS, 'src/systems.ts': quietBroken });
     const out = await buildCompiledSystems(root, { mode: 'release', cc: EMCC, run });
     expect(out).toMatchObject({ ok: true, modulePath: null, errors: [] });
-    expect(out.notes.join('\n')).toMatch(/BrokenSystem: Math\.sin is implementation-defined/);
+    expect(out.notes.join('\n')).toMatch(/BrokenSystem: Math\.tan is not exactly specified/);
   });
 
   it('with no compiler and nothing promised, builds and says what ran interpreted', async () => {
@@ -300,7 +300,7 @@ describe('the AOT build step', () => {
     expect(out.modulePath).toBeNull();
     expect(out.errors).toHaveLength(1);
     expect(out.errors[0]).toContain('BrokenSystem');
-    expect(out.errors[0]).toMatch(/Math\.sin is implementation-defined/);
+    expect(out.errors[0]).toMatch(/Math\.tan is not exactly specified/);
     expect(out.errors[0]).toMatch(/systems\.ts:\d+/);
   });
 
