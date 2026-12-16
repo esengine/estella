@@ -98,3 +98,15 @@ export const SCRIPT_SHAPES: Readonly<Record<string, readonly (readonly [string, 
     "WorldZone": [["kind", 'string'], ["shape", 'number'], ["radius", 'number'], ["sizeX", 'number'], ["sizeZ", 'number'], ["falloff", 'number'], ["priority", 'number'], ["excludes", 'string'], ["biome", 'string'], ["flatten", 'boolean']],
     "XRController": [["hand", 'number'], ["pose", 'number']],
 };
+
+/** Each SDK resource a compiled system can mirror: its fields, in the order the runtime reads them. */
+export const SCRIPT_RESOURCES: Readonly<Record<string, readonly (readonly [string, 'number' | 'boolean'])[]>> = {
+    "EditorView": [["active", 'boolean'], ["x", 'number'], ["y", 'number'], ["z", 'number'], ["orthoSize", 'number'], ["uiPreviewAspect", 'number'], ["parallaxPreview", 'boolean'], ["perspective", 'boolean'], ["fov", 'number'], ["distance", 'number'], ["yaw", 'number'], ["pitch", 'number']],
+    "NavDebugDraw": [["enabled", 'boolean'], ["showFaces", 'boolean'], ["showBorders", 'boolean'], ["showLinks", 'boolean']],
+    "Physics2DDebugDraw": [["enabled", 'boolean'], ["showColliders", 'boolean'], ["showVelocity", 'boolean'], ["showContacts", 'boolean']],
+    "Physics3DDebugDraw": [["enabled", 'boolean'], ["showColliders", 'boolean'], ["showContacts", 'boolean']],
+    "PostProcessVolumeConfig": [["enabled", 'boolean']],
+    "ScreenLayout": [["valid", 'boolean'], ["left", 'number'], ["bottom", 'number'], ["right", 'number'], ["top", 'number'], ["safeLeft", 'number'], ["safeBottom", 'number'], ["safeRight", 'number'], ["safeTop", 'number'], ["scale", 'number'], ["viewportW", 'number'], ["viewportH", 'number']],
+    "ScreenScaling": [["designWidth", 'number'], ["designHeight", 'number'], ["scaleMode", 'number'], ["matchWidthOrHeight", 'number'], ["renderPolicy", 'number']],
+    "UILayoutGeneration": [["generation", 'number']],
+};

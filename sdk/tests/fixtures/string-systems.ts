@@ -8,7 +8,8 @@
 import { defineComponent } from '../../src/ecs/component';
 import { defineSystem } from '../../src/ecs/system';
 import { Query, Mut } from '../../src/ecs/query';
-import { Res, Time } from '../../src/ecs/resource';
+import { Res, ResMut, Time } from '../../src/ecs/resource';
+import { Physics3DDebugDraw } from '../../src/physics3d/Physics3DDebugDraw';
 import { Health } from '../../src/gameplay/Health';
 
 export const Guard = defineComponent('StrGuard', { kind: 'grunt', state: 'idle', hp: 10, alert: 0 });
@@ -48,4 +49,18 @@ export const bleedSystem = defineSystem(
         }
     },
     { name: 'StrHealthBleed' },
+);
+
+/**
+ * A resource the SDK defines, written through ResMut: its field order reaches
+ * the compiler from scriptShapes.generated.ts and the manifest carries it.
+ *
+ * @compiled
+ */
+export const overlaySystem = defineSystem(
+    [ResMut(Physics3DDebugDraw)],
+    (debug) => {
+        debug.modify((config) => { config.enabled = !config.enabled; });
+    },
+    { name: 'StrOverlayToggle' },
 );

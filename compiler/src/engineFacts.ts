@@ -22,12 +22,14 @@ import {
 import { EXACT_COEFFICIENTS, exact } from '../../sdk/src/math/exact';
 import { mulberry32At, mulberry32Next, stringId } from '../../sdk/src/math/hash';
 import { AOT_RANDOM_RESOURCE } from '../../sdk/src/ecs/aot/randomState';
-import { SCRIPT_SHAPES } from '../../sdk/src/ecs/scriptShapes.generated';
+import { SCRIPT_RESOURCES, SCRIPT_SHAPES } from '../../sdk/src/ecs/scriptShapes.generated';
 
 export const estellaEngine: EngineFacts = {
     components: PTR_LAYOUTS,
     // The SDK's own script components, as ScriptPool lays them out.
     scriptComponents: SCRIPT_SHAPES,
+    // And its script-defined resources, mirrored by the field order the runtime reads.
+    scriptResources: SCRIPT_RESOURCES,
     resources: {
         names: RESOURCE_NAMES,
         declared: (name) => RESOURCE_SHAPES[name]?.fields ?? null,

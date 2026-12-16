@@ -68,6 +68,15 @@ const builtinByName = new Map<string, ResourceDef<unknown>>();
 const declaredByName = new Map<string, ResourceDef<unknown>>();
 
 /**
+ * Every resource declared with a name that the engine does not mirror itself.
+ *
+ * @internal
+ */
+export function namedResources(): ReadonlyMap<string, ResourceDef<unknown>> {
+    return declaredByName;
+}
+
+/**
  * The resource a manifest name refers to, or undefined when its module was never loaded.
  *
  * @internal

@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import '../src/index';
 import { getComponentRegistry } from '../src/ecs/component';
+import { namedResources } from '../src/ecs/resource';
 import { poolShape } from '../src/ecs/ScriptPool';
 import { PTR_LAYOUTS } from '../src/wasm/ptrLayouts.generated';
 
@@ -31,6 +32,16 @@ function table(): string {
         if (!fields) continue;
         rows.push(`    ${JSON.stringify(name)}: [${fields.map((f) => `[${JSON.stringify(f.name)}, '${f.kind}']`).join(', ')}],`);
     }
+    // The SDK's own resources whose every field is a number or a boolean: the
+    // ones a compiled system can mirror, with the field order the runtime reads.
+    const resources: string[] = [];
+    for (const [name, def] of [...namedResources()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        const value = def._default;
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) continue;
+        const entries = Object.entries(value as Record<string, unknown>);
+        if (entries.length === 0 || !entries.every(([, v]) => typeof v === 'number' || typeof v === 'boolean')) continue;
+        resources.push(`    ${JSON.stringify(name)}: [${entries.map(([k, v]) => `[${JSON.stringify(k)}, '${typeof v === 'boolean' ? 'boolean' : 'number'}']`).join(', ')}],`);
+    }
     return [
         '// SPDX-License-Identifier: Apache-2.0',
         '// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team',
@@ -38,6 +49,11 @@ function table(): string {
         '/** Each SDK script component a pool can hold: its fields, in slot order, and what each holds. */',
         'export const SCRIPT_SHAPES: Readonly<Record<string, readonly (readonly [string, \'number\' | \'boolean\' | \'string\'])[]>> = {',
         ...rows,
+        '};',
+        '',
+        '/** Each SDK resource a compiled system can mirror: its fields, in the order the runtime reads them. */',
+        'export const SCRIPT_RESOURCES: Readonly<Record<string, readonly (readonly [string, \'number\' | \'boolean\'])[]>> = {',
+        ...resources,
         '};',
         '',
     ].join('\n');

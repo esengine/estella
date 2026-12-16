@@ -26,6 +26,7 @@ import { Schedule } from '../src/ecs/system';
 import type { AotManifest } from '../src/ecs/aot/AotSystems';
 import type { Entity } from '../src/types';
 import { Health } from '../src/gameplay/Health';
+import { Physics3DDebugDraw } from '../src/physics3d/Physics3DDebugDraw';
 
 const EMCC = emccPath();
 const FIXTURE = path.resolve(__dirname, 'fixtures/string-systems.ts');
@@ -70,6 +71,8 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     const fixture = await import('./fixtures/string-systems');
     app.addSystemToSchedule(Schedule.Update, fixture.guardSystem);
     app.addSystemToSchedule(Schedule.Update, fixture.bleedSystem);
+    app.addSystemToSchedule(Schedule.Update, fixture.overlaySystem);
+    app.insertResource(Physics3DDebugDraw, { enabled: false, showColliders: true, showContacts: false });
     let runtime = null as { systems: { calls: number } } | null;
     if (compiled) {
         await app.useCompiledSystems({
@@ -96,6 +99,7 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
         trace.push([
             ...guards.map((e) => ({ ...(app.world.get(e, fixture.Guard) as object) })),
             ...wounded.map((e) => (app.world.get(e, Health) as { current: number }).current),
+            (app.getResource(Physics3DDebugDraw) as { enabled: boolean }).enabled,
         ]);
     }
     app.quit({ keepRenderer: true });
@@ -108,7 +112,7 @@ describe.skipIf(!EMCC)('a string field, interpreted and compiled', () => {
         expect(artifact.manifest.strings).toEqual(['captain', 'command', 'flee', 'grunt', 'idle', 'patrol']);
         const interpreted = await play(null);
         const twins = await play(artifact);
-        expect(twins.calls).toBe(FRAMES * 2);
+        expect(twins.calls).toBe(FRAMES * 3);
         expect(interpreted.calls).toBe(0);
         for (let f = 0; f < FRAMES; f++) expect([f, twins.trace[f]]).toEqual([f, interpreted.trace[f]]);
         // Strings the compiled code wrote, and a non-string it had to leave be.
