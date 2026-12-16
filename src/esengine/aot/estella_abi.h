@@ -257,4 +257,84 @@ static inline double es_max(double a, double b) {
 /* JS % on doubles is the truncated remainder, which is fmod. */
 static inline double es_rem(double a, double b) { return fmod(a, b); }
 
+/* ---------------------------------------------------------------------------
+   Integers. JS has none: `a | b` takes each operand through ToInt32 —
+   truncate, wrap modulo 2^32, NaN and the infinities to 0 — and gives back a
+   number. C's casts are undefined outside the range, and a signed shift or a
+   signed overflow is too, so each step is done on uint32_t, where wrapping is
+   the definition, and turned signed by arithmetic rather than by a cast.
+   --------------------------------------------------------------------------- */
+static inline uint32_t es_u32(double x) {
+    if (x >= 0.0 && x < 4294967296.0) return (uint32_t)x;
+    if (!isfinite(x)) return 0u;
+    double m = fmod(trunc(x), 4294967296.0);
+    if (m < 0.0) m += 4294967296.0;
+    return (uint32_t)m;
+}
+static inline double es_signed(uint32_t u) {
+    return u < 0x80000000u ? (double)u : (double)u - 4294967296.0;
+}
+static inline double es_or(double a, double b) { return es_signed(es_u32(a) | es_u32(b)); }
+static inline double es_and(double a, double b) { return es_signed(es_u32(a) & es_u32(b)); }
+static inline double es_xor(double a, double b) { return es_signed(es_u32(a) ^ es_u32(b)); }
+static inline double es_shl(double a, double b) { return es_signed(es_u32(a) << (es_u32(b) & 31u)); }
+static inline double es_shr(double a, double b) { return (double)(es_u32(a) >> (es_u32(b) & 31u)); }
+/* An arithmetic shift, without shifting a negative int: the sign bits it
+   brings in are written by hand. */
+static inline double es_sar(double a, double b) {
+    uint32_t u = es_u32(a), s = es_u32(b) & 31u;
+    uint32_t r = u >> s;
+    if ((u & 0x80000000u) && s) r |= ~(0xffffffffu >> s);
+    return es_signed(r);
+}
+static inline double es_imul(double a, double b) { return es_signed(es_u32(a) * es_u32(b)); }
+static inline double es_clz32(double x) {
+    uint32_t u = es_u32(x);
+    double n = 0.0;
+    if (u == 0u) return 32.0;
+    while (!(u & 0x80000000u)) { u <<= 1; n += 1.0; }
+    return n;
+}
+/* Annex F makes a double too large for a float an infinity, as JS does. */
+static inline double es_fround(double x) { return (double)(float)x; }
+
+/* ---------------------------------------------------------------------------
+   Typed arrays. An index names an element only when it is a whole number in
+   [0, length) — -0 included, as JS's property key "0"; any other reads
+   undefined, which is NaN in arithmetic, and writes nothing. A store converts
+   as the constructor does: ToInt32 and wrap for the integer arrays, nearest
+   float, or ToUint8Clamp's round-half-to-even.
+   --------------------------------------------------------------------------- */
+/* The whole-number test is a round trip through uint32_t, defined once the
+   range test has passed: trunc() is a library call on baseline x86-64. */
+static inline int es_at(double i, uint32_t n) { return i >= 0.0 && i < (double)n && (double)(uint32_t)i == i; }
+#define ES_ARRAY(T, ELEM, STORE) \
+    static inline double es_ld_##ELEM(const T *p, uint32_t n, double i) { \
+        return es_at(i, n) ? (double)p[(uint32_t)i] : (double)NAN; } \
+    static inline void es_st_##ELEM(T *p, uint32_t n, double i, double v) { \
+        if (es_at(i, n)) p[(uint32_t)i] = STORE; }
+static inline uint8_t es_clamp8(double v) {
+    double f;
+    if (!(v > 0.0)) return 0u;
+    if (v >= 255.0) return 255u;
+    f = floor(v);
+    if (f + 0.5 < v) return (uint8_t)(f + 1.0);
+    if (v < f + 0.5) return (uint8_t)f;
+    return (uint8_t)(fmod(f, 2.0) == 0.0 ? f : f + 1.0);
+}
+/* The signed stores write the same bits the unsigned conversion makes; C's
+   own conversion to a narrower signed type is implementation-defined. */
+static inline int32_t es_i32_bits(uint32_t u) { int32_t r; memcpy(&r, &u, 4); return r; }
+static inline int16_t es_i16_bits(uint32_t u) { uint16_t h = (uint16_t)u; int16_t r; memcpy(&r, &h, 2); return r; }
+static inline int8_t es_i8_bits(uint32_t u) { uint8_t h = (uint8_t)u; int8_t r; memcpy(&r, &h, 1); return r; }
+ES_ARRAY(double, f64, v)
+ES_ARRAY(float, f32, (float)v)
+ES_ARRAY(int32_t, i32, es_i32_bits(es_u32(v)))
+ES_ARRAY(uint32_t, u32, es_u32(v))
+ES_ARRAY(int16_t, i16, es_i16_bits(es_u32(v)))
+ES_ARRAY(uint16_t, u16, (uint16_t)es_u32(v))
+ES_ARRAY(int8_t, i8, es_i8_bits(es_u32(v)))
+ES_ARRAY(uint8_t, u8, (uint8_t)es_u32(v))
+ES_ARRAY(uint8_t, u8c, es_clamp8(v))
+
 #endif /* ESTELLA_ABI_H */

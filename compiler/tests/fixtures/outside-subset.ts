@@ -11,17 +11,18 @@ import { defineComponent, defineSystem, Query, Mut, Res, Camera, Time, Transform
 
 export const Speed = defineComponent('FixtureSpeed', { value: 100 });
 
-/** A loop of its own: only the row loop is lowered. */
-export const looping = defineSystem(
+/** A switch: not a statement the subset lowers yet. */
+export const switching = defineSystem(
     [Query(Mut(Transform), Speed)],
     (query) => {
         for (const [_e, t, s] of query) {
-            while (t.position.x < s.value) {
-                t.position.x += 1;
+            switch (s.value) {
+                case 1: t.position.x += 1; break;
+                default: break;
             }
         }
     },
-    { name: 'FixtureLooping' },
+    { name: 'FixtureSwitching' },
 );
 
 /** A field the component does not declare — a typo, caught at compile time. */
