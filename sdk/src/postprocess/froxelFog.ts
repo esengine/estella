@@ -197,7 +197,9 @@ bool history(ivec2 pixel, vec2 centreUv, int layer, ivec2 cells, out vec3 held) 
         span += fogOrthoOffset(centreUv * 2.0 - 1.0);
         base.w = 1.0;
     }
-    vec4 clip = base + (m - u_projection) * vec4(origin, 1.0) + m * vec4(span, 0.0);
+    // The clamp keeps a compiler that may regroup (Metal) from folding this into m * (origin + span), which drops the span.
+    vec4 moved = clamp((m - u_projection) * vec4(origin, 1.0), -1e30, 1e30);
+    vec4 clip = base + moved + m * vec4(span, 0.0);
     if (clip.w <= 1e-4) return false;
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return false;
