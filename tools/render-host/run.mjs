@@ -900,6 +900,23 @@ Promise.resolve(app?.whenReady()).then(async () => {
       // Frames without time: every cache still runs its frame, and a scene that animates (a pulse, drifting cloud, a swell)
       // stands still for the comparison instead of having to be left out.
       const settle = () => exec(`window.__estellaHeadless.api.step(${STEPS}, 0)`);
+      // The camera stays where it was while the origin moves 4096 units, so every position the GPU gets is near 4096 and a
+      // few edge pixels round the other way. A real rebase keeps the eye within a step of the origin, so this is the
+      // check's own cost: measured at 1-10 px on the corpus, where a cache left behind moves hundreds to tens of thousands.
+      const ORIGIN_ROUNDING_PX = 16;
+      // A frame that does not come back without time gets the frames of a paused game: game time stands still and real
+      // time runs on, so a cache that fades its rebuilt pages in on real time (the ground's baked surface) finishes as it
+      // does for a player. Only a scene that already differs pays it, so the rest keep their stillness.
+      const measure = async (kind) => {
+        let differing = await readFrame(diffAgainstReference);
+        let paused = false;
+        if (differing > (kind.startsWith('origin') ? Math.max(tolerance, ORIGIN_ROUNDING_PX) : tolerance)) {
+          await exec(`window.__estellaHeadless.api.step(${STEPS}, 1 / 60, 0)`);
+          differing = await readFrame(diffAgainstReference);
+          paused = true;
+        }
+        return { kind, differing, ...(paused ? { paused } : {}) };
+      };
       const saveShots = async (name) => {
         if (!process.env.ESTELLA_VERIFY_PERTURB_SHOTS) return;
         // Debug: the reference and this frame as PNGs, rows turned to top-down.
@@ -946,12 +963,12 @@ Promise.resolve(app?.whenReady()).then(async () => {
             for (const { name, at: [x, y, z] } of PERTURB_ORIGINS) {
               await exec(`window.__estellaHeadless.api.placeRenderOrigin(${x}, ${y}, ${z})`);
               await settle();
-              steps.push({ kind: name, differing: await readFrame(diffAgainstReference),
+              steps.push({ ...await measure(name),
                 ...(process.env.ESTELLA_VERIFY_PERTURB_WHERE ? { where: await readFrame(whereAgainstReference) } : {}) });
               await saveShots(name);
               await exec('window.__estellaHeadless.api.placeRenderOrigin(0, 0, 0)');
               await settle();
-              steps.push({ kind: `${name}-back`, differing: await readFrame(diffAgainstReference) });
+              steps.push(await measure(`${name}-back`));
             }
           } else if (kind === 'device') {
             const round = await exec(`(async () => {
@@ -973,15 +990,11 @@ Promise.resolve(app?.whenReady()).then(async () => {
               return { supported: true, lost, live: d.status() === 0 };
             })()`);
             await settle();
-            steps.push({ kind: 'device', ...round, differing: round.supported ? await readFrame(diffAgainstReference) : null });
+            steps.push({ ...round, ...(round.supported ? await measure('device') : { kind: 'device', differing: null }) });
             await saveShots('device');
           }
         }
       }
-      // The camera stays where it was while the origin moves 4096 units, so every position the GPU gets is near 4096 and a
-      // few edge pixels round the other way. A real rebase keeps the eye within a step of the origin, so this is the
-      // check's own cost: measured at 1-10 px on the corpus, where a cache left behind moves hundreds to tens of thousands.
-      const ORIGIN_ROUNDING_PX = 16;
       const held = (x) => x.differing !== null
         && x.differing <= (x.kind.startsWith('origin') ? Math.max(tolerance, ORIGIN_ROUNDING_PX) : tolerance)
         && (x.kind !== 'device' || (x.supported && x.lost && x.live));

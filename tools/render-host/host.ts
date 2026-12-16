@@ -923,13 +923,21 @@ const api = {
     },
 
     /** Advances frames by hand — the per-frame work app.run()'s loop does. */
-    async step(framesIn: number | null = 1, dtIn: number | null = 1 / 60): Promise<{ world: string; frames: number; dt: number }> {
+    async step(framesIn: number | null = 1, dtIn: number | null = 1 / 60, scaleIn: number | null = null): Promise<{ world: string; frames: number; dt: number }> {
         // An omitted argument arrives as null across the JSON hop, and a default
         // parameter only answers to undefined. Normalise, and report what ran.
         const frames = Number(framesIn) > 0 ? Math.floor(Number(framesIn)) : 1;
-        // 0 is asked for by name: frames that draw and keep their caches without the clock moving (verify-perturb).
+        // 0 is asked for by name: frames that draw and keep their caches without the clock moving.
         const dt = Number(dtIn) > 0 || dtIn === 0 ? Number(dtIn) : 1 / 60;
-        for (let i = 0; i < frames; i++) await app?.tick(dt);
+        // A time scale for these frames only: 0 is a paused game, whose real time still runs (fades, page blends).
+        const time = scaleIn === null || !app ? undefined : app.getResource(Time);
+        const scale = time?.scale;
+        if (time) time.scale = Number(scaleIn);
+        try {
+            for (let i = 0; i < frames; i++) await app?.tick(dt);
+        } finally {
+            if (time) time.scale = scale!;
+        }
         return { world: 'engine', frames, dt };
     },
 

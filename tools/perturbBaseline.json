@@ -116,27 +116,6 @@
       "origin-xy",
       "origin-z"
     ],
-    "oracle-terrain-virtual-texture-clipped": [
-      "origin-xy",
-      "origin-xy-back",
-      "origin-z",
-      "origin-z-back",
-      "device"
-    ],
-    "oracle-terrain-virtual-texture-displaced-slope": [
-      "origin-xy",
-      "origin-xy-back",
-      "origin-z",
-      "origin-z-back",
-      "device"
-    ],
-    "oracle-terrain-virtual-texture-slope": [
-      "origin-xy",
-      "origin-xy-back",
-      "origin-z",
-      "origin-z-back",
-      "device"
-    ],
     "particles-inputs": [
       "origin-xy",
       "origin-xy-back",
