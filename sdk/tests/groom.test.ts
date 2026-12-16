@@ -256,6 +256,26 @@ describe('a groom grown from parameters', () => {
         expect(wrong).toBe(0);
     });
 
+    it('grows a group with a region only there: locks along the front of the temples, both sides, none on the crown or the back', () => {
+        const s = growGroom(recipe({ strands: 400, guides: 40, region: { azimuth: [20, 70], band: 18 } })).groups[0]!.strands;
+        expect(s.counts.length).toBeGreaterThan(380);
+        let first = 0, left = 0, right = 0;
+        for (let c = 0; c < s.counts.length; c++) {
+            const x = s.positions[first * 3]! / 0.08, y = s.positions[first * 3 + 1]! / 0.1, z = s.positions[first * 3 + 2]! / 0.095;
+            const az = Math.abs(Math.atan2(x, z)) * 180 / Math.PI, el = Math.asin(Math.max(-1, Math.min(1, y))) * 180 / Math.PI;
+            expect(az).toBeGreaterThan(19.9);
+            expect(az).toBeLessThan(70.1);
+            // The hairline runs from 30 at the forehead to -5 over the ears: nothing more than 18 degrees above it.
+            const a = az / 90, hl = 30 + (-5 - 30) * (a * a * (3 - 2 * a));
+            expect(el - hl).toBeLessThan(18.1);
+            if (x > 0) right++; else left++;
+            first += s.counts[c]!;
+        }
+        expect(Math.min(left, right)).toBeGreaterThan(s.counts.length * 0.35);
+        expect(() => growGroom(recipe({ region: { azimuth: [70, 20] } }))).toThrow(/region.azimuth must be \[from, to\]/);
+        expect(() => growGroom(recipe({ region: { band: 0 } }))).toThrow(/region.band must be/);
+    });
+
     it('cuts at the height it says, and reads back as a groom document', () => {
         const s = growGroom(recipe({ length: 0.8, cut: { y: -0.3, jitter: 0 }, frizz: 0, flyaway: 0 })).groups[0]!.strands;
         for (let i = 1; i < s.positions.length; i += 3) expect(s.positions[i]!).toBeGreaterThan(-0.301);

@@ -80,6 +80,12 @@ export interface GrowGroup {
     frizz?: number;
     /** The share of strands (0 to 1) that stray far more than `frizz` says: the loose hairs round a head. */
     flyaway?: number;
+    /**
+     * Where on the scalp this group grows, when not all of it: `azimuth` [from, to] in degrees from the forehead, either side alike (0 the
+     * forehead, 90 over the ears, 180 the nape), and `band` how many degrees above the hairline. Locks framing a face grow from
+     * `{ azimuth: [20, 70], band: 18 }`: the front of the temples, along the hairline.
+     */
+    region?: { azimuth?: [number, number]; band?: number };
     /** A cut: strands end where they reach this height (`y`), give or take `jitter`. */
     cut?: { y: number; jitter?: number };
     /** sRGB colours, 0 to 1, at the root and the tip; each strand lighter or darker by up to `jitter`. */
@@ -139,6 +145,19 @@ function pushOut(p: Vec3, e: GrowEllipsoid, by: number): Vec3 {
 
 interface Root { p: Vec3; n: Vec3; d: Vec3; az: number; el: number; layer: number; flow: Vec3 }
 
+/** A group's `region` in radians, checked: null when it grows everywhere above its hairline. */
+function regionOf(g: GrowGroup['region'], what: string): { from: number; to: number; band: number } | null {
+    if (g === undefined) return null;
+    if (!g || typeof g !== 'object') throw new Error(`${what}: "region" must be { azimuth?: [from, to], band? }`);
+    const az = g.azimuth ?? [0, 180];
+    if (!Array.isArray(az) || az.length !== 2 || !az.every((a) => typeof a === 'number' && a >= 0 && a <= 180) || az[0] >= az[1]) {
+        throw new Error(`${what}: region.azimuth must be [from, to], degrees from the forehead with 0 <= from < to <= 180`);
+    }
+    const band = g.band ?? 180;
+    if (!(typeof band === 'number' && band > 0)) throw new Error(`${what}: region.band must be degrees above the hairline, more than 0`);
+    return { from: az[0] * DEG, to: az[1] * DEG, band: band * DEG };
+}
+
 /** A group's parameters with every default in, checked. */
 function resolve(g: GrowGroup, index: number) {
     const what = `grow group ${index}${g.name ? ` (${g.name})` : ''}`;
@@ -167,6 +186,7 @@ function resolve(g: GrowGroup, index: number) {
         wave: { amplitude: num(g.wave?.amplitude, 0, 0, 1), wavelength: num(g.wave?.wavelength, 0.1, 0.001, 10), start: num(g.wave?.start, 0.2, 0, 1) },
         frizz: num(g.frizz, 0.002, 0, 1),
         flyaway: num(g.flyaway, 0.01, 0, 1),
+        region: regionOf(g.region, what),
         cut: g.cut && typeof g.cut.y === 'number' && Number.isFinite(g.cut.y) ? { y: g.cut.y, jitter: num(g.cut.jitter, 0.01, 0, 10) } : null,
         rootColor: vec(g.color?.root, [0.32, 0.22, 0.14]),
         tipColor: vec(g.color?.tip, [0.62, 0.48, 0.32]),
@@ -214,13 +234,14 @@ function combAt(r: Resolved, line: Vec3[], p: Vec3, n: Vec3): Vec3 {
     return norm(add(norm(away), scale(norm(toward, [0, 0, 0]), r.combWeight)), norm(away));
 }
 
-/** Roots on the scalp above its hairline: evenly spread (a Fibonacci sphere) or at random. */
+/** Roots on the scalp above its hairline, inside its region if it has one: evenly spread (a Fibonacci sphere) or at random. */
 function scatter(r: Resolved, line: Vec3[], count: number, random: (() => number) | null): Root[] {
     const lowest = Math.sin(Math.min(r.hairline.front, r.hairline.side, r.hairline.back) * DEG);
     const at = (y: number, az: number): Root | null => {
         const el = Math.asin(Math.min(1, Math.max(-1, y)));
         const hl = hairlineAt(r.hairline, az);
         if (el < hl) return null;
+        if (r.region && (Math.abs(az) < r.region.from || Math.abs(az) > r.region.to || el - hl > r.region.band)) return null;
         const d = dirAt(az, el);
         const { p, n } = onEllipsoid(r.scalp, d);
         return { p, n, d, az, el, layer: clamp01((el - hl) / Math.max(Math.PI / 2 - hl, 1e-3)), flow: combAt(r, line, p, n) };

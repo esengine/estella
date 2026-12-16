@@ -216,6 +216,7 @@ lift: number | undefined
 name: string | undefined
 part: { azimuth?: number; crown?: number; } | undefined
 points: number | undefined
+region: { azimuth?: [number, number]; band?: number; } | undefined
 scalp: GrowScalp
 stiffness: number | undefined
 strands: number | undefined
