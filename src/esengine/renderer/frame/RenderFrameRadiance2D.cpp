@@ -366,7 +366,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
         history.field = Framebuffer::create(device_, spec);
         history.fieldValid = false;
     }
-    const bool fieldHeld = history.field && history.fieldValid && !history.fieldDrawn.stale()
+    const bool fieldHeld = history.field && history.fieldValid && history.fieldDrawn.current()
         && history.fieldOf.size() == fieldOf.size()
         && std::memcmp(history.fieldOf.data(), fieldOf.data(), fieldOf.size() * sizeof(f32)) == 0;
     rg::ResourceId seeds = rg::kNoResource;
@@ -389,7 +389,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
             if (jump == 1) {
                 history.fieldValid = kept;
                 history.fieldOf = fieldOf;
-                history.fieldDrawn = tracked([&] { readSource(device_.deviceSource()); });
+                history.fieldDrawn.takeSource(device_.deviceSource());
             }
         }
     }

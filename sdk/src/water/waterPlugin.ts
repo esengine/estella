@@ -31,7 +31,9 @@ import { holdShaderWarmup, pendingShaders } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
 import { renderOrigin } from '../render/renderOrigin';
 import { renderWorldPosition } from '../render/renderWorldPosition';
-import { deviceGeneration, Renderer } from '../render/renderer';
+import { Renderer } from '../render/renderer';
+import { DeviceSource } from '../render/deviceSource';
+import { Derived, readSource } from '../render/derivedState';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
@@ -2205,11 +2207,15 @@ function toSpray(s: Surface, name: string, value: Parameters<typeof Material.set
     if (s.spray && SPRAY_TAKES.has(name)) Material.setUniform(s.spray.drops, name, value);
 }
 
-let sprayShader = 0, sprayShaderOf = -1;
+/** The spray's program, compiled again for a new device. */
+const sprayShader = new Derived<number | null>(() => {
+    readSource(DeviceSource);
+    return Material.compileShader(WATER_SPRAY_SHADER) || null;
+}, (shader) => Material.releaseShader(shader));
 /** The material the spray is drawn with: null where its shader could not be compiled, and then a zone throws none. */
 function sprayMaterials(): Surface['spray'] {
-    if (sprayShaderOf !== deviceGeneration()) { sprayShader = Material.compileShader(WATER_SPRAY_SHADER); sprayShaderOf = deviceGeneration(); }
-    const drops = sprayShader ? Material.create({ shader: sprayShader, blendMode: BlendMode.Normal, depthTest: true, depthWrite: false, cull: 0 }) : 0;
+    const shader = sprayShader.get();
+    const drops = shader ? Material.create({ shader, blendMode: BlendMode.Normal, depthTest: true, depthWrite: false, cull: 0 }) : 0;
     // The mist's is an instance of the drops': every value the drops' is given reaches it, and it says only that it is the mist.
     const mist = drops ? Material.createInstance(drops) : 0;
     if (!drops || !mist) { log.warn('water', 'the spray could not be made: breakers throw none'); return null; }

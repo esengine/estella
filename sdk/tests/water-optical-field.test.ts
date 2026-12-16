@@ -29,6 +29,7 @@ vi.mock('../src/wasm/resourceManager', () => ({
 }));
 
 import { WaterOpticalField } from '../src/water/opticalField';
+import { setDeviceGenerationReader } from '../src/render/deviceSource';
 
 const update = (field: WaterOpticalField, size = 64) => field.update(1, size, 0, 0, 16, 0, 0, 4, 3, 0.5, 0);
 
@@ -79,3 +80,6 @@ it('releases a partial allocation and retries when the atlas size changes', () =
     expect(gpu.wrap).toHaveBeenCalledTimes(2);
     expect(field.pending).toBe(true);
 });
+
+// The device source reads the generation the mocked renderer reports.
+setDeviceGenerationReader(() => 1);

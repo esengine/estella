@@ -208,7 +208,7 @@ private:
         const Mesh* mesh = nullptr;
         u64 meshRevision = 0;
         /// What the buffer's indices were written on: a rebuilt device left the storage empty.
-        Inputs written;
+        Stamp written;
         lod::ClusterEye eye;
         /// The clusters the buffer holds, in the order it holds them: what the cluster view colours one by one.
         std::vector<u32> ids;

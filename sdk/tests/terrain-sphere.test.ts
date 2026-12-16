@@ -29,6 +29,7 @@ import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src
 import {
     FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, perspectiveSphereTarget, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
+import { setDeviceGenerationReader } from '../src/render/deviceSource';
 
 const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
 vi.mock('../src/render/renderer', async importOriginal => ({
@@ -1675,3 +1676,6 @@ describe('a planet node\'s page', () => {
         }
     });
 });
+
+// The device source reads the generation the mocked renderer reports.
+setDeviceGenerationReader(() => device.generation);

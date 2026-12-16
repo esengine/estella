@@ -10565,10 +10565,10 @@ number
 
 ## RenderTextureHandle — interface @experimental
 ```
+@internal _drawn: Stamp
 _depth: boolean
 _filter: "linear" | "nearest"
 _floatColor: boolean | undefined
-_generation: number
 _handle: number
 height: number
 target: number

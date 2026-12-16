@@ -43,6 +43,7 @@ export const GATES = [
   // no reason to wait for `sdk-build`.
   { id: 'tsc-compiler', run: 'pnpm --filter @estella/compiler exec tsc --noEmit -p tsconfig.json' },
   { id: 'gl-boundary', run: 'node tools/check-gl-boundary.mjs' },
+  { id: 'derived-state', run: 'node tools/check-derived-state.mjs' },
   { id: 'draw-command-boundary', run: 'node tools/check-draw-command-boundary.mjs' },
   { id: 'shadow-pass', run: 'node tools/check-shadow-pass.mjs' },
   { id: 'frame-lifecycle', run: 'node tools/check-frame-lifecycle.mjs' },

@@ -2017,7 +2017,7 @@ bool RenderFrame::coverInputs(ecs::Registry& registry, u64& key, u64& heldKey, b
         h = hash::combine(h, part);
         held = hash::combine(held, heldPart);
     }
-    mix(device_.deviceGeneration());
+    mix(device_.deviceSource().revision());
     mix(device_.geometryWrites());
     h = hash::combineWords(h, &cover_view_projection_, sizeof(glm::mat4));
     held = hash::combineWords(held, &cover_view_projection_, sizeof(glm::mat4));
@@ -2101,7 +2101,7 @@ void RenderFrame::collectCover(ecs::Registry& registry) {
     }
     cover_movers_uploaded_ = false;
 
-    u64 h = hash::combine(hash::kFnv64Offset, device_.deviceGeneration());
+    u64 h = hash::combine(hash::kFnv64Offset, device_.deviceSource().revision());
     h = hash::combine(h, device_.geometryWrites());
     h = hash::combineWords(h, &cover_view_projection_, sizeof(glm::mat4));
     h = hash::combine(h, cover_held_hash_);

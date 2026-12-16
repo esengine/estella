@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { countedSource, Derived, readSource, tracked } from '../src/render/derivedState';
+import { countedSource, Derived, readSource, Stamp, tracked } from '../src/render/derivedState';
 import {
     RenderOriginSource, SubmittedOriginSource, placeRenderOrigin, pushRenderOrigin, renderOrigin, resetRenderOrigin, setRenderOriginStep,
 } from '../src/render/renderOrigin';
-import { DeviceSource, Renderer } from '../src/render/renderer';
+import { Renderer } from '../src/render/renderer';
+import { DeviceSource } from '../src/render/deviceSource';
 
 describe('derived state', () => {
     it('records the sources read while state is made and goes stale when one moves', () => {
@@ -49,6 +50,59 @@ describe('derived state', () => {
         value.release();
         expect(release).toHaveBeenCalledWith(3);
         expect(value.inputs).toBeNull();
+    });
+
+    it('a stamp is current once taken and until what the work read moves', () => {
+        const a = countedSource('a');
+        const stamp = new Stamp();
+        expect(stamp.current()).toBe(false);
+        expect(stamp.take(() => { readSource(a); return 7; })).toBe(7);
+        expect(stamp.current()).toBe(true);
+        a.bump();
+        expect(stamp.current()).toBe(false);
+        expect(stamp.changed()).toEqual(['a']);
+        stamp.takeSources(a);
+        expect(stamp.current()).toBe(true);
+        stamp.clear();
+        expect(stamp.current()).toBe(false);
+    });
+
+    it('a stamp opened for an asynchronous load adds the sources it reads as it reads them', () => {
+        const a = countedSource('a'), b = countedSource('b');
+        const stamp = new Stamp();
+        stamp.open();
+        expect(stamp.current()).toBe(true);
+        stamp.add(a);
+        b.bump();
+        expect(stamp.current()).toBe(true);
+        stamp.add(b);
+        a.bump();
+        expect(stamp.current()).toBe(false);
+    });
+
+    it('a derived value hands its key to make, and a value that could not be made is asked for again', () => {
+        const a = countedSource('a');
+        let refuse = true;
+        const made: number[] = [];
+        const value = new Derived<number | null, number>((size) => {
+            readSource(a);
+            made.push(size);
+            return refuse ? null : size * 2;
+        });
+        expect(value.get(4)).toBeNull();
+        refuse = false;
+        expect(value.get(4)).toBe(8);
+        expect(value.get(4)).toBe(8);
+        expect(made).toEqual([4, 4]);
+        expect(value.get(5)).toBe(10);
+    });
+
+    it('a derived value releases only what it made', () => {
+        const release = vi.fn();
+        const value = new Derived<number | null>(() => null, release);
+        value.get();
+        value.release();
+        expect(release).not.toHaveBeenCalled();
     });
 
     it('renderOrigin() reads the origin, which moves only when the origin does', () => {

@@ -12,7 +12,8 @@
  *          them has named its inputs by making it. Resources (meshes, materials, textures) carry revisions of their own
  *          (Revision.hpp); a source is for what is not a resource.
  *
- *          The SDK's sdk/src/render/derivedState.ts is the same model, for the state the SDK keeps.
+ *          Kept state uses Stamp for this, and only Stamp: inputs and tracked() are what it is made of. A key that folds many
+ *          inputs into one hash folds a source's revision(). The SDK's sdk/src/render/derivedState.ts is the same model.
  */
 #pragma once
 
@@ -122,5 +123,39 @@ inline void readInputs(const Inputs& inputs) {
     auto& stack = derived_detail::scopes();
     if (!stack.empty()) stack.back()->join(inputs);
 }
+
+/**
+ * @brief What something done rested on: content drawn into a kept target, bytes uploaded, objects made, a refusal remembered.
+ * @details take() does the work and records the sources it read; current() says whether it was taken and none has moved
+ *          since. Kept render state learns it is out of date this way and no other (tools/check-derived-state.mjs): the same
+ *          Stamp as the SDK's.
+ */
+class Stamp {
+public:
+    /// Does `done` and records what it read as what this now rests on.
+    template <typename Done>
+    void take(Done&& done) {
+        inputs_ = tracked(std::forward<Done>(done));
+        taken_ = true;
+    }
+    /// Records `source` as what this now rests on, for work that no call reading it was part of.
+    void takeSource(const Source& source) {
+        take([&] { readSource(source); });
+    }
+    /// Whether it was taken and none of what it rested on has moved since.
+    bool current() const { return taken_ && !inputs_.stale(); }
+    /// Forgets it: current() is false until it is taken again.
+    void clear() {
+        taken_ = false;
+        inputs_.clear();
+    }
+    /// The names of the sources that moved since it was taken.
+    std::vector<const char*> changed() const { return inputs_.changed(); }
+    const Inputs& inputs() const { return inputs_; }
+
+private:
+    Inputs inputs_;
+    bool taken_ = false;
+};
 
 }  // namespace esengine

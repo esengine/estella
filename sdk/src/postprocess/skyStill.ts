@@ -5,7 +5,8 @@
  * @brief A still sky baked into a 2048x1024 panorama an eighth per frame; live until complete.
  */
 import { Renderer, type RenderTargetHandle } from '../render/renderer';
-import { tracked, type Inputs } from '../render/derivedState';
+import { Derived, readSource } from '../render/derivedState';
+import { DeviceSource } from '../render/deviceSource';
 import { Material, type MaterialHandle, type ShaderHandle, type UniformValue } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
 import { stillSkyBake } from './customSky';
@@ -30,8 +31,6 @@ let sceneSun: StillSun | null = null;
 interface Baker {
     target: RenderTargetHandle;
     texture: number;
-    /** What the panorama was made from: it is drawn again on a new device. */
-    inputs: Inputs;
     material: MaterialHandle;
     shader: ShaderHandle;
     key: string;
@@ -44,7 +43,8 @@ interface SkyCache {
     frame: number;
     key: string;
     stable: boolean;
-    baker?: Baker;
+    /** The panorama's target and material, made again on a new device. */
+    baker?: Derived<Baker | null>;
 }
 
 const caches = new Map<string, SkyCache>();
@@ -68,10 +68,20 @@ export function noteSkyStillFrame(sun: StillSun | null = null): void {
 }
 
 function ready(cache: SkyCache, make: () => ShaderHandle): Baker | null {
-    let baker = cache.baker;
-    if (baker && baker.inputs.stale()) { cache.baker = undefined; baker = undefined; }
-    if (baker) return baker.failed ? null : baker;
-    const { value: target, inputs } = tracked(() => Renderer.createRenderTarget(SKY_STILL_WIDTH, SKY_STILL_HEIGHT, 2 | 4));
+    const baker = (cache.baker ??= new Derived<Baker | null>(() => makeBaker(make), releaseBaker)).get();
+    return baker && !baker.failed ? baker : null;
+}
+
+function releaseBaker(b: Baker): void {
+    Renderer.releaseRenderTarget(b.target);
+    getResourceManager()?.releaseTexture(b.texture);
+    Material.release(b.material);
+}
+
+function makeBaker(make: () => ShaderHandle): Baker | null {
+    // What is drawn into it lasts as long as the device does.
+    readSource(DeviceSource);
+    const target = Renderer.createRenderTarget(SKY_STILL_WIDTH, SKY_STILL_HEIGHT, 2 | 4);
     const id = target ? Renderer.getTargetTexture(target) : 0;
     const texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, SKY_STILL_WIDTH, SKY_STILL_HEIGHT) ?? 0 : 0;
     const shader = texture ? make() : 0;
@@ -79,9 +89,7 @@ function ready(cache: SkyCache, make: () => ShaderHandle): Baker | null {
         if (target) Renderer.releaseRenderTarget(target);
         return null;
     }
-    baker = { target, texture, inputs, material: Material.create({ shader }), shader, key: '', next: 0, last: 0, failed: false };
-    cache.baker = baker;
-    return baker;
+    return { target, texture, material: Material.create({ shader }), shader, key: '', next: 0, last: 0, failed: false };
 }
 
 function keyOf(sky: BlendedEffect): string {
@@ -186,7 +194,7 @@ export function applySkyStill(effects: Map<string, BlendedEffect>, selected?: St
 
 /** Lets the panoramas go: a device lost, an app shut down, a test. */
 export function resetSkyStill(): void {
-    for (const { baker } of caches.values()) if (baker?.target) Renderer.releaseRenderTarget(baker.target);
+    for (const { baker } of caches.values()) baker?.release();
     caches.clear();
     sceneSun = null;
 }

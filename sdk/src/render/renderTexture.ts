@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { Renderer, deviceGeneration, type RenderTargetHandle } from './renderer';
+import { Renderer, type RenderTargetHandle } from './renderer';
+import { deviceStamp } from './deviceSource';
+import type { Stamp } from './derivedState';
 import { getResourceManager } from '../wasm/resourceManager';
 import { warn } from '../util/logger';
 
@@ -41,8 +43,8 @@ export interface RenderTextureHandle {
     _depth: boolean;
     _floatColor?: boolean;
     _filter: 'nearest' | 'linear';
-    /** The device generation its pixels were drawn on — see {@link RenderTexture.contentLost}. */
-    _generation: number;
+    /** @internal The device its pixels were drawn on — see {@link RenderTexture.contentLost}. */
+    _drawn: Stamp;
 }
 
 /**
@@ -86,7 +88,7 @@ export const RenderTexture = {
             _depth: depth,
             _floatColor: options.floatColor,
             _filter: linear ? 'linear' : 'nearest',
-            _generation: deviceGeneration(),
+            _drawn: deviceStamp(),
         };
     },
 
@@ -124,11 +126,11 @@ export const RenderTexture = {
      * (a minimap, a baked mask) does. Pair it with `onDeviceRestored`.
      */
     contentLost(rt: RenderTextureHandle): boolean {
-        return rt._generation !== deviceGeneration();
+        return rt._drawn?.current() !== true;
     },
 
     /** Says the target has been drawn again, which is what clears {@link contentLost}. */
     contentDrawn(rt: RenderTextureHandle): void {
-        rt._generation = deviceGeneration();
+        rt._drawn = deviceStamp();
     },
 };

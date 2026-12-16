@@ -17,7 +17,9 @@ import {
 import { Assets, type AssetsData } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats, shaderDeclaresUniform } from '../render/material';
-import { DeviceStatus, Renderer, canCancelMaterialBakes, cancelMaterialBakesFor, deviceGeneration, getDeviceStatus, type RenderTargetHandle } from '../render/renderer';
+import { DeviceStatus, Renderer, canCancelMaterialBakes, cancelMaterialBakesFor, getDeviceStatus, type RenderTargetHandle } from '../render/renderer';
+import { DeviceSource, deviceStamp } from '../render/deviceSource';
+import { Derived, readSource, type Stamp } from '../render/derivedState';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup, isShaderWarming } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
@@ -73,7 +75,7 @@ import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
 import { createPageAtlases, releasePageAtlases, type PageAtlases } from './atlases';
-import { currentPageDrawFailure, pagesOutlivedDevice, type PageDrawFailure } from './pageDevice';
+import { currentPageDrawFailure, pageDrawFailure, pagesOutlivedDevice, type PageDrawFailure } from './pageDevice';
 import { PageBaker, PageDrawPace, pageBakeFits, pageOverride, PAGE_BAKE_FIELD_LIMIT, type PageAsk, type PageDraws } from './pageBake';
 import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
 import { coversTerrainTiles, terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
@@ -329,7 +331,8 @@ interface TerrainDrawQuality {
 
 interface SurfaceAtlasReplacement {
     cache: SurfaceCache;
-    generation: number;
+    /** The device the replacement is being drawn on. */
+    on: Stamp;
     started: number;
     refused?: boolean;
 }
@@ -442,7 +445,7 @@ interface Built extends GroundLayerState {
     pageJoinsPending?: boolean;
     /** The atlases' render targets (heights, paint, then paint2), where pages can be drawn into them, and the device they were last whole on. */
     targets: RenderTargetHandle[];
-    atlasGeneration: number;
+    atlasMadeOn?: Stamp;
     /** Whether its pages were made on a whole device (pagesOutlivedDevice). */
     atlasWhole?: boolean;
     /** Who makes the pages now: the shader (pageBake.ts) or the CPU. A ground is made by one of them at a time. */
@@ -1185,7 +1188,7 @@ export class Terrains {
 export const TerrainsRes = /* @__PURE__ */ defineResource<Terrains>(/* @__PURE__ */ new Terrains(), 'Terrains');
 
 function terrainDrawFailure(built: Built): string | undefined {
-    return built.failure ?? (built.drawFailure && currentPageDrawFailure(built.drawFailure, deviceGeneration(), built.requestedAtlasSize));
+    return built.failure ?? (built.drawFailure && currentPageDrawFailure(built.drawFailure, built.requestedAtlasSize));
 }
 
 function terrainOrigin(world: World, entity: Entity): Vec3 | null {
@@ -1296,7 +1299,12 @@ async function windowOf(provider: TerrainProvider, data: TerrainData, cx: number
 
 export class TerrainPlugin implements Plugin {
     private readonly ownerWatches_ = new WeakMap<App, () => void>();
-    private surfaceTextureLimit_: { generation: number; size: number } | undefined;
+    /** The largest texture side the device takes, asked once per device. */
+    private readonly surfaceTextureLimit_ = new Derived<number, App>((app) => {
+        readSource(DeviceSource);
+        const gl = app.wasmModule?.GL?.currentContext?.GLctx;
+        return gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : Infinity;
+    });
     private readonly splineMeshes = new LandscapeRenderer();
     private readonly placementTracker_ = new NodePlacementTracker();
     name = 'terrain';
@@ -1412,7 +1420,7 @@ export class TerrainPlugin implements Plugin {
                         active: drawRoot === undefined || active, drawRoot, previousDraw, drawQuality, paintTargets,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
                         paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, mappedOcclusion: false, separateAreaMaps: false,
-                        baked: null, surfaceOn: false, surfaceGen: 0, targets: [], atlasGeneration: 0, pageDrawFrame: 0,
+                        baked: null, surfaceOn: false, surfaceGen: 0, targets: [], pageDrawFrame: 0,
                     };
                     terrains.built_.set(entity, built);
                     if (keepSource) {
@@ -1717,7 +1725,7 @@ export class TerrainPlugin implements Plugin {
     private async prepare(app: App, built: Built): Promise<void> {
         if (built.pending || getDeviceStatus() !== DeviceStatus.Live || terrainDrawFailure(built)) return;
         built.pending = true;
-        const epoch = built.epoch, generation = deviceGeneration();
+        const epoch = built.epoch, started = deviceStamp();
         let assets: AssetsData | undefined;
         let mesh = 0, instance = 0;
         let atlases: PageAtlases | undefined;
@@ -1725,7 +1733,7 @@ export class TerrainPlugin implements Plugin {
         try {
             const layered = (built.data.layers?.length ?? 0) > 0;
             const material = built.data.material || (layered ? await this.stockLayers(app) : await this.stock(app));
-            if (built.epoch !== epoch || deviceGeneration() !== generation || getDeviceStatus() !== DeviceStatus.Live) return;
+            if (built.epoch !== epoch || !started.current() || getDeviceStatus() !== DeviceStatus.Live) return;
             if (!material) throw new Error('the engine refused the terrain material');
             assets = app.getResource(Assets);
             mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS));
@@ -1779,10 +1787,10 @@ export class TerrainPlugin implements Plugin {
             set('u_patchCells', PATCH_CELLS);
             const sharedHeightRange = pageRanges ? undefined : pageHeightRange(built.source!);
             Object.assign(built, { mesh, instance, table, heights, paint, paint2, pageRanges, sharedHeightRange, pageJoins, pairedPaint,
-                arrays, targets: atlases.targets, atlasGeneration: generation, atlasWhole: true, drawFailure: undefined });
+                arrays, targets: atlases.targets, atlasMadeOn: started, atlasWhole: true, drawFailure: undefined });
         } catch (e) {
             if (built.epoch === epoch) {
-                built.drawFailure = { generation, size: built.requestedAtlasSize, reason: e instanceof Error ? e.message : String(e) };
+                built.drawFailure = pageDrawFailure(built.requestedAtlasSize, e);
                 log.warn('terrain', 'preparing the terrain draw failed', e);
             }
         } finally {
@@ -2032,7 +2040,7 @@ export class TerrainPlugin implements Plugin {
         const tree = fitted.tree;
         // A lost device hands a render target back blank, and tells no one; and the pages made before it is whole are made from
         // sources not yet back.
-        if (built.targets.length > 0 && pagesOutlivedDevice(built, deviceGeneration(), getDeviceStatus() === DeviceStatus.Live)) forgetPages(built);
+        if (built.targets.length > 0 && pagesOutlivedDevice(built, getDeviceStatus() === DeviceStatus.Live)) forgetPages(built);
         table.tick();
         const previousCut = built.pageCut?.lastDrawn;
         let drawn = this.visiblePages(built, fitted.nodes, tree);
@@ -2281,11 +2289,10 @@ export class TerrainPlugin implements Plugin {
             return this.bakeSurfacePages(app, built, active, requests, shader, delta);
         }
 
-        const generation = deviceGeneration();
         let replacement = built.surfaceReplacement;
-        if (!replacement || replacement.generation !== generation || !matches(replacement.cache)) {
+        if (!replacement || !replacement.on.current() || !matches(replacement.cache)) {
             this.clearSurfaceReplacement(app, built);
-            replacement = { cache: new SurfaceCache(texels, perRow, rows), generation, started: built.pageDrawFrame };
+            replacement = { cache: new SurfaceCache(texels, perRow, rows), on: deviceStamp(), started: built.pageDrawFrame };
             built.surfaceReplacement = replacement;
         }
         if (!replacement.refused) {
@@ -2338,12 +2345,7 @@ export class TerrainPlugin implements Plugin {
     }
 
     private surfaceTextureLimit(app: App): number {
-        const generation = deviceGeneration();
-        if (this.surfaceTextureLimit_?.generation !== generation) {
-            const gl = app.wasmModule?.GL?.currentContext?.GLctx;
-            this.surfaceTextureLimit_ = { generation, size: gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : Infinity };
-        }
-        return this.surfaceTextureLimit_.size;
+        return this.surfaceTextureLimit_.get(app);
     }
 
     private surfaceRequests(built: Built, drawn: ReadonlyMap<string, TerrainNode>, eyeX: number, eyeZ: number, materialSource: string,

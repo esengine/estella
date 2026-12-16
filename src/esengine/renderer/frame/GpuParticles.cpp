@@ -979,7 +979,7 @@ void GpuParticles::snapshot() {
             slot.snapshotSteps = slot.requestedSteps;
             continue;
         }
-        if (slot.steps == slot.snapshotSteps || slot.state == BufferHandle::Invalid || slot.generation != device_.deviceGeneration()) continue;
+        if (slot.steps == slot.snapshotSteps || slot.state == BufferHandle::Invalid || !slot.written.current()) continue;
         // Settled (no step last frame: what is copied is what is drawn), or long enough since the last copy while it moves.
         const bool settled = slot.lastStepFrame + 1 < frame_;
         if (!settled && frame_ < slot.lastSnapshotFrame + kSnapshotEveryFrames) continue;
@@ -1000,9 +1000,9 @@ void GpuParticles::snapshot() {
 }
 
 bool GpuParticles::restore(Slot& slot) {
-    const u64 generation = device_.deviceGeneration();
-    if (slot.generation == generation) return false;
-    slot.generation = generation;
+    if (slot.written.current()) return false;
+    // From here the state belongs to the new device, with or without a copy to put back.
+    slot.written.takeSource(device_.deviceSource());
     // A copy asked for on the device before belongs to it.
     if (slot.snapshotReadback != ReadbackHandle::Invalid) {
         device_.discardReadback(slot.snapshotReadback);
@@ -1022,10 +1022,12 @@ GpuParticles::Slot* GpuParticles::ensureSlot(Entity entity, u32 capacity) {
     if (slot.state != BufferHandle::Invalid && slot.capacity == capacity) return &slot;
     freeSlot(slot);
     // Zeroed by the device: age 0 of lifetime 0 is a dead particle, and a zero instance has no size to draw.
-    slot.state = device_.createBuffer({GfxBufferUsage::Storage, capacity * kStateBytes, false}, GfxContent::transient(), nullptr);
-    slot.instances = device_.createBuffer({GfxBufferUsage::Storage, capacity * kInstanceBytes, false}, GfxContent::transient(), nullptr);
-    // A vertex stage cannot write where it reads: the step goes from one state buffer to the other.
-    if (feedback()) slot.stateNext = device_.createBuffer({GfxBufferUsage::Storage, capacity * kStateBytes, false}, GfxContent::transient(), nullptr);
+    slot.written.take([&] {
+        slot.state = device_.createBuffer({GfxBufferUsage::Storage, capacity * kStateBytes, false}, GfxContent::transient(), nullptr);
+        slot.instances = device_.createBuffer({GfxBufferUsage::Storage, capacity * kInstanceBytes, false}, GfxContent::transient(), nullptr);
+        // A vertex stage cannot write where it reads: the step goes from one state buffer to the other.
+        if (feedback()) slot.stateNext = device_.createBuffer({GfxBufferUsage::Storage, capacity * kStateBytes, false}, GfxContent::transient(), nullptr);
+    });
     if (slot.state == BufferHandle::Invalid || slot.instances == BufferHandle::Invalid
         || (feedback() && slot.stateNext == BufferHandle::Invalid)) {
         ES_LOG_ERROR("GpuParticles: could not allocate {} particles", capacity);
@@ -1035,7 +1037,6 @@ GpuParticles::Slot* GpuParticles::ensureSlot(Entity entity, u32 capacity) {
     }
     slot.capacity = capacity;
     slot.lastUsed = frame_;
-    slot.generation = device_.deviceGeneration();
     return &slot;
 }
 

@@ -1465,7 +1465,7 @@ const MeshPlugin::ClusterCut* MeshPlugin::clusterCut(RenderCollectContext& colle
     }
 
     const bool stored = cut.buffer != BufferHandle::Invalid && cut.mesh == &mesh && cut.meshRevision == mesh.revision
-        && !cut.written.stale();
+        && cut.written.current();
     if (stored && cut.picked && cut.eye.position == eye.position && cut.eye.scale == eye.scale
         && cut.eye.threshold == eye.threshold && cut.eye.flat == eye.flat) {
         return &cut;
@@ -1476,9 +1476,9 @@ const MeshPlugin::ClusterCut* MeshPlugin::clusterCut(RenderCollectContext& colle
     if (!stored || signature != cut.signature || indexCount != cut.indexCount) {
         lod::assembleCut(hierarchy, cluster_picked_, mesh.arenaFirstVertex, cluster_indices_);
         const u32 bytes = indexCount * static_cast<u32>(sizeof(u32));
-        const bool current = cut.buffer != BufferHandle::Invalid && !cut.written.stale() && indexCount <= cut.capacity;
+        const bool current = cut.buffer != BufferHandle::Invalid && cut.written.current() && indexCount <= cut.capacity;
         bool made = true;
-        cut.written = tracked([&] {
+        cut.written.take([&] {
             if (current) {
                 device.updateBuffer(cut.buffer, 0, cluster_indices_.data(), bytes);
             } else {

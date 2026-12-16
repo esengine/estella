@@ -10,6 +10,7 @@ import { RenderTexture } from '../src/render/renderTexture';
 import {
     impostorDecode, impostorEncode, impostorFrameDirection, impostorPictureUp, impostorKindKey, lookRotation, impostorPlugin, ImpostorAtlasesRes,
 } from '../src/render/impostor';
+import { deviceStamp, setDeviceGenerationReader } from '../src/render/deviceSource';
 
 const near = (a: number[], b: number[], eps = 1e-5): boolean => a.every((v, i) => Math.abs(v - b[i]!) < eps);
 const rotate = (q: { w: number; x: number; y: number; z: number }, v: number[]): number[] => {
@@ -78,7 +79,7 @@ it.each([true, false])('keeps a shared atlas until its last user changes or leav
     const assign = vi.fn();
     Object.assign(module, { renderer_setImpostorAtlas: assign });
     const create = vi.spyOn(RenderTexture, 'create').mockImplementation(options => ({
-        target: 7, textureId: 12, _generation: renderer.deviceGeneration(), width: options.width, height: options.height,
+        target: 7, textureId: 12, _drawn: deviceStamp(), width: options.width, height: options.height,
     } as ReturnType<typeof RenderTexture.create>));
     const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
     try {
@@ -121,7 +122,7 @@ it('keeps failed targets off screen and lets other kinds bake before retrying', 
     const assign = vi.fn();
     Object.assign(module, { renderer_setImpostorAtlas: assign });
     const target = (id: number, textureId: number) => ({
-        target: id, textureId, _generation: renderer.deviceGeneration(),
+        target: id, textureId, _drawn: deviceStamp(),
     } as ReturnType<typeof RenderTexture.create>);
     const create = vi.spyOn(RenderTexture, 'create')
         .mockReturnValueOnce(target(0, 0))
@@ -162,9 +163,10 @@ it('waits for two fresh frames when a device rebuild interrupts the bake', async
     ensureBuiltinComponentsRegistered();
     const assign = vi.fn();
     Object.assign(module, { renderer_setImpostorAtlas: assign });
-    const generation = vi.spyOn(renderer, 'deviceGeneration').mockReturnValue(1);
+    let generation = 1;
+    setDeviceGenerationReader(() => generation);
     const create = vi.spyOn(RenderTexture, 'create').mockReturnValue({
-        target: 5, textureId: 6, _generation: 1,
+        target: 5, textureId: 6, _drawn: deviceStamp(),
     } as ReturnType<typeof RenderTexture.create>);
     try {
         app.insertResource(Assets, { readMeshData: async () => ({
@@ -176,7 +178,7 @@ it('waits for two fresh frames when a device rebuild interrupts the bake', async
         app.world.insert(e, Impostor, { enabled: true, frames: 2 });
         await app.tick(1 / 60);
         await app.tick(1 / 60);
-        generation.mockReturnValue(2);
+        generation = 2;
         await app.tick(1 / 60);
         await app.tick(1 / 60);
         expect(assign).not.toHaveBeenCalled();
@@ -185,7 +187,7 @@ it('waits for two fresh frames when a device rebuild interrupts the bake', async
         expect(assign).toHaveBeenCalledWith(e, 6, 2);
         expect([...app.world.getEntitiesWithComponents([Camera])]).toHaveLength(0);
     } finally {
-        generation.mockRestore();
+        setDeviceGenerationReader(() => 0);
         create.mockRestore();
     }
 });
@@ -200,7 +202,7 @@ it('skips unchanged atlas inputs but follows SDK writes, native revisions and me
     Object.assign(app.world.getCppRegistry()!, { componentTypeId: (name: string) =>
         name === 'Impostor' ? 1 : name === 'MeshRenderer' ? 2 : -1 });
     const create = vi.spyOn(RenderTexture, 'create').mockImplementation(() => ({
-        target: 7, textureId: 12, _generation: renderer.deviceGeneration(),
+        target: 7, textureId: 12, _drawn: deviceStamp(),
     } as ReturnType<typeof RenderTexture.create>));
     const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
     const reads = vi.spyOn(app.world, 'get');

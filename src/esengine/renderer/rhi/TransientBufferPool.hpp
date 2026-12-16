@@ -129,7 +129,7 @@ private:
         u32 texture_rows = 0;  ///< Rows the texture currently holds.
         std::vector<u8> texture_mirror;
         u32 mirror_rows = 0;
-        u64 mirror_generation = 0;
+        Stamp mirror_on;  ///< the device the texture holds the mirror's rows on
         bool mirror_in_staging = false;  ///< The uploaded active rows still live in vertex_staging.
         std::vector<MeshRowKey> staged_keys;
         std::vector<MeshRowKey> mirror_keys;
@@ -143,7 +143,7 @@ private:
         u32 index_write_pos = 0;
         u32 quad_index_prefix = 0;      ///< Staging indices that follow the four-vertex pattern from zero.
         u32 uploaded_index_prefix = 0;  ///< Staging indices also resident in the EBO.
-        u64 index_device_generation = 0;
+        Stamp index_on;  ///< the device the EBO holds the uploaded prefix on
         u32 vbo_capacity = 0;
         u32 ebo_capacity = 0;
     };

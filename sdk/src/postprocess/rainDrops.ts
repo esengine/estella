@@ -16,8 +16,8 @@ import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../as
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 import { BlendMode } from '../render/blend';
-import { DeviceSource } from '../render/renderer';
-import { readSource, tracked, type Inputs } from '../render/derivedState';
+import { DeviceSource } from '../render/deviceSource';
+import { Stamp } from '../render/derivedState';
 import { periodicRenderPhase, submittedRenderOrigin } from '../render/renderOrigin';
 import { engineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { getResourceManager } from '../wasm/resourceManager';
@@ -465,7 +465,7 @@ export class RainCover {
 export function rainDropsSystem(app: App) {
     let shader: ShaderHandle = 0, mesh = 0, failed = false;
     // The device the mesh and the cover's wrapper were made on.
-    let device: Inputs | null = null;
+    const device = new Stamp();
     const cover = new RainCover();
     const layers: Layer[] = [
         { name: 'Rain', material: 0, entity: 0 as Entity, coverRevision: -1 },
@@ -491,9 +491,9 @@ export function rainDropsSystem(app: App) {
             ? { intensity: drops.intensity, velocity: drops.velocity, ring: precipitationRing((name) => rain!.effect.uniforms.get(name)) }
             : null);
         if (!rain || !falls.some(drawsPrecipitation)) { layers.forEach(letGo); return; }
-        if (device?.stale() !== false) {
+        if (!device.current()) {
             // A lost device took the mesh and the cover's wrapper with it.
-            device = tracked(() => readSource(DeviceSource)).inputs;
+            device.takeSources(DeviceSource);
             layers.forEach(letGo);
             mesh = 0;
             cover.resetDevice();
@@ -573,7 +573,7 @@ export function rainDropsSystem(app: App) {
     return {
         system,
         dispose: () => {
-            if (device?.stale() !== false) cover.resetDevice();
+            if (!device.current()) cover.resetDevice();
             cover.dispose();
         },
     };

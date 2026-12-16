@@ -12,7 +12,9 @@ import { Time } from '../ecs/resource';
 import { worldUnitsPerMeter } from '../ecs/worldUnits';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
-import { Renderer, deviceGeneration } from '../render/renderer';
+import { Renderer } from '../render/renderer';
+import { DeviceSource } from '../render/deviceSource';
+import { Stamp } from '../render/derivedState';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { periodicRenderPhase } from '../render/renderOrigin';
 import { PERIODIC_NOISE2D_CELLS, PERIODIC_NOISE2D_GLSL } from '../render/shaderLib';
@@ -311,7 +313,9 @@ export function wetGroundSystem(app: App) {
     let api: PostProcessAPI | null = null;
     let scene: SceneContext | null = null;
     let world: symbol | undefined;
-    let generation = -1, warned = false;
+    let warned = false;
+    // The device the map and the cover's wrapper were made on.
+    const device = new Stamp();
     let wetLeft = 0, waterLeft = 0;
     // The map was let go because the ground had dried out: when rain comes back it starts from dry ground, not from settled weather.
     let driedOut = false;
@@ -326,9 +330,8 @@ export function wetGroundSystem(app: App) {
         const name = scenes?.getActive();
         const nextScene = name ? scenes?.getScene(name) ?? null : null;
         const nextWorld = app.world.entityLifetime;
-        const nextGeneration = deviceGeneration();
-        if (nextGeneration !== generation) {
-            generation = nextGeneration;
+        if (!device.current()) {
+            device.takeSources(DeviceSource);
             map.release();
             cover.resetDevice();
             if (api) setWetGround(api, null);

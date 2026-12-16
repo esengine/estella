@@ -19,7 +19,8 @@ import { Assets } from '../asset/AssetPlugin';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { RENDER_PASS_DATA, RenderTexture, type RenderTextureHandle } from './renderTexture';
 import { setCameraClearColor } from '../camera/cameraClear';
-import { deviceGeneration, DeviceStatus, getDeviceStatus } from './renderer';
+import { DeviceStatus, getDeviceStatus } from './renderer';
+import { deviceStamp } from './deviceSource';
 import { pendingShaders } from './shaderWarmup';
 import type { Entity } from '../types';
 import type { ImpostorData } from '../ecs/component.generated';
@@ -121,7 +122,7 @@ export function impostorKindKey(mr: MeshRendererData, imp: ImpostorData): string
 
 // The query owns active membership (including disabled ancestors). Its array
 // can stay the same across field edits, so also check both producers of writes.
-function atlasInputs(app: App, def: AnyComponentDef, members: readonly Entity[], generation: number) {
+function atlasInputs(app: App, def: AnyComponentDef, members: readonly Entity[]) {
     const world = app.world, registry = world.getCppRegistry(), api = engineApi(app);
     if (!isBuiltinComponent(def) || !registry?.componentTypeId || !api?.registry_componentMutationRevision) return;
     const meshType = registry.componentTypeId(MeshRenderer._cppName);
@@ -137,7 +138,7 @@ function atlasInputs(app: App, def: AnyComponentDef, members: readonly Entity[],
     const sdk = Math.max(world.mutationRevision(MeshRenderer, 'write'), world.mutationRevision(MeshRenderer, 'topology'),
         world.mutationRevision(def, 'write'), world.mutationRevision(def, 'topology'),
         world.mutationRevision(RuntimeOnly, 'topology'));
-    return { registry, members, generation, native, sdk };
+    return { registry, members, on: deviceStamp(), native, sdk };
 }
 
 /** @experimental */
@@ -261,13 +262,12 @@ export class ImpostorPlugin implements Plugin {
             // Pictures set up two frames ago have been drawn: the cameras go, and the atlas is the kind's. Not while a shader compiles,
             // when the draws it is for are left out or stood in for: the atlas is taken once, so the cameras stay until it is done.
             if (state.kinds.size && getDeviceStatus() !== DeviceStatus.Live) return;
-            const generation = state.kinds.size ? deviceGeneration() : 0;
             for (const [key, until] of retryAfter) if (frame >= until) retryAfter.delete(key);
             const members = world.getEntitiesWithComponents([def, MeshRenderer]);
             const inputs = !busy && !retryAfter.size && members.length
-                ? atlasInputs(app, def, members, generation) : undefined;
+                ? atlasInputs(app, def, members) : undefined;
             if (inputs && settled && inputs.registry === settled.registry && members === settled.members
-                && generation === settled.generation) {
+                && settled.on.current()) {
                 if (inputs.native === settled.native && inputs.sdk === settled.sdk) return;
                 if (onlyOtherMeshesChanged(def)) {
                     settled = inputs;
@@ -284,9 +284,9 @@ export class ImpostorPlugin implements Plugin {
                 if (kind.ready || kind.since < 0) continue;
                 // A rebuild keeps the handle but loses the pixels. Give an
                 // interrupted bake two fresh frames on the restored device.
-                if (kind.target && kind.target._generation !== generation) {
+                if (kind.target && RenderTexture.contentLost(kind.target)) {
                     kind.since = frame;
-                    kind.target._generation = generation;
+                    RenderTexture.contentDrawn(kind.target);
                 }
                 if (compiling) kind.since = frame;
                 else if (frame - kind.since >= 2) finish(kind);
@@ -305,7 +305,7 @@ export class ImpostorPlugin implements Plugin {
                 }
                 // Drop empty restored atlases through the usual detach/release
                 // path. The next pass rebakes one kind at a time.
-                if (!kind.ready || kind.target?._generation !== generation) continue;
+                if (!kind.ready || !kind.target || RenderTexture.contentLost(kind.target)) continue;
                 // Leave the mesh visible while a replacement atlas is baking.
                 seen.add(e);
                 used.add(kind);

@@ -113,7 +113,7 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
         bool trusted = !moving;
         u64 key = hash::combineWords(hash::kFnv64Offset, &projection, sizeof(projection));
         key = hash::combine(key, device_.geometryWrites());
-        key = hash::combine(key, device_.deviceGeneration());
+        key = hash::combine(key, device_.deviceSource().revision());
         key = hash::combine(key, resource_manager_.meshesRevision());
         if (trusted) {
             ES_PROFILE_SCOPE("render.water.receivers.records");

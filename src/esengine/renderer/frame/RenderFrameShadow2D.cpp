@@ -322,7 +322,7 @@ void RenderFrame::releaseShadow2DResources() {
         if (mask.vbo != BufferHandle::Invalid) device_.deleteBuffer(mask.vbo);
         mask.vbo = BufferHandle::Invalid;
         mask.vboBytes = 0;
-        mask.uploaded = false;
+        mask.upload.clear();
         mask.built = false;
     }
     if (shadow_2d_layout_ != VertexLayoutHandle::Invalid) device_.deleteVertexLayout(shadow_2d_layout_);
@@ -781,7 +781,7 @@ void RenderFrame::executeShadow2DPass(u32 maskIndex) {
     const u32 bytes = static_cast<u32>(mask.vertices.size() * sizeof(f32));
     if (mask.vbo == BufferHandle::Invalid || bytes > mask.vboBytes) {
         if (mask.vbo != BufferHandle::Invalid) device_.deleteBuffer(mask.vbo);
-        mask.uploaded = false;
+        mask.upload.clear();
         // Grown in steps rather than to the exact size: the geometry follows how many
         // lights are moving, and a re-create every frame is a re-create every frame.
         mask.vboBytes = std::max(bytes * 2u, 4096u);
@@ -790,9 +790,8 @@ void RenderFrame::executeShadow2DPass(u32 maskIndex) {
         if (mask.vbo == BufferHandle::Invalid) return;
     }
     // Geometry the buffer already holds, on the device it was written to, is not written again.
-    if (rebuilt || !mask.uploaded || mask.upload.stale()) {
-        mask.upload = tracked([&] { device_.updateBuffer(mask.vbo, 0, mask.vertices.data(), bytes); });
-        mask.uploaded = true;
+    if (rebuilt || !mask.upload.current()) {
+        mask.upload.take([&] { device_.updateBuffer(mask.vbo, 0, mask.vertices.data(), bytes); });
     }
 
     Shader* shader = resource_manager_.getShader(shadow_2d_shader_);

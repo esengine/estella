@@ -448,7 +448,6 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
         if (parallax.x == 1.0f && parallax.y == 1.0f && layerCache.movingUntil <= collect_serial_ && buffers.device().isDeviceUsable()) {
             GfxDevice& device = buffers.device();
             device_ = &device;
-            const u64 generation = device.deviceGeneration();
             const i32 firstStrip = static_cast<i32>(std::floor(static_cast<f32>(minCX) / static_cast<f32>(STRIP_CHUNKS)));
             const i32 lastStrip = static_cast<i32>(std::floor(static_cast<f32>(maxCX - 1) / static_cast<f32>(STRIP_CHUNKS)));
             const VertexLayoutHandle batchLayout = buffers.layoutHandle(LayoutId::Batch);
@@ -470,7 +469,7 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
                 };
                 const auto refresh = [&](Strip& strip, i32 cxBegin, i32 width, u64 stamp, u32 chunkCount) {
                     const bool current = strip.built && strip.stamp == stamp && strip.chunkCount == chunkCount
-                        && strip.placement == place && strip.deviceGeneration == generation && strip.slots.size() == slots.size();
+                        && strip.placement == place && strip.madeOn.current() && strip.slots.size() == slots.size();
                     if (!current) {
                         releaseStrip(strip);
                         strip.slots.assign(slots.size(), StripSlot{});
@@ -518,7 +517,7 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
                         strip.placement = place;
                         strip.stamp = stamp;
                         strip.chunkCount = chunkCount;
-                        strip.deviceGeneration = generation;
+                        strip.madeOn.takeSource(device.deviceSource());
                         strip.built = true;
                     }
                     visible_strips_scratch_.push_back(&strip);

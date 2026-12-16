@@ -49,6 +49,19 @@ int main() {
         CHECK(reused.reads(inner), "and kept state used again passes on what it was made from");
     }
     {
+        Counter a("a");
+        Stamp stamp;
+        CHECK(!stamp.current(), "a stamp never taken is not current");
+        stamp.takeSource(a);
+        CHECK(stamp.current(), "taken, it is current");
+        a.value++;
+        CHECK(!stamp.current(), "and not once what it rested on moves");
+        stamp.take([&] { readSource(a); });
+        CHECK(stamp.current(), "taken again, current again");
+        stamp.clear();
+        CHECK(!stamp.current(), "cleared, it is not current");
+    }
+    {
         setRenderOrigin(glm::dvec3(0.0));
         const Inputs made = tracked([&] { (void)renderOrigin(); });
         CHECK(made.reads(renderOriginSource()), "renderOrigin() reads the origin");

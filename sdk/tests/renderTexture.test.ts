@@ -19,6 +19,12 @@ import { RenderTexture } from '../src/render/renderTexture';
 import { Renderer } from '../src/render/renderer';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 import type { CppResourceManager } from '../src/wasm';
+import { deviceStamp, setDeviceGenerationReader } from '../src/render/deviceSource';
+import { deviceStamp, setDeviceGenerationReader } from '../src/render/deviceSource';
+import { Stamp } from '../src/render/derivedState';
+
+// The device source reads the generation the mocked renderer reports.
+setDeviceGenerationReader(() => generation);
 
 describe('RenderTexture', () => {
     beforeEach(() => {
@@ -64,7 +70,7 @@ describe('RenderTexture', () => {
                 height: 512,
                 _depth: true,
                 _filter: 'nearest',
-                _generation: generation,
+                _drawn: expect.any(Stamp),
             });
         });
 
@@ -108,7 +114,7 @@ describe('RenderTexture', () => {
                 return 2;
             });
 
-            const rt = { target: 1, _handle: 1, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _generation: generation };
+            const rt = { target: 1, _handle: 1, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _drawn: deviceStamp() };
             RenderTexture.resize(rt, 512, 512);
 
             expect(callOrder).toEqual(['release', 'create']);
@@ -119,7 +125,7 @@ describe('RenderTexture', () => {
             (Renderer.createRenderTarget as ReturnType<typeof vi.fn>).mockReturnValue(5);
             (Renderer.getTargetTexture as ReturnType<typeof vi.fn>).mockReturnValue(500);
 
-            const rt = { target: 1, _handle: 1, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _generation: generation };
+            const rt = { target: 1, _handle: 1, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _drawn: deviceStamp() };
             const resized = RenderTexture.resize(rt, 1024, 768);
 
             expect(resized).toEqual({
@@ -130,18 +136,18 @@ describe('RenderTexture', () => {
                 height: 768,
                 _depth: true,
                 _filter: 'nearest',
-                _generation: generation,
+                _drawn: expect.any(Stamp),
             });
         });
 
         it('preserves depth=false and filter=linear through resize', () => {
-            const rt = { target: 1, _handle: 1, textureId: 100, texture: 0, width: 64, height: 64, _depth: false, _filter: 'linear' as const, _generation: generation };
+            const rt = { target: 1, _handle: 1, textureId: 100, texture: 0, width: 64, height: 64, _depth: false, _filter: 'linear' as const, _drawn: deviceStamp() };
             RenderTexture.resize(rt, 128, 128);
             expect(Renderer.createRenderTarget).toHaveBeenCalledWith(128, 128, 2);
         });
 
         it('preserves depth=true and filter=nearest through resize', () => {
-            const rt = { target: 1, _handle: 1, textureId: 100, texture: 0, width: 64, height: 64, _depth: true, _filter: 'nearest' as const, _generation: generation };
+            const rt = { target: 1, _handle: 1, textureId: 100, texture: 0, width: 64, height: 64, _depth: true, _filter: 'nearest' as const, _drawn: deviceStamp() };
             RenderTexture.resize(rt, 128, 128);
             expect(Renderer.createRenderTarget).toHaveBeenCalledWith(128, 128, 1);
         });
@@ -190,7 +196,7 @@ describe('RenderTexture', () => {
             ['a data pass', { data: true }, 4],
         ] as const)('forwards the projection, target and flags for %s', (_label, options, flags) => {
             const vp = new Float32Array(16);
-            const rt = { target: 7, _handle: 7, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _generation: generation };
+            const rt = { target: 7, _handle: 7, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _drawn: deviceStamp() };
             RenderTexture.begin(rt, vp, options);
             expect(Renderer.begin).toHaveBeenCalledWith(vp, 7, flags);
         });
@@ -202,7 +208,7 @@ describe('RenderTexture', () => {
 
         it('passes arguments in correct order (viewProjection first, handle second)', () => {
             const vp = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-            const rt = { target: 3, _handle: 3, textureId: 100, texture: 0, width: 128, height: 128, _depth: true, _filter: 'nearest' as const, _generation: generation };
+            const rt = { target: 3, _handle: 3, textureId: 100, texture: 0, width: 128, height: 128, _depth: true, _filter: 'nearest' as const, _drawn: deviceStamp() };
             RenderTexture.begin(rt, vp);
 
             const call = (Renderer.begin as ReturnType<typeof vi.fn>).mock.calls[0];
@@ -213,14 +219,14 @@ describe('RenderTexture', () => {
 
     describe('getDepthTexture', () => {
         it('proxies to Renderer.getTargetDepthTexture with correct handle', () => {
-            const rt = { target: 9, _handle: 9, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _generation: generation };
+            const rt = { target: 9, _handle: 9, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _drawn: deviceStamp() };
             RenderTexture.getDepthTexture(rt);
             expect(Renderer.getTargetDepthTexture).toHaveBeenCalledWith(9);
         });
 
         it('returns the value from Renderer', () => {
             (Renderer.getTargetDepthTexture as ReturnType<typeof vi.fn>).mockReturnValue(999);
-            const rt = { target: 9, _handle: 9, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _generation: generation };
+            const rt = { target: 9, _handle: 9, textureId: 100, texture: 0, width: 256, height: 256, _depth: true, _filter: 'nearest' as const, _drawn: deviceStamp() };
             const result = RenderTexture.getDepthTexture(rt);
             expect(result).toBe(999);
         });
@@ -251,3 +257,6 @@ describe('RenderTexture', () => {
         });
     });
 });
+
+// The device source reads the generation the mocked renderer reports.
+setDeviceGenerationReader(() => generation);

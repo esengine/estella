@@ -8,7 +8,8 @@
  */
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { Renderer } from '../render/renderer';
-import { tracked, type Inputs } from '../render/derivedState';
+import { DeviceSource } from '../render/deviceSource';
+import { Derived, readSource, Stamp } from '../render/derivedState';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { nativeEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { captureTargetPixels, canCaptureTargetPixels } from '../render/framePixels';
@@ -190,6 +191,15 @@ export interface RippleCurrent { texture: number; origin: { x: number; y: number
 interface PackedRippleFrame { originX: number; originZ: number; limit: number; frame: number }
 interface RippleReadback extends PackedRippleFrame { heights: Float32Array }
 
+/** What a ripple grid's state lives in on one device. */
+interface RippleGpu {
+    shader: ShaderHandle;
+    states: [RenderTextureHandle, RenderTextureHandle];
+    pack: RenderTextureHandle | null;
+    dropTexture: number;
+    materials: [MaterialHandle, MaterialHandle];
+}
+
 /** The ripple grid on the GPU: one per water zone that keeps ripples. */
 export class GpuRipples {
     readonly n: number;
@@ -201,20 +211,19 @@ export class GpuRipples {
     originZ = 0;
     /** The most height a cell may hold either way (world units): disturbances that go on saturate here. */
     limit = 1;
-    private shader: ShaderHandle = 0;
-    private states: [RenderTextureHandle | null, RenderTextureHandle | null] = [null, null];
-    private materials: [MaterialHandle, MaterialHandle] = [0, 0];
-    private pack: RenderTextureHandle | null = null;
-    private dropTexture = 0;
+    private readonly gpu = new Derived<RippleGpu | null>(() => this.make(), (g) => this.free(g));
+    /** The targets and materials the state lives in now: new ones start still. */
+    private g: RippleGpu | null = null;
+    /** What the next make is asked of. */
+    private makeWith: { module: ESEngineModule | null; api: EngineApi | null } = { module: null, api: null };
     private dropBytes: Uint8Array;
     private drops: Drop[] = [];
     private current = 0;
     private carry = 0;
     private shiftI = 0;
     private shiftJ = 0;
-    /** What the state targets were made from: a new device makes them again, still. */
-    private inputs: Inputs | null = null;
-    private failed = false;
+    /** A refusal holds for the device it was made on. */
+    private readonly refused = new Stamp();
     private warned = false;
     /** The last height read back, and the window and limit it was packed with. */
     private readback: RippleReadback | null = null;
@@ -231,6 +240,12 @@ export class GpuRipples {
         this.dropBytes = new Uint8Array(MAX_RIPPLE_DROPS * DROP_TEXELS * 4);
     }
 
+    private get shader(): ShaderHandle { return this.g?.shader ?? 0; }
+    private get states(): readonly [RenderTextureHandle | null, RenderTextureHandle | null] { return this.g?.states ?? [null, null]; }
+    private get materials(): readonly [MaterialHandle, MaterialHandle] { return this.g?.materials ?? [0, 0]; }
+    private get pack(): RenderTextureHandle | null { return this.g?.pack ?? null; }
+    private get dropTexture(): number { return this.g?.dropTexture ?? 0; }
+
     /** The texture the Water shader reads: the state the last frame's passes ended on. 0 before the GPU holds one. */
     get texture(): number {
         return this.states[this.current]?.texture ?? 0;
@@ -243,7 +258,7 @@ export class GpuRipples {
 
     /** Whether the passes could be made on this device. */
     get usable(): boolean {
-        return !this.failed;
+        return !this.refused.current();
     }
 
     /** Centres the window on (x, z), in whole cells; the contents move with it on the next frame's inject pass. */
@@ -286,7 +301,7 @@ export class GpuRipples {
      * foam fading by `foamFade` a second. False where the device cannot run them.
      */
     update(module: ESEngineModule | null, dt: number, speed: number, damping: number, foamFade: number, current: RippleCurrent | null = null): boolean {
-        if (this.failed) return false;
+        if (this.refused.current()) return false;
         const api = module ?? nativeEngineApi();
         if (!this.ensure(module, api)) return false;
         // Water's dispersion at the pace `speed` sets (rippleKernel.ts), in substeps as long as the scheme stays stable at.
@@ -309,7 +324,7 @@ export class GpuRipples {
             if (ok) ok = this.pass([0, 0, 0, MODE_STEP], b);
         }
         if (ok && this.pack && canCaptureTargetPixels(api)) this.packAndRead(api, this.pack, b);
-        if (!ok) { this.failed = true; log.warn('water', 'ripples: the GPU passes could not be queued; the water keeps none'); }
+        if (!ok) { this.refused.takeSources(DeviceSource); log.warn('water', 'ripples: the GPU passes could not be queued; the water keeps none'); }
         return ok;
     }
 
@@ -318,7 +333,7 @@ export class GpuRipples {
      * False where it could not be queued.
      */
     copyInto(target: RenderTextureHandle, x: number): boolean {
-        if (this.failed || !this.shader || !target.target) return false;
+        if (this.refused.current() || !this.shader || !target.target) return false;
         const ticket = Renderer.bakeMaterial(this.materials[this.current], this.shader, target.target, x, 0, this.n, this.n,
             [x, 0, 0, MODE_COPY], [0, 1, this.limit, 1]);
         if (!ticket) return false;
@@ -327,17 +342,16 @@ export class GpuRipples {
     }
 
     release(): void {
-        for (const s of this.states) if (s) RenderTexture.release(s);
-        if (this.pack) RenderTexture.release(this.pack);
         if (this.packed?.ticket) void Renderer.bakeState(this.packed.ticket);
-        for (const m of this.materials) if (m) Material.release(m);
-        if (this.shader) Material.releaseShader(this.shader);
-        if (this.dropTexture) { withdrawTextureContent(this.dropTexture); getResourceManager()?.releaseTexture(this.dropTexture); }
-        this.states = [null, null];
-        this.pack = null;
-        this.inputs = null;
-        this.materials = [0, 0];
-        this.shader = this.dropTexture = 0;
+        this.gpu.release();
+        this.refused.clear();
+        this.forget();
+    }
+
+    /** Drops what was drawn into the targets now gone. */
+    private forget(): void {
+        this.g = null;
+        this.current = 0;
         this.readback = null;
         this.pending = null;
         this.packed = null;
@@ -345,32 +359,51 @@ export class GpuRipples {
 
     /** Makes the targets and materials, again after the device was lost (the ripples start still). */
     private ensure(module: ESEngineModule | null, api: EngineApi | null): boolean {
-        if (this.inputs?.stale()) this.release();
-        if (this.shader) return true;
-        this.shader = Material.compileShader(RIPPLE_SHADER);
-        const make = (floatColor: boolean) => RenderTexture.create({ width: this.n, height: this.n, depth: false, filter: floatColor ? 'linear' : 'nearest', floatColor });
-        this.inputs = tracked(() => {
-            this.states = [make(true), make(true)];
-            this.pack = this.readable && canCaptureTargetPixels(api) ? make(false) : null;
-        }).inputs;
-        const bytes = this.dropBytes;
-        this.dropTexture = createTextureFromPixels(module, { width: MAX_RIPPLE_DROPS * DROP_TEXELS, height: 1, pixels: bytes }, TextureContent.Retained, false,
-            { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
-        const drops = this.dropTexture;
-        if (drops) provideTextureContent(drops, () => { updateTextureSubregion(module, drops, 0, 0, MAX_RIPPLE_DROPS * DROP_TEXELS, 1, bytes); return true; });
-        if (!this.shader || !this.states[0]?.texture || !this.states[1]?.texture || !drops) {
-            this.failed = true;
+        this.makeWith = { module, api };
+        const g = this.gpu.get();
+        if (!g) {
+            this.forget();
+            this.refused.takeSources(DeviceSource);
             log.warn('water', 'ripples: this device cannot keep them on the GPU');
             return false;
         }
-        for (const i of [0, 1] as const) {
-            const m = Material.create({ shader: this.shader });
-            Material.setUniform(m, 'u_rippleState', Material.tex(this.states[i]!.texture));
-            Material.setUniform(m, 'u_rippleDrops', Material.tex(drops));
-            this.materials[i] = m;
+        if (g !== this.g) {
+            if (this.packed?.ticket) void Renderer.bakeState(this.packed.ticket);
+            this.forget();
+            this.g = g;
         }
-        this.current = 0;
         return true;
+    }
+
+    private make(): RippleGpu | null {
+        const { module, api } = this.makeWith;
+        // What is drawn into it lasts as long as the device does.
+        readSource(DeviceSource);
+        const shader = Material.compileShader(RIPPLE_SHADER);
+        const make = (floatColor: boolean) => RenderTexture.create({ width: this.n, height: this.n, depth: false, filter: floatColor ? 'linear' : 'nearest', floatColor });
+        const states: [RenderTextureHandle, RenderTextureHandle] = [make(true), make(true)];
+        const pack = this.readable && canCaptureTargetPixels(api) ? make(false) : null;
+        const bytes = this.dropBytes;
+        const drops = createTextureFromPixels(module, { width: MAX_RIPPLE_DROPS * DROP_TEXELS, height: 1, pixels: bytes }, TextureContent.Retained, false,
+            { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
+        if (drops) provideTextureContent(drops, () => { updateTextureSubregion(module, drops, 0, 0, MAX_RIPPLE_DROPS * DROP_TEXELS, 1, bytes); return true; });
+        const g: RippleGpu = { shader, states, pack, dropTexture: drops, materials: [0, 0] };
+        if (!shader || !states[0].texture || !states[1].texture || !drops) { this.free(g); return null; }
+        for (const i of [0, 1] as const) {
+            const m = Material.create({ shader });
+            Material.setUniform(m, 'u_rippleState', Material.tex(states[i].texture));
+            Material.setUniform(m, 'u_rippleDrops', Material.tex(drops));
+            g.materials[i] = m;
+        }
+        return g;
+    }
+
+    private free(g: RippleGpu): void {
+        for (const s of g.states) RenderTexture.release(s);
+        if (g.pack) RenderTexture.release(g.pack);
+        for (const m of g.materials) if (m) Material.release(m);
+        if (g.shader) Material.releaseShader(g.shader);
+        if (g.dropTexture) { withdrawTextureContent(g.dropTexture); getResourceManager()?.releaseTexture(g.dropTexture); }
     }
 
     /** Points both materials at the zone's current (or none) for this frame's passes. */
@@ -462,7 +495,7 @@ export class GpuRipples {
 
     private async capturePacked(api: EngineApi, pack: RenderTextureHandle, drawn: PackedRippleFrame): Promise<RippleReadback | null> {
         const pixels = await captureTargetPixels(api, pack.target, this.n, this.n);
-        if (!pixels || this.pack !== pack || this.inputs?.stale() !== false) return null;
+        if (!pixels || this.pack !== pack || this.gpu.stale()) return null;
         const heights = new Float32Array(this.n * this.n);
         for (let q = 0; q < heights.length; q++) {
             const code = pixels.rgba[q * 4]! * 256 + pixels.rgba[q * 4 + 1]!;
@@ -489,8 +522,9 @@ export class RippleAtlas {
     private target: RenderTextureHandle | null = null;
     private width = 0;
     private height = 0;
-    /** What the atlas target was made from. */
-    private inputs: Inputs | null = null;
+    private readonly made = new Derived<RenderTextureHandle | null, string>(
+        () => { readSource(DeviceSource); return RenderTexture.create({ width: this.width, height: this.height, depth: false, filter: 'linear', floatColor: true }); },
+        (target) => RenderTexture.release(target));
 
     /** The texture the grids were last copied into, 0 before any. */
     get texture(): number {
@@ -514,14 +548,9 @@ export class RippleAtlas {
     update(grids: readonly AtlasGrid[], reserved = 0, reservedHeight = 0): RippleRect[] | null {
         const width = reserved + grids.reduce((sum, g) => sum + g.n, 0), height = Math.max(reservedHeight, ...grids.map((g) => g.n));
         if (width === 0) return [];
-        if (!this.target || this.width !== width || this.height !== height || this.inputs?.stale() !== false) {
-            if (this.target) RenderTexture.release(this.target);
-            const made = tracked(() => RenderTexture.create({ width, height, depth: false, filter: 'linear', floatColor: true }));
-            this.target = made.value;
-            this.inputs = made.inputs;
-            this.width = width;
-            this.height = height;
-        }
+        this.width = width;
+        this.height = height;
+        this.target = this.made.get(`${width}x${height}`);
         if (!this.target?.target) return null;
         const rects: RippleRect[] = [];
         let x = reserved;
@@ -534,9 +563,8 @@ export class RippleAtlas {
     }
 
     release(): void {
-        if (this.target) RenderTexture.release(this.target);
+        this.made.release();
         this.target = null;
-        this.inputs = null;
         this.width = this.height = 0;
     }
 }

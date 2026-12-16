@@ -1544,16 +1544,16 @@ void engine_prepareMeshPrograms(u32 rowsPtr, u32 count, u32 outPtr) {
     // Bracketed: a generation or epoch that moved underneath means neither
     // reading describes the live renderer, so no claim is produced rather than
     // one assembled out of two different worlds.
-    const u64 generationBefore = g_device->deviceGeneration();
+    Stamp device;
+    device.takeSource(g_device->deviceSource());
     const u64 epochBefore = rc->programEpoch();
 
     const auto* rows = reinterpret_cast<const MeshDocumentRecord*>(static_cast<uintptr_t>(rowsPtr));
     const RenderPrewarmResult r = g_renderFrame->prewarmDocument(rows, count);
 
-    const u64 generationAfter = g_device->deviceGeneration();
     const u64 epochAfter = rc->programEpoch();
 
-    out[0] = (generationBefore == generationAfter && epochBefore == epochAfter) ? 1u : 0u;
+    out[0] = (device.current() && epochBefore == epochAfter) ? 1u : 0u;
     out[1] = r.asks;
     out[2] = r.compiles;
     out[3] = r.materialAsks;
@@ -1563,8 +1563,9 @@ void engine_prepareMeshPrograms(u32 rowsPtr, u32 count, u32 outPtr) {
     out[6] = static_cast<u32>(digest >> 32);
     out[7] = static_cast<u32>(epochAfter & 0xFFFFFFFFull);
     out[8] = static_cast<u32>(epochAfter >> 32);
-    out[9] = static_cast<u32>(generationAfter & 0xFFFFFFFFull);
-    out[10] = static_cast<u32>(generationAfter >> 32);
+    const u64 generation = g_device->deviceSource().revision();
+    out[9] = static_cast<u32>(generation & 0xFFFFFFFFull);
+    out[10] = static_cast<u32>(generation >> 32);
 }
 
 #ifdef ES_ENABLE_TEST_PROBES
@@ -1592,7 +1593,7 @@ static void writePrewarm(u32* out, const RenderPrewarmResult& r) {
     // Not a third truth in the stamp: the guard that says the two above were
     // read on one device. A generation that moved mid-derivation invalidates the
     // whole readying rather than being recorded alongside it.
-    const u64 generation = g_device ? g_device->deviceGeneration() : 0;
+    const u64 generation = g_device ? g_device->deviceSource().revision() : 0;
     out[13] = static_cast<u32>(generation & 0xFFFFFFFFull);
     out[14] = static_cast<u32>(generation >> 32);
 }
@@ -1636,7 +1637,7 @@ f64 renderer_programEpoch() {
 }
 
 f64 renderer_deviceGeneration() {
-    return g_device ? static_cast<f64>(g_device->deviceGeneration()) : 0.0;
+    return g_device ? static_cast<f64>(g_device->deviceSource().revision()) : 0.0;
 }
 
 void renderer_setClearColor(f32 r, f32 g, f32 b, f32 a) {

@@ -28,7 +28,7 @@ describe('what is counted as made while a program compiles', () => {
     let drawn = 0;
     beforeEach(() => {
         drawn = 0;
-        initResourceManager({ wrapDeviceTexture: () => 2 } as unknown as CppResourceManager);
+        initResourceManager({ wrapDeviceTexture: () => 2, releaseTexture: () => {} } as unknown as CppResourceManager);
         vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(1 as never);
         vi.spyOn(Renderer, 'getTargetTexture').mockReturnValue(1);
         vi.spyOn(Renderer, 'releaseRenderTarget').mockImplementation(() => {});

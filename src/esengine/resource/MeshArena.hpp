@@ -76,7 +76,6 @@ public:
         const u64 vertexCount = vertexBytes.size() / stride;
         const u64 indexBytes = static_cast<u64>(indices.size()) * sizeof(u32);
         if (vertexBytes.size() > kMaxPageBytes / 2 || indexBytes > kMaxPageBytes / 2) return false;
-        const u64 generation = device_->deviceGeneration();
 
         u32 pageIndex = 0;
         u32 firstVertex = 0, firstIndex = 0;
@@ -84,7 +83,7 @@ public:
         u32 largest = 0;
         for (u32 i = 0; i < pages_.size() && !found; ++i) {
             Page& page = pages_[i];
-            if (!page.alive || page.generation != generation || page.stride != stride || !sameLayout(page.layout, layout)) continue;
+            if (!page.alive || !page.madeOn.current() || page.stride != stride || !sameLayout(page.layout, layout)) continue;
             largest = std::max(largest, page.vertexBytes);
             u32 v = 0, x = 0;
             if (!page.vertices.take(static_cast<u32>(vertexCount), v)) continue;
@@ -97,7 +96,7 @@ public:
         if (!found) {
             u32 bytes = largest == 0 ? kFirstPageBytes : std::min(largest * 2, kMaxPageBytes);
             while (bytes < vertexBytes.size() * 2 || bytes < indexBytes * 2) bytes *= 2;
-            if (!makePage(layout, content, stride, bytes, generation, pageIndex)) return false;
+            if (!makePage(layout, content, stride, bytes, pageIndex)) return false;
             Page& page = pages_[pageIndex];
             if (!page.vertices.take(static_cast<u32>(vertexCount), firstVertex)
                 || !page.indices.take(static_cast<u32>(indices.size()), firstIndex)) {
@@ -206,18 +205,18 @@ private:
         u32 indexBytes = 0;
         FreeList vertices;
         FreeList indices;
-        u64 generation = 0;
+        Stamp madeOn;  ///< the device the page belongs to
         u32 live = 0;
         bool alive = false;
     };
 
-    bool makePage(const VertexLayoutDesc& layout, GfxContent content, u32 stride, u32 bytes, u64 generation, u32& index) {
+    bool makePage(const VertexLayoutDesc& layout, GfxContent content, u32 stride, u32 bytes, u32& index) {
         Page page;
         page.layout = layout;
         page.stride = stride;
         page.vertexBytes = (bytes / stride) * stride;
         page.indexBytes = bytes;
-        page.generation = generation;
+        page.madeOn.takeSource(device_->deviceSource());
         page.vb = device_->createBuffer({GfxBufferUsage::Vertex, page.vertexBytes, false}, content, nullptr);
         page.ib = device_->createBuffer({GfxBufferUsage::Index, page.indexBytes, false}, content, nullptr);
         page.layoutHandle = device_->createVertexLayout(layout);

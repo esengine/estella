@@ -87,7 +87,7 @@ u64 RenderFrame::overlayInputs(ecs::Registry& registry, bool whole) const {
     mix(overlay_effect_);
     mix(linear_color_ ? 1 : 0);
     mix(registry.entitySetId());
-    mix(device_.deviceGeneration());
+    mix(device_.deviceSource().revision());
     mix(device_.textureShapes());
     mix(resource_manager_.textureMetadataRevision());
     mix(resource_manager_.meshesRevision());

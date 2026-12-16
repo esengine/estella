@@ -104,7 +104,7 @@ describe('the baked cloud panorama', () => {
 
     it('restarts a cut panorama and keeps it out of a view with a different anchor or cloud field', () => {
         registerAtmosphereEffectSources();
-        initResourceManager({ wrapDeviceTexture: () => 2 } as unknown as CppResourceManager);
+        initResourceManager({ wrapDeviceTexture: () => 2, releaseTexture: () => {} } as unknown as CppResourceManager);
         vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(1 as never);
         vi.spyOn(Renderer, 'getTargetTexture').mockReturnValue(1);
         vi.spyOn(Renderer, 'releaseRenderTarget').mockImplementation(() => {});

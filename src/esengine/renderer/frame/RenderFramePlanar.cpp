@@ -93,7 +93,7 @@ void RenderFrame::declarePlanarReflection(ecs::Registry& registry) {
         ? GfxPixelFormat::RGBA16F : GfxPixelFormat::RGBA8;
     // A driver can claim float targets and still refuse this one; remember that and stay with 8 bits.
     if (planar_float_refused_) format = GfxPixelFormat::RGBA8;
-    const bool deviceChanged = capture.drawn.stale();
+    const bool deviceChanged = !capture.drawn.current();
     if (!capture.target || capture.target->getWidth() != w || capture.target->getHeight() != h
         || capture.target->getSpecification().colorFormat != format) {
         FramebufferSpec spec;
@@ -128,7 +128,7 @@ void RenderFrame::declarePlanarReflection(ecs::Registry& registry) {
         capture.origin = renderOrigin();
         capture.mask = surface.cullingMask;
         capture.revision = surface.revision;
-        capture.drawn = tracked([&] { readSource(device_.deviceSource()); });
+        capture.drawn.takeSource(device_.deviceSource());
         rg::PassDesc pass;
         pass.name = "planar-reflection";
         pass.write = resource;

@@ -16,7 +16,9 @@ import { Assets, type AssetsData } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { CullMode, Material, MATERIAL_FORMAT_VERSION, type MaterialHandle } from '../render/material';
 import { BlendMode } from '../render/blend';
-import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/renderer';
+import { DeviceStatus, getDeviceStatus } from '../render/renderer';
+import { deviceStamp } from '../render/deviceSource';
+import type { Stamp } from '../render/derivedState';
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
 import { onPrepareRenderView, renderViewpoint } from '../camera/RenderViewpoint';
 import { v3 } from '../math/vec3';
@@ -38,7 +40,7 @@ import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type GroundLay
 import { bindLayerRepeatPhases } from './groundPhases';
 import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
 import { createPageAtlases, releasePageAtlases } from './atlases';
-import { currentPageDrawFailure, type PageDrawFailure } from './pageDevice';
+import { currentPageDrawFailure, pageDrawFailure, type PageDrawFailure } from './pageDevice';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildLakeMesh, buildSphereMesh, planetSeaWavePhases, SEA_FOAM_DEPTH_FRACTION } from './planetSea';
 import { invalidatePlanetCollision, removePlanetCollision, updatePlanetCollision } from './planetCollision';
@@ -216,7 +218,7 @@ interface Built extends PlanetAtlas, GroundLayerState {
     refillRoots?: boolean;
     replacementAtlas?: PlanetAtlas;
     replacementGround?: Built;
-    refusedAtlas?: { size: number; generation: number };
+    refusedAtlas?: { size: number; on: Stamp };
     mesh: number;
     instance: number;
     renderCentre?: Vec3;
@@ -246,11 +248,11 @@ interface Built extends PlanetAtlas, GroundLayerState {
     /** The sea's entity, mesh and material instance, when the planet has one. */
     sea: { entity: Entity; mesh: SeaMesh; material: number; base: number; cap: boolean; centre: Vec3; rotation?: Quat; eyeInside?: number; frame?: { centre: Vec3; waveLength: number } } | null;
     seaLoading?: Promise<void>;
-    seaFailedOn?: number;
+    seaFailedOn?: Stamp;
     /** The lakes the provider's ground holds above the sea, drawn with the sea's shader: one entity, mesh and material instance a lake. */
     lakes: Lakes | null;
     lakesLoading?: Promise<void>;
-    lakesFailedOn?: number;
+    lakesFailedOn?: Stamp;
 }
 
 interface Lakes {
@@ -276,7 +278,7 @@ interface PlanetPageBox {
 export interface PlanetStatus { state: 'loading' | 'ready' | 'failed'; reason?: string }
 
 function currentPrepareFailure(built: Built): string | undefined {
-    return built.prepareFailure && currentPageDrawFailure(built.prepareFailure, deviceGeneration(), built.table.atlasSize);
+    return built.prepareFailure && currentPageDrawFailure(built.prepareFailure, built.table.atlasSize);
 }
 
 /** The planets of an app, for what asks about them. @experimental */
@@ -655,13 +657,13 @@ export class PlanetPlugin implements Plugin {
     private async prepare(app: App, built: Built): Promise<void> {
         if (built.pending || getDeviceStatus() !== DeviceStatus.Live || currentPrepareFailure(built)) return;
         built.pending = true;
-        const epoch = built.epoch, draws = built.draws, generation = deviceGeneration();
+        const epoch = built.epoch, draws = built.draws, started = deviceStamp();
         let mesh = 0, instance = 0;
         let atlas: PlanetAtlas | undefined;
         let assets: AssetsData | undefined;
         try {
             const material = await this.stock(app);
-            if (built.epoch !== epoch || built.draws !== draws || deviceGeneration() !== generation
+            if (built.epoch !== epoch || built.draws !== draws || !started.current()
                 || getDeviceStatus() !== DeviceStatus.Live) return;
             if (!material) throw new Error('the engine refused the planet material');
             assets = app.getResource(Assets);
@@ -684,7 +686,7 @@ export class PlanetPlugin implements Plugin {
             built.prepareFailure = undefined;
         } catch (e) {
             if (built.epoch === epoch && built.draws === draws) {
-                built.prepareFailure = { generation, size: built.table.atlasSize, reason: e instanceof Error ? e.message : String(e) };
+                built.prepareFailure = pageDrawFailure(built.table.atlasSize, e);
                 log.warn('planet', 'preparing the planet draw failed', e);
             }
         } finally {
@@ -767,8 +769,7 @@ export class PlanetPlugin implements Plugin {
         }
         const roots = built.rootImages;
         if (!roots || roots.size !== FACES.length || getDeviceStatus() !== DeviceStatus.Live) return;
-        const generation = deviceGeneration();
-        if (built.refusedAtlas?.size === size && built.refusedAtlas.generation === generation) return;
+        if (built.refusedAtlas?.size === size && built.refusedAtlas.on.current()) return;
 
         // Build the replacement's complete surface while the old atlas still backs the draws.
         let atlas: PlanetAtlas | undefined;
@@ -780,7 +781,7 @@ export class PlanetPlugin implements Plugin {
             }
         } catch (e) {
             if (atlas) this.releaseAtlas(atlas);
-            built.refusedAtlas = { size, generation };
+            built.refusedAtlas = { size, on: deviceStamp() };
             log.warn('planet', `replacing the atlas at ${size} texels failed`, e);
             return;
         }
@@ -1012,8 +1013,8 @@ export class PlanetPlugin implements Plugin {
             return;
         }
         if (!built.sea) {
-            const device = deviceGeneration();
-            if (built.seaLoading || built.seaFailedOn === device || getDeviceStatus() !== DeviceStatus.Live) return;
+            if (built.seaLoading || built.seaFailedOn?.current() || getDeviceStatus() !== DeviceStatus.Live) return;
+            const device = deviceStamp();
             const current = (): boolean => built.seaLoading === loading && this.planets_?.built_.get(entity) === built;
             const loading: Promise<void> = this.makeSea(app, entity, drawRoot, built, current).catch((error: unknown) => {
                 if (!current()) return;
@@ -1103,8 +1104,8 @@ export class PlanetPlugin implements Plugin {
         if (built.lakes && built.lakes.key !== key) this.dropLakes(app, built);
         if (!key) { built.lakesFailedOn = undefined; return; }
         if (!built.lakes) {
-            const device = deviceGeneration();
-            if (built.lakesLoading || built.lakesFailedOn === device || getDeviceStatus() !== DeviceStatus.Live) return;
+            if (built.lakesLoading || built.lakesFailedOn?.current() || getDeviceStatus() !== DeviceStatus.Live) return;
+            const device = deviceStamp();
             const current = (): boolean => built.lakesLoading === loading && this.planets_?.built_.get(entity) === built;
             const loading: Promise<void> = this.makeLakes(app, entity, drawRoot, built, key, current).catch((error: unknown) => {
                 if (!current()) return;

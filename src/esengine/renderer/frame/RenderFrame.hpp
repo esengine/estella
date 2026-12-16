@@ -996,7 +996,7 @@ private:
         glm::dvec3 origin{0.0};
         u64 lastSeen = 0;
         /// What the capture was drawn on.
-        Inputs drawn;
+        Stamp drawn;
         u32 revision = 0;
         u32 mask = 0xFFFFFFFFu;
         f32 lastTime = -1.0f;
@@ -1413,9 +1413,8 @@ private:
         std::vector<std::pair<u32, u32>> builtRanges;
         u32 builtSamples = 0;
         bool built = false;
-        /// The vertices stand in vbo as they are now, and what the upload was made on.
-        bool uploaded = false;
-        Inputs upload;
+        /// What the vertices standing in vbo were uploaded on; cleared when they change.
+        Stamp upload;
         std::vector<f32> scratch;
     };
     Shadow2DMask shadow_2d_masks_[2];
@@ -1528,7 +1527,7 @@ private:
         Unique<Framebuffer> field;
         std::vector<f32> fieldOf;
         /// What the field was drawn on.
-        Inputs fieldDrawn;
+        Stamp fieldDrawn;
         bool fieldValid = false;
     };
     std::unordered_map<u32, Radiance2DHistory> radiance_2d_history_;

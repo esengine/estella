@@ -101,7 +101,7 @@ private:
         u64 requestedSteps = 0;     ///< the steps the readback in flight will hold
         u64 lastStepFrame = 0;
         u64 lastSnapshotFrame = 0;
-        u64 generation = 0;         ///< the device generation `state` was last written on
+        Stamp written;              ///< what `state` was last written on: the device (core/Derived.hpp)
     };
     struct Job;
 

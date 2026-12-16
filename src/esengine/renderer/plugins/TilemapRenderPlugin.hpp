@@ -124,7 +124,7 @@ private:
         Placement placement;
         u64 stamp = 0;                 // newest mesh serial among the chunks it was built from
         u32 chunkCount = 0;            // how many chunks that was
-        u64 deviceGeneration = 0;      // the device its buffers belong to
+        Stamp madeOn;                  // the device its buffers belong to
         u64 lastUsed = 0;              // the collect that last drew it
         bool built = false;
         std::vector<Strip> pieces;     // while its chunks keep changing: these are drawn, left to right, and it holds no buffers of its own

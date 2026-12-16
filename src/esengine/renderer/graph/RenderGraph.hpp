@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "../../core/Derived.hpp"
 #include "../../core/Types.hpp"
 #include "../rhi/Framebuffer.hpp"
 #include "../rhi/GfxEnums.hpp"
@@ -38,7 +39,7 @@ private:
     u32 queries_[kRing]{};
     bool inflight_[kRing]{};
     bool publish_[kRing]{};
-    u64 generation_ = 0;
+    Stamp device_on_;  ///< the device the queries belong to
     int write_ = 0;
     int read_ = 0;
     int state_ = 0; // 0 = unprobed, 1 = available, 2 = unavailable
@@ -192,7 +193,7 @@ private:
     void discard(Frame& frame);
 
     GfxDevice& device_;
-    u64 generation_ = 0;
+    Stamp device_on_;  ///< the device the queries and readbacks belong to
     int state_ = 0;  // 0 = unprobed, 1 = available, 2 = no timer
     bool arming_ = false;
     bool open_ = false;

@@ -15,6 +15,8 @@ import { TextureContent, type CppResourceManager } from '../src/wasm';
 import { getTextureDimensions, initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import { createLayerArrays, ImageRevisions, refreshGroundLayers, releaseLayerArrays } from '../src/terrain/layerArrays';
 import type { PackedLayers } from '../src/terrain/layers';
+import { setDeviceGenerationReader } from '../src/render/deviceSource';
+import { setDeviceGenerationReader } from '../src/render/deviceSource';
 
 const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
 vi.mock('../src/render/renderer', async (importOriginal) => ({
@@ -220,6 +222,9 @@ it('repacks after a nested recipe input changes and discards a pack read during 
     revisions.stop();
 });
 
+// The device source reads the generation the mocked renderer reports.
+setDeviceGenerationReader(() => device.generation);
+
 describe('terrain layer arrays after a device loss', () => {
     it('retries a refused layer pack once the rebuilt device is live', async () => {
         const { rm } = engine();
@@ -346,3 +351,6 @@ describe('terrain layer arrays after a device loss', () => {
         expect(handles.map((h) => textureRefill(h))).toEqual([undefined, undefined]);
     });
 });
+
+// The device source reads the generation the mocked renderer reports.
+setDeviceGenerationReader(() => device.generation);

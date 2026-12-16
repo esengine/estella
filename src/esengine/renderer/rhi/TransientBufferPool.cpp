@@ -60,7 +60,7 @@ void TransientBufferPool::shutdown() {
         s.index_write_pos = 0;
         s.quad_index_prefix = 0;
         s.uploaded_index_prefix = 0;
-        s.index_device_generation = 0;
+        s.index_on.clear();
         s.vbo_capacity = 0;
         s.ebo_capacity = 0;
     }
@@ -108,9 +108,8 @@ void TransientBufferPool::preserveInstanceMirror(Stream& s) {
 void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes, bool meshStagingSealed) {
     const u32 rowBytes = instanceRowBytes();
     const u32 rows = (s.vertex_write_pos + rowBytes - 1) / rowBytes;
-    const u64 generation = device_.deviceGeneration();
     if (s.mirror_in_staging) {
-        if (s.mirror_generation == generation && device_.isDeviceUsable()) {
+        if (s.mirror_on.current() && device_.isDeviceUsable()) {
             if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.upload.recordRowsKept", rows);
             return;
         }
@@ -145,15 +144,15 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes,
         s.texture_rows = s.texture == TextureHandle::Invalid ? 0 : want;
         s.texture_mirror.assign(s.vertex_staging.begin(), s.vertex_staging.begin() + static_cast<std::ptrdiff_t>(static_cast<usize>(s.texture_rows) * rowBytes));
         s.mirror_rows = s.texture_rows;
-        s.mirror_generation = generation;
+        s.mirror_on.takeSource(device_.deviceSource());
         rememberInstanceKeys(s, rows);
         ++grows;
         if (FrameProfiler::get().enabled()) FrameProfiler::get().add("render.upload.recordRows", rows);
         return;
     }
-    if (s.mirror_generation != generation) {
+    if (!s.mirror_on.current()) {
         s.mirror_rows = 0;
-        s.mirror_generation = generation;
+        s.mirror_on.takeSource(device_.deviceSource());
     }
     if (s.texture_mirror.size() < static_cast<usize>(s.texture_rows) * rowBytes) {
         s.texture_mirror.resize(static_cast<usize>(s.texture_rows) * rowBytes);
@@ -436,7 +435,6 @@ void TransientBufferPool::upload(bool meshStagingSealed) {
     // path, and one number cannot tell those apart.
     u32 streams = 0, vertexBytes = 0, indexBytes = 0, indexBytesSent = 0, grows = 0, writes = 0;
     const bool usable = device_.isDeviceUsable();
-    const u64 generation = device_.deviceGeneration();
     // Growth goes through resizeBuffer, which keeps the handle stable, so per-draw
     // buffer bindings and the backend's cached vertex state stay valid.
     for (auto& s : streams_) {
@@ -465,7 +463,7 @@ void TransientBufferPool::upload(bool meshStagingSealed) {
             ++writes;
         }
 
-        if (s.index_device_generation != generation || !usable) s.uploaded_index_prefix = 0;
+        if (!s.index_on.current() || !usable) s.uploaded_index_prefix = 0;
         u32 eboBytes = s.index_write_pos * sizeof(u32);
         u32 eboCapBytes = s.ebo_capacity * sizeof(u32);
         if (eboBytes > eboCapBytes) {
@@ -483,7 +481,7 @@ void TransientBufferPool::upload(bool meshStagingSealed) {
         }
         if (usable && s.ebo != BufferHandle::Invalid) {
             s.uploaded_index_prefix = std::max(s.uploaded_index_prefix, s.index_write_pos);
-            s.index_device_generation = generation;
+            s.index_on.takeSource(device_.deviceSource());
         }
     }
     ES_PROFILE_COUNTER("render.upload.streams", streams);

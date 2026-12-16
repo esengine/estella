@@ -3,7 +3,8 @@
 import { worldUnitScale } from '../ecs/worldUnits';
 import { Material } from '../render/material';
 import { Renderer } from '../render/renderer';
-import { tracked, type Inputs } from '../render/derivedState';
+import { DeviceSource } from '../render/deviceSource';
+import { Derived, readSource, Stamp } from '../render/derivedState';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { getResourceManager } from '../wasm/resourceManager';
 import { WATER_CAUSTIC_BAKE, WATER_DENSITY } from './waterShader';
@@ -36,20 +37,26 @@ export function splitOpticalRect(x: number, z: number, width: number, height: nu
 
 /** The source and the receiver atlas are successive graph passes for the same frame.
  * Both views and the volume march sample the very same finished set of world-space light moments. */
+/** What the field draws with on one device, at one size. */
+interface FieldGpu {
+    source: RenderTextureHandle;
+    target: number;
+    texture: number;
+    bake: number;
+    projection: number;
+    material: number;
+}
+
 export class WaterOpticalField {
-    private source?: RenderTextureHandle;
-    private target = 0;
-    private texture = 0;
-    private bake = 0;
-    private projection = 0;
-    private material = 0;
+    private readonly gpu = new Derived<FieldGpu | null, number>((size) => this.make(size), (g) => this.free(g));
+    /** A refusal holds for the device it was made on, at the size it was asked for. */
+    private readonly refused = new Stamp();
+    private refusedSize = 0;
+    /** The targets the bake below was asked of: new ones start undrawn. */
+    private drawing: FieldGpu | null = null;
     private ticket = 0;
     private bodyTexture = 0;
-    /** What the field's targets were made from: a new device makes them again. */
-    private inputs: Inputs | null = null;
-    private size = 0;
     private ready = false;
-    private failed = false;
     /** The waves are summed in the bake, not read from the wave field: a device that cannot bake one (WaterPlugin). Takes effect at the next compile. */
     analyticWaves = false;
 
@@ -58,33 +65,21 @@ export class WaterOpticalField {
     update(surface: number, size: number, eyeX: number, eyeZ: number, span: number,
            heightOrigin: number, low: number, heightRange: number, level: number, depthStep: number, time: number, bodies?: CausticBodies | null, farContrast = 1.24): OpticalField | null {
         size = size > 0 ? Math.min(512, Math.max(CAUSTIC_ATLAS_SIDE, Math.round(size / CAUSTIC_ATLAS_SIDE) * CAUSTIC_ATLAS_SIDE)) : 0;
-        if (size !== this.size || this.inputs?.stale()) {
-            this.release();
-            this.size = size;
-        }
-        if (!size || this.failed) return null;
-        if (!this.source) {
-            this.bake = Material.compileShader(WATER_CAUSTIC_BAKE, this.analyticWaves ? ['WATER_ANALYTIC_WAVES'] : []);
-            this.projection = Material.compileShader(CAUSTIC_PROJECTION);
-            const made = tracked(() => ({
-                source: RenderTexture.create({ width: size, height: size, depth: false, filter: 'linear', floatColor: true }),
-                target: Renderer.createRenderTarget(size * 3, size, 2 | 8),
-            }));
-            this.source = made.value.source;
-            this.target = made.value.target;
-            this.inputs = made.inputs;
-            const id = this.target && Renderer.getTargetTexture(this.target);
-            this.texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, size * 3, size) ?? 0 : 0;
-            if (!this.bake || !this.projection || !this.source.texture || !this.texture) return this.refuse();
-            this.material = Material.create({ shader: this.projection });
-            if (!this.material) return this.refuse();
-            Material.setUniform(this.material, 'u_surface', Material.tex(this.source.texture));
+        if (!size) { this.release(); return null; }
+        if (this.refused.current() && this.refusedSize === size) return null;
+        const gpu = this.gpu.get(size);
+        if (!gpu) return this.refuse(size);
+        if (gpu !== this.drawing) {
+            if (this.ticket) Renderer.bakeState(this.ticket);
+            this.drawing = gpu;
+            this.ticket = this.bodyTexture = 0;
+            this.ready = false;
         }
         if (this.ticket) {
             const state = Renderer.bakeState(this.ticket);
             if (!state) return null;
             this.ticket = 0;
-            if (state < 0) return this.refuse();
+            if (state < 0) return this.refuse(size);
             this.ready = true;
         }
         const step = span / size;
@@ -93,54 +88,74 @@ export class WaterOpticalField {
         const { rect, rectLow } = splitOpticalRect(x, z, span, step);
         const elevation = { x: low - heightOrigin, y: heightRange, z: level - heightOrigin, w: depthStep };
         Material.setUniform(surface, 'u_causticRectLow', rectLow);
-        Material.setUniform(this.material, 'u_window', { x: rect.x, y: rect.y, z: span, w: size });
-        Material.setUniform(this.material, 'u_causticRectLow', rectLow);
-        Material.setUniform(this.material, 'u_levels', elevation);
-        Material.setUniform(this.material, 'u_waterHeightOrigin', heightOrigin);
+        Material.setUniform(gpu.material, 'u_window', { x: rect.x, y: rect.y, z: span, w: size });
+        Material.setUniform(gpu.material, 'u_causticRectLow', rectLow);
+        Material.setUniform(gpu.material, 'u_levels', elevation);
+        Material.setUniform(gpu.material, 'u_waterHeightOrigin', heightOrigin);
         // The copy of the receiver depth also records whether the point is submerged and
         // the effective strength there. Read live material overrides, including a zero gain.
         const uniforms = Material.getUniforms(surface);
-        Material.setUniform(this.material, 'u_causticStrength', uniforms.get('u_causticStrength') ?? DEFAULT_CAUSTIC_STRENGTH);
-        Material.setUniform(this.material, 'u_absorption', uniforms.get('u_absorption') ?? { x: 0.45, y: 0.09, z: 0.05, w: 1 });
-        Material.setUniform(this.material, 'u_density', uniforms.get('u_density') ?? WATER_DENSITY / worldUnitScale());
-        Material.setUniform(this.material, 'u_causticBodyOcean', bodies?.ocean ?? { x: 0, y: 0, z: 4, w: 0 });
+        Material.setUniform(gpu.material, 'u_causticStrength', uniforms.get('u_causticStrength') ?? DEFAULT_CAUSTIC_STRENGTH);
+        Material.setUniform(gpu.material, 'u_absorption', uniforms.get('u_absorption') ?? { x: 0.45, y: 0.09, z: 0.05, w: 1 });
+        Material.setUniform(gpu.material, 'u_density', uniforms.get('u_density') ?? WATER_DENSITY / worldUnitScale());
+        Material.setUniform(gpu.material, 'u_causticBodyOcean', bodies?.ocean ?? { x: 0, y: 0, z: 4, w: 0 });
         // Read by the renderer, not by this shader: how strongly the receivers past the window take the procedural pattern.
-        Material.setUniform(this.material, 'u_farContrast', farContrast);
+        Material.setUniform(gpu.material, 'u_farContrast', farContrast);
         if (bodies) {
-            Material.setUniform(this.material, 'u_causticBodyRect', bodies.rect);
-            Material.setUniform(this.material, 'u_causticBodyRectLow', bodies.rectLow ?? { x: 0, y: 0 });
+            Material.setUniform(gpu.material, 'u_causticBodyRect', bodies.rect);
+            Material.setUniform(gpu.material, 'u_causticBodyRectLow', bodies.rectLow ?? { x: 0, y: 0 });
         }
         if (this.bodyTexture !== (bodies?.texture ?? 0)) {
             this.bodyTexture = bodies?.texture ?? 0;
-            Material.setUniform(this.material, 'u_zoneSurfaceData', Material.tex(this.bodyTexture));
+            Material.setUniform(gpu.material, 'u_zoneSurfaceData', Material.tex(this.bodyTexture));
         }
         const volumeSize = size / CAUSTIC_ATLAS_SIDE;
         // One full-density beam per wave cell, a coarser volume, and one triangle copying receiver depths.
         const instances = size * size + volumeSize * volumeSize * CAUSTIC_SLICES + 1;
-        this.ticket = Renderer.bakeMaterial(surface, this.bake, this.source.target, 0, 0, size, size,
+        this.ticket = Renderer.bakeMaterial(surface, gpu.bake, gpu.source.target, 0, 0, size, size,
             [rect.x, rect.y, span, time], [elevation.x, elevation.y, elevation.z, depthStep * (CAUSTIC_SLICES - 1)]);
-        if (!this.ticket || !Renderer.projectMaterialBake(this.ticket, this.material, this.target, instances)) return this.refuse();
-        return this.ready ? { texture: this.texture, surfaceTexture: this.source.texture, rect, rectLow, heightOrigin, elevation } : null;
+        if (!this.ticket || !Renderer.projectMaterialBake(this.ticket, gpu.material, gpu.target, instances)) return this.refuse(size);
+        return this.ready ? { texture: gpu.texture, surfaceTexture: gpu.source.texture, rect, rectLow, heightOrigin, elevation } : null;
     }
 
-    private refuse(): null {
+    private refuse(size: number): null {
         this.release();
-        this.failed = true;
+        this.refused.takeSources(DeviceSource);
+        this.refusedSize = size;
         return null;
+    }
+
+    private make(size: number): FieldGpu | null {
+        // What is drawn into it lasts as long as the device does.
+        readSource(DeviceSource);
+        const bake = Material.compileShader(WATER_CAUSTIC_BAKE, this.analyticWaves ? ['WATER_ANALYTIC_WAVES'] : []);
+        const projection = Material.compileShader(CAUSTIC_PROJECTION);
+        const source = RenderTexture.create({ width: size, height: size, depth: false, filter: 'linear', floatColor: true });
+        const target = Renderer.createRenderTarget(size * 3, size, 2 | 8);
+        const id = target && Renderer.getTargetTexture(target);
+        const texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, size * 3, size) ?? 0 : 0;
+        const material = bake && projection && source.texture && texture ? Material.create({ shader: projection }) : 0;
+        const made = { source, target, texture, bake, projection, material };
+        if (!material) { this.free(made); return null; }
+        Material.setUniform(material, 'u_surface', Material.tex(source.texture));
+        return made;
+    }
+
+    private free(g: FieldGpu): void {
+        RenderTexture.release(g.source);
+        if (g.texture) getResourceManager()?.releaseTexture(g.texture);
+        if (g.target) Renderer.releaseRenderTarget(g.target);
+        if (g.material) Material.release(g.material);
+        if (g.projection) Material.releaseShader(g.projection);
+        if (g.bake) Material.releaseShader(g.bake);
     }
 
     release(): void {
         if (this.ticket) Renderer.bakeState(this.ticket);
-        if (this.source) RenderTexture.release(this.source);
-        if (this.texture) getResourceManager()?.releaseTexture(this.texture);
-        if (this.target) Renderer.releaseRenderTarget(this.target);
-        if (this.material) Material.release(this.material);
-        if (this.projection) Material.releaseShader(this.projection);
-        if (this.bake) Material.releaseShader(this.bake);
-        this.source = undefined;
-        this.material = this.projection = this.bake = this.target = this.texture = this.ticket = 0;
-        this.bodyTexture = 0;
-        this.ready = this.failed = false;
-        this.inputs = null;
+        this.gpu.release();
+        this.refused.clear();
+        this.drawing = null;
+        this.ticket = this.bodyTexture = 0;
+        this.ready = false;
     }
 }

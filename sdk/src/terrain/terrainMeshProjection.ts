@@ -3,15 +3,20 @@
 import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases } from './groundPhases';
 import { DEFAULT_LAYER_FAR_SCALE, LEGACY_TERRAIN_TILES } from './layerSurfaceShader';
 import { isTextureRef, Material, materialRevision, setRuntimeMaterialUniform, type MaterialData } from '../render/material';
-import { deviceGeneration } from '../render/renderer';
+import { DeviceSource } from '../render/deviceSource';
+import { Derived, readSource } from '../render/derivedState';
 import { renderOrigin } from '../render/renderOrigin';
 import { projectionTextureWrap, textureProjectionPhase } from '../render/textureParams';
 
 const FRAME = 'u_groundMeshFrame';
 const ROCK_SIDE = 'u_groundMeshRockZ';
 let published = false;
-let frame = { x: 0, y: 0, z: 0, generation: -1 };
-let projected = new WeakMap<MaterialData, { revision: number; textures: number[]; wraps: number[] }>();
+// What each material was given, which holds for one render origin on one device.
+const projections = new Derived(() => {
+    renderOrigin();
+    readSource(DeviceSource);
+    return new WeakMap<MaterialData, { revision: number; textures: number[]; wraps: number[] }>();
+});
 
 /** Keep the legacy terrain material's textures and colour variation in the mesh's render frame. */
 export function updateTerrainMeshProjection(): void {
@@ -20,11 +25,7 @@ export function updateTerrainMeshProjection(): void {
     if (!relative && !published) return;
     published = relative;
     const textureWrap = projectionTextureWrap();
-    const generation = deviceGeneration();
-    if (frame.x !== origin.x || frame.y !== origin.y || frame.z !== origin.z || frame.generation !== generation) {
-        frame = { x: origin.x, y: origin.y, z: origin.z, generation };
-        projected = new WeakMap();
-    }
+    const projected = projections.get();
     for (const material of Material.materialsDeclaring(FRAME)) {
         const data = Material.get(material);
         if (!data) continue;

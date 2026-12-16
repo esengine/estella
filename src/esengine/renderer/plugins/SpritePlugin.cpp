@@ -525,7 +525,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         const u8 layerless = draw_list.layerlessVisible() ? 1 : 0;
         u64 orders = 0;
         for (i32 layer = 0; layer < 32; ++layer) orders |= static_cast<u64>(draw_list.layerOrder(layer)) << (layer * 2);
-        const u64 generation = ctx.resources.device() ? ctx.resources.device()->deviceGeneration() : 0;
+        const u64 generation = ctx.resources.device() ? ctx.resources.device()->deviceSource().revision() : 0;
         const u64 metadata = ctx.resources.textureMetadataRevision();
         const u32 programs[2] = {(variantsUsedBefore_ & 2) ? programOf(1) : 0u, (variantsUsedBefore_ & 4) ? programOf(2) : 0u};
         fold(&world, sizeof(world));

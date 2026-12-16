@@ -14,8 +14,8 @@
 namespace esengine {
 
 void GpuTimer::observeDevice(GfxDevice& device) {
-    if (generation_ == device.deviceGeneration()) return;
-    generation_ = device.deviceGeneration();
+    if (device_on_.current()) return;
+    device_on_.takeSource(device.deviceSource());
     for (bool& pending : inflight_) pending = false;
     read_ = write_ = 0;
     state_ = 0;
@@ -50,7 +50,7 @@ void GpuTimer::begin(GfxDevice& device) {
 void GpuTimer::end(GfxDevice& device) {
     if (!active_) return;
     active_ = false;
-    if (!device.isDeviceUsable() || generation_ != device.deviceGeneration()) return;
+    if (!device.isDeviceUsable() || !device_on_.current()) return;
     device.endTimerQuery();
     inflight_[write_] = true;
     publish_[write_] = true;
@@ -101,10 +101,10 @@ bool PassTimer::available() {
         open_ = false;
         return false;
     }
-    if (generation_ != device_.deviceGeneration()) {
+    if (!device_on_.current()) {
         // The old backend's readbacks are gone. Keep the IDs the registry just tried to rebuild.
         suspend();
-        generation_ = device_.deviceGeneration();
+        device_on_.takeSource(device_.deviceSource());
         open_ = false;
         state_ = 0;
     }
@@ -167,7 +167,7 @@ void PassTimer::discard(Frame& frame) {
 }
 
 void PassTimer::suspend() {
-    const bool live = generation_ == device_.deviceGeneration() && device_.isDeviceUsable();
+    const bool live = device_on_.current() && device_.isDeviceUsable();
     for (Frame& f : frames_) {
         if (live && f.inflight) discard(f);
         else f.inflight = false;

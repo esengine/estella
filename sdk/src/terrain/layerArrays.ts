@@ -18,7 +18,9 @@ import { getResourceManager, provideTextureContent, textureRefill, withdrawTextu
 import { TextureContent } from '../wasm';
 import { log } from '../util/logger';
 import { Material } from '../render/material';
-import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/renderer';
+import { DeviceStatus, getDeviceStatus } from '../render/renderer';
+import { deviceStamp } from '../render/deviceSource';
+import { defineSource, Stamp, type Source } from '../render/derivedState';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
 
 /** Reads image pixels without premultiplying or converting colors. Records the image and any recipe inputs before reading them. */
@@ -49,8 +51,14 @@ export async function imagePixelsAt(app: App, path: string, onRead?: (ref: strin
     }
 }
 
+/**
+ * The files packs and fields are read from, each a source of kept state (render/derivedState.ts): a file's revision moves when it
+ * changes, when the name it was read by comes to mean another file, and when the asset store is replaced.
+ */
 export class ImageRevisions {
     private counts_ = new Map<string, number>();
+    private paths_ = new Map<string, number>();
+    private sources_ = new Map<string, Source>();
     private stop_: (() => void) | null = null;
     private assets_: AssetStore | null = null;
 
@@ -62,24 +70,31 @@ export class ImageRevisions {
         }
     }
 
-    /** Watches exactly the files a pack reads, including its image dependencies. */
+    /** The file `ref` names in `app`'s asset store, as a source. */
+    private sourceOf(app: App, assets: AssetStore, ref: string): Source {
+        let source = this.sources_.get(ref);
+        if (!source) {
+            source = defineSource(`file ${ref}`, () => {
+                if (this.assets_ !== assets || !app.hasResource(Assets) || app.getResource(Assets) !== assets) return -1;
+                const path = assets.sourceIdentity(ref);
+                let id = this.paths_.get(path);
+                if (id === undefined) this.paths_.set(path, id = this.paths_.size);
+                return id * 2 ** 26 + (this.counts_.get(path) ?? 0);
+            });
+            this.sources_.set(ref, source);
+        }
+        return source;
+    }
+
+    /** Watches exactly the files a pack reads, including its image dependencies, as they are read. */
     watch(app: App): LayerSourceWatch {
         const assets = app.getResource(Assets);
         this.attach(assets);
-        const versions = new Map<string, { path: string; version: number }>();
+        const read = new Stamp();
+        read.open();
         return {
-            record: ref => {
-                if (versions.has(ref)) return;
-                const path = assets.sourceIdentity(ref);
-                versions.set(ref, { path, version: this.counts_.get(path) ?? 0 });
-            },
-            current: () => {
-                if (this.assets_ !== assets || !app.hasResource(Assets) || app.getResource(Assets) !== assets) return false;
-                for (const [ref, { path, version }] of versions) {
-                    if (assets.sourceIdentity(ref) !== path || (this.counts_.get(path) ?? 0) !== version) return false;
-                }
-                return true;
-            },
+            record: (ref) => read.add(this.sourceOf(app, assets, ref)),
+            current: () => read.current(),
         };
     }
 
@@ -88,6 +103,8 @@ export class ImageRevisions {
         this.stop_ = null;
         this.assets_ = null;
         this.counts_.clear();
+        this.paths_.clear();
+        this.sources_.clear();
     }
 }
 
@@ -104,7 +121,8 @@ export interface GroundLayerState {
     attemptedLayerPack?: string;
     completeLayerPack?: string;
     layerSources?: LayerSourceWatch;
-    refusedLayerGeneration?: number;
+    /** A refusal of the pack, which holds for the device that gave it. */
+    refusedOn?: Stamp;
     packing: boolean;
 }
 
@@ -124,7 +142,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
         ground.attemptedLayerPack = undefined;
         ground.completeLayerPack = undefined;
         ground.layerSources = undefined;
-        ground.refusedLayerGeneration = undefined;
+        ground.refusedOn = undefined;
         if (ground.arrays.length > 0) {
             Material.setUniform(ground.instance, 'u_layerCount', 0);
             releaseLayerArrays(ground.arrays);
@@ -137,14 +155,14 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
     if (ground.packing) return;
     const wanted = JSON.stringify(refs);
     if (wanted === ground.attemptedLayerPack && ground.layerSources?.current()
-        && (ground.refusedLayerGeneration === undefined || ground.refusedLayerGeneration === deviceGeneration())) return;
+        && (!ground.refusedOn || ground.refusedOn.current())) return;
     if (getDeviceStatus() !== DeviceStatus.Live) return;
-    const generation = deviceGeneration();
+    const started = deviceStamp();
     const { epoch, instance } = ground;
     const sources = revisions.watch(app);
     const still = (): boolean => ground.epoch === epoch && ground.instance === instance
         && JSON.stringify(ground.data.layers ?? []) === wanted && sources.current()
-        && deviceGeneration() === generation && getDeviceStatus() === DeviceStatus.Live;
+        && started.current() && getDeviceStatus() === DeviceStatus.Live;
     ground.packing = true;
     return (async () => {
         let attempted = false;
@@ -180,8 +198,8 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
             if (attempted && still()) {
                 ground.attemptedLayerPack = wanted;
                 ground.layerSources = sources;
-                // A device can refuse a pack that a later device generation can use.
-                ground.refusedLayerGeneration = refused ? generation : undefined;
+                // A device can refuse a pack that a later device can use.
+                ground.refusedOn = refused ? started : undefined;
             }
             ground.packing = false;
         }

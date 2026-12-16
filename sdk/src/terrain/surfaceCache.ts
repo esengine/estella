@@ -6,7 +6,9 @@
  * @details Each page holds colour+roughness and normal+occlusion squares with a texel border; a changed source
  *          redraws it; LRU eviction.
  */
-import { DeviceStatus, Renderer, deviceGeneration, getDeviceStatus } from '../render/renderer';
+import { DeviceStatus, Renderer, getDeviceStatus } from '../render/renderer';
+import { DeviceSource } from '../render/deviceSource';
+import { Derived, readSource, Stamp } from '../render/derivedState';
 import { Material } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
 import { log } from '../util/logger';
@@ -101,15 +103,18 @@ export class SurfaceCache {
     readonly rows: number;
     readonly width: number;
     readonly height: number;
-    private target_ = 0;
-    private texture_ = 0;
-    private generation_ = -1;
+    /** The atlas target and the texture a material reads it by, made again on a new device. */
+    private readonly atlas_ = new Derived<{ target: number; texture: number } | null>(() => this.makeAtlas(), (a) => {
+        getResourceManager()?.releaseTexture(a.texture);
+        Renderer.releaseRenderTarget(a.target);
+    });
+    /** A bake that failed outright holds for the device it failed on. */
+    private readonly refused_ = new Stamp();
     private readonly pages_ = new Map<string, Page>();
     private readonly free_: number[] = [];
     private tick_ = 0;
     private seconds_ = 0;
     private fading_ = false;
-    private failed_ = false;
     private bakeFrame_?: BakeFrame;
 
     /** `texels` a page's side; `perRow` by `rows` pages. */
@@ -124,36 +129,37 @@ export class SurfaceCache {
 
     /** The atlas's texture (a resource handle a material reads), made on first use; 0 when the renderer has no targets. */
     texture(): number {
-        const generation = deviceGeneration();
-        if (this.generation_ !== generation) {
-            // Retire old writes before allowing their slots to be used again.
-            if (this.target_) this.release();
-            this.generation_ = generation;
-            this.failed_ = false;
-        }
-        if (this.failed_ || this.texture_) return this.texture_;
+        // A new device: retire the old atlas's writes before its slots are used again.
+        if (this.atlas_.inputs && this.atlas_.stale()) this.release();
+        const held = this.atlas_.peek();
+        if (held) return held.texture;
+        if (this.refused_.current()) return 0;
         // Surface pages sample the restored layer textures, which can still be
         // placeholders while the new device is receiving their pixels.
         if (getDeviceStatus() !== DeviceStatus.Live) return 0;
+        const made = this.atlas_.get();
+        if (!made) { this.refused_.takeSources(DeviceSource); return 0; }
+        return made.texture;
+    }
 
+    private makeAtlas(): { target: number; texture: number } | null {
+        // What is drawn into it lasts as long as the device does.
+        readSource(DeviceSource);
         const target = Renderer.createRenderTarget(this.width, this.height, TARGET_FLAGS);
         const id = target ? Renderer.getTargetTexture(target) : 0;
         const texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, this.width, this.height) ?? 0 : 0;
-        if (!texture) {
-            if (target) Renderer.releaseRenderTarget(target);
-            this.failed_ = true;
-            return 0;
-        }
-        this.target_ = target;
-        this.texture_ = texture;
-        return texture;
+        if (texture) return { target, texture };
+        if (target) Renderer.releaseRenderTarget(target);
+        return null;
     }
 
-    get allocatedTexture(): number { return this.texture_; }
+    private get target_(): number { return this.atlas_.peek()?.target ?? 0; }
+
+    get allocatedTexture(): number { return this.atlas_.peek()?.texture ?? 0; }
     get fading(): boolean { return this.fading_; }
 
     /** Whether a bake failed outright (no target, shader or material that bakes): the ground is drawn from its layers. */
-    get failed(): boolean { return this.failed_; }
+    get failed(): boolean { return this.refused_.current(); }
 
     /** Every page is drawn again (the layers were packed again, the paint changed). */
     invalidate(): void {
@@ -177,7 +183,7 @@ export class SurfaceCache {
             if (this.poll(page, fade)) continue;
             log.warn('terrain', 'the engine could not bake the ground\'s surface; it is drawn from its layers');
             this.release();
-            this.failed_ = true;
+            this.refused_.takeSources(DeviceSource);
             return ready;
         }
         const capacity = this.perRow * this.rows;
@@ -232,8 +238,6 @@ export class SurfaceCache {
 
     release(): void {
         this.fading_ = false;
-        if (this.texture_) getResourceManager()?.releaseTexture(this.texture_);
-        if (this.target_) Renderer.releaseRenderTarget(this.target_);
         // Releasing the target cancels queued writes. Consume any results that finished before it was released.
         for (const page of this.pages_.values()) {
             for (const i of [0, 1] as const) if (page.tickets && !page.done[i]) Renderer.bakeState(page.tickets[i]);
@@ -241,8 +245,7 @@ export class SurfaceCache {
         }
         if (this.bakeFrame_) Material.release(this.bakeFrame_.material);
         this.bakeFrame_ = undefined;
-        this.target_ = 0;
-        this.texture_ = 0;
+        this.atlas_.release();
         this.pages_.clear();
         this.free_.length = 0;
         for (let i = this.perRow * this.rows - 1; i >= 0; i--) this.free_.push(i);

@@ -7,7 +7,8 @@
  *          panorama has one origin.
  */
 import { Renderer, type RenderTargetHandle } from '../render/renderer';
-import { tracked, type Inputs } from '../render/derivedState';
+import { Derived, readSource } from '../render/derivedState';
+import { DeviceSource } from '../render/deviceSource';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
 import { getEffectDef, postProcessEffects, uniformInUnits } from './effects';
@@ -48,8 +49,6 @@ interface CloudSample {
 interface Baker {
     target: RenderTargetHandle;
     texture: number;
-    /** What the panorama was made from: it is drawn again on a new device. */
-    inputs: Inputs;
     material: MaterialHandle;
     shader: ShaderHandle;
     next: number;
@@ -64,7 +63,12 @@ interface Baker {
     clockRevision: number;
 }
 
-let baker: Baker | null = null;
+/** The panorama's target and material, made again on a new device. */
+const baker = new Derived<Baker | null>(makeBaker, (b) => {
+    Renderer.releaseRenderTarget(b.target);
+    getResourceManager()?.releaseTexture(b.texture);
+    Material.release(b.material);
+});
 let frame = 0;
 let bakedFrame = -1;
 let lightSun: [number, number, number] | null = null;
@@ -76,11 +80,16 @@ export function noteCloudBakeFrame(sun: [number, number, number] | null): void {
 }
 
 function ready(): Baker | null {
-    if (baker && baker.inputs.stale()) baker = null;
-    if (baker) return baker.failed ? null : baker;
+    const b = baker.get();
+    return b && !b.failed ? b : null;
+}
+
+function makeBaker(): Baker | null {
+    // What is drawn into it lasts as long as the device does.
+    readSource(DeviceSource);
     const make = postProcessEffects.createSkyCloudsBake;
     if (!make) return null;
-    const { value: target, inputs } = tracked(() => Renderer.createRenderTarget(CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, 2));
+    const target = Renderer.createRenderTarget(CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, 2);
     const id = target ? Renderer.getTargetTexture(target) : 0;
     const texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE) ?? 0 : 0;
     const shader = texture ? make() : 0;
@@ -88,11 +97,10 @@ function ready(): Baker | null {
         if (target) Renderer.releaseRenderTarget(target);
         return null;
     }
-    baker = {
-        target, texture, inputs, material: Material.create({ shader }), shader,
+    return {
+        target, texture, material: Material.create({ shader }), shader,
         next: 0, whole: false, identical: 0, values: new Map(), last: 0, failed: false, samples: [], maskKey: '', geometryKey: '', clockRevision: -1,
     };
-    return baker;
 }
 
 function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number], sample: CloudSample,
@@ -207,7 +215,6 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonl
 
 /** Lets the panorama go: a device lost, an app shut down, a test. */
 export function resetCloudBake(): void {
-    if (baker?.target) Renderer.releaseRenderTarget(baker.target);
-    baker = null;
+    baker.release();
     bakedFrame = -1;
 }

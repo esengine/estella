@@ -970,7 +970,7 @@ bool RenderFrame::cloudInputs(CloudShadowHeld& shape, CloudStripHeld& strip) con
     shape.tileX = tile.x;
     shape.tileY = tile.y;
     shape.tileSide = tile.size;
-    shape.generation = device_.deviceGeneration();
+    shape.generation = device_.deviceSource().revision();
     shape.target = shadow_target_ ? static_cast<u32>(shadow_target_->handle()) : 0u;
     shape.targetWidth = shadow_target_ ? shadow_target_->getWidth() : 0u;
     shape.matrix = cloud_matrix_;
@@ -1078,7 +1078,7 @@ bool RenderFrame::shadowInputs(ecs::Registry& registry, u64& key, u64& heldKey, 
         h = hash::combine(h, part);
         held = hash::combine(held, heldPart);
     }
-    mix(device_.deviceGeneration());
+    mix(device_.deviceSource().revision());
     mix(device_.geometryWrites());
     mix(static_cast<u64>(shadow_target_ ? static_cast<u32>(shadow_target_->handle()) : 0u));
     mix(shadow_views_.size());
@@ -1149,7 +1149,7 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
     ensureShadowFrameUbos(static_cast<u32>(viewCount));
     u64 h = hash::kFnv64Offset;
     const auto mix = [&h](u64 v) { h = hash::combine(h, v); };
-    mix(device_.deviceGeneration());
+    mix(device_.deviceSource().revision());
     mix(device_.geometryWrites());
     mix(static_cast<u64>(shadow_target_ ? static_cast<u32>(shadow_target_->handle()) : 0u));
     const u64 base = h;

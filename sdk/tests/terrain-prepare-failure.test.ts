@@ -19,6 +19,8 @@ import { Material } from '../src/render/material';
 import * as atlases from '../src/terrain/atlases';
 import * as layerArrays from '../src/terrain/layerArrays';
 import type { Entity } from '../src/types';
+import { setDeviceGenerationReader } from '../src/render/deviceSource';
+import { setDeviceGenerationReader } from '../src/render/deviceSource';
 
 const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
 vi.mock('../src/render/renderer', async original => ({
@@ -46,6 +48,9 @@ function spawn(app: App, over: Record<string, unknown> = {}): Entity {
     app.world.insert(e, Terrain, { sizeX: 64, sizeZ: 64, height: 8, cellSize: 1, resolution: 33, collision: false, ...over });
     return e;
 }
+
+// The device source reads the generation the mocked renderer reports.
+setDeviceGenerationReader(() => device.generation);
 
 describe('a terrain whose material cannot be made', () => {
     it('asks for it once, fails with the reason, and stops', async () => {
@@ -199,3 +204,6 @@ describe('a published terrain whose maps change', () => {
         }
     });
 });
+
+// The device source reads the generation the mocked renderer reports.
+setDeviceGenerationReader(() => device.generation);
