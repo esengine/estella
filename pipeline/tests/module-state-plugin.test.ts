@@ -35,7 +35,7 @@ beforeAll(() => {
         + '    (globalThis.__esRegistered ??= new Map()).set(name, accessors);\n}\n');
 });
 
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 
 describe('the module-state accessors a build appends', () => {
     it('register under the resource the compiler reads, onto the module\'s own bindings', async () => {
