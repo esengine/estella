@@ -250,7 +250,14 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                   // The corners of the mouth turn in (the modiolus) and the skin folds in under the lower lip: without them the
                   // lips lie on the face like a sheet laid on it, a flap in three-quarter view.
                   0.8 * G(x - halfLip * 1.06, 1.9) * G(d - mouthD, 2.4) -
-                  0.55 * G(x, 7) * G(d - mouthD - 6.6, 2.4))
+                  0.55 * G(x, 7) * G(d - mouthD - 6.6, 2.4) +
+                  // The forms light finds on a face: a rounded forehead, the temples' hollow, the bridge rising out of the brow,
+                  // the full cheek under the eye and the trough that bounds it.
+                  0.9 * G(x, 14) * G(d - 70, 11) -
+                  0.9 * G(x - 36, 5) * G(d - 88, 8) +
+                  0.7 * G(x, 2.6) * G(d - 99, 5.5) +
+                  1.3 * G(x - 18, 6.5) * G(d - 111, 4.5) -
+                  0.45 * G(x - 13, 4.5) * G(d - 104, 1.6))
             : 0;
         const cheeks = (2.07 + 1.9 * q.cheeks) * G(x - 22, 11) * G(d - 108, 10) - 0.33 * G(x - 22, 10) * G(d - 122, 9);
         const nd = nasalStation(d);
@@ -310,7 +317,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         if (!amount) return tone;
         // Each layer tints the skin under it, as make-up does, so it reads the same on any skin tone.
         const layer = (under: Color, tint: readonly [number, number, number], share: number) =>
-            blend(under, c(min(1, under[0] * tint[0]), min(1, under[1] * tint[1]), min(1, under[2] * tint[2])), amount * share);
+            blend(under, c(min(1, under[0] * tint[0]), min(1, under[1] * tint[1]), min(1, under[2] * tint[2])), min(1, amount * share * 1.35));
         let out = layer(tone, [0.8, 0.6, 0.58], 0.65 * G(x - 19, 8) * G(d - 94.5, 3.2) + 0.4 * G(x - 25.5, 5) * G(d - 97, 4));
         out = layer(out, [1.04, 0.84, 0.84], 0.4 * G(x - 17, 8) * G(d - 102.5, 2.2));
         out = layer(out, [1.15, 1.1, 1.06], 0.45 * G(x - 9.5, 2.5) * G(d - 98, 2.5));
@@ -962,20 +969,25 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                     return [
                         x,
                         d,
-                        front(x, d) + z + 0.06 * cos(Math.PI * w) + 0.1 * sin(2 * Math.PI * w) * h * (upper ? 1 : 0.09),
+                        front(x, d) + z + 0.06 * cos(Math.PI * w) + 0.1 * sin(2 * Math.PI * w) * h * (upper ? 1 : 0.09) +
+                            // With realism, the fold of a double lid above the lashes and its crease, and the full roll under the lower lid.
+                            real * h * (upper ? 0.3 * G(w - 0.3, 0.13) - 0.22 * G(w - 0.47, 0.07) : 0.42 * G(w - 0.32, 0.2)),
                     ];
                 },
                 (u, w) => {
                     const [x, b, h] = margin(u),
                         base = complexion(x, b + (upper ? -3.7 : 3.3) * w * h);
                     const crease = upper ? 0.27 * G(w - 0.73, 0.125) : 0.21 * G(w, 0.41);
-                    const shadow = (upper ? 0.58 : 0.25) * G(w, 0.62) * (0.64 + 0.36 * h);
+                    // The fold's crease shades a fine line, and the roll under the eye catches light on top and shades under.
+                    const fold = real * h * (upper ? 0.32 * G(w - 0.47, 0.06) : 0.22 * G(w - 0.55, 0.08));
+                    const shadow = (upper ? 0.58 : 0.25) * G(w, 0.62) * (0.64 + 0.36 * h) + fold;
                     const tone = blend(
                         base,
                         c(0.36, 0.087, 0.054),
                         (shadow + liner * (crease + 0.43 * u ** 3)) * (1 - liner * w ** (upper ? 4 : 2)),
                     );
-                    return blend(tone, c(1, 0.9, 0.82), liner * 0.83 * G(u - 0.046, 0.082) * G(w - 0.42, 0.48));
+                    const roll = upper ? 0 : real * h * 0.18 * G(w - 0.28, 0.12);
+                    return blend(tone, c(1, 0.9, 0.82), liner * 0.83 * G(u - 0.046, 0.082) * G(w - 0.42, 0.48) + roll);
                 },
                 side,
                 !upper,
