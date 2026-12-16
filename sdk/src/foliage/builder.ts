@@ -19,6 +19,8 @@ import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../as
 import { composeTRS } from '../math/mat4';
 import { q } from '../math/quat';
 import { coniferSections } from './conifer';
+import { mulberry32 } from '../math/hash';
+export { mulberry32 as rng };
 
 /** One plant, in the space of the cell that holds it. */
 export interface Plant {
@@ -65,23 +67,12 @@ export interface ScatterParams {
     heightMax: number;
 }
 
-/** A deterministic 32-bit generator: the same seed grows the same field on every host. */
-export function rng(seed: number): () => number {
-    let a = seed | 0;
-    return () => {
-        a = (a + 0x6d2b79f5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
 /**
  * The plants of one cell: `count` tries at random places, each kept only where the ground is gentle enough and in the height band.
  * Positions come back relative to the cell's centre, with the ground's height already in them.
  */
 export function scatterCell(p: ScatterParams, ground: Ground): Plant[] {
-    const random = rng(Math.imul(p.seed | 0, 73856093) ^ Math.imul(p.cellKey | 0, 19349663) ^ 0x9e3779b9);
+    const random = mulberry32(Math.imul(p.seed | 0, 73856093) ^ Math.imul(p.cellKey | 0, 19349663) ^ 0x9e3779b9);
     const out: Plant[] = [];
     const sizeZ = p.sizeZ ?? p.size;
     for (let i = 0; i < p.count; i++) {

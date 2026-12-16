@@ -21,6 +21,7 @@ import { NavArea, type NavAreaData } from './NavArea';
 import type { NavLinkSegment } from './NavMesh';
 import type { NavGrid } from './NavGrid';
 import type { NavAreaBox, NavObstacleBox } from './navmesh/compact';
+import { FNV_OFFSET, fnv1aStep } from '../../math/hash';
 
 export type { NavAreaBox, NavObstacleBox };
 
@@ -74,13 +75,16 @@ export function collectNavAreas(world: World): Array<NavAreaBox & { cost: number
 /** The first area id a scene may use. 0 is unwalkable, 1 is open ground. */
 export const FIRST_AREA = 2;
 
+/** Folds a value into a digest at a tenth of its unit, so settling noise does not change it. */
+function mixTenth(hash: number, v: number): number {
+    return fnv1aStep(hash, Math.round(v * 10) | 0);
+}
+
 /** A number that differs whenever the priced patches move, resize or appear. The
  *  COST is left out: changing one costs a lookup, and moving one costs a bake. */
 export function navAreaDigest(areas: ReadonlyArray<NavAreaBox>): number {
-    let hash = 2166136261;
-    const mix = (v: number): void => {
-        hash = Math.imul(hash ^ (Math.round(v * 10) | 0), 16777619);
-    };
+    let hash = FNV_OFFSET;
+    const mix = (v: number): void => { hash = mixTenth(hash, v); };
     for (const box of areas) {
         mix(box.center.x); mix(box.center.y); mix(box.center.z);
         mix(box.halfExtents.x); mix(box.halfExtents.y); mix(box.halfExtents.z);
@@ -88,7 +92,7 @@ export function navAreaDigest(areas: ReadonlyArray<NavAreaBox>): number {
         mix(box.rotation.z * 1000); mix(box.rotation.w * 1000);
         mix(box.area);
     }
-    return hash;
+    return hash | 0;
 }
 
 /** Price the cells a patch covers. A grid charges by the cell, as it blocks. */
@@ -149,16 +153,14 @@ export function collectNavLinks(world: World): NavLinkSegment[] {
 /** A number that differs whenever the links do. Same shape as the obstacles'
  *  digest, and separate because re-joining a mesh is cheap and re-baking is not. */
 export function navLinkDigest(links: readonly NavLinkSegment[]): number {
-    let hash = 2166136261;
-    const mix = (v: number): void => {
-        hash = Math.imul(hash ^ (Math.round(v * 10) | 0), 16777619);
-    };
+    let hash = FNV_OFFSET;
+    const mix = (v: number): void => { hash = mixTenth(hash, v); };
     for (const link of links) {
         mix(link.start.x); mix(link.start.y); mix(link.start.z);
         mix(link.end.x); mix(link.end.y); mix(link.end.z);
         mix(link.radius); mix(link.bidirectional ? 1 : 0);
     }
-    return hash;
+    return hash | 0;
 }
 
 /**
@@ -167,17 +169,15 @@ export function navLinkDigest(links: readonly NavLinkSegment[]): number {
  * a body settling under gravity does not read as a world that keeps changing.
  */
 export function navObstacleDigest(obstacles: readonly NavObstacleBox[]): number {
-    let hash = 2166136261;
-    const mix = (v: number): void => {
-        hash = Math.imul(hash ^ (Math.round(v * 10) | 0), 16777619);
-    };
+    let hash = FNV_OFFSET;
+    const mix = (v: number): void => { hash = mixTenth(hash, v); };
     for (const box of obstacles) {
         mix(box.center.x); mix(box.center.y); mix(box.center.z);
         mix(box.halfExtents.x); mix(box.halfExtents.y); mix(box.halfExtents.z);
         mix(box.rotation.x * 1000); mix(box.rotation.y * 1000);
         mix(box.rotation.z * 1000); mix(box.rotation.w * 1000);
     }
-    return hash;
+    return hash | 0;
 }
 
 /**

@@ -18,6 +18,7 @@
 import type { CurveGroup, CurveSet, GroomCurves } from './groomFormat';
 import { add, dot, length as len, normalizeOr, scale, sub } from '../math/tuple3';
 import { clamp01, smoothstep } from '../math/scalar';
+import { mulberry32 } from '../math/hash';
 
 export type Vec3 = [number, number, number];
 
@@ -97,17 +98,6 @@ export interface GrowRecipe {
 export const GROW_LIMITS = Object.freeze({ strands: 200_000, guides: 4_000, points: 64 });
 
 const DEG = Math.PI / 180;
-
-function rng(seed: number): () => number {
-    let a = (seed >>> 0) || 0x9e3779b9;
-    return () => {
-        a = (a + 0x6d2b79f5) >>> 0;
-        let t = a;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
 
 const norm = (a: Vec3, fallback: Vec3 = [0, -1, 0]): Vec3 => normalizeOr(a, fallback, 1e-12);
 const smooth = (x: number): number => smoothstep(0, 1, x);
@@ -321,7 +311,7 @@ function pushOutAt(p: Float64Array, i: number, e: GrowEllipsoid, by: number): vo
 
 /** Grows one group's strands and guides. */
 function growGroup(r: Resolved, seed: number): CurveGroup {
-    const random = rng(seed);
+    const random = mulberry32((seed) >>> 0 || 0x9e3779b9);
     const line = partLine(r);
     const guideRoots = scatter(r, line, r.guides, null);
     if (guideRoots.length === 0) throw new Error(`${r.what}: no scalp lies above its hairline, so nothing grows`);

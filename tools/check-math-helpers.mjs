@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  check-math-helpers.mjs — the scalar formulas are declared once, in sdk/src/math.
+ * @file  check-math-helpers.mjs — the scalar formulas and hashes are declared once, in sdk/src/math.
  *
  * A variant that means something else takes a name that says so (`clamp01OrZero`, `fract32`).
  */
@@ -17,6 +17,10 @@ const CURVES = 'sdk/src/animation/Easing.ts';
 const NAMES = 'clamp|clamp01|lerp|fract|smoothstep|smootherstep|inverseLerp';
 const DECLARATION = new RegExp(`^\\s*(?:export )?(?:function (${NAMES})\\(|const (${NAMES}) = (?:\\(|function|\\w+ =>))`);
 
+/** The FNV-1a prime and the mulberry32 step: a loop built on either is sdk/src/math/hash. `loadBake` mixes its own pair. */
+const HASH_CONSTANTS = /\b(0x01000193|16777619|0x6d2b79f5)\b/i;
+const OWN_HASH = 'pipeline/src/modeling/loadBake.ts';
+
 const roots = corpusRoots();
 const problems = censusFindings(roots);
 let read = 0;
@@ -24,6 +28,7 @@ for (const file of roots.flatMap((root) => sourceFiles(root))) {
   if (!HELD.test(file) || HOME.test(file)) continue;
   read++;
   readFileSync(path.join(ROOT, file), 'utf8').split('\n').forEach((line, i) => {
+    if (file !== OWN_HASH && HASH_CONSTANTS.test(line)) problems.push(`${file}:${i + 1}  writes its own hash or generator; import it from sdk/src/math/hash`);
     const found = DECLARATION.exec(line);
     const name = found?.[1] ?? found?.[2];
     if (!name || (file === CURVES && name.startsWith('smooth'))) return;
@@ -37,4 +42,4 @@ if (problems.length) {
   console.error(`\ncheck-math-helpers: ${problems.length} problem(s).`);
   process.exit(1);
 }
-console.log(`check-math-helpers: ${read} file(s), no second declaration of a scalar formula.`);
+console.log(`check-math-helpers: ${read} file(s), no second declaration of a scalar formula or hash.`);

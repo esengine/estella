@@ -14,6 +14,7 @@
 import type { BakeLight } from './solve';
 import type { BakeOptions } from './bake';
 import { BAKE_DEFAULTS } from './bake';
+import { fnv1a } from '../math/hash';
 
 /** Everything a bake reads, at the grain a fingerprint is taken of. */
 export interface BakeInputs {
@@ -45,16 +46,6 @@ export interface BakeInputs {
     reflections?: ReadonlyArray<readonly [number, number, number]>;
     ambient?: readonly [number, number, number];
     options?: BakeOptions;
-}
-
-/** FNV-1a over UTF-16 code units. Two seeds, so the result is 64 bits wide. */
-function fnv1a(text: string, seed: number): number {
-    let h = seed >>> 0;
-    for (let i = 0; i < text.length; i++) {
-        h = (h ^ text.charCodeAt(i)) >>> 0;
-        h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return h >>> 0;
 }
 
 const num = (v: number | undefined): string => (v === undefined ? '' : String(v));
@@ -94,5 +85,5 @@ export function bakeFingerprint(inputs: BakeInputs): string {
         + (opts.probeLevels > 1 ? `|probeLevels=${opts.probeLevels}` : ''));
     const text = lines.join('\n');
     const hex = (v: number): string => v.toString(16).padStart(8, '0');
-    return hex(fnv1a(text, 0x811c9dc5)) + hex(fnv1a(text, 0x9e3779b9));
+    return hex(fnv1a(text)) + hex(fnv1a(text, 0x9e3779b9));
 }

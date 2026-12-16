@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { assetRefId, UUID_REF_PREFIX } from '../asset/AssetRegistry';
 import { AttenuationModel, type SpatialAudioConfig } from './SpatialAudio';
+import { mulberry32At, mulberry32Next } from '../math/hash';
 
 /** Clip selection policy. Zero-weight slots are disabled in every mode. @beta */
 export type SoundEventMode = 'random' | 'no-repeat' | 'sequence';
@@ -223,10 +224,8 @@ export class SoundEventSelector {
     }
 
     private random(parameter: boolean): number {
-        const state = ((parameter ? this.parameterState : this.choiceState) + 0x6d2b79f5) | 0;
+        const state = mulberry32Next(parameter ? this.parameterState : this.choiceState);
         if (parameter) this.parameterState = state; else this.choiceState = state;
-        let value = Math.imul(state ^ (state >>> 15), state | 1);
-        value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+        return mulberry32At(state);
     }
 }

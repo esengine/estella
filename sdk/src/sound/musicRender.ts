@@ -15,6 +15,7 @@ import { fft } from './fft';
 import { placeResponse, renderSound } from './soundRender';
 import type { SoundLayer } from './soundSource';
 import { midiOf, musicSeconds, parseTrack, SCALES, tonicOf, type MusicInstrument, type MusicSource } from './musicSource';
+import { mulberry32, scrambleSeed } from '../math/hash';
 
 /** A recording as samples: what an instrument made of recordings plays from. */
 export interface SampleData { rate: number; channels: readonly Float32Array[] }
@@ -72,15 +73,10 @@ export interface RenderedMusic extends CompiledMusic {
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteName = (midi: number): string => `${NOTE_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 
+/** Noise in -1..1 for a seed. */
 function randomOf(seed: number): () => number {
-    let s = (seed * 2654435761 + 0x9e3779b9) >>> 0;
-    return () => {
-        s = (s + 0x6d2b79f5) >>> 0;
-        let t = s;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 2147483648 - 1;
-    };
+    const next = mulberry32(scrambleSeed(seed));
+    return () => next() * 2 - 1;
 }
 
 /** The notes a validated source plays, in the order they begin. */

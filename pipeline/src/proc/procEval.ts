@@ -11,6 +11,7 @@
  */
 import { evaluate, type ExprValue } from '../modeling/modelExpr';
 import { MESH_NAMES, PROC_OPS, ProcBuildError, type MeshName, type Num, type ProcComponent, type ProcNode, type ProcSource } from './procSource';
+import { FNV_OFFSET, fnv1a, fnv1aStep } from '../../../sdk/src/math/hash';
 
 export interface Plot {
     kind: 'plot';
@@ -116,13 +117,12 @@ function mix(a: number, b: number, salt: number): number {
 }
 /** A number 0..1 from a key, for the evaluator's own choices (where a scatter falls, where a subdivide cuts). */
 function unit01(...keys: number[]): number {
-    let h = 2166136261;
-    for (const k of keys) h = Math.imul(h ^ (k | 0), 16777619) >>> 0;
+    let h = FNV_OFFSET;
+    for (const k of keys) h = fnv1aStep(h, k | 0);
     h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
     h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
     return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
-const hashText = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return h; };
 
 type Quat = [number, number, number, number];
 const qMul = (a: Quat, b: Quat): Quat => [
@@ -267,7 +267,7 @@ class Run {
                 if (caching) {
                     const reads = spec.many ? (node.inputs ?? []).map((r) => keys.get(r) ?? r) : spec.source ? [] : [typeof node.input === 'string' ? keys.get(node.input) ?? node.input : lastKey];
                     const deep = node.op === 'use' || node.op === 'repeat' ? `${this.componentsKey}|${this.probeComponent ?? ''}:${this.probeNode ?? ''}` : '';
-                    key = String(hashText(`${this.globalKey}|${nodeKey(node)}|${reads.join(',')}|${deep}`)) + ':' + String(hashText(`${nodeKey(node)}${reads.join(',')}${deep}${this.globalKey}`));
+                    key = String(fnv1a(`${this.globalKey}|${nodeKey(node)}|${reads.join(',')}|${deep}`)) + ':' + String(fnv1a(`${nodeKey(node)}${reads.join(',')}${deep}${this.globalKey}`));
                     hit = node.op === 'output' ? undefined : this.cache!.entries.get(key);
                 }
                 const warningsBefore = this.warnings.length;
@@ -287,10 +287,10 @@ class Run {
                     const seen = new Set<Item>();
                     items = node.inputs!.flatMap((ref) => byId.get(ref)!).filter((it) => !seen.has(it) && (seen.add(it), true));
                 } else if (spec.source) {
-                    items = this.source1(node, base, hashText(name));
+                    items = this.source1(node, base, fnv1a(name));
                 } else {
                     const from = typeof node.input === 'string' ? byId.get(node.input)! : last;
-                    items = this.apply(node, from, base, hashText(name), name);
+                    items = this.apply(node, from, base, fnv1a(name), name);
                 }
                 if (caching) {
                     if (!hit) this.ran++;
@@ -702,7 +702,7 @@ class Run {
         }
         const d = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
         const len = Math.hypot(d[0]!, d[1]!, d[2]!), t = this.num(node.thick, s, 'thick');
-        const id = p?.id ?? hashText(JSON.stringify(node.from));
+        const id = p?.id ?? fnv1a(JSON.stringify(node.from));
         return this.part((node.name as string | undefined) ?? node.id ?? 'Beam', node.mesh ?? 'cylinder', [(a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2, (a[2]! + b[2]!) / 2],
             [t, len, t], qUpTo(d[0]!, d[1]!, d[2]!), this.color(node.color, this.num(node.jitter ?? 0, s, 'jitter'), id, s), node.shadows === true, id, p?.tags ?? []);
     }

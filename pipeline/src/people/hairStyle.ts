@@ -13,6 +13,7 @@
  *        it is on. What comes out is curves as a groom holds them (sdk groomFormat), in metres, in the body's own space.
  */
 import type { BaseMesh } from './makehumanData';
+import { mulberry32 } from '../../../sdk/src/math/hash';
 
 type Vec3 = readonly [number, number, number];
 /** Colours as a picture stores them (sRGB), 0..1. */
@@ -62,18 +63,6 @@ export interface StyledCurves {
     groups: { name: string; strands: StyledSet; guides: StyledSet }[];
 }
 interface StyledSet { counts: Uint16Array; positions: Float32Array; radii: Float32Array; colors?: Uint8Array; clumpIds?: Uint32Array }
-
-/** A repeatable stream of numbers in 0..1. */
-function stream(seed: number): () => number {
-    let a = seed >>> 0;
-    return () => {
-        a = (a + 0x6d2b79f5) >>> 0;
-        let t = a;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
 
 /** A line read by the share of its length, rounded through its points. */
 function lineOf(points: readonly Vec3[]): (t: number) => [number, number, number] {
@@ -130,7 +119,7 @@ const MAX_STRANDS = 400_000;
  */
 export function styleHair(base: BaseMesh, positions: Float32Array, scalp: readonly number[], style: HairStyle): StyledCurves {
     if (scalp.length === 0) throw new Error('hair needs a scalp to grow from, and no face was given');
-    const random = stream(style.seed ?? 1);
+    const random = mulberry32(style.seed ?? 1);
     // The scalp as triangles, to draw roots from evenly by area.
     const corners: number[] = [], areas: number[] = [];
     const used = new Set<number>();

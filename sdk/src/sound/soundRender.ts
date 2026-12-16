@@ -15,6 +15,7 @@
  */
 import { fft } from './fft';
 import type { SoundCurve, SoundFilter, SoundLayer, SoundSource } from './soundSource';
+import { mulberry32, scrambleSeed } from '../math/hash';
 
 export interface RenderedSound {
     rate: number;
@@ -52,14 +53,8 @@ function curveAt(curve: SoundCurve | undefined, t: number, fallback: number, rat
 
 /** The same numbers for the same seed, -1..1. */
 function noiseOf(seed: number): () => number {
-    let s = (seed * 2654435761 + 0x9e3779b9) >>> 0;
-    return () => {
-        s = (s + 0x6d2b79f5) >>> 0;
-        let t = s;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 2147483648 - 1;
-    };
+    const next = mulberry32(scrambleSeed(seed));
+    return () => next() * 2 - 1;
 }
 
 /** What a sharp step would alias as, taken out of the two samples beside it. */

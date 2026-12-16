@@ -16,6 +16,7 @@ import { PREFAB_FORMAT_VERSION } from 'esengine';
 import { loadedEngine, notSolid, toSolid, type ManifoldEngine, type ManifoldSolid } from './booleans';
 import { triangulateFace } from './triangulate';
 import { boundsOf, compact, cross, dot, normalize, selectFaces, sub, type Face, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
+import { mulberry32, scrambleSeed } from '../../../sdk/src/math/hash';
 
 export interface FractureParams {
     /** The closed solid to break. Default every face. */
@@ -38,17 +39,6 @@ export interface FractureParams {
  * to the thirty-first: Manifold keeps an id as a signed number, and one past that comes back as something else.
  */
 const INSIDE = 1_000_000_000;
-
-function randomOf(seed: number): () => number {
-    let s = (seed * 2654435761 + 0x9e3779b9) >>> 0;
-    return () => {
-        s = (s + 0x6d2b79f5) >>> 0;
-        let t = s;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
 
 /** Everything on the near side of the plane through @p point that faces along @p normal: a box with that plane as one side, larger than the solid. */
 function halfSpace(e: ManifoldEngine, point: Vec3, normal: Vec3, reach: number): ManifoldSolid {
@@ -82,7 +72,7 @@ export function fractureOp(mesh: PolyMesh, p: FractureParams): PolyMesh {
     const { min, max } = boundsOf(mesh, used);
     const size = sub(max, min);
     const reach = Math.hypot(size[0], size[1], size[2]) * 2 + 1e-6;
-    const random = randomOf(p.seed ?? 1);
+    const random = mulberry32(scrambleSeed(p.seed ?? 1));
     const focus = p.at ? p.focus ?? 0.6 : 0;
     const triangulate = (face: Face): [number, number, number][] => triangulateFace(mesh, face);
 

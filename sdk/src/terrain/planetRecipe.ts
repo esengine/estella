@@ -8,6 +8,7 @@
  */
 
 import { lakeTangents, type PlanetLake, type PlanetProvider, type PlanetRegion, type PlanetSamples } from './planetProvider';
+import { fnv1a } from '../math/hash';
 
 /** Where a step acts or a layer lies: between heights (world units above the radius), on slopes (degrees), under a noise. */
 export interface PlanetRecipeWhere {
@@ -331,9 +332,7 @@ export function planetRecipeRange(recipe: PlanetRecipe): [number, number] {
 
 /** A short, stable fingerprint of a recipe's text: a recipe changed is a provider of its own, and the planet makes its ground again. */
 function fingerprint(text: string): string {
-    let h = 0x811c9dc5;
-    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-    return (h >>> 0).toString(36);
+    return fnv1a(text).toString(36);
 }
 
 /** Checks a recipe's form, so a wrong one says what is wrong rather than growing nothing. */

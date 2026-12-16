@@ -11,6 +11,7 @@
  *          or a dry clearing by hand. Nothing here depends on what is loaded or in what order it was asked.
  */
 import { noiseValue } from '../terrain/noise';
+import { fnv1a } from '../math/hash';
 
 /** The fields at one place, by name. `height` is NaN where there is no ground. */
 export type FieldValues = Record<string, number>;
@@ -73,9 +74,7 @@ export function hash01(...v: number[]): number {
 
 /** A stable hash of a string, for mixing a name into a seed. */
 export function hashString(s: string): number {
-    let h = 0x811c9dc5 | 0;
-    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
-    return h | 0;
+    return fnv1a(s) | 0;
 }
 
 /** Fractal value noise in three dimensions, 0 to 1: what a round world's slow fields are read from, which has no seam and no pole. */
