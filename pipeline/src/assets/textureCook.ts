@@ -14,7 +14,7 @@ import { decodePngImage, downscaleRgba } from './atlasPacker';
 import { encodeRgbaPng } from './png';
 import { decodeGrey16, downscaleGrey16, encodeGrey16 } from './png16';
 import {
-  decideTextureCook, cookIntentDefeated, explainTextureCook, downscaledSize,
+  appliesMaxSize, decideTextureCook, cookIntentDefeated, explainTextureCook, downscaledSize,
   type TextureCookDecision,
 } from './textureCookDecision';
 import { bleedCutoutColor } from './modelImages';
@@ -208,7 +208,8 @@ export interface TextureCookInput {
   /** Null when this cook compresses nothing — the decision is still taken. */
   encoder: TextureEncoder | null;
   compressTextures: boolean;
-  /** Apply authored Max Size while shipping raw PNGs, without a KTX2 encoder. */
+  /** Apply authored Max Size while shipping raw PNGs (a playable). A build that compresses applies it anyway: the Build dialog's
+   *  Compress textures box is what applies a texture's Import Settings, Max Size among them. */
   resizeTextures?: boolean;
   /** A document addresses individual samples and requires the original file and dimensions. */
   preserveSamples?: boolean;
@@ -250,6 +251,7 @@ export async function cookTexture(input: TextureCookInput): Promise<TextureCookO
   const tex = readTextureCookSettings(input.importer, platform);
   const raster = ext.toLowerCase() === '.png';
   const textureEnc = input.encoder?.module ?? null;
+  const capping = appliesMaxSize(input);
   // Numbers, not a picture: a texture whose Use is Data, and any PNG of 16 bits a sample whatever it is marked (the paths below all
   // decode to 8 bits first). It is never encoded or filled; it is shrunk only where a Data texture's Max Size says so, at its own depth.
   if (input.preserveSamples || needsLosslessTextureCook(tex.use, raster ? data : undefined)) {
@@ -259,7 +261,7 @@ export async function cookTexture(input: TextureCookInput): Promise<TextureCookO
     });
     if (input.preserveSamples) return { data, ext, cook, warnings, defeatedByFormat: false };
     const size = raster ? safePngDimensions(data) : null;
-    const capped = tex.use === 'data' && (textureEnc || input.resizeTextures) && size && tex.maxSize > 0 && tex.maxSize < Math.max(size.width, size.height);
+    const capped = tex.use === 'data' && capping && size && tex.maxSize > 0 && tex.maxSize < Math.max(size.width, size.height);
     if (tex.use !== 'data') {
       warnings.push(`${path}: holds 16 bits a sample but its Use is Colour - shipped as the file it is, uncapped. Set Use to Data to say so, and to cap it.`);
     } else if (capped) {
@@ -280,7 +282,7 @@ export async function cookTexture(input: TextureCookInput): Promise<TextureCookO
   // compression (a huge UI sprite can ship as a smaller raw PNG), and the
   // ENCODED size is what block alignment is judged on.
   const sourceSize = raster ? safePngDimensions(data) : null;
-  const scaled = !!((textureEnc || input.resizeTextures) && sourceSize && tex.maxSize > 0 &&
+  const scaled = !!(capping && sourceSize && tex.maxSize > 0 &&
     tex.maxSize < Math.max(sourceSize.width, sourceSize.height));
   const size = scaled ? downscaledSize(sourceSize!.width, sourceSize!.height, tex.maxSize) : sourceSize;
   const sourceImageSize = scaled ? sourceSize! : undefined;

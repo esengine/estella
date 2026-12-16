@@ -330,3 +330,54 @@ describe('a colour image with clear texels', () => {
     }
   });
 });
+
+/**
+ * Max Size is one of the Import Settings the Build dialog's Compress textures box applies. It followed whether an encoder
+ * happened to be loaded instead, and the editor loads one for every project: it drew a capped texture an unticked build
+ * shipped whole.
+ */
+describe('a texture\'s Max Size', () => {
+  const encoderish = { id: 'loaded', module: {} } as unknown as NonNullable<Parameters<typeof cookTexture>[0]['encoder']>;
+  const cook = (over: Partial<Parameters<typeof cookTexture>[0]>) => cookTexture({
+    root: tmpdir(), path: 'assets/big.png', ext: '.png', data: solidPng(8, 8, [10, 20, 30, 255]), importer: { maxSize: 4 },
+    compressTextures: false, atlasTextures: false, drawnIn3D: false, encoder: null, ...over,
+  });
+
+  it('is left alone while the box is clear, whether or not an encoder is loaded', async () => {
+    for (const encoder of [null, encoderish]) {
+      const out = await cook({ encoder });
+      expect(decodePngImage('big', out.data).width).toBe(8);
+      expect(out.sourceImageSize).toBeUndefined();
+    }
+  });
+
+  it('caps the image a playable ships, which asks for it without compressing', async () => {
+    const out = await cook({ resizeTextures: true });
+    expect(decodePngImage('big', out.data).width).toBe(4);
+    expect(out.sourceImageSize).toEqual({ width: 8, height: 8 });
+  });
+});
+
+/** The facts the export and the editor's preview both take from the rest of the project. */
+describe('what the project says about a texture', () => {
+  it('keeps whole the images a terrain or a tile document reads, among the documents that count', async () => {
+    const { preservedTextures } = await import('../src/assets/textureCookContext');
+    const entries = [
+      { uuid: 'tiles', path: 'a.esterraintiles', type: 'terrain-tiles' },
+      { uuid: 'layer', path: 'b.esterrainlayer', type: 'terrain-layer' },
+      { uuid: 'h', path: 'h.png', type: 'texture' }, { uuid: 'r', path: 'r.png', type: 'texture' },
+    ] as const;
+    const deps = { tiles: ['h'], layer: ['r'] };
+    expect([...preservedTextures([...entries], deps, undefined)].sort()).toEqual(['h', 'r']);
+    expect([...preservedTextures([...entries], deps, undefined, ['layer'])]).toEqual(['r']);
+  });
+
+  it('makes a texture read as numbers Data, and says nothing of one that is not', async () => {
+    const { textureCookFacts } = await import('../src/assets/textureCookContext');
+    const context = { numbers: new Set(['h.png']), preserved: new Set(['t']) };
+    expect(textureCookFacts(context, { uuid: 'h', path: 'h.png', importer: { maxSize: 512 } }))
+      .toEqual({ importer: { maxSize: 512, use: 'data' }, preserveSamples: false });
+    expect(textureCookFacts(context, { uuid: 't', path: 't.png', importer: undefined }))
+      .toEqual({ importer: undefined, preserveSamples: true });
+  });
+});

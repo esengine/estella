@@ -164,3 +164,20 @@ export function explainTextureCook(
       return 'shipped raw — only PNG sources are encoded';
   }
 }
+
+/**
+ * Whether a build applies a texture's Max Size: the Build dialog's Compress textures box applies its Import Settings, and a playable,
+ * which ships images, asks for the cap on its own. Not whether an encoder happens to be loaded: the editor loads one for every project.
+ */
+export function appliesMaxSize(input: { compressTextures: boolean; resizeTextures?: boolean }): boolean {
+  return input.compressTextures || input.resizeTextures === true;
+}
+
+/**
+ * Whether the atlas packer takes a texture whose folder is an atlas: a PNG that no mesh draws (its UVs address the whole
+ * image), that no document reads sample by sample, and whose Use is not Data. The export packs by it and the inspector
+ * predicts by it.
+ */
+export function packsIntoAtlas(input: { path: string; drawnIn3D: boolean; preserved: boolean; use?: unknown }): boolean {
+  return /\.png$/i.test(input.path) && !input.drawnIn3D && !input.preserved && input.use !== 'data';
+}

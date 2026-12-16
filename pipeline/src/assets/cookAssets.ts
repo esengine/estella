@@ -39,7 +39,7 @@ import { audioLoadTypeOf } from './audioCook';
 // The branch below IS this function — a cook that re-derived the choice would
 // be a second answer to the question an inspector asks before a build runs.
 import {
-  decideTextureCook, cookIntentDefeated, explainTextureCook, textureAsksCompression,
+  decideTextureCook, cookIntentDefeated, explainTextureCook, packsIntoAtlas, textureAsksCompression,
   type TextureCookDecision,
 } from './textureCookDecision';
 // Single-source content hash (sdk/src/asset/contentHash.ts). Imported as source —
@@ -72,10 +72,9 @@ import {
   readKtx2Layout, wantsMipChain, halveRgba, spliceMipChain,
 } from './ktx2Mips';
 import { cookCached } from './cookCache';
-import { numberTexturesMarkedColour } from './dataTextureAudit';
 import { cookTexture, loadTextureEncoder, needsLosslessTextureCook, pngDimensions, fillClearTexels, fillsClearTexels, COMPRESSED_TARGETS, type BasisEncoderModule } from './textureCook';
 import { meshTextureRoles } from './textureUsage';
-import { wholeTileImageIds } from './tileImageUsage';
+import { numberTextures, preservedTextures } from './textureCookContext';
 import { mapTileDocumentRefs, parseTileDocument, tileDocumentKind, type TileDocumentKind } from './tileDocuments';
 import { cachedStreamTail, type StreamTail } from './streamTail';
 import { matchScriptAssetRefs, scanScriptAssetRefs, unregisteredScriptRefs } from './scriptAssetRefs';
@@ -533,23 +532,6 @@ async function projectScriptDirs(root: string): Promise<string[]> {
   }
 }
 
-/** The textures the project's scenes and prefabs read as numbers while their Use is still Colour (dataTextureAudit), by path. */
-async function numbersShippedAsData(root: string, entries: readonly AssetEntry[]): Promise<Set<string>> {
-  const byUuid = new Map(entries.map((e) => [e.uuid, e]));
-  const byPath = new Map(entries.map((e) => [e.path, e]));
-  const findings = await numberTexturesMarkedColour({
-    documents: entries.filter((e) => e.type === 'scene' || e.type === 'prefab').map((e) => e.path),
-    readText: (p) => readFile(path.join(root, p), 'utf8').catch(() => null),
-    resolveRef: (ref) => {
-      const uuid = ref.startsWith('@uuid:') ? ref.slice('@uuid:'.length) : null;
-      const found = uuid !== null ? byUuid.get(uuid) : byPath.get(ref.replace(/^\//, ''));
-      return found?.path ?? null;
-    },
-    importer: (p) => byPath.get(p)?.importer,
-  }).catch(() => []);
-  return new Set(findings.map((f) => f.texture).filter((p) => byPath.get(p)?.type === 'texture'));
-}
-
 /** A PNG's tight outline (tightOutline.ts) rounded outward to five places, or undefined when it has none or will not decode. */
 function pngOutline(key: string, png: Uint8Array): number[] | undefined {
   const size = pngSizeFromHeader(png);
@@ -633,7 +615,7 @@ export async function cookAssets(
   });
   // A texture a component reads as numbers (a Terrain's heightmap and splatmaps) ships as the numbers it holds, whatever its Use says: cooked
   // as a picture its clear texels are filled with their neighbours' colour, and a splatmap whose fourth weight is 0 there loses its other three.
-  const numbers = await numbersShippedAsData(root, inside);
+  const numbers = await numberTextures(root, inside);
   for (const texture of numbers) {
     warnings.push(`${texture}: read as numbers by a component but its Use is Colour — shipped as Data; set its Use to Data in Import Settings`);
   }
@@ -738,19 +720,10 @@ export async function cookAssets(
   // Terrain reads individual samples. Tilemap loaders use whole images as
   // fixed grids or read individual tile images before building their own atlas.
   const included = [...reachable.keys()];
-  const terrainImages = new Set<string>();
-  const terrainLayerImages = new Set<string>();
-  for (const uuid of included) {
-    const type = byUuid.get(uuid)?.type;
-    if (type === 'terrain-tiles') {
-      for (const dep of index.deps[uuid] ?? []) terrainImages.add(dep);
-    } else if (type === 'terrain-layer') {
-      for (const dep of index.deps[uuid] ?? []) terrainLayerImages.add(dep);
-    }
-  }
+  const preserved = preservedTextures(shippable, index.deps, index.tiledExternalTilesetsByMap, included);
+  const preservesImage = (uuid: string) => preserved.has(uuid);
   const externalTilesets = new Set(Object.values(index.tiledExternalTilesetsByMap ?? {}).flat());
-  const wholeTileImages = wholeTileImageIds(byUuid, index.deps, included, externalTilesets);
-  const preservesImage = (uuid: string) => terrainImages.has(uuid) || terrainLayerImages.has(uuid) || wholeTileImages.has(uuid);
+  const terrainTiles = new Set(included.filter((uuid) => byUuid.get(uuid)?.type === 'terrain-tiles').flatMap((uuid) => index.deps[uuid] ?? []));
 
   const absOut = path.isAbsolute(opts.outDir) ? opts.outDir : path.join(root, opts.outDir);
   await mkdir(absOut, { recursive: true });
@@ -853,8 +826,8 @@ export async function cookAssets(
     for (const uuid of included) {
       const entry = byUuid.get(uuid);
       // Mesh UVs, material samplers and baked lightmaps address the whole texture.
-      if (!entry || entry.type === 'scene' || roles.has(uuid) || preservesImage(uuid)) continue;
-      if (path.extname(entry.path).toLowerCase() !== '.png') continue;
+      if (!entry || entry.type === 'scene') continue;
+      if (!packsIntoAtlas({ path: entry.path, drawnIn3D: roles.has(uuid), preserved: preservesImage(uuid), use: entry.importer?.use })) continue;
       const dir = resolveAtlas(entry.path, groupsConfig)?.name ?? null;
       if (!dir) continue;
       let list = groups.get(dir);
@@ -1322,7 +1295,7 @@ export async function cookAssets(
           height: tail.height, fullWidth: tail.fullWidth, fullHeight: tail.fullHeight,
         };
       }
-      if (terrainImages.has(entry.uuid) && !fromRecipe) {
+      if (terrainTiles.has(entry.uuid) && !fromRecipe) {
         const size = pngSizeFromHeader(data);
         if (size) terrainPngSizes.set(entry.uuid.toLowerCase(), size);
       }
