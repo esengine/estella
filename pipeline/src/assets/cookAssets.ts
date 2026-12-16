@@ -77,7 +77,7 @@ import { cookTexture, loadTextureEncoder, needsLosslessTextureCook, pngDimension
 import { meshTextureRoles } from './textureUsage';
 import { wholeTileImageIds } from './tileImageUsage';
 import { mapTileDocumentRefs, parseTileDocument, tileDocumentKind, type TileDocumentKind } from './tileDocuments';
-import { makeStreamTail, type StreamTail } from './streamTail';
+import { cachedStreamTail, type StreamTail } from './streamTail';
 import { matchScriptAssetRefs, scanScriptAssetRefs, unregisteredScriptRefs } from './scriptAssetRefs';
 import { metaTypeFor } from './assetMeta';
 import { META_EXT } from './contentPolicy';
@@ -1084,7 +1084,7 @@ export async function cookAssets(
       // Mesh previews use the shipped texture, whether imported as KTX2 or encoded by this cook.
       if (!fromRecipe && !preserveSamples && streamTails && roles.get(entry.uuid)?.has('surface')) {
         try {
-          tail = await makeStreamTail(data, ext, readTextureCookSettings(entry.importer, platform).srgb);
+          tail = await cachedStreamTail(root, data, ext, readTextureCookSettings(entry.importer, platform).srgb);
         } catch (err) {
           warnings.push(`${entry.path}: no small copy for streaming — ${err instanceof Error ? err.message : String(err)}`);
         }

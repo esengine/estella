@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
-import { makeStreamTail, STREAM_TAIL_EDGE } from '../src/assets/streamTail';
+import { cachedStreamTail, makeStreamTail, STREAM_TAIL_EDGE } from '../src/assets/streamTail';
 import { joinMipLevels, readKtx2Layout, wantsMipChain } from '../src/assets/ktx2Mips';
 import { loadTextureEncoder } from '../src/assets/textureCook';
 
@@ -117,5 +120,26 @@ describe('the small copy of a 3D texture', () => {
     expect(decoded.pixels[0]).toBeGreaterThan(180);
     expect(decoded.pixels[3]).toBeGreaterThan(64);
     expect(decoded.pixels[3]).toBeLessThan(224);
+  });
+});
+
+describe('the copy kept between exports', () => {
+  it('is read back as it was made, and so is the answer that there is none', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'estella-tail-'));
+    try {
+      const big = new PNG({ width: 1024, height: 512 });
+      big.data.fill(200);
+      const source = new Uint8Array(PNG.sync.write(big));
+      const made = await cachedStreamTail(root, source, '.png', true);
+      const kept = await cachedStreamTail(root, source, '.png', true);
+      expect(kept).toEqual({ ...made, bytes: expect.anything() });
+      expect(Buffer.from(kept!.bytes).equals(Buffer.from(made!.bytes))).toBe(true);
+      const small = new Uint8Array(PNG.sync.write(new PNG({ width: 8, height: 8 })));
+      expect(await cachedStreamTail(root, small, '.png', true)).toBeNull();
+      expect(await cachedStreamTail(root, small, '.png', true)).toBeNull();
+      expect((await readdir(path.join(root, '.esengine/cache/cook'))).length).toBe(2);
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
   });
 });

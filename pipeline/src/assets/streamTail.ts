@@ -15,6 +15,7 @@ import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
 import { extractMipTail, halveRgba, KHR_DF_MODEL_ETC1S, KHR_DF_MODEL_UASTC, readKtx2Layout } from './ktx2Mips';
 import { loadTextureEncoder, type BasisEncoderModule } from './textureCook';
+import { cookCached } from './cookCache';
 
 /** The longer side of the copy. Texture streaming starts a mesh texture at this. */
 export const STREAM_TAIL_EDGE = 256;
@@ -79,4 +80,36 @@ export async function makeStreamTail(data: Uint8Array, ext: string, srgb: boolea
     bytes = new Uint8Array(jpeg.encode({ data: level.rgba, width: level.width, height: level.height }, 90).data);
   }
   return { bytes, ext, width: level.width, height: level.height, fullWidth: image.width, fullHeight: image.height };
+}
+
+/** Names how a copy is made: move it when {@link makeStreamTail} would answer the same file with other bytes. */
+const TAIL_RECIPE = 'stream-tail:1';
+
+/** As kept in the cook cache: the length of a JSON head, the head (the copy but for its bytes, or null), then the bytes. */
+function pack(tail: StreamTail | null): Uint8Array {
+  const { bytes = new Uint8Array(0), ...rest } = tail ?? {};
+  const head = new TextEncoder().encode(JSON.stringify(tail ? rest : null));
+  const out = new Uint8Array(4 + head.length + bytes.length);
+  new DataView(out.buffer).setUint32(0, head.length);
+  out.set(head, 4);
+  out.set(bytes, 4 + head.length);
+  return out;
+}
+
+function unpack(packed: Uint8Array): StreamTail | null {
+  const length = new DataView(packed.buffer, packed.byteOffset).getUint32(0);
+  const rest = JSON.parse(new TextDecoder().decode(packed.subarray(4, 4 + length))) as Omit<StreamTail, 'bytes'> | null;
+  return rest && { ...rest, bytes: packed.subarray(4 + length) };
+}
+
+/**
+ * {@link makeStreamTail}, kept under the project's cook cache: decoding and halving every texture of a project was the dearest
+ * part of exporting it again with nothing changed. "Needs no copy" is kept too, since finding that out takes the decode.
+ */
+export async function cachedStreamTail(root: string, data: Uint8Array, ext: string, srgb: boolean): Promise<StreamTail | null> {
+  // Only a KTX2 is written by the codec, so only its copy changes with the codec.
+  const codec = ext.toLowerCase() === '.ktx2' ? (await loadTextureEncoder()).id : '';
+  const { bytes } = await cookCached(root, [data, TAIL_RECIPE, ext, String(srgb), String(STREAM_TAIL_EDGE), codec],
+    async () => pack(await makeStreamTail(data, ext, srgb)));
+  return unpack(bytes);
 }
