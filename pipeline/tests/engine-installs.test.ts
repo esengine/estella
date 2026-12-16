@@ -9,7 +9,7 @@
  * fine — it was never installed.
  */
 import { describe, it, expect } from 'vitest';
-import { getAllEffectDefs } from 'esengine';
+import { DEFAULT_PHYSICS3D_WORLD, declaresPhysics3DWorld, getAllEffectDefs } from 'esengine';
 import { engineInstalls, forcedSideModules, moduleChoices, moduleForAsset } from '../src/bundle/engineInstalls';
 import { ENGINE_MODULES, ESENGINE_SUBPATHS, NOT_A_MODULE } from '../src/bundle/engineSubpaths';
 import { POST_PROCESS_EFFECT_GROUP, SHADER_SUBSYSTEM, SUBSYSTEM_COMPONENTS, SUBSYSTEM_INSTALL, type Subsystem } from '../src/project/targetSupport';
@@ -260,6 +260,27 @@ describe('what a project said, read off its manifest', () => {
 
     it('says nothing for physics.enabled false — off is the default, not a refusal', () => {
         expect(moduleChoices({ physics: { enabled: false } })).toEqual({});
+    });
+
+    // The runtime makes a 3D world in every scene of such a project, for bodies only a script spawns.
+    it('reads a 3D world set out in the project as an include, by the rule the runtime installs it by', () => {
+        const world3d = { gravity: { x: 0, y: -3.7, z: 0 } };
+        expect(declaresPhysics3DWorld(world3d)).toBe(true);
+        expect(moduleChoices({ physics: { world3d } })).toEqual({ 'esengine/physics3d': 'include' });
+        expect(forcedSideModules(moduleChoices({ physics: { world3d } }))).toEqual(['physics3d']);
+    });
+
+    it('does not read the scene unit alone as asking for a 3D world: it also scales projects that simulate nothing', () => {
+        const world3d = { unitsPerMeter: 1 };
+        expect(declaresPhysics3DWorld(world3d)).toBe(false);
+        expect(moduleChoices({ physics: { world3d } })).toEqual({});
+        expect(declaresPhysics3DWorld({ ...DEFAULT_PHYSICS3D_WORLD })).toBe(false);
+    });
+
+    it('lets an exclusion of the 3D module stand over a world the project sets out', () => {
+        expect(moduleChoices({
+            physics: { world3d: { maxBodies: 4096 } }, modules: { 'esengine/physics3d': 'exclude' },
+        })).toEqual({ 'esengine/physics3d': 'exclude' });
     });
 });
 

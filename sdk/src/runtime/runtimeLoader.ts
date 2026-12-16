@@ -77,7 +77,7 @@ import type { Catalog } from '../asset/Catalog';
 import { physics3dModuleId, type Physics3DBackend, type SideModuleId } from '../sideModules/registry';
 import type { SideModule, SideModuleHost } from '../sideModules/host';
 import { createAbort, type AbortHandle } from '../util/abort';
-import { physics3DInstallConfig, type Physics3DWorldConfig } from '../physics3d/worldConfig';
+import { declaresPhysics3DWorld, physics3DInstallConfig, type Physics3DWorldConfig } from '../physics3d/worldConfig';
 import { setWorldUnitsPerMeter, setWorldGravity, REFERENCE_UNITS_PER_METER, STANDARD_GRAVITY } from '../ecs/worldUnits';
 
 // =============================================================================
@@ -555,8 +555,9 @@ async function readRuntimeScene(
     // for the other.
     // A project that sets its 3D world out (features.physics.world3d) has one in every scene, as one that declares 2D
     // physics has: a scene whose bodies are all spawned as it plays (a thing's broken pieces, a wave of crates) holds no
-    // physics component to be found here, and its bodies fell into no world and stood where they were put.
-    if (options.physics3dWorld !== undefined || hasSceneComponent(sceneData, uses3DPhysics, 'spawned')) {
+    // physics component to be found here, and its bodies fell into no world and stood where they were put. The export
+    // ships the module by the same rule (moduleChoices).
+    if (declaresPhysics3DWorld(options.physics3dWorld) || hasSceneComponent(sceneData, uses3DPhysics, 'spawned')) {
         const physics = physics3dSupport();
         if (!physics) log.warn('physics3d', 'the project or the scene asks for 3D physics but this build ships without the 3D physics runtime');
         else {
