@@ -254,8 +254,17 @@ static inline double es_max(double a, double b) {
     return a > b ? a : b;
 }
 
-/* JS % on doubles is the truncated remainder, which is fmod. */
-static inline double es_rem(double a, double b) { return fmod(a, b); }
+/* JS % on doubles is the truncated remainder, which is fmod. Two whole numbers
+   within 2^53 take the integer remainder, the same number, with fmod's -0 for
+   a negative dividend divided exactly; fmod is a library call. */
+static inline double es_rem(double a, double b) {
+    if (a >= -9007199254740992.0 && a <= 9007199254740992.0 && b >= -9007199254740992.0 && b <= 9007199254740992.0
+        && b != 0.0 && (double)(int64_t)a == a && (double)(int64_t)b == b) {
+        int64_t r = (int64_t)a % (int64_t)b;
+        return r == 0 && (a < 0.0 || signbit(a)) ? -0.0 : (double)r;
+    }
+    return fmod(a, b);
+}
 
 /* ---------------------------------------------------------------------------
    Integers. JS has none: `a | b` takes each operand through ToInt32 —
@@ -319,6 +328,19 @@ static inline int es_at(double i, uint32_t n) {
 static inline int64_t es_shadow(double x) {
     return (x >= -9007199254740992.0 && x <= 9007199254740992.0 && (double)(int64_t)x == x) ? (int64_t)x : ES_FAR;
 }
+/* A parallel loop runs its passes on several threads when it has this many,
+   or this many with a loop inside each; a build may set either. */
+#ifndef ES_PARALLEL_MIN
+#define ES_PARALLEL_MIN 4096
+#endif
+#ifndef ES_PARALLEL_MIN_NESTED
+#define ES_PARALLEL_MIN_NESTED 16
+#endif
+/* Two arrays that share no byte: compared as integers, which unrelated pointers may be. */
+static inline int es_disjoint(const void *a, size_t an, const void *b, size_t bn) {
+    uintptr_t p = (uintptr_t)a, q = (uintptr_t)b;
+    return p + an <= q || q + bn <= p;
+}
 /* A speculated local's guard: a whole number within 2^52, never NaN or -0. */
 static inline int es_guard_whole(double x) {
     return x >= -4503599627370496.0 && x <= 4503599627370496.0 && (double)(int64_t)x == x && !(x == 0.0 && signbit(x));
@@ -332,8 +354,8 @@ static inline int es_isidx(double i) { return i >= 0.0 && i < 4294967296.0 && (d
         return es_at(i, n) ? (double)p[(uint32_t)i] : (double)NAN; } \
     static inline void es_st_##ELEM(T *p, uint32_t n, double i, double v) { \
         if (es_at(i, n)) p[(uint32_t)i] = STORE; } \
-    static inline double es_lx_##ELEM(const T *p, uint32_t k) { return (double)p[k]; } \
-    static inline void es_sx_##ELEM(T *p, uint32_t k, double v) { p[k] = STORE; } \
+    static inline double es_lx_##ELEM(const T *p, int64_t k) { return (double)p[k]; } \
+    static inline void es_sx_##ELEM(T *p, int64_t k, double v) { p[k] = STORE; } \
     static inline double es_ldk_##ELEM(const T *p, uint32_t n, int64_t k) { \
         return (uint64_t)k < n ? (double)p[k] : (double)NAN; } \
     static inline void es_stk_##ELEM(T *p, uint32_t n, int64_t k, double v) { \
