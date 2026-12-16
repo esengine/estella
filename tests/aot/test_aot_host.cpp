@@ -341,6 +341,8 @@ TEST_CASE("a compiled system moves a real Registry exactly as C++ does") {
     CHECK(moved->position.x != start->position.x);
 }
 
+// A build without threads has no pool to test; its systems run each loop as written, which the case below still covers.
+#if defined(ES_AOT_ROW_POOL)
 TEST_CASE("the row pool runs every row once, the calling thread working too") {
     aot::RowPool& pool = aot::RowPool::shared();
     for (std::uint32_t count : {1u, 63u, 64u, 1000u, 100003u}) {
@@ -363,6 +365,7 @@ TEST_CASE("the row pool runs every row once, the calling thread working too") {
     });
     CHECK(std::count(outer.begin(), outer.end(), 1) == 4096);
 }
+#endif
 
 TEST_CASE("a compiled row loop on the pool moves a large Registry exactly as C++ does") {
     // Past ES_PARALLEL_MIN_ROWS: the rows go to the pool's threads.
