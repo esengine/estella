@@ -9,7 +9,8 @@
  *          can address, and a body that only reads and writes them. Shared so
  *          the runner-level gate and the App-level one run the same artifact.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, renameSync, statSync, writeFileSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -80,6 +81,37 @@ export function buildAotModuleFile(
     source: string,
     symbols: string | readonly string[],
     headers: Readonly<Record<string, string>> = {},
+): AotModuleFile {
+    // The same source, flags and compiler make the same module: a compile costs seconds, and the AOT suites ask for the same
+    // few modules hundreds of times across their files. ESTELLA_AOT_TEST_CACHE=0 compiles every time.
+    const cached = process.env.ESTELLA_AOT_TEST_CACHE === '0' ? null : cachedModulePath(emcc, source, symbols, headers);
+    if (cached && existsSync(cached)) return { bytes: readFileSync(cached), path: cached };
+    const made = compileAotModule(emcc, source, symbols, headers);
+    if (!cached) return made;
+    // Written beside and renamed into place: suites in other workers may be asking for the same module at once.
+    const staging = `${cached}.${process.pid}.tmp`;
+    writeFileSync(staging, made.bytes);
+    try { renameSync(staging, cached); } catch { /* another worker put the same bytes there first */ }
+    return { bytes: made.bytes, path: existsSync(cached) ? cached : made.path };
+}
+
+/** Where a module built from these inputs is kept between runs. */
+function cachedModulePath(emcc: string, source: string, symbols: string | readonly string[],
+    headers: Readonly<Record<string, string>>): string {
+    let compiler = emcc;
+    try { compiler += `@${statSync(emcc).mtimeMs}`; } catch { /* a name on PATH: the flags and sources still key it */ }
+    const key = createHash('sha256').update(JSON.stringify([compiler, TEST_CFLAGS, WASM_LINK_FLAGS, symbols, source,
+        Object.entries(headers).sort(([a], [b]) => a.localeCompare(b))])).digest('hex').slice(0, 32);
+    const dir = path.join(tmpdir(), 'estella-aot-test-cache');
+    mkdirSync(dir, { recursive: true });
+    return path.join(dir, `${key}.wasm`);
+}
+
+function compileAotModule(
+    emcc: string,
+    source: string,
+    symbols: string | readonly string[],
+    headers: Readonly<Record<string, string>>,
 ): AotModuleFile {
     const dir = mkdtempSync(path.join(tmpdir(), 'estella-aot-'));
     mkdirSync(dir, { recursive: true });
