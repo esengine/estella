@@ -23,6 +23,8 @@ import { log } from '../../util/logger';
 import { disposeAll } from '../../util/disposeAll';
 import { moduleStateOf } from './moduleState';
 import { AOT_RANDOM_RESOURCE, newRandomState } from './randomState';
+import { AotCalls } from './AotCalls';
+import type { CommandsInstance } from '../commands';
 
 /**
  * The engine module a compiled system shares memory with. The Memory OBJECT,
@@ -53,6 +55,8 @@ export interface InstallAotOptions {
     readonly resourceFields?: (name: string) => readonly string[] | undefined;
     /** The bus a manifest's event NAME refers to, for reading and for sending. */
     readonly events?: EventBusAccess;
+    /** A fresh command queue on this world, for a deferred call made on Commands. */
+    readonly commands?: () => CommandsInstance;
 }
 
 /**
@@ -141,7 +145,8 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
             disposeAll([() => events.dispose(), () => resources.dispose(), () => ctx.dispose()], action => action());
         },
         systems,
-        addresses: worldAddresses(resources, events),
+        addresses: worldAddresses(resources, events,
+            new AotCalls(opts.manifest.calls ?? {}, readResource, componentNamed, opts.commands)),
         ctx,
         // This module shares the engine's memory, so the rows go there and the
         // call takes their address.
@@ -173,13 +178,17 @@ function componentNamed(name: string): AnyComponentDef | undefined {
  * COMPONENT's address is not among them: `AotDispatch` takes a resolver from the
  * world once per system rather than asking per row.
  */
-export function worldAddresses(resources: AotResources, payloads: AotEvents): AotAddresses {
+export function worldAddresses(resources: AotResources, payloads: AotEvents, calls?: AotCalls): AotAddresses {
     return {
         componentNamed,
         resourceAt: (name: string) => resources.addressOf(name),
         resourceWriteBack: (name: string) => resources.writeBack(name),
         payloadRows: (event, fields) => payloads.rowsFor(event, fields),
-        sendEvent: (event, fields, values) => payloads.send(event, fields, values),
+        // A deferred call's record is no event: it is the call, made now.
+        sendEvent: (event, fields, values) => {
+            if (calls?.has(event)) calls.make(event, values);
+            else payloads.send(event, fields, values);
+        },
         beginPayloads: () => payloads.beginCall(),
         releasePayloads: from => payloads.release(from),
     };

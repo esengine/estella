@@ -533,6 +533,7 @@ export {
  * one and hands it to `App.installCompiledSystems` (docs/REARCH_AOT.md).
  */
 export type { AotManifest, AotModuleConfig, AotSystemDecl } from './ecs/aot/AotSystems';
+export type { AotCallSite, AotCallArg } from './ecs/aot/AotCalls';
 
 // =============================================================================
 // World

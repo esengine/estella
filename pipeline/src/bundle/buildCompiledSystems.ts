@@ -69,6 +69,8 @@ export interface CompiledSystemsManifest {
   /** String literals the module stores and compares, which the runtime registers
    *  before it runs any system. Absent when the module holds none. */
   strings?: string[];
+  /** The deferred calls the module records, by channel, for the runtime to make. */
+  calls?: Record<string, unknown>;
 }
 
 /**
@@ -330,6 +332,7 @@ export async function buildCompiledSystems(
       moduleContract: c.handshake.moduleContract,
       systems: moduleDeclarations(lowered.module, inlined),
       ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
+      ...(c.calls.length > 0 ? { calls: Object.fromEntries(c.calls.map((s) => [s.name, s])) } : {}),
     };
     return {
       ok: true, modulePath: null, manifest, errors: [], notes,
@@ -358,6 +361,7 @@ export async function buildCompiledSystems(
     // table the artifact carries.
     systems: moduleDeclarations(lowered.module, inlined),
     ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
+    ...(c.calls.length > 0 ? { calls: Object.fromEntries(c.calls.map((s) => [s.name, s])) } : {}),
   };
   try {
     const modules = await linkCompiledModules(root, generated, `${JSON.stringify(manifest, null, 2)}\n`, jobs, opts.run);

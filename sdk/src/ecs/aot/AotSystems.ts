@@ -10,6 +10,7 @@ import type { AnyComponentDef } from '../component';
 import { engineAbiDigest, projectShapeDigest, type ShapeDigestInput } from './abiDigest';
 import { eventFieldsOf } from '../event';
 import { scriptStrings } from '../scriptStrings';
+import { AOT_CALL_PREFIX, type AotCallSite } from './AotCalls';
 
 /** One system's declaration, as the build wrote it beside the module. */
 export interface AotSystemDecl {
@@ -83,6 +84,8 @@ export interface AotManifest {
      * a compiled system writes is known. Absent when there are none.
      */
     readonly strings?: readonly string[];
+    /** The deferred calls the code records, by channel; see AotCalls. */
+    readonly calls?: Readonly<Record<string, AotCallSite>>;
 }
 
 /** Compiled system artifacts for the engine heaps a package supports. @experimental */
@@ -245,7 +248,9 @@ function scriptShapes(
         // side reads it off the value `defineEvent` carries — never off the
         // manifest, which compared against itself always agrees.
         for (const ch of [...(decl.readers ?? []), ...(decl.writers ?? [])]) {
-            if (seen.has(ch.event)) continue;
+            // A deferred call's channel is no event of the project; its template
+            // is in the module contract instead.
+            if (seen.has(ch.event) || ch.event.startsWith(AOT_CALL_PREFIX)) continue;
             seen.add(ch.event);
             out.push({ name: ch.event, fields: [...(eventFields(ch.event) ?? [])] });
         }

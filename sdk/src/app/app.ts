@@ -59,6 +59,7 @@ import { noteDrawFrame } from '../render/draw';
 import { log } from '../util/logger';
 import { createAbort, type AbortHandle } from '../util/abort';
 import { isAppHostPaused } from './hostPause';
+import { CommandsInstance } from '../ecs/commands';
 
 // =============================================================================
 // Plugin Interface
@@ -867,6 +868,7 @@ export class App {
             world: this.world_, host, wasm, manifest,
             beforeCommit: () => this.checkCompiledInstallEpoch_(epoch),
             resources: name => this.getResourceByName(name) as Readonly<Record<string, unknown>> | undefined,
+            commands: () => new CommandsInstance(this.world_, this.resources_),
             events: name => {
                 const def = eventNamed(name);
                 if (!def) return undefined;
