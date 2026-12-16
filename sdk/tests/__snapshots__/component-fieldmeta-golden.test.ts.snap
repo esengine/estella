@@ -41,6 +41,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "min": 1,
     },
     "layer": {
+      "integer": true,
       "step": 1,
     },
     "parallax": {
@@ -112,6 +113,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "priority": {
       "advanced": true,
+      "integer": true,
       "step": 1,
     },
     "projectionType": {
@@ -129,6 +131,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "renderTarget": {
       "advanced": true,
+      "integer": true,
       "tooltip": "Render into a RenderTexture instead of the screen (0 = screen). Set at run time.",
     },
     "showFrustum": {
@@ -139,6 +142,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
   "Canvas": {
     "layer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
       "tooltip": "Sorting layer this UI belongs to: cameras cull by it, and a CanvasEffect draws its layer as one picture. Draw order is the hierarchy (a later sibling on top), not this.",
     },
@@ -225,7 +229,11 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "layer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
+    },
+    "material": {
+      "integer": true,
     },
     "skeletonScale": {
       "min": 0,
@@ -289,12 +297,14 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "tooltip": "Off: the mesh is always drawn as itself.",
     },
     "frames": {
+      "integer": true,
       "max": 16,
       "min": 2,
       "step": 1,
       "tooltip": "Pictures along each side of the atlas (frames x frames in all). More is smoother as the view goes round, and smaller each.",
     },
     "resolution": {
+      "integer": true,
       "max": 4096,
       "min": 128,
       "step": 128,
@@ -485,6 +495,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "tooltip": "Fall off as 1/distance² in metres (a real lamp): intensity is the light 1 m away, radius only where it ends.",
     },
     "layerMax": {
+      "integer": true,
       "max": 127,
       "min": -128,
       "shownWhen": {
@@ -499,6 +510,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "tooltip": "The highest sprite layer this light reaches (default: every layer).",
     },
     "layerMin": {
+      "integer": true,
       "max": 127,
       "min": -128,
       "shownWhen": {
@@ -773,6 +785,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "layer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
       "tooltip": "Sorting layer — controls draw order across renderables.",
     },
@@ -781,6 +794,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "material": {
       "category": "Materials",
+      "integer": true,
       "tooltip": "The material it is drawn with; none draws it with the built-in look (texture and colour above).",
     },
     "normalMap": {
@@ -925,9 +939,11 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
           "value": 9,
         },
       ],
+      "integer": true,
     },
     "burstCount": {
       "category": "Emission",
+      "integer": true,
       "min": 0,
       "step": 1,
     },
@@ -954,6 +970,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "collisionEventBudget": {
       "category": "Collision",
+      "integer": true,
       "max": 1024,
       "min": 0,
       "shownWhen": {
@@ -1081,6 +1098,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "collisionQueryBudget": {
       "category": "Collision",
+      "integer": true,
       "max": 4096,
       "min": 0,
       "shownWhen": {
@@ -1160,6 +1178,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     "layer": {
       "category": "Rendering",
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
     },
     "lengthScale": {
@@ -1192,9 +1211,11 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "material": {
       "category": "Rendering",
+      "integer": true,
     },
     "maxParticles": {
       "category": "Emission",
+      "integer": true,
       "min": 1,
       "step": 1,
     },
@@ -1204,6 +1225,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "noiseOctaves": {
       "category": "Noise",
+      "integer": true,
       "max": 8,
       "min": 1,
       "step": 1,
@@ -1409,6 +1431,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "spriteColumns": {
       "category": "Texture",
+      "integer": true,
       "min": 1,
       "step": 1,
     },
@@ -1421,6 +1444,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "spriteRows": {
       "category": "Texture",
+      "integer": true,
       "min": 1,
       "step": 1,
     },
@@ -1442,6 +1466,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "subEmitter": {
       "category": "SubEmitter",
+      "integer": true,
     },
     "subEmitterChance": {
       "category": "SubEmitter",
@@ -1488,6 +1513,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "trailPoints": {
       "category": "Trail",
+      "integer": true,
       "max": 12,
       "min": 2,
       "shownWhen": {
@@ -1590,6 +1616,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "maxSize": {
       "category": "Quality",
+      "integer": true,
       "max": 4096,
       "min": 64,
       "shownWhen": {
@@ -1627,6 +1654,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "revision": {
       "advanced": true,
+      "integer": true,
     },
     "update": {
       "category": "Quality",
@@ -1682,6 +1710,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "slot": {
       "advanced": true,
+      "integer": true,
       "min": 0,
       "tooltip": "Which column of the atlas this probe occupies (the baker writes this).",
     },
@@ -1701,6 +1730,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "layer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
     },
     "parallax": {
@@ -1727,10 +1757,12 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
   "SortingGroup": {
     "layer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
       "tooltip": "Sorting layer for the entire group — members no longer state their own.",
     },
     "order": {
+      "integer": true,
       "max": 127,
       "min": -128,
       "step": 1,
@@ -1743,7 +1775,11 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "layer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
+    },
+    "material": {
+      "integer": true,
     },
     "skeletonScale": {
       "min": 0,
@@ -1895,6 +1931,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "layer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
       "tooltip": "Sorting layer — controls draw order across sprites.",
     },
@@ -1920,9 +1957,11 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "material": {
       "category": "Materials",
+      "integer": true,
       "tooltip": "The material it is drawn with; none draws it with the built-in sprite look.",
     },
     "order": {
+      "integer": true,
       "max": 127,
       "min": -128,
       "step": 1,
@@ -1961,6 +2000,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "rangeEndLayer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "shownWhen": {
         "field": "limitRange",
         "values": [
@@ -1971,6 +2011,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "tooltip": "Last sorting layer this mask reaches.",
     },
     "rangeEndOrder": {
+      "integer": true,
       "max": 127,
       "min": -128,
       "shownWhen": {
@@ -2003,6 +2044,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "material": {
       "category": "Materials",
+      "integer": true,
       "tooltip": "The material its tiles are drawn with; none draws them with the built-in tile look. A texture it reads is laid out as the tileset is.",
     },
     "opacity": {
@@ -2034,6 +2076,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
     "renderLayer": {
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
     },
     "staggerAxis": {
@@ -2077,6 +2120,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "tooltip": "Which lines carry the half-cell shift (staggered/hex).",
     },
     "tilesetColumns": {
+      "integer": true,
       "min": 1,
       "step": 1,
     },
@@ -2140,6 +2184,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
   "TrailRenderer": {
     "blendMode": {
       "category": "Rendering",
+      "integer": true,
       "tooltip": "Blend mode: 0 Normal, 1 Additive (glow), 2 Multiply, …",
     },
     "emitting": {
@@ -2158,12 +2203,14 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     "layer": {
       "category": "Rendering",
       "enumSource": "sortingLayers",
+      "integer": true,
       "step": 1,
       "tooltip": "Sorting layer — controls draw order across renderables.",
     },
     "material": {
       "advanced": true,
       "category": "Rendering",
+      "integer": true,
     },
     "minVertexDistance": {
       "category": "Trail",

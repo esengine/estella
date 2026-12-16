@@ -24,6 +24,7 @@ import { loadEsbuild } from '../bundle/esbuildRuntime';
 import { esengineAlias } from '../bundle/esengineResolve';
 import { officialPackagesPlugin } from '../bundle/officialPackages';
 import { resolveInside } from '../fs/pathSandbox';
+import type { FieldMeta } from 'esengine';
 import { DEFAULT_SCRIPTS } from './format';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,28 +70,21 @@ export interface ComponentSchema {
   entityFields: string[];
   /** Keyframeable field paths (Sequencer tracks). */
   animatableFields: string[];
-  /** Per-field editor metadata (enum + numeric range/unit), keyed by field name. */
+  /** Per-field editor metadata, keyed by field name. */
   fields?: Record<string, SerializedFieldMeta>;
+  /** Fields the game writes and a scene never authors. */
+  readonlyFields?: string[];
+  /** Runtime-only fields a scene does not keep. */
+  transientFields?: string[];
+  /** Fields whose `default` is a length at the reference scale (100 units a metre), scaled to the project's units where used. */
+  worldUnitFields?: string[];
 }
 
-/** The serialized editor metadata of one component field. */
-export interface SerializedFieldMeta {
-  enum?: Array<{ label: string; value: number }>;
-  enumSource?: string;
-  flags?: Array<{ label: string; value: number }>;
-  bitmask?: { bits?: number; source?: string };
-  gradient?: boolean;
-  curve?: boolean;
-  min?: number;
-  max?: number;
-  step?: number;
-  slider?: boolean;
-  unit?: string;
-  advanced?: boolean;
-  category?: string;
-  tooltip?: string;
-  label?: string;
-}
+/**
+ * The serialized editor metadata of one component field: the SDK's FieldMeta as it is, every key of it. A projection that
+ * picked the keys it knew dropped the ones added later (a map field vanished from the inspector, a `shownWhen` never hid).
+ */
+export type SerializedFieldMeta = FieldMeta;
 
 /**
  * A project-registered action, as the editor's palettes need it: the name, and
@@ -336,33 +330,20 @@ interface UserComponentDef {
   spineFields?: unknown;
   entityFields?: readonly string[];
   animatableFields?: readonly string[];
-  fieldMeta?: Record<string, SerializedFieldMeta & { advanced?: boolean; category?: string; flags?: Array<{ label: string; value: number }> }>;
+  readonlyFields?: readonly string[];
+  transientFields?: readonly string[];
+  worldUnitFields?: readonly string[];
+  fieldMeta?: Record<string, FieldMeta>;
 }
 
-// Keep only fields the inspector actually consumes (enum / numeric range / unit),
-// dropping empties so schemas.json doesn't balloon with `{}` per field.
-function pickFieldMeta(
+/** Every field's metadata as JSON carries it, dropping only fields that declare nothing. */
+export function pickFieldMeta(
   fieldMeta: UserComponentDef['fieldMeta'],
 ): ComponentSchema['fields'] | undefined {
   if (!fieldMeta) return undefined;
   const out: Record<string, SerializedFieldMeta> = {};
   for (const [key, meta] of Object.entries(fieldMeta)) {
-    const m: SerializedFieldMeta = {};
-    if (meta.enum && meta.enum.length) m.enum = meta.enum.map((o) => ({ ...o }));
-    if (meta.enumSource) m.enumSource = meta.enumSource;
-    if (meta.flags && meta.flags.length) m.flags = meta.flags.map((o) => ({ ...o }));
-    if (meta.bitmask) m.bitmask = { ...meta.bitmask };
-    if (meta.gradient) m.gradient = true;
-    if (meta.curve) m.curve = true;
-    if (meta.min != null) m.min = meta.min;
-    if (meta.max != null) m.max = meta.max;
-    if (meta.step != null) m.step = meta.step;
-    if (meta.slider != null) m.slider = meta.slider;
-    if (meta.unit != null) m.unit = meta.unit;
-    if (meta.advanced != null) m.advanced = meta.advanced;
-    if (meta.category != null) m.category = meta.category;
-    if (meta.tooltip != null) m.tooltip = meta.tooltip;
-    if (meta.label != null) m.label = meta.label;
+    const m = JSON.parse(JSON.stringify(meta ?? {})) as SerializedFieldMeta;
     if (Object.keys(m).length) out[key] = m;
   }
   return Object.keys(out).length ? out : undefined;
@@ -381,6 +362,10 @@ function toSchema(def: unknown): ComponentSchema {
     animatableFields: [...(d.animatableFields ?? [])],
   };
   if (d.spineFields) schema.spineFields = d.spineFields;
+  // Extracted in a realm of its own, at the reference scale: these defaults are the raw ones the editor scales.
+  for (const list of ['readonlyFields', 'transientFields', 'worldUnitFields'] as const) {
+    if (d[list]?.length) schema[list] = [...d[list]!];
+  }
   const fields = pickFieldMeta(d.fieldMeta);
   if (fields) schema.fields = fields;
   return schema;

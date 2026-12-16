@@ -70,6 +70,8 @@ export function namedFieldDiscovery(fields: readonly AssetFieldMeta[] | undefine
  * @public
  */
 export interface FieldMeta {
+    /** Whole numbers only: the engine stores the field as an integer and drops a fraction. */
+    integer?: boolean;
     /** Render as a dropdown of these options; the stored value is the option's int. */
     enum?: ReadonlyArray<{ label: string; value: number }>;
     /**
@@ -263,6 +265,8 @@ export interface ComponentDef<T> {
     /** Runtime-only: omitted from scene serialization. See {@link ComponentMetadata.transient}. */
     readonly transient: boolean;
     readonly transientFields?: readonly string[];
+    /** Fields whose default is a length, defined at the reference scale and scaled to the project's units. */
+    readonly worldUnitFields?: readonly string[];
     /** Bool field gating this component's visibility, or null if it draws nothing.
      *  See {@link ComponentMetadata.renderableField}. */
     readonly renderableField: string | null;
@@ -453,6 +457,7 @@ function createComponentDef<T extends object>(
         discoverAssets: metadata?.discoverAssets ?? namedFieldDiscovery(metadata?.assetFields),
         transient: metadata?.transient ?? false,
         transientFields: metadata?.transientFields,
+        worldUnitFields: metadata?.worldUnitFields ?? [],
         renderableField: renderableField ?? null,
         create(data?: Partial<T>): T {
             const now = currentDefaults();

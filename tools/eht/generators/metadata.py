@@ -9,6 +9,10 @@ from ..field_utils import (
 )
 
 
+_INTEGER_TYPES = {'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'int', 'unsigned',
+                  'int8_t', 'int16_t', 'int32_t', 'int64_t', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t'}
+
+
 def _is_number(s: str) -> bool:
     try:
         float(s.rstrip('fF'))
@@ -106,6 +110,11 @@ class MetadataGenerator:
                         f"{{ label: '{v}', value: {i} }}" for i, v in enumerate(vals)
                     )
                     entries.append(('enum', f'[{opts}]'))
+            # An integer field holds whole numbers only: the web boundary truncates a fraction (`| 0`), so the editor
+            # rounds it at its write door rather than store a value the engine never sees.
+            if (not enum_name and 'flags' not in a and 'bitmask_source' not in a
+                    and self.types.clean_type(prop.cpp_type) in _INTEGER_TYPES):
+                entries.append(('integer', 'true'))
             if 'min' in a:
                 entries.append(('min', format_number(a['min'])))
             if 'max' in a:
