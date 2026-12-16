@@ -596,6 +596,8 @@ export interface ExtractEntity {
     children: number[];
     components: ComponentData[];
     visible?: boolean;
+    /** Per-entity metadata the asset keeps (a root's `deferred` mark among them). */
+    metadata?: Record<string, unknown>;
 }
 
 /**
@@ -690,6 +692,7 @@ export function extractPrefab(
         children: e.children.filter((c) => idMap.has(c)).map((c) => idMap.get(c)!),
         components: captureEntityRefs(cloneComponents(e.components), idMap, false, entityFieldsOf),
         visible: e.visible ?? true,
+        ...(e.metadata && Object.keys(e.metadata).length > 0 ? { metadata: structuredClone(e.metadata) } : {}),
     }));
 
     return {

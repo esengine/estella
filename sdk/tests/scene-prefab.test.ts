@@ -578,6 +578,20 @@ describe('Prefab scene loading (PF1)', () => {
         expect(ids.size).toBe(4);
     });
 
+    // Prefab Mode saves through this; without metadata a root's `deferred` mark was lost on every save.
+    it('extractPrefab keeps each entity\'s metadata, and a flatten reads it back', () => {
+        const subtree: ExtractEntity[] = [
+            { id: 10, name: 'Room', parent: null, children: [11], components: [], visible: true, metadata: { deferred: true } },
+            { id: 11, name: 'Chair', parent: 10, children: [], components: [], visible: true, metadata: {} },
+        ];
+        const prefab = extractPrefab(subtree, 10, 'Room');
+        expect(prefab.entities[0].metadata).toEqual({ deferred: true });
+        expect(prefab.entities[1]).not.toHaveProperty('metadata');
+        let nid = 100;
+        const { entities, rootId } = flattenPrefab(prefab, [], { allocateId: () => nid++, loadPrefab: () => null });
+        expect(entities.find((e) => e.id === rootId)!.metadata).toEqual({ deferred: true });
+    });
+
     it('extract → flatten round-trips: a created prefab instantiates back to the same entities', () => {
         const subtree: ExtractEntity[] = [
             { id: 10, name: 'Turret', parent: null, children: [11], components: [{ type: 'Transform', data: { position: { x: 1, y: 2, z: 0 } } }], visible: true },

@@ -4973,6 +4973,7 @@ target: number
 children: number[]
 components: ComponentData[]
 id: number
+metadata: Record<string, unknown> | undefined
 name: string
 parent: number | null
 visible: boolean | undefined
