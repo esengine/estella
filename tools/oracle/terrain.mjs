@@ -55,6 +55,8 @@ function terrainRolledNormals() {
     [454, 90, [249, 189, 122]], [347, 114, [230, 173, 112]], [215, 61, [229, 171, 111]]];
   shot.expect = points.map(([x, y, rgb]) => ({ x: x / (shot.width - 1), y: y / (shot.height - 1), rgb, tol: 12 }));
   shot.about = 'Diagonal slopes retain the light level of a supersampled view when the camera rolls';
+  // The filtered ground normals bake their pages for about 55 s on a software rasteriser here, past the default 60 s on a runner.
+  shot.warm = 150000;
   return shot;
 }
 
@@ -2353,7 +2355,9 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
       [below]: { ...material, properties: { ...material.properties, u_antiTile: 0.07999 } },
       [above]: { ...material, properties: { ...material.properties, u_antiTile: 0.08001 } },
     },
-    twins: { pairs, tol: 2 },
+    // A jump is tens of levels. SwiftShader rounds the first pair 3 apart ([215,150,81] against [218,151,79]) from the
+    // same source that draws it 0-2 apart on a GPU, and a runner's CPU decides which side of 2 it lands on.
+    twins: { pairs, tol: 3 },
     about: 'Relief does not jump while plain and hex tiling cross the midpoint of their blend',
   });
 }
