@@ -122,6 +122,7 @@ function indexHtml(
   loader: string,
   network: { head: string; body: string; bridge: string },
   ident: boolean,
+  timing: { identMs?: number; fadeMs?: number },
 ): string {
   return `<!doctype html>
 <html lang="en">
@@ -133,12 +134,12 @@ function indexHtml(
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: ${PAGE_BACKGROUND}; }
       #canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-      ${splashCss(PAGE_BACKGROUND, ident)}
+      ${splashCss(PAGE_BACKGROUND, ident, timing)}
     </style>
   </head>
   <body>
     <canvas id="canvas"></canvas>
-    ${splashHtml(title, { engineMark: ident, scriptElsewhere: true })}${network.body ? `\n    ${network.body}` : ''}${network.bridge ? `\n    <script>${inlineSafe(network.bridge)}</script>` : ''}${ident ? `\n    <script>${inlineSafe(splashScript())}</script>` : ''}
+    ${splashHtml(title, { engineMark: ident, ...timing, scriptElsewhere: true })}${network.body ? `\n    ${network.body}` : ''}${network.bridge ? `\n    <script>${inlineSafe(network.bridge)}</script>` : ''}${ident ? `\n    <script>${inlineSafe(splashScript())}</script>` : ''}
     <script>${inlineSafe(globals)}</script>
     <script>${inlineSafe(loader)}</script>
   </body>
@@ -246,6 +247,8 @@ export async function exportPlayable(opts: {
    *  its size cap, its `<head>` markup and its click-through API. Absent ⇒ generic. */
   adProfile?: PlayableAdProfile;
   ident?: boolean;
+  identMs?: number;
+  fadeMs?: number;
   ready?: PlayableReady;
   onProgress?: OnExportProgress;
 }): Promise<ExportPlayableResult> {
@@ -510,7 +513,7 @@ export async function exportPlayable(opts: {
         ? { ...packed, m: value.mime }
         : `data:${value.mime};base64,${Buffer.from(value.data).toString('base64')}`;
     }
-    const html = Buffer.from(indexHtml(title, beforeAssets + `window.__GAME_ASSETS__=${JSON.stringify(urls)};` + afterAssets, loader, network, opts.ident === true));
+    const html = Buffer.from(indexHtml(title, beforeAssets + `window.__GAME_ASSETS__=${JSON.stringify(urls)};` + afterAssets, loader, network, opts.ident === true, { identMs: opts.identMs, fadeMs: opts.fadeMs }));
     const delivery = zipFile ? makeZip([{ name: 'index.html', data: html },
       ...archiveFiles.map(file => ({ name: file.name, data: Buffer.from(file.content) }))]) : html;
     return { html, delivery, htmlBytes: html.byteLength, deliveryBytes: delivery.byteLength };

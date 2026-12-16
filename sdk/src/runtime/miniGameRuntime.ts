@@ -79,6 +79,8 @@ export interface MiniGameRuntimeConfig extends RenderOptions, RuntimeProjectSett
      *  glue's `.wasm` twin here. */
     engineWasmPath: string;
     ident?: boolean;
+    /** How long the intro plays, in ms. */
+    identMs?: number;
     sceneNames: string[];
     /** Package-relative files indexed by logical scene name. */
     sceneFiles?: readonly { name: string; path: string }[];
@@ -177,7 +179,7 @@ export interface ScreenIdent extends IdentRun {
     usable(timeoutMs?: number): Promise<void>;
 }
 
-export function startIdent(canvas: { width: number; height: number; getContext(type: string, attributes?: unknown): unknown } & ContextEvents): ScreenIdent | null {
+export function startIdent(canvas: { width: number; height: number; getContext(type: string, attributes?: unknown): unknown } & ContextEvents, ms?: number): ScreenIdent | null {
     try {
         const gl = canvas.getContext('webgl2', glContextAttributes()) as WebGL2RenderingContext | null;
         if (!gl) return null;
@@ -187,7 +189,7 @@ export function startIdent(canvas: { width: number; height: number; getContext(t
             if (typeof host.requestAnimationFrame === 'function') host.requestAnimationFrame(step);
             else setTimeout(step, 16);
         };
-        let run = playIdent(gl, size, frame);
+        let run = playIdent(gl, size, frame, undefined, ms);
         if (!run) return null;
         let stopped = false;
         const waiting: (() => void)[] = [];
@@ -197,7 +199,7 @@ export function startIdent(canvas: { width: number; height: number; getContext(t
             run = null;
         };
         const onRestored = (): void => {
-            if (!stopped) run = playIdent(gl, size, frame);
+            if (!stopped) run = playIdent(gl, size, frame, undefined, ms);
             for (const resolve of waiting.splice(0)) resolve();
         };
         canvas.addEventListener?.('webglcontextlost', onLost);
@@ -254,7 +256,7 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
     }
     const tag = adapter.name;
     const canvas = adapter.createScreenCanvas();
-    const ident = config.ident ? startIdent(canvas) : null;
+    const ident = config.ident ? startIdent(canvas, config.identMs) : null;
     markIdentDone(ident === null);
     if (ident) {
         try { (adapter.host as { hideLoading?: () => void }).hideLoading?.(); } catch (e) { log.warn(tag, `hideLoading threw: ${String(e)}`); }

@@ -14,8 +14,8 @@
  * along one boot is.
  */
 import { BOOT_STAGES, BOOT_TOTAL, type BootStage } from '../../../sdk/src/runtime/bootStages';
-import { IDENT_SCRIPT, IDENT_SECONDS } from './splashIdent';
-import { markIdentDone } from '../../../sdk/src/runtime/ident';
+import { IDENT_MS, IDENT_SCRIPT } from './splashIdent';
+import { markIdentDone, SPLASH_FADE_MS } from '../../../sdk/src/runtime/ident';
 
 export { BOOT_STAGES, type BootStage };
 
@@ -34,6 +34,7 @@ const MARK = 'es-splash-gl';
 
 const MARK_SCRIPT = IDENT_SCRIPT;
 
+
 export const splashScript = (): string => MARK_SCRIPT;
 
 /** What the project said the start screen should look like. */
@@ -46,6 +47,10 @@ export interface SplashLook {
   /** CSS colour behind it; the page's own when the project said nothing. */
   background?: string;
   engineMark?: boolean;
+  /** How long the engine intro plays, in ms. */
+  identMs?: number;
+  /** How long the start screen takes to fade out, in ms; 0 cuts. */
+  fadeMs?: number;
   scriptElsewhere?: boolean;
   /**
    * False: the page carries no start screen at all, no title, bar or label. A development preview is the project's own
@@ -58,25 +63,25 @@ export interface SplashLook {
  * The start screen's CSS. `background` matches the page so the fade lands on the
  * same colour the canvas clears to, rather than flashing through to white.
  */
-function engineMarkCss(): string {
+function engineMarkCss(identMs: number): string {
   return (
     `#${ROOT}>canvas{position:absolute;inset:0;width:100%;height:100%;}`
-    + `#${ROOT}.es-splash-marked{transition-duration:.6s;}`
-    + `#${ROOT}.es-splash-marked .es-splash-logo{position:absolute;left:50%;bottom:9vh;transform:translateX(-50%);max-height:16vh;z-index:1;animation:es-splash-logo .7s ${IDENT_SECONDS - 0.5}s both;}`
+    + `#${ROOT}.es-splash-marked .es-splash-logo{position:absolute;left:50%;bottom:9vh;transform:translateX(-50%);max-height:16vh;z-index:1;animation:es-splash-logo .7s ${(identMs - 500) / 1000}s both;}`
     + '@keyframes es-splash-logo{from{opacity:0;}}'
     + `#${ROOT}.es-splash-marked .es-splash-track,#${ROOT}.es-splash-marked #${LABEL}{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}`
   );
 }
 
-export function splashCss(background: string, engineMark = true): string {
+export function splashCss(background: string, engineMark = true, timing: Pick<SplashLook, 'identMs' | 'fadeMs'> = {}): string {
+  const { identMs = IDENT_MS, fadeMs = SPLASH_FADE_MS } = timing;
   return (
-    (engineMark ? engineMarkCss() : '')
+    (engineMark ? engineMarkCss(identMs) : '')
     + 
     `#${ROOT} .es-splash-logo{max-width:min(220px,46vw);max-height:30vh;object-fit:contain;}`
     + `#${ROOT}{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;`
     + `align-items:center;justify-content:center;gap:18px;background:${background};`
     + "color:#c7d0e0;font:500 14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;"
-    + 'transition:opacity .35s ease;padding:24px;text-align:center;}'
+    + `transition:opacity ${fadeMs / 1000}s ease;padding:24px;text-align:center;}`
     + `#${ROOT}.es-splash-gone{opacity:0;pointer-events:none;}`
     + `#${ROOT} .es-splash-title{font-size:19px;font-weight:650;letter-spacing:.01em;}`
     + `#${ROOT} .es-splash-track{width:min(260px,62vw);height:3px;border-radius:2px;`
@@ -104,7 +109,8 @@ export function splashHtml(title: string, look: SplashLook = {}): string {
   if (look.shown === false) return '';
   const marked = look.engineMark !== false;
   const safe = title.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
-  const hold = (look.minMs ? ` data-min-ms="${Math.round(look.minMs)}"` : '') + (marked ? ` data-ident-ms="${IDENT_SECONDS * 1000}"` : '');
+  const hold = (look.minMs ? ` data-min-ms="${Math.round(look.minMs)}"` : '') + (marked ? ` data-ident-ms="${look.identMs ?? IDENT_MS}"` : '')
+    + (look.fadeMs !== undefined ? ` data-fade-ms="${Math.round(look.fadeMs)}"` : '');
   // A game with a logo shows the logo; the title is then the alt text rather
   // than a second heading saying the same thing.
   const mark = look.logo
@@ -191,7 +197,7 @@ export function attachSplash(doc: Document = document, weights: Partial<Record<B
   const fade = (): void => {
     if (!root?.isConnected) { leave(); return; }
     root.classList.add('es-splash-gone');
-    setTimeout(() => { root.remove(); leave(); }, 400);
+    setTimeout(() => { root.remove(); leave(); }, Number(root.getAttribute('data-fade-ms') ?? SPLASH_FADE_MS));
   };
   /** Never backwards. Answers whether the bar actually moved a whole percent,
    *  which is the only movement worth telling a portal's own screen about. */

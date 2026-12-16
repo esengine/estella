@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 export const IDENT_SECONDS = 2.8;
+export const IDENT_MS = IDENT_SECONDS * 1000;
+/** The shortest and longest a project may set the intro to: the same animation, played faster or slower. */
+export const IDENT_MIN_MS = 1000;
+export const IDENT_MAX_MS = 6000;
+/** How long the start screen takes to fade out, and the longest a project may set it to. */
+export const SPLASH_FADE_MS = 400;
+export const SPLASH_FADE_MAX_MS = 3000;
 
 export const IDENT_VERTEX = "attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}";
 
@@ -22,6 +29,7 @@ export function playIdent(
     size: () => { width: number; height: number },
     frame: (step: () => void) => void,
     now: () => number = () => performance.now(),
+    ms: number = IDENT_MS,
 ): IdentRun | null {
     const program = gl.createProgram();
     const shaders = [[gl.VERTEX_SHADER, IDENT_VERTEX], [gl.FRAGMENT_SHADER, IDENT_FRAGMENT]].map(([type, source]) => {
@@ -62,13 +70,13 @@ export function playIdent(
         gl.useProgram(program);
         gl.bindVertexArray(corners);
         gl.uniform2f(extent, width, height);
-        gl.uniform1f(clock, (now() - began) / 1000);
+        gl.uniform1f(clock, (now() - began) * IDENT_SECONDS / ms);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         frame(draw);
     };
     draw();
     return {
-        finished: new Promise((resolve) => { setTimeout(resolve, IDENT_SECONDS * 1000); }),
+        finished: new Promise((resolve) => { setTimeout(resolve, ms); }),
         stop() {
             if (stopped) return;
             stopped = true;

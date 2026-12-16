@@ -18,6 +18,7 @@
  * into workspace.json.
  */
 
+import { IDENT_MAX_MS, IDENT_MIN_MS, SPLASH_FADE_MAX_MS } from '../../../sdk/src/runtime/ident';
 import { parseSkinningConfig, type SkinningConfig } from './skinning';
 import {
   parseAudioProjectConfig, parseQualityConfig, parseRuntimeBuildConfig, physics3DPluginConfigOf, THEME_COLOR_ROLES,
@@ -558,6 +559,10 @@ export interface SplashPackaging {
      */
     minMs?: number;
     ident?: boolean;
+    /** How long the engine intro plays, in ms; absent ⇒ the engine's own length. */
+    identMs?: number;
+    /** How long the screen takes to fade out, in ms; 0 cuts. Web and playable pages. */
+    fadeMs?: number;
 }
 
 /** Committed project identity + config (`project.esproject`). */
@@ -1073,6 +1078,12 @@ export function parseManifest(raw: unknown): ProjectManifest {
         splash.minMs = Math.round(sp.minMs);
       }
       if (typeof sp.ident === 'boolean') splash.ident = sp.ident;
+      if (typeof sp.identMs === 'number' && sp.identMs >= IDENT_MIN_MS && sp.identMs <= IDENT_MAX_MS) {
+        splash.identMs = Math.round(sp.identMs);
+      }
+      if (typeof sp.fadeMs === 'number' && sp.fadeMs >= 0 && sp.fadeMs <= SPLASH_FADE_MAX_MS) {
+        splash.fadeMs = Math.round(sp.fadeMs);
+      }
       if (Object.keys(splash).length > 0) pkg.splash = splash;
     }
     if (p.platforms && typeof p.platforms === 'object') {

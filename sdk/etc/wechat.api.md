@@ -16142,6 +16142,7 @@ engineWasmPath: string | undefined
 firstScene: string
 hotUpdate: { remoteRoot?: string; persistUpdateKey?: string; } | undefined
 ident: boolean | undefined
+identMs: number | undefined
 msaaSamples: number | undefined
 outputTransform: OutputTransform | undefined
 physics3dBackend: Physics3DBackend | undefined

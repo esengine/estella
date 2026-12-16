@@ -7,7 +7,7 @@
  * A file of its own because jsdom is: the export tests next door bundle with
  * esbuild, and a DOM in that process breaks it.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { BOOT_STAGES, BOOT_PROGRESS_EVENT, FIRST_FRAME_EVENT, PAGE_BACKGROUND, attachSplash, showBootError, splashCss, splashHtml, splashScript } from '../src/export/splash';
 import { IDENT_SECONDS } from '../src/export/splashIdent';
 
@@ -217,7 +217,7 @@ describe('the engine’s ident on the start screen', () => {
       new Function(splashScript())();
       expect(painted).toEqual(['page']);
       expect(workers).toHaveLength(1);
-      expect(workers[0]!.posted[0]).toEqual([{ offscreen: true }, false, expect.any(Number)]);
+      expect(workers[0]!.posted[0]).toEqual([{ offscreen: true }, false, expect.any(Number), IDENT_SECONDS * 1000 / 2.8]);
       const canvases = root.querySelectorAll('canvas');
       expect(canvases).toHaveLength(2);
       expect(canvases[0]!.id).toBe('es-splash-gl');
@@ -226,6 +226,36 @@ describe('the engine’s ident on the start screen', () => {
       Object.assign(proto, { getContext: saved.getContext, transferControlToOffscreen: saved.transfer });
       (globalThis as { Worker?: unknown }).Worker = saved.worker;
       URL.createObjectURL = saved.url;
+    }
+  });
+
+  it('plays the same animation faster for a project that set a shorter intro', () => {
+    const html = splashHtml('My Game', { identMs: 1400 });
+    expect(html).toContain('data-ident-ms="1400"');
+    expect(splashCss('#000', true, { identMs: 1400 })).toContain('.7s 0.9s both');
+  });
+
+  it('fades for as long as the project said, and takes the screen away when the fade ends', () => {
+    expect(splashHtml('My Game', { fadeMs: 0 })).toContain('data-fade-ms="0"');
+    expect(splashCss('#000', true, { fadeMs: 1200 })).toContain('transition:opacity 1.2s ease');
+  });
+
+  it('runs its clock at the project\'s intro length', () => {
+    mount();
+    document.getElementById('es-splash')!.setAttribute('data-ident-ms', '1400');
+    const times: number[] = [];
+    const gl = new Proxy({}, { get: (_t, name) => (name === 'uniform1f' ? (_l: unknown, t: number) => { times.push(t); } : () => ({})) });
+    const proto = HTMLCanvasElement.prototype as unknown as Record<string, unknown>;
+    const saved = proto.getContext;
+    proto.getContext = (kind: string) => (kind === 'webgl' ? gl : null);
+    const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(1000).mockReturnValue(1500);
+    try {
+      new Function(splashScript())();
+      expect(times[0]).toBeCloseTo(1);
+    } finally {
+      clock.mockRestore();
+      proto.getContext = saved;
+      document.body.innerHTML = '';
     }
   });
 
@@ -269,7 +299,7 @@ describe('the engine’s ident on the start screen', () => {
 
   it('draws one still frame for someone who asked for less motion', () => {
     expect(splashScript()).toMatch(/prefers-reduced-motion:reduce/);
-    expect(splashScript()).toMatch(/q\?9:\(Date\.now\(\)-b\)\/1e3/);
+    expect(splashScript()).toMatch(/q\?9:\(Date\.now\(\)-b\)\/K/);
     expect(splashScript()).toMatch(/q\|\|\(D\|\|!self\.requestAnimationFrame/);
   });
 

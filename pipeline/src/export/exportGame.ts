@@ -377,7 +377,7 @@ function indexHtml(
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: ${PAGE_BACKGROUND}; }
       #canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-      ${look.shown === false ? '' : splashCss(look.background ?? PAGE_BACKGROUND, look.engineMark !== false)}
+      ${look.shown === false ? '' : splashCss(look.background ?? PAGE_BACKGROUND, look.engineMark !== false, look)}
       ${orientation && rotateHint ? orientationCss(orientation) : ''}
     </style>
   </head>
@@ -409,7 +409,7 @@ const SPLASH_MIME: Readonly<Record<string, string>> = {
 async function splashLook(
   root: string, splash: ProjectPackaging['splash'], warnings: string[],
 ): Promise<SplashLook> {
-  const look: SplashLook = { minMs: splash?.minMs, background: splash?.background };
+  const look: SplashLook = { minMs: splash?.minMs, background: splash?.background, identMs: splash?.identMs, fadeMs: splash?.fadeMs };
   if (!splash?.logo) return look;
   const file = path.join(root, splash.logo);
   const mime = SPLASH_MIME[path.extname(splash.logo).toLowerCase()];
@@ -876,6 +876,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       engineWarning: opts.miniGameEngineWarning,
       engineGlx: opts.miniGameGlx,
       ident: opts.splash?.ident !== false,
+      identMs: opts.splash?.identMs,
       outDir: opts.outDir,
       hostsDir: opts.hostsDir,
       packagesDir: opts.packagesDir,
@@ -922,6 +923,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       engineWarning: opts.miniGameEngineWarning,
       engineGlx: opts.miniGameGlx,
       ident: opts.splash?.ident !== false,
+      identMs: opts.splash?.identMs,
       outDir: opts.outDir,
       hostsDir: opts.hostsDir,
       packagesDir: opts.packagesDir,
@@ -980,6 +982,8 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       adProfile: opts.playableAdProfile,
       ready: opts.playableReady,
       ident: opts.splash?.ident !== false,
+      identMs: opts.splash?.identMs,
+      fadeMs: opts.splash?.fadeMs,
       onProgress: opts.onProgress,
     });
   }
@@ -1404,7 +1408,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     const look: SplashLook = opts.developmentPreview
       ? { shown: false, engineMark: false }
       : { ...authored, engineMark: opts.splash?.ident !== false };
-    splashBytes = look.shown === false ? 0 : Buffer.byteLength(splashCss(look.background ?? PAGE_BACKGROUND, look.engineMark !== false) + splashHtml(title, look));
+    splashBytes = look.shown === false ? 0 : Buffer.byteLength(splashCss(look.background ?? PAGE_BACKGROUND, look.engineMark !== false, look) + splashHtml(title, look));
     await writeFile(
       path.join(payloadDir, 'index.html'),
       indexHtml(title, engineMap, look, platform === 'web' ? orientation : undefined, debugChannel, platform === 'web' ? opts.webChannel : undefined, platform === 'web' ? (opts.developmentPreview ? [...PREVIEW_CONNECT, ...(opts.webConnect ?? [])] : opts.webConnect) : undefined, opts.serverUrl, platform === 'web' && opts.webRotateHint === true),
