@@ -126,7 +126,11 @@ export class AotDispatch {
                 return this.world.entityLifetime !== lifetime;
             }
             if (this.world.entityLifetime !== lifetime) return true;
-            this.runtime.ctx.setRecordLengths(writers.map((wr) => wr.fields.length));
+            // By the SLOT a record names, not by the writer's place in the list:
+            // a Commands parameter before a writer takes a channel slot too.
+            const lengths: number[] = [];
+            for (const wr of writers) lengths[wr.slot] = wr.fields.length;
+            this.runtime.ctx.setRecordLengths(lengths);
             this.runtime.ctx.build(plan.scratch, plan.rowWords, plan.offsets, plan.counts, resources);
             twin.call(this.runtime.ctx.address);
             this.runtime.systems.noteCall();
