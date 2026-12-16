@@ -17,13 +17,14 @@
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { TIERS, SCENES, scenesAtTier, sceneWatchdogMs } from './renderScenes.mjs';
 import { retryOnDeadGpu, deadGpuVerdict, failureLines, gpuFailed, launchNeverHappenedVerdict, resultMeasured } from './lib/deadGpu.mjs';
 import { runTool } from './lib/runTool.mjs';
 import { requireCurrentEngine } from './lib/engineBuild.mjs';
 import { toolArgs } from './lib/toolArgs.mjs';
 import { ROOT } from './lib/repo.mjs';
+import { shardScenes } from './lib/renderShard.mjs';
 
 const DESKTOP = path.join(ROOT, 'desktop');
 
@@ -38,7 +39,7 @@ const HOST_FILTER = ARGS.host || (ARGS.headless ? 'engine' : '');
 const ONLY = ARGS.only;
 const BACKEND = ARGS.backend;
 const BUDGET = ARGS.budget;
-// One of n runners' share of the tier (or of the --only list), every n-th scene from the i-th: `--shard 2/3`.
+// One of n runners' share of the tier (or of the --only list), balanced by what each scene cost (lib/renderShard.mjs): `--shard 2/3`.
 const SHARD = ARGS.shard;
 // Headless scenes measured this many at a time, each share by a process of its own (`--shard k/jobs`): one Chromium a scene
 // left a twenty-core machine running one scene at a time.
@@ -111,9 +112,9 @@ const LAUNCH_MARGIN_MS = 30_000;
 const softwareGpu = process.platform === 'linux' && Boolean(process.env.CI);
 const tierScenes = scenesAtTier(TIER);
 const needsGpu = BACKEND === 'webgl2' && softwareGpu ? tierScenes.filter((s) => s.softwareGpu === false) : [];
-const shardOf = (list) => (shardMatch
-  ? list.filter((_, i) => i % Number(shardMatch[2]) === Number(shardMatch[1]) - 1)
-  : list);
+// The costs were timed on the software rasteriser's WebGL2; the other backend's scenes are shared by count.
+const sceneSeconds = BACKEND === 'webgl2' ? JSON.parse(readFileSync(path.join(ROOT, 'tools', 'renderSceneSeconds.json'), 'utf8')) : {};
+const shardOf = (list) => (shardMatch ? shardScenes(list, Number(shardMatch[1]), Number(shardMatch[2]), sceneSeconds) : list);
 const selected = shardOf(only
   ? SCENES.filter((s) => only.has(s.id))
   : tierScenes.filter((s) => (BACKEND === 'webgpu' ? Boolean(s.webgpu) : !needsGpu.includes(s))));
