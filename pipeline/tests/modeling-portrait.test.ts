@@ -146,6 +146,22 @@ describe('a portrait fitted to a character', () => {
         expect(bakeModel(source({ neck: 1 })).report).toMatchObject({ nonManifoldEdges: 0, flippedEdges: 0, insideOutShells: 0, degenerateFaces: 0 });
     });
 
+    it('moves toward a person with realism: eyes near the middle of the head, a smaller iris, the same crown and chin', () => {
+        const drawn = head(), real = head({ realism: 1 });
+        const eyeShare = (m: PolyMesh) => {
+            const skull = points(m, 'face').map(p => p[1]), crown = Math.max(...skull), chin = Math.min(...skull);
+            const eyes = points(m, 'eyes').map(p => p[1]);
+            return (crown - (Math.max(...eyes) + Math.min(...eyes)) / 2) / (crown - chin);
+        };
+        expect(eyeShare(drawn)).toBeGreaterThan(0.55);
+        expect(eyeShare(real)).toBeGreaterThan(0.45);
+        expect(eyeShare(real)).toBeLessThan(0.53);
+        expect(span(points(real, 'face'), 1)).toBeCloseTo(span(points(drawn, 'face'), 1), 4);
+        expect(span(points(real, 'eyes'), 0)).toBeLessThan(span(points(drawn, 'eyes'), 0));
+        expect(() => validateModelSource(source({ realism: 2 }))).toThrow(/realism/);
+        expect(bakeModel(source({ realism: 1, neck: 1 })).report).toMatchObject({ nonManifoldEdges: 0, flippedEdges: 0, insideOutShells: 0, degenerateFaces: 0 });
+    });
+
     it('covers the crown with a grid, not rings drawn in to a pole', () => {
         const mesh = head();
         const eyeY = Math.max(...points(mesh, 'eyes').map(p => p[1]));

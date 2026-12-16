@@ -52,6 +52,12 @@ export type PortraitParams = Partial<typeof portraitDefaults> & {
     closed?: boolean;
     /** A neck under the head, 0..1 of its full length (about half the head's height). Default 0: none, for a head that sits on a neck of its own. */
     neck?: number;
+    /**
+     * 0..1 from the drawn face this head came from toward a person's: the eyes up to the middle of the head and the nose
+     * and chin longer below them, a smaller iris in a narrower eye, a brow ridge, cheekbones, a receding forehead and a
+     * wider jaw, and natural lips and cheeks. The other controls still apply on top. Default 0.
+     */
+    realism?: number;
     at?: Vec3;
     height?: number;
     tag?: string;
@@ -67,6 +73,7 @@ export function checkPortrait(p: PortraitParams): string | null {
     if (p.tag !== undefined && typeof p.tag !== 'string') return 'tag must be a string';
     if (p.height !== undefined && !(Number.isFinite(p.height) && p.height > 0)) return 'height must be positive';
     if (p.neck !== undefined && !(Number.isFinite(p.neck) && p.neck >= 0 && p.neck <= 1)) return 'neck must be in 0..1';
+    if (p.realism !== undefined && !(Number.isFinite(p.realism) && p.realism >= 0 && p.realism <= 1)) return 'realism must be in 0..1';
     for (const k of Object.keys(portraitDefaults) as (keyof typeof portraitDefaults)[]) {
         const v = p[k];
         if (v !== undefined && (!Number.isFinite(v) || v < -1 || v > 1)) return k + ' must be in -1..1';
@@ -132,10 +139,36 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     const issue = checkPortrait(p);
     if (issue) throw new Error(issue);
     const q = { ...portraitDefaults, ...p };
+    // Realism moves the controls it shares with a person's face as far as it goes, and the rest of it is below.
+    const real = p.realism ?? 0;
+    if (real) {
+        const toward: Partial<Record<keyof typeof portraitDefaults, number>> = {
+            eyeWidth: -0.25, eyeHeight: -0.15, iris: -0.45, glint: -0.6, blush: -0.85, nose: 0.25, noseBridge: 0.45,
+            nostril: 0.45, tipWidth: 0.2, mouthWidth: 0.15, upperLip: 0.2, lowerLip: 0.35, lipColor: -0.5, jaw: 0.15,
+            lipEdge: 0.3, lipGloss: -0.3,
+        };
+        for (const [key, by] of Object.entries(toward) as [keyof typeof portraitDefaults, number][])
+            q[key] = max(-1, min(1, q[key] + by * real));
+        q.eyeliner *= 1 - real;
+    }
     const [ox, oy, oz] = p.at ?? [0, 0, 0];
     const unit = (p.height ?? 0.21) / 119.6;
     const skin = p.skin ? c(p.skin[0]!, p.skin[1]!, p.skin[2]!) : c(1, 0.708, 0.584);
+    // The traced stations are a little uneven, and where their slope turns sharply the side of the face shades in bands
+    // across the cheek. Breadth, ear plane and depths are averaged over a few units of height; the window closes toward the
+    // crown and the chin, whose shape is in those last stations, and the nose's own columns are left as traced.
     function section(d: number) {
+        const reach = 4 * clamp01((d - 35) / 10) * clamp01((146 - d) / 6);
+        const row = traced(d);
+        if (reach > 0) {
+            const taps = [-1, -0.5, 0.5, 1].map((k) => traced(d + k * reach)),
+                weights = [0.12, 0.2, 0.2, 0.12];
+            for (let k = 1; k <= 4; k++)
+                row[k] = (row[k]! * 0.36 + taps.reduce((sum, tap, j) => sum + tap[k]! * weights[j]!, 0));
+        }
+        return row;
+    }
+    function traced(d: number) {
         let i = 0;
         while (i + 2 < guide.length && guide[i + 1][0] < d) i++;
         const A = guide[max(0, i - 1)],
@@ -145,12 +178,17 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         const h = C[0] - B[0],
             t = (d - B[0]) / h,
             a = t * t * (3 - 2 * t);
-        return B.map(
+        const row = B.map(
             (b, k) =>
                 b +
                 (C[k] - b) * a +
                 t * (1 - t) * h * (((1 - t) * (C[k] - A[k])) / (C[0] - A[0]) - (t * (D[k] - b)) / (D[0] - B[0])),
         );
+        // A person's forehead leans back from the brow to the hairline; the drawing's stands upright.
+        if (real) row[3] -= real * 7.2 * sin(Math.PI * clamp01((84 - d) / 55)) ** 0.8;
+        // And rounds the drawing's pointed chin out toward a person's, on the head's own section so a neck is not widened.
+        if (real) row[1] *= 1 + real * 0.24 * G(d - 141, 6);
+        return row;
     }
     // Move the tip and both alae together while keeping the root at the inner canthi.
     const lengthShift = q.noseLength * 3.15;
@@ -180,7 +218,16 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         const [, w, side, anterior] = sec,
             p = min(1, x / w);
         const sphere = side + (anterior - side) * sqrt(max(0, 1 - p ** (2.32 + 0.19 * G(d - 117, 23))));
-        const lids = -2.13 * G(x - 17, 13.3) * G(d - 97, 6.95) + 0.48 * G(x - 18, 13) * G(d - 88, 4);
+        const lids = -2.13 * (1 + 0.45 * real) * G(x - 17, 13.3) * G(d - 97, 6.95) + 0.48 * G(x - 18, 13) * G(d - 88, 4);
+        // The bone a person's face is built on: brow ridge and glabella, cheekbones and the hollow under them, the chin.
+        const bone = real
+            ? real *
+              (1.0 * G(x - 14, 10) * G(d - 88.5, 3.6) +
+                  0.6 * G(x, 7) * G(d - 91, 3.5) +
+                  1.3 * G(x - 27, 7) * G(d - 104, 6) -
+                  0.9 * G(x - 24, 8) * G(d - 119, 7) +
+                  3 * G(x, 9) * G(d - 143.5, 4.2))
+            : 0;
         const cheeks = (2.07 + 1.9 * q.cheeks) * G(x - 22, 11) * G(d - 108, 10) - 0.33 * G(x - 22, 10) * G(d - 122, 9);
         const nd = nasalStation(d);
         const [, , , , , bridge, spread] = lengthShift && d > 96 && d < 133 ? section(nd) : sec;
@@ -192,7 +239,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             (1.03 + 0.37 * q.lipDepth) * G(x, halfLip) * G(d - mouthD + 0.86, 5.96) +
             0.4 * G(x - 1.95, 1.6) * G(d - mouthD + 5.86, 2) -
             0.36 * G(x, 5.8) * G(d - mouthD - 6.1, 2.6);
-        return sphere + (lids + cheeks + nose + mouth) * min(1, (1 - p) * 6);
+        return sphere + (lids + bone + cheeks + nose + mouth) * min(1, (1 - p) * 6);
     }
     const leftCorner = lipColumn(-0.94).centre,
         rightCorner = lipColumn(0.94).centre;
@@ -208,11 +255,12 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             0.24 * G(wingX - 5.3, 1.41) * G(nd - 116.5, 2.54) +
             0.27 * G(x, halfLip * 0.77) * G(d - mouthD, 4.1) +
             0.23 * G(x - halfLip * 0.9, 1.65) * G(d - cornerD, 1.28);
-        const rosy = blend(skin, c(0.94, 0.23, 0.254), cheek * (1 + q.blush) + shade + tint);
-        const socket = 0.48 * G(x - 20, 13) * G(d - 93, 4.45) + 0.095 * G(x - 26, 17) * G(d - 84, 14);
+        const rosy = blend(skin, c(0.94, 0.23, 0.254), (cheek * (1 + q.blush) + shade + tint) * (1 - 0.6 * real));
+        const socket = (0.48 * G(x - 20, 13) * G(d - 93, 4.45) + 0.095 * G(x - 26, 17) * G(d - 84, 14)) * (1 - 0.55 * real);
         const eyeRim =
             max(0, q.eyeliner) * (0.16 * G(x - 21, 10) * G(d - 101, 4.1) + 0.15 * G(x - 26, 4.5) * G(d - 98, 5.8));
-        const shaded = blend(rosy, c(0.29, 0.067, 0.048), socket + eyeRim + 0.32 * G(d - 54, 10) * G(x, 36));
+        // The band under the drawing's fringe is the hair's shadow, which a bare head does not have.
+        const shaded = blend(rosy, c(0.29, 0.067, 0.048), socket + eyeRim + 0.32 * (1 - 0.85 * real) * G(d - 54, 10) * G(x, 36));
         const crease = G(wingX - 6.28, 1.1) * G(nd - 116.25, 2.05);
         const base = G(wingX - 3.12, 2.43) * G(nd - 118.3, 1.87) + 0.73 * G(wingX, 2.7) * G(nd - 120.1, 1.86);
         const wing = G(wingX - 4.9, 1.26) * G(nd - 115.6, 1.6);
@@ -233,10 +281,37 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     const positions: Vec3[] = [],
         faces: Face[] = [];
     const centerDepth = front(0, 98.13);
+    // Where each station stands on the head. The drawing puts the eyes 58% of the way down from the crown, with a short
+    // nose and chin; a person's are near the middle, with the nose and chin longer. Realism moves the stations, so every
+    // feature goes with its own station and none is reshaped.
+    const stand = (d: number) => {
+        const marks = [29, 98.13, 120, 129, 148.6],
+            to = [29, 87.6, 113.9, 122.9, 148.6];
+        if (d >= marks[4]!) return d;
+        let i = 0;
+        while (d > marks[i + 1]!) i++;
+        const slope = (k: number) => (to[k + 1]! - to[k]!) / (marks[k + 1]! - marks[k]!);
+        // A monotone Hermite curve, its ends meeting the unmoved crown and neck at slope 1.
+        const tangent = (k: number) => {
+            if (k === 0 || k === 4) return 1;
+            const a = slope(k - 1),
+                b = slope(k);
+            return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+        };
+        const h = marks[i + 1]! - marks[i]!,
+            t = (d - marks[i]!) / h;
+        const moved =
+            (2 * t ** 3 - 3 * t ** 2 + 1) * to[i]! +
+            (t ** 3 - 2 * t ** 2 + t) * h * tangent(i) +
+            (-2 * t ** 3 + 3 * t ** 2) * to[i + 1]! +
+            (t ** 3 - t ** 2) * h * tangent(i + 1);
+        return d + (moved - d) * real;
+    };
+    const eyeLine = stand(98.13);
     const project = (x: number, d: number) => {
         const width = 1 + (0.138 * q.cheeks * G(d - 114, 19) + 0.171 * q.jaw * G(d - 129, 15)) * (1 - G(x, 16));
-        const down = d + q.chin * 4.2 * clamp01((d - 130) / 18.6) ** 1.45;
-        return [ox + x * width * unit, oy + (98.13 - down) * unit] as const;
+        const down = stand(d) + q.chin * 4.2 * clamp01((d - 130) / 18.6) ** 1.45;
+        return [ox + x * width * unit, oy + (eyeLine - down) * unit] as const;
     };
     const v = (x: number, d: number, s: number) => {
         const [px, py] = project(x, d);
@@ -643,12 +718,15 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 r = hypot(dx, dy);
             return { dx: dx / r, dy: dy / r, r };
         }
-        const hue = p.irisColor ? c(p.irisColor[0]!, p.irisColor[1]!, p.irisColor[2]!) : c(0.047, 0.56, 0.625);
+        // With no colour given, realism takes the drawing's teal toward a common hazel brown.
+        const hue = p.irisColor
+            ? c(p.irisColor[0]!, p.irisColor[1]!, p.irisColor[2]!)
+            : blend(c(0.047, 0.56, 0.625), c(0.34, 0.2, 0.09), real);
         const deep = blend(c(0.004, 0.008, 0.019), hue, 0.017 + 0.014 * q.irisTone),
             sea = blend(deep, hue, 0.355 + 0.21 * q.irisTone);
         const aqua = blend(deep, hue, 0.81 + 0.19 * q.irisTone),
             sun = blend(aqua, c(0.74, 0.986, 0.961), 0.24 + 0.14 * q.irisTone);
-        const irisRadius = 4.89 * (1 + 0.21 * q.iris);
+        const irisRadius = 4.89 * (1 + 0.21 * q.iris) * (1 - 0.14 * real);
         const pupil = v(side * centerX, centerD, eyeDepth(centerX, centerD));
         last = undefined;
         const countEye = 76,
@@ -852,7 +930,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                         3.2 * q.brow -
                         3.12 * sin(Math.PI * u) -
                         0.44 * u +
-                        (w - 0.5) * (0.09 + 2.35 * sin(u * Math.PI) ** 0.61 * (1.28 - 0.74 * u));
+                        (w - 0.5) * (0.09 + 2.35 * sin(u * Math.PI) ** 0.61 * (1.28 - 0.74 * u)) * (1 + 0.45 * real);
                 return [x, d, front(x, d) + 0.23 + 0.089 * sin(Math.PI * w)];
             },
             (u, w) =>
@@ -896,8 +974,9 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     // off the profile when the smile or projection changes.
     const lastSeam = upperRows + seamRows;
     const softness = 0.5 + q.lipEdge * 0.5;
-    const upperTone = c(0.79, 0.102, 0.094),
-        lowerTone = c(0.98, 0.22, 0.204);
+    // Realism takes the drawn red toward a lip's own rose.
+    const upperTone = blend(c(0.79, 0.102, 0.094), c(0.6, 0.25, 0.22), 0.8 * real),
+        lowerTone = blend(c(0.98, 0.22, 0.204), c(0.74, 0.34, 0.3), 0.8 * real);
     const stain = (tone: Color) => blend(tone, q.lipColor > 0 ? c(0.55, 0.03, 0.073) : skin, abs(q.lipColor) * 0.62);
     const lineInk = blend(c(0.57, 0.105, 0.092), c(0.176, 0.014, 0.019), (q.lipLine + 1) * 0.5);
     function lipColumn(t: number) {
