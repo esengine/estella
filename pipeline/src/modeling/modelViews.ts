@@ -109,8 +109,9 @@ export function renderModelSheet(model: BakedModel, views: readonly ModelViewNam
     // The edges a shape actually has. Every polygon edge on a curved surface or a cut's triangles is a net over what is being judged, so that is on request.
     const FEATURE = Math.cos((30 * Math.PI) / 180);
     const lines = [...collectEdges(poly).values()].filter((e) => {
+        if (wire) return true;
         if (e.faces.every((f) => poly.faces[f]!.smooth || poly.faces[f]!.cornerNormals)) return false;
-        return wire || e.faces.length !== 2 || dot(normals[e.faces[0]!]!, normals[e.faces[1]!]!) < FEATURE;
+        return e.faces.length !== 2 || dot(normals[e.faces[0]!]!, normals[e.faces[1]!]!) < FEATURE;
     });
 
     views.forEach((name, column) => {
