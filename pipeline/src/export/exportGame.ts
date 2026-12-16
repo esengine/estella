@@ -31,7 +31,7 @@ import { exportedAssetFiles, pruneExportedAssets } from './assetCleanup';
 import type { DebugChannelConfig, PackagedGameConfig } from 'esengine';
 import { packagedDebugChannel } from './debugChannel';
 import { packagedHotUpdate } from './hotUpdateConfig';
-import { isScenePath, normalizeScenePath, projectSceneEntries, type ProjectSceneEntry } from '../project/sceneNames';
+import { isScenePath, normalizeScenePath, shippedSceneEntries, type ProjectSceneEntry } from '../project/sceneNames';
 import { isContentDir, isContentFile, isExcludedByProject } from '../assets/contentPolicy';
 import { readAssetExcludedFolders } from '../project/readProject';
 import {
@@ -167,8 +167,8 @@ export async function discoverProjectScenes(
     };
     await walk(dir);
   }
-  const [first, ...rest] = projectSceneEntries(paths, dir, startup);
-  return [first!, ...rest.filter(scene => scene.path === startup || !excluded.has(scene.path))];
+  const [first, ...rest] = shippedSceneEntries(paths, { scenesDir: dir, startup, keep: [boot], excludeScenes: [...excluded] });
+  return [first!, ...rest];
 }
 
 /** The build's own record of which chunks each entry reaches (sdk/rolldown.config.js). */

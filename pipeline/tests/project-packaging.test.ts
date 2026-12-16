@@ -213,3 +213,18 @@ describe('resolveOrientation / orientationFromDesignResolution', () => {
     expect(resolveOrientation({})).toBe('landscape'); // no packaging, no design res
   });
 });
+
+describe('the scenes a package ships', () => {
+  it('are the startup scene and the scenes folder, less excluded folders and scenes, with names reserved before the exclusions', async () => {
+    const { shippedSceneEntries } = await import('../src/project/sceneNames');
+    const paths = ['assets/scenes/Main.esscene', 'assets/scenes/Sandbox.esscene', 'assets/scenes/wip/Try.esscene', 'assets/dev/Lab.esscene'];
+    const shipped = shippedSceneEntries(paths, {
+      scenesDir: 'assets/scenes', startup: 'assets/scenes/Main.esscene',
+      excludeScenes: ['assets/scenes/Sandbox.esscene'], excludedFolders: ['assets/scenes/wip'],
+    });
+    expect(shipped).toEqual([{ name: 'Main', path: 'assets/scenes/Main.esscene' }]);
+    // A scene kept on purpose (the one previewed) ships whatever excludes it.
+    expect(shippedSceneEntries(['assets/dev/Lab.esscene', ...paths], { scenesDir: 'assets/scenes', startup: 'assets/scenes/Main.esscene', keep: ['assets/dev/Lab.esscene'] })
+      .map((scene) => scene.path)).toEqual(['assets/dev/Lab.esscene', 'assets/scenes/Main.esscene', 'assets/scenes/Sandbox.esscene', 'assets/scenes/wip/Try.esscene']);
+  });
+});

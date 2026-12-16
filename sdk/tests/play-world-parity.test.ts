@@ -280,6 +280,23 @@ describe('what Play hands the shipping runtime', () => {
         expect(startPackagedRendering.mock.calls[0][1].quality).toEqual(quality);
     });
 
+    // A developer's scene opens in Play; a package does not ship it, so the switch that works here fails there.
+    it('warns once when the game switches to a scene an exported build does not ship', async () => {
+        const { log } = await import('../src/util/logger');
+        const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+        try {
+            const config = await boot(scene(), { unshippedScenes: ['Sandbox'] });
+            await config.prepareWorld!(scene(), 'Sandbox');
+            await config.prepareWorld!(scene(), 'Sandbox');
+            await config.prepareWorld!(scene(), 'main');
+            const said = warn.mock.calls.filter(([tag]) => tag === 'play');
+            expect(said).toHaveLength(1);
+            expect(String(said[0]![1])).toContain('"Sandbox"');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     it('checks declared achievements in Play using its local provider', async () => {
         const settings = { achievements: ['FIRST_MAP'], steamAppId: 42 };
         const config = await boot(scene(), settings);

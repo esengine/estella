@@ -29,6 +29,7 @@ import { decodeMesh, encodeMesh } from '../asset/meshFormat';
 import type { RuntimeAssetSource } from './runtimeAssets';
 import { AssetHttpError, HttpBackend, type Backend } from '../asset/Backend';
 import { Catalog, type CatalogData } from '../asset/Catalog';
+import { log } from '../util/logger';
 import type { AddressableManifest, ManifestModel } from '../asset/AddressableManifest';
 import type { PrefabAssetResolver, SceneData } from '../scene/scene';
 import type { PrefabData } from '../prefab/types';
@@ -96,6 +97,8 @@ export interface PlayRealmRuntimeConfig extends RuntimeProjectSettings {
     makePlantLevels?: PlantLevelMaker;
     /** The package's quality block: Play warms shaders and draws on demand as the build does. */
     quality?: QualityConfig;
+    /** Scenes Play can open that an exported build does not ship (outside the scenes folder, or excluded from packaging). */
+    unshippedScenes?: readonly string[];
 }
 
 /**
@@ -361,6 +364,15 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
     applyAssetRefResolvers(app, resolveRef);
     if (config.makePlantLevels) app.insertResource(PlantLevelSource, { make: config.makePlantLevels });
     const entryName = config.entrySceneName ?? '__play';
+    // A scene the build leaves out opens here for a developer, and fails in the package: say so when the game switches to one.
+    const unshipped = new Set(config.unshippedScenes ?? []);
+    const warned = new Set<string>();
+    const noteUnshipped = (name: string): void => {
+        if (name === entryName || !unshipped.has(name) || warned.has(name)) return;
+        warned.add(name);
+        log.warn('play', `scene "${name}" opens in Play but an exported build does not ship it (outside the scenes folder, or excluded `
+            + 'from packaging): switching to it there fails');
+    };
     await initRuntime({
         app,
         module,
@@ -374,6 +386,7 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
             ...(config.extraScenes ?? []).filter((s) => s.name !== entryName),
         ],
         async prepareWorld(data, name, readPrefab) {
+            noteUnshipped(name);
             const loadPrefab = readPrefab ?? readSourcePrefab;
             const cut = await cutPlayWorld(data, name, resolveRef, loadPrefab);
             if (cut) {

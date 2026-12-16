@@ -9376,6 +9376,7 @@ sceneData: SceneData
 simplifyFarProxy: ((mesh: MeshData, ratio: number, maxWorldError: number) => Promise<MeshData>) | undefined
 uiTheme: "dark" | "light" | undefined
 uiThemeOverrides: ThemeOverrides | undefined
+unshippedScenes: readonly string[] | undefined
 wasmBaseUrl: string | undefined
 ```
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { projectRelativePath } from './projectPath';
+import { isExcludedByProject } from '../assets/contentPolicy';
 
 const sceneExtension = /\.esscene$/i;
 
@@ -15,6 +16,30 @@ export interface ProjectSceneEntry {
 
 export function normalizeScenePath(path: string): string {
   return projectRelativePath(path) ?? path.split(/[/\\]/).filter(segment => segment !== '' && segment !== '.').join('/');
+}
+
+/**
+ * The scenes a package ships, by the export's rule, the first of `paths` first: `keep` (the scene booted or previewed)
+ * always, then the startup scene and every scene inside `scenesDir`, outside the project's excluded folders and not ticked
+ * off in packaging. Names are reserved across all of them before the exclusions, so ticking one off renames no other. Play
+ * registers the same set, so a scene a build would not find is not found in Play either.
+ */
+export function shippedSceneEntries(paths: Iterable<string>, opts: {
+  scenesDir: string; startup: string; keep?: readonly string[]; excludeScenes?: readonly string[]; excludedFolders?: readonly string[];
+}): ProjectSceneEntry[] {
+  const dir = normalizeScenePath(opts.scenesDir);
+  const startup = normalizeScenePath(opts.startup);
+  const keep = new Set((opts.keep ?? []).map(normalizeScenePath));
+  const excluded = new Set((opts.excludeScenes ?? []).map(normalizeScenePath));
+  const candidates: string[] = [];
+  for (const raw of paths) {
+    const path = normalizeScenePath(raw);
+    if (keep.has(path)) candidates.push(path);
+    else if (isExcludedByProject(path, opts.excludedFolders)) continue;
+    else if (path === startup || !dir || path.startsWith(`${dir}/`)) candidates.push(path);
+  }
+  return projectSceneEntries(candidates, dir, startup)
+    .filter((scene) => keep.has(scene.path) || scene.path === startup || !excluded.has(scene.path));
 }
 
 /** Reserve the export names before registering additional scenes for Play. */
