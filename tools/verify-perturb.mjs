@@ -11,6 +11,8 @@
  *
  *   origin   draw from a render origin 4096 units away in x/y, then in z, each time returning to the first
  *   device   lose the GPU and get it back
+ *   texture  (asked for by --kinds) the scene's loaded textures written before the scene is made, and in another run once it
+ *            stands: the two last frames must agree, or a cache kept what a texture held before it was written
  *
  * and compared with its own frame from before. Frames are advanced with no time passing (dt 0), so a scene that animates
  * holds still for the comparison while every cache still runs its frame; one that changes even so, across as many
@@ -39,11 +41,13 @@
  *   node tools/verify-perturb.mjs                         every eligible scene, both disturbances
  *   node tools/verify-perturb.mjs --only water-caustics   by scene id, comma-separated
  *   node tools/verify-perturb.mjs --kinds origin --jobs 6 --no-build
+ *   node tools/verify-perturb.mjs --kinds texture --only a,b   two runs a scene (three when they disagree)
  *   node tools/verify-perturb.mjs --write-baseline        record what fails now as the baseline
  */
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { SCENES, sceneWatchdogMs } from './renderScenes.mjs';
 import { runTool } from './lib/runTool.mjs';
 import { requireCurrentEngine } from './lib/engineBuild.mjs';
@@ -54,6 +58,10 @@ const ARGS = toolArgs({ only: '', kinds: 'origin,device', backend: 'webgl2', job
   'write-baseline': false, report: '', 'allow-stale-engine': false });
 const BASELINE = path.join(ROOT, 'tools', 'perturbBaseline.json');
 const KINDS = ARGS.kinds.split(',').map((s) => s.trim()).filter(Boolean);
+// `texture` is not a disturbance inside one page: the scene's textures are written before it is made in one run and once it
+// stands in another, and the two last frames must agree (render-host/run.mjs ESTELLA_VERIFY_TEXTURE_FILL).
+const PAGE_KINDS = KINDS.filter((k) => k !== 'texture');
+const TEXTURE = KINDS.includes('texture');
 const JOBS = Math.max(1, Number(ARGS.jobs) || 4);
 
 /**
@@ -108,18 +116,18 @@ function eligibleScenes() {
   return out;
 }
 
-function runScene(scene) {
+/** One run of the scene's page with `env` over its own; resolves with its DRIVE_RESULT (null when it gave none) and its output. */
+function runPage(scene, env) {
   const watchdog = Math.max(scene.watchdogMs, sceneWatchdogMs(ARGS.backend, 'engine')) + 60_000;
   return new Promise((resolve) => {
-    const at = Date.now();
     const child = spawn(process.execPath, ['tools/render-host/run.mjs'], {
       cwd: ROOT,
       env: {
         ...process.env, ...scene.env,
         ESTELLA_VERIFY_HOST: 'engine',
         ESTELLA_VERIFY_BACKEND: ARGS.backend,
-        ESTELLA_VERIFY_PERTURB: KINDS.join(','),
         ESTELLA_VERIFY_TIMEOUT_MS: String(watchdog),
+        ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -132,14 +140,74 @@ function runScene(scene) {
       const drive = /^DRIVE_RESULT (\{.*\})$/m.exec(out);
       let result = null;
       try { result = drive ? JSON.parse(drive[1]) : null; } catch { result = null; }
-      const p = result?.perturb;
-      let verdict;
-      if (!p) verdict = { state: 'error', why: (result?.error ?? out.split('\n').filter(Boolean).slice(-3).join(' | ')).slice(0, 300) };
-      else if (p.ok === null) verdict = { state: 'moving', still: p.still };
-      else verdict = { state: p.ok ? 'held' : 'broke', failed: p.failed, steps: p.steps };
-      resolve({ id: scene.id, scene: scene.env.ESTELLA_VERIFY_SCENE, ms: Date.now() - at, ...verdict });
+      resolve({ result, out });
     });
   });
+}
+
+/** Pixels two frames of the same size differ in, by the measure the page uses for the other disturbances. */
+function differingPixels(a, b) {
+  if (!a || !b || a.length !== b.length) return null;
+  let differing = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) differing++;
+  }
+  return differing;
+}
+
+/** The texture disturbance: the last frame with the textures written early, and with them written once the scene stands. */
+async function textureStep(scene) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'estella-perturb-texture-'));
+  try {
+    const frameOf = async (mode, name) => {
+      const file = path.join(dir, `${name}.rgba`);
+      const { result, out } = await runPage(scene, { ESTELLA_VERIFY_TEXTURE_FILL: mode, ESTELLA_VERIFY_FRAME_OUT: file });
+      const why = (result?.error ?? out.split('\n').filter(Boolean).slice(-3).join(' | ')).slice(0, 300);
+      return { written: result?.textureFill?.written ?? null, frame: existsSync(file) ? readFileSync(file) : null, why };
+    };
+    const early = await frameOf('early', 'early');
+    const late = await frameOf('late', 'late');
+    if (!early.frame || !late.frame) return { kind: 'texture', differing: null, error: (!early.frame ? early : late).why };
+    if (!late.written) return { kind: 'texture', differing: 0, written: 0 };
+    const differing = differingPixels(early.frame, late.frame);
+    const tolerance = Number(scene.env.ESTELLA_VERIFY_LOSS_TOLERANCE) || 0;
+    if (differing === null || differing <= tolerance) return { kind: 'texture', differing, written: late.written };
+    // A scene that does not draw the same frame twice cannot answer this: two early runs are asked to agree first.
+    const again = await frameOf('early', 'again');
+    const own = differingPixels(early.frame, again.frame);
+    return { kind: 'texture', differing, written: late.written, ...(own === null || own > tolerance ? { moving: own } : {}) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function runScene(scene) {
+  const at = Date.now();
+  let verdict = { state: 'held', failed: [], steps: [] };
+  if (PAGE_KINDS.length) {
+    const { result, out } = await runPage(scene, { ESTELLA_VERIFY_PERTURB: PAGE_KINDS.join(',') });
+    const p = result?.perturb;
+      let verdict;
+    if (!p) verdict = { state: 'error', why: (result?.error ?? out.split('\n').filter(Boolean).slice(-3).join(' | ')).slice(0, 300) };
+    else if (p.ok === null) verdict = { state: 'moving', still: p.still };
+    else verdict = { state: p.ok ? 'held' : 'broke', failed: p.failed, steps: p.steps };
+  }
+  if (TEXTURE && (verdict.state === 'held' || verdict.state === 'broke')) {
+    const step = await textureStep(scene);
+    if (step.error !== undefined) {
+      // A run that drew no frame says nothing about textures: the scene could not run, as a page that fails does above.
+      if (verdict.state === 'held' && !PAGE_KINDS.length) verdict = { state: 'error', why: step.error };
+    } else if (step.moving !== undefined) {
+      if (verdict.state === 'held' && !PAGE_KINDS.length) verdict = { state: 'moving', still: step.moving };
+    } else {
+      verdict.steps.push(step);
+      if (step.differing === null || step.differing > (Number(scene.env.ESTELLA_VERIFY_LOSS_TOLERANCE) || 0)) {
+        verdict.failed.push('texture');
+        verdict.state = 'broke';
+      }
+    }
+  }
+  return { id: scene.id, scene: scene.env.ESTELLA_VERIFY_SCENE, ms: Date.now() - at, ...verdict };
 }
 
 if (!ARGS['no-build']) {

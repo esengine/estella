@@ -512,6 +512,7 @@ async function boot(): Promise<void> {
         getViewportSize: () => ({ width: canvas!.width, height: canvas!.height }),
         wasmBaseUrl: '/wasm',
     });
+    if (params.get('textureFill') === 'early') fillTexturesAsTheyLoad();
     app.enableStats();
     const screenEffect = params.get('screenEffect');
     if (screenEffect) {
@@ -969,6 +970,32 @@ const api = {
             for (let offset = 0; offset < length; offset += 4) module.HEAPU8.set(rgba, pointer + offset);
             rm.updateTextureSubregion(handle, 0, 0, size.width, size.height, pointer, length);
         } finally { module._free(pointer); }
+    },
+
+    /**
+     * Writes every texture the scene loaded (the asset cache's, not a render target's) with a colour of its own handle, in place:
+     * the texture disturbance of verify-perturb. Returns how many it wrote; one the device cannot take a write into (compressed,
+     * an array) is left as it is.
+     */
+    /** How many textures textureFill=early wrote as they loaded. */
+    earlyTextureFills(): number {
+        return earlyTextureFills;
+    },
+
+    /** The asset cache's textures by key (verify-perturb's texture disturbance, and a hunt for which one matters). */
+    sceneTextures(): { key: string; handle: number }[] {
+        const cache = textureCacheOf() as unknown as { entries?(): Iterable<[string, { value?: { handle?: number } }]> } | undefined;
+        return [...(cache?.entries?.() ?? [])].map(([key, load]) => ({ key, handle: load.value?.handle ?? 0 })).filter((t) => t.handle);
+    },
+
+    fillSceneTextures(only?: string): number {
+        const handles = new Set<number>();
+        if (only) {
+            for (const t of this.sceneTextures()) if (t.key.includes(only)) handles.add(t.handle);
+        } else for (const load of textureCacheOf()?.values() ?? []) if (load.value?.handle) handles.add(load.value.handle);
+        let written = 0;
+        for (const handle of [...handles].sort((a, b) => a - b)) if (fillTexture(handle)) written++;
+        return written;
     },
 
     /** Edit a bound material without replacing the binding or any of its instances. */
@@ -1525,6 +1552,52 @@ declare global {
     interface Window {
         __estellaHeadless?: unknown;
     }
+}
+
+type TextureCache = {
+    values(): Iterable<{ value?: { handle?: number } }>;
+    getOrLoad(key: string, load: () => Promise<unknown>): Promise<{ value?: { handle?: number } }>;
+};
+
+/** The asset cache's textures: what a scene loaded, not a render target. */
+function textureCacheOf(): TextureCache | undefined {
+    if (!app || !app.hasResource(Assets)) return undefined;
+    return (app.getResource(Assets) as unknown as { textureCache_?: TextureCache }).textureCache_;
+}
+
+/** Writes texture `handle` with a colour of its own handle (verify-perturb's texture disturbance). False where it takes no write. */
+function fillTexture(handle: number): boolean {
+    if (!module) return false;
+    const rm = module.getResourceManager();
+    const size = rm.getTextureDimensions(handle);
+    if (!size || !size.width || !size.height) return false;
+    const rgba = [(handle * 67) & 255, (handle * 131 + 64) & 255, (handle * 29 + 128) & 255, 255];
+    const length = size.width * size.height * 4;
+    const pointer = module._malloc(length);
+    if (!pointer) return false;
+    try {
+        for (let offset = 0; offset < length; offset += 4) module.HEAPU8.set(rgba, pointer + offset);
+        return rm.updateTextureSubregion(handle, 0, 0, size.width, size.height, pointer, length) !== false;
+    } finally { module._free(pointer); }
+}
+
+/** textureFill=early: each texture is written the moment its load resolves, before anything that keeps state has read it. */
+let earlyTextureFills = 0;
+function fillTexturesAsTheyLoad(): void {
+    const cache = textureCacheOf();
+    if (!cache) return;
+    const load = cache.getOrLoad.bind(cache);
+    const filled = new Set<number>();
+    const only = params.get('textureFillOnly') ?? '';
+    cache.getOrLoad = async (key, make) => {
+        const done = await load(key, make);
+        const handle = done?.value?.handle;
+        if (handle && !filled.has(handle) && key.includes(only)) {
+            filled.add(handle);
+            if (fillTexture(handle)) earlyTextureFills++;
+        }
+        return done;
+    };
 }
 
 window.__estellaHeadless = {

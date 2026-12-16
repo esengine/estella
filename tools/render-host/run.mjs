@@ -389,6 +389,8 @@ Promise.resolve(app?.whenReady()).then(async () => {
     if (process.env.ESTELLA_VERIFY_CAMERA_PASS) options.set('cameraPass', process.env.ESTELLA_VERIFY_CAMERA_PASS);
     if (process.env.ESTELLA_VERIFY_RUNTIME) options.set('runtime', process.env.ESTELLA_VERIFY_RUNTIME);
     if (process.env.ESTELLA_VERIFY_FLATTEN) options.set('flatten', process.env.ESTELLA_VERIFY_FLATTEN);
+    if (process.env.ESTELLA_VERIFY_TEXTURE_FILL === 'early') options.set('textureFill', 'early');
+    if (process.env.ESTELLA_VERIFY_TEXTURE_ONLY) options.set('textureFillOnly', process.env.ESTELLA_VERIFY_TEXTURE_ONLY);
     if (process.env.ESTELLA_VERIFY_ORIGIN_STEP) options.set('originStep', process.env.ESTELLA_VERIFY_ORIGIN_STEP);
     else if (PERTURB.includes('origin')) options.set('originStep', String(PERTURB_ORIGIN_STEP));
     await page.load(options.size > 0 ? `${url}&${options}` : url);
@@ -475,6 +477,11 @@ Promise.resolve(app?.whenReady()).then(async () => {
         await api.step(cfg.steps ?? 2, 1 / 60);
       })()`);
     }
+    // ESTELLA_VERIFY_TEXTURE_FILL=early|late (verify-perturb's texture disturbance): the scene's textures written before it is
+    // made, or once it stands; both runs then take the same frames, so a cache that kept what a texture held before the write
+    // shows only in the late one.
+    const TEXTURE_FILL = process.env.ESTELLA_VERIFY_TEXTURE_FILL;
+    // Early, the host writes each texture as its load resolves (textureFill=early), before anything kept has read it.
     if (process.env.ESTELLA_VERIFY_WARM) {
       const warmed = await exec(`window.__estellaHeadless.api.warm(${Number(process.env.ESTELLA_VERIFY_WARM) > 1 ? Number(process.env.ESTELLA_VERIFY_WARM) : 60000})`);
       if (warmed.timedOut) throw new Error(warmed.diagnostic ?? `warm: the scene was still being made after ${Math.round(warmed.ms)} ms (${warmed.pending} shader(s) compiling)`);
@@ -882,6 +889,26 @@ Promise.resolve(app?.whenReady()).then(async () => {
         ok: still === 0 && rounds.length > 0 && rounds.every((x) => x.supported && x.lost
           && x.status === 0 && x.differing <= tolerance),
       };
+    }
+
+    let textureFill = null;
+    if (TEXTURE_FILL === 'early' || TEXTURE_FILL === 'late') {
+      const settleFrames = (dt, scale) => exec(`window.__estellaHeadless.api.step(${STEPS}, ${dt}${scale === undefined ? '' : `, ${scale}`})`);
+      await settleFrames(0);
+      // Early writes again here too: an upload that landed after the first write (decoded a frame later) is written over, so
+      // both runs end with the same pixels and differ only in what was kept before.
+      const late = await exec(`window.__estellaHeadless.api.fillSceneTextures(${JSON.stringify(process.env.ESTELLA_VERIFY_TEXTURE_ONLY ?? '')})`);
+      const written = TEXTURE_FILL === 'late' ? late : await exec('window.__estellaHeadless.api.earlyTextureFills()');
+      // What a write makes stale is made again over frames (pages paced a few a frame): both runs wait until the scene is prepared.
+      await exec('window.__estellaHeadless.api.warm(60000)');
+      await settleFrames(0);
+      await settleFrames(0);
+      // Frames of a paused game, as the origin check's retry: bakes that finish on real time finish here too.
+      await settleFrames(1 / 60, 0);
+      const frame = await readFrame(`let t = ''; for (let i = 0; i < px.length; i += 32768) t += String.fromCharCode(...px.subarray(i, i + 32768)); return { w, h, data: btoa(t) };`);
+      if (process.env.ESTELLA_VERIFY_FRAME_OUT) writeFileSync(process.env.ESTELLA_VERIFY_FRAME_OUT, Buffer.from(frame.data, 'base64'));
+      textureFill = { mode: TEXTURE_FILL, written, width: frame.w, height: frame.h,
+        textures: await exec('window.__estellaHeadless.api.sceneTextures().map((t) => t.key)') };
     }
 
     // ESTELLA_VERIFY_PERTURB: the same frame back after each disturbance. A scene that does not hold still between two
@@ -1761,7 +1788,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
       skinWeights = { H0, H1, dA, dJoints, back,
         ok: H0.hot > 20 && H1.hot > 20 && dA.differing > 300 && dJoints.differing > 300 && back.max === 0 };
     }
-    finish({ ok: true, studio, shading, lightingSplit, clusterView, skinWeights, entityCount, missingAssets, drawCalls, draws, counters, gpuPasses, gpuFrame, frameDebug, edge, cutoutEdge, minified, profile, capture, expect, twins, nineSlice, count, seam, resize, preview, meshPreview, grid, deviceLoss, roundtrip, perturb, meshResident, meshAsset, meshMaterial, meshPrefab, setField, animator, pick, cameraTarget });
+    finish({ ok: true, studio, shading, lightingSplit, clusterView, skinWeights, entityCount, missingAssets, drawCalls, draws, counters, gpuPasses, gpuFrame, frameDebug, edge, cutoutEdge, minified, profile, capture, expect, twins, nineSlice, count, seam, resize, preview, meshPreview, grid, deviceLoss, roundtrip, perturb, textureFill, meshResident, meshAsset, meshMaterial, meshPrefab, setField, animator, pick, cameraTarget });
   } catch (e) {
     finish({ ok: false, error: String((e && e.stack) || e) });
   }

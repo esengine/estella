@@ -100,6 +100,9 @@
     "oracle-terrain-displacement-corner-live": [
       "origin-z"
     ],
+    "oracle-terrain-horizon-east-high": [
+      "texture"
+    ],
     "oracle-terrain-relief-crest": [
       "origin-z"
     ],
