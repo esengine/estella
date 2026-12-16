@@ -49,6 +49,7 @@ export const portraitDefaults = {
     browArch: 0,
     skinGloss: 0,
     eyeballs: 0,
+    makeup: 0,
 };
 
 export type PortraitParams = Partial<typeof portraitDefaults> & {
@@ -294,11 +295,28 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         const alarFold = 0.25 * definition * G(wingX - 5.85, 1.95) * G(nd - 114, 3.43);
         const underLip = 0.17 * G(x, halfLip * 0.54) * G(d - mouthD - 5.28, 1.66);
         const plane = blend(shaped, c(0.61, 0.185, 0.123), alarFold + underLip);
-        return blend(
+        const lit = blend(
             plane,
             c(1, 0.92, 0.84),
             gleam + ridge + 0.51 * definition * wing + 0.61 * definition * G(x, 2.1) * G(d - mouthD + 4.21, 1.27),
         );
+        return makeUp(lit, x, d);
+    }
+    // A soft, wearable make-up, as the faces of drawn and filmed heroines wear it: a rose-brown shadow over the upper lid that
+    // deepens to the outer corner, a little pink under the eye and light at its inner corner, blush high on the cheek, light
+    // down the bridge, the forehead and the chin, and shade under the cheekbone and beside the nose.
+    function makeUp(tone: Color, x: number, d: number): Color {
+        const amount = max(0, q.makeup);
+        if (!amount) return tone;
+        // Each layer tints the skin under it, as make-up does, so it reads the same on any skin tone.
+        const layer = (under: Color, tint: readonly [number, number, number], share: number) =>
+            blend(under, c(min(1, under[0] * tint[0]), min(1, under[1] * tint[1]), min(1, under[2] * tint[2])), amount * share);
+        let out = layer(tone, [0.8, 0.6, 0.58], 0.65 * G(x - 19, 8) * G(d - 94.5, 3.2) + 0.4 * G(x - 25.5, 5) * G(d - 97, 4));
+        out = layer(out, [1.04, 0.84, 0.84], 0.4 * G(x - 17, 8) * G(d - 102.5, 2.2));
+        out = layer(out, [1.15, 1.1, 1.06], 0.45 * G(x - 9.5, 2.5) * G(d - 98, 2.5));
+        out = layer(out, [1.04, 0.76, 0.76], 0.55 * G(x - 21, 8) * G(d - 108, 6));
+        out = layer(out, [1.14, 1.12, 1.1], 0.45 * G(x, 2.2) * G(d - 102, 8) + 0.3 * G(x, 9) * G(d - 72, 10) + 0.25 * G(x, 5) * G(d - 143, 3));
+        return layer(out, [0.84, 0.76, 0.74], 0.4 * G(x - 33, 6) * G(d - 118, 9) + 0.3 * G(x - 6, 2.5) * G(d - 102, 7));
     }
 
     const positions: Vec3[] = [],

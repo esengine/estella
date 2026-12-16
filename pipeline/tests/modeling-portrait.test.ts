@@ -194,6 +194,18 @@ describe('a portrait fitted to a character', () => {
         expect(bakeModel(source({ eyeballs: 1 })).report).toMatchObject({ nonManifoldEdges: 0, degenerateFaces: 0 });
     });
 
+    it('wears make-up on asking: a shadow over the upper lid and blush on the cheek, the rest of the face as it was', () => {
+        const bare = head(), made = head({ makeup: 1 });
+        const lid = (m: PolyMesh) => m.faces.filter(f => f.tag === 'eyelid').map(f => f.color![0]! + f.color![1]! + f.color![2]!);
+        const sum = (a: number[]) => a.reduce((t, v) => t + v, 0);
+        expect(sum(lid(made))).toBeLessThan(sum(lid(bare)));
+        const skin = (m: PolyMesh) => m.faces.filter(f => f.tag === 'face');
+        const changed = skin(made).filter((f, i) => f.color!.some((c, k) => Math.abs(c - skin(bare)[i]!.color![k]!) > 1e-6));
+        expect(changed.length).toBeGreaterThan(0);
+        expect(changed.length).toBeLessThan(skin(made).length * 0.6);
+        expect(head({ makeup: 0 }).faces.map(f => f.color)).toEqual(bare.faces.map(f => f.color));
+    });
+
     it('covers the crown with a grid, not rings drawn in to a pole', () => {
         const mesh = head();
         const eyeY = Math.max(...points(mesh, 'eyes').map(p => p[1]));
