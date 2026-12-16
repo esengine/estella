@@ -88,9 +88,6 @@
     "oracle-screen-color-depth-with-glass": [
       "origin-xy"
     ],
-    "oracle-sprite-sway-footprint": [
-      "origin-xy"
-    ],
     "oracle-ssr-dielectric": [
       "device"
     ],

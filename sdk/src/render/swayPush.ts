@@ -13,6 +13,7 @@ import { Query } from '../ecs/query';
 import { CameraView } from '../camera/Camera';
 import { isEditor, isPlayMode } from '../ecs/env';
 import { Material } from './material';
+import { onRenderOriginPushed, renderOrigin } from './renderOrigin';
 
 /** The most bodies the sway shader leans plants away from at once. */
 export const SWAY_PUSHERS = 8;
@@ -65,8 +66,21 @@ export function nearestPushers(
 /** Installs the system that tells sway materials where the pushers are. Returns the function that puts them back. */
 export function installSwayPush(app: App): () => void {
     let written = false;
+    // The bodies in world units: the shader takes them from the render origin, so they are written again when it moves.
+    let held: PushValue[] | null = null;
+    const write = (): void => {
+        if (!held) return;
+        const origin = renderOrigin();
+        for (const material of Material.materialsDeclaring(SWAY_PUSH_UNIFORMS[0]!)) {
+            for (let i = 0; i < SWAY_PUSHERS; i++) {
+                const v = held[i]!;
+                Material.setUniform(material, SWAY_PUSH_UNIFORMS[i]!, v.z > 0 ? { x: v.x - origin.x, y: v.y - origin.y, z: v.z, w: v.w } : v);
+            }
+        }
+    };
 
     const clear = (): void => {
+        held = null;
         if (!written) return;
         written = false;
         for (const material of Material.materialsDeclaring(SWAY_PUSH_UNIFORMS[0]!)) {
@@ -86,16 +100,15 @@ export function installSwayPush(app: App): () => void {
             if (bodies.length === 0) { clear(); return; }
             const view = app.hasResource(CameraView) ? app.getResource(CameraView).getWorldBounds() : null;
             const focus = view ? { x: (view.left + view.right) / 2, y: (view.bottom + view.top) / 2 } : { x: bodies[0]!.x, y: bodies[0]!.y };
-            const values = nearestPushers(bodies, focus);
+            held = nearestPushers(bodies, focus);
             written = true;
-            for (const material of Material.materialsDeclaring(SWAY_PUSH_UNIFORMS[0]!)) {
-                for (let i = 0; i < SWAY_PUSHERS; i++) Material.setUniform(material, SWAY_PUSH_UNIFORMS[i]!, values[i]!);
-            }
+            write();
         },
         { name: 'SwayPushSystem' },
     );
     // Nothing to do in a scene without one; the frame after the last goes still runs, to clear the push it wrote.
     app.addSystemToSchedule(Schedule.PostUpdate, system, { activeWhen: [SwayPusher] });
 
-    return () => { clear(); };
+    const stopRebase = onRenderOriginPushed(app.world, write);
+    return () => { stopRebase(); clear(); };
 }

@@ -38,6 +38,8 @@ describe('the sway shader', () => {
     it('declares the eight bodies, and leans a plant away from each in both languages', () => {
         for (const name of SWAY_PUSH_UNIFORMS) expect(source).toContain(`#pragma param ${name} vec4`);
         expect(source).toContain('#pragma param u_swayPushStrength');
+        // The gust is placed by world position, so moving the render origin does not move it.
+        expect(source).toContain('highp vec2 world = v_worldPos + u_renderOrigin.xy;');
         expect((source.match(/push \+= swayPush\(u_swayPush\d, v_worldPos\);/g) ?? []).length).toBe(8);
         const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1];
         expect((wgsl?.match(/push\s*\+=\s*swayPush\(mc\.u_swayPush\d, es_v\.v_worldPos\);/g) ?? []).length).toBe(8);

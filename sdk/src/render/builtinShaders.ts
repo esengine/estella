@@ -12,7 +12,7 @@ import { deriveTree } from './treeShader';
 import { DISTORTION, PARTICLE } from './vfxShaders';
 import { WATER_2D, WATER_2D_TOP } from './water2dShader';
 import { paramDefaultValue, reflectEsshader } from './shaderReflect';
-import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS } from './windFieldShader';
+import { WIND_FIELD_FRAME, WIND_FIELD_GLSL, WIND_FIELD_PARAMS } from './windFieldShader';
 import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, NORMAL_SPECULAR_AA_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
 import { qualitySetting, type QualityNumberSetting } from './qualitySettings/index';
 
@@ -280,7 +280,9 @@ const SPRITE_SWAY = `#pragma shader "Sway"
 // How far the tip leans in the wake a WindWake body leaves and the front a WindBurst sends out, per world unit a second of the air's push.
 #pragma param u_wakeBend float default(0.002) range(0,0.05) ui(slider)
 ${WIND_FIELD_PARAMS}
-// The bodies the plant leans away from, written each frame by the sway-push system (a SwayPusher): x, y where it stands, z how far it reaches, w how hard.
+#pragma param ${WIND_FIELD_FRAME} float default(0) ui(hidden)
+// The bodies the plant leans away from, written each frame by the sway-push system (a SwayPusher): x, y where it stands from the render origin, z how far
+// it reaches, w how hard.
 #pragma param u_swayPush0 vec4 default(0,0,0,0)
 #pragma param u_swayPush1 vec4 default(0,0,0,0)
 #pragma param u_swayPush2 vec4 default(0,0,0,0)
@@ -315,7 +317,9 @@ vec2 swayPush(vec4 body, vec2 at) {
 void main() {
     // The gust travels across the world, so neighbouring plants lean in turn and not together.
     highp float t = u_time.x * u_swaySpeed;
-    highp float phase = (v_worldPos.x + v_worldPos.y * 0.5) / u_swayScale;
+    // The world position, not the one from the render origin: moving the origin must not move the gust.
+    highp vec2 world = v_worldPos + u_renderOrigin.xy;
+    highp float phase = (world.x + world.y * 0.5) / u_swayScale;
     float gust = sin(t + phase) + 0.5 * sin(t * 2.3 + phase * 1.7);
     float tip = pow(clamp(v_texCoord.y, 0.0, 1.0), 1.5);
     vec2 push = vec2(0.0);
@@ -327,7 +331,7 @@ void main() {
     push += swayPush(u_swayPush5, v_worldPos);
     push += swayPush(u_swayPush6, v_worldPos);
     push += swayPush(u_swayPush7, v_worldPos);
-    float wake = esWindFieldXY(v_worldPos).x * u_wakeBend;
+    float wake = esWindFieldXY(${WIND_FIELD_FRAME} > 0.5 ? v_worldPos : world).x * u_wakeBend;
     highp vec2 uv = vec2(v_texCoord.x - gust * u_swayStrength * u_swayWind * tip - push.x * u_swayPushStrength * tip - wake * tip, v_texCoord.y);
     // The bend changes the texture footprint. Both maps sample with the warped coordinates' gradients.
     highp vec2 dx = dFdx(uv), dy = dFdy(uv);
