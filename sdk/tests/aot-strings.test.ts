@@ -72,7 +72,9 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     app.addSystemToSchedule(Schedule.Update, fixture.bleedSystem);
     let runtime = null as { systems: { calls: number } } | null;
     if (compiled) {
-        await app.useCompiledSystems({ host: new FakeEngine(), manifest: compiled.manifest, wasm: compiled.wasm });
+        await app.useCompiledSystems({
+            host: new FakeEngine(), manifest: compiled.manifest, wasm: Uint8Array.from(compiled.wasm),
+        });
         runtime = (app as unknown as { aot_: { systems: { calls: number } } }).aot_;
     }
     const guards: Entity[] = SEEDS.map((seed) => {
@@ -82,7 +84,7 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     });
     // Not a string, written the way a script can: insert validates, assignment
     // does not. Compiled code must read it as equal to no literal.
-    (app.world.get(guards[4]!, fixture.Guard) as { kind: unknown }).kind = 42;
+    app.world.update(guards[4]!, fixture.Guard, (g) => { (g as { kind: unknown }).kind = 42; });
     const wounded: Entity[] = [100, 40, 5].map((max) => {
         const e = app.world.spawn();
         app.world.insert(e, Health, { current: max, max } as never);

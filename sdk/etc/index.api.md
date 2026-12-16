@@ -839,6 +839,7 @@ WasmHeap & { readonly memory: WebAssembly.Memory }
 engineAbi: string
 moduleContract: string | undefined
 projectShapes: string
+strings: readonly string[] | undefined
 systems: readonly AotSystemDecl[]
 ```
 
