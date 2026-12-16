@@ -2014,6 +2014,10 @@ export const SHIPPED = {
     { notCertifiable: "No golden project shows a stamina preview. sdk/tests/action-feel.test.ts holds the preview answering as the action would." },
   "A tree's trunk can fade into the ground it stands in.":
     { notCertifiable: "How a tree meets the ground is a look, not a game act. pipeline/tests/modeling-rock.test.ts holds material.ground on a tree writing Tree Ground with plain far cards, sdk/tests/gl-only-model-derivations.test.ts the shader within eight textures, and the oracle oracle-tree-ground-depth-edge the fade drawn on both backends." },
+  "Texture sampling helpers now accept loaded texture objects.":
+    { notCertifiable: "Which arguments a sampling helper takes is an API contract, not a game act. sdk/tests/texture-params.test.ts holds that a loaded texture resolves to its current device id and that an unavailable one is skipped." },
+  "`placeRenderOrigin(x, y, z)` puts the render origin at a point of your own.":
+    { notCertifiable: "Where the render origin stands is a numerical reference, not a game act. tools/verify-perturb.mjs moves it with this call for every still pixel-gate scene and requires the same frame back; no unit test calls it on its own." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

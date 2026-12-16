@@ -13040,4 +13040,238 @@ export const NOTED = {
     { note: "A frame makes fewer WebGL calls." },
   "fix(worldgen): preserve plant interactions in world rules files":
     { note: "Plants loaded from .esworld files now keep their interaction settings." },
+  "fix(render): 2D drawn from a render origin that has moved in z stays on its plane - shapes, 2D shadows, light shapes, radiance cascades, tilemaps and 2D lighting stood at the origin's z, and a parallax layer slid by the origin on a rebase":
+    { note: "2D scenes draw the same wherever the render origin stands." },
+  "perf(render): run full-resolution AO only for missing samples":
+    { note: "SSAO and GTAO use less GPU time on native and WebGPU renderers." },
+  "fix(render): filter subpixel atmospheric stars across the camera pixel":
+    { note: "Small stars flicker less when the camera turns." },
+  "fix(render): interpolate batch vertex colors in the working color space":
+    { note: "Vertex color gradients." },
+  "fix(render): match linear triangle tints across batch and instance draws":
+    { note: "Triangle tinting." },
+  "fix(camera): align split view rendering with picking and shared pixel edges":
+    { note: "Split-screen cameras now draw where picking expects them." },
+  "fix(render): stabilize cascade fades during sub-texel camera movement":
+    { note: "Directional shadows fade more smoothly as the camera moves." },
+  "fix(render): blend directional shadow cascades across changes in texel scale":
+    { note: "Thin shadows fade more smoothly between directional shadow cascades." },
+  "fix(render): keep cloud heights in world units under scaled atmospheres":
+    { note: "Thin atmospheres now light clouds at the correct height at sunset." },
+  "fix(render): match baked cloud sampling to the active quality profile":
+    { note: "Baked Clouds follow the selected quality level." },
+  "fix(render): stabilize lower cloud shadows at low sample counts":
+    { note: "Cloud shadows" },
+  "fix(render): match direct mesh normals to material sampling in linear scenes":
+    { note: "Normal maps assigned directly to a mesh now light it the same way as material normal maps." },
+  "fix(render): preserve distance fog gradients far from the world origin":
+    { note: "Distance fog stays smooth far from the world origin." },
+  "fix(render): preserve distant orthographic view centres during unprojection":
+    { note: "Fog around local lights stays in place in distant orthographic views." },
+  "perf(render): skip constant key bytes when sorting large draw lists":
+    { note: "Large transparent scenes spend less CPU time sorting draws as the camera moves." },
+  "fix(render): retain translucent coverage when excluding sky from exposure":
+    { note: "Auto exposure keeps translucent foreground in the meter when sky weight is reduced." },
+  "fix(render): apply exposure to opaque surfaces before sky upscaling":
+    { note: "Distant silhouettes no longer pick up a bright rim when auto or local exposure darkens a scene rendered at reduced resolution." },
+  "fix(render): preserve depthless sprites at full coverage against fogged skies":
+    { note: "Sprites stay visible as they fade to fully opaque over a fogged sky." },
+  "fix(render): reject blended fog depth matches at multisampled silhouettes":
+    { note: "Translucent sprites beside a similarly coloured wall keep their edge in fog on WebGL2." },
+  "fix(render): preserve textured sprite edges beside fogged geometry":
+    { note: "Translucent sprites keep their edge when the texture changes colour next to a fogged wall." },
+  "fix(render): keep uniform sprite opacity across fogged MSAA edges":
+    { note: "Flat translucent sprites keep their full width beside fogged surfaces of the same colour on WebGL2." },
+  "fix(render): respect sprite coverage in 2D fog of war before sky composition":
+    { note: "2D fog of war respects sprite transparency before the sky is drawn." },
+  "fix(render): preserve fogged silhouettes when upscaling against the sky":
+    { note: "Fog no longer reveals dark or bright outlines against the sky when the renderer scales up the image." },
+  "fix(render): the frame header no longer names v_worldPos in the text every stage gets - the planePosition note was GLSL text, and the check that an Unlit vertex carries no world-position varying found the name in it":
+    { internal: "A comment moved out of the shader text the frame header injects; no program changes." },
+  "fix(render): preserve froxel fog lighting far from the world origin":
+    { note: "Local lights in volumetric fog stay smooth far from the world origin." },
+  "fix(render): froxel fog keeps its local lights far from the world origin on Metal - the light offset is guarded against the compiler regrouping it, a froxel finds its screen tile from its own uv, and a light whose projection rounds by more than a tile is marked in every tile":
+    { note: "Froxel fog keeps its local lights far from the world origin on every GPU." },
+  "fix(render): keep froxel fog history aligned at distant coordinates":
+    { note: "Local lights keep their shape in temporal volumetric fog far from the world origin." },
+  "fix(render): GPU particles come back from a lost device where they were - each emitter's state is copied to the CPU when it settles and every second while it moves, and written back into the rebuilt buffer, where it came back empty":
+    { note: "GPU particles survive a lost graphics device." },
+  "fix(render): keep scaled sky edges consistent with explicit grade defaults":
+    { note: "Explicit colour grading defaults no longer brighten backlit edges at reduced resolution." },
+  "fix(render): preserve Ground Blend wrap axes across origin shifts":
+    { note: "Ground Blend keeps its second texture aligned when the render origin moves around a planet." },
+  "fix(render): keep open ground clear of GTAO self-occlusion":
+    { note: "GTAO no longer darkens open ground at shallow viewing angles or along screen edges." },
+  "fix(render): detect stale Web binaries during headless checks without a build manifest":
+    { note: "Headless rendering checks now detect stale Web builds even when the build manifest is missing or unreadable." },
+  "fix(render): include the ground hemisphere in sky-lit height fog":
+    { note: "Height fog lit by the sky now picks up light from the ground hemisphere." },
+  "perf(render): skip height fog passes at zero density":
+    { note: "Height Fog stops drawing when its density reaches zero." },
+  "fix(render): composite translucent impostors without applying opacity twice":
+    { note: "Translucent objects keep their brightness when switching to distant impostors." },
+  "fix(render): match impostor atlas views and colour to the source mesh":
+    { note: "Distant objects keep the correct lit face when switching to an impostor." },
+  "fix(render): rebuild lost impostor atlases and reject unusable targets":
+    { note: "Distant objects remain visible after the graphics device recovers." },
+  "fix(render): preserve opaque impostor depth and silhouette in fog":
+    { note: "Distant opaque objects stay in the fog when switching to an impostor." },
+  "perf(render): avoid rescanning impostors for unrelated mesh edits":
+    { note: "Animated foreground materials cost less CPU time in scenes with many distant objects." },
+  "fix(render): preserve impostor highlights and release unused atlases":
+    { note: "Distant objects retain their highlight colour under tone mapping." },
+  "fix(render): preserve nonuniform scale when switching to impostors":
+    { note: "Tall and wide objects keep their proportions when switching to distant impostors." },
+  "perf(render): skip unchanged impostor atlas scans":
+    { note: "Scenes with many distant objects spend less CPU time managing impostors." },
+  "fix(editor): save linear lighting and its output curve before offering reload":
+    { note: "Use Linear Lighting now saves the colour space and output curve together before offering a reload." },
+  "fix(editor): update linear lighting save and verify packaged output curves":
+    { note: "Use Linear Lighting now saves the colour space and output curve together before offering a reload." },
+  "fix(render): preserve mesh normal sampling through live texture updates":
+    { note: "Updating a texture in a running linear scene keeps mesh normals correctly lit." },
+  "feat(render): accept loaded textures in sampler settings":
+    { note: "Texture sampling helpers now accept loaded texture objects." },
+  "fix(render): account for lower cloud density when shading surfaces inside clouds":
+    { note: "Cloud shadows" },
+  "fix(render): respect numeric shader slots when loading material textures":
+    { note: "Normal and roughness maps keep their values in linear lighting." },
+  "perf(render): build mesh draw runs while writing instance entries":
+    { note: "Frames with many transparent meshes spend less CPU time preparing draws." },
+  "perf(render): allocate placement data only for grouped meshes":
+    { note: "Ordinary meshes use less CPU memory in the renderer." },
+  "fix(render): preserve material tint while mesh shaders compile":
+    { note: "Meshes keep their base colour while shaders compile." },
+  "perf(render): reuse indirect irradiance for material sheen":
+    { note: "Materials with sheen reuse the base layer’s indirect lighting." },
+  "perf(render): defer optional batch programs during synchronous mesh loading":
+    { note: "Mesh-only scenes can skip compiling unused batch shaders even with synchronous rendering." },
+  "fix(render): respect sprite coverage in Mist 2D before sky composition":
+    { note: "Mist 2D no longer paints transparent gaps when applied before the sky." },
+  "perf(render): defer the unused Model batch shader on asynchronous WebGL builds":
+    { note: "Model materials now skip an unused WebGL compilation when loading a mesh." },
+  "fix(render): preserve orthographic cloud ray offsets at high altitude":
+    { note: "Clouds stay visible in orthographic views far from the world origin." },
+  "fix(render): attenuate height fog sun glow under overcast skies":
+    { note: "Height fog follows the overcast sky." },
+  "fix(render): GPU particles follow a rebase while the game is paused - a step with nothing to advance skipped the write that takes each particle from the render origin, so a paused game whose camera crossed a step drew its particles a step away":
+    { note: "GPU particles stay where they are when a paused game's render origin moves." },
+  "test(render): a frame drawn after the render origin moves or the GPU is lost is the frame from before - verify-perturb asks it of every pixel-gate scene, and 110 of the 811 that hold still do not":
+    { note: "`placeRenderOrigin(x, y, z)` puts the render origin at a point of your own." },
+  "fix(render): preserve logarithmic scene depth during precipitation":
+    { note: "Rain and snow no longer make distant surfaces disappear or flicker in cameras with a wide depth range." },
+  "fix(camera): preserve distant screen picks through inverse projection":
+    { note: "Picking and dragging stay aligned with the pointer on distant cameras." },
+  "fix(editor): keep distant viewport drags under the pointer":
+    { note: "Picking and dragging stay aligned with the pointer on distant cameras." },
+  "fix(render): filter puddle rings along their radial direction":
+    { note: "Rain ripples on puddles keep their shape and brightness when the camera rolls." },
+  "fix(render): keep Rain 2D ground effects off transparent gaps":
+    { note: "Rain 2D now keeps puddle reflections, ripples and splashes on the ground when rendered before the sky." },
+  "fix(render): filter rain across wall rivulets as the camera rolls":
+    { note: "Rain trails on angled walls keep a consistent width and contrast as the camera rolls." },
+  "perf(render): cache rigid mesh transforms in instance record layout":
+    { note: "Scenes with many stationary meshes spend less CPU time preparing each view." },
+  "fix(render): preserve sky coverage through screen exposure at reduced resolution":
+    { note: "Screen exposure keeps backlit edges smooth at reduced render resolution." },
+  "fix(ui): compare screen fades by their visible opacity":
+    { note: "A transparent screen fade no longer hides a visible transition." },
+  "fix(render): keep sky coverage through full-screen colour grading":
+    { note: "Screen colour grading preserves antialiased silhouettes against bright skies." },
+  "fix(render): a penumbra's taps turn by the pixel, not by a hash of the position - the hash was chaotic, so the rounding a rebase changes regrained every soft shadow, and 19 scenes drew differently from another render origin":
+    { note: "Soft shadows keep their grain when the render origin moves." },
+  "perf(render): share sampler lookups within each world projection pass":
+    { note: "Large worlds spend less CPU time updating materials that share textures." },
+  "fix(render): track sky lighting by atmospheric height and skip hidden clouds":
+    { note: "Sky reflections now follow altitude changes on planets with thin atmospheres." },
+  "fix(render): preserve distant geometry through sky-aware colour passes":
+    { note: "Distant objects stay visible when grading a bright sky." },
+  "perf(render): share the sky scattering loop across horizon paths":
+    { note: "The atmosphere shader compiles faster on Windows with ANGLE." },
+  "fix(render): filter subpixel starfield suns by angular area":
+    { note: "Tiny suns in Starfield keep their colour and fade as they shrink." },
+  "fix(render): keep starfield density zero and resolve small sun edges":
+    { note: "Starfield now removes every star at zero density while keeping the sun visible." },
+  "perf(render): stop redrawing stationary baked clouds":
+    { note: "Baked Clouds reuse a finished panorama while the sky is still." },
+  "fix(render): preserve HDR radiance in cached custom skies":
+    { note: "HDR highlights in static skies." },
+  "fix(render): match cached custom skies to the scene sun":
+    { note: "Sunlight in cached skies." },
+  "perf(render): defer static sky baking while lighting changes":
+    { note: "Moving sunlight." },
+  "fix(render): restore custom sky defaults when leaving local volumes":
+    { note: "Static skies." },
+  "fix(render): bind custom sky textures when baking panoramas":
+    { note: "Textured custom skies." },
+  "fix(render): finish still sky panoramas across multiple views":
+    { note: "Static skies in split screen." },
+  "perf(terrain): skip white texture sampling on untextured stock ground":
+    { note: "Terrain without an assigned material or layer assets skips sampling four white placeholder textures." },
+  "fix(perf): wait for mesh materials before measuring render submission":
+    { note: "The render submission benchmark now waits for meshes to use their real materials." },
+  "fix(render): follow the surface depth slope at wall and floor junctions":
+    { note: "Snow now reaches the foot of a wall and puddle ripples stay on the ground as the camera rolls." },
+  "fix(render): reconstruct surface normals from valid viewport neighbours":
+    { note: "Wet surfaces and snow now reach the edges of the picture." },
+  "fix(terrain): follow diagonal footprints when filtering ground normals":
+    { note: "Oblique terrain slopes show fewer lighting speckles as the camera rolls." },
+  "fix(terrain): filter ground normals across grazing pixels":
+    { note: "Distant slopes show fewer dark specks when viewed at a shallow angle." },
+  "fix(terrain): bake horizon shadows along world-space compass bearings":
+    { note: "Land bakes now follow the sun's compass direction on rectangular terrain." },
+  "fix(terrain): align baked occlusion and horizon maps with terrain cells":
+    { note: "Terrain occlusion and horizon shadows now line up with the ground." },
+  "fix(terrain): bound rounding error in packed horizon shadows":
+    { note: "Low sunlight from the north-east now casts smoother terrain shadows." },
+  "fix(terrain): filter oblique ground normals on layered materials":
+    { note: "Layered terrain shows fewer dark specks on distant slopes." },
+  "perf(terrain): defer unused batch shaders for terrain mesh materials":
+    { note: "Terrain scenes on WebGL can start with less shader compilation." },
+  "perf(terrain): reuse terrain selection during motion within split thresholds":
+    { note: "Moving across terrain takes less CPU time between detail changes." },
+  "fix(assets): preserve numeric terrain textures without importer settings":
+    { note: "Terrain shadows keep their shape when texture import settings are missing." },
+  "fix(terrain): preserve relief across paint sampling cutoffs":
+    { note: "Flat terrain no longer develops a false ridge where a layer fades out." },
+  "perf(terrain): repair only changed patches on stable terrain and planets":
+    { note: "Terrain and planets spend less CPU time checking unchanged patches." },
+  "fix(terrain): refine perspective terrain with camera zoom":
+    { note: "Terrain" },
+  "perf(terrain): reuse unchanged patch placements across LOD cuts":
+    { note: "Moving across terrain takes less CPU time when the visible level of detail changes." },
+  "perf(terrain): share published edge codes with patch placement":
+    { note: "Streamed terrain takes less CPU time to place patches as the camera moves." },
+  "fix(terrain): keep grass out of snow and rock transitions above the dirt line":
+    { note: "Procedural terrain no longer grows a strip of grass along snow or rock above the dirt line." },
+  "perf(terrain): recheck nearby splits before refitting terrain pages":
+    { note: "Moving along terrain detail boundaries takes less CPU time." },
+  "perf(terrain): reuse zoomed terrain cuts between split grid crossings":
+    { note: "Turning a zoomed camera takes less CPU time on terrain." },
+  "fix(terrain): focus zoom detail on the visible height range":
+    { note: "Zoomed terrain keeps more ridge detail on small page atlases." },
+  "fix(render): align adjacent UI scissor edges at fractional scales":
+    { note: "Adjacent UI masks no longer leave thin gaps or double-blend translucent panels at fractional positions." },
+  "fix(water): keep underwater absorption and waterlines stable far from the origin":
+    { note: "Underwater colours and the waterline stay stable far from the world origin." },
+  "perf(water): share underwater lighting across sky and surface samples":
+    { note: "Underwater scenes compile faster on Windows WebGL2." },
+  "fix(water): retain underwater attenuation along upscaled sky edges":
+    { note: "Submerged silhouettes no longer show a bright outline against the sky at reduced render resolutions." },
+  "perf(render): skip mesh shadow filtering on GL views without shadow lights":
+    { note: "WebGL scenes without mesh shadows can compile lit materials faster." },
+  "fix(render): preserve upper cloud detail in baked skies":
+    { note: "Baked skies retain small backlit clouds." },
+  "fix(render): match upper cloud shadows to the density above each surface":
+    { note: "Surfaces inside the upper cloud layer receive more accurate sunlight." },
+  "perf(water): keep baked caustic tracing out of procedural receiver lighting":
+    { note: "Water materials compile a smaller surface shader." },
+  "fix(water): preserve translucent backdrops when refracting the sky":
+    { note: "Translucent objects stay visible when viewed through water from below." },
+  "fix(water): follow the rendered centre ray when placing ripple grids":
+    { note: "Ripples stay in view with long camera ranges." },
+  "fix(render): align wet surfaces and snow with WebGL multisample depth":
+    { note: "Puddle ripples and snow stay aligned with the ground when the camera rolls." },
+  "fix(render): WebGL takes OES_draw_buffers_indexed again after a lost context - the extension object kept on the context stopped working, so the surface pass wrote its albedo into the picture and every effect reading the G-buffer drew a flat, unlit frame after a recovery":
+    { note: "A WebGL scene with an outline, screen-space reflections, SSGI or contact shadows comes back lit after the GPU is lost." },
 };
