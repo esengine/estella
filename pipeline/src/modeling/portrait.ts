@@ -185,9 +185,10 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 t * (1 - t) * h * (((1 - t) * (C[k] - A[k])) / (C[0] - A[0]) - (t * (D[k] - b)) / (D[0] - B[0])),
         );
         // A person's forehead leans back from the brow to the hairline; the drawing's stands upright.
-        if (real) row[3] -= real * 7.2 * sin(Math.PI * clamp01((84 - d) / 55)) ** 0.8;
-        // And rounds the drawing's pointed chin out toward a person's, on the head's own section so a neck is not widened.
-        if (real) row[1] *= 1 + real * 0.24 * G(d - 141, 6);
+        if (real) row[3] -= real * 4.5 * sin(Math.PI * clamp01((84 - d) / 55)) ** 0.8;
+        // The face below the eyes is longer at realism, so it is wider too, or it reads drawn in; the drawing's pointed chin
+        // rounds out toward a person's. On the head's own section, so a neck is not widened.
+        if (real) row[1] *= 1 + real * (0.06 * G(d - 116, 18) + 0.13 * G(d - 133, 7) + 0.2 * G(d - 142, 5));
         return row;
     }
     // Move the tip and both alae together while keeping the root at the inner canthi.
@@ -224,8 +225,8 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             ? real *
               (1.0 * G(x - 14, 10) * G(d - 88.5, 3.6) +
                   0.6 * G(x, 7) * G(d - 91, 3.5) +
-                  1.3 * G(x - 27, 7) * G(d - 104, 6) -
-                  0.9 * G(x - 24, 8) * G(d - 119, 7) +
+                  1.1 * G(x - 27, 8) * G(d - 104, 6) +
+                  1.2 * G(x - 20, 10) * G(d - 116, 9) +
                   3 * G(x, 9) * G(d - 143.5, 4.2))
             : 0;
         const cheeks = (2.07 + 1.9 * q.cheeks) * G(x - 22, 11) * G(d - 108, 10) - 0.33 * G(x - 22, 10) * G(d - 122, 9);
