@@ -7,13 +7,33 @@
 
 import { existsSync, readdirSync, statSync, mkdirSync, symlinkSync, rmSync, lstatSync, unlinkSync } from 'fs';
 import path from 'path';
-import { execFileSync } from 'child_process';
+import { availableParallelism } from 'os';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import * as logger from '../utils/logger.js';
 import { exampleFailureLines } from '../utils/exampleDiagnostics.js';
 
 // Every project directory that ships to users: the examples plus the editor's
 // bundled new-project templates (templates/).
 const PROJECT_ROOTS = ['examples', 'templates'];
+
+/** Projects checked at once: each is its own compiler and shares nothing, and holds a few hundred MB while it runs. */
+const AT_ONCE = Math.min(8, availableParallelism());
+const run = promisify(execFile);
+
+/** The diagnostics of one project, or null where it type-checks. */
+async function typeCheck(dir, rootDir, tscBin) {
+    try {
+        setupTypeLinks(dir, rootDir);
+        // Long enough for one compiler among AT_ONCE on a loaded machine; it only has to end one that hangs.
+        await run(process.execPath, [tscBin, '--noEmit'], { cwd: dir, timeout: 180000, maxBuffer: 16 * 1024 * 1024 });
+        return null;
+    } catch (err) {
+        return exampleFailureLines(err);
+    } finally {
+        cleanTypeLinks(dir);
+    }
+}
 
 function discoverExamples(rootDir) {
     const out = [];
@@ -104,31 +124,32 @@ export async function checkExamples(rootDir) {
 
     const results = { passed: 0, failed: 0, errors: [] };
 
-    for (const example of examples) {
-        try {
-            setupTypeLinks(example.dir, rootDir);
-            execFileSync(process.execPath, [tscBin, '--noEmit'], {
-                cwd: example.dir,
-                stdio: 'pipe',
-                timeout: 30000,
-            });
+    const found = new Array(examples.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+        for (let i = next++; i < examples.length; i = next++) {
+            found[i] = await typeCheck(examples[i].dir, rootDir, tscBin);
+        }
+    }));
+
+    // Reported in the order found, so two runs of one tree read the same.
+    examples.forEach((example, i) => {
+        const lines = found[i];
+        if (lines === null) {
             logger.success(example.name);
             results.passed++;
-        } catch (err) {
-            logger.error(`${example.name}`);
-            const lines = exampleFailureLines(err);
-            for (const line of lines.slice(0, 10)) {
-                logger.error(`  ${line.trim()}`);
-            }
-            if (lines.length > 10) {
-                logger.error(`  ... and ${lines.length - 10} more errors`);
-            }
-            results.failed++;
-            results.errors.push({ name: example.name, errors: lines });
-        } finally {
-            cleanTypeLinks(example.dir);
+            return;
         }
-    }
+        logger.error(`${example.name}`);
+        for (const line of lines.slice(0, 10)) {
+            logger.error(`  ${line.trim()}`);
+        }
+        if (lines.length > 10) {
+            logger.error(`  ... and ${lines.length - 10} more errors`);
+        }
+        results.failed++;
+        results.errors.push({ name: example.name, errors: lines });
+    });
 
     logger.step(`Results: ${results.passed} passed, ${results.failed} failed out of ${examples.length} examples`);
 
