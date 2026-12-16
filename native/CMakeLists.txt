@@ -565,6 +565,8 @@ if(ESTELLA_QUICKJS_DIR)
         # The name table a compiled system is dispatched through — generated
         # from the same reflection the component bindings above come from.
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/esengine/aot/AotComponents.generated.cpp
+        # Where a module linked into the app (iOS) registers itself.
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/esengine/aot/AotLinked.cpp
         host/media/native_audio.cpp
         host/media/audio_spectrum.cpp
         host/media/ktx2_decode.cpp

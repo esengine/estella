@@ -134,6 +134,7 @@ export const FACTS = [
             'tests/aot/generated/estella_offsets.h',
             'tests/aot/generated/move_system.c',
             'tests/aot/generated/move_system_decl.c',
+            'tests/aot/generated/move_system_link.c',
             'tests/aot/generated/move_system_hash.h',
         ],
         verification: [

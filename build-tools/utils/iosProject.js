@@ -24,6 +24,9 @@ import { iosInterfaceOrientations } from './nativeApp.js';
  *  so nothing here resizes anything. */
 const ICON_CATALOG = 'Assets.xcassets';
 
+/** Where an export's compiled systems sit, as source the app's build compiles. */
+const SYSTEMS_DIR = 'Systems';
+
 async function writeIconCatalog(contentDir, iconPng) {
     const iconSet = path.join(contentDir, ICON_CATALOG, 'AppIcon.appiconset');
     await mkdir(iconSet, { recursive: true });
@@ -66,20 +69,25 @@ function xmlText(value) {
  *        The prebuilt pieces, out of the installed runtime template.
  * @param {string} [deploymentTarget]
  * @param {Buffer} [icon] The launcher icon; the template's default when absent.
+ * @param {{files: Record<string, string>, flags: readonly string[]}} [systems] The compiled systems as
+ *        C, which this app compiles itself (iOS loads no code it did not ship), and the flags every
+ *        file of it needs.
  * @returns {Promise<string>} The `.xcodeproj` path, to reveal or open.
  */
-export async function emitIosXcodeProject(contentDir, app, sources, deploymentTarget = '17.0', icon) {
+export async function emitIosXcodeProject(contentDir, app, sources, deploymentTarget = '17.0', icon, systems) {
     const name = targetName(app.name);
     const frameworkName = 'Estella.xcframework';
     const projectDir = path.join(contentDir, `${name}.xcodeproj`);
     const appDir = path.join(contentDir, 'App');
     const frameworkDest = path.join(contentDir, frameworkName);
+    const systemsDir = path.join(contentDir, SYSTEMS_DIR);
 
     // Rewritten wholesale so a re-export never inherits the last one's stale
     // slices, plist or object graph.
     await rm(projectDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     await rm(appDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     await rm(frameworkDest, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await rm(systemsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     await rm(path.join(contentDir, ICON_CATALOG), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 
     await cp(sources.xcframework, frameworkDest, { recursive: true });
@@ -91,6 +99,14 @@ export async function emitIosXcodeProject(contentDir, app, sources, deploymentTa
     }
 
     await writeIconCatalog(contentDir, icon ?? await readFile(sources.icon));
+
+    // The compiled systems, as source: one folder, so their `#include "..."`
+    // finds the headers beside them with no search path to set.
+    const systemFiles = systems ? Object.keys(systems.files).sort() : [];
+    if (systems) {
+        await mkdir(systemsDir, { recursive: true });
+        for (const name of systemFiles) await writeFile(path.join(systemsDir, name), systems.files[name]);
+    }
 
     // The SDK bytecode ships as a bundle resource, where the host's readAsset()
     // finds it — so the first launch after an install is as fast as the rest,
@@ -111,7 +127,7 @@ export async function emitIosXcodeProject(contentDir, app, sources, deploymentTa
 
     // Everything the export wrote, minus what this function just added. Dotfiles
     // stay out: a .DS_Store in a resources phase is a code-signing failure.
-    const skip = new Set([`${name}.xcodeproj`, 'App', frameworkName]);
+    const skip = new Set([`${name}.xcodeproj`, 'App', frameworkName, SYSTEMS_DIR]);
     const resources = (await readdir(contentDir, { withFileTypes: true }))
         .filter((e) => !skip.has(e.name) && !e.name.startsWith('.'))
         .map((e) => ({ name: e.name, isDir: e.isDirectory() }))
@@ -126,6 +142,7 @@ export async function emitIosXcodeProject(contentDir, app, sources, deploymentTa
         deploymentTarget,
         frameworkName,
         resources,
+        ...(systems ? { systems: { dir: SYSTEMS_DIR, files: systemFiles, flags: systems.flags } } : {}),
     }));
     await writeFile(
         path.join(projectDir, 'xcshareddata', 'xcschemes', `${name}.xcscheme`),

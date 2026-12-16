@@ -30,10 +30,17 @@ export interface IosAppIdentity {
     orientation: 'landscape' | 'portrait';
 }
 
+/** The compiled systems as C the app compiles itself, and the flags each file needs. */
+export interface IosCompiledSystems {
+    files: Record<string, string>;
+    flags: readonly string[];
+}
+
 export function emitIosXcodeProject(
     contentDir: string,
     app: IosAppIdentity,
     sources: IosProjectSources,
     deploymentTarget?: string,
     icon?: Buffer,
+    systems?: IosCompiledSystems,
 ): Promise<string>;

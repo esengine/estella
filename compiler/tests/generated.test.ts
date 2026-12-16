@@ -79,6 +79,9 @@ describe('the C artifacts the engine builds against', () => {
      *  compile it, because a data section of its own overwrites the engine's. */
     it('and the declarations, which only a linking host compiles', () => {
         artifact(join(ROOT, 'tests/aot/generated/move_system_decl.c'), c.decls);
+        // The third unit an app that LINKS its module carries (iOS): the harness
+        // links it too, and opens the module by name rather than by file.
+        artifact(join(ROOT, 'tests/aot/generated/move_system_link.c'), c.link);
     });
 
     /**

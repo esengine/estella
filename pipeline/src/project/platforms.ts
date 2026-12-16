@@ -191,12 +191,15 @@ export type ToolchainPiece = 'xcode' | 'macos' | 'emsdk' | 'hostcc' | 'ndk';
  * surface asking only "does it compile" would guess which to look for. A
  * playable has nowhere to put a module; iOS and Android need a cross-compiler.
  */
-export function compileTargetFor(platform: ExportPlatform): 'wasm' | 'native' | null {
+export function compileTargetFor(platform: ExportPlatform): 'wasm' | 'native' | 'linked' | null {
     if (platform === 'web' || isMiniGamePlatform(platform)) return 'wasm';
     // Android is native too: the same 64-bit module, built by the NDK for each ABI
-    // the package carries (export/androidAot.ts). iOS still waits on its link step.
+    // the package carries (export/androidAot.ts).
     if (platform === 'desktop' || platform === 'android') return 'native';
-    if (platform === 'playable' || platform === 'ios') return null;
+    // iOS loads no code it did not ship signed inside itself: the C goes into the
+    // Xcode project and is compiled into the app, so the export needs no compiler.
+    if (platform === 'ios') return 'linked';
+    if (platform === 'playable') return null;
     // A project platform is a mini-game platform: the playable ones are chosen
     // inside the built-in target, not offered as a row of their own.
     return 'wasm';

@@ -188,7 +188,7 @@ After a **Web** or **Playable** build, **Preview over http** serves the output f
 |---|---|---|
 | Web, Playable | The engine runtime shipped with the editor. A playable inlines it (glue as a blob module, wasm as base64). | None. |
 | WeChat and WeChat-runtime mini-games | A separate runtime, because the WebAssembly loader differs, plus WeChat side modules. Shipped with the editor download. | None in an installed editor. In a source checkout, build it once (below). |
-| Desktop, Android, iOS | A **runtime template** per editor version. Until it is installed, the target's row in Package Project offers **Download** and **Install from file…**. | iOS also needs macOS with Xcode. A project with `@compiled` systems needs a C compiler (clang or gcc) for Desktop and the Android NDK for Android. |
+| Desktop, Android, iOS | A **runtime template** per editor version. Until it is installed, the target's row in Package Project offers **Download** and **Install from file…**. | iOS also needs macOS with Xcode. A project with `@compiled` systems needs a C compiler (clang or gcc) for Desktop and the Android NDK for Android; on iOS Xcode compiles them. |
 
 ```bash
 # source checkout only, before the first WeChat export

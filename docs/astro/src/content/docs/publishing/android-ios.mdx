@@ -200,14 +200,16 @@ template for the current editor version to resolve it.
 |---|---|---|
 | Engine | V8 with JIT (`libv8android.so` per ABI) | QuickJS-ng interpreter |
 | Language support | ICU data for `Intl` and Unicode regular expressions (`/\p{L}/u`); `TextEncoder` / `TextDecoder` provided by the host | — |
-| `@compiled` systems | Cross-compiled with the Android NDK for each 64-bit ABI in the package and shipped in `lib/<abi>/` | Interpreted |
+| `@compiled` systems | Cross-compiled with the Android NDK for each 64-bit ABI in the package and shipped in `lib/<abi>/` | Written into the Xcode project as C and compiled into the app by Xcode |
 | SDK bundle at first launch | Compiled at launch and cached in the app's cache | Precompiled bytecode shipped with the app |
 
 - **Android `@compiled` systems** run as machine code from the first frame. The NDK must be installed on the
   exporting machine (Android Studio's SDK Manager, or `ANDROID_NDK_HOME`); the Package dialog reports it when the
   project has compiled systems and the NDK is missing. A system the host cannot bind runs in the interpreter for that
   frame.
-- **iOS** interprets every script. Per-entity loops written in TypeScript cost more than in a browser; prefer engine
+- **iOS `@compiled` systems** are compiled by Xcode with the rest of the app: the export writes their C into
+  `Systems/` in the Xcode project, so the exporting machine needs no compiler of its own. Every other script is
+  interpreted, and per-entity loops in TypeScript cost more than in a browser; prefer compiled systems, engine
   systems and bulk APIs in hot paths.
 - **iOS first launch.** The SDK bytecode is built with the app, so a fresh install reaches its first frame without
   parsing the bundle. A build machine without a C compiler cannot produce it; the app then compiles on first run,

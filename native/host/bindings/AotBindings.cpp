@@ -39,6 +39,7 @@
 #include "esengine/aot/EngineDigest.generated.h"
 
 #include <cstdio>
+#include <cstring>
 #include <charconv>
 #include <deque>
 #include <string>
@@ -126,7 +127,9 @@ esjs::Val installModule(const esjs::Args& a,
     // A content-relative name, resolved the way every other packaged file is:
     // the OS loader searches its own path for a bare name and would find
     // anything but this one.
-    const std::string resolved = host().platform ? host().platform->assetPath(path) : std::string{};
+    // The linked module is no file: it is in the app, registered at load.
+    const bool linked = std::strcmp(path, aot::LINKED_MODULE) == 0;
+    const std::string resolved = !linked && host().platform ? host().platform->assetPath(path) : std::string{};
     const char* open = resolved.empty() ? path : resolved.c_str();
 
     AotState& s = state();

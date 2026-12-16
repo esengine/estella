@@ -207,6 +207,9 @@ add_executable(test_aot_host
     aot/test_aot_host.cpp
     aot/generated/move_system.c
     aot/generated/move_system_decl.c
+    # The link unit an app that links its module carries (iOS), and where it registers.
+    aot/generated/move_system_link.c
+    ${CMAKE_SOURCE_DIR}/src/esengine/aot/AotLinked.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/aot/AotComponents.generated.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/core/Log.cpp
 )

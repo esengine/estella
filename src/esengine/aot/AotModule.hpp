@@ -32,6 +32,26 @@
 
 namespace esengine::aot {
 
+/**
+ * A module linked INTO the app rather than loaded beside it: iOS, where an app
+ * may not load code it did not ship signed inside itself. Its generated link
+ * unit hands the same symbols a library would export to
+ * `es_aot_register_linked` at load time.
+ */
+struct LinkedModule {
+    const std::uint64_t* hash = nullptr;
+    const EsSystemDecl* systems = nullptr;
+    const std::uint32_t* count = nullptr;
+    std::uint32_t (*contractLo)() = nullptr;
+    std::uint32_t (*contractHi)() = nullptr;
+};
+
+/** The one linked module this process has, empty until a link unit registers it. */
+LinkedModule& linkedModule();
+
+/** The module name a packaged config gives for the linked module: no file to open. */
+inline constexpr const char* LINKED_MODULE = "@linked";
+
 class Module {
 public:
     Module() = default;
@@ -43,6 +63,7 @@ public:
         if (this != &other) {
             close();
             handle_ = std::exchange(other.handle_, nullptr);
+            linked_ = std::exchange(other.linked_, false);
             systems_ = std::exchange(other.systems_, {});
             contract_ = std::exchange(other.contract_, 0);
         }
@@ -58,6 +79,7 @@ public:
      */
     bool open(const char* path, std::uint64_t expected, std::string* why = nullptr) {
         const auto fail = [why](const char* msg) { if (why != nullptr) *why = msg; return false; };
+        if (path != nullptr && std::strcmp(path, LINKED_MODULE) == 0) return openLinked_(expected, why);
         Module next;
         next.handle_ = core::openLibrary(path);
         if (next.handle_ == nullptr) return fail("the platform could not load it");
@@ -88,7 +110,7 @@ public:
      */
     std::uint64_t contract() const { return contract_; }
 
-    bool isOpen() const { return handle_ != nullptr; }
+    bool isOpen() const { return handle_ != nullptr || linked_; }
 
     /** Every system this module carries, as the artifact declares them. */
     std::span<const EsSystemDecl> systems() const { return systems_; }
@@ -105,11 +127,29 @@ public:
         // The declarations live IN the library, so they stop existing with it.
         systems_ = {};
         contract_ = 0;
+        linked_ = false;
         core::closeLibrary(handle_);
         handle_ = nullptr;
     }
 
 private:
+    /** The linked module, checked exactly as a loaded one is. */
+    bool openLinked_(std::uint64_t expected, std::string* why) {
+        const auto fail = [why](const char* msg) { if (why != nullptr) *why = msg; return false; };
+        const LinkedModule& linked = linkedModule();
+        if (linked.hash == nullptr || linked.systems == nullptr || linked.count == nullptr) {
+            return fail("no module was linked into this app");
+        }
+        if (*linked.hash != expected) return fail("it was built against a different engine or address width");
+        Module next;
+        next.linked_ = true;
+        next.systems_ = std::span<const EsSystemDecl>(linked.systems, *linked.count);
+        next.contract_ = linked.contractLo != nullptr && linked.contractHi != nullptr
+            ? (static_cast<std::uint64_t>(linked.contractHi()) << 32) | linked.contractLo() : 0;
+        *this = std::move(next);
+        return true;
+    }
+
     /**
      * Two functions rather than one constant: a module that shares the engine's
      * memory may carry no data section, and the same translation unit serves
@@ -124,6 +164,7 @@ private:
     }
 
     void* handle_ = nullptr;
+    bool linked_ = false;
     std::span<const EsSystemDecl> systems_{};
     std::uint64_t contract_ = 0;
 };

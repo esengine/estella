@@ -61,7 +61,7 @@ import { ESENGINE_EXTERNAL, ESENGINE_SUBPATHS, esengineAlias } from '../bundle/e
 import { officialPackagesPlugin } from '../bundle/officialPackages';
 import { drawsOnlyThroughGL, glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import type { RpkSigningKey } from './rpk';
-import { buildCompiledSystems, compilesUnmarkedSystems, type BuildCompiledResult, type BuildMode } from '../bundle/buildCompiledSystems';
+import { buildCompiledSystems, compilesUnmarkedSystems, LINKED_AOT_MODULE, type BuildCompiledResult, type BuildMode } from '../bundle/buildCompiledSystems';
 import { moduleStatePlugin } from '../bundle/moduleStatePlugin';
 import { stageCompiledSystems } from './stageCompiledSystems';
 import { resolveEmcc } from '../bundle/emccPath';
@@ -1269,6 +1269,9 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   //     an export starts.
   let contentSystems: BuildCompiledResult | undefined;
   let androidAot: PackagedGameConfig['aot'];
+  /** iOS: the C the Xcode project compiles into the app, and the config naming it. */
+  let linkedSystems: { files: Record<string, string>; flags: readonly string[] } | undefined;
+  let linkedAot: PackagedGameConfig['aot'];
   /** Android: each packaged ABI's build of the compiled systems, for lib/<abi>/ of the package. */
   let androidAotLibs: Record<string, string[]> | undefined;
   const aotTarget = compileTargetFor(platform);
@@ -1299,7 +1302,8 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       compileAll: opts.compileAllSystems,
       target: aotTarget,
       includeSharedMemory: threadedWeb,
-      cc: aotTarget === 'native' ? (platform === 'android' ? null : findHostCC()) : resolveEmcc(opts.emcc),
+      cc: aotTarget === 'native' ? (platform === 'android' ? null : findHostCC())
+        : aotTarget === 'linked' ? null : resolveEmcc(opts.emcc),
       ...(platform === 'android' ? {
         outputs: (androidCompilers?.compilers ?? []).map((c) => ({ id: c.abi, cc: c.cc, flags: c.flags, module: ANDROID_AOT_LIBRARY })),
         missing: androidCompilers?.missing
@@ -1317,13 +1321,21 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       // finds it by its bare name for the ABI the phone installed.
       androidAotLibs = Object.fromEntries(Object.entries(built.modules).map(([abi, file]) => [abi, [file]]));
       androidAot = { module: ANDROID_AOT_LIBRARY, manifest: built.manifest };
+    } else if (aotTarget === 'linked' && built.sources && built.manifest) {
+      // Only with a project to compile them into: a config naming the linked
+      // module in an app that has none would refuse it at every launch.
+      if (opts.iosSources) {
+        progress({ phase: 'Compiling systems', detail: `${built.manifest.systems.length} system(s), compiled by Xcode` });
+        linkedSystems = built.sources;
+        linkedAot = { module: LINKED_AOT_MODULE, manifest: built.manifest };
+      }
     } else if (built.modulePath && built.manifest) {
       progress({ phase: 'Compiling systems', detail: `${built.manifest.systems.length} system(s)` });
       contentSystems = built;
     }
   }
   const contentAot = await stageCompiledSystems(payloadDir, contentSystems);
-  const aot = androidAot ?? contentAot;
+  const aot = androidAot ?? linkedAot ?? contentAot;
 
   // 4. SDK (import-map target) + wasm runtime. A missing tree fails the export
   //    rather than degrading it. What ships is derived from THIS package's
@@ -1485,7 +1497,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       const spineProblem = sources ? nativeSpineMismatch(nativeSpine, path.dirname(sources.xcframework), 'ios') : null;
       if (spineProblem) warnings.push(spineProblem);
       if (sources) {
-        const projectDir = await emitIosXcodeProject(absOut, appConfig, sources, undefined, icon);
+        const projectDir = await emitIosXcodeProject(absOut, appConfig, sources, undefined, icon, linkedSystems);
         xcodeProject = projectDir;
       } else {
         warnings.push('No iOS runtime template is installed for this editor version, so no Xcode '

@@ -106,6 +106,16 @@ export function renderPbxproj(o) {
         fileId: oid(`file.res.${r.name}`),
         buildId: oid(`build.res.${r.name}`),
     }));
+    // The compiled systems: headers referenced, `.c` files compiled, every one
+    // with the flags the generated C is only correct under.
+    const systemsGroup = oid('group.systems');
+    const systems = (o.systems?.files ?? []).map((name) => ({
+        name,
+        compiled: name.endsWith('.c'),
+        fileId: oid(`file.systems.${name}`),
+        buildId: oid(`build.systems.${name}`),
+    }));
+    const systemFlags = (o.systems?.flags ?? []).join(' ');
 
     const projectCommon = {
         ALWAYS_SEARCH_USER_PATHS: 'NO',
@@ -158,6 +168,10 @@ export function renderPbxproj(o) {
     for (const r of resources) {
         w(`\t\t${r.buildId} = {isa = PBXBuildFile; fileRef = ${r.fileId}; };`);
     }
+    for (const f of systems.filter((s) => s.compiled)) {
+        w(`\t\t${f.buildId} = {isa = PBXBuildFile; fileRef = ${f.fileId}; `
+            + `settings = {COMPILER_FLAGS = ${q(systemFlags)}; }; };`);
+    }
     w('/* End PBXBuildFile section */');
 
     w('\n/* Begin PBXFileReference section */');
@@ -172,6 +186,10 @@ export function renderPbxproj(o) {
     for (const r of resources) {
         w(`\t\t${r.fileId} = {isa = PBXFileReference; lastKnownFileType = ${fileType(r.name, r.isDir)}; `
             + `path = ${q(r.name)}; sourceTree = "<group>"; };`);
+    }
+    for (const f of systems) {
+        w(`\t\t${f.fileId} = {isa = PBXFileReference; lastKnownFileType = `
+            + `${f.compiled ? 'sourcecode.c.c' : 'sourcecode.c.h'}; path = ${q(f.name)}; sourceTree = "<group>"; };`);
     }
     w('/* End PBXFileReference section */');
 
@@ -191,6 +209,7 @@ export function renderPbxproj(o) {
     w('\t\t\tisa = PBXGroup;');
     w('\t\t\tchildren = (');
     w(`\t\t\t\t${ids.appGroup} /* App */,`);
+    if (systems.length > 0) w(`\t\t\t\t${systemsGroup} /* ${o.systems.dir} */,`);
     w(`\t\t\t\t${ids.framework} /* ${o.frameworkName} */,`);
     for (const r of resources) w(`\t\t\t\t${r.fileId} /* ${r.name} */,`);
     w(`\t\t\t\t${ids.productsGroup} /* Products */,`);
@@ -206,6 +225,16 @@ export function renderPbxproj(o) {
     w('\t\t\tpath = App;');
     w('\t\t\tsourceTree = "<group>";');
     w('\t\t};');
+    if (systems.length > 0) {
+        w(`\t\t${systemsGroup} = {`);
+        w('\t\t\tisa = PBXGroup;');
+        w('\t\t\tchildren = (');
+        for (const f of systems) w(`\t\t\t\t${f.fileId} /* ${f.name} */,`);
+        w('\t\t\t);');
+        w(`\t\t\tpath = ${q(o.systems.dir)};`);
+        w('\t\t\tsourceTree = "<group>";');
+        w('\t\t};');
+    }
     w(`\t\t${ids.productsGroup} = {`);
     w('\t\t\tisa = PBXGroup;');
     w('\t\t\tchildren = (');
@@ -283,6 +312,7 @@ export function renderPbxproj(o) {
     w('\t\t\tbuildActionMask = 2147483647;');
     w('\t\t\tfiles = (');
     w(`\t\t\t\t${ids.buildMain},`);
+    for (const f of systems.filter((s) => s.compiled)) w(`\t\t\t\t${f.buildId} /* ${f.name} */,`);
     w('\t\t\t);');
     w('\t\t\trunOnlyForDeploymentPostprocessing = 0;');
     w('\t\t};');

@@ -152,7 +152,7 @@ which a block-compressed texture must be
 |---|---|---|
 | 网页、Playable | 随编辑器提供的引擎运行时。Playable 将其内联（glue 作为 blob 模块，wasm 作为 base64）。 | 无。 |
 | 微信及使用微信运行时的小游戏 | 由于 WebAssembly 加载方式不同而单独构建的运行时，以及微信侧模块。随编辑器安装包提供。 | 已安装的编辑器无需准备。在源码检出中需构建一次（见下）。 |
-| 桌面、Android、iOS | 每个编辑器版本一个**运行时模板**。安装前，打包项目中该目标的行会提供 **下载** 和 **从文件安装…**。 | iOS 另需装有 Xcode 的 macOS。含 `@compiled` 系统的项目，桌面需要 C 编译器（clang 或 gcc），Android 需要 Android NDK。 |
+| 桌面、Android、iOS | 每个编辑器版本一个**运行时模板**。安装前，打包项目中该目标的行会提供 **下载** 和 **从文件安装…**。 | iOS 另需装有 Xcode 的 macOS。含 `@compiled` 系统的项目，桌面需要 C 编译器（clang 或 gcc），Android 需要 Android NDK；iOS 由 Xcode 编译。 |
 
 ```bash
 # source checkout only, before the first WeChat export

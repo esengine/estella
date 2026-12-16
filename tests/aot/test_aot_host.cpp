@@ -431,6 +431,32 @@ TEST_CASE("a compiled system runs on the generated resolvers, exactly as on hand
     }
 }
 
+// The link unit's entry; its load-time constructor calls it too where the
+// compiler has one, which MSVC does not.
+extern "C" void es_link_systems(void);
+
+TEST_CASE("a module linked into the app is opened by name, and checked as a loaded one is") {
+    es_link_systems();
+    const std::uint64_t expected = aot::abiHash(ES_EXPECTED_CONTRACT_HASH);
+    aot::Module mod;
+    std::string why;
+    REQUIRE_MESSAGE(mod.open(aot::LINKED_MODULE, expected, &why), why);
+    CHECK(mod.isOpen());
+    const EsSystemDecl* decl = mod.find("MoveSystem");
+    REQUIRE(decl != nullptr);
+    CHECK(decl->fn != nullptr);
+    // The build identity comes through the link unit as it does out of a library.
+    CHECK(mod.contract() != 0);
+
+    // Another engine's module is refused, linked or not.
+    aot::Module wrong;
+    CHECK_FALSE(wrong.open(aot::LINKED_MODULE, expected ^ 1ULL, &why));
+    CHECK(why.find("different engine") != std::string::npos);
+
+    mod.close();
+    CHECK_FALSE(mod.isOpen());
+}
+
 #ifdef ES_AOT_MODULE_PATH
 TEST_CASE("the same system, loaded out of a module rather than linked in") {
     aot::Module mod;

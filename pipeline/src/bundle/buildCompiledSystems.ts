@@ -23,7 +23,7 @@
 import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-    brokenPromises, lowerProgram, verifySystem, inlineSystem, builtinShapes, packLayout, WASM_LINK_FLAGS, WASM_SHARED_MEMORY_FLAGS, emitC, moduleDeclarations, nativeLinkFlags,
+    brokenPromises, lowerProgram, verifySystem, inlineSystem, builtinShapes, packLayout, CFLAGS, WASM_LINK_FLAGS, WASM_SHARED_MEMORY_FLAGS, emitC, moduleDeclarations, nativeLinkFlags,
 } from '../../../compiler/src/index';
 import { AOT_SHARED_WASM, AOT_WASM, nativeAotModule } from './aotArtifacts';
 import { cachedManifestPath, linkCompiledModules, type CompiledLinkJob } from './compiledBuildCache';
@@ -89,7 +89,9 @@ export function compilesUnmarkedSystems(mode: BuildMode = 'release', compileAll 
  * its own process, where an address is a pointer and not an offset into one
  * block. The same C either way — the header picks the typedef.
  */
-export type CompileTarget = 'wasm' | 'native';
+/** `linked`: C sources for a host that compiles them into the app itself (iOS),
+ *  so the export needs no compiler and links nothing. */
+export type CompileTarget = 'wasm' | 'native' | 'linked';
 
 /** Everything that differs between the two, in one place rather than in ifs. */
 interface TargetPlan {
@@ -107,6 +109,9 @@ interface TargetPlan {
   /** What to say when this machine has no compiler for it. */
   readonly missing: string;
 }
+
+/** What a packaged config names as the module when it is linked into the app. */
+export const LINKED_AOT_MODULE = '@linked';
 
 const TARGETS: Record<CompileTarget, TargetPlan> = {
   wasm: {
@@ -130,7 +135,15 @@ const TARGETS: Record<CompileTarget, TargetPlan> = {
     compilesDecls: true,
     missing: 'this machine has no C compiler — install clang or gcc and put it on PATH',
   },
+  linked: {
+    addressBytes: 8,
+    module: LINKED_AOT_MODULE,
+    linkFlags: () => [],
+    compilesDecls: true,
+    missing: '',
+  },
 };
+
 
 export interface BuildCompiledResult {
   ok: boolean;
@@ -144,6 +157,11 @@ export interface BuildCompiledResult {
   notes: string[];
   /** What the person should hear: systems that could have compiled ran interpreted, and why. */
   warnings?: string[];
+  /**
+   * `linked` only: the C the app compiles itself, by file name, and the flags
+   * every one of them must be compiled with (CFLAGS is contract, not advice).
+   */
+  sources?: { files: Record<string, string>; flags: readonly string[] };
 }
 
 
@@ -282,7 +300,7 @@ export async function buildCompiledSystems(
     return { ok: true, modulePath: null, manifest: null, errors: [], notes };
   }
 
-  if (opts.outputs ? opts.outputs.length === 0 : !opts.cc) {
+  if (target !== 'linked' && (opts.outputs ? opts.outputs.length === 0 : !opts.cc)) {
     const missing = opts.outputs ? opts.missing ?? plan.missing : plan.missing;
     if (marked.length === 0) {
       // Nothing was promised: the systems that could compile run interpreted, and the build says how to compile them.
@@ -303,6 +321,21 @@ export async function buildCompiledSystems(
     'estella_abi.h': c.header, 'estella_offsets.h': c.offsets, 'systems.c': c.source,
   };
   if (plan.compilesDecls) generated['systems_decl.c'] = c.decls;
+
+  if (target === 'linked') {
+    // Nothing to link here: the app's own build compiles these with its host.
+    const manifest: CompiledSystemsManifest = {
+      engineAbi: c.handshake.engineAbi,
+      projectShapes: c.handshake.projectShapes,
+      moduleContract: c.handshake.moduleContract,
+      systems: moduleDeclarations(lowered.module, inlined),
+      ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
+    };
+    return {
+      ok: true, modulePath: null, manifest, errors: [], notes,
+      sources: { files: { ...generated, 'systems_link.c': c.link }, flags: CFLAGS },
+    };
+  }
 
   // One C, as many machines as were asked for: the host's own by default, or one
   // module per output (a cross-compiled package's ABIs), each in its own folder.

@@ -788,7 +788,8 @@ function withAotPrereq(
   for (const row of rows) {
     if (!row.ready) continue;
     const target = compileTargetFor(row.id);
-    if (target === null) continue;
+    // `linked` is compiled by Xcode, with the app: nothing to install here.
+    if (target === null || target === 'linked') continue;
     // One probe per road: a machine with emcc and no cc packages for the web
     // and not for the desktop, and being sent to install the other toolchain
     // is worse than being told nothing.

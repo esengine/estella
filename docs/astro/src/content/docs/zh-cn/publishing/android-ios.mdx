@@ -163,11 +163,11 @@ Web、Playable、小游戏和 Android 包携带哪些运行时，按同一规则
 |---|---|---|
 | 引擎 | 带 JIT 的 V8（每个 ABI 一个 `libv8android.so`） | QuickJS-ng 解释器 |
 | 语言支持 | 提供 `Intl` 和 Unicode 正则表达式（`/\p{L}/u`）所需的 ICU 数据；`TextEncoder` / `TextDecoder` 由宿主提供 | — |
-| `@compiled` 系统 | 用 Android NDK 为包内每个 64 位 ABI 交叉编译，放在 `lib/<abi>/` 中 | 解释执行 |
+| `@compiled` 系统 | 用 Android NDK 为包内每个 64 位 ABI 交叉编译，放在 `lib/<abi>/` 中 | 以 C 源码写入 Xcode 工程，由 Xcode 编译进应用 |
 | 首次启动时的 SDK 包 | 启动时编译，并缓存在应用缓存目录 | 预编译字节码随应用发布 |
 
 - **Android 的 `@compiled` 系统** 从第一帧起即以机器码运行。导出机器上必须安装 NDK（Android Studio 的 SDK Manager，或设置 `ANDROID_NDK_HOME`）；项目含编译系统而缺少 NDK 时，打包对话框会给出提示。宿主无法绑定的系统在该帧以解释方式运行。
-- **iOS** 以解释方式执行所有脚本。用 TypeScript 编写的逐实体循环比在浏览器中开销更大；热路径中应优先使用引擎系统和批量 API。
+- **iOS 的 `@compiled` 系统** 由 Xcode 与应用其余部分一起编译：导出时把它们的 C 源码写进 Xcode 工程的 `Systems/` 目录，所以导出机器自己不需要编译器。其余脚本解释执行，用 TypeScript 编写的逐实体循环比在浏览器中开销更大；热路径中应优先使用编译系统、引擎系统和批量 API。
 - **iOS 首次启动。** SDK 字节码随应用一同构建，因此全新安装后无需解析脚本包即可到达第一帧。构建机器没有 C 编译器时无法生成字节码，应用会在首次运行时编译，该次启动约需十秒，之后不再发生。
 
 启动记录（[启动诊断](#启动诊断)）会说明实际情况——`SDK bundle: loaded from the cache shipped with the app` 或 `bundle: no compile cache`——其开头几行给出引擎名称（`engine: V8 …` 或 `engine: QuickJS-ng …`）。
