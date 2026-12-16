@@ -847,7 +847,8 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   }
   await writeFile(path.join(absOut, profile.entryFile ?? 'game.js'),
     profile.emitEntry({ sideModules, engineGlueFile, runtimeDir: runtimeLayout.runtimeDir,
-      engineSubpackage: runtimeLayout.engineSubpackage, bundlePath: runtimeLayout.bundlePath, hostGlobal: profile.hostGlobal }));
+      engineSubpackage: runtimeLayout.engineSubpackage, bundlePath: runtimeLayout.bundlePath, hostGlobal: profile.hostGlobal,
+      loadingText: opts.loadingText }));
   const configFiles = profile.emitConfigFiles({
     title,
     appid: opts.appid ?? '',

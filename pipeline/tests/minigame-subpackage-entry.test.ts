@@ -8,7 +8,7 @@ interface Task {
     progress?: (p: Record<string, number>) => void;
 }
 
-function runEntry(opts: { requireThrows?: boolean; bootRejects?: boolean } = {}) {
+function runEntry(opts: { requireThrows?: boolean; bootRejects?: boolean; loadingText?: string } = {}) {
     const titles: string[] = [];
     const events: string[] = [];
     const errors: string[] = [];
@@ -36,7 +36,7 @@ function runEntry(opts: { requireThrows?: boolean; bootRejects?: boolean } = {})
     };
     const src = defaultMiniGameEntry({
         sideModules: [], engineGlueFile: 'esengine.wxgame.js', runtimeDir: 'wasm',
-        hostGlobal: 'wx', engineSubpackage: 'engine',
+        hostGlobal: 'wx', engineSubpackage: 'engine', loadingText: opts.loadingText,
     });
     vm.runInNewContext(src, { wx, require, console: { error: (m: string) => errors.push(m) }, Promise });
     return { titles, events, errors, task, succeed: () => succeed!(), fail: (e: unknown) => fail!(e) };
@@ -80,6 +80,12 @@ describe("mini-game entry with the script bundle in the engine's subpackage, exe
 });
 
 describe('mini-game entry with the engine in a subpackage, executed', () => {
+    it("says the project's loading line from its first notice", () => {
+        const r = runEntry({ loadingText: '加载"中' });
+        r.task.progress!({ progress: 40 });
+        expect(r.titles).toEqual(['加载"中 0%', '加载"中 40%']);
+    });
+
     it('never shows a percentage outside 0–100, whatever the host reports', () => {
         const r = runEntry();
         r.task.progress!({ progress: -20608, totalBytesWritten: 206, totalBytesExpectedToWrite: -1 });
