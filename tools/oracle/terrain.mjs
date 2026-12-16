@@ -57,6 +57,7 @@ function terrainRolledNormals() {
   shot.about = 'Diagonal slopes retain the light level of a supersampled view when the camera rolls';
   // The filtered ground normals bake their pages for about 55 s on a software rasteriser here, past the default 60 s on a runner.
   shot.warm = 150000;
+  shot.watchdogMs = 420_000;
   return shot;
 }
 
@@ -2811,7 +2812,8 @@ for (const mode of ['live', 'baked', 'legacy']) {
       u_macroVariation: 0, u_colorMapArea: { x: -10, y: -10, z: 20, w: 20 }, [name]: map, [strength]: 1,
     },
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+  // Four terrains, two of them baked, each restored after a map is removed: 140 s on SwiftShader here, past 240 s on a runner.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, watchdogMs: 420_000,
     files: { [filename('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [filename('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     setField: plots.map(([, name], i) => ({ entity: doc.entities[i + 2].id, component: 'Terrain', key: name, value: 0, steps: 22 })),
