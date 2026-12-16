@@ -1021,7 +1021,7 @@ async function loadSceneAssetsAndSpawn(
     });
 }
 
-/** @internal Apply authored borders through the handle map that bound the committed scene. */
+/** @experimental Apply a scene's authored nine-slice borders through the handle map that bound it: the runtime and the editor's preload both do. */
 export function publishSceneTextureMetadata(
     sceneData: SceneData, result: Pick<SceneAssetResult, 'textureHandles' | 'resolveRef'>,
     publishWhenReady?: (publish: () => void) => void,

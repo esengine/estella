@@ -246,6 +246,7 @@ export type { GlImageSource } from './asset/glTextureUpload';
 
 export {
     loadSceneData,
+    publishSceneTextureMetadata,
     loadSceneWithAssets,
     expandScenePrefabSources,
     createScenePrefabIdAllocator,
