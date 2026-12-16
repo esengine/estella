@@ -18,6 +18,13 @@ inputs:
 runs:
   using: composite
   steps:
+    # The compiler core is a submodule every package reaches through
+    # compiler/src, so a job that installs the workspace needs it. Public, and
+    # only this one path: the private editor is never asked for here.
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: git submodule update --init compiler/core
+
     - uses: pnpm/action-setup@v6
       with:
         version: 10

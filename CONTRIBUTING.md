@@ -21,6 +21,12 @@ git clone https://github.com/esengine/estella.git
 cd estella
 ```
 
+The AOT compiler's language half lives in its own repository, [estella-compiler](https://github.com/esengine/estella-compiler), as the `compiler/core` submodule. The repository's git hooks initialise it after a checkout or pull; on a fresh clone, run:
+
+```bash
+git submodule update --init compiler/core
+```
+
 ### Optional: Install ccache for Faster Builds
 
 For significantly faster incremental C++ builds (10x speedup), install ccache:

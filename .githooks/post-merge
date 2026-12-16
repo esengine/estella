@@ -1,0 +1,9 @@
+#!/bin/sh
+# The compiler core is a submodule every package imports through compiler/src.
+# A checkout or pull that brings it in leaves the directory empty until it is
+# initialised, and every build then fails on a missing module, so initialise it
+# here. Only when it has never been: an initialised core may hold work of its own.
+if git ls-files --stage -- compiler/core | grep -q '^160000' && [ ! -e compiler/core/.git ]; then
+    git submodule update --init compiler/core || echo "compiler/core: run 'git submodule update --init compiler/core'" >&2
+fi
+exit 0

@@ -70,3 +70,10 @@
 	# verify-render --host engine runs 100 of the 108 pixel gates. Do not make
 	# anything engine-side require this path to exist.
 	estella-corpus = source
+[submodule "compiler/core"]
+	path = compiler/core
+	url = https://github.com/esengine/estella-compiler.git
+	# The compiler's language half: a typed TypeScript subset to C. REQUIRED —
+	# compiler/src installs Estella's facts into it and every package that
+	# builds compiled systems imports it from there. Public, unlike the editor.
+	estella-corpus = source

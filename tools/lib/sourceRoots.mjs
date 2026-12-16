@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  sourceRoots.mjs — listing tracked sources across the editor boundary.
+ * @file  sourceRoots.mjs — listing tracked sources across submodule boundaries.
  *
- * The editor is a submodule: its files are not in this repo's index, so a plain
- * `git ls-files desktop/src` answers with nothing at all. A gate that scans it
+ * The editor and the compiler core are submodules: their files are not in this
+ * repo's index, so a plain `git ls-files desktop/src` answers with nothing at all. A gate that scans it
  * would then quietly judge a smaller corpus and still print green — the failure
  * mode this exists to refuse. Ask the submodule's own index, and say when there
  * is none to ask.
@@ -40,27 +40,35 @@ function ls(cwd, args) {
     return tracked.filter((rel) => existsSync(path.join(cwd, rel)));
 }
 
+/** Our own submodules, whose files a scan of this repo is entitled to read. */
+const COMPILER_CORE = 'compiler/core';
+const SUBMODULES = [EDITOR, COMPILER_CORE];
+
+const under = (root, sub) => root === sub || root.startsWith(`${sub}/`);
+
 /**
- * Tracked files under `roots` (repo-relative), reading the editor's own index for
- * anything under `desktop/`. Returns `{ files, missing }` — `missing` names the
- * roots that had no checkout, for the caller to report rather than swallow.
+ * Tracked files under `roots` (repo-relative), reading a submodule's own index
+ * for anything under `desktop/` or `compiler/core/`. Returns `{ files, missing }`
+ * — `missing` names the roots that had no checkout, for the caller to report
+ * rather than swallow.
  */
 export function listTrackedSources(roots) {
-    const editorRoots = roots.filter((r) => r === EDITOR || r.startsWith(`${EDITOR}/`));
-    const ownRoots = roots.filter((r) => !editorRoots.includes(r));
-
-    const files = ls(ROOT, ownRoots);
-    if (!editorRoots.length) return { files, missing: [] };
-    if (!hasEditor()) return { files, missing: editorRoots };
-
-    const inner = editorRoots.map((r) => (r === EDITOR ? '.' : r.slice(EDITOR.length + 1)));
-    const editorFiles = ls(path.join(ROOT, EDITOR), inner);
-    // A checkout that lists nothing is not an empty editor, it is an editor
-    // nobody asked properly. Reported as missing so the caller says so out loud
-    // rather than judging what is left.
-    if (!editorFiles.length) return { files, missing: editorRoots };
-    for (const rel of editorFiles) files.push(`${EDITOR}/${rel}`);
-    return { files, missing: [] };
+    const inSub = (r) => SUBMODULES.find((sub) => under(r, sub));
+    const files = ls(ROOT, roots.filter((r) => !inSub(r)));
+    const missing = [];
+    for (const sub of SUBMODULES) {
+        const subRoots = roots.filter((r) => inSub(r) === sub);
+        if (!subRoots.length) continue;
+        if (!existsSync(path.join(ROOT, sub, 'package.json'))) { missing.push(...subRoots); continue; }
+        const inner = subRoots.map((r) => (r === sub ? '.' : r.slice(sub.length + 1)));
+        const subFiles = ls(path.join(ROOT, sub), inner);
+        // A checkout that lists nothing is not an empty submodule, it is one
+        // nobody asked properly. Reported as missing so the caller says so out
+        // loud rather than judging what is left.
+        if (!subFiles.length) { missing.push(...subRoots); continue; }
+        for (const rel of subFiles) files.push(`${sub}/${rel}`);
+    }
+    return { files, missing };
 }
 
-export { ROOT, EDITOR };
+export { ROOT, EDITOR, COMPILER_CORE };
