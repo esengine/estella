@@ -42,10 +42,17 @@ const engineMemory = (): WebAssembly.Memory =>
 /** wasm section ids, by the numbers the format assigns them. */
 const DATA_SECTION = 11;
 
-/** A deterministic linker for tests of the cache layout that can run without a native toolchain. */
+/**
+ * A deterministic linker for tests of the cache layout that can run without a native toolchain. A wasm output is a
+ * minimal module (its name in a custom section) holding no statics, as the build checks one that shares the
+ * engine's memory; anything else is its own name.
+ */
 const writeNamedModule: typeof run = async (_cc, args, cwd) => {
   const file = path.resolve(cwd, args[args.indexOf('-o') + 1]!);
-  writeFileSync(file, path.basename(file));
+  const name = Buffer.from(path.basename(file));
+  writeFileSync(file, file.endsWith('.wasm')
+    ? Buffer.concat([Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 0, name.length + 1, name.length]), name])
+    : path.basename(file));
   return { code: 0, stderr: '' };
 };
 

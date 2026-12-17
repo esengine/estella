@@ -3,7 +3,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { CFLAGS, compilerFlags } from '../../../compiler/src/index';
+import { CFLAGS, compilerFlags, WASM_EMPTY_STACK_POINTER } from '../../../compiler/src/index';
+import { ownedStatics } from './wasmStatics';
 import { AOT_MANIFEST } from './aotArtifacts';
 import { runSystemCompiler } from './emccPath';
 
@@ -86,6 +87,11 @@ export async function linkCompiledModules(
       const linked = await run(job.cc, [...CFLAGS, ...compilerFlags(job.cc), '-Wall', '-Wextra', ...job.flags, '-o', file, ...units], work);
       if (linked.code !== 0 || !existsSync(out)) {
         throw new Error(`${job.id}: ${linked.stderr.trim() || `linker exited with code ${linked.code} without a usable module`}`);
+      }
+      // A module sharing the engine's memory may own none of it: a static of its own would sit on the engine's data.
+      if (job.flags.includes('-sIMPORTED_MEMORY')) {
+        const why = ownedStatics(readFileSync(out), WASM_EMPTY_STACK_POINTER);
+        if (why) throw new Error(`${job.id}: the compiled module shares the engine's memory, but ${why}; this is a compiler bug`);
       }
     }
     writeFileSync(path.join(work, AOT_MANIFEST), manifest);

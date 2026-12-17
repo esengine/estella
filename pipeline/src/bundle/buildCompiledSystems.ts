@@ -126,7 +126,7 @@ const TARGETS: Record<CompileTarget, TargetPlan> = {
       // as much as of the C.
       ...WASM_LINK_FLAGS,
       // Its stack's limits, which the loader sets to a block of the engine's heap (sdk moduleStack.ts).
-      `-sEXPORTED_FUNCTIONS=${[...symbols.map((s) => `_${s}`), '_emscripten_stack_set_limits'].join(',')}`,
+      `-sEXPORTED_FUNCTIONS=${[...new Set([...symbols, 'emscripten_stack_set_limits'])].map((s) => `_${s}`).join(',')}`,
     ],
     compilesDecls: false,
     missing: 'there is no emcc — install the emscripten toolchain and point EMSDK'

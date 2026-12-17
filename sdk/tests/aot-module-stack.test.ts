@@ -9,7 +9,7 @@
  *          The loader moves it to a block it allocates, before anything runs.
  */
 import { describe, it, expect } from 'vitest';
-import { AOT_STACK_BYTES, giveModuleStack } from '../src/ecs/aot/moduleStack';
+import { AOT_STACK_BYTES, giveModuleStack, moduleImports } from '../src/ecs/aot/moduleStack';
 import type { WasmHeap } from '../src/ecs/WasmPoolMemory';
 
 function heap(): WasmHeap & { allocated: number[]; freed: number[] } {
@@ -32,9 +32,9 @@ describe('a compiled module\'s stack', () => {
             emscripten_stack_set_limits: (base: number, end: number) => calls.push(`limits ${base} ${end}`),
         });
         expect(h.allocated).toEqual([AOT_STACK_BYTES + 16]);
-        const top = (1_000_003 + AOT_STACK_BYTES) & ~15;
+        const top = (1_000_003 + 15 + AOT_STACK_BYTES) & ~15;
         expect(top % 16).toBe(0);
-        expect(top).toBeLessThanOrEqual(1_000_003 + AOT_STACK_BYTES);
+        expect(top).toBeLessThanOrEqual(1_000_003 + 16 + AOT_STACK_BYTES);
         expect(calls).toEqual([`restore ${top}`, `limits ${top} ${(1_000_003 + 15) & ~15}`]);
         stack!.dispose();
         stack!.dispose();
@@ -45,5 +45,40 @@ describe('a compiled module\'s stack', () => {
         const h = heap();
         expect(giveModuleStack(h, {})).toBeNull();
         expect(h.allocated).toEqual([]);
+    });
+
+    it('holds the module\'s state above the stack, sized by the module and written by it once placed', () => {
+        const h = heap();
+        const calls: string[] = [];
+        giveModuleStack(h, {
+            _emscripten_stack_restore: (sp: number) => calls.push(`restore ${sp}`),
+            emscripten_stack_set_limits: (base: number) => calls.push(`limits ${base}`),
+            es_state_bytes: () => 200,
+            es_state_init: () => calls.push('init'),
+        });
+        expect(h.allocated).toEqual([AOT_STACK_BYTES + 16 + 200]);
+        const top = (1_000_003 + 15 + AOT_STACK_BYTES) & ~15;
+        expect(top + 200).toBeLessThanOrEqual(1_000_003 + AOT_STACK_BYTES + 16 + 200);
+        expect(calls).toEqual([`restore ${top}`, `limits ${top}`, 'init']);
+    });
+
+    it('imports the engine\'s allocator, and writes a number\'s text as a string of count 1 on its heap', () => {
+        const memory = new WebAssembly.Memory({ initial: 1 });
+        let next = 1024;
+        const freed: number[] = [];
+        const env = moduleImports({
+            memory, HEAPU8: new Uint8Array(memory.buffer),
+            _malloc: (n: number) => { const at = next; next += (n + 15) & ~15; return at; },
+            _free: (p: number) => { freed.push(p); },
+        });
+        const at = (env['es_heap_num_str'] as (x: number) => number)(-1.5e-7);
+        const view = new DataView(memory.buffer);
+        expect(view.getUint32(at, true)).toBe(1);
+        const len = view.getUint32(at + 4, true);
+        const units = view.getUint32(at + 8, true);
+        expect(units).toBe(at + 12);
+        expect(String.fromCharCode(...Array.from({ length: len }, (_, i) => view.getUint16(units + 2 * i, true)))).toBe(String(-1.5e-7));
+        (env['es_heap_free'] as (p: number) => void)(at);
+        expect(freed).toEqual([at]);
     });
 });

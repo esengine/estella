@@ -24,7 +24,7 @@ import { disposeAll } from '../../util/disposeAll';
 import { moduleStateOf } from './moduleState';
 import { AOT_RANDOM_RESOURCE, newRandomState } from './randomState';
 import { AotCalls } from './AotCalls';
-import { giveModuleStack } from './moduleStack';
+import { giveModuleStack, moduleImports } from './moduleStack';
 import type { CommandsInstance } from '../commands';
 
 /**
@@ -104,7 +104,8 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
     };
 
     const { instance } = await platformInstantiateWasm(
-        wasmSource(opts.wasm), { env: { memory: opts.host.memory } });
+        // The memory, and the engine's allocator and Number's toString, which a module holding strings or arrays imports.
+        wasmSource(opts.wasm), { env: moduleImports(opts.host) });
     const exports = instance.exports as unknown as Record<string, unknown>;
     // A STANDALONE_WASM reactor runs its data setup here rather than at an entry
     // point, and the module has none.
