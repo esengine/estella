@@ -4,10 +4,8 @@
  * @file    TilesetTable.hpp
  * @brief   Per-layer tileset table + GID→tileset resolution (dependency-free).
  *
- * A layer can reference several tilesets (as Tiled maps do). Tile ids are global
- * and contiguous across tilesets (matching Tiled GIDs): each tileset starts at a
- * `first_id`, so an id resolves to (tileset, local index) via the largest
- * `first_id <= id`. A single-tileset layer is just one slot with first_id == 1.
+ * Tile ids are global across a layer's tilesets, as Tiled GIDs are: an id belongs to
+ * the slot with the largest `first_id <= id`. A single-tileset layer is one slot at 1.
  */
 #pragma once
 
@@ -46,10 +44,8 @@ inline uint32_t atlasCells(float size, float margin, float tileSize, float spaci
 }
 
 /**
- * Index of the slot owning @p id — the one with the largest first_id <= id.
- * A known count bounds that slot even if the texture has more cells.
- * Returns -1 for IDs outside all ranges. @p slots must be
- * sorted ascending by first_id (TilemapSystem::setTilesets guarantees this).
+ * A known count bounds a slot even if the texture has more cells. Returns -1 outside
+ * all ranges. @p slots must be sorted by first_id, as TilemapSystem::setTilesets keeps them.
  */
 inline int resolveTilesetSlot(const std::vector<TilesetSlot>& slots, uint16_t id) {
     int found = -1;

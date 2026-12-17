@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Signal.hpp
- * @brief   Type-safe signal implementation for event system
- * @details Provides a publish-subscribe mechanism with type safety at
- *          compile time. Signals can have multiple subscribers and
- *          support both free functions and member functions.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Type-safe publish/subscribe signals.
  */
 
 #pragma once
@@ -124,7 +115,6 @@ private:
 
 }  // namespace detail
 
-/** Publish a notification to every connected callback. */
 template<class... Args>
 class Signal<void(Args...)> : public detail::SignalStorage<void(Args...)> {
 public:

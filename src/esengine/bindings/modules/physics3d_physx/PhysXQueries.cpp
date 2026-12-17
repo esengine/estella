@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PhysXQueries.cpp
- * @brief   Characters and scene queries for the PhysX backend.
- * @details A character is a PhysX capsule controller: swept, not solved, like
- *          Jolt's CharacterVirtual.
- *          The query layouts are the Jolt module's.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Characters (capsule controllers, swept like Jolt's CharacterVirtual) and scene queries for PhysX.
  */
 #include "./PhysXWorld.hpp"
 #include "../physics3d/Physics3DBindings.hpp"
@@ -30,9 +21,8 @@ namespace {
 
 World& g() { return px3::world(); }
 
-/// Restricts a query to the layers a caller named; a zero mask means every
-/// layer, as in the Jolt backend. Rays and sweeps pass through characters (a
-/// Jolt character is not in the world for them to meet); overlaps find them.
+/// A zero mask means every layer. Rays and sweeps pass through characters, as in
+/// Jolt where they are not in the world; overlaps find them.
 class LayerFilter final : public PxQueryFilterCallback {
 public:
     LayerFilter(uint32_t mask, bool characters, const PxRigidActor* ignore = nullptr, bool touch = false)
@@ -67,8 +57,7 @@ PxVec3 toVec(const PxExtendedVec3& v) {
     return PxVec3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
 }
 
-/// What a character's sweep may meet: its own layers, never its own actor and
-/// never a trigger (a trigger is walked through, and reports it).
+/// A character's sweep meets its layers, never its own actor or a trigger (walked through).
 class CharacterFilter final : public PxQueryFilterCallback {
 public:
     CharacterFilter(uint32_t layer, const PxRigidActor* self) : layer_(layer), self_(self) {}
@@ -88,19 +77,17 @@ private:
     const PxRigidActor* self_;
 };
 
-/// Collects, during one move, the ground under the character and pushes what
-/// it walks into — with no more force than its push strength, as Jolt's
-/// character spends at most its mMaxStrength.
+/// Collects the ground during one move and pushes what the character walks into, capped by
+/// its push strength as Jolt caps a character at mMaxStrength.
 class HitReport final : public PxUserControllerHitReport {
 public:
     Character* moving = nullptr;
     float dt = 0.0f;
     float bestUp = -2.0f;
     PxVec3 bestNormal{0.0f};
-    /// The moving character's up, which "facing up" is measured along.
     PxVec3 upAxis{0.0f, 1.0f, 0.0f};
 
-    /** What this move ran into, the first touch of each: the actor, where, and its normal toward the character. */
+    /** First touch of each actor this move, with point and normal toward the character. */
     struct Met { const PxRigidActor* actor; PxVec3 at; PxVec3 normal; };
     std::vector<Met> met;
 
@@ -113,11 +100,10 @@ public:
         if (moving == nullptr || !(moving->pushForce > 0.0f) || hit.actor == nullptr) return;
         PxRigidDynamic* dynamic = hit.actor->is<PxRigidDynamic>();
         if (dynamic == nullptr || (dynamic->getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC)) return;
-        PxVec3 push(-hit.worldNormal.x, 0.0f, -hit.worldNormal.z);  // never into the floor
+        PxVec3 push(-hit.worldNormal.x, 0.0f, -hit.worldNormal.z);  // Never into the floor.
         if (push.normalizeSafe() <= 0.0f || !(dt > 0.0f)) return;
-        // What it takes for the body to keep pace with the character along the
-        // push, and no more than the push strength gives over one step: the
-        // contact Jolt's character solves, with its mMaxStrength as the cap.
+        // Enough for the body to keep pace along the push, capped by what the push
+        // strength gives over one step.
         const float walking = hit.dir.dot(push) * hit.length / dt;
         const float need = walking - dynamic->getLinearVelocity().dot(push);
         const float mass = dynamic->getMass();
@@ -136,8 +122,7 @@ public:
 
 HitReport& hitReport() { static HitReport r; return r; }
 
-/// What a character ran into on this move that it was not already touching: told once, with how fast it closed and the
-/// mass it met with, as a contact between bodies is - and as the Jolt world tells it.
+/// New touches on this move only, with closing speed and effective mass, as in the Jolt world.
 void noteCharacterMeetings(Character& c, const std::vector<HitReport::Met>& met, const PxVec3& velocity) {
     if (g().characterHitsStale) { g().characterHitBuffer.clear(); g().characterHitsStale = false; }
     std::vector<const PxRigidActor*> now;
@@ -161,7 +146,6 @@ void noteCharacterMeetings(Character& c, const std::vector<HitReport::Met>& met,
     c.touching.swap(now);
 }
 
-/// Only bodies that move, in the character's layers, and never itself.
 class MovableFilter final : public PxQueryFilterCallback {
 public:
     MovableFilter(uint32_t layer, const PxRigidActor* self) : layer_(layer), self_(self) {}
@@ -185,10 +169,8 @@ private:
     const PxRigidActor* self_;
 };
 
-/// Whether walking `horizontal` runs the character into a body that moves. Such
-/// a move gets no autostep: stepping lifts the capsule first, and from there a
-/// crate's top edge is a slope (PhysX holds the slope limit to static geometry
-/// only), so the character would ride over what it should push.
+/// A move into a moving body gets no autostep: once lifted, a crate's edge is a slope
+/// (PhysX limits slopes on static geometry only), and the character rides over it.
 bool movableAhead(PxController& controller, uint32_t layer, const PxVec3& horizontal) {
     PxVec3 dir = horizontal;
     const float length = dir.normalizeSafe();
@@ -204,8 +186,8 @@ bool movableAhead(PxController& controller, uint32_t layer, const PxVec3& horizo
                             PxHitFlag::eDEFAULT, data, &filter) && hit.hasBlock;
 }
 
-/// A character slides off a body that moves rather than standing on it: PhysX applies the slope limit to static
-/// geometry only, so without this every crate edge is a slope it can walk up. A crate is pushed, as in the Jolt backend.
+/// A character slides off a moving body: PhysX limits slopes on static geometry only, so
+/// every crate edge would be walkable. A crate is pushed, as in the Jolt backend.
 class Behavior final : public PxControllerBehaviorCallback {
 public:
     PxControllerBehaviorFlags getBehaviorFlags(const PxShape&, const PxActor& actor) override {
@@ -229,7 +211,6 @@ void pushHit(uint32_t entity, const PxVec3& point) {
     g().queryBuffer.insert(g().queryBuffer.end(), {static_cast<float>(entity), point.x, point.y, point.z});
 }
 
-/// Everything overlapping `geometry` placed at `place`, into the query buffer.
 int overlap(const PxGeometry& geometry, const PxTransform& place, uint32_t layerMask) {
     g().queryBuffer.clear();
     if (!g().isValid()) return 0;
@@ -241,8 +222,7 @@ int overlap(const PxGeometry& geometry, const PxTransform& place, uint32_t layer
     const PxU32 count = buffer.getNbTouches();
     for (PxU32 i = 0; i < count; ++i) {
         const PxOverlapHit& hit = buffer.getTouch(i);
-        // The point on the hit shape nearest the query, as Jolt reports the
-        // contact point on the body it found; the centre when it is inside.
+        // The nearest point on the hit shape, as Jolt reports it; the centre when inside.
         PxVec3 closest = center;
         const PxTransform pose = PxShapeExt::getGlobalPose(*hit.shape, *hit.actor);
         if (PxGeometryQuery::pointDistance(center, hit.shape->getGeometry(), pose, &closest) <= 0.0f) {
@@ -253,7 +233,6 @@ int overlap(const PxGeometry& geometry, const PxTransform& place, uint32_t layer
     return static_cast<int>(count);
 }
 
-/// Everything overlapping `geometry` at `center`, unturned.
 int overlap(const PxGeometry& geometry, const PxVec3& center, uint32_t layerMask) {
     return overlap(geometry, PxTransform(center), layerMask);
 }
@@ -275,8 +254,7 @@ uint32_t physics3d_addCharacter(uint32_t entity, float radius, float halfHeight,
     desc.position = PxExtendedVec3(px, py, pz);
     desc.upDirection = PxVec3(0.0f, 1.0f, 0.0f);
     desc.slopeLimit = std::cos(std::clamp(maxSlope, 0.0f, PxHalfPi));
-    desc.stepOffset = 0.0f;  // set per move, from the caller's step height
-    // Skin width: a tenth of the radius.
+    desc.stepOffset = 0.0f;  // Set per move from the caller's step height.
     desc.contactOffset = std::max(0.1f * radius, 1.0e-3f);
     desc.material = px3::defaultMaterial();
     desc.climbingMode = PxCapsuleClimbingMode::eCONSTRAINED;
@@ -330,14 +308,14 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
     Character& c = *found->second;
     PxController& controller = *c.controller;
 
-    // The vertical speed is the caller's, carried between moves: a vertical of 0 walks. Vertical is along the character's up.
+    // The vertical speed along up is carried between moves; a vertical of 0 walks.
     const PxVec3 up = c.up;
     const PxVec3 gravity = c.ownGravity ? c.gravity : g().scene->getGravity();
     const PxVec3 asked(vx, vy, vz);
     const float along = asked.dot(up);
     const PxVec3 planar = asked - up * along;
     float vertical = c.verticalSpeed;
-    // A velocity laid across a turned up comes back with a few float roundings along it: under this it is "walk".
+    // The threshold absorbs float rounding along a turned up.
     if (std::abs(along) > 1.0e-5f) vertical = along;
     else if (c.grounded) vertical = 0.0f;
     else vertical += gravity.dot(up) * dt;
@@ -357,8 +335,8 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
     const PxVec3 startedAt = toVec(controller.getPosition());
     PxControllerCollisionFlags flags = controller.move((planar + up * vertical) * dt, 1.0e-4f, dt, filters);
     bool grounded = flags & PxControllerCollisionFlag::eCOLLISION_DOWN;
-    // Stick to the floor walking down a slope or off a step, as Jolt's
-    // ExtendedUpdate does; give the probe back if there is no floor in reach.
+    // Stick to the floor down slopes and steps, as Jolt's ExtendedUpdate does; undo the
+    // probe when no floor is in reach.
     if (!grounded && c.grounded && vertical <= 0.0f && stepDown > 0.0f) {
         const PxExtendedVec3 before = controller.getPosition();
         const PxControllerCollisionFlags probe =
@@ -385,13 +363,13 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
         state = 1.0f;
         normal = report.bestNormal;
     }
-    // The velocity it reached, not the one it asked for.
+    // Reached, not requested.
     const PxVec3 velocity = dt > 0.0f ? (position - startedAt) / dt : PxVec3(0.0f);
     g().queryBuffer = {position.x, position.y, position.z, state, normal.x, normal.y, normal.z,
                        velocity.x, velocity.y, velocity.z};
 }
 
-/** A character's own up and gravity (a planet's): the controller stands and steps along up, and falls by `gravity`. A zero up gives back +Y and the scene's. */
+/** The controller stands, steps and falls along its own up and gravity; a zero up restores +Y and the scene's. */
 EMSCRIPTEN_KEEPALIVE
 void physics3d_setCharacterFrame(uint32_t characterId, float ux, float uy, float uz, float gx, float gy, float gz) {
     auto found = g().characters.find(characterId);
@@ -469,7 +447,7 @@ static PxQuat turnOf(float qx, float qy, float qz, float qw) {
     return std::isfinite(length) && length > 1e-6f ? q * (1.0f / length) : PxQuat(PxIdentity);
 }
 
-/// A geometry swept from a pose: the first body it meets, as sphereCast writes it.
+/// The first hit, written as sphereCast writes it.
 static int sweepQuery(const PxGeometry& shape, const PxTransform& pose, float dx, float dy, float dz, uint32_t layerMask) {
     PxVec3 dir(dx, dy, dz);
     const float length = dir.normalizeSafe();
@@ -493,7 +471,7 @@ int physics3d_raycastAll(float ox, float oy, float oz, float dx, float dy, float
     const float length = dir.normalizeSafe();
     if (!(length > 0.0f)) return 0;
     const PxVec3 origin(ox, oy, oz);
-    // Where the line goes into each actor, from its start; and where it comes out, by going in from its end.
+    // Entry from a forward cast; exit from a backward cast from the end.
     PxRaycastHit forwardHits[64], backwardHits[64];
     PxRaycastBuffer forward(forwardHits, 64), backward(backwardHits, 64);
     LayerFilter filter(layerMask, false, nullptr, true);
@@ -543,8 +521,7 @@ int physics3d_capsuleCast(float px, float py, float pz, float radius, float half
     g().queryBuffer.clear();
     if (!g().isValid() || !(radius > 0.0f) || !(halfHeight >= 0.0f)) return 0;
     if (halfHeight == 0.0f) return physics3d_sphereCast(px, py, pz, radius, dx, dy, dz, layerMask);
-    // A PhysX capsule lies along its x; turned a quarter about z it stands along y, as the Jolt world's and a
-    // character's do.
+    // A PhysX capsule lies along x; a quarter turn about z stands it along y.
     const PxQuat upright(PxHalfPi, PxVec3(0.0f, 0.0f, 1.0f));
     return sweepQuery(PxCapsuleGeometry(radius, halfHeight), PxTransform(PxVec3(px, py, pz), turnOf(qx, qy, qz, qw) * upright),
                       dx, dy, dz, layerMask);
@@ -578,8 +555,8 @@ int physics3d_raycastWith(float ox, float oy, float oz, float dx, float dy, floa
         entity = px3::entityOf(hit.block.actor);
         found = true;
     }
-    // Characters where they are NOW: a controller's actor reaches the pose a move gave it only at the next simulate, so
-    // the scene would answer with last step's capsule. Cast against each one directly, as the Jolt backend does.
+    // A controller's actor reaches its moved pose only at the next simulate, so each capsule
+    // is cast directly, as in the Jolt backend.
     if ((flags & 1u) != 0) {
         const PxQuat upright(PxHalfPi, PxVec3(0.0f, 0.0f, 1.0f));
         const uint32_t mask = layerMask == 0 ? 0xFFFFFFFFu : layerMask;

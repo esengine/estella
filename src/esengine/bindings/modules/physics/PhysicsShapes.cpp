@@ -160,8 +160,7 @@ void physics_addChainShape(uint32_t entityId, uintptr_t pointsPtr, int pointCoun
                            uint32_t categoryBits, uint32_t maskBits) {
     auto it = g_ctx.entityToBody.find(entityId);
     if (it == g_ctx.entityToBody.end()) return;
-    // Chain points are unbounded by Box2D itself; cap at a sane ceiling so a wild
-    // count can't allocate gigabytes or walk the heap.
+    // Box2D does not bound chain points; a wild count must not allocate gigabytes.
     if (pointCount < 4 || pointCount > 65536) return;
 
     auto* floats = esengine::boundarySpan<float>(pointsPtr, static_cast<esengine::u64>(pointCount) * 2, "physics_addChainShape");
@@ -187,11 +186,8 @@ void physics_addChainShape(uint32_t entityId, uintptr_t pointsPtr, int pointCoun
     b2CreateChain(it->second, &chainDef);
 }
 
-// Destroy all of an entity's shapes while KEEPING the body, so the reconciler can
-// rebuild colliders in place (velocity, pose, contacts-elsewhere, and joints are
-// preserved — far cheaper and less disruptive than destroying the whole body).
-// Chain shapes (b2CreateChain) aren't tracked in entityToShapes and so aren't
-// cleared here; chains are static level geometry and aren't runtime-rebuilt.
+// Keeps the body so colliders rebuild in place with velocity, pose and joints intact.
+// Chains are not tracked in entityToShapes, so they stay: they are static level geometry.
 EMSCRIPTEN_KEEPALIVE
 void physics_clearShapes(uint32_t entityId) {
     auto it = g_ctx.entityToShapes.find(entityId);

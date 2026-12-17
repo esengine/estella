@@ -3,17 +3,8 @@
 /**
  * @file    AnimationBindings.hpp
  * @brief   The tween entry points, declared once for both registration layers.
- * @details The SDK's `Tween` API creates and drives tweens as ECS entities through
- *          these. They were defined inside the emscripten entry TU, which made them
- *          web-only by construction even though the bodies are portable; declaring
- *          them here is what lets embind register them for the web and EHT generate
- *          the QuickJS wrappers for a device, from one source.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @details Declaring them in a header lets embind register them for the web and
+ *          the header tool generate the native wrappers, from one source.
  */
 #pragma once
 

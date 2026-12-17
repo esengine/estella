@@ -46,12 +46,9 @@ void TweenSystem::update(ecs::Registry& registry, f32 deltaTime) {
         if (tween.delay > 0.0f) {
             tween.delay -= deltaTime;
             if (tween.delay > 0.0f) {
-                // HOLD the start value while waiting, rather than leaving the target
-                // wherever it was. `from` is what the caller said the tween starts at,
-                // and a delay is "start later", not "start elsewhere" — without this a
-                // staggered entrance sits in its final place and only then jumps out to
-                // animate in. It also keeps UI layout off the animated axis for the
-                // whole wait, since the override flag is set by the write.
+                // A delay means "start later", not "start elsewhere": hold `from` so a
+                // staggered entrance does not sit in its final place and then jump out.
+                // The write also keeps UI layout off the animated axis for the wait.
                 applyValue(registry, tween, tween.from_value, uiFlagged);
                 continue;
             }
@@ -140,10 +137,9 @@ Entity TweenSystem::createTween(ecs::Registry& registry, Entity targetEntity,
     tween.duration = duration;
     tween.easing = easing;
     tween.state = TweenState::Running;
-    // Take the start value NOW, not on the next update: a tween created after this
-    // frame's tween pass would otherwise leave one frame showing the target where it
-    // was — and for an entrance, where it was IS where the tween is taking it, so the
-    // motion appears to play, stop, and play again.
+    // Apply the start value now: a tween created after this frame's tween pass would
+    // otherwise show one frame at the target's old place, which for an entrance is
+    // where it ends, so the motion appears to play, stop and play again.
     const auto world = worlds_.forRegistry(registry);
     applyValue(registry, tween, from, world->uiFlagged);
     return tweenEntity;
@@ -184,11 +180,6 @@ void TweenSystem::resumeTween(ecs::Registry& registry, Entity tweenEntity) {
     }
 }
 
-// Tween owns the writes for its fixed 13 targets (was routed through the generic
-// animTargets `applyAnimatedValue`; decoupled so the generic enum+switch could be
-// deleted with the C++ timeline). Mirrors the
-// per-field semantics exactly: rotation.z → half-angle quaternion, and the UINode
-// `anim_override_` flags so UI layout doesn't clobber animated Transform fields.
 // Flag the entity's UINode so the layout pass leaves the tween-driven Transform
 // field alone this frame; `flagged` remembers the entity for next frame's clear.
 static void markUIAnimOverride(ecs::Registry& registry, Entity entity, u8 flag,
@@ -265,7 +256,7 @@ static void applyTweenValue(ecs::Registry& registry, Entity entity, TweenTarget 
         default:
             break;
     }
-    // Said once, for the component the target names: a write a reader of changes (the renderer) has to see.
+    // The renderer reads change stamps, so mark the component the target names.
     switch (target) {
         case TweenTarget::PositionX: case TweenTarget::PositionY: case TweenTarget::PositionZ:
         case TweenTarget::ScaleX: case TweenTarget::ScaleY: case TweenTarget::RotationZ:

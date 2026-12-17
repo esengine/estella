@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  ChunkBlob.hpp — the saved form of a painted tilemap, and what it says
- *        about the encoding it was written under.
+ * @file    ChunkBlob.hpp
+ * @brief   The saved form of a painted tilemap and the cell encoding it was written under.
  *
- * The ABI layout hash pairs a BINARY with a BUNDLE. A saved map is neither: it
- * outlives both, and the cell encoding is not written anywhere in it. Widening
- * the id mask by one bit therefore reads every `.esscene` ever painted into
- * different tiles — every check passes, the byte layout is unchanged, and only
- * the picture is wrong.
- *
- * So the blob carries its own encoding, and a reader whose encoding differs
- * REFUSES rather than decoding. The legacy magic has no such header; it means
- * exactly the frozen values below, which is why those are literals and never a
- * reference to the live constants.
+ * A saved map outlives the binary and bundle the ABI hash pairs, so the blob carries its
+ * own encoding: changing the id mask would otherwise silently repaint every saved map.
  */
 #pragma once
 
@@ -36,9 +28,8 @@ static constexpr u32 BLOB_MAGIC_V1 = 0x4D545345;
 ES_CONST(hex, ts=TILEMAP_BLOB_MAGIC_V2)
 static constexpr u32 BLOB_MAGIC_V2 = 0x50414D54;
 
-// What 'ESTM' meant. History, not configuration: pointing these at the live
-// constants would make every old map read as whatever the engine is now, which
-// is the failure this file exists to refuse.
+// What 'ESTM' means, frozen as literals: pointing these at the live constants
+// would read every old map as whatever the engine is now.
 ES_CONST(ts=TILEMAP_V1_CHUNK_SIZE)
 static constexpr u32 V1_CHUNK_SIZE = 16;
 ES_CONST(hex, ts=TILEMAP_V1_ID_MASK)
@@ -96,11 +87,8 @@ inline void appendBlobHeader(std::vector<u8>& out, u32 chunkCount) {
     put(&chunkCount, sizeof(chunkCount));
 }
 
-/**
- * The header and the encoding it was written under, or false where these bytes
- * are not one of ours. The legacy magic carries no header, which is why it
- * means the frozen v1 values and not "whatever this engine is now".
- */
+/** The header and the encoding it was written under, or false where these bytes
+ *  are not one of ours. */
 inline bool parseBlobHeader(const u8* raw, usize size, BlobHeader& out) {
     if (size < BLOB_HEADER_V1_BYTES) return false;
     u32 magic = 0;
@@ -124,10 +112,8 @@ inline bool parseBlobHeader(const u8* raw, usize size, BlobHeader& out) {
 }
 
 /**
- * One cell from one encoding into another: the id it holds and the three flags
- * it carries, at the positions the reader uses. False where the id does not
- * FIT — a narrowed mask cannot carry it, and the only honest answers there are
- * the tile or a refusal. Everything else is a rename of bit positions.
+ * One cell's id and three flags from one encoding into another. False where the
+ * id does not fit a narrowed mask: the only honest answers are the tile or a refusal.
  */
 inline bool recodeCell(u16 word, const CellEncoding& from, const CellEncoding& to, u16& out) {
     const u16 id = static_cast<u16>(word & from.idMask);
@@ -141,9 +127,9 @@ inline bool recodeCell(u16 word, const CellEncoding& from, const CellEncoding& t
 }
 
 /**
- * Every non-empty cell the payload holds, by WORLD coordinate — the one thing
- * that means the same under any chunk size, so a map saved at one stride reads
- * back at another. `emit(x, y, word)` sees the word as it was written.
+ * Every non-empty cell by world coordinate, which means the same under any chunk
+ * size, so a map saved at one stride reads back at another. `emit(x, y, word)` sees
+ * the word as it was written.
  */
 template <class Fn>
 inline bool walkBlobCells(const u8* raw, usize size, const BlobHeader& header, Fn&& emit) {

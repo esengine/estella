@@ -71,8 +71,6 @@ bool ParticleSystem::update(ecs::Registry& registry, f32 frameDt, const std::uno
     }
     observe(registry);
 
-    // Flatten the active force fields once so the per-particle loop touches no
-    // components. Fields are world objects, applied to world-space particles.
     force_fields_.clear();
     auto ffView = registry.activeView<ecs::Transform, ecs::ParticleForceField>();
     for (auto ffEntity : ffView) {
@@ -169,6 +167,8 @@ bool ParticleSystem::update(ecs::Registry& registry, f32 frameDt, const std::uno
         // A GPU emitter keeps no pool: its particles live in a GPU ring. Where the device cannot compute it
         // is an ordinary emitter, capped so a million-particle setup cannot take the CPU down with it.
         const bool useGpu = gpuSimulates(entity, emitter, screenDomain && screenDomain->contains(entity.id()));
+        // A script, scene file or replicated value bypasses the inspector's min=1,
+        // and a negative or huge count would resize the pool into a bad_alloc.
         u32 capacity = static_cast<u32>(std::clamp(emitter.maxParticles, 0, 1'000'000));
         if (emitter.gpuSimulation && !useGpu) capacity = std::min(capacity, kGpuFallbackCapacity);
         if (useGpu) capacity = static_cast<u32>(std::clamp(emitter.maxParticles, 0, static_cast<i32>(kGpuMaxCapacity)));
@@ -198,10 +198,6 @@ bool ParticleSystem::update(ecs::Registry& registry, f32 frameDt, const std::uno
         if (it == states_.end()) {
             auto [insertIt, _] = states_.emplace(
                 entity,
-                // Clamp defensively: maxParticles is inspector-constrained (min=1)
-                // but a script, scene file, or replicated value bypasses that — a
-                // negative cast to u32 (or a multi-billion count) would resize the
-                // pool into a bad_alloc.
                 EmitterState(useGpu ? 0u : capacity)
             );
             it = insertIt;
@@ -211,8 +207,6 @@ bool ParticleSystem::update(ecs::Registry& registry, f32 frameDt, const std::uno
             if (emitter.playOnStart) {
                 it->second.playing = true;
             }
-            // Apply a play() that arrived before this first update (playOnStart=false
-            // + an immediate trigger) instead of dropping it.
             if (pending_play_.erase(entity) > 0) {
                 it->second.playing = true;
                 it->second.elapsed_time = 0.0f;
@@ -222,9 +216,7 @@ bool ParticleSystem::update(ecs::Registry& registry, f32 frameDt, const std::uno
         auto& state = it->second;
         const u32 previousCount = state.pool.aliveCount();
 
-        // Size the per-particle trail history the first time this emitter uses
-        // trails (kept free when they're off). Sized before emission so a spawn
-        // this frame can reset its slot.
+        // Sized before emission so a spawn this frame can reset its slot.
         if (emitter.trailEnabled && state.trail_count.size() != state.pool.capacity()) {
             state.trail_count.assign(state.pool.capacity(), 0);
             state.trail_pos.assign(static_cast<std::size_t>(state.pool.capacity()) * kMaxTrailPoints,
@@ -330,7 +322,6 @@ bool ParticleSystem::update(ecs::Registry& registry, f32 frameDt, const std::uno
             state.collisionCursor = (state.collisionCursor + step) % std::max(1u,state.pool.aliveCount());
         }
 
-        // Fire the child sub-emitter's burst at every birth/death queued this frame.
         if (emitter.subEmitter != 0 && !subemit_requests_.empty()) {
             drainSubEmitters(registry, entity, Entity::fromRaw(emitter.subEmitter),
                              emitter.subEmitterInheritVelocity, emitter.subEmitterChance);
@@ -346,8 +337,6 @@ void ParticleSystem::play(Entity entity) {
         it->second.playing = true;
         it->second.elapsed_time = 0.0f;
     } else {
-        // State is created lazily on the first update; remember the trigger so it
-        // isn't lost when play() runs before this emitter's first update.
         pending_play_.insert(entity);
     }
 }
@@ -498,8 +487,7 @@ void ParticleSystem::emitInto(const ecs::ParticleEmitter& emitter, EmitterState&
                               const EmitterFrame& frame, bool isWorldSpace,
                               glm::vec3 velocityBias, u32 count, bool allowBirthTrigger, u32 depth,
                               const EmitterFrame* storageFrame) {
-    // Record each spawned particle for a Birth-triggered sub-emitter (in world
-    // space, since a sub-burst is a world event).
+    // Births are recorded in world space, since a sub-burst is a world event.
     bool recordBirth = allowBirthTrigger &&
                        emitter.subEmitter != 0 &&
                        emitter.subEmitterTrigger ==
@@ -515,8 +503,7 @@ void ParticleSystem::emitInto(const ecs::ParticleEmitter& emitter, EmitterState&
             break;
         }
 
-        // A reused pool slot must start with an empty trail, not the dead
-        // particle's history.
+        // A reused slot must not keep the dead particle's trail.
         if (emitter.trailEnabled && !state.trail_count.empty()) {
             auto idx = static_cast<std::size_t>(p - state.pool.particles().data());
             if (idx < state.trail_count.size()) state.trail_count[idx] = 0;
@@ -537,8 +524,6 @@ void ParticleSystem::emitInto(const ecs::ParticleEmitter& emitter, EmitterState&
         p->angular_velocity = randomRange(emitter.angularVelocityMin,
                                            emitter.angularVelocityMax);
 
-        // ONE question to the shape, and the simulation asks nothing else: a new
-        // shape cannot teach the integrator a new kind of aim.
         const SpawnSample sample =
             sampleShape(emitter, [this](f32 a, f32 b) { return randomRange(a, b); });
 
@@ -636,8 +621,7 @@ void ParticleSystem::drainSubEmitters(ecs::Registry& registry, Entity parent, En
     }
     const auto& childEmitter = registry.get<ecs::ParticleEmitter>(child);
 
-    // The child's own state may not exist yet (it's created lazily when the main
-    // loop reaches it); make it on demand so a burst is never lost.
+    // The child's state may not exist yet; make it so the burst is not lost.
     auto it = states_.find(child);
     if (it == states_.end()) {
         auto [insertIt, _] = states_.emplace(
@@ -652,8 +636,7 @@ void ParticleSystem::drainSubEmitters(ecs::Registry& registry, Entity parent, En
         storageFrame = {transform.worldPosition, transform.worldRotation, transform.worldScale};
     }
 
-    // The child's burstCount sizes each sub-burst (fall back to 1 so a misconfigured
-    // template still shows something).
+    // At least 1, so a misconfigured template still shows something.
     u32 count = childEmitter.burstCount > 0 ? static_cast<u32>(childEmitter.burstCount) : 1;
     count = std::min(count, childState.pool.capacity());
     for (const auto& req : drain_scratch_) {
@@ -661,9 +644,8 @@ void ParticleSystem::drainSubEmitters(ecs::Registry& registry, Entity parent, En
         if (chance < 1.0f && randomRange(0.0f, 1.0f) >= chance) {
             continue;
         }
-        // A sub-burst happens where the parent particle died, unrotated and
-        // unscaled: the child's own shape is what aims it, and a particle carries
-        // no orientation to inherit.
+        // Unrotated and unscaled: the child's shape aims it, and a particle has no
+        // orientation to inherit.
         emitInto(childEmitter, childState, EmitterFrame{req.position, glm::quat(1, 0, 0, 0),
                                                         glm::vec3(1.0f)}, /*isWorldSpace=*/true,
                  req.velocity * inheritVelocity, count, /*allowBirthTrigger=*/false, req.depth + 1,
@@ -671,8 +653,6 @@ void ParticleSystem::drainSubEmitters(ecs::Registry& registry, Entity parent, En
     }
 }
 
-// Sample a baked color-over-life LUT at t∈[0,1] with linear interpolation between
-// the two nearest entries — the editor authors a gradient, TS bakes it to this.
 static glm::vec4 sampleColorLut(const ColorLut& lut, f32 t) {
     f32 f = std::clamp(t, 0.0f, 1.0f) * static_cast<f32>(kColorLutSize - 1);
     auto i = static_cast<std::size_t>(f);
@@ -687,7 +667,6 @@ static f32 sampleSizeLut(const SizeLut& lut, f32 t) {
     return math::lerp(lut[i], lut[j], f - static_cast<f32>(i));
 }
 
-// Fold one force field into a world-space particle's velocity.
 static void applyForceField(const ForceFieldInstance& ff, Particle& p, f32 dt) {
     glm::vec3 toField = ff.position - p.position;  // field ← particle
     // The zone is a ball: a radius that drops depth pulls on particles a room away.
@@ -736,15 +715,12 @@ void ParticleSystem::updateParticles(const ecs::ParticleEmitter& emitter,
     auto colorEasing = static_cast<EasingType>(emitter.colorEasing);
     i32 totalFrames = emitter.spriteColumns * emitter.spriteRows;
 
-    // Record dying particles for a Death-triggered sub-emitter (world space — a
-    // sub-burst is a world event). cos/sin convert a local-space death to world.
+    // Deaths are recorded in world space, since a sub-burst is a world event.
     bool recordDeath = emitter.subEmitter != 0 &&
                        emitter.subEmitterTrigger ==
                            static_cast<i32>(ecs::SubEmitterTrigger::Death);
 
-    // Noise/Turbulence: a curl-noise flow field advected onto position. Strength 0
-    // samples nothing (the whole module is free when unused). The scroll offset
-    // drifts the field over a monotonic clock so pausing emission never snaps it.
+    // Strength 0 samples nothing, so the module is free when unused.
     state.noise_time += dt;
     bool noiseOn = emitter.noiseStrength > 0.0f && emitter.noiseFrequency > 0.0f;
     glm::vec2 noiseScroll(emitter.noiseScrollSpeed * state.noise_time *
@@ -787,9 +763,8 @@ void ParticleSystem::updateParticles(const ecs::ParticleEmitter& emitter,
         if (emitter.speedLimit > 0.0f) {
             p.velocity = limitedVelocity(p.velocity, emitter.speedLimit, emitter.limitDampen, dt);
         }
-        // Applied to the STEP, not to velocity, so speed-over-life cannot become
-        // a second force system: gravity, damping and noise still accumulate into
-        // velocity exactly as before.
+        // Speed-over-life scales the step, not velocity, so it cannot become a
+        // second force system.
         const glm::vec3 collisionFrom = p.position;
         p.position += (p.velocity * (speedLut ? sampleSizeLut(*speedLut, t) : 1.0f) + p.added_velocity) * dt;
         // About the emitter as it stands now: a particle in local space is already relative to it.
@@ -800,9 +775,7 @@ void ParticleSystem::updateParticles(const ecs::ParticleEmitter& emitter,
         }
 
         if (noiseOn) {
-            // The curl field is a 2D flow, sampled on the plane the particle is
-            // over. Depth passes through it: turbulence that also pushed on z
-            // would be a different field, not this one read further.
+            // The curl field is a 2D flow; depth passes through it.
             glm::vec2 sample = glm::vec2(p.position) * emitter.noiseFrequency + noiseScroll;
             glm::vec2 flow = noise::curl(sample, emitter.noiseOctaves);
             p.position += glm::vec3(flow, 0.0f) * emitter.noiseStrength * dt;
@@ -816,8 +789,7 @@ void ParticleSystem::updateParticles(const ecs::ParticleEmitter& emitter,
             }
         }
 
-        // Record the settled position into this particle's trail ring (oldest→newest),
-        // gated by trailMinDistance so a slow particle doesn't pile up coincident points.
+        // trailMinDistance keeps a slow particle from piling up coincident points.
         if (trailOn) {
             auto idx = static_cast<std::size_t>(&p - state.pool.particles().data());
             u8& cnt = state.trail_count[idx];
@@ -882,10 +854,6 @@ f32 ParticleSystem::randomRange(f32 min, f32 max) {
     std::uniform_real_distribution<f32> dist(min, max);
     return dist(rng_);
 }
-
-// An aim in the emitter's own plane: an angle names a direction there, and the
-// emitter's rotation is what turns the plane. Aiming out of it is the emitter's
-// job to be turned, not this one's to invent a second angle nobody authored.
 
 namespace {
 bool finitePoint(glm::vec3 p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }

@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Sink.hpp
- * @brief   Connection interface for signals
- * @details Provides a safe interface for connecting callbacks to signals.
- *          Returns RAII Connection handles that automatically disconnect
- *          when destroyed.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Connects callbacks to a signal and returns RAII Connection handles.
  */
 
 #pragma once

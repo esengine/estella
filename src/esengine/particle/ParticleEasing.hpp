@@ -8,15 +8,11 @@
 
 namespace esengine::particle {
 
-// The enum's single source is the ES_ENUM ParticleEasing beside the component
-// fields that serialize it (EHT generates the TS const + editor dropdown from
-// there); the sim keeps its historical local name.
+// The ES_ENUM ParticleEasing beside the component fields is the enum's single source.
 using EasingType = ecs::ParticleEasing;
 
-// Delegates to the shared easing library so the math lives in ONE place
-// (easing consolidation). Particle keeps its own 4-value
-// enum (its serialized data format); the formulas are byte-identical to the quad
-// easings, so this is behavior-preserving.
+// Particle keeps its own 4-value enum because it is serialized data; the curves
+// are the shared quad easings.
 inline f32 applyEasing(EasingType type, f32 t) {
     switch (type) {
         case EasingType::EaseIn:    return animation::easeInQuad(t);

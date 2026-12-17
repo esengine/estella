@@ -2,30 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineModuleEntry.cpp
- * @brief   The Spine module's exported ABI — everything that does not depend on
- *          which Spine release is vendored.
+ * @brief   The Spine module's exported ABI: the part that does not depend on the
+ *          vendored release (that sits behind SpineRuntime.hpp).
  *
- * @details Pure computation: skeleton loading, animation update, mesh extraction.
- *          No GL, no filesystem. The engine core submits the batches this hands back.
- *
- *          Handle tables, batch packing and the readback buffers live here and are
- *          written once. The runtime itself sits behind SpineRuntime.hpp, implemented
- *          per vendored release, so adding a Spine version costs a backend rather
- *          than another branch through this file.
- *
- *          The same TU compiles into the native host binary, where there is no side
- *          module story: the entry points are declared in SpineBindings.hpp and
- *          reached through the QuickJS wrappers EHT generates from them.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * Pure computation, no GL or filesystem; the engine core submits the batches.
  */
 
-// KEEPALIVE keeps these exported through the emscripten link; natively the attribute
-// has no meaning and the header does not exist.
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #else
@@ -81,9 +63,7 @@ struct Context {
         }
     }
 
-    /// Clip-region processing, on by default: a debug and perf knob, so a scene
-    /// with no clip regions can skip the machinery and a clipped one can be
-    /// compared against its unclipped self.
+    /// A debug and perf knob: compare a clipped scene against its unclipped self.
     bool clippingEnabled = true;
 
     std::string lastError;
@@ -108,7 +88,6 @@ struct Context {
 
 Context g_ctx;
 
-/// Queues one event for the SDK to drain after the update that produced it.
 void collectEvent(const Event& event) {
     auto owner = g_ctx.eventOwners.find(event.source);
     if (owner == g_ctx.eventOwners.end()) return;
@@ -118,20 +97,18 @@ void collectEvent(const Event& event) {
                       es::skeletal::EventStrings{event.animation, event.name, event.stringValue});
 }
 
-/// Re-poses `instanceId` and refills the batch list the getters below read.
-/** Takes what a stage emitted and keeps none of it: the walk without the cost of
- *  storing its output. Benchmark only — see spine_probe_extract. */
+/** Benchmark only: drops what a stage emits, pricing the walk without storing its output. */
 struct CountingSink final : es::skeletal::TriangleSink {
     void emit(const float*, const float*, int, const std::uint16_t*, int,
               std::uint32_t, int, const float[4]) override {}
 };
 
-/** The last probe run's counts. Benchmark only; a frame never writes it. */
+/** Benchmark only; a frame never writes the probe counts. */
 es::ES_SPINE_NS::ProbeCounts g_probeCounts{};
 
-/** The last staged pose's counts. Benchmark only, for the same reason. */
 es::ES_SPINE_NS::PoseCounts g_poseCounts{};
 
+/// Re-poses `instanceId` and refills the batch list the getters read.
 void extractBatches(int instanceId) {
     g_ctx.batches.reset();
     auto* instance = g_ctx.instanceOf(instanceId);
@@ -226,8 +203,6 @@ void spine_destroyInstance(int instanceId) {
 // Animation Control
 // =============================================================================
 
-/** Back to where the data says the skeleton starts — the one state a replay can
- *  be reproduced from. See es::ES_SPINE_NS::setToSetupPose. */
 EMSCRIPTEN_KEEPALIVE
 void spine_setToSetupPose(int instanceId) {
     es::ES_SPINE_NS::setToSetupPose(g_ctx.instanceOf(instanceId));
@@ -252,17 +227,9 @@ EMSCRIPTEN_KEEPALIVE
 void spine_update(int instanceId, float dt) {
     auto* instance = g_ctx.instanceOf(instanceId);
     if (!instance) return;
-    // The composition lives in the runtime beside the two halves, so there is
-    // one definition of what a whole frame is rather than one here as well.
     es::ES_SPINE_NS::update(instance, dt);
 }
 
-/**
- * Advance the animation clock and apply it to the bones' LOCAL transforms —
- * everything an animation means, and nothing about where it is in the world.
- * The events this produced are queued here, so a caller drains them whether or
- * not it goes on to materialize a world pose.
- */
 EMSCRIPTEN_KEEPALIVE
 void spine_advanceAndApply(int instanceId, float dt) {
     auto* instance = g_ctx.instanceOf(instanceId);
@@ -270,23 +237,16 @@ void spine_advanceAndApply(int instanceId, float dt) {
     es::ES_SPINE_NS::advanceAndApply(instance, dt);
 }
 
-/**
- * Resolve the world transforms the local pose implies. Deferring it past an
- * advance is only equivalent where the skeleton says so — see
- * {@link spine_requiresContinuousWorldPose}.
- */
 EMSCRIPTEN_KEEPALIVE
 void spine_materializeWorldPose(int instanceId, float dt) {
     es::ES_SPINE_NS::materializeWorldPose(g_ctx.instanceOf(instanceId), dt);
 }
 
-/** How long one animation runs; negative where there is no such animation. */
 EMSCRIPTEN_KEEPALIVE
 float spine_getAnimationDuration(int skeletonHandle, const char* animation) {
     return es::ES_SPINE_NS::animationDuration(g_ctx.skeletonOf(skeletonHandle), animation);
 }
 
-/** 1 where this skeleton's world pose carries state and may not be deferred. */
 EMSCRIPTEN_KEEPALIVE
 int spine_requiresContinuousWorldPose(int skeletonHandle) {
     return es::ES_SPINE_NS::requiresContinuousWorldPose(g_ctx.skeletonOf(skeletonHandle)) ? 1 : 0;
@@ -322,7 +282,6 @@ int spine_getBonePosition(int instanceId, const char* bone,
                : 0;
 }
 
-/** The bone names, in the skeleton's own order — a parent before each of its children. */
 EMSCRIPTEN_KEEPALIVE
 const char* spine_getBones(int instanceId) {
     auto* instance = g_ctx.instanceOf(instanceId);
@@ -331,11 +290,7 @@ const char* spine_getBones(int instanceId) {
                                       [instance](int i) { return es::ES_SPINE_NS::boneName(instance, i); });
 }
 
-/**
- * Every bone's parent index and pose in one call: 5 floats a bone — parent (-1 for a root),
- * x, y, degrees, length — into `outPtr`, at most `capacity` bones. Returns how many it wrote.
- * One crossing for the whole tree, because an overlay asks every frame.
- */
+// One crossing for the whole tree, because an overlay asks every frame.
 EMSCRIPTEN_KEEPALIVE
 int spine_getBonePoses(int instanceId, uintptr_t outPtr, int capacity) {
     auto* instance = g_ctx.instanceOf(instanceId);
@@ -372,12 +327,7 @@ void spine_getBounds(int instanceId, uintptr_t outXPtr, uintptr_t outYPtr,
                       reinterpret_cast<float*>(outWPtr), reinterpret_cast<float*>(outHPtr));
 }
 
-/**
- * The skeleton's AUTHORED extent, into four floats. Answerable from the data
- * alone — no instance, no pose — which is what makes it usable for deciding
- * whether a pose is worth computing. Zero and false where the runtime cannot
- * report it.
- */
+// Zero and false where the runtime cannot report it.
 EMSCRIPTEN_KEEPALIVE
 int spine_getSkeletonBounds(int skeletonHandle, uintptr_t outXPtr, uintptr_t outYPtr,
                             uintptr_t outWPtr, uintptr_t outHPtr) {
@@ -393,13 +343,7 @@ int spine_getSkeletonBounds(int skeletonHandle, uintptr_t outXPtr, uintptr_t out
 // Mesh Extraction
 // =============================================================================
 
-/**
- * BENCHMARK ONLY — the extraction run to `stage`.
- *
- * `useCollector` 0 counts the emitted triangles and drops them, 1 stores them as
- * a frame does; the difference at the last stage is what the collector's vectors
- * cost. Not on any frame path: the staged walk is its own instantiation.
- */
+// Not on any frame path: the staged walk is its own instantiation.
 EMSCRIPTEN_KEEPALIVE
 int spine_probe_extract(int instanceId, int stage, int useCollector) {
     g_probeCounts = es::ES_SPINE_NS::ProbeCounts{};
@@ -446,14 +390,8 @@ void spine_probe_counts(std::uint32_t* out) {
     out[23] = g_probeCounts.clipDecompositions;
 }
 
-/** The last staged open's counts. Benchmark only; a frame never writes it. */
 static es::ES_SPINE_NS::ClipStartCounts g_clipStartCounts{};
 
-/**
- * BENCHMARK ONLY — open the instance's first clip region to `stage`
- * (es::ES_SPINE_NS::ClipStartStage), so what a 39-vertex polygon costs before a single
- * triangle is cut can be priced without a clock inside the preparation.
- */
 EMSCRIPTEN_KEEPALIVE
 int spine_probe_clip_start(int instanceId, int stage) {
     g_clipStartCounts = es::ES_SPINE_NS::ClipStartCounts{};
@@ -463,7 +401,6 @@ int spine_probe_clip_start(int instanceId, int stage) {
     return ran ? 1 : 0;
 }
 
-/** Nine slots: five counts, then the region's bounds as four floats. */
 EMSCRIPTEN_KEEPALIVE
 void spine_probe_clip_start_counts(std::uint32_t* out) {
     if (!out) return;
@@ -478,12 +415,6 @@ void spine_probe_clip_start_counts(std::uint32_t* out) {
     std::memcpy(out + 8, &g_clipStartCounts.maxY, sizeof(float));
 }
 
-/**
- * What one instance's clipping costs THIS pose, in work not time, into eleven
- * u32 slots: the polygon as authored, what it decomposed into, the triangles
- * that reached the region and what became of each, and what the cut handed
- * back. Poses and extracts, because a diagnostic pays for its own answer.
- */
 EMSCRIPTEN_KEEPALIVE
 int spine_clipBudget(int instanceId, std::uint32_t* out) {
     if (!out) return 0;
@@ -509,8 +440,7 @@ int spine_clipBudget(int instanceId, std::uint32_t* out) {
     return 1;
 }
 
-/** BENCHMARK ONLY — the clipper's own scratch, into six u32 slots. Zero where a
- *  backend keeps no clipper of its own. */
+// Zero where a backend keeps no clipper of its own.
 EMSCRIPTEN_KEEPALIVE
 void spine_probe_clip_storage(std::uint32_t* out) {
     if (!out) return;
@@ -524,11 +454,6 @@ void spine_probe_clip_storage(std::uint32_t* out) {
     out[5] = held.scratch;
 }
 
-/**
- * BENCHMARK ONLY — the pose run to `stage` (es::ES_SPINE_NS::PoseStage). Advancing a
- * pose is not a query: this MOVES the instance forward, so a caller measuring
- * with it owns the instance's clock.
- */
 EMSCRIPTEN_KEEPALIVE
 int spine_probe_pose(int instanceId, float dt, int stage) {
     g_poseCounts = es::ES_SPINE_NS::PoseCounts{};
@@ -537,7 +462,6 @@ int spine_probe_pose(int instanceId, float dt, int stage) {
     return es::ES_SPINE_NS::poseStage(instance, dt, stage, &g_poseCounts) ? 1 : 0;
 }
 
-/** The counts of the last {@link spine_probe_pose}, into nine u32 slots. */
 EMSCRIPTEN_KEEPALIVE
 void spine_probe_pose_counts(std::uint32_t* out) {
     if (!out) return;
@@ -552,12 +476,7 @@ void spine_probe_pose_counts(std::uint32_t* out) {
     out[8] = g_poseCounts.events;
 }
 
-/**
- * BENCHMARK ONLY — what the batch pool holds, into four u32 slots: slots ever
- * opened, slots this extraction used, and the vertex floats and indices it can
- * take without allocating again. Capacity that stops growing is what says a
- * steady scene stopped reallocating; a wall clock can only suggest it.
- */
+// Capacity that stops growing shows a steady scene stopped reallocating.
 EMSCRIPTEN_KEEPALIVE
 void spine_probe_storage(std::uint32_t* out) {
     if (!out) return;
@@ -792,24 +711,17 @@ int spine_setSlotColor(int instanceId, const char* slotName,
     return es::ES_SPINE_NS::setSlotColor(g_ctx.instanceOf(instanceId), slotName, r, g, b, a) ? 1 : 0;
 }
 
-// Whole-skeleton tint: extraction already multiplies the skeleton colour into every
-// vertex, so this is all the wiring a SpineAnimation.color needs.
+// Extraction already multiplies the skeleton colour into every vertex.
 EMSCRIPTEN_KEEPALIVE
 int spine_setSkeletonColor(int instanceId, float r, float g, float b, float a) {
     return es::ES_SPINE_NS::setSkeletonColor(g_ctx.instanceOf(instanceId), r, g, b, a) ? 1 : 0;
 }
 
-// Which Spine runtime this build linked. Every backend exports the same symbols, so a
-// binary carries exactly one and the caller has to be able to ask (the web names the
-// artifact instead — spine38.wasm / spine41 / spine42 / spine43).
 EMSCRIPTEN_KEEPALIVE
 int spine_runtimeVersion() {
     return es::ES_SPINE_NS::version();
 }
 
-// The live extent of the event buffer, for the readback getter above: it is this
-// module's own vector, so a caller cannot infer it from a count and a stride without
-// assuming the stride — see `@heapreturn` in SpineBindings.hpp.
 EMSCRIPTEN_KEEPALIVE
 size_t spine_eventBufferBytes() {
     auto* events = g_ctx.selectedEvents();
@@ -819,8 +731,7 @@ size_t spine_eventBufferBytes() {
 }  // extern "C"
 
 #ifdef __EMSCRIPTEN__
-// The module is linked as an executable, so it needs an entry point; a native build
-// links it into a host that has its own.
+// Linked as an executable, the module needs an entry point; a native host has its own.
 int main() {
     return 0;
 }

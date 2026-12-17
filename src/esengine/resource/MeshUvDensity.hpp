@@ -4,13 +4,9 @@
  * @file    MeshUvDensity.hpp
  * @brief   How much texture a mesh's surface holds: UV units per world unit of its own surface.
  *
- * @details The square root of the mesh's UV area over its surface area, both summed over its triangles. A texture `side` texels
- *          across, drawn on it, puts `side * density` texels on a world unit of the mesh at its own size — which is what a view
- *          compares with the pixels a world unit covers to say how big a texture it needs. An average over the whole mesh: a mesh
- *          that packs one part of its surface much denser than another is answered for the mean.
- *
- *          Header-only: vertex bytes, their layout and the triangle list are the whole input. 0 for a mesh without float positions
- *          and a float first UV set, which no view then asks for a size of.
+ * @details sqrt(UV area / surface area) over all triangles, so a texture `side` texels across puts `side * density`
+ *          texels on a world unit; a view compares that with the pixels a world unit covers to choose a texture size. It is
+ *          a mean over the whole mesh. 0 for a mesh without float positions and a float first UV set.
  */
 #pragma once
 

@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Log.cpp
- * @brief   Logging system implementation
- * @details Provides multi-level logging output to console.
- *
- * @author  ESEngine Team
- * @date    2025
- *
- * @copyright Copyright (c) 2025 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Log output to stdout/stderr, sinks and value formatting.
  */
 
 #include "Log.hpp"
@@ -100,7 +93,7 @@ void Log::appendUnsigned(std::string& out, u64 value) {
 
 void Log::appendFloat(std::string& out, double value, int precision) {
     char buf[400];
-    // What a stream prints by default is %g at six digits; "{:.Nf}" is %f at N.
+    // A bare "{}" prints what a stream would (%g, six digits); "{:.Nf}" is %f at N.
     int n = precision < 0 ? std::snprintf(buf, sizeof buf, "%g", value)
                           : std::snprintf(buf, sizeof buf, "%.*f", precision > 99 ? 99 : precision, value);
     if (n > 0) out.append(buf, static_cast<usize>(n < static_cast<int>(sizeof buf) ? n : static_cast<int>(sizeof buf) - 1));
@@ -116,8 +109,7 @@ int Log::precisionOf(const char* spec, const char* end) {
     if (spec == end || spec[0] != ':' || end[-1] != 'f') return -1;
     const char* dot = std::find(spec + 1, end, '.');
     if (dot == end) return -1;
-    // Digits between '.' and the trailing 'f'. from_chars never throws; std::stoi would abort the whole module under -fno-exceptions on
-    // malformed specs like "{:.f}".
+    // from_chars, not std::stoi: under -fno-exceptions a spec like "{:.f}" would abort the module.
     int precision = 0;
     const char* begin = dot + 1;
     auto res = std::from_chars(begin, end - 1, precision);

@@ -2,25 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineRuntime21.cpp
- * @brief   The SpineRuntime backend for spine-c 2.1, the runtime a 2015 editor exports for.
+ * @brief   The SpineRuntime backend for spine-c 2.1.
  *
- * @details 2.1 predates most of what SpineRuntimeC.cpp assumes: colour is four loose
- *          floats rather than a struct, a slot blends additively or not at all, weighted
- *          meshes are their own attachment type, triangle indices are `int`, and the
- *          event listener is handed a track index instead of the entry. Threading that
- *          through the 3.8-4.2 backend would mean an `#if` around nearly every line, so
- *          it is its own backend — which is what the seam is for.
- *
- *          What 2.1 does NOT have is as load-bearing as what it does: no clipping
- *          attachments, no transform or path constraints, and no binary skeleton
- *          reader. The first two answer empty; the third is reported as the export
- *          setting it is, because a 2.1 editor can write JSON and this runtime reads it.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * Its own backend because 2.1 differs from SpineRuntimeC.cpp almost line by line:
+ * loose colour floats, additive-or-normal blending, a separate weighted mesh type,
+ * `int` indices, a track index in the listener. It has no clipping, no transform
+ * or path constraints and no binary reader.
  */
 
 #include "./SpineRuntime.hpp"
@@ -39,8 +26,8 @@
 // spine-c Required Callbacks
 // =============================================================================
 //
-// As in the 3.8+ backend: the SDK owns atlas pages and registers their texture ids,
-// and the module never touches a filesystem.
+// The SDK owns atlas pages and registers their texture ids; the module never
+// touches a filesystem.
 
 void _spAtlasPage_createTexture(spAtlasPage* self, const char* path) {
     (void)self;
@@ -109,7 +96,6 @@ spAtlasPage* pageAt(const Skeleton* skeleton, int index) {
     return page;
 }
 
-/// Attachments point straight at their atlas region, whose page carries the id.
 uint32_t textureOf(const void* rendererObject) {
     auto* region = reinterpret_cast<const spAtlasRegion*>(rendererObject);
     if (!region || !region->page) return 0;
@@ -123,7 +109,6 @@ void widenIndices(const int* triangles, int count) {
     }
 }
 
-/** One slot's posed geometry, in the shared scratch buffers. */
 struct Posed {
     const float* positions = nullptr;
     const float* uvs = nullptr;
@@ -134,11 +119,8 @@ struct Posed {
     float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 };
 
-/**
- * Pose whatever the slot is showing. Region, mesh and weighted mesh differ in how
- * their vertices are computed and in nothing else, so both render() and bounds()
- * read them through here rather than each walking the three cases.
- */
+/// Region, mesh and weighted mesh differ only in how vertices are computed, so
+/// render() and bounds() both read them through here.
 bool pose(spSlot* slot, Posed& out) {
     spAttachment* attachment = slot->attachment;
     if (!attachment) return false;
@@ -183,8 +165,7 @@ bool pose(spSlot* slot, Posed& out) {
             return true;
         }
         case SP_ATTACHMENT_SKINNED_MESH: {
-            // 3.x folded weighted meshes back into the mesh attachment; in 2.1 they
-            // are a separate type, sized by their UVs rather than by source vertices.
+            // A separate type in 2.1, sized by its UVs rather than by source vertices.
             auto* mesh = reinterpret_cast<spSkinnedMeshAttachment*>(attachment);
             out.texture = textureOf(mesh->rendererObject);
             if (!out.texture) return false;
@@ -217,9 +198,8 @@ EventKind kindOf(spEventType type) {
     }
 }
 
-/// 2.1 hands the listener a track index rather than the entry, so the animation's
-/// name is looked up rather than read off one. loopCount has no counterpart in the
-/// SDK's event shape, which reports a completion per loop either way.
+/// 2.1 hands the listener a track index, so the animation name is looked up.
+/// loopCount is unused: the SDK reports a completion per loop either way.
 void eventListener(spAnimationState* state, int trackIndex, spEventType type,
                    spEvent* event, int loopCount) {
     (void)loopCount;
@@ -252,8 +232,7 @@ Skeleton* loadSkeleton(const void* skeletonData, int length,
                        const char* atlasText, int atlasLength,
                        bool binary, std::string& error) {
     if (binary) {
-        // Spine 2.1 could export .skel, but its C runtime shipped no reader for it —
-        // so the fix is an export setting, and saying which one is the whole job here.
+        // Spine 2.1 could export .skel, but its C runtime has no reader for it.
         error = "Spine 2.1 binary skeletons are not supported: re-export from Spine "
                 "with the skeleton data format set to JSON.";
         return nullptr;
@@ -302,8 +281,7 @@ void setAtlasPageTexture(Skeleton* skeleton, int page, uint32_t texture, int wid
     spAtlasPage* p = pageAt(skeleton, page);
     if (!p) return;
 
-    // Attachments reach the id through their region's page, so setting it here is
-    // enough — 4.0's second copy on the region did not exist yet.
+    // Attachments reach the id through their region's page, so this is enough.
     p->rendererObject = reinterpret_cast<void*>(static_cast<uintptr_t>(texture));
     p->width = width;
     p->height = height;
@@ -396,8 +374,7 @@ void setSkin(Instance* instance, const char* skin) {
 void setTrackAlpha(Instance* instance, int track, float alpha) {
     if (!instance) return;
     spTrackEntry* entry = spAnimationState_getCurrent(instance->state, track);
-    // `mix` is what 2.1 applies the track with; the per-track alpha of later
-    // releases is the same knob under a name it had not been given yet.
+    // 2.1's track `mix` is the per-track alpha of later releases.
     if (entry) entry->mix = alpha;
 }
 
@@ -578,8 +555,7 @@ bool setSkeletonColor(Instance* instance, float r, float g, float b, float a) {
 // =============================================================================
 
 void render(Instance* instance, TriangleSink& sink, bool clipping) {
-    // Clipping attachments are a 3.5 feature; a 2.1 skeleton has no clip region to
-    // apply, so the toggle has nothing to switch off.
+    // Clipping attachments arrived in 3.5; 2.1 has nothing to clip.
     (void)clipping;
     if (!instance) return;
 
@@ -592,8 +568,7 @@ void render(Instance* instance, TriangleSink& sink, bool clipping) {
         Posed posed;
         if (!pose(slot, posed)) continue;
 
-        // 2.1 slots are normal or additive — multiply and screen came later, and no
-        // atlas of that era declares premultiplied alpha.
+        // 2.1 slots are normal or additive, and no 2.1 atlas declares premultiplied alpha.
         const int blendMode = slot->data->additiveBlending ? 1 : 0;
 
         const float rgba[4] = {
@@ -608,9 +583,7 @@ void render(Instance* instance, TriangleSink& sink, bool clipping) {
     }
 }
 
-/** Not instrumented: the cost decomposition is measured on the spine-c walk
- *  (3.8 / 4.1 / 4.2). False rather than zeros, so a measurement cannot report
- *  this backend as free. */
+// Not instrumented; false rather than zeros, so a measurement cannot report this backend as free.
 bool renderStage(Instance*, TriangleSink&, bool, int, ProbeCounts*) {
     return false;
 }

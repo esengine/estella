@@ -4,20 +4,9 @@
  * @file    AotModule.hpp
  * @brief   A built module of compiled systems, opened by a host that links.
  *
- * @details The wasm road ships a manifest beside the module because a browser
- *          cannot read a data section out of one. A host that LOADS a library
- *          has no such problem: the declaration table is in the artifact, so
- *          the names, the queries, the resources and the handshake all come
- *          from the thing being run rather than from a file beside it that can
- *          be swapped for another.
- *
- *          Refuses rather than degrades. A module built for other offsets does
- *          not produce a wrong answer, it produces a read of a different field,
- *          so `open` is not "did the platform load it" — it is also "does it
- *          agree about the engine and the address width".
- *
- *          Owns the handle. Moving transfers it; copying is refused, because
- *          two owners closing one library is the bug this exists to not have.
+ * The declaration table comes from the artifact itself, not a manifest beside
+ * it. `open` refuses a module that disagrees about the engine or the address
+ * width: other offsets read a different field rather than a wrong value.
  */
 #pragma once
 
@@ -27,15 +16,14 @@
 #include <string>
 #include <utility>
 
-#include "esengine/aot/AotHost.hpp"   // abiHash — the width half of the handshake
+#include "esengine/aot/AotHost.hpp"
 #include "esengine/core/DynamicLibrary.hpp"
 
 namespace esengine::aot {
 
 /**
- * A module linked INTO the app rather than loaded beside it: iOS, where an app
- * may not load code it did not ship signed inside itself. Its generated link
- * unit hands the same symbols a library would export to
+ * A module linked into the app rather than loaded: iOS may not load code it did
+ * not ship signed. Its link unit hands the symbols a library would export to
  * `es_aot_register_linked` at load time.
  */
 struct LinkedModule {
@@ -46,10 +34,10 @@ struct LinkedModule {
     std::uint32_t (*contractHi)() = nullptr;
 };
 
-/** The one linked module this process has, empty until a link unit registers it. */
+/** Empty until a link unit registers it. */
 LinkedModule& linkedModule();
 
-/** The module name a packaged config gives for the linked module: no file to open. */
+/** The module path a packaged config gives for the linked module. */
 inline constexpr const char* LINKED_MODULE = "@linked";
 
 class Module {
@@ -71,11 +59,8 @@ public:
     }
 
     /**
-     * Open a module and check it says what `expected` says (see `abiHash`).
-     *
-     * `why` is filled on every false: the ways this fails want different fixes —
-     * the file is absent, it carries no declaration table, or it was built for
-     * another engine.
+     * Checks the module's hash against `expected` (see `abiHash`). `why` is
+     * filled on every false, since each failure wants a different fix.
      */
     bool open(const char* path, std::uint64_t expected, std::string* why = nullptr) {
         const auto fail = [why](const char* msg) { if (why != nullptr) *why = msg; return false; };
@@ -88,8 +73,7 @@ public:
         const auto* count = static_cast<const std::uint32_t*>(core::librarySymbol(next.handle_, "es_system_count"));
         const auto* decls = static_cast<const EsSystemDecl*>(core::librarySymbol(next.handle_, "es_systems"));
         if (hash == nullptr || count == nullptr || decls == nullptr) {
-            // A wasm module is built WITHOUT the declaration table on purpose;
-            // handing one to a linking host lands exactly here.
+            // A wasm module is built without the declaration table on purpose.
             return fail("it carries no declaration table — built for a host that shares memory?");
         }
         if (*hash != expected) {
@@ -97,25 +81,21 @@ public:
         }
         next.systems_ = std::span<const EsSystemDecl>(decls, *count);
         next.contract_ = next.readContract_();
-        // The candidate owns its handle until every check passed. Failed loads
-        // leave this owner's declarations and their library alive.
+        // A failed load leaves the current module and its library alive.
         *this = std::move(next);
         return true;
     }
 
     /**
-     * Which BUILD this module is, for a caller holding the sidecar written
-     * beside it. Zero where the module predates it — which the caller must read
-     * as "cannot say", never as "paired".
+     * Which build this module is, compared against the sidecar beside it. Zero
+     * means "cannot say", never "paired".
      */
     std::uint64_t contract() const { return contract_; }
 
     bool isOpen() const { return handle_ != nullptr || linked_; }
 
-    /** Every system this module carries, as the artifact declares them. */
     std::span<const EsSystemDecl> systems() const { return systems_; }
 
-    /** One by the name the schedule knows, or nullptr. */
     const EsSystemDecl* find(const char* name) const {
         for (const auto& decl : systems_) {
             if (decl.name != nullptr && std::strcmp(decl.name, name) == 0) return &decl;
@@ -124,7 +104,7 @@ public:
     }
 
     void close() {
-        // The declarations live IN the library, so they stop existing with it.
+        // The declarations live in the library, so they go with it.
         systems_ = {};
         contract_ = 0;
         linked_ = false;
@@ -133,7 +113,6 @@ public:
     }
 
 private:
-    /** The linked module, checked exactly as a loaded one is. */
     bool openLinked_(std::uint64_t expected, std::string* why) {
         const auto fail = [why](const char* msg) { if (why != nullptr) *why = msg; return false; };
         const LinkedModule& linked = linkedModule();
@@ -151,9 +130,9 @@ private:
     }
 
     /**
-     * Two functions rather than one constant: a module that shares the engine's
-     * memory may carry no data section, and the same translation unit serves
-     * both roads. Absent means a module built before pairing existed.
+     * Two functions rather than a constant: a module that shares the engine's
+     * memory may carry no data section. Absent means a module built before
+     * pairing existed.
      */
     std::uint64_t readContract_() const {
         using Half = std::uint32_t (*)();

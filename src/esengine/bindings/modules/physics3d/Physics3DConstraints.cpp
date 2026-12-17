@@ -3,22 +3,9 @@
 /**
  * @file    Physics3DConstraints.cpp
  * @brief   Joints: what holds two 3D bodies to each other.
- * @details A door, a rope, a lift, a ragdoll — none of them are a body and a shape,
- *          they are two bodies and a rule about how they may move relative to each
- *          other. Basic rules include a point they share, an axis
- *          they turn about, an axis they slide along, a distance they keep, and no
- *          freedom at all. Swing/twist and six-axis constraints add per-axis limits.
  *
- *          Anchors and axes arrive in WORLD space, taken at the moment the joint is
- *          made. That is also what sets the zero of every limit: both bodies are
- *          given the same reference axis, so "0" means the pose the scene was
- *          authored in and a door's limits read the way an author wrote them.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * Anchors and axes arrive in world space at creation, and both bodies share one
+ * reference axis, so every limit's zero is the authored pose.
  */
 #include "./Physics3DBindings.hpp"
 #include "./Physics3DContext.hpp"
@@ -43,8 +30,8 @@ namespace {
 
 Context& g() { return esengine::physics3d::ctx(); }
 
-/// Bodies in one assembly ignore each other. Jolt filters collision per body, so
-/// "this joint's two ends do not collide" can only be said as a group they share.
+/// Bodies in one assembly ignore each other: Jolt filters per body, so a joint's
+/// no-collide can only be a group its ends share.
 class AssemblyGroupFilter final : public GroupFilter {
 public:
     bool CanCollide(const CollisionGroup& a, const CollisionGroup& b) const override {
@@ -69,9 +56,8 @@ void writeGroup(uint32_t body, uint32_t group) {
         : CollisionGroup(assemblyFilter(), group, static_cast<CollisionGroup::SubGroupID>(body)));
 }
 
-/// Put both bodies in one assembly, merging the groups they were already in: a
-/// chain built joint by joint has to end up as ONE group, or its first and third
-/// links would still collide.
+/// Merges the bodies' existing groups: a chain built joint by joint must end up as
+/// one group, or its first and third links still collide.
 void joinAssembly(uint32_t a, uint32_t b) {
     Context& c = g();
     const auto ga = c.jointGroupOf.find(a);
@@ -125,16 +111,14 @@ void leaveAssembly(uint32_t body) {
     writeGroup(body, 0);
 }
 
-/// Any unit vector at right angles to `v` — the reference the limits measure from.
-/// Both bodies are given the same one, so the pose at creation reads as zero.
+/// Any unit vector perpendicular to `v`: the shared reference limits measure from.
 Vec3 perpendicularTo(Vec3Arg v) {
     const Vec3 axis = v.NormalizedOr(Vec3::sAxisY());
     const Vec3 other = std::abs(axis.GetY()) < 0.9f ? Vec3::sAxisY() : Vec3::sAxisX();
     return axis.Cross(other).NormalizedOr(Vec3::sAxisX());
 }
 
-/// Register a built constraint under the entity that authored it, replacing
-/// whatever that entity had before.
+/// Replaces whatever constraint the entity had before.
 uint32_t adopt(uint32_t entity, TwoBodyConstraint* constraint,
                uint32_t bodyA, uint32_t bodyB, int collideConnected) {
     if (constraint == nullptr) return 0;
@@ -144,8 +128,7 @@ uint32_t adopt(uint32_t entity, TwoBodyConstraint* constraint,
     return 1;
 }
 
-/// Both bodies, or nothing: a joint to a body that is not in the world yet has no
-/// meaning, and the SDK retries on a later step once it is.
+/// Both bodies or nothing; the SDK retries on a later step once both exist.
 bool bothLive(uint32_t bodyA, uint32_t bodyB) {
     if (!g().isValid()) return false;
     const BodyLockInterface& lock = g().system->GetBodyLockInterface();
@@ -279,7 +262,7 @@ void physics3d_setAdvancedJointMotor(uint32_t entity, int enable,
     g().system->GetBodyInterface().ActivateBody(constraint->GetBody2()->GetID());
 }
 
-/// A shared point, free to turn on all three axes — a chain link, a ragdoll limb.
+/// A shared point, free to turn on all three axes.
 EMSCRIPTEN_KEEPALIVE
 uint32_t physics3d_addPointJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB,
                                  float px, float py, float pz, int collideConnected) {
@@ -292,8 +275,7 @@ uint32_t physics3d_addPointJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB
                  bodyA, bodyB, collideConnected);
 }
 
-/// One axis of rotation, optionally limited and optionally driven — a door, a
-/// lever, a wheel with a motor.
+/// One axis of rotation, optionally limited and driven.
 EMSCRIPTEN_KEEPALIVE
 uint32_t physics3d_addHingeJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB,
                                  float px, float py, float pz,
@@ -322,7 +304,7 @@ uint32_t physics3d_addHingeJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB
     return adopt(entity, constraint, bodyA, bodyB, collideConnected);
 }
 
-/// One axis of travel — a lift, a piston, a sliding door.
+/// One axis of travel.
 EMSCRIPTEN_KEEPALIVE
 uint32_t physics3d_addSliderJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB,
                                   float px, float py, float pz,
@@ -353,8 +335,7 @@ uint32_t physics3d_addSliderJoint(uint32_t entity, uint32_t bodyA, uint32_t body
     return adopt(entity, constraint, bodyA, bodyB, collideConnected);
 }
 
-/// A distance kept between two points — a rope (max only), a rod (min = max), or
-/// a spring when a frequency is given.
+/// A rope (max only), a rod (min = max), or a spring when a frequency is given.
 EMSCRIPTEN_KEEPALIVE
 uint32_t physics3d_addDistanceJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB,
                                     float ax, float ay, float az,
@@ -378,14 +359,13 @@ uint32_t physics3d_addDistanceJoint(uint32_t entity, uint32_t bodyA, uint32_t bo
                  bodyA, bodyB, collideConnected);
 }
 
-/// No freedom at all: the two move as one, until something breaks them apart.
+/// No freedom: the two move as one.
 EMSCRIPTEN_KEEPALIVE
 uint32_t physics3d_addFixedJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB,
                                  int collideConnected) {
     if (!bothLive(bodyA, bodyB)) return 0;
     FixedConstraintSettings settings;
-    // The pose the two are in right now IS the joint — an author places the pieces
-    // and the joint holds them there, rather than snapping them somewhere else.
+    // The current pose is the joint: the pieces stay where the author placed them.
     settings.mAutoDetectPoint = true;
     return adopt(entity,
                  g().system->GetBodyInterface().CreateConstraint(&settings, BodyID(bodyA), BodyID(bodyB)),
@@ -400,14 +380,13 @@ void physics3d_removeJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB) {
     g().constraints.erase(it);
     leaveAssembly(bodyA);
     leaveAssembly(bodyB);
-    // A body held still by a joint falls asleep, and losing the joint is not an
-    // event that wakes it: without this it hangs exactly where the joint left it.
+    // Losing a joint does not wake a body it held, so it would hang in mid-air.
     BodyInterface& bodies = g().system->GetBodyInterface();
     bodies.ActivateBody(BodyID(bodyA));
     bodies.ActivateBody(BodyID(bodyB));
 }
 
-/// A joint changed under two sleeping bodies does nothing until they wake: they are woken.
+/// A joint changed under sleeping bodies does nothing until they wake.
 static void wakeEnds(Constraint* constraint) {
     if (constraint->GetType() != EConstraintType::TwoBodyConstraint) return;
     auto* two = static_cast<TwoBodyConstraint*>(constraint);
@@ -416,7 +395,7 @@ static void wakeEnds(Constraint* constraint) {
     bodies.ActivateBody(two->GetBody2()->GetID());
 }
 
-/// Drive an existing hinge or slider from gameplay, without rebuilding the joint.
+/// Does not rebuild the joint.
 EMSCRIPTEN_KEEPALIVE
 void physics3d_setJointMotor(uint32_t entity, int enable, float speed) {
     const auto it = g().constraints.find(entity);
@@ -495,8 +474,7 @@ int physics3d_jointForce(uint32_t entity) {
     const auto it = g().constraints.find(entity);
     if (it == g().constraints.end()) return 0;
     Constraint* constraint = it->second.GetPtr();
-    // Jolt keeps what each part of a constraint applied over the step as an impulse; over the step's length it is the
-    // force the part held with.
+    // Jolt keeps each part's impulse over the step; divided by the step length it is the force.
     float linear = 0.0f, angular = 0.0f;
     switch (constraint->GetSubType()) {
         case EConstraintSubType::Point:
@@ -544,8 +522,7 @@ int physics3d_jointForce(uint32_t entity) {
     return 1;
 }
 
-/// What the joint is at right now — a hinge's angle, a slider's travel — so a
-/// game can watch a door swing without integrating it a second time.
+/// A hinge's angle or a slider's travel right now.
 EMSCRIPTEN_KEEPALIVE
 float physics3d_jointValue(uint32_t entity) {
     const auto it = g().constraints.find(entity);

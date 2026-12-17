@@ -3,14 +3,8 @@
 /**
  * @file    MaterialBindings.hpp
  * @brief   Material + `.esshader` entry points, for whichever core is embedded.
- *
- * @details A material is engine-side data: the SDK compiles its shader here, then
- *          pushes the resolved render state and param values, and the render path
- *          reads them by the handle a component carries. These used to live in the
- *          web entry point as hand-written embind, which made every material — and
- *          every post-process pass, whose shader compiles through the same
- *          `material_compileEsshader` — web-only by construction. Declared here,
- *          EHT generates the native wrappers from the same source embind registers.
+ * @details The SDK compiles a material's shader here and pushes its render state and
+ *          params; the render path reads them by the handle a component carries.
  */
 #pragma once
 
@@ -21,21 +15,16 @@
 namespace esengine {
 
 /**
- * Compile a `.esshader` through the full ShaderParser path — assembling the
- * auto-generated MaterialConstants block plus the requested feature/switch
- * permutation (each feature -> `#define NAME 1`) — and register its param layout.
- * @p featuresCsv is the enabled `#pragma switch` set, comma-separated, so a
- * material's static switches select a permutation; the SDK loader caches one
- * compiled program per (shader, switch-set). Returns the shader resource handle,
- * or 0 on failure.
+ * Compile a `.esshader` permutation and register its param layout. @p featuresCsv
+ * is the enabled `#pragma switch` set, comma-separated (each becomes `#define NAME 1`).
+ * Returns the shader resource handle, or 0 on failure.
  */
 u32 material_compileEsshader(const std::string& source, const std::string& featuresCsv);
 
 /**
- * Publish a material's resolved render state. @p shaderHandle is translated here
- * to the program id the render path binds; @p flags packs depthTest (bit 0),
- * depthWrite (bit 1) and CullMode (bits 2-3), while @p depthBias is its own
- * parameter because it is a value, not a switch.
+ * Publish a material's resolved render state. @p flags packs depthTest (bit 0),
+ * depthWrite (bit 1) and CullMode (bits 2-3); @p depthBias is a value, so it is
+ * its own parameter.
  */
 void material_define(u32 materialId, u32 shaderHandle, u32 blendMode, u32 flags,
                      i32 depthBias);

@@ -2,24 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PhysicsReadback.cpp
- * @brief   How many bytes each readback getter published.
- * @details The module's getters hand back a pointer to memory the module owns — a
- *          vector it refills each step, a fixed array a query writes into. On the web
- *          the caller reads that memory directly out of the shared heap, so nobody
- *          had to state its length; a native host has to COPY it into the heap the
- *          SDK reads, and copying a count times an assumed stride would over-read the
- *          very frame a body was disabled (the transform buffer skips those) or a
- *          query found fewer hits than the previous one left behind.
+ * @brief   How many bytes each readback getter published (the `@heapreturn` sizes).
  *
- *          So the module says. These are the `@heapreturn` expressions in
- *          PhysicsBindings.hpp, and they are the only reason a native wrapper needs
- *          no hand-written copy of its own.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * A native host copies module-owned buffers into the SDK's heap; a count times an
+ * assumed stride would over-read when the transform buffer skips disabled bodies.
  */
 #include "./PhysicsContext.hpp"
 #include "./PhysicsBindings.hpp"
@@ -72,8 +58,7 @@ EMSCRIPTEN_KEEPALIVE size_t physics_shapeCastBytes() {
     return floatBytes(g_shapeCastBuffer);
 }
 
-// The character mover writes a fixed record (position delta, ground normal, flags, what it stands on and hit),
-// so its whole extent is always live — see physics_moveCharacter.
+// The character mover writes a fixed-size record, so its whole extent is always live.
 EMSCRIPTEN_KEEPALIVE size_t physics_moveCharacterBytes() {
     return (11 + 4 * 3) * sizeof(float);
 }

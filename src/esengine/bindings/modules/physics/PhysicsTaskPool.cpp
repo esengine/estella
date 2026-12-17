@@ -9,8 +9,7 @@
 namespace esengine::physics {
 namespace {
 
-/// Leave headroom for the threads the frame already owns (the game/render thread
-/// this is called from, and the OS). Solving is not the only thing running.
+/// Headroom for the game/render thread and the OS.
 constexpr int kReservedCores = 2;
 /// Past a handful of workers the sync bits cost more than the split saves, and a
 /// phone's remaining cores are the small ones.
@@ -22,15 +21,12 @@ TaskPool::TaskPool() {
     const int cores = static_cast<int>(std::thread::hardware_concurrency());
     workerCount_ = std::clamp(cores - kReservedCores, 0, kMaxWorkers);
     if (workerCount_ < 2) {
-        // One worker is the serial solver with extra bookkeeping; take the
-        // serial path instead and report no workers.
+        // One worker is the serial solver plus bookkeeping.
         workerCount_ = 0;
         return;
     }
 
-    // Worker 0 is whoever steps the world — it helps from finishTask — so the
-    // pool owns the rest. One thread per index, and only one: Box2D indexes its
-    // per-worker scratch by these, and two threads on one index corrupt a step.
+    // Worker 0 is whoever steps the world; the pool owns indices 1..n-1.
     threads_.reserve(static_cast<size_t>(workerCount_ - 1));
     for (int i = 1; i < workerCount_; i++) {
         threads_.emplace_back([this, i] { workerLoop(static_cast<uint32_t>(i)); });
@@ -49,7 +45,7 @@ TaskPool::~TaskPool() {
 }
 
 void TaskPool::configure(b2WorldDef& def) {
-    if (workerCount_ == 0) return;   // serial world; leave Box2D's defaults
+    if (workerCount_ == 0) return;
     def.workerCount = workerCount_;
     def.enqueueTask = &TaskPool::enqueueTask;
     def.finishTask = &TaskPool::finishTask;
@@ -64,8 +60,7 @@ TaskPool::Group* TaskPool::acquireGroup() {
             return &group;
         }
     }
-    // deque keeps existing elements addressable, which matters because a Group
-    // is held by pointer while its jobs run.
+    // A deque keeps Groups addressable; jobs hold them by pointer.
     groups_.emplace_back();
     groups_.back().free = false;
     return &groups_.back();
@@ -74,8 +69,7 @@ TaskPool::Group* TaskPool::acquireGroup() {
 void* TaskPool::submit(b2TaskCallback* task, int itemCount, int minRange, void* taskContext) {
     if (itemCount <= 0) return nullptr;
 
-    // Honour minRange: below it the split costs more than it saves, and Box2D
-    // states the range each worker gets should not be smaller.
+    // Box2D asks that no slice be smaller than minRange.
     const int maxSlices = std::max(1, itemCount / std::max(1, minRange));
     const int slices = std::clamp(maxSlices, 1, workerCount_);
 
@@ -100,10 +94,7 @@ void* TaskPool::submit(b2TaskCallback* task, int itemCount, int minRange, void* 
 }
 
 void TaskPool::wait(Group* group) {
-    // The calling thread is worker 0, so it works rather than blocks. Box2D
-    // enqueues the island split alongside the whole worker set; a thread that
-    // only waited could leave a solver worker queued behind it, and its peers
-    // spin on a barrier that worker never reaches.
+    // Worker 0 drains the queue instead of blocking (see the header).
     while (group->pending.load(std::memory_order_acquire) != 0) {
         Job job;
         {
@@ -114,8 +105,7 @@ void TaskPool::wait(Group* group) {
             }
         }
         if (!job.fn) {
-            // Nothing queued: the remaining slices are already running on pool
-            // threads, so give up the core rather than spinning on them.
+            // The remaining slices are running on pool threads.
             std::this_thread::yield();
             continue;
         }
@@ -136,8 +126,6 @@ void TaskPool::workerLoop(uint32_t workerIndex) {
             job = queue_.front();
             queue_.pop_front();
         }
-        // This thread owns this index for the pool's lifetime, which is the
-        // guarantee Box2D asks for.
         job.fn(job.startIndex, job.endIndex, workerIndex, job.taskContext);
         job.group->pending.fetch_sub(1, std::memory_order_acq_rel);
     }

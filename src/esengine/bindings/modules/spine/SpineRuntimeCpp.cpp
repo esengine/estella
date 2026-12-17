@@ -2,27 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineRuntimeCpp.cpp
- * @brief   The SpineRuntime backend for spine-cpp, which 4.3 made the only runtime.
+ * @brief   The SpineRuntime backend for spine-cpp (Spine 4.3).
  *
- * @details 4.3 retired the hand-written C runtime and regenerated spine-c as a
- *          wrapper over the C++ one. Binding the wrapper would buy nothing here —
- *          this TU is already C++ — so it binds spine-cpp directly.
- *
- *          The release also brought `SkeletonRenderer`, which walks the draw order,
- *          poses every attachment and applies clip regions. That is the whole of what
- *          the spine-c backend does by hand, so `render()` below is a translation of
- *          its RenderCommand list rather than a second copy of the traversal.
- *
- *          4.3 also moved a bone's world transform and a slot's colour onto pose
- *          objects, and reordered EventType so Dispose precedes Complete. The seam's
- *          normalized EventKind is why that reordering stops here instead of reaching
- *          the SDK.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * In 4.3 spine-c is a wrapper over spine-cpp, so this C++ TU binds spine-cpp
+ * directly. `render()` translates SkeletonRenderer's RenderCommand list instead of
+ * walking the draw order by hand as the spine-c backend does.
  */
 
 #include "./SpineRuntime.hpp"
@@ -39,10 +23,9 @@
 
 namespace sp = ::spine;
 
-// spine-cpp asks its host for the allocator it should use, the way spine-c asks for
-// its file and texture hooks. The default one is malloc/free, which is what the
-// module wants: on the web its heap is the wasm heap, and on a device the host's
-// allocator already routes through the engine's arena.
+// spine-cpp asks its host for an allocator. The default malloc/free is right: on
+// the web that is the wasm heap, and on a device it already routes through the
+// engine's arena.
 sp::SpineExtension* spine::getDefaultExtension() {
     return new sp::DefaultSpineExtension();
 }
@@ -51,11 +34,8 @@ namespace es::ES_SPINE_NS {
 
 namespace {
 
-/**
- * Atlas pages are uploaded by the SDK, not by us: it reads the page names back,
- * loads the images and registers texture ids through setAtlasPageTexture. So the
- * loader spine-cpp insists on exists and does nothing.
- */
+// The SDK uploads atlas pages and registers ids through setAtlasPageTexture, so the
+// loader spine-cpp insists on does nothing.
 class UnloadedTextures : public sp::TextureLoader {
 public:
     void load(sp::AtlasPage& page, const sp::String& path) override {
@@ -95,8 +75,7 @@ struct Skeleton {
     sp::SkeletonData* data = nullptr;
     sp::AnimationStateData* stateData = nullptr;
 
-    /// Texture ids whose atlas page is premultiplied, so render() can pick the
-    /// premultiplied blend modes. The renderer hands back a texture, not a page.
+    /// Texture ids of premultiplied pages; the renderer hands back a texture, not a page.
     std::vector<void*> premultiplied;
 
     Skeleton() = default;
@@ -186,8 +165,8 @@ void setAtlasPageTexture(Skeleton* skeleton, int page, uint32_t texture, int wid
     target->width = width;
     target->height = height;
 
-    // Regions copied the page's texture when the atlas parsed, which was before the
-    // SDK had one to give; attachments read it from the region, so refresh them.
+    // Regions copied the page's texture at parse time, before the SDK had one, and
+    // attachments read it from the region, so refresh them.
     sp::Array<sp::AtlasRegion*>& regions = skeleton->atlas->getRegions();
     for (size_t i = 0; i < regions.size(); ++i) {
         if (regions[i]->getPage() == target) regions[i]->setRendererObject(handle);
@@ -251,8 +230,7 @@ float animationDuration(const Skeleton* skeleton, const char* animation) {
 
 bool requiresContinuousWorldPose(const Skeleton* skeleton) {
     if (!skeleton || !skeleton->data) return false;
-    // 4.3 keeps one constraint list and tells them apart by spine's own RTTI,
-    // which is what this build has instead of the compiler's.
+    // One constraint list, told apart by spine's own RTTI (this build has no compiler RTTI).
     sp::Array<sp::ConstraintData*>& constraints = skeleton->data->getConstraints();
     for (size_t i = 0; i < constraints.size(); ++i) {
         if (constraints[i]->getRTTI().instanceOf(sp::PhysicsConstraintData::rtti)) return true;
@@ -263,7 +241,6 @@ bool requiresContinuousWorldPose(const Skeleton* skeleton) {
 void setToSetupPose(Instance* instance) {
     if (!instance) return;
     instance->state->clearTracks();
-    // 4.3 renamed it; this file is the 4.3 backend.
     instance->skeleton->setupPose();
 }
 
@@ -560,16 +537,14 @@ bool setSkeletonColor(Instance* instance, float r, float g, float b, float a) {
 void render(Instance* instance, TriangleSink& sink, bool clipping) {
     if (!instance) return;
 
-    // SkeletonRenderer always clips; when the caller asked for no clipping there is
-    // nothing to turn off, so the flag only matters to backends that clip by hand.
+    // SkeletonRenderer always clips; the flag only matters to backends that clip by hand.
     (void)clipping;
 
     for (sp::RenderCommand* command = g_renderer.render(*instance->skeleton);
          command != nullptr; command = command->next) {
         if (command->numVertices <= 0 || command->numIndices <= 0) continue;
 
-        // Every vertex of a command carries the same colour: the renderer writes one
-        // colour per attachment and only merges commands whose colours already match.
+        // One colour per command: the renderer merges only commands whose colours match.
         const uint32_t packed = command->colors[0];
         float rgba[4] = {
             static_cast<float>((packed >> 16) & 0xFF) / 255.0f,
@@ -578,9 +553,6 @@ void render(Instance* instance, TriangleSink& sink, bool clipping) {
             static_cast<float>((packed >> 24) & 0xFF) / 255.0f,
         };
 
-        // Both consequences of premultiplied artwork, from the one rule the C
-        // backend also reads (SpineRuntime.hpp): the blend code gains a twin for
-        // two of the four modes, and the tint carries its alpha for ALL of them.
         const bool pma = instance->owner->isPremultiplied(command->texture);
         sink.setPremultipliedColor(pma);
         premultiplyTint(rgba, pma);
@@ -592,9 +564,7 @@ void render(Instance* instance, TriangleSink& sink, bool clipping) {
     }
 }
 
-/** Not instrumented: the cost decomposition is measured on the spine-c walk
- *  (3.8 / 4.1 / 4.2). False rather than zeros, so a measurement cannot report
- *  this backend as free. */
+// Not instrumented; false rather than zeros, so a measurement cannot report this backend as free.
 bool renderStage(Instance*, TriangleSink&, bool, int, ProbeCounts*) {
     return false;
 }

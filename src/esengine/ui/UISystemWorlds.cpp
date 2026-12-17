@@ -49,8 +49,8 @@ Shared<UISystem::Slot> UISystem::select(Registry& registry) {
     auto previous = worlds_->active.lock();
     if (previous && previous->entitySetId() == registry.entitySetId()) return previous;
     auto next = worlds_->byRegistry.forRegistry(registry);
-    // The C++ interface exposes the working tree. A caller can rebuild it directly
-    // before its first pick. Keep that tree with the registry used to build it.
+    // The C++ interface exposes the working tree, which a caller can rebuild before its first pick. Keep that tree
+    // with the registry it was built for.
     if (tree.builtFor(registry)) std::swap(tree, next->parked.tree);
     auto& view = static_cast<UIWorldState&>(*this);
     if (previous) {

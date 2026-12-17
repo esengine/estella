@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    UIHitTestSystem.hpp
- * @brief   Pure geometric helpers used by UISystem hit-test
- * @details State and update entry point moved to UISystem (UISystem.hpp).
- *          This header only exposes the reusable inline math helpers.
+ * @brief   Pure geometric helpers for the UISystem hit test.
  */
 #pragma once
 
@@ -93,11 +91,9 @@ inline f64 rotationComponentRoundoff(const glm::dvec3& value, const glm::dquat& 
 }
 
 /**
- * @p ray against a box in an entity's own frame — a slab test, after folding the
- * entity's rotation and translation out of the ray.
- *
- * @details Scale folds into the BOX, not out of the ray: zero would divide by
- *          zero and negative flips rather than shrinks, hence min/max after it.
+ * Slab test of @p ray against a box in an entity's own frame. Scale folds into
+ * the box, not out of the ray: zero would divide by zero and negative flips
+ * rather than shrinks, hence the min/max after it.
  */
 inline bool rayHitsOBB(const PickRay& ray,
                        const glm::dvec3& centre, const glm::quat& rotation,
@@ -217,8 +213,8 @@ inline bool rayHitsTransformedBox(const PickRay& ray, Registry& registry, Entity
     return true;
 }
 
-// The live hierarchy includes non-layout ancestors. Report -1 if a mask
-// clips the point, otherwise return the depth used to order editor picks.
+// The live hierarchy includes non-layout ancestors. Returns -1 if a mask clips the point, else the depth editor picks
+// are ordered by.
 inline i32 pickAncestorDepth(
     Registry& registry,
     Entity entity,

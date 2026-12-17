@@ -167,8 +167,7 @@ void SpringBoneSystem::update(ecs::Registry& registry, ecs::TransformSystem* tra
             st.hasWritten.assign(bones, false);
         }
 
-        // Read the pose the animation gave: a bone whose rotation is still the one this system wrote was not animated this frame,
-        // so the animation's own value is the one kept from before (otherwise the chain would spring toward its own last result).
+        // A bone still holding what this system wrote keeps last frame's animated value, or the chain springs toward its own result.
         poses_.resize(bones);
         tipOffsets_.assign(bones + tips, glm::vec3(0.0f));
         for (size_t i = 0; i < bones; ++i) {
@@ -185,8 +184,8 @@ void SpringBoneSystem::update(ecs::Registry& registry, ecs::TransformSystem* tra
                     st.animated[i] = t.rotation;
                     st.hasWritten[i] = false;
                 }
-                // The pose the animation gave, worked out down the chain from the root with the animation's own rotations: the composed world
-                // transforms of the bones below the root include what this system wrote last frame, and a target taken from them would be the chain's own result.
+                // Composed from the animation's own rotations: the world transforms below the root include what this system wrote last
+                // frame, and a target taken from them would be the chain's own result.
                 const Pose& parent = poses_[static_cast<size_t>(parentOf[i])];
                 pose.animRot = parent.animRot * pose.localRotation;
                 pose.animPos = parent.animPos + parent.animRot * (pose.localPosition * parent.animScale);

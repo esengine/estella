@@ -3,21 +3,10 @@
 /**
  * @file    PhysXJoints.cpp
  * @brief   Joints for the PhysX backend, on the Jolt module's terms.
- * @details Anchors and axes arrive in world space, taken when the joint is made,
- *          and both bodies get the same frame, so every limit's zero is the
- *          authored pose — the same rule the Jolt module follows. A slider is a
- *          D6 joint here rather than a prismatic one, because a prismatic joint
- *          has no motor; swing-twist and six-axis joints are D6, a
- *          configurable joint.
  *
- *          "Do not collide connected" is PhysX's own default for every joint,
- *          so the assemblies the Jolt module keeps are not needed.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * Both bodies share the world frame at creation, so every limit's zero is the authored
+ * pose. A slider is a D6 joint because PhysX's prismatic joint has no motor. PhysX
+ * already keeps connected bodies from colliding, so no assemblies are needed.
  */
 #include "./PhysXWorld.hpp"
 #include "../physics3d/Physics3DBindings.hpp"
@@ -36,8 +25,7 @@ namespace {
 
 World& g() { return px3::world(); }
 
-/// A velocity drive: no spring, a damping stiff enough that the force limit is
-/// what bounds it — what a motor with a maximum force is.
+/// A motor: no spring, and damping stiff enough that the force limit bounds it.
 constexpr float MOTOR_DAMPING = 1.0e6f;
 
 bool finite(const PxVec3& v) { return v.isFinite(); }
@@ -94,7 +82,7 @@ void release(uint32_t entity) {
 uint32_t adopt(uint32_t entity, PxJoint* joint, JointKind kind, int collideConnected, float maxForce = 0.0f) {
     if (joint == nullptr) return 0;
     joint->setConstraintFlag(PxConstraintFlag::eCOLLISION_ENABLED, collideConnected != 0);
-    release(entity);  // one joint per entity: the new one replaces the old
+    release(entity);
     Joint record;
     record.joint = joint;
     record.kind = kind;
@@ -103,14 +91,14 @@ uint32_t adopt(uint32_t entity, PxJoint* joint, JointKind kind, int collideConne
     return 1;
 }
 
-/// The rule the Jolt world keeps, kept here so a scene behaves the same in both: a hinge within a half turn either way
-/// and never excluding the pose it was made in; a slider's travel the same without the half turn.
+/// As in the Jolt world: a hinge within a half turn either way, and neither a hinge's nor
+/// a slider's range excludes the creation pose.
 static void hingeRange(float lower, float upper, float& outMin, float& outMax) {
     outMin = std::clamp(std::min(lower, 0.0f), -PxPi, 0.0f);
     outMax = std::clamp(std::max(upper, 0.0f), 0.0f, PxPi);
 }
 
-/// A distance joint's lengths and spring; the spring speaks frequency and damping ratio as the Jolt world does.
+/// The spring takes frequency and damping ratio, as in the Jolt world.
 static void shapeDistance(PxDistanceJoint* joint, float minLength, float maxLength, float frequency, float damping) {
     const float lo = std::max(minLength, 0.0f);
     joint->setMinDistance(lo);
@@ -118,7 +106,7 @@ static void shapeDistance(PxDistanceJoint* joint, float minLength, float maxLeng
     PxDistanceJointFlags flags = PxDistanceJointFlag::eMAX_DISTANCE_ENABLED;
     if (lo > 0.0f) flags |= PxDistanceJointFlag::eMIN_DISTANCE_ENABLED;
     if (frequency > 0.0f) {
-        // PhysX speaks in a stiffness and a damping, which need the mass the spring moves.
+        // PhysX takes stiffness and damping, which depend on the mass the spring moves.
         PxRigidActor* a = nullptr;
         PxRigidActor* b = nullptr;
         joint->getActors(a, b);
@@ -134,7 +122,7 @@ static void shapeDistance(PxDistanceJoint* joint, float minLength, float maxLeng
     joint->setDistanceJointFlags(flags);
 }
 
-/// A joint changed under two sleeping bodies does nothing until they wake: they are woken.
+/// A joint changed under sleeping bodies does nothing until they wake.
 static void wakeEnds(PxJoint* joint) {
     PxRigidActor* a = nullptr;
     PxRigidActor* b = nullptr;
@@ -147,7 +135,7 @@ PxD6JointDrive motor(bool on, float limit) {
     return on ? PxD6JointDrive(0.0f, MOTOR_DAMPING, limit) : PxD6JointDrive();
 }
 
-/// The joint a world frame names between two bodies, as a D6 with everything locked.
+/// A D6 at the world frame with every axis locked.
 PxD6Joint* d6(uint32_t bodyA, uint32_t bodyB, const PxTransform& frame) {
     PxRigidActor* a = actorOf(bodyA);
     PxRigidActor* b = actorOf(bodyB);
@@ -225,7 +213,7 @@ uint32_t physics3d_addSixDOFJoint(uint32_t entity, uint32_t bodyA, uint32_t body
     joint->setMotion(PxD6Axis::eSWING1, modes[4]);
     joint->setMotion(PxD6Axis::eSWING2, modes[5]);
     if (modes[3] == PxD6Motion::eLIMITED) joint->setTwistLimit(PxJointAngularLimitPair(rx, sx));
-    // A pyramid: each swing axis limited on its own, the swing Jolt's six-axis joint uses.
+    // A pyramid limit, each swing axis on its own, as Jolt's six-axis joint.
     if (modes[4] == PxD6Motion::eLIMITED || modes[5] == PxD6Motion::eLIMITED) {
         joint->setPyramidSwingLimit(PxJointLimitPyramid(
             modes[4] == PxD6Motion::eLIMITED ? ry : -PxPi + 1.0e-3f,
@@ -344,7 +332,7 @@ uint32_t physics3d_addFixedJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB
     if (!bothLive(bodyA, bodyB)) return 0;
     PxRigidActor* a = actorOf(bodyA);
     PxRigidActor* b = actorOf(bodyB);
-    // The pose the two are in now IS the joint.
+    // The current pose is the joint.
     const PxTransform frame = a->getGlobalPose();
     return adopt(entity, PxFixedJointCreate(px3::physics(), a, PxTransform(PxIdentity), b, localFrame(b, frame)),
                  JointKind::Fixed, collideConnected);
@@ -354,7 +342,7 @@ EMSCRIPTEN_KEEPALIVE
 void physics3d_removeJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB) {
     if (g().joints.count(entity) == 0) return;
     release(entity);
-    // A body held still by a joint has gone to sleep, and losing the joint does not wake it.
+    // Losing a joint does not wake a body it held asleep.
     wake(actorOf(bodyA));
     wake(actorOf(bodyB));
 }

@@ -78,9 +78,7 @@ struct MeshSkinChunk {
  * @brief Buffers, the layout that describes them, and the bounds culling reads.
  *
  * @details One record because the three are inseparable: a buffer without its
- *          layout cannot be drawn, and bounds kept elsewhere go stale. Where the
- *          geometry comes back from after a device loss is the minting producer's
- *          to declare — tools/meshProducers.mjs.
+ *          layout cannot be drawn, and bounds kept elsewhere go stale.
  */
 class Mesh {
 public:
@@ -114,21 +112,18 @@ public:
     BufferHandle edgeIndexBuffer = BufferHandle::Invalid;
     u32 edgeIndexCount = 0;
 
-    /** Whether the edges can be drawn. */
     bool hasEdges() const { return edgeIndexBuffer != BufferHandle::Invalid && edgeIndexCount > 0; }
 
-    /** Set at mint by the producer that created this mesh; never inferred later.
-     *  Defaulted to the answer that promises nothing, so a mesh reaching the pool
-     *  without one is never mistaken for recoverable. */
+    /** Defaults to the answer that promises nothing, so a mesh reaching the pool
+     *  without a declaration is never mistaken for recoverable. */
     MeshRecovery recovery = MeshRecovery::HostOnly;
 
     /** Whether the vertices carry normals — decides the per-object record's shape
      *  and which shader variant draws it. */
     bool hasNormals = false;
 
-    /** Whether the vertices carry a second UV set — the one a bake is read
-     *  through. Beside hasNormals and for the same reason: an optional channel
-     *  the geometry owns decides the record's shape and the variant. */
+    /** Whether the vertices carry a second UV set, the one a bake is read
+     *  through. Like hasNormals, it decides the record's shape and the variant. */
     bool hasLightmapUV = false;
 
     /** Whether the vertices carry a tangent (xyz along +u, w the bitangent's handedness) beside the normal — the frame a
@@ -139,7 +134,6 @@ public:
      *  float positions and a float first UV set. */
     f32 uvDensity = 0.0f;
 
-    /** Local-space bounds of the vertices, for the frustum cull. */
     glm::vec3 localMin{0.0f, 0.0f, 0.0f};
     glm::vec3 localMax{0.0f, 0.0f, 0.0f};
 
@@ -198,7 +192,6 @@ public:
     /** Changes whenever this mesh's geometry does (it is realized again: a reload, a recovery): see core/Revision.hpp. */
     u64 revision = 0;
 
-    /** Whether GPU buffers stand behind this identity. */
     bool hasRealization() const {
         return vertexBuffer != BufferHandle::Invalid
             && indexBuffer != BufferHandle::Invalid

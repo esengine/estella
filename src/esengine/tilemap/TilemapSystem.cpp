@@ -370,7 +370,7 @@ void TilemapSystem::setTileAnimation(Entity entity, u16 tileId,
     }
     if (anim.total_duration_ms == 0) return;
     layer->tile_animations[tileId] = std::move(anim);
-    layer->anim_table_revision++;  // the table changed — every chunk re-evaluates once
+    layer->anim_table_revision++;
 }
 
 void TilemapSystem::clearTileAnimations(Entity entity) {
@@ -400,9 +400,7 @@ void TilemapSystem::advanceAnimations(Entity entity, f32 dtMs) {
     if (!layer || layer->tile_animations.empty()) return;
     const f64 prev = layer->elapsed_ms;
     layer->elapsed_ms += static_cast<f64>(dtMs);
-    // Bump the revision only when some animation's visible frame actually
-    // flipped — the renderer rebuilds animated chunks on this stamp instead of
-    // every frame, so slow animations cost re-meshing only at their frame rate.
+    // Bumped only on a visible frame flip, so slow animations re-mesh only at their own rate.
     for (const auto& [id, anim] : layer->tile_animations) {
         if (frameIndexAt(anim, prev) != frameIndexAt(anim, layer->elapsed_ms)) {
             layer->anim_revision++;

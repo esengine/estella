@@ -4,10 +4,8 @@
  * @file    text/SdfGenerator.hpp
  * @brief   Signed distance field generation from an 8-bit alpha coverage bitmap.
  *
- * Used by the runtime dynamic glyph atlas: glyphs are rasterized
- * to alpha via Canvas2D on the TS side, then converted to an SDF here so they
- * stay crisp at any scale and support cheap outline/shadow in the shader. Pure
- * (no GL / no emscripten) so it is unit-testable and portable.
+ * The runtime glyph atlas rasterizes glyphs with Canvas2D in TS and converts them here.
+ * No GL or emscripten, so it stays unit-testable.
  */
 #pragma once
 
@@ -16,21 +14,10 @@
 namespace esengine::text {
 
 /**
- * @brief Signed distance field from an antialiased alpha coverage bitmap.
- *
- * Exact Felzenszwalb–Huttenlocher squared-distance transform with
- * coverage-derived fractional seeds: partially covered texels place the edge
- * at sub-texel accuracy, so magnified glyphs keep smooth edges instead of the
- * source rasterization's pixel staircase.
- *
- * @param alpha   width*height coverage bytes (antialiased coverage is used,
- *                not thresholded).
- * @param out     width*height output bytes. 128 encodes the edge; values above
- *                128 are inside, below are outside. The mapping is linear with
- *                `spread` pixels spanning half the [0,255] range, matching what
- *                the SDF text shader expects.
- * @param spread  distance in pixels mapped to half the byte range (the SDF
- *                "range"/padding). Larger = softer falloff / more outline room.
+ * @brief Exact Felzenszwalb–Huttenlocher transform with fractional seeds from coverage
+ *        (not thresholded), so magnified glyphs keep smooth edges.
+ * @param out     128 is the edge, above is inside; `spread` pixels span half the byte
+ *                range, as the SDF text shader expects.
  */
 void sdfFromAlpha(const u8* alpha, u8* out, u32 width, u32 height, f32 spread);
 

@@ -27,41 +27,31 @@ bool postprocess_supportsCompute();
  */
 u32 postprocess_addNativePass(const std::string& name, const std::string& kind);
 /**
- * @brief Hands the dynamic GI the scene it traces: the header, the distance field, the instances and the card pixels, laid out as
- *        sdk/src/gi/gpuScene.ts writes them (see DynamicGI.hpp). The engine copies them; the pointers are free after the call.
- * Pass zero for all pointers and counts to withdraw the current renderer's scene.
+ * @brief Hands the dynamic GI the scene it traces, laid out as sdk/src/gi/gpuScene.ts writes it.
+ * @details The engine copies the data. All pointers and counts zero withdraw the scene.
  * @return false when no renderer is active or a span or header is invalid.
  */
 bool postprocess_setGIScene(uintptr_t headerPtr, u32 headerCount, uintptr_t sdfPtr, u32 sdfCount, uintptr_t instancesPtr, u32 instanceCount,
                             uintptr_t pixelsPtr, u32 pixelCount);
 /**
- * @brief Updates the scene the dynamic GI traces after the camera moved: the header, and @p sdfCount floats of the field from float @p sdfOffset on.
- * @details Nothing else of the scene changes, and the GPU is sent only that range: the cards keep the light they have. Needs a scene set whole first.
+ * @brief Updates the GI header and @p sdfCount field floats from @p sdfOffset; the cards keep their light.
  * @return false when there is no scene yet, or the range falls outside it.
  */
 bool postprocess_updateGIField(uintptr_t headerPtr, u32 headerCount, uintptr_t sdfPtr, u32 sdfOffset, u32 sdfCount);
-/** The project's multisampling request for the scene target; 1 = off. Clamped
- *  by what the device supports — the device answers capability, not policy. */
+/** The project's multisampling request for the scene target; 1 = off. Clamped to the device. */
 void postprocess_setMsaaSamples(u32 samples);
-/// What the scene target is actually multisampled at, and the most this device
-/// can do. Separate because a request and a capability are different facts, and
-/// only saying both tells a typo from a machine. 0 = nothing here can answer.
+/// What the scene target is actually multisampled at; 0 when nothing can answer.
 u32 postprocess_effectiveMsaaSamples();
 u32 postprocess_maxMsaaSamples();
 
 /**
- * @brief The format decision the last frame COMMITTED to, into four floats at
- *        @p outPtr: requested, effective, refusal, linear.
- *
- * @details The frame's own answer, not the capability re-asked. `linear` false is
- *          a project that never asked for HDR, which is not a fallback. Returns 0
- *          before a frame has committed a format.
+ * @brief The format the last frame committed to, as four floats at @p outPtr:
+ *        requested, effective, refusal, linear. Returns 0 before any frame has.
+ * @details `linear` false means the project never asked for HDR, not a fallback.
  */
 i32 postprocess_hdrFormat(uintptr_t outPtr);
 
-/** @brief The last committed decision as words: "requested|effective|reason".
- *  Empty before a frame has committed one. The names come from the engine so no
- *  reader has to hold a second spelling of the format enum's order. */
+/** @brief The last committed decision as words: "requested|effective|reason"; empty before one. */
 std::string postprocess_hdrFormatNames();
 /** Draw a pass at a fraction of the chain size; the next pass upsamples it. */
 void postprocess_setPassScale(const std::string& passName, f32 scale);
@@ -90,17 +80,15 @@ bool postprocess_isInitialized();
 void postprocess_setBypass(bool bypass);
 /** The curve the chain applies on the way out: 0 = none, 1 = ACES filmic. */
 void postprocess_setOutputTransform(u32 transform);
-/** A graded look the last pass applies to the picture as the display shows it: a 1024x32 table (texture handle, 0 for none) and how far, 0 to 1. Let go with the passes. */
+/** A 1024x32 display LUT (texture handle, 0 for none) the last pass applies, by @p amount 0 to 1; released with the passes. */
 void postprocess_setDisplayLut(u32 textureHandle, f32 amount);
 /** The editor view's exposure in stops (EV); 0 is exact identity. View state, never saved. */
 void postprocess_setViewExposure(f32 ev);
 void postprocess_clearPasses();
 void postprocess_setOutputViewport(u32 x, u32 y, u32 w, u32 h);
-/** Say the frame needs a present even when the two rects look alike; see
- *  PostProcessPipeline::setPresentRequired. */
+/** See PostProcessPipeline::setPresentRequired. */
 void postprocess_setPresentRequired(bool required);
-/** The picture is pixel art: a stretch by a factor that is not whole keeps every texel square; see
- *  PostProcessPipeline::setPresentPixelArt. */
+/** See PostProcessPipeline::setPresentPixelArt. */
 void postprocess_setPresentPixelArt(bool pixelArt);
 
 void postprocess_beginScreenCapture();

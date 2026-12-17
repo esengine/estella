@@ -3,22 +3,8 @@
 /**
  * @file    TilemapBindings.hpp
  * @brief   The tilemap entry points the SDK drives layers through.
- * @details Declared here rather than only defined in the .cpp for the reason every
- *          other binding header exists: the declaration is the single source both
- *          registration layers are generated from — embind for the web
- *          (WebSDKEntry.cpp) and QuickJS wrappers for a native host
- *          (`eht --native-functions`). While these lived only in the .cpp, a device
- *          build had no tilemaps at all.
- *
- *          Addressing: a "layer" is an entity. Tile arrays cross as an offset into
- *          the heap the caller marshals through (wasm linear memory on the web, the
- *          host arena on a device) plus a count, validated by `BoundarySpan`.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @details A layer is an entity. Tile arrays cross as a heap offset plus a count,
+ *          validated by `BoundarySpan`.
  */
 #pragma once
 
@@ -70,7 +56,7 @@ void tilemap_setChunkTiles(u32 entity, i32 chunkX, i32 chunkY,
                            uintptr_t tilesPtr, u32 width, u32 height);
 void tilemap_setChunkTilesInWorld(ecs::Registry& registry, u32 entity, i32 chunkX, i32 chunkY,
                                   uintptr_t tilesPtr, u32 width, u32 height);
-/// Takes one chunk (16 by 16 tiles, at chunk coordinates) out of a layer, so a streamed world can let go of what it has walked away from.
+/// Removes one 16x16 chunk, at chunk coordinates, so a streamed world can drop what it left.
 void tilemap_removeChunk(u32 entity, i32 chunkX, i32 chunkY);
 void tilemap_removeChunkInWorld(ecs::Registry& registry, u32 entity, i32 chunkX, i32 chunkY);
 void tilemap_flipTile(u32 entity, i32 x, i32 y, bool flipH, bool flipV, bool flipD);

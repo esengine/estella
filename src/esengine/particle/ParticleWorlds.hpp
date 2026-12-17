@@ -14,7 +14,7 @@ public:
     explicit ParticleWorlds(const RandomSource& seed) : seed_(seed) {}
 
     Shared<ParticleSystem> forRegistry(ecs::Registry& registry) {
-        // A legacy caller can author a LUT before its first call carrying a registry.
+        // A caller without a registry may author a LUT first; the first registry adopts it.
         return worlds_.forRegistry(registry, [this] {
             return pending_ ? std::move(pending_) : makeSystem();
         });
@@ -26,7 +26,7 @@ public:
         return system;
     }
 
-    /** Compatibility for low-level calls which supplied only an entity or no owner. */
+    /** For low-level calls that supply only an entity or no owner. */
     Shared<ParticleSystem> legacy() {
         if (auto system = last_.lock()) return system;
         if (!pending_) pending_ = makeSystem();

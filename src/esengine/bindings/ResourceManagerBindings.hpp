@@ -7,9 +7,7 @@
 #include "../resource/ResourceManager.hpp"
 #include <string>
 
-// The value type embind returns for array/object results. Web-only: a native
-// build compiles this same TU (see cmake/ESEngineSources.cmake) and simply does
-// not carry the entry points that return one.
+// Web-only: a native build compiles this TU without the entry points that return a val.
 #ifdef __EMSCRIPTEN__
 namespace emscripten {
     class val;
@@ -40,10 +38,10 @@ u32 createTextureArrayFromPixelSpan(resource::ResourceManager& rm, u32 width, u3
                                     ConstSpan<u8> pixels, i32 format, i32 filterMode, i32 wrapMode, u32 content);
 u32 rm_createShader(resource::ResourceManager& rm,
                      const std::string& vertSrc, const std::string& fragSrc);
-/** Whether the active backend samples this compressed format. */
+/** Whether the active backend samples this compressed format; WebGL extensions answer for one backend only. */
 bool rm_supportsCompressedFormat(resource::ResourceManager& rm, i32 format);
 
-/** Uploads pre-transcoded blocks as one compressed texture. */
+/** Uploads pre-transcoded blocks (level 0 first) as one compressed texture. */
 u32 rm_createCompressedTexture(resource::ResourceManager& rm, u32 width, u32 height,
                                i32 format, uintptr_t dataPtr, u32 dataLen, u32 mipLevels, u32 content);
 
@@ -64,8 +62,8 @@ std::string rm_texturesAwaitingReupload(resource::ResourceManager& rm);
 /** @brief Moves a freshly loaded texture's pixels behind an owed handle. */
 bool rm_adoptTextureContent(resource::ResourceManager& rm, u32 target, u32 source);
 
-/** @brief Replayable meshes still owed their geometry, as comma-separated handle ids. No
- *         path: the engine never knew one, and the asset layer holds it. */
+/** @brief Replayable meshes still owed their geometry, as comma-separated handle ids.
+ *         No path: the asset layer holds it. */
 std::string rm_meshesAwaitingRemat(resource::ResourceManager& rm);
 
 /** @brief Every live mesh as `handle:realized`. */
@@ -114,8 +112,7 @@ bool updateTextureSubregionFromPixelSpan(resource::ResourceManager& rm, u32 hand
 
 void rm_setTextureMetadata(resource::ResourceManager& rm, u32 handleId,
                             f32 left, f32 right, f32 top, f32 bottom);
-/** One corner of the outline a whole-picture sprite of this texture is drawn as (TextureMetadata::outline): @p count
- *  corners in all, this the @p index-th, (u, v) in 0..1. A count of 0 drops the outline. */
+/** Sets corner @p index of @p count in TextureMetadata::outline, (u, v) in 0..1. A count of 0 drops the outline. */
 void rm_setTextureOutlinePoint(resource::ResourceManager& rm, u32 handleId, u32 index, u32 count, f32 u, f32 v);
 
 }  // namespace esengine

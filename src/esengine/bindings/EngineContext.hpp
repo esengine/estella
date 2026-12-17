@@ -9,12 +9,7 @@
 
 namespace esengine {
 
-/**
- * @brief Legacy singleton wrapper around EstellaContext
- * @details Provides backward compatibility for binding files that use ctx().
- *          Internally delegates to an owned EstellaContext instance.
- *          Will be removed once all bindings switch to direct context access.
- */
+/** @brief Process default EstellaContext, used when no context is installed. */
 class EngineContext {
 public:
     static EngineContext& instance();

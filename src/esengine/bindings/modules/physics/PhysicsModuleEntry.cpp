@@ -11,8 +11,7 @@
 
 #ifndef __EMSCRIPTEN__
 namespace {
-/// The pool the world solves across, built with the first world and torn down at
-/// exit. A wasm side module has no threads, so this exists only off the web.
+/// Built with the first world, torn down at exit. Native only: a wasm side module has no threads.
 esengine::physics::TaskPool& taskPool() {
     static esengine::physics::TaskPool pool;
     return pool;
@@ -24,11 +23,9 @@ esengine::physics::TaskPool& taskPool() {
 // contact to survive (matches Box2D's own one-sided-platform sample).
 static constexpr float ONE_WAY_ALIGN_THRESHOLD = 0.95f;
 
-// Pre-solve callback: cancels contacts that approach a one-way platform from its
-// pass-through side. Box2D only invokes this for contacts whose shapes opted in via
-// b2Shape_EnablePreSolveEvents, so it costs nothing when no one-way platforms exist.
-// Must be thread-safe and side-effect free: it only reads oneWayNormals (never
-// mutated during a step) plus the passed-in contact geometry.
+// Cancels contacts approaching a one-way platform from its pass-through side. Box2D
+// calls it only for shapes with pre-solve events, and from worker threads, so it only
+// reads oneWayNormals (never mutated during a step) and the contact.
 static bool preSolveOneWayPlatform(b2ShapeId shapeIdA, b2ShapeId shapeIdB,
                                    b2Vec2 point, b2Vec2 normal, void* context) {
     (void)point;
@@ -71,9 +68,7 @@ void physics_init(float gx, float gy, float timestep, int substeps,
     worldDef.contactDampingRatio = contactDampingRatio;
     worldDef.contactSpeed = contactSpeed;
 #ifndef __EMSCRIPTEN__
-    // Solve across the cores a device has and the web build does not. The result
-    // is the same either way — Box2D is deterministic under multithreading — so
-    // this changes only how long a step takes, never what it produces.
+    // Box2D is deterministic under multithreading, so this changes only step time.
     taskPool().configure(worldDef);
 #endif
     g_ctx.worldId = b2CreateWorld(&worldDef);
@@ -84,9 +79,7 @@ void physics_init(float gx, float gy, float timestep, int substeps,
     g_ctx.accumulator = 0.0f;
 }
 
-// World-level tuning (surfaced to the SDK / project settings). Hardcoded
-// b2DefaultWorldDef values otherwise. A non-positive restitutionThreshold /
-// maxLinearSpeed leaves Box2D's default in place.
+// A non-positive restitutionThreshold / maxLinearSpeed leaves Box2D's default in place.
 EMSCRIPTEN_KEEPALIVE
 void physics_setWorldConfig(int enableSleep, int enableContinuous,
                            float restitutionThreshold, float maxLinearSpeed) {
@@ -202,9 +195,7 @@ int physics_hasBody(uint32_t entityId) {
     return g_ctx.entityToBody.contains(entityId) ? 1 : 0;
 }
 
-// Enable / disable a body in place (RigidBody2D.enabled). Unlike destroy, this keeps
-// the body, its shapes, velocity, and joints — b2Body_Disable just removes it from
-// simulation/broadphase — so the reconciler can toggle without losing state.
+// Unlike destroy, this keeps the body's shapes, velocity and joints.
 EMSCRIPTEN_KEEPALIVE
 void physics_setBodyEnabled(uint32_t entityId, int enabled) {
     b2BodyId body = findValidBody(entityId);
@@ -289,10 +280,8 @@ int physics_setBodyTransforms(uintptr_t bufferPtr, int count, float ppu) {
     return changed;
 }
 
-// Drive a kinematic body toward a target pose over `dt`, deriving its
-// linear+angular velocity from the delta (unlike setBodyTransform, which
-// teleports with zero velocity). The velocity is what the contact solver uses
-// to carry/push resting dynamic bodies — a moving platform is dead without it.
+// Unlike setBodyTransform, which teleports, this derives velocity from the delta:
+// the solver needs it to carry resting bodies on a moving platform.
 EMSCRIPTEN_KEEPALIVE
 void physics_setBodyTargetTransform(uint32_t entityId, float x, float y, float angle, float dt) {
     auto it = g_ctx.entityToBody.find(entityId);
@@ -308,9 +297,8 @@ int physics_getDynamicBodyCount() {
     return static_cast<int>(g_ctx.dynamicBodyEntities.size());
 }
 
-// For the resource census. The dynamic count was the only one reachable, and it
-// is the subset that cannot show the leak worth finding: a static body outliving
-// its entity still collides, and never appears in a dynamic-body readback.
+// Counts static bodies too: one outliving its entity still collides but never shows in
+// the dynamic readback.
 EMSCRIPTEN_KEEPALIVE
 int physics_getBodyCount() {
     return static_cast<int>(g_ctx.entityToBody.size());
@@ -328,8 +316,7 @@ int physics_getJointCount() {
     return static_cast<int>(g_ctx.entityToJoint.size());
 }
 
-/// Rows in the side tables keyed by entity. They are invisible to gameplay and
-/// are exactly where a destroy path that forgets one map shows up.
+/// Rows in the entity-keyed side tables, where a destroy path that forgets one map shows up.
 EMSCRIPTEN_KEEPALIVE
 int physics_getTrackingRows() {
     return static_cast<int>(g_ctx.entityToShapes.size() + g_ctx.oneWayNormals.size()
@@ -344,9 +331,7 @@ uintptr_t physics_getDynamicBodyTransforms() {
     for (uint32_t entityId : g_ctx.dynamicBodyEntities) {
         auto it = g_ctx.entityToBody.find(entityId);
         if (it == g_ctx.entityToBody.end() || !b2Body_IsValid(it->second)) continue;
-        // A disabled body is frozen; skip it so the readback doesn't stamp its
-        // stale pose back over a Transform the game is hand-animating while
-        // physics is off (RigidBody2D.enabled = false).
+        // A disabled body's stale pose must not overwrite a Transform the game animates by hand.
         if (!b2Body_IsEnabled(it->second)) continue;
 
         b2Vec2 pos = b2Body_GetPosition(it->second);
@@ -362,11 +347,6 @@ uintptr_t physics_getDynamicBodyTransforms() {
 }
 
 // Render interpolation
-//
-// The snapshot pair and the lerp live here, not in the SDK: interpolation touches
-// every dynamic body every frame, and that is exactly the hot loop the no-JIT
-// budget keeps off the JS path (docs/REARCH_NATIVE.md §3.2). The SDK asks for the
-// finished buffer and hands it straight to the engine's batched Transform sync.
 
 /** The entity id packed into a flat pose buffer at float offset @p offset. */
 static uint32_t poseEntityAt(const std::vector<float>& buf, size_t offset) {
@@ -385,10 +365,7 @@ static float lerpAngleShortest(float a, float b, float t) {
     return a + d * t;
 }
 
-/**
- * Promote the current snapshot to `prev` and refill it from the world. Called once
- * per fixed step, after the step, so the pair always straddles one step.
- */
+/** Called once after each fixed step, so the snapshot pair always straddles one step. */
 EMSCRIPTEN_KEEPALIVE
 void physics_capturePoses() {
     g_ctx.posePrev.swap(g_ctx.poseCur);
@@ -398,8 +375,7 @@ void physics_capturePoses() {
     for (uint32_t entityId : g_ctx.dynamicBodyEntities) {
         auto it = g_ctx.entityToBody.find(entityId);
         if (it == g_ctx.entityToBody.end() || !b2Body_IsValid(it->second)) continue;
-        // Same exclusion the readback makes: a disabled body is frozen, and its
-        // stale pose must not be stamped back over a hand-animated Transform.
+        // Disabled bodies are skipped, as in the readback.
         if (!b2Body_IsEnabled(it->second)) continue;
 
         b2Vec2 pos = b2Body_GetPosition(it->second);
@@ -417,20 +393,15 @@ int physics_getInterpolatedCount() {
     return static_cast<int>(g_ctx.poseCur.size() / 4);
 }
 
-/**
- * Interpolate the snapshot pair by @p alpha into a flat [entityBits, x, y, angle]
- * buffer (physics space) and return it. With alpha = 1 this reproduces a direct
- * post-step sync.
- */
+/** Returns [entityBits, x, y, angle] rows in physics space; alpha = 1 equals a post-step sync. */
 EMSCRIPTEN_KEEPALIVE
 uintptr_t physics_getInterpolatedTransforms(float alpha) {
     const size_t count = g_ctx.poseCur.size();
     g_ctx.poseInterpolated.resize(count);
     if (count == 0) return reinterpret_cast<uintptr_t>(g_ctx.poseInterpolated.data());
 
-    // Steady state (no body created or destroyed since the last step) keeps both
-    // snapshots in the same order, so a body's previous pose sits at its own index
-    // and the whole pass is a linear walk. Only a changed body set pays for a map.
+    // With no body created or destroyed since the last step both snapshots share an
+    // order, so the pass is a linear walk; only a changed body set pays for a map.
     const bool sameLayout = g_ctx.posePrev.size() == count;
     bool indexBuilt = false;
 
@@ -454,8 +425,7 @@ uintptr_t physics_getInterpolatedTransforms(float alpha) {
             if (it != g_ctx.posePrevIndex.end()) prev = &g_ctx.posePrev[it->second];
         }
 
-        // A body seen for the first time seeds prev = cur, so it doesn't smear in
-        // from wherever it was spawned.
+        // A new body seeds prev = cur so it does not smear in from its spawn point.
         const float px = prev ? prev[1] : cx;
         const float py = prev ? prev[2] : cy;
         const float pa = prev ? prev[3] : ca;
@@ -514,8 +484,7 @@ void physics_collectEvents() {
         pushEntityBits(g_ctx.collisionExitBuffer, entityB);
     }
 
-    // High-speed impacts (approach speed past the world's hitEventThreshold) —
-    // per hit: [entityA, entityB, pointX, pointY, normalX, normalY, approachSpeed].
+    // Per hit past hitEventThreshold: [entityA, entityB, pointX, pointY, normalX, normalY, approachSpeed].
     for (int i = 0; i < contactEvents.hitCount; ++i) {
         auto& evt = contactEvents.hitEvents[i];
         uint32_t entityA = entityFromShape(evt.shapeIdA);

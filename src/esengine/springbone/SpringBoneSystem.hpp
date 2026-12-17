@@ -2,17 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpringBoneSystem.hpp
- * @brief   Per-App secondary motion: runs every SpringBone chain after the animation has posed the
- *          skeleton and before the frame is drawn.
- * @details The runtime state (each chain's simulated points) lives HERE, keyed by the chain's root
- *          entity, not on the component — the split TrailSystem and ParticleSystem make, so the
- *          component stays configuration and serialization never sees the transient state.
+ * @brief   Runs every SpringBone chain after the animation poses the skeleton, before the frame is drawn.
  *
- *          Per chain, per frame: read the pose the animation gave the bones (world transforms
- *          composed from their local ones), step the simulation toward it, then write back, for each
- *          bone, the local rotation that aims it at where its child has got to. Positions of bones are
- *          never written, so a bone cannot leave its parent; only rotations change, which is what
- *          skinning needs.
+ * Simulated state lives here, keyed by root entity, so the component stays configuration that
+ * serialization never sees. Only bone rotations are written back, never positions, so a bone
+ * cannot leave its parent.
  */
 #pragma once
 

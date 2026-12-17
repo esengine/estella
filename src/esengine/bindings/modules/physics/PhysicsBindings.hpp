@@ -2,31 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PhysicsBindings.hpp
- * @brief   The Box2D module's entry points, declared once for both platforms.
- * @details The physics module is plain C: `extern "C"` functions over a Box2D world,
- *          which the web build links into its own wasm side module and exports by
- *          KEEPALIVE. There were no declarations anywhere — the SDK's
- *          `PhysicsWasmModule` interface was the only statement of this surface, and
- *          it could drift from the C++ silently.
+ * @brief   The Box2D module's extern "C" entry points, declared once for web and native.
  *
- *          Declaring them here gives the surface one source: the same file the web
- *          module compiles from, and the file EHT reads to generate the QuickJS
- *          wrappers a native host binds (`eht --native-functions`). A native build
- *          compiles these TUs and Box2D into the host binary — no side module, since
- *          there is no dynamic-linking story to have on a device.
- *
- *          Bulk data crosses as an offset into the caller's heap (wasm linear memory
- *          on the web, the host arena on a device), which is why the readback getters
- *          carry an `@heapreturn` annotation: they hand back memory the MODULE owns,
- *          so a native wrapper copies exactly that many bytes into the heap the SDK
- *          reads. The byte counts come from the module, never from a stride guessed
- *          on the far side — see the `*Bytes` helpers at the end.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * EHT reads this file to generate the QuickJS wrappers a native host binds. Getters
+ * tagged `@heapreturn` hand back module-owned memory that a native wrapper copies,
+ * sized by the module's `*Bytes` helpers, never by a stride guessed on the far side.
  */
 #pragma once
 
@@ -60,9 +40,8 @@ int physics_getJointCount();
 int physics_getTrackingRows();
 // @heapreturn physics_dynamicBodyTransformsBytes()
 uintptr_t physics_getDynamicBodyTransforms();
-// Render interpolation. The module keeps the two most recent fixed-step snapshots
-// and does the lerp itself: it touches every dynamic body every frame, and that
-// loop is barred from the JS path by the no-JIT budget (docs/REARCH_NATIVE.md §3.2).
+// The module keeps the two latest fixed-step snapshots and lerps them itself: a
+// per-body, per-frame loop is too costly for JS on hosts without a JIT.
 void physics_capturePoses();
 int physics_getInterpolatedCount();
 // @heapreturn physics_interpolatedTransformsBytes()
@@ -184,11 +163,8 @@ int physics_moveCharacter(float px, float py, float c1x, float c1y, float c2x, f
 uintptr_t physics_getMoveCharacterBuffer();
 
 // — Readback lengths —
-//
-// How many bytes each getter above actually published. The buffers are the module's
-// own (vectors it fills per step, fixed arrays a query writes), so only the module
-// can say how much is live: a count times an assumed stride would over-read the very
-// frame a body was disabled or a query found fewer hits than the last one.
+// Bytes each getter above published. Only the module knows how much is live: a count
+// times an assumed stride over-reads when a query finds fewer hits than the last one.
 size_t physics_dynamicBodyTransformsBytes();
 size_t physics_interpolatedTransformsBytes();
 size_t physics_collisionEnterBytes();

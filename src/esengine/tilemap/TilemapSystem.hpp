@@ -65,10 +65,8 @@ struct ChunkCoordHash {
 
 struct ChunkData {
     u16 tiles[CHUNK_SIZE * CHUNK_SIZE]{};
-    // Edit stamp copied from the owning LayerData::edit_revision on each change.
-    // The renderer compares this against the revision it last built per chunk and
-    // NEVER writes it back — rendering reads a read-only snapshot instead of
-    // flipping a content-side `dirty` flag (RC5: abstractions are one-way).
+    // LayerData::edit_revision at the last change. The renderer compares it with
+    // what it last built and never writes it back: rendering only reads content.
     u32 revision = 0;
 };
 
@@ -81,8 +79,7 @@ public:
                        const u16* tiles, u32 width, u32 height);
     /// Replace the layer's chunks from saved bytes, leaving it intact if decoding fails.
     bool importChunkBlob(Entity entity, const u8* bytes, usize size);
-    /// Takes one chunk out of the layer: its tiles are gone and the renderer lets go of what it built for them. A layer that streams a world
-    /// in as it is walked needs this, or every chunk it has ever held stays.
+    /// The renderer lets go of what it built for the chunk too. A streamed layer needs this, or it keeps every chunk it ever held.
     void removeChunk(Entity entity, i32 chunkX, i32 chunkY);
     void destroyLayer(Entity entity);
     void clearLayers() { layers_.clear(); }
@@ -122,16 +119,13 @@ public:
         f32 tile_width = 0;
         f32 tile_height = 0;
 
-        // Single-tileset fields (kept for painted layers / the single-tileset
-        // fallback). Multi-tileset layers (e.g. Tiled imports) instead populate
-        // `tilesets` below; when it is non-empty the renderer uses it and these
-        // are ignored.
+        // Single-tileset fields, ignored when `tilesets` is non-empty.
         u32 texture_handle = 0;
         u32 tileset_columns = 1;
         f32 uv_tile_width = 0;
         f32 uv_tile_height = 0;
 
-        // Multi-tileset table (sorted by first_id). Empty = single-tileset layer.
+        // Sorted by first_id.
         std::vector<TilesetSlot> tilesets;
         i32 sort_layer = 0;
         f32 depth = 0;
@@ -158,23 +152,17 @@ public:
         ChunkMap chunks;
         bool infinite = false;
 
-        // Monotonic counter bumped on every chunk edit; stamped into
-        // ChunkData::revision so the renderer detects changes without the content
-        // system exposing a mutable dirty flag.
+        // Bumped on every chunk edit and stamped into ChunkData::revision.
         u32 edit_revision = 0;
         // Bumped when a chunk is taken out, so the renderer knows to drop what it cached for chunks that are gone.
         u32 chunks_erased = 0;
 
         std::unordered_map<u16, TileAnimation> tile_animations;
         f64 elapsed_ms = 0;  // f64: an f32 accumulator stalls (dt < ULP) after ~day-scale uptime
-        // Bumped only when some animation's CURRENT frame flips — ANIMATED chunk
-        // meshes rebuild on this, not every frame.
+        // Bumped only when some animation's current frame flips; animated chunks rebuild on it.
         u32 anim_revision = 0;
-        // Bumped when the animation TABLE changes (a tile gains/loses an
-        // animation). This forces EVERY chunk to re-evaluate once, so a chunk that
-        // was all-static picks up a tile that just became animated — the
-        // anim_revision check above is gated on has_animated_tiles and would miss
-        // that false→true transition.
+        // Bumped when a tile gains or loses an animation, so every chunk re-evaluates once: the
+        // anim_revision check is gated on has_animated_tiles and misses a static chunk turning animated.
         u32 anim_table_revision = 0;
 
         std::unordered_map<u16, std::unordered_map<std::string, std::string>> tile_properties;
@@ -188,8 +176,7 @@ public:
                         i32 sortLayer, f32 depth,
                         f32 parallaxX, f32 parallaxY);
 
-    // Replace the layer's multi-tileset table (sorted ascending by first_id).
-    // Passing an empty table reverts the layer to the single-tileset fields.
+    // Sorts by first_id. An empty table reverts the layer to the single-tileset fields.
     void setTilesets(Entity entity, std::vector<TilesetSlot> slots);
     void setTint(Entity entity, f32 r, f32 g, f32 b, f32 a, f32 opacity);
     void setVisible(Entity entity, bool visible);

@@ -2,16 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    BasisModuleEntry.cpp
- * @brief   Emscripten module: Basis Universal KTX2 transcoder
- * @details A standalone wasm module (built like spine/physics) exposing a small C
- *          API over basist::ktx2_transcoder. The SDK loads it on demand and uses it
- *          to turn a KTX2/Basis container into GPU-ready compressed (or RGBA8) bytes
- *          for upload. Stateless from the caller's view: open → query → transcode →
- *          close, one image at a time.
+ * @brief   Standalone wasm module: a C API over the Basis Universal KTX2 transcoder.
  *
- *          The integer `target` codes form a stable contract with the TS side
- *          (sdk/src/asset/compressed.ts / BasisTranscoder impl):
- *            0 = ETC2_RGBA8, 1 = ASTC_4x4, 2 = S3TC_DXT5 (BC3), 3 = RGBA8 (fallback).
+ * One image at a time: open, query, transcode, close. The `target` codes are a
+ * contract with sdk/src/asset/compressed.ts:
+ * 0 = ETC2_RGBA8, 1 = ASTC_4x4, 2 = S3TC_DXT5 (BC3), 3 = RGBA8 (fallback).
  */
 
 #include "basisu_transcoder.h"
@@ -25,10 +20,10 @@ bool g_open = false;
 
 basist::transcoder_texture_format mapFormat(int target) {
     switch (target) {
-        case 0:  return basist::transcoder_texture_format::cTFETC2_RGBA;     // ETC2_RGBA8
-        case 1:  return basist::transcoder_texture_format::cTFASTC_4x4_RGBA; // ASTC 4x4
-        case 2:  return basist::transcoder_texture_format::cTFBC3_RGBA;      // S3TC/DXT5
-        default: return basist::transcoder_texture_format::cTFRGBA32;        // uncompressed fallback
+        case 0:  return basist::transcoder_texture_format::cTFETC2_RGBA;
+        case 1:  return basist::transcoder_texture_format::cTFASTC_4x4_RGBA;
+        case 2:  return basist::transcoder_texture_format::cTFBC3_RGBA;
+        default: return basist::transcoder_texture_format::cTFRGBA32;
     }
 }
 
@@ -44,17 +39,14 @@ uint32_t levelUnits(const basist::ktx2_image_level_info& info, int target) {
 
 extern "C" {
 
-void es_basis_close();  // forward declaration (es_basis_open calls it)
+void es_basis_close();
 
-/** Initialize the transcoder lookup tables. Call once after module load. */
+/** Call once after module load. */
 void es_basis_init() {
     basist::basisu_transcoder_init();
 }
 
-/**
- * Open a KTX2 container. `pData` must stay valid (allocated in this module's heap)
- * until es_basis_close(). Returns 1 on success.
- */
+/** `pData` lives in this module's heap and must stay valid until es_basis_close(). Returns 1 on success. */
 int es_basis_open(const uint8_t* pData, uint32_t dataSize) {
     es_basis_close();
     if (!g_transcoder.init(pData, dataSize)) return 0;
@@ -104,7 +96,7 @@ int es_basis_transcode(int target, uint8_t* pOut, uint32_t outSize) {
     return es_basis_transcode_level(target, 0, pOut, outSize);
 }
 
-/** Release the open container. Safe to call when none is open. */
+/** Safe to call when no container is open. */
 void es_basis_close() {
     g_open = false;
 }

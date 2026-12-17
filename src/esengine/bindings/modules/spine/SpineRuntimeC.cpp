@@ -2,22 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineRuntimeC.cpp
- * @brief   The SpineRuntime backend for spine-c, the pure-C runtime (3.8 - 4.2).
+ * @brief   The SpineRuntime backend for the pure-C spine-c runtime (3.8 - 4.2).
  *
- * @details One vendored release links at a time; ES_SPINE_VERSION says which, as an
- *          integer so the differences read as the version ranges they are ("region
- *          attachments carried their own atlas pointer before 4.0") instead of a
- *          chain of per-release macros.
- *
- *          4.3 retired this runtime — its C API was regenerated on top of spine-cpp
- *          and shares nothing with these types — so that release has its own backend
- *          rather than another branch in here.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * ES_SPINE_VERSION is an integer so release differences read as version ranges.
+ * 4.3's spine-c wraps spine-cpp and shares none of these types (SpineRuntimeCpp.cpp).
  */
 
 #include "./SpineRuntime.hpp"
@@ -37,9 +25,8 @@
 // spine-c Required Callbacks
 // =============================================================================
 //
-// The module never reads a file or creates a texture: the SDK loads atlas pages
-// and hands their ids back through setAtlasPageTexture. spine-c still insists the
-// hooks exist, so they exist and do nothing.
+// The SDK loads atlas pages and hands their ids back through setAtlasPageTexture;
+// spine-c still insists these hooks exist, so they do nothing.
 
 void _spAtlasPage_createTexture(spAtlasPage* self, const char* path) {
     (void)self;
@@ -98,10 +85,10 @@ void destroy(Instance* instance) { delete instance; }
 
 namespace {
 
-/// Scratch for one attachment's world vertices — reused across attachments and frames.
+/// Reused across attachments and frames.
 std::vector<float> g_worldVertices;
 
-/// spine's own clip machinery, created on first use and kept for the module's life.
+/// Created on first use and kept for the module's life.
 spSkeletonClipping* g_clipper = nullptr;
 
 EventSink g_eventSink = nullptr;
@@ -114,8 +101,8 @@ spAtlasPage* pageAt(const Skeleton* skeleton, int index) {
 }
 
 #if ES_SPINE_VERSION < 40
-// Before 4.0 an attachment pointed straight at its atlas region; the texture id
-// the SDK registered lives on that region's page.
+// Before 4.0 an attachment points straight at its atlas region, whose page holds
+// the texture id.
 uint32_t regionTexture(spRegionAttachment* attachment) {
     auto* region = reinterpret_cast<spAtlasRegion*>(attachment->rendererObject);
     if (!region || !region->page) return 0;
@@ -138,9 +125,7 @@ uint32_t meshTexture(spMeshAttachment* attachment) {
     return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(attachment->region->rendererObject));
 }
 
-/// Whether an attachment's page stores premultiplied artwork — the one fact that
-/// decides both its blend code and whether its tint carries its alpha
-/// (SpineRuntime.hpp). Atlases before 4.0 have no `pma` flag at all.
+/// Atlases before 4.0 have no `pma` flag.
 bool pagePremultiplied(spAtlasRegion* region) {
     return region && region->page && region->page->pma;
 }
@@ -173,8 +158,7 @@ void eventListener(spAnimationState* state, spEventType type, spTrackEntry* entr
     g_eventSink(out);
 }
 
-/** BENCHMARK ONLY — what {@link poseStage} installs while it applies, so events
- *  are counted without the module's own sink being on the measurement. */
+/** Benchmark only: installed by {@link poseStage} so the module's own sink stays off the measurement. */
 std::uint32_t g_probeEvents = 0;
 void countingListener(spAnimationState*, spEventType, spTrackEntry*, spEvent*) {
     ++g_probeEvents;
@@ -246,7 +230,7 @@ void setAtlasPageTexture(Skeleton* skeleton, int page, uint32_t texture, int wid
     p->height = height;
 
 #if ES_SPINE_VERSION >= 40
-    // 4.0 moved the renderer object onto the region; attachments read it there.
+    // From 4.0 attachments read the renderer object off the region.
     for (spAtlasRegion* region = skeleton->atlas->regions; region; region = region->next) {
         if (region->page == p) region->super.rendererObject = handle;
     }
@@ -294,8 +278,7 @@ void advanceAndApply(Instance* instance, float dt) {
 void materializeWorldPose(Instance* instance, float dt) {
     if (!instance) return;
 #if ES_SPINE_VERSION >= 42
-    // 4.2 skeletons carry physics constraints, which advance with the clock —
-    // which is exactly why a skeleton that has any may not defer this.
+    // Physics constraints advance with the clock, so a skeleton with any may not defer this.
     spSkeleton_update(instance->skeleton, dt);
     spSkeleton_updateWorldTransform(instance->skeleton, SP_PHYSICS_UPDATE);
 #else
@@ -326,14 +309,13 @@ bool requiresContinuousWorldPose(const Skeleton* skeleton) {
 
 namespace {
 
-/// The entries one track applies this frame: the current one and everything it
-/// is still mixing out of.
+/// The current entry and everything it is still mixing out of.
 void countTrack(spTrackEntry* entry, PoseCounts& counts) {
     for (; entry; entry = entry->mixingFrom) {
         ++counts.entries;
         if (!entry->animation) continue;
 #if ES_SPINE_VERSION >= 41
-        // 4.1 moved the timeline list into an array type; 3.8 counts them itself.
+        // 4.1+ keeps timelines in an array type; 3.8 counts them itself.
         counts.timelines += static_cast<std::uint32_t>(entry->animation->timelines->size);
 #else
         counts.timelines += static_cast<std::uint32_t>(entry->animation->timelinesCount);
@@ -392,9 +374,8 @@ void setToSetupPose(Instance* instance) {
 
 bool playAnimation(Instance* instance, const char* animation, bool loop, int track) {
     if (!instance) return false;
-    // Resolved HERE: spine-c builds a track entry around a null animation and
-    // hands it back, so a non-null entry says nothing about the name — and
-    // posing that entry reads address zero, which on wasm neither crashes nor draws.
+    // spine-c returns a track entry around a null animation for an unknown name,
+    // and posing it reads address zero, which on wasm neither crashes nor draws.
     if (!spSkeletonData_findAnimation(instance->skeleton->data, animation)) return false;
     return spAnimationState_setAnimationByName(instance->state, track, animation, loop) != nullptr;
 }
@@ -701,18 +682,15 @@ bool setSkeletonColor(Instance* instance, float r, float g, float b, float a) {
 namespace {
 
 /**
- * What the open clip region is, for the two questions that can be answered
- * without cutting: where it is, and whether it is a single convex piece.
- *
- * Captured at clipStart because `clipEnd` clears the polygon it is read from.
+ * Where the open clip region is and whether it is one convex piece: the two
+ * questions answerable without cutting. Captured at clipStart because `clipEnd`
+ * clears the polygon it is read from.
  */
 struct ClipRegion {
     float minX, minY, maxX, maxY;
-    /// Edges across the pieces, so a charge can be priced where it is made.
     std::uint32_t edges;
-    /// The decomposition came back as one piece, so "every vertex is inside it"
-    /// means the whole triangle is. A concave region decomposes into several and
-    /// a triangle can span two of them while being inside neither.
+    /// One piece, so every vertex inside means the triangle is inside. A triangle
+    /// can span two pieces of a concave region while inside neither.
     bool convex;
 };
 ClipRegion g_clipRegion{};
@@ -741,7 +719,6 @@ void captureClipRegion() {
     }
 }
 
-/// Bounds that cannot meet the region's: nothing of this attachment survives.
 bool outsideClipBounds(const float* positions, int vertexCount) {
     float minX = positions[0], maxX = positions[0];
     float minY = positions[1], maxY = positions[1];
@@ -758,10 +735,9 @@ bool outsideClipBounds(const float* positions, int vertexCount) {
 }
 
 /**
- * Every vertex strictly inside the single convex piece, by the SAME predicate
- * the clipper uses, so a vertex on an edge falls through to the cut. One piece
- * is a cost requirement, not a correctness one: a decomposed region's pieces
- * have boundaries geometry crosses, so this test would run and fail.
+ * Strictly inside, by the same predicate the clipper uses, so a vertex on an edge
+ * falls through to the cut. Requiring one piece is for cost, not correctness: on a
+ * decomposed region the test would run and fail.
  */
 bool insideConvexClip(const float* positions, int vertexCount) {
     if (!g_clipRegion.convex) return false;
@@ -783,9 +759,8 @@ bool insideConvexClip(const float* positions, int vertexCount) {
 namespace {
 
 /**
- * spine's own `_makeClockwise`, which is static there, transcribed so the ladder
- * below can stop before it. The full depth is held to the shipped clipStart's
- * result, which is what says this stayed a transcription.
+ * spine's static `_makeClockwise`, transcribed so the stage ladder can stop before
+ * it. The full depth is checked against the shipped clipStart's result.
  */
 void makeClockwise(spFloatArray* polygon) {
     float* vertices = polygon->items;
@@ -807,7 +782,7 @@ void makeClockwise(spFloatArray* polygon) {
     }
 }
 
-/// The first clip region in draw order — the one every fixture here has one of.
+/// The first clip region in draw order.
 spSlot* firstClipSlot(spSkeleton* skeleton, spClippingAttachment** clip) {
     for (int i = 0; i < skeleton->slotsCount; ++i) {
         spSlot* slot = skeleton->drawOrder[i];
@@ -819,14 +794,12 @@ spSlot* firstClipSlot(spSkeleton* skeleton, spClippingAttachment** clip) {
     return nullptr;
 }
 
-/// One convex piece this module owns, for the region that is its own only piece.
 spArrayFloatArray* g_convexPolygons = nullptr;
 
 /**
- * Convex beyond doubt, on THIS frame's world vertices — a deformed polygon is a
- * different shape every frame. Conservative: a false negative costs only the ear
- * clip this skips, a false positive changes what is drawn, so a cross product
- * with no trustworthy sign or directions that turn twice both decline.
+ * Tested on this frame's world vertices, since a deformed polygon changes shape.
+ * Conservative: a false negative costs only the ear clip, a false positive changes
+ * what is drawn, so an untrustworthy cross product or a double turn declines.
  */
 bool isDefinitelyConvex(const spFloatArray* polygon) {
     const int count = polygon->size / 2;
@@ -876,10 +849,9 @@ bool isDefinitelyConvex(const spFloatArray* polygon) {
 }
 
 /**
- * The polygon as the region's only piece, in the rotation the decomposition
- * would have produced: the ear clipper takes vertex 0 first, so the fan begins
- * at the LAST vertex. Starting elsewhere clips to the same area but fanned from
- * another corner — this is what keeps the output identical, not equivalent.
+ * The polygon in the rotation the decomposition would produce: the ear clipper
+ * takes vertex 0 first, so the fan begins at the last vertex. That keeps the
+ * output identical, not merely equivalent.
  */
 spArrayFloatArray* asSingleConvexPiece(spFloatArray* polygon) {
     if (!g_convexPolygons) {
@@ -898,9 +870,8 @@ spArrayFloatArray* asSingleConvexPiece(spFloatArray* polygon) {
 }
 
 /**
- * spine's `clipStart`, with the proof in front of the derivation. Everything
- * before the branch is what it does; the branch is that a polygon already known
- * convex needs neither the ear clip nor the decomposition to say so.
+ * spine's `clipStart`, except that a polygon already known convex skips the ear
+ * clip and the decomposition.
  */
 template <bool COUNT>
 int openClipRegion(spSlot* slot, spClippingAttachment* clip, ProbeCounts* counts) {
@@ -934,10 +905,8 @@ int openClipRegion(spSlot* slot, spClippingAttachment* clip, ProbeCounts* counts
 }  // namespace
 
 /**
- * Hand one attachment's triangles to the sink, clipped against the open clip
- * region when there is one. Clipping replaces the triangle set with the polygon
- * intersection RE-TRIANGULATED, which can hand back more vertices than it was
- * given — a triangle cut by a polygon is a polygon, and it comes back as fans.
+ * Clipping re-triangulates the polygon intersection, which can hand back more
+ * vertices than it was given.
  */
 template <int STAGE, bool COUNT>
 void emit(TriangleSink& sink, bool clipping,
@@ -952,9 +921,8 @@ void emit(TriangleSink& sink, bool clipping,
     int outTriangleCount = triangleCount;
 
     if (STAGE >= STAGE_CLIP && clipping && spSkeletonClipping_isClipping(g_clipper)) {
-        // Neither changes what is drawn. The first answers "nothing of this
-        // survives" without cutting; the second answers "all of it does", and
-        // keeps the attachment's own topology instead of a per-triangle rebuild.
+        // Fast paths that do not change what is drawn: all outside, or all inside
+        // (keeping the attachment's own topology).
         if constexpr (COUNT) {
             counts->clipCandidateTriangles += static_cast<std::uint32_t>(triangleCount / 3);
         }
@@ -1004,9 +972,8 @@ void emit(TriangleSink& sink, bool clipping,
 }  // namespace
 
 /**
- * The walk, once. `STAGE` and `COUNT` are compile-time: the shipped `render`
- * instantiates it with the full stage and no counting, so every stage check and
- * every counter below is gone before the module is linked.
+ * `STAGE` and `COUNT` are compile-time, so the shipped `render` (full stage, no
+ * counting) carries no stage checks or counters.
  */
 template <int STAGE, bool COUNT>
 void renderImpl(Instance* instance, TriangleSink& sink, bool clipping, ProbeCounts* counts) {
@@ -1024,8 +991,7 @@ void renderImpl(Instance* instance, TriangleSink& sink, bool clipping, ProbeCoun
 
         spAttachment* attachment = slot->attachment;
 
-        // A clipping attachment opens a region that runs until its end slot; it
-        // draws nothing itself.
+        // Opens a region that runs until its end slot; draws nothing itself.
         if (attachment && attachment->type == SP_ATTACHMENT_CLIPPING) {
             if constexpr (COUNT) counts->clipStarts++;
             if (clipping && STAGE >= STAGE_CLIP_START) {
@@ -1056,7 +1022,6 @@ void renderImpl(Instance* instance, TriangleSink& sink, bool clipping, ProbeCoun
 
             if (attachment->type == SP_ATTACHMENT_REGION) {
                 if constexpr (COUNT) counts->regionAttachments++;
-                // Nothing below this is what a traversal costs.
                 if constexpr (STAGE < STAGE_VERTICES) continue;
                 auto* region = reinterpret_cast<spRegionAttachment*>(attachment);
                 g_worldVertices.resize(8);
@@ -1065,13 +1030,9 @@ void renderImpl(Instance* instance, TriangleSink& sink, bool clipping, ProbeCoun
                                                         g_worldVertices.data(), 0, 2);
                 const bool pma = false;  // no page carries a pma flag before 4.0
 #else
-                // Applies the attachment's SEQUENCE, if it has one — which swaps the
-                // region this attachment points at for the frame the slot is on, and
-                // with it the page, the uvs and the renderer object. So everything
-                // that identifies the artwork must be read AFTER this call: a
-                // sequence whose frames sit on different atlas pages (an effect
-                // flipbook usually does) otherwise draws the new frame's uvs against
-                // the previous frame's texture, and the effect samples empty space.
+                // Applies the attachment's sequence, which swaps the region (page, uvs,
+                // renderer object) for the slot's frame. Read the artwork only after
+                // this, or a flipbook across pages samples the previous page.
                 spRegionAttachment_computeWorldVertices(region, slot,
                                                         g_worldVertices.data(), 0, 2);
                 const bool pma = pagePremultiplied(reinterpret_cast<spAtlasRegion*>(region->region));
@@ -1100,9 +1061,7 @@ void renderImpl(Instance* instance, TriangleSink& sink, bool clipping, ProbeCoun
                 auto* mesh = reinterpret_cast<spMeshAttachment*>(attachment);
                 const int length = SUPER(mesh)->worldVerticesLength;
                 g_worldVertices.resize(length);
-                // Applies this attachment's SEQUENCE — see the region branch above:
-                // the texture, the region and the uvs are only settled once this has
-                // run, so none of them may be read before it.
+                // Applies the sequence; read texture, region and uvs only after it.
                 spVertexAttachment_computeWorldVertices(SUPER(mesh), slot, 0, length,
                                                         g_worldVertices.data(), 0, 2);
 #if ES_SPINE_VERSION < 40
@@ -1130,8 +1089,7 @@ void renderImpl(Instance* instance, TriangleSink& sink, bool clipping, ProbeCoun
             }
         }
 
-        // Closes the region when this slot is the clip's end slot; a cheap no-op
-        // otherwise, which is why every non-clip slot passes through here.
+        // Closes the region at the clip's end slot; a cheap no-op otherwise.
         if (clipping && STAGE >= STAGE_CLIP_START) spSkeletonClipping_clipEnd(g_clipper, slot);
     }
 
@@ -1215,9 +1173,8 @@ bool clipStartStage(Instance* instance, int stage, ClipStartCounts* counts) {
     *counts = ClipStartCounts{};
     if (!g_clipper) g_clipper = spSkeletonClipping_create();
 
-    // Closed on both sides. A region left open makes the next real extraction's
-    // clipStart return immediately, so the ladder would be measuring one thing
-    // and poisoning another.
+    // Closed on both sides: a region left open makes the next real extraction's
+    // clipStart return immediately.
     spSkeletonClipping_clipEnd2(g_clipper);
     const bool opened = openToStage(instance, stage, counts);
     spSkeletonClipping_clipEnd2(g_clipper);

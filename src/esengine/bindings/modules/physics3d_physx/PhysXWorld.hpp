@@ -2,23 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PhysXWorld.hpp
- * @brief   The one 3D world the PhysX backend steps.
- * @details The second implementation of Physics3DBindings.hpp, beside the Jolt
- *          one. The SDK cannot tell them apart by their entry points; what
- *          differs is the solver, which here is set up as
- *          follows: projected Gauss-Seidel, patch friction, Average
- *          combine, a 0.01 m contact offset, a 2 m/s bounce threshold, a 0.005
- *          sleep energy, six position and one velocity iterations, and a
- *          maximum angular velocity of 50 rad/s.
+ * @brief   The one 3D world the PhysX backend of Physics3DBindings.hpp steps.
  *
- *          Bodies are named by small integers the module hands out, the way
- *          Jolt's BodyIDs are; a PhysX actor pointer never crosses to the SDK.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * Bodies are named by small integers the module hands out, like Jolt's BodyIDs;
+ * a PhysX actor pointer never crosses to the SDK.
  */
 #pragma once
 
@@ -37,16 +24,15 @@
 
 namespace esengine::physics3d_physx {
 
-/// Sixteen layers, the same number the Jolt backend and the 2D world name.
+/// Sixteen, as in the Jolt backend and the 2D world.
 constexpr uint32_t LAYER_COUNT = 16;
 
-/// Filter data words. word0 holds the layer INDEX rather than its bit, so the
-/// shader reads the live matrix, the same matrix Jolt consults per pair.
+/// word0 holds the layer index rather than its bit, so the filter shader reads the
+/// live matrix, as Jolt does per pair.
 enum FilterWord : uint32_t { kLayerWord = 0, kKindWord = 1 };
 /// kKindWord bits.
 constexpr uint32_t KIND_CHARACTER = 1u;
 
-/// What the module knows about a body beyond what PhysX holds.
 struct Body {
     uint32_t id = 0;
     uint32_t entity = 0;
@@ -54,12 +40,10 @@ struct Body {
     physx::PxRigidActor* actor = nullptr;
     bool sensor = false;
     bool character = false;
-    /// PhysX has no per-body gravity factor, only on or off. A body whose scale
-    /// is not 1 has gravity off and is given `g * scale` as an acceleration
-    /// before every substep, which is the same integral.
+    /// PhysX has only gravity on or off: a scale other than 1 turns it off and applies
+    /// `g * scale` before every substep.
     float gravityScale = 1.0f;
-    /// A kinematic body moves by the velocity it was given, the way a Jolt one
-    /// does; PhysX moves a kinematic body only to a target, set every substep.
+    /// A kinematic body moves by its velocity, as in Jolt; PhysX needs a target each substep.
     physx::PxVec3 kinematicVelocity{0.0f};
     bool hasKinematicVelocity = false;
 };
@@ -78,13 +62,12 @@ struct Character {
     bool ownGravity = false;
     float pushForce = 0.0f;
     float mass = 70.0f;
-    /** The actors it touched after its last move, so a meeting is told once, not every move it lasts. */
+    /** Actors touched after the last move, so a meeting is reported once. */
     std::vector<const physx::PxRigidActor*> touching;
-    std::unique_ptr<Body> body;  // the kinematic actor's record, so hits name the entity
+    std::unique_ptr<Body> body;  // So hits on the kinematic actor name the entity.
 };
 
-/// Which PxJoint an entity's component made, so a motor or a reading knows what
-/// it is holding without RTTI.
+/// The PxJoint's kind, since the module has no RTTI.
 enum class JointKind : uint8_t { Point, Hinge, Slider, Distance, Fixed, SwingTwist, SixDOF };
 
 struct Joint {
@@ -107,18 +90,15 @@ struct World {
     uint32_t nextCharacterId = 1;
 
     std::unordered_map<uint32_t, Joint> joints;
-    /// Materials keyed by (friction, restitution): a scene of a thousand crates
-    /// shares one.
+    /// Keyed by (friction, restitution), so identical bodies share one material.
     std::unordered_map<uint64_t, physx::PxMaterial*> materials;
 
     std::vector<float> transformBuffer;
     std::vector<float> queryBuffer;
     std::vector<float> contactEnterBuffer;
-    /** One closing speed for each contact in contactEnterBuffer. */
     std::vector<float> contactEnterSpeedBuffer;
-    /** One meeting mass, in kilograms, for each contact in contactEnterBuffer. */
     std::vector<float> contactEnterMassBuffer;
-    /** What characters ran into, ten floats a meeting; read after the step, emptied by the next step's first move. */
+    /** Ten floats per meeting; read after the step, emptied by the next step's first move. */
     std::vector<float> characterHitBuffer;
     bool characterHitsStale = false;
     std::vector<float> contactExitBuffer;
@@ -143,7 +123,7 @@ physx::PxPhysics& physics();
 /// Friction 0.6, no bounce: the default physics material.
 physx::PxMaterial* defaultMaterial();
 
-/// The entity an actor speaks for, or 0.
+/// 0 when no entity claims the actor.
 inline uint32_t entityOf(const physx::PxActor* actor) {
     if (actor == nullptr || actor->userData == nullptr) return 0;
     return static_cast<const Body*>(actor->userData)->entity;

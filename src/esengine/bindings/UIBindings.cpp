@@ -3,11 +3,6 @@
 /**
  * @file    UIBindings.cpp
  * @brief   Implements the UI entry points (see UIBindings.hpp).
- * @details Moved out of WebSDKEntry.cpp, which is the emscripten ENTRY point:
- *          these implementations only ever needed the active context and the
- *          registry, so keeping them there made them web-only for no reason. As
- *          their own TU they compile for a native build too, and the generated
- *          QuickJS wrappers call the same code embind registers.
  */
 #include "UIBindings.hpp"
 #include "../renderer/plugins/UIElementPlugin.hpp"
@@ -105,8 +100,6 @@ u32 uiHitTest_pickResultInWorld(ecs::Registry& registry, u32 index) {
     return ctx().require<ecs::UISystem>().pickResult(registry, index);
 }
 
-// Resolved (Yoga-pass) pixel size of a UI node, for the editor's selection outline.
-// The node's world box is this size, pivot-centered on its Transform.
 f32 uiNode_computedWidth(ecs::Registry& r, u32 e) {
     auto* n = r.tryGet<ecs::UINode>(Entity::fromRaw(e));
     return n ? n->computed_size_.x : 0.0f;
@@ -125,17 +118,13 @@ void uiRenderOrder_update(ecs::Registry& registry) {
     ctx().require<ecs::UISystem>().updateRenderOrder(registry, UIElementPlugin::UI_BASE_LAYER);
 }
 
-// The SDF text path (TS) reads an entity's UI
-// draw order so glyph quads interleave with UI quads. uiRenderOrderUpdate
-// assigns uiOrder to every UIVisual in the UI tree (text nodes carry a
-// visualType=None UIVisual purely to be ordered). -1 = not a UI node.
+// Text nodes carry a visualType=None UIVisual only so they get a uiOrder.
 i32 ui_getRenderOrder(ecs::Registry& registry, u32 entity) {
     auto* ui = registry.tryGet<ecs::UIVisual>(Entity::fromRaw(entity));
     return ui ? ui->uiOrder : -1;
 }
 
-// Same walk, same reason: the text path submits its own draws, so it has to carry
-// the owning Canvas' culling bit itself. 0 = not a UI node, drawn by every camera.
+// The text path submits its own draws, so it carries the Canvas' culling bit itself.
 u32 ui_getCullBit(ecs::Registry& registry, u32 entity) {
     auto* ui = registry.tryGet<ecs::UIVisual>(Entity::fromRaw(entity));
     return ui ? ui->uiCullBit : 0u;
@@ -146,16 +135,11 @@ bool ui_isScreenDomain(ecs::Registry& registry, u32 entity) {
     return ui && ui->isScreenDomain(registry, entity);
 }
 
-// UINode (CSS box) computed size — its internal computed_size_ is not
-// embind-readable, so expose it for TS uiHelpers.
 bool getUINodeHiddenInTree(ecs::Registry& registry, u32 entity) {
     auto* node = registry.tryGet<ecs::UINode>(Entity::fromRaw(entity));
     return node && node->hidden_in_tree_;
 }
 
-// Subtree opacity / pointer gate, resolved by the layout pass. Same reason as
-// the hidden bit: computed state is not embind-readable, and the TS text
-// renderer + input router need it to behave like the C++ visuals do.
 f32 getUINodeAlphaInTree(ecs::Registry& registry, u32 entity) {
     auto* node = registry.tryGet<ecs::UINode>(Entity::fromRaw(entity));
     return (node ? node->alpha_in_tree_ : 1.0f) * ecs::GroupOpacityLookup(registry).of(Entity::fromRaw(entity));

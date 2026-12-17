@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    WebSDKEntry.cpp
- * @brief   ESEngine Web SDK entry point with rendering support
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The web SDK entry point: embind registrations and the browser platform boundary.
  */
 
 
@@ -77,29 +71,22 @@ static_assert(sizeof(void*) == 4, "EM_JS pointer passing assumes wasm32 (4-byte 
 namespace esengine {
 
 static EngineContext& legacyCtx() { return EngineContext::instance(); }
-// Single source of truth for the active context lives in activeCtx()
-// (ActiveContext.hpp), which now carries the headless fallback uniformly — so
-// this is just the file-local short alias, identical to every other binding's.
 static EstellaContext& ctx() { return activeCtx(); }
 
 #define g_initialized (ctx().state().initialized)
 #define g_resourceManager (ctx().tryGet<resource::ResourceManager>())
 #define g_renderContext (ctx().tryGet<RenderContext>())
 
-// Bytes malloc has handed out and not got back, for the resource census. The
-// reserved heap size cannot answer this: emscripten's heap only grows, so a leak
-// hides until it crosses a growth step. This is exact, and it falls on free.
+// Live malloc bytes, for the resource census. The heap size cannot answer this:
+// emscripten's heap only grows, so a leak hides until a growth step.
 f64 es_getMallocBytes() {
     const struct mallinfo mi = mallinfo();
     return static_cast<f64>(static_cast<u32>(mi.uordblks));
 }
 
-// Cook-time introspection: assembles both GLSL stages exactly as the runtime would
-// (same parser + injected headers), plus the reflection a GLSL→WGSL converter needs
-// (texture params → sampler units). The export cook feeds the assembled stages through
-// glslang+naga and appends the result as `#pragma vertex|fragment wgsl full` twins,
-// so twin-less user .esshader assets run on WebGPU (REARCH_WGSL Phase 4). Runs under
-// plain Node (the web glue loads there), so the cook needs no browser context.
+// Cook-time: assembles both GLSL stages as the runtime would, plus the sampler-unit
+// reflection, so the export cook can derive WGSL twins for twin-less .esshader assets.
+// Runs under plain Node, with no browser context.
 emscripten::val esshader_cookInfo(const std::string& source, const std::string& featuresCsv) {
     emscripten::val out = emscripten::val::object();
     resource::ParsedShader parsed = resource::ShaderParser::parse(source);
@@ -121,9 +108,8 @@ emscripten::val esshader_cookInfo(const std::string& source, const std::string& 
     out.set("hasWgslFragment", parsed.wgslStages.count(resource::ShaderStage::Fragment) != 0);
     out.set("hasSwitches", !parsed.switches.empty());
     out.set("canonicalVaryings", resource::ShaderParser::canonicalVaryingsWGSL(parsed));
-    // The switch/feature NAMES, so a cook can enumerate the permutations it has
-    // to emit a twin for — WGSL resolves them at assembly time (preprocessConditionals),
-    // which needs every branch present in the body.
+    // The switch names, so a cook can enumerate the permutations that need a twin:
+    // WGSL resolves them at assembly time.
     emscripten::val switches = emscripten::val::array();
     u32 switchCount = 0;
     for (const auto& s : parsed.switches) switches.set(switchCount++, s.name);
@@ -134,8 +120,8 @@ emscripten::val esshader_cookInfo(const std::string& source, const std::string& 
     out.set("features", featureNames);
     out.set("vertGlsl", vert);
     out.set("fragGlsl", frag);
-    // The fragment stage WebGPU compiles, where the source carries its WGSL (a twin written or derived): what counts against a
-    // stage's texture limit there (tools/check-texture-budget.mjs), since the WGSL header declares textures of its own.
+    // The WGSL fragment stage counts against the texture limit (tools/check-texture-budget.mjs),
+    // since the WGSL header declares textures of its own.
     if (parsed.wgslStages.count(resource::ShaderStage::Fragment) != 0) {
         out.set("fragWgsl", resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Fragment, "", features,
                                                                    resource::ShaderTargetLanguage::WGSL));
@@ -154,9 +140,8 @@ emscripten::val esshader_cookInfo(const std::string& source, const std::string& 
     return out;
 }
 
-// Build provenance signature — kept self-contained (not via the umbrella
-// header) so the literal is guaranteed to land in this translation unit and
-// survive in the shipped binary. Emitted once at init as an origin marker.
+// Defined here, not via a header, so the literal lands in this TU and survives in
+// the shipped binary.
 static constexpr const char* kEstellaBuildProvenance =
     "estella-build:9abbd5b4-06f3-47df-b968-826763c6879a";
 
@@ -200,9 +185,7 @@ bool initRendererInternal(const char* canvasSelector) {
 #ifdef ES_ENABLE_WEBGPU
 EM_JS_DEPS(estella_webgpu_replacement, "$WebGPU");
 
-// The page's replacement GPUDevice, as a WGPUDevice. Imported rather than read
-// through emscripten_webgpu_get_device, which caches the FIRST device and would
-// hand back the dead one forever.
+// Not emscripten_webgpu_get_device: it caches the first device and would return the dead one.
 EM_JS(uintptr_t, es_takePendingWebGPUDevice, (), {
     var device = Module['pendingWebGPUDevice'];
     if (!device) return 0;
@@ -211,12 +194,9 @@ EM_JS(uintptr_t, es_takePendingWebGPUDevice, (), {
 });
 #endif
 
-// The WebGPU mirror of initRendererInternal — the same platform boundary,
-// injecting the backend instead of a GL context handle. The page acquires the
-// GPUDevice asynchronously (navigator.gpu) BEFORE instantiating the module and
-// hands it over via Module.preinitializedWebGPUDevice; the wasm side stays
-// fully synchronous. @p width/@p height size the canvas swapchain (the SDK
-// passes the canvas backing size it already manages).
+// The WebGPU mirror of initRendererInternal. The page acquires the GPUDevice before
+// instantiating the module and hands it over via Module.preinitializedWebGPUDevice,
+// so the wasm side stays synchronous. @p width/@p height size the canvas swapchain.
 bool initRendererWebGPU(const std::string& canvasSelector, u32 width, u32 height,
                         bool readback, bool preferBGRA) {
 #ifdef ES_ENABLE_WEBGPU
@@ -232,13 +212,11 @@ bool initRendererWebGPU(const std::string& canvasSelector, u32 width, u32 height
     }
     auto device = makeUnique<WebGPUDevice>(raw);
     device->ownDeviceReference();
-    // Before the surface is configured, because the usage is fixed there: a host
-    // that will ask what was drawn (the editor's viewport capture, a pixel gate)
-    // has to say so now.
+    // Before the surface is configured, which fixes its usage: a host that reads back
+    // frames must say so now.
     device->setLateSurfaceAcquire(worker);
     device->setSurfaceReadback(readback);
-    // navigator.gpu.getPreferredCanvasFormat(), as the page reported it: any other
-    // format makes the browser copy the whole frame on every present.
+    // The page's preferred canvas format; any other costs a full-frame copy per present.
     device->setPreferredSurfaceBGRA(preferBGRA);
     if (!device->configureSurface(canvasSelector.c_str(), width, height)) {
         ES_LOG_ERROR("initRendererWebGPU: surface configuration failed for '{}'", canvasSelector);
@@ -457,10 +435,7 @@ std::string deviceLostReport() {
 
 /**
  * @brief Who the device is, as `backend|vendor|renderer|version`.
- * @details Readable while the device is LIVE, which the loss report is not — a
- *          crash report needs the GPU it ran on, and by then the backend cannot
- *          be asked. Pipe-joined: one crossing, and these are driver strings
- *          rather than a schema.
+ * @details Read while the device is live: after a loss the backend cannot be asked.
  */
 std::string deviceIdentity() {
     GfxDevice* device = activeGfxDevice();
@@ -471,10 +446,8 @@ std::string deviceIdentity() {
 }
 
 /**
- * @brief Hands the backend a replacement device the page acquired.
- * @details WebGPU only: a device belongs to whoever created it, so a lost one
- *          can only be replaced from the page. Taken up by the next recovery
- *          attempt, which keeps one order of operations for both backends.
+ * @brief Hands the backend a replacement device the page acquired, for the next recovery.
+ * @details WebGPU only: a device belongs to its creator, so only the page can replace it.
  */
 bool provideReplacementDevice() {
 #ifdef ES_ENABLE_WEBGPU
@@ -496,17 +469,15 @@ bool provideReplacementDevice() {
 bool recoverDevice() {
     GfxDevice* device = activeGfxDevice();
     if (!device || !device->recoverDevice()) return false;
-    // What the render context built from code it builds again; everything else owed has a provider on the other side.
+    // Built-in content is rebuilt here; everything else owed has a provider in the SDK.
     if (auto* context = g_renderContext) context->restoreBuiltinContent();
     return true;
 }
 
 /**
  * @brief Reports a loss the page observed.
- * @details The browser tells JS, not wasm: `webglcontextlost` fires on the
- *          canvas element and a GPUDevice resolves its `lost` promise. Both
- *          arrive here so the C++ device stops submitting on the same frame
- *          rather than after its own next poll.
+ * @details The browser tells JS, not wasm; forwarding it stops the device submitting
+ *          on the same frame rather than after its next poll.
  */
 void notifyDeviceLost(u32 reason, const std::string& message) {
     if (GfxDevice* device = activeGfxDevice()) {
@@ -514,9 +485,7 @@ void notifyDeviceLost(u32 reason, const std::string& message) {
     }
 }
 
-// Runtime glyph atlas: a Canvas2D-rasterized alpha bitmap to a signed distance
-// field. Both buffers are caller-allocated in WASM linear memory and are
-// width*height. Under the text flag, because the generator it calls is.
+// Alpha bitmap to signed distance field; both caller-allocated buffers are width*height.
 #ifdef ES_ENABLE_BITMAP_TEXT
 void web_sdfFromAlpha(uintptr_t alphaPtr, uintptr_t outPtr, u32 width, u32 height, f32 spread) {
     const u64 pixels = static_cast<u64>(width) * height;
@@ -537,18 +506,12 @@ EMSCRIPTEN_BINDINGS(esengine_layout_epoch) {
     emscripten::function("registryLayoutEpoch", &esengine::registryLayoutEpoch);
 }
 
-// Engine instancing: expose EstellaContext as
-// a JS-newable instance + an explicit active-context setter, so the editor can
-// own / create / destroy isolated engine contexts rather than every App being
-// hard-bound to the process singleton (EngineContext::instance()). PURE ADDITION
-// — the existing initRenderer paths are untouched until N3 routes through these.
-// JS owns the instance (new module.EstellaContext() ... ctx.delete()), exactly
-// like new module.Registry().
+// EstellaContext as a JS-owned instance plus an active-context setter, so the editor
+// can own isolated engine contexts instead of the process default.
 EMSCRIPTEN_BINDINGS(esengine_context) {
     emscripten::class_<esengine::EstellaContext>("EstellaContext")
         .constructor<>()
-        // The WebGL overload — JS hands over a context handle. The
-        // device-injection overload is C++-side only (harnesses/backends).
+        // The WebGL overload; the device-injection overload is C++-only.
         .function("init", emscripten::select_overload<bool(int)>(&esengine::EstellaContext::init))
         .function("shutdown", &esengine::EstellaContext::shutdown)
         .function("isInitialized", &esengine::EstellaContext::isInitialized);
@@ -627,8 +590,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
 #endif
         ;
 
-    // Every skeletal runtime is a side module; this is the one door their posed
-    // geometry comes through, so it belongs to neither of their build flags.
+    // Skeletal runtimes are side modules, so this belongs to neither of their build flags.
     emscripten::function("renderer_submitSkeletalBatchByEntity", ES_RENDER_BIND(renderer_submitSkeletalBatchByEntity));
     emscripten::function("renderer_submitSkeletalBatchByEntityEx", ES_RENDER_BIND(renderer_submitSkeletalBatchByEntityEx));
     emscripten::function("renderer_entityVisibleToCamera", ES_RENDER_BIND(renderer_entityVisibleToCamera));
@@ -763,8 +725,6 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
 #endif
 
 #ifdef ES_ENABLE_TILEMAP
-    // Tilemaps registered here with every other binding, from the same
-    // TilemapBindings.hpp declarations the native wrappers are generated from.
     emscripten::function("tilemap_initLayer", ES_RENDER_BIND(tilemap_initLayer));
     emscripten::function("tilemap_initLayerInWorld", ES_RENDER_BIND(tilemap_initLayerInWorld));
     emscripten::function("tilemap_initInfinite", ES_RENDER_BIND(tilemap_initInfinite));
@@ -862,9 +822,8 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
 #ifdef ES_ENABLE_PARTICLES
 #endif
     emscripten::function("renderer_updateTransforms", ES_RENDER_BIND(renderer_updateTransforms));
-    // The address of the composition's staleness counter, so a producer on the
-    // JS side stores into linear memory instead of calling across it. Measured:
-    // the store is below noise, the call nearly doubles a Transform write.
+    // JS producers store into this counter instead of calling across: a call nearly
+    // doubles a Transform write's cost.
     emscripten::function("transform_epochAddress", emscripten::optional_override([]() -> uintptr_t {
         return reinterpret_cast<uintptr_t>(&esengine::ecs::transformMutationEpoch());
     }));
@@ -882,9 +841,8 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
                 ts->setChangeTracking(on);
             }
         }));
-    // What every composition since the last acknowledgement changed: the entities
-    // as an address into linear memory, because a JS array of a hundred thousand
-    // handles would cost more than the walk that found them.
+    // The changed entities since the last acknowledgement, as a linear-memory address:
+    // a large JS array would cost more than the walk.
     emscripten::function("transform_compositionChanges", emscripten::optional_override(
         []() -> emscripten::val {
             static_assert(sizeof(esengine::Entity) == sizeof(esengine::u32),
@@ -1100,8 +1058,6 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_getSnapshotWidth", ES_RENDER_BIND(renderer_getSnapshotWidth));
     emscripten::function("renderer_getSnapshotHeight", ES_RENDER_BIND(renderer_getSnapshotHeight));
     emscripten::function("renderer_renderMaterialPreview", ES_RENDER_BIND(renderer_renderMaterialPreview));
-    // Skeletal previews. Every one names its handle — there is no current preview
-    // and no begin/end pair, so two of them cannot reach each other.
     emscripten::function("renderer_createSkeletalPreview", ES_RENDER_BIND(renderer_createSkeletalPreview));
     emscripten::function("renderer_submitSkeletalPreviewBatch", ES_RENDER_BIND(renderer_submitSkeletalPreviewBatch));
     emscripten::function("renderer_submitSkeletalPreviewBatchEx", ES_RENDER_BIND(renderer_submitSkeletalPreviewBatchEx));
@@ -1152,8 +1108,6 @@ EMSCRIPTEN_BINDINGS(esengine_ui_systems) {
     emscripten::function("transform_update", &esengine::transform_update);
     emscripten::function("transform_copyFlatRenderMatrix", &esengine::transform_copyFlatRenderMatrix);
 
-    // Tweens (AnimationBindings.hpp) — the same declarations the native
-    // wrappers are generated from.
     emscripten::function("anim_createTween", &esengine::anim_createTween);
     emscripten::function("anim_cancelTween", &esengine::anim_cancelTween);
     emscripten::function("anim_cancelAllTweens", &esengine::anim_cancelAllTweens);

@@ -38,9 +38,8 @@ void initLayer(tilemap::TilemapSystem& map, u32 entity, u32 width, u32 height,
 void initInfinite(tilemap::TilemapSystem& map, u32 entity, f32 tileWidth, f32 tileHeight) {
     auto e = Entity::fromRaw(entity);
     if (e == INVALID_ENTITY) return;
-    // Idempotent for the chunk store, but always reconcile the tile size: the scene
-    // loader's importChunks auto-creates the layer with a placeholder size before the
-    // sync knows the component's cellSize, and the renderer derives UVs from tile_width.
+    // Always reconcile the tile size: importChunks may have created the layer with a
+    // placeholder size, and the renderer derives UVs from tile_width.
     if (auto* layer = map.getLayerDataMut(e)) {
         layer->tile_width = tileWidth;
         layer->tile_height = tileHeight;
@@ -87,8 +86,7 @@ void setTiles(tilemap::TilemapSystem& map, u32 entity, uintptr_t tilesPtr, u32 c
 // [first_id | tile_count << 16 | use_layer_atlas << 31, textureHandle, columns, margin, spacing, extrude].
 // Empty table reverts the layer to its single tileset.
 void setTilesets(tilemap::TilemapSystem& map, u32 entity, uintptr_t dataPtr, u32 count) {
-    // The SDK's TILESET_SLOT_STRIDE. No generator spans this boundary, so the
-    // field list above is the contract and this number is the other half of it.
+    // Must match the SDK's TILESET_SLOT_STRIDE; nothing generates either side.
     constexpr u32 SLOT_STRIDE = 6;
     auto e = Entity::fromRaw(entity);
     if (e == INVALID_ENTITY || !map.hasLayer(e)) return;
@@ -180,9 +178,7 @@ void setOriginEntity(tilemap::TilemapSystem& map, u32 layerKey, u32 originEntity
 
 // --- Chunk serialization ---
 
-// Base64 encoding uses the URL-safe alphabet (`-` / `_` instead of `+` / `/`)
-// so the output embeds cleanly in JSON scene files without escaping and can
-// also survive a ?query= parameter if anyone ever serves scenes over HTTP.
+// URL-safe alphabet, so the output embeds in JSON scene files without escaping.
 constexpr const char* kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 std::string base64Encode(const u8* data, usize len) {
@@ -246,15 +242,9 @@ bool base64Decode(std::string_view in, std::vector<u8>& out) {
     return true;
 }
 
-// Exports every non-empty chunk of `entity` as a single base64-encoded
-// blob. Layout (all little-endian):
-//   u32 magic = 'TMAP'
-//   u16 chunkSize, idMask, flipH, flipV, flipD, reserved(0)
-//   u32 chunkCount
-//   repeated for each chunk:
-//     i32 chunkX, i32 chunkY
-//     u16 tiles[chunkSize * chunkSize]
-// Non-empty chunks are stored in row-major coordinate order.
+// Every non-empty chunk of `entity` as one little-endian base64 blob: u32 'TMAP'; u16 chunkSize, idMask, flipH,
+// flipV, flipD, 0; u32 chunkCount; then per chunk i32 chunkX, i32 chunkY, u16 tiles[chunkSize * chunkSize].
+// Chunks are stored in row-major coordinate order.
 std::string exportChunks(tilemap::TilemapSystem& map, u32 entity) {
     auto e = Entity::fromRaw(entity);
     const auto* layer = map.getLayerData(e);

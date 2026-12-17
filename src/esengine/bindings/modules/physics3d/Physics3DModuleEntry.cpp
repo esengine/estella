@@ -2,17 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Physics3DModuleEntry.cpp
- * @brief   The 3D physics side module's entry points.
- * @details One world, built on demand and stepped by the SDK — the same shape as
- *          the 2D module beside it, because the SDK drives both the same way. What
- *          differs is only what a body is: a shape in space with an orientation,
- *          rather than a shape in a plane with an angle.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The 3D physics side module's entry points: one world, built and stepped by the SDK.
  */
 #include "./Physics3DBindings.hpp"
 #include "./Physics3DContext.hpp"
@@ -69,13 +59,11 @@ namespace {
 
 Context& g() { return esengine::physics3d::ctx(); }
 
-/// The temp allocator's arena. A step borrows from it and gives it all back, so
-/// this is a ceiling on one step's working set rather than a running cost.
+/// A ceiling on one step's working set; a step gives it all back.
 constexpr JPH::uint TEMP_ARENA_BYTES = 8 * 1024 * 1024;
 
-/// Character ids and body ids are both small integers and share one owner map, so
-/// a character's key is tagged apart. Bodies never reach this bit: Jolt packs a
-/// BodyID's index into the low 23.
+/// Character and body ids share one owner map, so a character's key is tagged.
+/// Bodies never reach this bit: Jolt packs a BodyID's index into the low 23.
 constexpr uint32_t CHARACTER_ID_TAG = 0x80000000u;
 
 EMotionType motionTypeOf(int value) {
@@ -90,9 +78,7 @@ ObjectLayer layerOf(EMotionType motion, uint32_t layer) {
     return esengine::physics3d::Layers::of(layer, motion != EMotionType::Static);
 }
 
-/// What a body is beyond its shape: how it answers to gravity, how it slows, and
-/// whether the solver may turn it. Passed as one record because every add takes
-/// the same set and a fourth positional float each would be unreadable.
+/// Gravity, damping and rotation lock, shared by every add.
 struct BodyMotion {
     int motion = 0;
     float gravityScale = 1.0f;
@@ -103,20 +89,16 @@ struct BodyMotion {
     int continuous = 0;
 };
 
-/// The entity a body speaks for, or 0 when nothing claims it.
+/// 0 when nothing claims the body.
 uint32_t entityOfBody(const BodyID& id) {
     auto found = g().entityOf.find(id.GetIndexAndSequenceNumber());
     return found == g().entityOf.end() ? 0u : found->second;
 }
 
 /**
- * Records what touched what. Jolt calls this with every body locked, so it reads
- * only its own tables and the geometry it is handed — never the world.
- *
- * On a device the step runs on several threads and Jolt calls this from any of
- * them at once: what it writes is written under a lock, and in no particular
- * order, which {@link sortContactEvents} puts right after the step. What it reads
- * (who owns a body, which bodies are sensors) changes only between steps.
+ * Jolt calls this with every body locked, so it reads only its own tables and the
+ * given geometry. On a device it runs on several threads at once: writes go under a
+ * lock in any order, which sortContactEvents fixes after the step.
  */
 class ContactRecorder final : public ContactListener {
 public:
@@ -132,8 +114,7 @@ public:
         const bool aIsSensor = g().sensorBodies.count(a) != 0;
         const bool bIsSensor = g().sensorBodies.count(b) != 0;
         if (aIsSensor || bIsSensor) {
-            // The sensor is named first, so a listener never has to work out
-            // which of the two it subscribed to.
+            // The sensor is named first, so a listener knows which side it subscribed to.
             g().sensorEnterBuffer.push_back(static_cast<float>(aIsSensor ? entityA : entityB));
             g().sensorEnterBuffer.push_back(static_cast<float>(aIsSensor ? entityB : entityA));
             return;
@@ -146,11 +127,11 @@ public:
             static_cast<float>(point.GetX()), static_cast<float>(point.GetY()),
             static_cast<float>(point.GetZ()),
         });
-        // Read before the solver has answered the contact: what the two were doing as they met. The normal points from
-        // the first into the second, so the first closing on the second is a positive speed.
+        // Read before the solver responds. The normal points from the first into the second,
+        // so closing is a positive speed.
         const Vec3 closing = body1.GetPointVelocity(point) - body2.GetPointVelocity(point);
         g().contactEnterSpeedBuffer.push_back(closing.Dot(normal));
-        // A static or kinematic body is pushed by nothing: it gives no inverse mass to the meeting.
+        // A static or kinematic body contributes no inverse mass.
         const auto inverse = [](const Body& body) { return body.IsDynamic() ? body.GetMotionProperties()->GetInverseMass() : 0.0f; };
         const float both = inverse(body1) + inverse(body2);
         g().contactEnterMassBuffer.push_back(both > 0.0f ? 1.0f / both : std::numeric_limits<float>::infinity());
@@ -208,11 +189,8 @@ void sortRecords(std::vector<float>& records, std::vector<float>* follower1 = nu
 }
 
 /**
- * Puts a step's contact events in one order: by the entities met, then by where.
- * The threads of a step report them in whatever order they finish, so without
- * this two runs of the same world told a game of the same meetings in a different
- * order. The web, on one thread, is sorted the same way, so the order is one rule
- * everywhere.
+ * Orders a step's contact events by entities, then position: threads report them in
+ * finishing order. The single-threaded web build sorts the same way.
  */
 void sortContactEvents() {
     sortRecords<8>(g().contactEnterBuffer, &g().contactEnterSpeedBuffer, &g().contactEnterMassBuffer);
@@ -222,18 +200,15 @@ void sortContactEvents() {
 }
 
 /**
- * The job system a step runs on. On a device: a pool of the cores beside the
- * game's and the render's, at most four, as the 2D world's (PhysicsTaskPool.cpp);
- * with fewer than two to give, the calling thread alone. Jolt's step answers the
- * same whatever the number of threads; only the order its listener hears in
- * changes, and that is sorted. `ESTELLA_PHYSICS3D_WORKERS` sets the count, for
- * measuring and for checking that the answer does not move with it.
+ * On a device, the cores beside the game and render threads, at most four, as in
+ * PhysicsTaskPool.cpp; with fewer than two, the calling thread alone. Results do not
+ * depend on the thread count. `ESTELLA_PHYSICS3D_WORKERS` overrides it for measuring.
  */
 JobSystem* makeJobSystem() {
 #ifndef __EMSCRIPTEN__
     int workers = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 2, 0, 4);
     if (const char* forced = std::getenv("ESTELLA_PHYSICS3D_WORKERS")) workers = std::max(0, std::atoi(forced));
-    // The calling thread works too, while it waits for the step: the pool is the others.
+    // The calling thread works while it waits, so the pool is one smaller.
     if (workers >= 2) return new JobSystemThreadPool(cMaxPhysicsJobs, cMaxPhysicsBarriers, workers - 1);
 #endif
     return new JobSystemSingleThreaded(cMaxPhysicsJobs);
@@ -244,16 +219,14 @@ ContactRecorder& recorder() {
     return instance;
 }
 
-/// Register a shape as a body, and remember which entity it speaks for.
 uint32_t addBody(uint32_t entity, const Ref<Shape>& shape, float px, float py, float pz,
                  float qx, float qy, float qz, float qw, const BodyMotion& how,
                  float friction, float restitution, int isSensor,
                  float cx = 0.0f, float cy = 0.0f, float cz = 0.0f, float mass = 0.0f) {
     if (!g().isValid()) return 0;
-    // A collider off the entity's origin: the shape is carried by a translated wrapper, so the body (and what a dynamic one rotates about)
-    // stays at the entity.
+    // An offset collider goes in a translated wrapper, so the body and its pivot stay at the entity.
     Ref<Shape> placed = shape;
-    // `> 0` is false for NaN too, so a caller that leaves the offset off gets a body at the origin.
+    // `> 0` is false for NaN, so an omitted offset means none.
     if (cx * cx + cy * cy + cz * cz > 0.0f) {
         const ShapeSettings::ShapeResult r = RotatedTranslatedShapeSettings(Vec3(cx, cy, cz), Quat::sIdentity(), shape).Create();
         if (r.IsValid()) placed = r.Get();
@@ -271,14 +244,11 @@ uint32_t addBody(uint32_t entity, const Ref<Shape>& shape, float px, float py, f
         settings.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
         settings.mMassPropertiesOverride.mMass = mass;
     }
-    // What keeps a character upright: the solver may move it and never turn it.
     if (how.fixedRotation != 0) {
         settings.mAllowedDOFs = EAllowedDOFs::TranslationX | EAllowedDOFs::TranslationY
                               | EAllowedDOFs::TranslationZ;
     }
-    // Discrete collision only asks where a body IS at the end of a step, so
-    // anything that crosses more than its own thickness in one step arrives on the
-    // far side of a wall having never touched it.
+    // Discrete collision lets a body crossing more than its thickness per step tunnel through walls.
     if (how.continuous != 0) settings.mMotionQuality = EMotionQuality::LinearCast;
     BodyInterface& bodies = g().system->GetBodyInterface();
     const BodyID id = bodies.CreateAndAddBody(
@@ -300,8 +270,7 @@ EMSCRIPTEN_KEEPALIVE
 void physics3d_init(float gx, float gy, float gz, uint32_t maxBodies) {
     if (g().isValid()) return;
     RegisterDefaultAllocator();
-    // Factory and type registry are process-wide, so a world built after a
-    // shutdown must not register them twice.
+    // Factory and type registry are process-wide: register them once.
     if (Factory::sInstance == nullptr) {
         Factory::sInstance = new Factory();
         RegisterTypes();
@@ -338,19 +307,13 @@ void physics3d_shutdown() {
     g().entityOf.clear();
     g().transformBuffer.clear();
     g().queryBuffer.clear();
-    // Factory/RegisterTypes are deliberately left standing: they are process-wide
-    // and a second world would only re-register the same types.
+    // Factory and types stay registered for the next world.
 }
 
 EMSCRIPTEN_KEEPALIVE
 int physics3d_isReady() { return g().isValid() ? 1 : 0; }
 
-/**
- * @brief Declares which layers layer `layer` collides with.
- * @details Both sides must agree, so a body only meets another when each names
- *          the other — one of them saying no is enough to keep them apart. Set
- *          before bodies are registered: an ObjectLayer is fixed at creation.
- */
+/** Both sides must agree. Set before bodies are registered: an ObjectLayer is fixed at creation. */
 EMSCRIPTEN_KEEPALIVE
 void physics3d_setLayerMask(uint32_t layer, uint32_t mask) {
     if (layer < esengine::physics3d::Layers::COUNT) {
@@ -362,8 +325,7 @@ EMSCRIPTEN_KEEPALIVE
 void physics3d_setSolver(int velocityIterations, int positionIterations, int allowSleep,
                          float bounceThreshold) {
     if (!g().isValid()) return;
-    // From Jolt's own defaults, not from what is set now: 0 means "Jolt's value", so a
-    // setting cleared after being changed goes back rather than staying where it was.
+    // Start from Jolt's defaults, so a setting cleared to 0 returns to Jolt's value.
     const PhysicsSettings jolt;
     PhysicsSettings settings = g().system->GetPhysicsSettings();
     settings.mNumVelocitySteps = velocityIterations > 0 ? static_cast<JPH::uint>(velocityIterations) : jolt.mNumVelocitySteps;
@@ -373,15 +335,13 @@ void physics3d_setSolver(int velocityIterations, int positionIterations, int all
     g().system->SetPhysicsSettings(settings);
 }
 
-/// Advance the world, then refill the transform buffer with every active body.
 EMSCRIPTEN_KEEPALIVE
 void physics3d_step(float dt, int collisionSteps) {
     if (!g().isValid() || dt <= 0.0f) return;
-    // No character moved this step: what the last one met has been read, and is not told again.
+    // The last step's character hits have been read.
     if (g().characterHitsStale) g().characterHitBuffer.clear();
     g().solverStep = dt / static_cast<float>(std::max(collisionSteps, 1));
-    // Cleared before the step, not after: the listener fires DURING Update, and a
-    // buffer emptied afterwards would publish nothing.
+    // Cleared before the step: the listener fires during Update.
     g().contactEnterBuffer.clear();
     g().contactEnterSpeedBuffer.clear();
     g().contactEnterMassBuffer.clear();
@@ -393,8 +353,7 @@ void physics3d_step(float dt, int collisionSteps) {
 
     BodyIDVector active;
     g().system->GetActiveBodies(EBodyType::RigidBody, active);
-    // In the order of their ids, not of activation: the threads of a step wake bodies in whatever order they get to them, and
-    // the same world on four threads listed its bodies in a different order every run.
+    // In id order: threads activate bodies in arbitrary order.
     std::sort(active.begin(), active.end(),
               [](const BodyID& a, const BodyID& b) { return a.GetIndexAndSequenceNumber() < b.GetIndexAndSequenceNumber(); });
     const BodyInterface& bodies = g().system->GetBodyInterfaceNoLock();
@@ -419,8 +378,7 @@ void physics3d_step(float dt, int collisionSteps) {
     g().characterHitsStale = true;
 }
 
-/// Rebuild the broad-phase tree. Worth calling once after the static geometry of a
-/// level is in, and never per frame.
+/// Rebuilds the broad-phase tree: once after a level's static geometry is in, never per frame.
 EMSCRIPTEN_KEEPALIVE
 void physics3d_optimize() {
     if (g().isValid()) g().system->OptimizeBroadPhase();
@@ -490,8 +448,7 @@ uint32_t physics3d_addSphere(uint32_t entity, float radius,
                    friction, restitution, isSensor, cx, cy, cz);
 }
 
-/// `halfHeight` is the cylinder half-height, so the capsule is `2*halfHeight + 2*radius`
-/// tall — the same convention CapsuleCollider2D uses in 2D.
+/// The capsule is `2*halfHeight + 2*radius` tall, as CapsuleCollider2D.
 EMSCRIPTEN_KEEPALIVE
 uint32_t physics3d_addCapsule(uint32_t entity, float radius, float halfHeight,
                               float px, float py, float pz,
@@ -507,11 +464,7 @@ uint32_t physics3d_addCapsule(uint32_t entity, float radius, float halfHeight,
 }
 
 /**
- * @brief Registers imported geometry as a collider.
- * @details Triangles rather than a shape: the `.esmesh` format belongs to the
- *          asset layer, which hands over positions it has already extracted and
- *          scaled. A mesh collider is always STATIC — Jolt cannot give a triangle
- *          soup an inertia tensor, so there is nothing for a solver to push.
+ * Always static: Jolt cannot give a triangle soup an inertia tensor.
  * @param vertexPtr `vertexCount * 3` floats, in metres, in the body's own space.
  * @param indexPtr `indexCount` uint32 indices; must be a triangle list.
  */
@@ -536,7 +489,7 @@ uint32_t physics3d_addMeshBody(uint32_t entity, uintptr_t vertexPtr, uint32_t ve
     for (uint32_t i = 0; i + 2 < indexCount; i += 3) {
         if (indices[i] >= vertexCount || indices[i + 1] >= vertexCount
             || indices[i + 2] >= vertexCount) {
-            return 0;  // an index past the vertices would read whatever follows them
+            return 0;
         }
         triangles.push_back(IndexedTriangle(indices[i], indices[i + 1], indices[i + 2], 0));
     }
@@ -550,10 +503,7 @@ uint32_t physics3d_addMeshBody(uint32_t entity, uintptr_t vertexPtr, uint32_t ve
 }
 
 /**
- * @brief Registers the convex hull of imported geometry as a collider.
- * @details The hull is what makes imported geometry usable as a DYNAMIC body:
- *          Jolt cannot give a triangle soup an inertia tensor, so a mesh collider
- *          is scenery whatever its RigidBody3D says.
+ * The hull is how imported geometry becomes a dynamic body; a mesh collider is always static.
  * @param vertexPtr `vertexCount * 3` floats, in metres, in the body's own space.
  */
 EMSCRIPTEN_KEEPALIVE
@@ -564,7 +514,6 @@ uint32_t physics3d_addConvexBody(uint32_t entity, uintptr_t vertexPtr, uint32_t 
                                  float angularDamping, int fixedRotation, uint32_t layer,
                                  int continuous, float friction, float restitution,
                                  int isSensor) {
-    // Three points are a triangle and enclose nothing; a hull needs a volume.
     if (!g().isValid() || vertexCount < 4) return 0;
     const float* positions = reinterpret_cast<const float*>(vertexPtr);
     if (positions == nullptr) return 0;
@@ -577,8 +526,7 @@ uint32_t physics3d_addConvexBody(uint32_t entity, uintptr_t vertexPtr, uint32_t 
     ConvexHullShapeSettings settings(points);
     settings.SetEmbedded();
     ShapeSettings::ShapeResult shape = settings.Create();
-    // Degenerate input — every point on a plane, or all of them the same — has no
-    // hull, and a body with no shape is an invisible point that falls forever.
+    // Coplanar or coincident points have no hull; a shapeless body would fall forever.
     if (shape.HasError()) return 0;
     return addBody(entity, shape.Get(), px, py, pz, qx, qy, qz, qw,
                    {motion, gravityScale, linearDamping, angularDamping, fixedRotation, layer,
@@ -618,15 +566,14 @@ void physics3d_setMass(uint32_t bodyId, float mass) {
     const BodyLockWrite lock(g().system->GetBodyLockInterface(), BodyID(bodyId));
     if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return;
     Body& body = lock.GetBody();
-    // The shape's own mass properties, as the density gave them, brought to the mass asked: its inertia comes along.
+    // Scales the density-derived mass properties, inertia included.
     MassProperties props = body.GetShape()->GetMassProperties();
     props.ScaleToMass(mass);
     MotionProperties* motion = body.GetMotionProperties();
     motion->SetMassProperties(motion->GetAllowedDOFs(), props);
 }
 
-/// Writes (px,py,pz, qx,qy,qz,qw, vx,vy,vz) into the query buffer; 0 when the body
-/// is gone. One body's state, for a caller that wants it outside the step readback.
+/// Writes (px,py,pz, qx,qy,qz,qw, vx,vy,vz) into the query buffer; 0 when the body is gone.
 EMSCRIPTEN_KEEPALIVE
 int physics3d_getBodyState(uint32_t bodyId) {
     if (!g().isValid() || bodyId == 0) return 0;
@@ -645,8 +592,7 @@ int physics3d_getBodyState(uint32_t bodyId) {
     return 1;
 }
 
-/// Writes (mass, wx,wy,wz) into the query buffer: the body's mass in kilograms and its angular velocity in radians a
-/// second, world space. 0 when the body is gone or does not move (a static or kinematic body has no mass to push).
+/// Writes (mass kg, world angular velocity rad/s); 0 when the body is gone, static or kinematic.
 EMSCRIPTEN_KEEPALIVE
 int physics3d_getBodyDynamics(uint32_t bodyId) {
     if (!g().isValid() || bodyId == 0) return 0;
@@ -660,12 +606,11 @@ int physics3d_getBodyDynamics(uint32_t bodyId) {
     return 1;
 }
 
-/// A force of (fx, fy, fz) newtons at the world point (px, py, pz), over the next step. It turns the body as well as pushing it,
-/// by as much as the point is off the centre of mass; and it wakes a body that has gone to sleep.
+/// Wakes a sleeping body.
 EMSCRIPTEN_KEEPALIVE
 void physics3d_addForce(uint32_t bodyId, float fx, float fy, float fz, float px, float py, float pz) {
     if (!g().isValid() || bodyId == 0) return;
-    // A point that is not a number is its centre of mass: pushed there, it turns nothing.
+    // A NaN point means the centre of mass.
     if (std::isfinite(px) && std::isfinite(py) && std::isfinite(pz)) g().system->GetBodyInterface().AddForce(BodyID(bodyId), Vec3(fx, fy, fz), RVec3(px, py, pz));
     else g().system->GetBodyInterface().AddForce(BodyID(bodyId), Vec3(fx, fy, fz));
 }
@@ -726,8 +671,8 @@ int physics3d_getBodyMassData(uint32_t bodyId) {
     const float inverseMass = motion->GetInverseMass();
     if (!(inverseMass > 0.0f)) return 0;
     const RVec3 centre = body.GetCenterOfMassPosition();
-    // About the body's own axes, not Jolt's principal ones, which it orders as it likes: a twist about an axis alone
-    // turns it by inverse-inertia along that axis, and the moment is its inverse.
+    // About the body's own axes, not Jolt's principal ones (which it orders freely): the
+    // moment is the inverse of the inverse-inertia along that axis.
     const Mat44 inverse = motion->GetLocalSpaceInverseInertia();
     const auto moment = [](float i) { return i > 0.0f ? 1.0f / i : std::numeric_limits<float>::infinity(); };
     g().queryBuffer = { 1.0f / inverseMass,
@@ -736,7 +681,6 @@ int physics3d_getBodyMassData(uint32_t bodyId) {
     return 1;
 }
 
-/// A torque of (tx, ty, tz) newton metres, over the next step.
 EMSCRIPTEN_KEEPALIVE
 void physics3d_addTorque(uint32_t bodyId, float tx, float ty, float tz) {
     if (!g().isValid() || bodyId == 0) return;
@@ -746,7 +690,6 @@ void physics3d_addTorque(uint32_t bodyId, float tx, float ty, float tz) {
 // Characters
 
 /**
- * @brief Registers a character: an upright capsule swept against the world.
  * @param maxSlope Steepest ground the character can stand on, in radians.
  * @return the character id, or 0 when there is no world.
  */
@@ -759,16 +702,13 @@ uint32_t physics3d_addCharacter(uint32_t entity, float radius, float halfHeight,
     settings->mShape = new CapsuleShape(halfHeight, radius);
     settings->mMaxSlopeAngle = maxSlope;
     settings->mMass = mass;
-    // Nothing gets out of a swept character's way on its own: this is the force
-    // it may spend shoving what it walks into.
+    // The force a swept character may spend shoving what it walks into.
     settings->mMaxStrength = pushForce;
-    // The plane below which contacts do not hold the character up. Without it a
-    // contact anywhere on the capsule — including the top — reads as ground.
+    // Without it a contact anywhere on the capsule, the top included, reads as ground.
     settings->mSupportingVolume = Plane(Vec3::sAxisY(), -radius);
     auto character = std::make_unique<CharacterVirtual>(
         settings, RVec3(px, py, pz), Quat::sIdentity(), g().system);
-    // Every character checks against every other one. Brute force, which is what
-    // Jolt offers and what a crowd of the size a scene authors costs nothing at.
+    // Brute force, Jolt's only option; cheap at authored crowd sizes.
     character->SetCharacterVsCharacterCollision(&g().characterVsCharacter);
     g().characterVsCharacter.Add(character.get());
     const uint32_t id = g().nextCharacterId++;
@@ -790,14 +730,11 @@ void physics3d_removeCharacter(uint32_t characterId) {
 }
 
 /**
- * @brief Moves a character by its velocity for one step.
- * @details ExtendedUpdate is Jolt's own combination of move, stick-to-floor and
- *          walk-stairs: without it a character stops dead at a 10cm step and
- *          launches off the top of every slope it walks down.
- *          Writes (px,py,pz, groundState, nx,ny,nz, vx,vy,vz) to the query buffer.
+ * ExtendedUpdate adds stick-to-floor and walk-stairs: without them a character stops
+ * at a 10 cm step and launches off slopes it walks down.
+ * Writes (px,py,pz, groundState, nx,ny,nz, vx,vy,vz) to the query buffer.
  */
-/// What a character ran into on this move that it was not already touching: told once, with how fast it closed and the
-/// mass it met with, as a contact between bodies is.
+/// New touches on this move only, with closing speed and effective mass as body contacts report them.
 static void noteCharacterMeetings(uint32_t characterId, const CharacterVirtual& character, Vec3Arg velocity) {
     if (g().characterHitsStale) { g().characterHitBuffer.clear(); g().characterHitsStale = false; }
     std::vector<uint32_t>& touching = g().characterTouching[characterId];
@@ -817,7 +754,7 @@ static void noteCharacterMeetings(uint32_t characterId, const CharacterVirtual& 
         }
         const float both = own + other;
         const auto owner = g().entityOf.find(key);
-        // The normal points toward the character: closing on what it met is moving against it.
+        // The normal points toward the character, so closing is moving against it.
         const float closing = -(velocity - contact.mLinearVelocity).Dot(contact.mContactNormal);
         g().characterHitBuffer.insert(g().characterHitBuffer.end(), {
             self == g().entityOf.end() ? 0.0f : static_cast<float>(self->second),
@@ -830,7 +767,7 @@ static void noteCharacterMeetings(uint32_t characterId, const CharacterVirtual& 
     touching.swap(now);
 }
 
-/// How fast along its up a character must be asked to move for it to be a jump or a dive, not "walk" (metres a second).
+/// Metres per second along up below which a requested move is a walk, not a jump or dive.
 static constexpr float WALK_ALONG_UP = 1.0e-5f;
 
 EMSCRIPTEN_KEEPALIVE
@@ -840,30 +777,28 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
     auto found = g().characters.find(characterId);
     if (!g().isValid() || found == g().characters.end()) return;
     CharacterVirtual& character = *found->second;
-    // Its up and its gravity: a planet's where one was set, else +Y and the world's. "Vertical" below is along that up.
+    // A planet's up and gravity where one was set, else +Y and the world's.
     const auto frame = g().characterFrames.find(characterId);
     const Vec3 up = frame == g().characterFrames.end() ? Vec3::sAxisY() : frame->second.up;
     const Vec3 gravity = frame == g().characterFrames.end() ? g().system->GetGravity() : frame->second.gravity;
 
-    // A CharacterVirtual does not fall on its own — its gravity parameter only
-    // pushes down on what it stands on, and the vertical speed is the caller's.
-    // Carried here so a vertical of 0 means "walk", not "hang in the air".
+    // A CharacterVirtual does not fall on its own; its gravity only pushes on what it
+    // stands on. The vertical speed is carried here, so 0 means walk, not hover.
     const Vec3 asked(vx, vy, vz);
     const float along = asked.Dot(up);
     const Vec3 planar = asked - up * along;
     float vertical = character.GetLinearVelocity().Dot(up);
-    // A velocity laid across a turned up comes back with a few float roundings along it: under this it is "walk".
+    // The threshold absorbs float rounding along a turned up.
     if (std::abs(along) > WALK_ALONG_UP) {
-        vertical = along;  // a jump, or a deliberate dive
+        vertical = along;
     } else if (character.GetGroundState() == CharacterVirtual::EGroundState::OnGround) {
         vertical = 0.0f;
     } else {
         vertical += gravity.Dot(up) * dt;
     }
     character.SetLinearVelocity(planar + up * vertical);
-    // Where it stood before the sweep. GetLinearVelocity afterwards returns what
-    // we PUT there — ExtendedUpdate moves the character without rewriting it — so
-    // the only honest answer is the ground it covered over the time it had.
+    // ExtendedUpdate does not rewrite the velocity, so the reached velocity is the
+    // ground covered over dt.
     const RVec3 startedAt = character.GetPosition();
     CharacterVirtual::ExtendedUpdateSettings settings;
     settings.mWalkStairsStepUp = up * stepUp;
@@ -879,9 +814,7 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
 
     const RVec3 position = character.GetPosition();
     const Vec3 normal = character.GetGroundNormal();
-    // The velocity it REACHED, not the one it was given: a character shoving a
-    // wall keeps the velocity it asked for and covers no ground, and gameplay
-    // reading the request back would never know the difference.
+    // Reached, not requested: a character pushing a wall covers no ground.
     const Vec3 velocity = dt > 0.0f
         ? Vec3((position - startedAt) / dt)
         : Vec3::sZero();
@@ -895,11 +828,8 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
 }
 
 /**
- * @brief Puts a character somewhere, rather than moving it there.
- * @details The velocity goes with it. A CharacterVirtual carries its own
- *          vertical speed between steps, so a character teleported mid-fall
- *          would arrive still falling and drive itself through the floor it
- *          was placed on.
+ * Teleports and clears velocity: a CharacterVirtual keeps its vertical speed between
+ * steps, so one placed mid-fall would drive through the floor.
  */
 EMSCRIPTEN_KEEPALIVE
 void physics3d_setCharacterPosition(uint32_t characterId, float px, float py, float pz) {
@@ -910,10 +840,8 @@ void physics3d_setCharacterPosition(uint32_t characterId, float px, float py, fl
 }
 
 /**
- * @brief Gives a character its own up and gravity: a planet's, where it stands.
- * @details The capsule turns to stand along `up`, its slopes and its ground are measured against it, it steps up and is held to the floor
- *          along it, and it falls by `gravity` (metres a second squared) rather than the world's. A zero `up` gives the character back to
- *          +Y and the world's gravity.
+ * Gives a character its own up and gravity (m/s^2), such as a planet's: the capsule,
+ * slopes, steps and floor follow `up`. A zero `up` restores +Y and the world's gravity.
  */
 EMSCRIPTEN_KEEPALIVE
 void physics3d_setCharacterFrame(uint32_t characterId, float ux, float uy, float uz, float gx, float gy, float gz) {
@@ -930,7 +858,7 @@ void physics3d_setCharacterFrame(uint32_t characterId, float ux, float uy, float
     const Vec3 up = raw.Normalized();
     g().characterFrames[characterId] = {up, Vec3(gx, gy, gz)};
     character.SetUp(up);
-    // The capsule stands along up: the shape's own axis is Y, turned by the least rotation that takes Y to up.
+    // The least rotation taking the shape's Y axis to up.
     character.SetRotation(Quat::sFromTo(Vec3::sAxisY(), up));
 }
 
@@ -938,9 +866,7 @@ void physics3d_setCharacterFrame(uint32_t characterId, float ux, float uy, float
 
 namespace {
 
-/// Restricts a query to the layers a caller named. A zero mask means EVERY layer
-/// rather than none: a caller that did not ask to filter is asking for
-/// everything, and the other reading would silently return nothing.
+/// A zero mask means every layer, not none: an unfiltered caller wants everything.
 class MaskLayerFilter final : public ObjectLayerFilter {
 public:
     explicit MaskLayerFilter(uint32_t mask) : mask_(mask == 0 ? 0xFFFFFFFFu : mask) {}
@@ -951,7 +877,6 @@ private:
     uint32_t mask_;
 };
 
-/// Appends one hit's (entity, px,py,pz) to the query buffer.
 void pushEntityHit(uint32_t entity, RVec3Arg point) {
     g().queryBuffer.push_back(static_cast<float>(entity));
     g().queryBuffer.push_back(static_cast<float>(point.GetX()));
@@ -964,17 +889,14 @@ void pushHit(const BodyID& id, RVec3Arg point) {
     pushEntityHit(owner == g().entityOf.end() ? 0u : owner->second, point);
 }
 
-/// Whether a layer index passes a mask, where 0 means every layer.
+/// A mask of 0 passes every layer.
 bool layerPasses(uint32_t mask, uint32_t layerIndex) {
     return ((mask == 0 ? 0xFFFFFFFFu : mask) & (1u << layerIndex)) != 0;
 }
 
 /**
- * @brief Characters overlapping `shape`, appended to the query buffer.
- * @details A CharacterVirtual is swept against the world and is not IN it, so the
- *          narrow phase has no body to find — and every player and every enemy is
- *          one. Overlap only: what a RAY meets is a separate question with its own
- *          consumers (line of sight, the camera's boom).
+ * Characters are not in the world, so the narrow phase cannot find them. Overlap only:
+ * rays have their own consumers (line of sight, camera booms).
  */
 int collideCharacters(const Shape* shape, RMat44Arg transform,
                       const CollideShapeSettings& settings, uint32_t layerMask) {
@@ -1000,7 +922,6 @@ int collideCharacters(const Shape* shape, RMat44Arg transform,
     return found;
 }
 
-/// Everything overlapping `shape` placed by `transform`, into the query buffer.
 int collideShapePlaced(const Shape* shape, RMat44Arg transform, uint32_t layerMask) {
     g().queryBuffer.clear();
     if (!g().isValid() || shape == nullptr) return 0;
@@ -1017,7 +938,6 @@ int collideShapePlaced(const Shape* shape, RMat44Arg transform, uint32_t layerMa
         + collideCharacters(shape, transform, settings, layerMask);
 }
 
-/// Everything overlapping `shape` at `position`, unturned.
 int collideShape(const Shape* shape, float px, float py, float pz, uint32_t layerMask) {
     return collideShapePlaced(shape, RMat44::sTranslation(RVec3(px, py, pz)), layerMask);
 }
@@ -1031,11 +951,7 @@ Quat unitTurn(float qx, float qy, float qz, float qw) {
 
 }  // namespace
 
-/**
- * @brief Everything a sphere at this position overlaps.
- * @details Writes (entity, px,py,pz) per hit into the query buffer and returns
- *          how many — the question a spawn point asks before it spawns.
- */
+/** Writes (entity, px,py,pz) per hit into the query buffer and returns the count. */
 EMSCRIPTEN_KEEPALIVE
 int physics3d_overlapSphere(float px, float py, float pz, float radius, uint32_t layerMask) {
     if (radius <= 0.0f) { g().queryBuffer.clear(); return 0; }
@@ -1043,7 +959,6 @@ int physics3d_overlapSphere(float px, float py, float pz, float radius, uint32_t
     return collideShape(&shape, px, py, pz, layerMask);
 }
 
-/** @brief The same for a box, given its half-extents. */
 EMSCRIPTEN_KEEPALIVE
 int physics3d_overlapBox(float px, float py, float pz, float hx, float hy, float hz,
                          uint32_t layerMask) {
@@ -1052,10 +967,6 @@ int physics3d_overlapBox(float px, float py, float pz, float hx, float hy, float
     return collideShape(&shape, px, py, pz, layerMask);
 }
 
-/**
- * @brief The same for a box turned by (qx, qy, qz, qw): what a piece set down on a slope or round a planet
- *        stands in, which a box along the world's axes would over- or under-reach.
- */
 EMSCRIPTEN_KEEPALIVE
 int physics3d_overlapTurnedBox(float px, float py, float pz, float hx, float hy, float hz,
                                float qx, float qy, float qz, float qw, uint32_t layerMask) {
@@ -1064,12 +975,7 @@ int physics3d_overlapTurnedBox(float px, float py, float pz, float hx, float hy,
     return collideShapePlaced(&shape, RMat44::sRotationTranslation(unitTurn(qx, qy, qz, qw), RVec3(px, py, pz)), layerMask);
 }
 
-/**
- * @brief Sweeps a sphere along a path and reports the first thing it meets.
- * @details What a ray cannot answer: a ray is infinitely thin, so it slips through
- *          the very gaps a moving body would not fit. Writes
- *          (entity, fraction, px,py,pz, nx,ny,nz); returns 0 for a clear path.
- */
+/** Writes (entity, fraction, px,py,pz, nx,ny,nz); returns 0 for a clear path. */
 static int castShapeQuery(const Shape& shape, RMat44Arg start, Vec3Arg direction, uint32_t layerMask);
 
 EMSCRIPTEN_KEEPALIVE
@@ -1093,7 +999,7 @@ int physics3d_boxCast(float px, float py, float pz, float hx, float hy, float hz
                       float qx, float qy, float qz, float qw, float dx, float dy, float dz, uint32_t layerMask) {
     g().queryBuffer.clear();
     if (!g().isValid() || !(hx > 0.0f) || !(hy > 0.0f) || !(hz > 0.0f)) return 0;
-    // Rounded no more than its thinnest side allows: a box a centimetre thick is still a box.
+    // The convex radius is capped by the thinnest side, so a thin box stays a box.
     const BoxShape shape(Vec3(hx, hy, hz), std::min({0.05f, hx, hy, hz}));
     return castShapeQuery(shape, RMat44::sRotationTranslation(turnOf(qx, qy, qz, qw), RVec3(px, py, pz)), Vec3(dx, dy, dz), layerMask);
 }
@@ -1108,8 +1014,7 @@ int physics3d_capsuleCast(float px, float py, float pz, float radius, float half
     return castShapeQuery(shape, RMat44::sRotationTranslation(turnOf(qx, qy, qz, qw), RVec3(px, py, pz)), Vec3(dx, dy, dz), layerMask);
 }
 
-/// The first body a shape swept from `start` along `direction` meets, written to the query buffer as
-/// (entity, fraction, px,py,pz, nx,ny,nz); 1 for a hit.
+/// Writes the first hit as (entity, fraction, px,py,pz, nx,ny,nz); 1 for a hit.
 static int castShapeQuery(const Shape& shape, RMat44Arg start, Vec3Arg direction, uint32_t layerMask) {
     const RShapeCast cast(&shape, Vec3::sReplicate(1.0f), start, direction);
     ClosestHitCollisionCollector<CastShapeCollector> collector;
@@ -1133,8 +1038,7 @@ static int castShapeQuery(const Shape& shape, RMat44Arg start, Vec3Arg direction
     return 1;
 }
 
-/// Nearest hit along the ray. Writes (entity, fraction, px,py,pz, nx,ny,nz) into the
-/// query buffer and returns 1; returns 0 and leaves it empty when nothing is hit.
+/// Writes the nearest hit as (entity, fraction, px,py,pz, nx,ny,nz) and returns 1; 0 and empty on a miss.
 EMSCRIPTEN_KEEPALIVE
 int physics3d_raycast(float ox, float oy, float oz, float dx, float dy, float dz,
                       uint32_t layerMask) {
@@ -1170,7 +1074,7 @@ int physics3d_raycastAll(float ox, float oy, float oz, float dx, float dy, float
     if (!(direction.LengthSq() > 0.0f)) return 0;
     const MaskLayerFilter filter(layerMask);
     const RayCastSettings settings;
-    // Where the line goes into each body, from its start; and where it comes out, by going in from its end.
+    // Entry from a forward cast; exit from a backward cast from the end.
     AllHitCollisionCollector<CastRayCollector> forward, backward;
     g().system->GetNarrowPhaseQuery().CastRay(RRayCast{RVec3(ox, oy, oz), direction}, settings, forward, {}, filter);
     g().system->GetNarrowPhaseQuery().CastRay(RRayCast{RVec3(ox, oy, oz) + direction, -direction}, settings, backward, {}, filter);
@@ -1184,7 +1088,7 @@ int physics3d_raycastAll(float ox, float oy, float oz, float dx, float dy, float
     for (Crossing& c : crossings) {
         float exit = 1.0f;
         for (const RayCastResult& hit : backward.mHits) if (hit.mBodyID == c.body) exit = std::min(exit, 1.0f - hit.mFraction);
-        // A body the line ends inside is met by the backward line at once: it comes out nowhere short of the end.
+        // The line ends inside this body, so it exits at the end.
         c.exit = std::max(exit, c.entry);
     }
     std::sort(crossings.begin(), crossings.end(), [](const Crossing& a, const Crossing& b) { return a.entry < b.entry; });
@@ -1205,10 +1109,8 @@ int physics3d_raycastAll(float ox, float oy, float oz, float dx, float dy, float
 }
 
 /**
- * @brief The world's nearest hit, or a character's when one is nearer and `flags` bit 0 asks for them.
- * @details A CharacterVirtual is not a body, so the narrow phase cannot meet it; each capsule is cast against in its
- *          own space instead, which is what Jolt's own CharacterVirtual queries do. A ray that starts inside a capsule
- *          meets it at 0 — a shooter's own character is left out by its layer.
+ * Characters are not bodies, so each capsule is cast in its own space, as Jolt's CharacterVirtual
+ * queries do. A ray starting inside a capsule hits it at 0; a shooter's own character is excluded by layer.
  */
 EMSCRIPTEN_KEEPALIVE
 int physics3d_raycastWith(float ox, float oy, float oz, float dx, float dy, float dz,

@@ -15,7 +15,7 @@ public:
         return system ? system->captureSnapshot(root) : 0;
     }
 
-    // The original count/data entry points address the last snapshot on this engine.
+    // The count/data entry points read the last snapshot taken on this engine.
     Shared<const SpringBoneSystem> lastSnapshot() const { return lastSnapshot_.lock(); }
 
 private:

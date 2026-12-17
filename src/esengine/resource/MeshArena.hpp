@@ -4,18 +4,14 @@
  * @file    MeshArena.hpp
  * @brief   Meshes of one vertex shape sharing a vertex buffer, an index buffer and a layout.
  *
- * @details A mesh realized with buffers of its own is drawn with a vertex array of its own, and a scene of five hundred meshes
- *          switched vertex arrays five hundred times a frame (and pipelines with them, since a layout is part of a pipeline's
- *          key) though most of them have the same few shapes of vertex. Here the meshes of one shape take ranges of the same
- *          page: one layout, one vertex buffer, one index buffer, so a run of them is drawn without switching any of the three.
+ * @details A run of meshes in one page draws without switching vertex arrays or pipelines (a layout is part of a
+ *          pipeline's key), though each mesh with buffers of its own would switch both.
  *
- *          Indices are rebased when a mesh is placed (an index names a vertex of the page, not of the mesh): WebGL2 has no
- *          base vertex. Which is why a mesh that reads its own vertex number (a morph target's deltas are looked up by
- *          gl_VertexID) is not placed here, and keeps buffers of its own.
+ *          Indices are rebased onto the page's vertices because WebGL2 has no base vertex, so a mesh that reads its own
+ *          vertex number (morph deltas are looked up by gl_VertexID) keeps buffers of its own.
  *
- *          Pages belong to the device generation they were made on. After a loss, every page is owed, so every mesh in it is
- *          owed; its source rebuilds it, and the rebuild places it in a page of the new generation. A page whose last mesh has
- *          left is deleted.
+ *          Pages belong to the device generation they were made on. After a loss every mesh in them is rebuilt by its
+ *          source into a page of the new generation; a page whose last mesh has left is deleted.
  */
 #pragma once
 
@@ -179,7 +175,6 @@ private:
             if (n == 0) return;
             auto it = std::lower_bound(ranges.begin(), ranges.end(), std::make_pair(at, 0u));
             it = ranges.insert(it, {at, n});
-            // Merge with the next, then with the previous.
             auto next = it + 1;
             if (next != ranges.end() && it->first + it->second == next->first) {
                 it->second += next->second;

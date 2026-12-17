@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpringBoneSolver.hpp
- * @brief   The arithmetic of a spring chain, with no registry in it: Verlet integration, length
- *          constraints, collision against spheres and capsules, and the rotation that aims a
- *          bone at where its child has got to.
- * @details Everything is over plain arrays and plain structs so the same code is exercised by a
- *          unit test, by the editor's world, and by a build with no JIT. A chain is a tree stored
- *          parents-first: a node's parent always has a smaller index.
+ * @brief   Spring chain arithmetic over plain arrays, with no registry: Verlet, length constraints, colliders.
+ *
+ * A chain is a tree stored parents-first: a node's parent always has a smaller index.
  */
 #pragma once
 

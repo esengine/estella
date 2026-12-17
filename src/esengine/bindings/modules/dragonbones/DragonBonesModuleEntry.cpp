@@ -4,33 +4,10 @@
  * @file    DragonBonesModuleEntry.cpp
  * @brief   The DragonBones side module's exported ABI.
  *
- * @details Handles, batching, the returned-string storage and the event queue all
- *          come from SkeletalModule.hpp, which the Spine module uses for the same
- *          things. What is written here is only what DragonBones does differently,
- *          and there are three such places worth naming.
- *
- *          ONE FILE HOLDS SEVERAL ARMATURES. Spine's skeleton is the file; a
- *          DragonBones file is a project and names its armatures (mecha_2903 ships
- *          four). So creating an instance takes an armature name, and
- *          `db_getArmatures` exists at all.
- *
- *          BLENDING IS PER PLAY, NOT A TABLE. Spine mixes through a from/to matrix
- *          set on the skeleton; DragonBones fades in when you start an animation.
- *          Neither is expressible as the other, so the ABI says `fadeIn` and does
- *          not pretend to have a mix table.
- *
- *          THE ATLAS IS ONE PAGE. Spine's atlas names its pages and the caller
- *          binds each; a DragonBones atlas is one image, so the page API here is
- *          the degenerate case rather than a second shape for the SDK to learn.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * Handles, batching, returned strings and events come from SkeletalModule.hpp,
+ * shared with Spine. Unlike Spine, one file holds several armatures, blending is a
+ * fade-in at play rather than a mix table, and the atlas is a single page.
  */
-// KEEPALIVE keeps these exported through the emscripten link; natively the
-// attribute has no meaning and the header does not exist.
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #else
@@ -55,7 +32,7 @@ using dragonBones::EsFactory;
 using dragonBones::EsSlot;
 using dragonBones::EsTextureAtlasData;
 
-/// A parsed file plus the atlas that goes with it — they load and unload together.
+/// A parsed file and its atlas load and unload together.
 struct LoadedSkeleton {
     DragonBonesData* data = nullptr;
     EsTextureAtlasData* atlas = nullptr;
@@ -65,8 +42,6 @@ struct LoadedSkeleton {
 struct LiveInstance {
     Armature* armature = nullptr;
     int skeletonHandle = -1;
-    /// Per-entity tint, multiplied onto every slot's own colour. Opaque white is
-    /// the identity, so an instance nobody tints looks exactly as authored.
     float tint[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 };
 
@@ -88,15 +63,10 @@ struct Context {
 
 Context g_ctx;
 
-/// Names a loaded file uniquely, since the factory keys its cache by name.
+/// The factory keys its cache by name, so each loaded file needs a unique one.
 std::string skeletonName(int handle) { return "es_db_" + std::to_string(handle); }
 
-/**
- * Re-reads the posed slots into the batch list.
- *
- * Slots come back in the order the armature keeps them, which is z-order after an
- * advanceTime — so painter order is the walk order and needs no sort here.
- */
+/// Slots come back in z-order after an advanceTime, so walk order is painter order.
 void extractBatches(int instanceId) {
     g_ctx.batches.reset();
     auto* live = g_ctx.instances.find(instanceId);
@@ -124,8 +94,8 @@ int db_loadSkeleton(uintptr_t skeletonPtr, int skeletonLen, uintptr_t atlasPtr, 
         return -1;
     }
 
-    // Both arrive as bytes and both parsers want a C string, so they are copied
-    // rather than cast: the caller's buffer carries no terminator.
+    // Copied rather than cast: the parsers want a C string and the caller's buffer
+    // carries no terminator.
     const std::string skeletonText(reinterpret_cast<const char*>(skeletonPtr),
                                    static_cast<std::size_t>(skeletonLen));
     const std::string atlasText(reinterpret_cast<const char*>(atlasPtr), static_cast<std::size_t>(atlasLen));
@@ -174,7 +144,6 @@ void db_unloadSkeleton(int handle) {
     g_ctx.skeletons.erase(handle);
 }
 
-/// `["armatureA","armatureB"]` — a DragonBones file names more than one.
 EMSCRIPTEN_KEEPALIVE
 const char* db_getArmatures(int handle) {
     auto* held = g_ctx.skeletons.find(handle);
@@ -184,7 +153,6 @@ const char* db_getArmatures(int handle) {
                                       [&names](int i) { return names[static_cast<std::size_t>(i)].c_str(); });
 }
 
-/// The image this file's atlas expects, so the caller knows what to upload.
 EMSCRIPTEN_KEEPALIVE
 const char* db_getAtlasImageName(int handle) {
     auto* held = g_ctx.skeletons.find(handle);
@@ -197,10 +165,8 @@ void db_setAtlasTexture(int handle, uint32_t textureId) {
     if (!held || !held->atlas) return;
     held->atlas->setTexture(textureId);
 
-    // Slots rebuild their geometry only when DragonBones thinks the display
-    // changed, and binding a texture is not something it watches. Without this an
-    // instance created before the upload finished would stay empty forever — and
-    // the upload finishing last is the normal order, not the unusual one.
+    // DragonBones does not watch texture binding, so an instance created before the
+    // upload finished (the normal order) would otherwise stay empty forever.
     g_ctx.instances.eraseIf([handle](LiveInstance& live) {
         if (live.skeletonHandle == handle && live.armature) live.armature->invalidUpdate("", true);
         return false;
@@ -238,7 +204,6 @@ void db_destroyInstance(int instanceId) {
 // Animation
 // =============================================================================
 
-/// `playTimes`: -1 keeps what the data says, 0 loops, n plays n times.
 EMSCRIPTEN_KEEPALIVE
 int db_playAnimation(int instanceId, const char* name, int playTimes) {
     auto* armature = g_ctx.armatureOf(instanceId);
@@ -246,7 +211,6 @@ int db_playAnimation(int instanceId, const char* name, int playTimes) {
     return armature->getAnimation()->play(name ? name : "", playTimes) != nullptr ? 1 : 0;
 }
 
-/// Where Spine would set a mix duration: DragonBones fades at the moment of play.
 EMSCRIPTEN_KEEPALIVE
 int db_fadeInAnimation(int instanceId, const char* name, float fadeSeconds, int playTimes) {
     auto* armature = g_ctx.armatureOf(instanceId);
@@ -266,8 +230,6 @@ void db_setTimeScale(int instanceId, float scale) {
     if (armature) armature->getAnimation()->timeScale = scale;
 }
 
-/// Tint this instance. Multiplied onto each slot's authored colour, so opaque
-/// white leaves the armature exactly as it was drawn.
 EMSCRIPTEN_KEEPALIVE
 void db_setColor(int instanceId, float r, float g, float b, float a) {
     auto* live = g_ctx.instances.find(instanceId);
@@ -283,10 +245,8 @@ void db_update(int instanceId, float dt) {
     auto* armature = g_ctx.armatureOf(instanceId);
     if (!armature) return;
     g_ctx.events.clear();
-    // Return what the LAST advance retired before this one retires more. The
-    // runtime object is the only thing that empties that buffer, and an armature
-    // fills it whenever an animation state finishes or is faded out — so nothing
-    // else here can be what frees them.
+    // Return what the last advance retired before this one retires more; nothing
+    // else empties that buffer.
     EsFactory::instance().advanceTime(dt);
     armature->advanceTime(dt);
 }
@@ -300,7 +260,6 @@ const char* db_getAnimations(int instanceId) {
                                       [&names](int i) { return names[static_cast<std::size_t>(i)].c_str(); });
 }
 
-/** The bone names, in the armature's own order — a parent before each of its children. */
 EMSCRIPTEN_KEEPALIVE
 const char* db_getBones(int instanceId) {
     auto* armature = g_ctx.armatureOf(instanceId);
@@ -310,12 +269,8 @@ const char* db_getBones(int instanceId) {
                                       [&bones](int i) { return bones[static_cast<std::size_t>(i)]->getName().c_str(); });
 }
 
-/**
- * Every bone's parent index and pose in one call: 5 floats a bone — parent (-1 for a root),
- * x, y, degrees, length — into `outPtr`, at most `capacity` bones; returns how many it wrote.
- * Posed in the y-UP space the geometry leaves the runtime in (see EsArmatureProxy), so the
- * skeleton drawn over the artwork lands on it.
- */
+// Flipped to y-up like the geometry EsSlot::emit hands out, so the drawn skeleton
+// lands on the artwork.
 EMSCRIPTEN_KEEPALIVE
 int db_getBonePoses(int instanceId, uintptr_t outPtr, int capacity) {
     auto* armature = g_ctx.armatureOf(instanceId);
@@ -347,10 +302,8 @@ int db_getBonePoses(int instanceId, uintptr_t outPtr, int capacity) {
 // Geometry readback
 // =============================================================================
 
-// Posing happens HERE, not in update: one batch list serves every instance, so it
-// has to belong to whichever one is being read right now. Extracting in update
-// instead leaves it holding the last instance updated — and every getter below
-// would then answer for that one however carefully it was asked about another.
+// Extract here, not in update: one batch list serves every instance, and the
+// getters below must answer for the instance being read, not the last one updated.
 EMSCRIPTEN_KEEPALIVE
 int db_getMeshBatchCount(int instanceId) {
     extractBatches(instanceId);
@@ -388,8 +341,7 @@ void db_getMeshBatchData(int instanceId, int batchIndex, uintptr_t outVerticesPt
 
 EMSCRIPTEN_KEEPALIVE
 void db_getBounds(int instanceId, uintptr_t outXPtr, uintptr_t outYPtr, uintptr_t outWPtr, uintptr_t outHPtr) {
-    // Derived from the posed batches rather than asked of the runtime: DragonBones
-    // reports an armature's authored bounds, which is not where it currently is.
+    // From the posed batches: DragonBones reports authored bounds, not the current pose.
     extractBatches(instanceId);
     float minX = 0.0f, minY = 0.0f, maxX = 0.0f, maxY = 0.0f;
     bool any = false;
@@ -415,7 +367,6 @@ void db_getBounds(int instanceId, uintptr_t outXPtr, uintptr_t outYPtr, uintptr_
     *reinterpret_cast<float*>(outHPtr) = maxY - minY;
 }
 
-/// 5 — the DragonBones data format this runtime reads, for the SDK's version gate.
 EMSCRIPTEN_KEEPALIVE
 int db_runtimeVersion() { return 5; }
 

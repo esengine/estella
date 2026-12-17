@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    EstellaContext.hpp
- * @brief   Instance-based engine context for estella renderer
- * @details Owns all engine subsystems (GfxDevice, RenderContext, RenderFrame,
- *          ResourceManager, etc.) with explicit lifecycle management.
- *          Replaces the EngineContext singleton for multi-instance support.
- *
- * @author  ESEngine Team
- * @date    2026
+ * @brief   One engine instance: owns its device, renderer and logic systems.
  */
 #pragma once
 
@@ -30,12 +24,8 @@ public:
     EstellaContext& operator=(const EstellaContext&) = delete;
 
     /**
-     * @brief Initialize with an existing WebGL context handle
-     * @param webglContextHandle Valid WebGL context (from emscripten_webgl_create_context)
-     * @return True on success
-     * @details Convenience for the GL backend: makes the context current and
-     *          delegates to init(UniquePtr<GfxDevice>) with a GLDevice.
-     *          Borrows the handle; its owner must keep it registered until shutdown.
+     * Web builds only: makes the WebGL context current and runs on a GLDevice.
+     * Borrows the handle; its owner must keep it registered until shutdown.
      */
     bool init(int webglContextHandle);
 
@@ -43,21 +33,13 @@ public:
     bool init(int webglContextHandle, bool ownsContext);
 
     /**
-     * @brief Initialize with an injected render backend.
-     * @param device A ready-to-use GfxDevice (e.g. a WebGPUDevice whose surface
-     *        is already configured). The platform edge owns backend selection —
-     *        exactly as the WebGL overload receives an externally created
-     *        context handle — so this class needs no backend-specific code.
-     * @return True on success
+     * Takes a ready device (e.g. a WebGPUDevice with its surface configured).
+     * The platform edge chooses the backend, so this class has no backend code.
      */
     bool init(Unique<GfxDevice> device);
 
-    /**
-     * @brief Shut down all subsystems and release resources
-     */
     void shutdown();
 
-    /** @brief Check if the context is initialized */
     bool isInitialized() const { return state_.initialized; }
 
     RenderThread& renderThread() { return render_thread_; }
@@ -76,10 +58,9 @@ public:
 private:
     void initSubsystems(Unique<GfxDevice> gfxDevice);
     /**
-     * Register the GPU-independent logic systems (Transform/UI/Tween/Tilemap).
-     * Called from the constructor *and* initSubsystems so they exist even for
-     * headless apps that never call init() — otherwise require<UISystem>() etc.
-     * return a null reference (silent wasm address-0 corruption). Idempotent.
+     * Registers the GPU-independent systems (Transform/UI/Tween/Tilemap, random).
+     * The constructor calls it so headless apps that never init() have them, and
+     * initSubsystems calls it again after a shutdown() cleared them. Idempotent.
      */
     void registerLogicSystems();
 

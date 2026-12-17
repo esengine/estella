@@ -107,8 +107,6 @@ static auto* trailWorlds() { return ctx().tryGet<ecs::RegistrySystems<trail::Tra
 static auto* springBoneWorlds() { return ctx().tryGet<springbone::SpringBoneWorlds>(); }
 
 namespace {
-// The channels the engine's own mesh uploads use, named by semantic so a change
-// to the vocabulary moves them rather than leaving two literal 1s behind.
 // Byte offsets follow the packed {x,y,z,u,v,rgba8} vertex both callers build.
 constexpr GfxVertexAttribute kStandardMeshChannels[3] = {
     {static_cast<u32>(MeshChannel::Position),  3, GfxDataType::Float,        false,  0, 0},
@@ -128,9 +126,8 @@ static u32 checkGLErrors(const char* context) {
     return errorCount;
 }
 
-// Geometry posed by a skeletal runtime — Spine and DragonBones both come through
-// here. Ungated on purpose: the core links neither, so neither runtime's build
-// option may decide whether this door exists.
+// Ungated on purpose: the core links neither Spine nor DragonBones, so neither
+// runtime's build option decides whether this entry point exists.
 void renderer_submitSkeletalBatchByEntity(
     ecs::Registry& registry,
     uintptr_t verticesPtr, i32 vertexCount,
@@ -172,9 +169,8 @@ void renderer_submitSkeletalBatchByEntityEx(
     auto* vertices = boundarySpan<f32>(verticesPtr, static_cast<u64>(vertexCount) * 8, "renderer_submitSkeletalBatchByEntity.vertices");
     auto* indices = boundarySpan<u16>(indicesPtr, static_cast<u64>(indexCount), "renderer_submitSkeletalBatchByEntity.indices");
     if (!vertices || !indices) return;
-    // A skeleton a Canvas holds takes what the UI tree above it says, as a control does: the
-    // opacity of the nearest UINode (itself included, which already carries every ancestor's)
-    // and the culling bit of the Canvas that holds it.
+    // A skeleton under a Canvas takes the nearest UINode's tree opacity and the
+    // Canvas' culling bit, as a control does.
     f32 treeAlpha = 1.0f;
     u32 cullBit = 0;
     bindUILayout(registry);
@@ -203,12 +199,7 @@ void renderer_submitSkeletalBatchByEntityEx(
         treeAlpha, cullBit);
 }
 
-/**
- * Whether the camera being rendered right now would draw this entity, given the
- * local extent it promises to stay inside. All four corners are transformed,
- * because under rotation the result's corners are not the input's. The frustum
- * and mask are the frame's own — a fact, not a permission.
- */
+// All four corners are transformed: under rotation the result's corners are not the input's.
 void renderer_entityVisibleToCamera(
     ecs::Registry& registry, u32 entity, i32 layer,
     f32 minX, f32 minY, f32 maxX, f32 maxY, uintptr_t outVisiblePtr
@@ -217,9 +208,8 @@ void renderer_entityVisibleToCamera(
     if (!out) return;
     *out = 1;
     if (!g_initialized || !g_renderFrame) return;
-    // The screen overlay has no camera to be outside of: what it draws is on the screen by
-    // construction (RenderCollectContext::visible), and the frustum still in hand is the last
-    // camera's, which would cull a skeleton in a screen Canvas by its pixel coordinates.
+    // The screen overlay is always visible; the frustum in hand is the last camera's,
+    // which would cull a screen-Canvas skeleton by its pixel coordinates.
     if (g_renderFrame->screenOverlayOpen()) return;
     const Entity ent = Entity::fromRaw(entity);
     if (!registry.has<ecs::Transform>(ent)) return;
@@ -243,8 +233,6 @@ void renderer_entityVisibleToCamera(
     *out = g_renderFrame->visibleToCamera(layer, (lo + hi) * 0.5f, (hi - lo) * 0.5f) ? 1 : 0;
 }
 
-// TS lays out glyph quads against the dynamic SDF atlas and
-// submits them here (ungated — text is core, unlike spine).
 void renderer_submitTextBatch(
     uintptr_t verticesPtr, i32 vertexCount,
     uintptr_t indicesPtr, i32 indexCount,
@@ -342,7 +330,7 @@ i32 renderer_retainedTextStale(ecs::Registry& registry, uintptr_t outPtr, i32 ca
         const bool screen = layout && layout->domain.contains(it->first);
         bool stale = width != text.boxWidth || height != text.boxHeight || screen != text.screen;
         if (!stale && text.autoKind) {
-            // The pipeline was chosen from the world scale: the script no longer reads the transform every frame to see whether it moved.
+            // The pipeline was chosen from the world scale, so the engine now watches the transform.
             if (auto* transform = registry.tryGet<ecs::Transform>(entity)) {
                 transform->ensureDecomposed();
                 stale = retainedTextAutoKindStale(text, transform->worldScale.x, g_renderFrame->elapsed(), g_textBitmapSettle);
@@ -355,7 +343,7 @@ i32 renderer_retainedTextStale(ecs::Registry& registry, uintptr_t outPtr, i32 ca
 }
 
 void renderer_retainedTextSubmit(ecs::Registry& registry, i32 screen, uintptr_t projectionPtr) {
-    // A frame that draws the labels in its own collect has them already: submitting them again would draw them twice.
+    // A frame that collects the labels itself already has them.
     if (!g_initialized || !g_renderFrame || g_renderFrame->retainedTextCollected(registry)) return;
     const f32* projection = projectionPtr ? boundarySpan<f32>(projectionPtr, 16, "renderer_retainedTextSubmit.projection") : nullptr;
     g_renderFrame->submitRetainedText(registry, screen != 0, projection);
@@ -369,10 +357,8 @@ void renderer_setRetainedTextCollectedInWorld(ecs::Registry& registry, bool coll
     if (g_renderFrame) g_renderFrame->setRetainedTextCollected(registry, collected);
 }
 
-// MeshRenderer geometry upload: interleaved f32 [x,y,u,v] per vertex, optional RGBA8
-// colors (null = all white), u32 triangle-list indices. Validated here — the single
-// upload entry — so the render path can trust the payload: out-of-range indices or a
-// non-triangle count reject the whole upload instead of feeding the GPU garbage.
+// Interleaved f32 [x,y,u,v] per vertex, optional RGBA8 colors (null = white), u32
+// triangle indices. The single upload entry validates so the render path can trust it.
 bool meshRenderer_trySetGeometry(ecs::Registry& registry, u32 entity,
                         uintptr_t posUvPtr, u32 vertexCount,
                         uintptr_t colorsPtr,
@@ -384,7 +370,7 @@ bool meshRenderer_trySetGeometry(ecs::Registry& registry, u32 entity,
         return false;
     }
 
-    // Empty upload = clear the geometry (a valid state: the mesh renders nothing).
+    // An empty upload clears the geometry.
     if (posUvPtr == 0 || indicesPtr == 0 || vertexCount == 0 || indexCount == 0) {
         mesh->vertices.clear();
         mesh->indices.clear();
@@ -401,8 +387,6 @@ bool meshRenderer_trySetGeometry(ecs::Registry& registry, u32 entity,
     const u32* indices = boundarySpan<u32>(indicesPtr, indexCount, "meshRenderer_setGeometry.indices");
     if (!posUv || !indices || (colorsPtr && !colors)) return false;
 
-    // Mark references during index validation so each vertex contributes to the
-    // bounds at most once, even when it belongs to many triangles.
     std::vector<u8> referenced(vertexCount, 0);
     for (u32 i = 0; i < indexCount; ++i) {
         const u32 index = indices[i];
@@ -413,8 +397,7 @@ bool meshRenderer_trySetGeometry(ecs::Registry& registry, u32 entity,
         referenced[index] = 1;
     }
 
-    // Only referenced vertices can draw, but the whole payload must be finite
-    // before we change the live vertices or their bounds.
+    // The whole payload must be finite before the live vertices change.
     glm::vec2 mn(std::numeric_limits<f32>::max());
     glm::vec2 mx(-std::numeric_limits<f32>::max());
     for (u32 v = 0; v < vertexCount; ++v) {
@@ -449,8 +432,7 @@ void meshRenderer_setGeometry(ecs::Registry& registry, u32 entity,
     meshRenderer_trySetGeometry(registry, entity, posUvPtr, vertexCount, colorsPtr, indicesPtr, indexCount);
 }
 
-// The placements of a MeshInstances, copied in and measured: the corners of where the instances stand and the
-// greatest scale among them, which with the mesh's reach is what bounds the set. The collect trusts the count.
+// Measures the placements' corners and greatest scale, which with the mesh's reach bound the set.
 void meshInstances_set(ecs::Registry& registry, u32 entity, uintptr_t dataPtr, u32 count) {
     const Entity ent = Entity::fromRaw(entity);
     auto* set = registry.tryGet<ecs::MeshInstances>(ent);
@@ -484,15 +466,8 @@ void meshInstances_set(ecs::Registry& registry, u32 entity, uintptr_t dataPtr, u
     set->maxScale = std::sqrt(scale);
 }
 
-// Geometry that STAYS on the GPU: interleaved f32 [x,y,z,u,v] plus optional RGBA8
-// colors, validated exactly as the inline path is. createMesh appends the
-// per-object transform, so nothing here knows how a mesh reaches the shader.
-// Geometry from an .esmesh. The channel table arrives in the file's own layout
-// (8 bytes each), so the asset layer owns the FORMAT and the engine owns the
-// vertex layout it becomes. A channel's semantic is its attribute location.
 namespace {
 
-/** One .esmesh's geometry, marshalled out of wasm memory and validated. */
 struct MeshUpload {
     GfxVertexAttribute channels[MAX_VERTEX_ATTRIBUTES];
     u32 channelCount = 0;
@@ -517,8 +492,7 @@ struct MeshUpload {
     }
 };
 
-// Shared by the mint and the rebuild so a mesh cannot be validated one way when
-// it arrives and another way when it comes back.
+// Shared by create and rematerialize so both validate a mesh the same way.
 bool marshalMeshChannels(MeshUpload& out, const char* who,
                          uintptr_t channelsPtr, u32 channelCount, u32 vertexStride,
                          uintptr_t vertexPtr, u32 vertexBytes,
@@ -554,8 +528,6 @@ bool marshalMeshChannels(MeshUpload& out, const char* who,
         }
     }
 
-    // The file's channel type, which is the asset layer's vocabulary, into the
-    // device's — the boundary the format crosses as bytes.
     auto channelType = [](u8 code) {
         switch (static_cast<MeshChannelType>(code)) {
         case MeshChannelType::UNorm8:
@@ -578,12 +550,9 @@ bool marshalMeshChannels(MeshUpload& out, const char* who,
         };
     }
 
-    // The bind pose rides beside the vertices because the Joints channel indexes
-    // it; a mesh with joints and no matrices is drawn static rather than wrong.
+    // A mesh with joints and no bind matrices draws static rather than wrong.
     out.bind = bindFloats > 0 ? boundarySpan<f32>(bindPtr, bindFloats, who) : nullptr;
     out.bindFloats = bindFloats;
-    // The shapes ride with the vertices for the reason the bind pose does: a
-    // delta is addressed BY a vertex index, so the two are one statement.
     if (morphTargets > 0 && morphFloats > 0) {
         if (const f32* deltas = boundarySpan<f32>(morphPtr, morphFloats, who)) {
             out.morph = {ConstSpan<f32>(deltas, morphFloats), morphTargets, morphNormals != 0};
@@ -602,9 +571,8 @@ bool marshalMeshChannels(MeshUpload& out, const char* who,
 
 }  // namespace
 
-// Geometry from an .esmesh. The channel table arrives in the file's own layout
-// (8 bytes each), so the asset layer owns the FORMAT and the engine owns the
-// vertex layout it becomes. A channel's semantic is its attribute location.
+// The channel table arrives in the file's own 8-byte layout; a channel's semantic
+// is its attribute location.
 u32 mesh_createFromChannels(uintptr_t channelsPtr, u32 channelCount, u32 vertexStride,
                             uintptr_t vertexPtr, u32 vertexBytes,
                             uintptr_t indexPtr, u32 indexCount,
@@ -628,9 +596,7 @@ u32 mesh_createFromChannels(uintptr_t channelsPtr, u32 channelCount, u32 vertexS
     return handle.id();
 }
 
-// The same geometry arriving for a SECOND time, behind a handle that already
-// exists: a device generation ended and the asset layer is replaying the source.
-// Minting here instead would leave every component pointing at the dead mesh.
+// Minting a new handle here would leave every component pointing at the dead mesh.
 u32 mesh_rematerializeFromChannels(u32 targetHandle,
                                    uintptr_t channelsPtr, u32 channelCount, u32 vertexStride,
                                    uintptr_t vertexPtr, u32 vertexBytes,
@@ -673,7 +639,6 @@ u32 mesh_setSkinChunks(u32 meshHandle, uintptr_t chunksPtr, u32 chunkCount, uint
                                  std::vector<u16>(bones, bones + boneCount)) ? 1 : 0;
 }
 
-/** @brief Releases a mesh and the buffers it owns. */
 u32 mesh_setClusters(u32 meshHandle, uintptr_t clustersPtr, u32 clusterCount, uintptr_t indexPtr, u32 indexCount) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!rm || clusterCount == 0 || indexCount == 0) return 0;
@@ -687,8 +652,7 @@ u32 mesh_setClusters(u32 meshHandle, uintptr_t clustersPtr, u32 clusterCount, ui
     return rm->setMeshClusters(resource::MeshHandle(meshHandle), std::move(hierarchy)) ? 1 : 0;
 }
 
-// Triangles of a mesh's vertices that another mesh draws (Mesh::borrowsFrom). Its indices are its own, kept by the engine
-// beside it; its vertices are the source's, which its own producer brings back, and the indices are put back with them.
+// The engine keeps the borrower's indices and restores them when the source's producer brings its vertices back.
 u32 mesh_createBorrowing(u32 sourceHandle, uintptr_t indexPtr, u32 indexCount) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!rm || sourceHandle == 0 || indexCount == 0) return 0;
@@ -703,12 +667,8 @@ void mesh_release(u32 meshHandle) {
     }
 }
 
-/**
- * @brief Registers a baked environment: nine irradiance coefficients and the
- *        prefiltered reflection an ambient light casts.
- * @param shPtr 27 floats — nine RGB coefficients, already convolved and over pi.
- * @param specularHandle The octahedral atlas, or 0 for a diffuse-only environment.
- */
+// shPtr: nine RGB coefficients, convolved and over pi. specularHandle: the octahedral
+// atlas, or 0 for a diffuse-only environment.
 u32 environment_create(uintptr_t shPtr, u32 specularHandle, f32 faceSize, u32 mipCount,
                        f32 maxRange, u32 columns) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
@@ -725,7 +685,6 @@ void renderer_setSkyEnvironment(u32 environmentHandle) {
     g_renderFrame->setSkyEnvironment(resource::EnvironmentHandle(environmentHandle));
 }
 
-/** @brief Gives an environment the panorama its sky is drawn from. */
 void environment_setSky(u32 environmentHandle, u32 skyHandle) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!rm) return;
@@ -734,12 +693,7 @@ void environment_setSky(u32 environmentHandle, u32 skyHandle) {
     }
 }
 
-/**
- * @brief Gives an environment the sun its importer separated from the sky.
- * @param skyShPtr 27 floats — the irradiance with the sun taken out.
- * @param dx,dy,dz Toward the sun, in the panorama's frame.
- * @param r,g,b The sun's irradiance over pi.
- */
+// The direction is in the panorama's frame.
 void environment_setSun(u32 environmentHandle, uintptr_t skyShPtr, f32 dx, f32 dy, f32 dz,
                         f32 r, f32 g, f32 b) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
@@ -759,8 +713,6 @@ void environment_setSun(u32 environmentHandle, uintptr_t skyShPtr, f32 dx, f32 d
     environment->hasSun = true;
 }
 
-/** @brief Releases an environment. Its atlas is an ordinary texture and outlives it. */
-// How much of the ground's bounce a face turned from the sun loses under this environment (Environment::groundShade).
 void environment_setGroundShade(u32 environmentHandle, f32 shade) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!rm) return;
@@ -769,7 +721,7 @@ void environment_setGroundShade(u32 environmentHandle, f32 shade) {
     }
 }
 
-// Which way is up on the ground the environment's groundShade takes the bounce of (Environment::groundUp).
+// The up direction of the ground whose bounce groundShade takes.
 void environment_setGroundUp(u32 environmentHandle, f32 x, f32 y, f32 z) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!rm) return;
@@ -786,11 +738,6 @@ void environment_release(u32 environmentHandle) {
     }
 }
 
-/**
- * @brief Registers a grid of baked irradiance — an environment sampled at points.
- * @param shPtr `resX*resY*resZ*27` floats: nine RGB coefficients per probe, in
- *              grid order with x varying fastest.
- */
 u32 probe_volume_create(i32 resX, i32 resY, i32 resZ, uintptr_t shPtr) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!rm) return 0;
@@ -816,7 +763,6 @@ u32 probe_volume_createBricks(i32 resX, i32 resY, i32 resZ, i32 brickCount, uint
                                        ConstSpan<f32>(sh, static_cast<usize>(want))).id();
 }
 
-/** @brief Releases a probe volume. */
 void probe_volume_setSkyVisibility(u32 volumeHandle, uintptr_t visibilityPtr) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!rm) return;
@@ -865,9 +811,7 @@ void probe_volume_release(u32 volumeHandle) {
 }
 
 namespace {
-// Freezes a MeshRenderer's inline geometry onto the GPU: the same vertices, uploaded
-// once and drawn with a per-object transform. The inline payload is cleared, so
-// the two can never disagree.
+// Uploads a MeshRenderer's inline geometry once; the inline payload is cleared so the two never disagree.
 u32 freezeMeshGeometry(ecs::MeshRenderer* mesh) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!mesh || !rm || mesh->vertices.empty() || mesh->indices.empty()) return 0;
@@ -879,8 +823,7 @@ u32 freezeMeshGeometry(ecs::MeshRenderer* mesh) {
         verts[i] = { in.position.x, in.position.y, 0.0f, in.uv.x, in.uv.y, in.color };
     }
 
-    // HostOnly: the payload below is cleared on the way out, so this geometry
-    // exists in no file and a device generation ends it for good.
+    // HostOnly: the payload is cleared, so no file holds this geometry and a device loss ends it.
     auto handle = rm->createMesh(
         ConstSpan<u8>(reinterpret_cast<const u8*>(verts.data()), verts.size() * sizeof(MeshVertex)),
         ConstSpan<u32>(mesh->indices.data(), mesh->indices.size()),
@@ -902,8 +845,7 @@ u32 meshRenderer_setMeshAll(ecs::Registry& registry, u32 meshHandle) {
         auto* mesh = registry.tryGet<ecs::MeshRenderer>(entity);
         if (!mesh) continue;
         mesh->mesh = resource::MeshHandle(meshHandle);
-        // Cleared: an entity carrying both draws the resident geometry, so a
-        // leftover payload would hide a mesh that never arrived.
+        // An entity with both draws the resident geometry, so a leftover payload would hide a missing mesh.
         mesh->vertices.clear();
         mesh->indices.clear();
         ++pointed;
@@ -930,7 +872,6 @@ u32 meshRenderer_makeAllResident(ecs::Registry& registry) {
     return frozen;
 }
 
-/** @brief Points a MeshRenderer at resident geometry; 0 returns it to its inline payload. */
 void renderer_init(u32 width, u32 height) {
     if (!g_renderFrame) return;
     ctx().state().viewport_width = width;
@@ -945,13 +886,12 @@ void renderer_resize(u32 width, u32 height) {
     g_renderFrame->resize(width, height);
 }
 
-/// The point the next frames are drawn relative to (RenderOrigin.hpp); the view-projection they are begun with is built for the same one.
+/// The view-projection the next frames begin with is built for this same origin.
 void renderer_setOrigin(f64 x, f64 y, f64 z) {
     setRenderOrigin(glm::dvec3(x, y, z));
 }
 
-/// Where parallax layers are measured from in the next frames (RenderTypePlugin.hpp's ParallaxAnchor): a world point when
-/// `set`, or the drawing camera's own centre when not, which is what a game wants. The editor's view sets it.
+/// A world point when `set`, else the drawing camera's centre (what a game wants). The editor's view sets it.
 void renderer_setParallaxAnchor(bool set, f64 x, f64 y) {
     parallaxAnchor() = ParallaxAnchor{set, glm::dvec2(x, y)};
 }
@@ -968,20 +908,17 @@ bool renderThread_complete(f64 fence) {
 void renderThread_flush() { ctx().renderThread().flush(); }
 
 void renderer_beginFrame(f32 elapsedSec) {
-    // A render frame is not a mutation: composition is invalidated by the
-    // producers that write transform inputs. A server has no frames, and one
-    // frame may run several fixed steps.
+    // No composition invalidation here: the producers of transform inputs do that.
 
     if (auto* rc = ctx().tryGet<RenderContext>()) {
         rc->setFrameTime(elapsedSec, g_viewportWidth, g_viewportHeight);
     }
-    // The frame's own opening, which begin() is not: it runs once per camera.
+    // Once per frame; begin() runs once per camera.
     if (g_renderFrame) { g_renderFrame->setPlanarTime(elapsedSec); g_renderFrame->setElapsed(elapsedSec); g_renderFrame->beginFrame(); }
 }
 
-// The pass's load-op rides begin: clearFlags bit0 = color, bit1 = depth; the color
-// value and an optional region (w == 0 = full target) come with it, so no sticky
-// clear state exists anywhere between TS and the device.
+// The load-op rides begin, with the color and an optional region (w == 0 = full
+// target), so no sticky clear state exists between TS and the device.
 void renderer_begin(uintptr_t matrixPtr, u32 targetHandle, i32 clearFlags,
                     f32 r, f32 g, f32 b, f32 a,
                     i32 clearX, i32 clearY, u32 clearW, u32 clearH) {
@@ -1018,8 +955,7 @@ void renderer_endFrame() {
 #endif
 }
 
-/** Compose if a producer said the inputs moved. The renderer is a consumer of
- *  world transforms, not the authority over when they are computed. */
+/** Compose only if a producer said the inputs moved; the renderer does not decide when. */
 static void ensureTransformsUpdated(ecs::Registry& registry) {
     if (g_transformSystem) g_transformSystem->ensureComposed(registry);
 }
@@ -1035,12 +971,9 @@ void renderer_updateTransforms(ecs::Registry& registry) {
     ensureTransformsUpdated(registry);
 }
 
-// Painter order within a sorting layer is the order the render plugins iterate
-// the ECS pools, which is storage order — so a scene draws in its authored entity
-// order only because loading it spawns in that order. This is the entry point that
-// re-establishes the order on an ALREADY populated registry (the editor moving a
-// row in the outliner, a game bringing a card to the front): the same picture a
-// reload would produce, without respawning anything.
+// Painter order within a sorting layer is ECS storage order. This reorders an already
+// populated registry (an outliner move, a card brought to the front) to the picture
+// a reload would give, without respawning.
 void renderer_setEntityDrawOrder(ecs::Registry& registry, uintptr_t entitiesPtr, u32 count) {
     if (entitiesPtr == 0 || count == 0) return;
     const u32* raw = boundarySpan<u32>(entitiesPtr, count, "renderer_setEntityDrawOrder.entities");
@@ -1067,7 +1000,7 @@ void renderer_submitScreenOverlay(ecs::Registry& registry) {
 
 bool renderer_keepScreenOverlay(ecs::Registry& registry, bool hostStill) {
     if (!g_renderFrame) return false;
-    // Composed first, as a collect would: a composition that moves a world matrix stamps it, and that is a change to see.
+    // Composed first, as a collect would: a moved world matrix is stamped, and that is a change.
     ensureTransformsUpdated(registry);
     bindUILayout(registry);
     return g_renderFrame->keepScreenOverlay(registry, hostStill);
@@ -1093,9 +1026,8 @@ void renderer_submitAll(ecs::Registry& registry, i32 vpX, i32 vpY, i32 vpW, i32 
     // A frame refused for a lost device draws nothing, so nothing is collected for it.
     if (!g_renderFrame || !g_renderFrame->inFrame()) return;
     ensureTransformsUpdated(registry);
-    // What this camera must NOT draw. Set on every collect rather than once a
-    // frame: the set is rebuilt by each layout pass, and a camera holding the
-    // previous one would draw a just-reparented element in the wrong domain.
+    // Set on every collect: each layout pass rebuilds it, and a stale one would draw
+    // a just-reparented element in the wrong domain.
     bindUILayout(registry);
     g_renderFrame->processMasks(registry, vpX, vpY, vpW, vpH);
 
@@ -1262,8 +1194,6 @@ void trail_update(ecs::Registry& registry, f32 dt) {
     if (auto* worlds = trailWorlds()) worlds->forRegistry(registry)->update(registry, dt, g_transformSystem);
 }
 
-// The entity crosses the wasm boundary as a raw u32 (Embind has no Entity binding);
-// rebuild it C++-side, matching particle_play/stop above.
 void trail_clear(ecs::Registry& registry, u32 entity) {
     if (auto* worlds = trailWorlds()) {
         if (auto system = worlds->find(registry)) system->clear(Entity::fromRaw(entity));
@@ -1328,7 +1258,7 @@ u32 renderer_createTarget(u32 width, u32 height, i32 flags) {
     if (!g_renderFrame) return 0;
     bool depth = (flags & 1) != 0;
     bool linear = (flags & 2) != 0;
-    // 4 once asked for the texture as drawn rather than a copy turned bottom-up; every target is read as drawn now.
+    // Bit 4 is unused; every target is read as drawn.
     return g_renderFrame->targetManager().create(width, height, depth, linear, (flags & 8) != 0);
 }
 
@@ -1393,12 +1323,8 @@ u32 renderer_getGpuDrawCalls() {
     return g_renderFrame->stats().gpu_draws;
 }
 
-/**
- * The local-space box of what a MeshRenderer draws — resident geometry when it has
- * some, else the inline payload. Which of the two is live is the engine's to
- * know: an editor asking the component alone boxes a resident mesh at zero, and
- * then it cannot be clicked.
- */
+// Only the engine knows which geometry is live; the component alone boxes a resident
+// mesh at zero, and then it cannot be clicked.
 static bool meshRendererLocalBounds(ecs::Registry& registry, u32 entity, glm::vec3& mn, glm::vec3& mx) {
     const Entity ent = Entity::fromRaw(entity);
     const auto* mesh = registry.tryGet<ecs::MeshRenderer>(ent);
@@ -1448,8 +1374,7 @@ emscripten::val meshRenderer_localBounds(ecs::Registry& registry, u32 entity) {
 
 emscripten::val renderer_getLiveObjects() {
     auto* device = g_device;
-    // Null rather than zeros: with no device there is nothing to report, and a
-    // census that recorded 0 live textures would read as "everything was freed".
+    // Null, not zeros: 0 live textures would read as "everything was freed".
     if (!device) return emscripten::val::null();
     const GfxLiveObjects live = device->liveObjects();
     auto out = emscripten::val::object();
@@ -1516,14 +1441,11 @@ void engine_setCpuProfiling(bool on) {
 }
 
 void engine_setRandomSeed(u32 seed) {
-    // Valid pre-init, and it has to be: the SDK sets this beside the colour
-    // space, before the context has registered anything. Remembered here, and
-    // adopted by EstellaContext when it creates the source.
+    // Valid pre-init: the SDK sets it before the context exists, which adopts it later.
     setPendingRandomSeed(seed);
     if (auto* source = ctx().tryGet<RandomSource>()) {
         source->reseed(seed);
-        // Consumers derive a generator once, so each is re-derived here. One
-        // today; this list is where a second one announces itself.
+        // Consumers derive a generator once, so each is re-derived here.
 #ifdef ES_ENABLE_PARTICLES
         if (auto* particles = particleWorlds()) particles->reseedFrom(*source);
 #endif
@@ -1541,9 +1463,7 @@ void engine_prepareMeshPrograms(u32 rowsPtr, u32 count, u32 outPtr) {
     const auto* rc = ctx().tryGet<RenderContext>();
     if (!rc) return;
 
-    // Bracketed: a generation or epoch that moved underneath means neither
-    // reading describes the live renderer, so no claim is produced rather than
-    // one assembled out of two different worlds.
+    // Bracketed: if the generation or epoch moved underneath, no claim is produced.
     Stamp device;
     device.takeSource(g_device->deviceSource());
     const u64 epochBefore = rc->programEpoch();
@@ -1569,10 +1489,8 @@ void engine_prepareMeshPrograms(u32 rowsPtr, u32 count, u32 outPtr) {
 }
 
 #ifdef ES_ENABLE_TEST_PROBES
-/** Fifteen words: five counts, the stock key set (a bit per mesh variant, so two
- *  64-bit words), the requirement digest that also covers the material programs,
- *  and the epoch the digest was taken under — a digest without its epoch cannot
- *  say whether it is still true. */
+/** Fifteen words: five counts, the stock key set (a bit per mesh variant, two 64-bit
+ *  words), the requirement digest including material programs, and its epoch. */
 static void writePrewarm(u32* out, const RenderPrewarmResult& r) {
     out[0] = r.asks;
     out[1] = r.compiles;
@@ -1590,9 +1508,7 @@ static void writePrewarm(u32* out, const RenderPrewarmResult& r) {
     const u64 epoch = rc ? rc->programEpoch() : 0;
     out[11] = static_cast<u32>(epoch & 0xFFFFFFFFull);
     out[12] = static_cast<u32>(epoch >> 32);
-    // Not a third truth in the stamp: the guard that says the two above were
-    // read on one device. A generation that moved mid-derivation invalidates the
-    // whole readying rather than being recorded alongside it.
+    // Guards that both reads came from one device; a change mid-derivation voids the readying.
     const u64 generation = g_device ? g_device->deviceSource().revision() : 0;
     out[13] = static_cast<u32>(generation & 0xFFFFFFFFull);
     out[14] = static_cast<u32>(generation >> 32);
@@ -1627,8 +1543,7 @@ f64 renderer_getEstimatedGpuBytes() {
     return g_device ? static_cast<f64>(g_device->estimatedGpuBytes()) : 0.0;
 }
 
-// f64 rather than u32: the epoch is a counter nothing resets, and a session that
-// outlives 4 billion invalidations should not wrap into a stamp that matches.
+// f64, not u32: the epoch is never reset and must not wrap into a matching stamp.
 f64 renderer_programEpoch() {
     if (auto* rc = ctx().tryGet<RenderContext>()) {
         return static_cast<f64>(rc->programEpoch());
@@ -1693,8 +1608,6 @@ void renderer_setTreeSortLayers(u32 mask) {
     if (auto* frame = g_renderFrame) frame->setTreeSortLayers(mask);
 }
 
-// The 2.5D opt-in, per sorting layer. Same shape as setYSortLayers because it is
-// the same kind of declaration: how a layer resolves the draws inside it.
 void renderer_setQualityBudgets(u32 atlasSize, u32 cellSize, u32 cascades, u32 particleLimit) {
     if (g_renderFrame) g_renderFrame->setShadowBudget(atlasSize, cellSize, cascades);
 #ifdef ES_ENABLE_PARTICLES
@@ -1853,8 +1766,8 @@ u32 renderer_getPendingShaders() {
     return device ? device->pendingProgramCount() : 0u;
 }
 
-// Whether one shader's program has linked and may be drawn with: what waits for a program of its own asks this, not whether every
-// program in the background is done (one never drawn can stay unlinked for good on some drivers, and the queue then never empties).
+// Ask per program, not whether the queue is empty: on some drivers a program never
+// drawn stays unlinked for good.
 bool renderer_shaderReady(u32 shaderHandle) {
     auto* device = g_device;
     auto* resources = ctx().tryGet<resource::ResourceManager>();
@@ -1863,13 +1776,11 @@ bool renderer_shaderReady(u32 shaderHandle) {
     return shader && device->programReady(shader->handle());
 }
 
-// Which layers the NEXT collect draws. Set per camera, before renderer_submitAll.
 void renderer_setCullingMask(u32 mask) {
     if (auto* frame = g_renderFrame) frame->setCullingMask(mask);
 }
 
-// A camera's own identity, which is what makes a LOD level the VIEW's answer and
-// not the entity's: two cameras looking at one object may settle on two levels.
+// LOD levels belong to the view: two cameras may settle on two levels for one object.
 void renderer_setViewId(u32 view) {
     if (auto* frame = g_renderFrame) frame->setViewId(view);
 }
@@ -1915,8 +1826,7 @@ static i32 inspectLod(const ecs::Registry* registry, u32 view, u32 entity, uintp
     if (!g_renderFrame->lodInspect(view, Entity::fromRaw(entity), level, unbiased, levels, size, registry)) {
         return 0;
     }
-    // Culled is a level nothing draws, not a big number: handed over as -1 so a
-    // reader that forgets to check it gets an impossible level rather than 255.
+    // Culled crosses as -1, an impossible level, not 255.
     out[0] = level == lod::kCulled ? -1.0f : static_cast<f32>(level);
     out[1] = unbiased == lod::kCulled ? -1.0f : static_cast<f32>(unbiased);
     out[2] = static_cast<f32>(levels);
@@ -1993,8 +1903,7 @@ void renderer_setWorldUnitsPerMeter(f32 units) {
 
 void renderer_setViewShading(u32 view, i32 mode) {
     if (!g_renderFrame) return;
-    // An unknown mode is the authored look, not a crash: a newer editor may ask for
-    // a mode this engine does not have.
+    // A newer editor may ask for a mode this engine lacks; that means authored.
     const ShadingMode known = (mode > 0 && mode < static_cast<i32>(kShadingModeCount))
         ? static_cast<ShadingMode>(mode) : ShadingMode::Shaded;
     g_renderFrame->setViewShading(view, known);
@@ -2064,9 +1973,7 @@ i32 renderer_shadowStatus(u32 entity, uintptr_t outPtr) {
 }
 
 void renderer_setColorSpace(u32 linear) {
-    // Valid pre-init: the global reaches every later shader compile, and
-    // RenderFrame::init adopts it. A live frame applies immediately (editor
-    // realms reset it per session, mirroring renderer_setYSortLayers).
+    // Valid pre-init: every later shader compile reads it and RenderFrame::init adopts it.
     resource::ShaderParser::setLinearColorSpace(linear != 0);
     if (auto* frame = g_renderFrame) frame->setColorSpace(linear != 0);
 }
@@ -2117,9 +2024,7 @@ i32 registry_getCanvasEntity(ecs::Registry& registry) {
 }
 
 #ifdef __EMSCRIPTEN__
-// Every Canvas, so the caller can pick one that belongs to a RUNNING scene. Scene
-// membership (SceneOwner) is an SDK component the engine cannot see, which is why
-// this reports rather than decides — the camera query has the same shape.
+// Reports every Canvas: scene membership is an SDK component the engine cannot see.
 emscripten::val registry_getCanvasEntities(ecs::Registry& registry) {
     auto view = registry.activeView<ecs::Canvas>();
     auto result = emscripten::val::array();
@@ -2213,8 +2118,7 @@ int registry_readWorldPoses2D(ecs::Registry& registry, uintptr_t entitiesPtr, in
 }
 
 void registry_batchSyncPhysicsTransforms(ecs::Registry& registry, uintptr_t bufferPtr, int count, float ppu) {
-    // Physics is a producer of transform INPUTS. The composed world fields are
-    // TransformSystem's, and writing them here made this a second author of them.
+    // Physics writes transform inputs only; the composed world fields are TransformSystem's.
     ecs::invalidateTransformComposition();
     if (count < 0) return;
     const float* buffer = boundarySpan<f32>(bufferPtr, static_cast<u64>(count) * 4, "registry_batchSyncPhysicsTransforms");
@@ -2234,8 +2138,7 @@ void registry_batchSyncPhysicsTransforms(ecs::Registry& registry, uintptr_t buff
         float half = angle * 0.5f;
         glm::quat rot(std::cos(half), 0.0f, 0.0f, std::sin(half));
 
-        // Only a body that moved is written, and stamped: a sleeping body rewritten with its own pose every step would read as
-        // changed to every consumer of changes (the renderer), every frame.
+        // Only a moved body is written: rewriting a sleeping one would stamp it changed every frame.
         if (transform.position.x == px && transform.position.y == py && transform.rotation == rot) continue;
         transform.position.x = px;
         transform.position.y = py;
@@ -2302,12 +2205,12 @@ void renderer_replayToDrawCall(i32 drawCallIndex) {
     g_renderFrame->replayToDrawCall(drawCallIndex);
 }
 
-// Lands the snapshot's async readback: 0 = pending (poll again after yielding
-// to the event loop), 1 = getSnapshot* serve the pixels, 2 = none/failed.
 bool renderer_snapshotMatchesCapture() {
     return g_renderFrame && g_renderFrame->snapshotMatchesCapture();
 }
 
+// 0 = pending (poll again after yielding to the event loop), 1 = getSnapshot* serve
+// the pixels, 2 = none/failed.
 i32 renderer_pollSnapshotReadback() {
     return g_renderFrame ? g_renderFrame->pollSnapshotReadback() : 2;
 }
@@ -2367,10 +2270,8 @@ u32 renderer_getSnapshotHeight() {
 // Frame readback (what was drawn, from the backend that drew it)
 // =============================================================================
 
-/**
- * Returns a readback handle for the engine's surface pixels, before display colour management.
- * Browser GL reads the current framebuffer. An explicit present or swapchain queues the next frame.
- */
+// Pixels before display colour management. Browser GL reads the current framebuffer;
+// an explicit present or swapchain queues the next frame.
 u32 renderer_captureFrame(u32 w, u32 h) {
     auto* device = g_device;
     if (!device) return 0;
@@ -2419,13 +2320,7 @@ i32 renderer_pollFrameCapture(u32 handle) {
     }
 }
 
-/**
- * Copies a ready capture into @p dest (w*h*4 bytes, bottom-up RGBA) and releases it.
- *
- * Always RGBA: a surface may be BGRA (which is what a canvas usually prefers, and
- * configuring anything else costs a copy per present), and every consumer of this
- * reads channels by index.
- */
+// Always RGBA: a surface may be BGRA, and every consumer reads channels by index.
 bool renderer_takeFrameCapture(u32 handle, uintptr_t dest, u32 destSize) {
     auto* device = g_device;
     if (!device || !handle || !dest) return false;
@@ -2512,7 +2407,7 @@ void renderer_destroySkeletalPreview(u32 preview) {
 }
 
 namespace {
-// The angle previews are seen from: off-axis, above and to the right, unless an inspector is turning one. Degrees.
+// Degrees; off-axis, above and to the right, unless an inspector turns it.
 f32 g_previewYaw = 30.96f;
 f32 g_previewPitch = 21.10f;
 glm::vec3 previewEyeDirection() {
@@ -2526,10 +2421,8 @@ bool renderMeshPreviewToTarget(ecs::Registry& reg, const glm::vec3& lo, const gl
     return g_renderFrame->renderToTarget(reg, camera.viewProjection, width, height, camera.origin);
 }
 
-// A preview is one picture, read back once. It used to wait here for every program it drew with, and a program the driver
-// was still compiling held the whole page for its link: selecting a model of many materials stopped the editor for a
-// third of a second. Now a draw whose program is still compiling is left out and counted (renderer_getPreviewWaitingForPrograms),
-// the program goes on compiling in the background, and the caller takes the picture again once nothing is left out.
+// A draw whose program is still compiling is left out and counted, since waiting for its
+// link holds the page; the caller takes the picture again once nothing is left out.
 struct SkipPendingPrograms {
     GfxDevice* device;
     bool was;
@@ -2555,8 +2448,7 @@ bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
     auto light = reg.create();
     reg.emplace<ecs::Transform>(light);
     reg.emplace<ecs::Light>(light).type = static_cast<i32>(ecs::LightType::Directional);
-    // A shape of the caller's choosing: the material on a mesh, seen off-axis and framed to the
-    // mesh's own bounds (a ball seen from one side is a disc), lit by one directional light.
+    // Off-axis, since a ball seen from one side is a disc.
     auto* rm = meshId != 0 ? ctx().tryGet<resource::ResourceManager>() : nullptr;
     const Mesh* res = rm ? rm->getMesh(resource::MeshHandle{meshId}) : nullptr;
     if (res) {
@@ -2578,8 +2470,7 @@ bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
         return renderMeshPreviewToTarget(reg, res->localMin, res->localMax, static_cast<u32>(w), static_cast<u32>(h));
     }
 
-    // Otherwise a 2×2 quad filling the ortho [-1,1] with the material — a sprite, so a sprite shader
-    // gets the picture it samples (`textureId`, 0 = none).
+    // Otherwise a sprite quad filling the ortho [-1,1], so a sprite shader gets `textureId`.
     auto quad = reg.create();
     reg.emplace<ecs::Transform>(quad);
     auto& sprite = reg.emplace<ecs::Sprite>(quad);
@@ -2596,12 +2487,8 @@ bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
     return g_renderFrame->renderToTarget(reg, vp, static_cast<u32>(w), static_cast<u32>(h));
 }
 
-/**
- * A thumbnail of a loaded mesh, into the same offscreen target the material
- * preview uses and by the same route (a throwaway scene through the real collect
- * path) — so a thumbnail shows what the viewport would. The eye stands off-axis
- * because a model seen head-on is a silhouette.
- */
+// A throwaway scene through the real collect path, so a thumbnail shows what the
+// viewport would. Off-axis, because a model seen head-on is a silhouette.
 bool renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
     if (!g_renderFrame || w <= 0 || h <= 0) return false;
     const SkipPendingPrograms skip;
@@ -2630,11 +2517,7 @@ bool renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
     return renderMeshPreviewToTarget(reg, res->localMin, res->localMax, static_cast<u32>(w), static_cast<u32>(h));
 }
 
-/**
- * Several meshes, each with its own material, in one preview: an asset that is drawn as more than one mesh (a groom, a group
- * per mesh) seen whole, framed to all of them together, through the same throwaway scene and collect path as the others.
- * @p meshesPtr and @p materialsPtr are @p count u32s each; a pair whose mesh is not loaded is left out.
- */
+// An asset drawn as several meshes, framed whole. A pair whose mesh is not loaded is left out.
 bool renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, i32 count, i32 w, i32 h) {
     if (!g_renderFrame || w <= 0 || h <= 0 || count <= 0) return false;
     auto* meshes = boundarySpan<u32>(meshesPtr, static_cast<u64>(count), "renderer_renderMeshSetPreview.meshes");
@@ -2687,8 +2570,7 @@ bool renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldView
     const auto* ui = ctx().tryGet<ecs::UISystem>();
     const glm::mat4 worldVP = glm::make_mat4(world);
     const glm::mat4 screenVP = screen ? glm::make_mat4(screen) : glm::mat4(1.0f);
-    // The rig at its defaults, not as the viewport has it turned: a picture of an
-    // asset must not change because someone dimmed the key light in the view.
+    // The rig at its defaults, so dimming the view's key light does not change asset pictures.
     RenderFrame::ViewLighting lighting;
     lighting.studio = studio != 0;
     return g_renderFrame->renderRegistryToTarget(registry, ui ? ui->renderData(registry) : nullptr, worldVP,

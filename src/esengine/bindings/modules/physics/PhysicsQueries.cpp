@@ -48,11 +48,9 @@ static float shapeCastCallback(b2ShapeId shapeId, b2Vec2 point, b2Vec2 normal, f
     return 1.0f;
 }
 
-// —— Kinematic character mover (Box2D v3 native: CollideMover + SolvePlanes) ——
-// The generic shape cast reports a resting/touching contact as fraction 0 with a
-// zero normal, which stalls a hand-rolled move-and-slide. The mover collides the
-// capsule against the world into *planes* (each with a valid normal) and solves a
-// depenetrating slide — the intended path for characters standing on ground.
+// —— Kinematic character mover (Box2D v3 CollideMover + SolvePlanes) ——
+// A shape cast reports a touching contact with a zero normal, which stalls move-and-slide;
+// the mover collides into planes that each carry a valid normal.
 static constexpr int MAX_MOVER_PLANES = 32;
 static constexpr int MAX_MOVER_HITS = 4;
 // How far a one-way surface's normal must lean to the solid side for a contact to count. Above zero, so the side of a platform walked
@@ -112,8 +110,7 @@ static bool moverPlaneCallback(b2ShapeId shapeId, const b2PlaneResult* pr, void*
     (void)context;
     if (!pr->hit) return true;
     const uint32_t entity = entityFromShape(shapeId);
-    // Never collide the mover with its own body (entity filter — robust regardless
-    // of the collision-category setup).
+    // Filtered by entity, so it holds whatever the collision categories are.
     if (entity == g_moverSelfEntity) return true;
     // A trigger is walked through: it reports an overlap, and blocks nothing.
     if (b2Shape_IsSensor(shapeId)) return true;
@@ -418,8 +415,7 @@ int physics_moveCharacter(float px, float py, float c1x, float c1y, float c2x, f
     b2QueryFilter filter = b2DefaultQueryFilter();
     filter.maskBits = static_cast<uint64_t>(maskBits);
 
-    // skinWidth keeps the capsule a small margin off surfaces (less jitter, no
-    // visual overlap) — a slightly larger collision radius does exactly that.
+    // The skin is a slightly larger collision radius: it keeps the capsule off surfaces.
     MoverShape shape{{c1x, c1y}, {c2x, c2y}, radius + (skinWidth > 0.0f ? skinWidth : 0.0f), filter, maxSlides > 0 ? maxSlides : 1};
 
     pos = solveMove(shape, pos, target, up, floorCos);
@@ -429,7 +425,6 @@ int physics_moveCharacter(float px, float py, float c1x, float c1y, float c2x, f
     if (flags & MOVER_BLOCK_STEEP) vel = withoutClimbing(vel, up, floorCos);
     b2Vec2 newVel = b2ClipVector(vel, g_moverPlanes, g_moverPlaneCount);
 
-    // Classify the final contact planes against the up axis.
     bool onFloor = false, onWall = false, onCeiling = false;
     float fnx = 0.0f, fny = 0.0f;
     uint32_t floorEntity = 0xFFFFFFFF;
@@ -477,9 +472,8 @@ int physics_moveCharacter(float px, float py, float c1x, float c1y, float c2x, f
         }
     }
 
-    // Floor snap: when not rising and not already grounded, probe down up to
-    // snapLength and stick to a floor within reach, so the character stays glued to
-    // descending stairs/slopes instead of launching off each ledge.
+    // Floor snap keeps a character on descending stairs and slopes instead of
+    // launching off each ledge.
     if (snapLength > 0.0f && !onFloor) {
         float vUp = newVel.x * upX + newVel.y * upY;
         if (vUp <= 0.01f) {

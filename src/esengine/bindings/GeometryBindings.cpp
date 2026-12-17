@@ -38,7 +38,6 @@ static void flushImmediateDrawIfActive() {
     }
 }
 
-// Bind + submit a custom geometry through the device (indexed or arrays).
 static void drawGeometry(GfxDevice& device, CustomGeometry& geom) {
     geom.bind(device);
     if (geom.hasIndices()) {
@@ -52,9 +51,8 @@ static void drawGeometry(GfxDevice& device, CustomGeometry& geom) {
     }
 }
 
-// A mesh draw's pipeline: the requested shader + this geometry's vertex layout,
-// with blend/depth taken from the immediate-draw session state (Draw.setBlendMode /
-// setDepthTest apply to mesh draws too). The pipeline cache dedupes repeats.
+// Blend and depth come from the immediate-draw session state, so Draw.setBlendMode
+// and setDepthTest apply to mesh draws too.
 static void applyMeshPipeline(GfxDevice& device, const Shader& shader, const CustomGeometry& geom) {
     PipelineDesc desc{};
     desc.program = shader.handle();
@@ -182,22 +180,20 @@ bool draw_meshWithMaterial(u32 geometryHandle, u32 materialId) {
     auto* rc = g_renderContext;
     if (!rc) return false;
 
-    // Route through the reflected path only when the material's shader registered a
-    // #pragma-param layout (compileEsshader). A raw-GLSL createShader program has no
-    // layout — return false so the SDK falls back to the legacy uniform-stream path.
+    // Only a shader with a #pragma-param layout takes this path; false sends a
+    // raw-GLSL program to the SDK's uniform-stream path.
     const MaterialRecord* rec = rc->materials().find(materialId);
     if (!rec || !rc->materials().layoutFor(rec->shaderRef)) return false;
 
     auto* geom = g_geometryManager->get(geometryHandle);
-    if (!geom || !geom->isValid()) return true;  // routed modern; nothing to draw
+    if (!geom || !geom->isValid()) return true;
 
     flushImmediateDrawIfActive();
 
-    // The material record supplies the full pipeline state (same resolve as
-    // DrawList::execute); positioning comes from FrameConstants + params in the
-    // shader — no per-draw loose uniforms, so the draw is backend-neutral.
+    // Pipeline state resolves as in DrawList::execute, with no per-draw loose
+    // uniforms, so the draw is backend-neutral.
     GfxDevice& device = *g_device;
-    // A program still compiling in the background draws nothing yet, as in the draw list: waiting for it here held the page.
+    // A program still compiling draws nothing yet; waiting for it here holds the page.
     if (device.skipPendingPrograms() && !device.programReady(ShaderHandle{rec->shader})) return true;
     PipelineDesc desc{};
     desc.program = ShaderHandle{rec->shader};
@@ -211,7 +207,6 @@ bool draw_meshWithMaterial(u32 geometryHandle, u32 materialId) {
     device.invalidatePipelineCache();
     device.setPipeline(device.createPipeline(desc));
 
-    // Per-material constants (binding 1): upload-if-dirty + bind, plus texture params.
     rc->materials().bindForDraw(materialId);
 
     drawGeometry(device, *geom);
@@ -289,9 +284,8 @@ void draw_meshWithUniforms(u32 geometryHandle, u32 shaderHandle, uintptr_t trans
             case 10: {
                 i32 slot = static_cast<i32>(uniforms[idx++]);
                 u32 textureId = static_cast<u32>(uniforms[idx++]);
-                // Material.tex carries a resource identity, just like the reflected
-                // material store. Resolve at draw time so device re-uploads behind
-                // the same resource handle do not leave cached streams stale.
+                // A resource handle, resolved at draw time so a re-upload behind it
+                // does not leave the stream stale.
                 const Texture* texture = g_resourceManager->getTexture(resource::TextureHandle{textureId});
                 g_device->bindTexture(static_cast<u32>(slot), texture ? texture->handle() : TextureHandle::Invalid);
                 shader->setUniform(name, slot);
@@ -302,8 +296,7 @@ void draw_meshWithUniforms(u32 geometryHandle, u32 shaderHandle, uintptr_t trans
         }
     }
 
-    // Lifted uniforms (everything above except the sampler slots) live in the
-    // shader's DrawParams block; flush + bind them for this draw.
+    // Everything above except the samplers lives in the DrawParams block.
     shader->commitParams();
 
     drawGeometry(*g_device, *geom);

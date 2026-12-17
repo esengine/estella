@@ -19,13 +19,7 @@
 
 namespace esengine {
 
-/**
- * Milliseconds from a monotonic origin; only differences mean anything.
- *
- * Off Emscripten this returned 0.0 until 2026-08-24, so render.collect,
- * .submit, .graph and .finalize measured exactly zero on desktop, Android and
- * iOS — a profiler reporting zero reads as one reporting a fast frame.
- */
+/** Milliseconds from a monotonic origin; only differences mean anything. */
 inline double es_profile_now_ms() {
 #ifdef __EMSCRIPTEN__
     return emscripten_get_now();

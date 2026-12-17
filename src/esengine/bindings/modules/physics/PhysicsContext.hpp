@@ -58,11 +58,8 @@ struct PhysicsContext {
 
     std::vector<float> dynamicTransformBuffer;
 
-    // Render interpolation, kept here rather than in JS: the two most recent
-    // fixed-step poses and the lerped result, all in the same flat
-    // [entityBits, x, y, angle] layout the readback hands out. A per-body object
-    // graph on the JS side would put a 5000-iteration hot loop on the every-frame
-    // path, which the no-JIT budget forbids (docs/REARCH_NATIVE.md §3.2).
+    // The two latest fixed-step poses and their lerp, in the readback's flat
+    // [entityBits, x, y, angle] layout. Kept here so JS has no per-body loop each frame.
     std::vector<float> posePrev;
     std::vector<float> poseCur;
     std::vector<float> poseInterpolated;

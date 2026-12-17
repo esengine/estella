@@ -4,17 +4,8 @@
  * @file    AotRowPool.hpp
  * @brief   The threads a compiled system's independent row loop runs on.
  *
- * @details A system's row loop whose rows touch nothing in common (the
- *          compiler proves it: compiler/core/src/parallel.ts) calls the
- *          `parallel` entry of its EsSysCtx with a job and a count; this is
- *          that entry. The rows are split into ranges, the calling thread
- *          takes ranges too, and the call returns once every range is done —
- *          the same answer as the loop as written, in any order.
- *
- *          Idle workers wait on a condition variable and spin for nothing.
- *          One loop at a time: a call made while another runs, from any
- *          thread, runs its rows itself. A build without threads (the web
- *          engine) has no pool, and its systems run each loop as written.
+ * One loop at a time: a call made while another runs, from any thread, runs its
+ * rows itself. A build without threads has no pool and runs loops as written.
  */
 #pragma once
 
@@ -40,21 +31,18 @@ namespace esengine::aot {
 class RowPool {
 public:
     /**
-     * The engine's pool, started on first use: one worker per hardware thread
-     * but the caller's. ESTELLA_AOT_WORKERS sets the count; 0, or a single
-     * core, leaves none, and every loop runs on the calling thread.
+     * Started on first use with one worker per hardware thread but the caller's.
+     * ESTELLA_AOT_WORKERS overrides the count; 0 runs every loop on the caller.
      */
     static RowPool& shared() {
         static RowPool pool(workerCount());
         return pool;
     }
 
-    /** The es_parallel_fn a host puts in EsSysCtx::parallel. */
     static void parallelFor(void* job, std::uint32_t count, es_row_body body) {
         shared().run(job, count, body);
     }
 
-    /** Workers besides the calling thread. */
     std::size_t workers() const { return threads_.size(); }
 
     RowPool(const RowPool&) = delete;
@@ -103,7 +91,6 @@ public:
     }
 
 private:
-    /** One loop handed out: its ranges taken by index, counted down as they finish. */
     struct Task {
         void* job = nullptr;
         es_row_body body = nullptr;
@@ -111,7 +98,7 @@ private:
         std::uint32_t span = 0;
         std::uint32_t ranges = 0;
         std::atomic<std::uint32_t> next{0};
-        /** Guarded by the pool's mutex. */
+        // Guarded by the pool's mutex.
         std::uint32_t remaining = 0;
     };
 
@@ -160,20 +147,18 @@ private:
     std::condition_variable done_;
     Task* task_ = nullptr;
     std::uint64_t generation_ = 0;
-    /** Workers inside the current task: the caller waits them out. */
+    // Workers inside the current task: the caller waits them out, since the task lives on its stack.
     std::uint32_t joined_ = 0;
     bool stop_ = false;
     std::atomic<bool> busy_{false};
 };
 
-/** What a host puts in EsSysCtx::parallel. */
 inline es_addr_t parallelEntry() {
     return reinterpret_cast<es_addr_t>(&RowPool::parallelFor);
 }
 
 #else
 
-/** No threads in this build: every row loop runs as written. */
 inline es_addr_t parallelEntry() { return 0; }
 
 #endif

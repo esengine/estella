@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    MaterialBindings.cpp
- * @brief   Implementation of the material / `.esshader` entry points.
+ * @brief   The material and `.esshader` entry points.
  */
 
 #include "MaterialBindings.hpp"
@@ -35,9 +35,7 @@ u32 material_compileEsshader(const std::string& source, const std::string& featu
         return 0;
     }
     const std::vector<std::string> features = resource::ShaderParser::splitFeatures(featuresCsv);
-    // Assemble both stages for the backend's language — a material .esshader
-    // carries its WGSL twin in-file, and a missing twin surfaces here as a
-    // descriptive assembly error rather than a backend compile failure.
+    // A missing WGSL twin fails here as an assembly error, not a backend compile failure.
     const auto target = rm->preferredShaderTarget();
     const std::string vert = resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Vertex, "", features, target);
     const std::string frag = resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Fragment, "", features, target);
@@ -45,13 +43,9 @@ u32 material_compileEsshader(const std::string& source, const std::string& featu
         ES_LOG_ERROR("material_compileEsshader: stage assembly failed for '{}'", parsed.name);
         return 0;
     }
-    // No DrawParams rewrite: assembled material sources already carry their
-    // params in MaterialConstants; only sampler uniforms remain loose.
-    // A material shader the package ships, and a post-process effect: both known to compile, so with the async policy on they are queued
-    // and waited for by whoever draws with them, not one by one here.
-    // A mesh-first material still has a batch program for sprites and previews.
-    // Loading its layout need not run that program through the driver. The
-    // renderer queues the actual mesh permutations as soon as it knows them.
+    // No DrawParams rewrite: params already live in MaterialConstants. A shipped
+    // shader is known to compile, so under the async policy it is queued, not waited for.
+    // A mesh-first material's batch program skips the driver; the renderer queues its mesh permutations.
     const bool meshFirst = std::ranges::find(parsed.features, "ES_MESH_FIRST") != parsed.features.end();
     resource::ShaderHandle handle = rm->createShader(vert, frag, /*rewriteLoose=*/false,
                                                      rm->preferredShaderLanguage(), rm->deferLinks(), meshFirst);
@@ -59,12 +53,9 @@ u32 material_compileEsshader(const std::string& source, const std::string& featu
     if (auto* rc = g_renderContext) {
         if (Shader* s = rm->getShader(handle)) {
             rc->materials().registerLayout(handle, MaterialStore::layoutOf(parsed));
-            // Kept so the same material can be compiled for another vertex source
-            // (GPU-resident geometry) without the author's file being read again.
+            // Lets the material compile for another vertex source without rereading the file.
             rc->materials().rememberSource(handle, source, featuresCsv);
-            // Through the store's own seeding, not a copy of it: a device
-            // recovery has to redo exactly this, and two spellings of "which
-            // unit does this sampler read" is how one of them stops being done.
+            // The store's own seeding, which device recovery repeats; a second copy would drift.
             MaterialStore::seedSamplers(*s, parsed);
         }
     }
@@ -75,8 +66,7 @@ void material_define(u32 materialId, u32 shaderHandle, u32 blendMode, u32 flags,
                      i32 depthBias) {
     auto* rc = g_renderContext;
     if (!rc) return;
-    // The handle is the identity; the program id is a cache of what it currently
-    // resolves to, refreshed by refreshShaderPrograms when the device rebuilds it.
+    // The program id caches what the handle resolves to; refreshShaderPrograms renews it.
     MaterialRecord rec;
     rec.shaderRef = resource::ShaderHandle(shaderHandle);
     if (auto* rm = g_resourceManager) {
@@ -86,8 +76,6 @@ void material_define(u32 materialId, u32 shaderHandle, u32 blendMode, u32 flags,
     rec.depthTest = (flags & 0x1u) != 0;
     rec.depthWrite = (flags & 0x2u) != 0;
     rec.cull = static_cast<CullMode>((flags >> 2) & 0x3u);
-    // Its own parameter and not another flag bit: this is a VALUE, and packing
-    // one into a word of booleans is how two sides come to disagree about it.
     rec.depthBias = static_cast<i16>(std::clamp(depthBias, -32768, 32767));
     rc->materials().define(materialId, rec);
 }
@@ -103,9 +91,7 @@ void material_setUniform(u32 materialId, const std::string& name, u32 arity,
 void material_setTexture(u32 materialId, const std::string& name, u32 textureHandle) {
     auto* rc = g_renderContext;
     if (!rc) return;
-    // The handle is stored as-is. Resolving it here would freeze the material to
-    // the GPU object the texture happened to have at this moment, which is the
-    // one thing a re-upload behind that handle must not need to undo.
+    // Stored unresolved, so a re-upload behind the handle reaches the material.
     rc->materials().setTexture(materialId, name, resource::TextureHandle(textureHandle));
 }
 

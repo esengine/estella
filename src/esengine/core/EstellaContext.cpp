@@ -2,17 +2,14 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    EstellaContext.cpp
- * @brief   Instance-based engine context implementation
- *
- * @author  ESEngine Team
- * @date    2026
+ * @brief   EstellaContext subsystem wiring and lifecycle.
  */
 
 #include "EstellaContext.hpp"
 #include "Log.hpp"
 
 #ifdef ES_PLATFORM_WEB
-#include "../renderer/rhi/GLDevice.hpp"  // WebGL2 backend — web platform only
+#include "../renderer/rhi/GLDevice.hpp"
 #endif
 #include "../renderer/frame/RenderContext.hpp"
 #include "../renderer/frame/RenderFrame.hpp"
@@ -25,9 +22,7 @@
 #endif
 #include "../renderer/plugins/ShapePlugin.hpp"
 #include "../renderer/plugins/MeshPlugin.hpp"
-// The engine's one random stream, registered unconditionally below: a core type
-// that reached this file only through a particle header, so turning particles
-// off stopped the CORE from compiling.
+// Included directly: the core registers it even when particles are compiled out.
 #include "RandomSource.hpp"
 #ifdef ES_ENABLE_PARTICLES
 #include "../renderer/plugins/ParticlePlugin.hpp"
@@ -52,23 +47,15 @@
 namespace esengine {
 
 EstellaContext::EstellaContext() {
-    // Logic systems must exist even for headless apps that never call init()
-    // (e.g. tooling / tests that drive UI layout without a GL context). Without
-    // this, the binding's require<UISystem>() returned a null reference and ran
-    // against wasm address 0 — silent memory corruption masked by the fact that
-    // address 0 is valid linear memory. See registerLogicSystems().
     registerLogicSystems();
 }
 
 void EstellaContext::registerLogicSystems() {
-    // Idempotent: the constructor and initSubsystems both call this, and a
-    // shutdown()+init() cycle clears services_ and re-registers. UISystem is the
-    // membership sentinel for the whole logic-system set.
+    // UISystem stands for the whole set.
     if (services_.getService<ecs::UISystem>()) return;
-    // Before the systems that draw from it: a consumer takes its stream at
-    // registration, so the seed has to be the engine's before anyone asks.
+    // First: a consumer takes its stream at registration, so the seed has to be
+    // final before anyone asks. A seed the SDK set before this context existed wins.
     auto randomSource = makeUnique<RandomSource>();
-    // A seed the SDK set before this context existed (see setPendingRandomSeed).
     if (u32 pending = 0; takePendingRandomSeed(pending)) randomSource->reseed(pending);
     services_.registerOwned<RandomSource>(std::move(randomSource));
 #ifdef ES_ENABLE_PARTICLES
@@ -82,8 +69,7 @@ void EstellaContext::registerLogicSystems() {
     services_.registerOwned<ecs::UISystem>(makeUnique<ecs::UISystem>());
     services_.registerOwned<animation::TweenSystem>(makeUnique<animation::TweenSystem>());
 #ifdef ES_ENABLE_TILEMAP
-    // Chunk data and tile queries do not need a renderer. Register here once so
-    // later renderer initialization also retains maps loaded by headless tooling.
+    // Here, not with the renderer, so maps loaded by headless tooling survive a later init().
     services_.registerOwned<tilemap::TilemapWorlds>(makeUnique<tilemap::TilemapWorlds>());
 #endif
 }
@@ -94,9 +80,6 @@ EstellaContext::~EstellaContext() {
 }
 
 #ifdef ES_PLATFORM_WEB
-// The WebGL2 entry: takes an emscripten context handle and drives the GLDevice
-// backend. A native build has no WebGL — it enters through init(Unique<GfxDevice>)
-// with an injected WebGPUDevice instead, so this overload compiles out entirely.
 bool EstellaContext::init(int webglContextHandle) {
     return init(webglContextHandle, false);
 }
@@ -136,14 +119,10 @@ bool EstellaContext::init(Unique<GfxDevice> device) {
 }
 
 void EstellaContext::initSubsystems(Unique<GfxDevice> gfxDevice) {
-    // The device arrives first: ResourceManager (the GPU-resource factory) and
-    // every other renderer subsystem borrow this single device. Which backend
-    // it is was decided at the platform edge (init overloads).
     auto* gfxDevicePtr = gfxDevice.get();
 
-    // The one place a device loss becomes visible. Logged whether or not
-    // anything above the engine is listening: a loss nobody recorded is the
-    // black screen with no explanation.
+    // Logged whether or not anything above the engine listens: a loss nobody
+    // recorded is a black screen with no explanation.
     gfxDevicePtr->setDeviceLostHandler([](const GfxDeviceLostInfo& info) {
         ES_LOG_ERROR("{}", gfxFormatDeviceLost(info));
     });
@@ -161,13 +140,6 @@ void EstellaContext::initSubsystems(Unique<GfxDevice> gfxDevice) {
     renderContext->materials().setResourceManager(services_.getService<resource::ResourceManager>());
     services_.registerOwned<RenderContext>(std::move(renderContext));
 
-    // GPU state is owned by the device: pipelines (setPipeline) carry program/blend/depth/
-    // stencil/cull, so there is no separate per-App state tracker to wire up here.
-
-    // GPU-independent logic systems (Transform/UI/Tween/Tilemap) are registered here too
-    // for the shutdown()+init() re-init path; the constructor already registered
-    // them for the headless/first-use path. Idempotent, so this is a no-op when
-    // they are already present.
     registerLogicSystems();
 
     auto* rm = services_.getService<resource::ResourceManager>();
@@ -210,10 +182,8 @@ void EstellaContext::initSubsystems(Unique<GfxDevice> gfxDevice) {
     services_.registerOwned<RenderFrame>(std::move(renderFrame));
 
 #ifdef ES_ENABLE_POSTPROCESS
-    // ONE PostProcessPipeline per App: the postprocess_* bindings and RenderFrame
-    // must consult the SAME instance. Registering RenderFrame's pipeline as the
-    // service (borrowed — RenderFrame owns it) stops the bindings from lazily
-    // creating a second one, whose captures RenderFrame::begin could not see.
+    // Borrowed from RenderFrame so the postprocess_* bindings use its pipeline
+    // instead of lazily creating a second one RenderFrame::begin cannot see.
     if (auto* pp = services_.getService<RenderFrame>()->postProcess()) {
         services_.registerService<PostProcessPipeline>(pp);
     }
@@ -221,7 +191,6 @@ void EstellaContext::initSubsystems(Unique<GfxDevice> gfxDevice) {
 
     state_.initialized = true;
 
-    // First-frame clear as a proper pass load-op (values in the desc, no sticky state).
     RenderPassDesc initPass{};
     initPass.clearColor = true;
     initPass.clearDepth = true;
@@ -230,10 +199,10 @@ void EstellaContext::initSubsystems(Unique<GfxDevice> gfxDevice) {
     initPass.clearColorValue[2] = state_.clear_color.b;
     initPass.clearColorValue[3] = state_.clear_color.a;
     gfxDevicePtr->beginRenderPass(initPass);
-    gfxDevicePtr->endRenderPass();  // a pass never outlives its task (WebGPU submits here)
-    // ...and neither does the image it drew to. A browser expires the swapchain
-    // texture at the end of the task that acquired it, so a frame that found this
-    // one still held would reuse it and submit a destroyed texture.
+    gfxDevicePtr->endRenderPass();
+    // A pass and its swapchain image never outlive their task: a browser expires
+    // the texture at the end of the task that acquired it, so a later frame would
+    // submit a destroyed texture.
     gfxDevicePtr->endFrame();
 
     ES_LOG_INFO("EstellaContext initialized");

@@ -13,7 +13,6 @@ DRAGONBONES_NAMESPACE_BEGIN
 
 namespace {
 
-/// Atlas pixels → 0..1, which is what the renderer samples with.
 inline void normalize(float& u, float& v, const TextureAtlasData* page) {
     const float w = page && page->width > 0 ? static_cast<float>(page->width) : 1.0f;
     const float h = page && page->height > 0 ? static_cast<float>(page->height) : 1.0f;
@@ -74,14 +73,13 @@ void EsSlot::_updateFrame() {
                 intArray[vertices->offset + static_cast<unsigned>(BinaryOffset::MeshVertexIndices) + i]);
         }
 
-        // A weighted mesh is posed in ARMATURE space by _updateMesh, so its
-        // vertices must not be run through the slot transform as well.
+        // _updateMesh poses a weighted mesh in armature space; skip the slot transform.
         if (vertices->weight != nullptr) _identityTransform();
         return;
     }
 
-    // A plain image: one quad, sized in the same scaled units the pivot is in
-    // (Slot::_updateDisplayData multiplies the pivot by width * scale).
+    // One quad, in the same scaled units as the pivot (Slot::_updateDisplayData
+    // multiplies the pivot by width * scale).
     const float scale = texture->parent->scale * _armature->_armatureData->scale;
     const float w = std::abs(region.width) * scale;
     const float h = std::abs(region.height) * scale;
@@ -169,8 +167,7 @@ void EsSlot::emit(es::skeletal::TriangleSink& sink, const float tint[4]) const {
     } else {
         const auto& m = globalTransformMatrix;
         for (std::size_t i = 0; i < vertexCount; ++i) {
-            // The pivot moves the display's origin, and it lives in the same scaled
-            // units as the vertices — so it is subtracted before the matrix, not after.
+            // The pivot is in the vertices' scaled units, so it is subtracted before the matrix.
             const float x = positions[i * 2] - _pivotX;
             const float y = positions[i * 2 + 1] - _pivotY;
             world[i * 2] = m.a * x + m.c * y + m.tx;
@@ -178,20 +175,13 @@ void EsSlot::emit(es::skeletal::TriangleSink& sink, const float tint[4]) const {
         }
     }
 
-    // DragonBones poses in a y-DOWN space (its authoring tool inherits Flash's
-    // screen axes); the engine's world is y-up. Flipping here, at the one place
-    // geometry leaves the runtime, is what keeps every consumer consistent —
-    // db_getBounds reads these same vertices, so the box follows the character
-    // instead of describing a mirror of it. Winding is left alone: the 2D
-    // pipeline does not cull, and reversing it would only hide the flip if it
-    // ever started to.
+    // DragonBones poses y-down; the engine is y-up. Flipping at the one place
+    // geometry leaves the runtime keeps db_getBounds consistent with the drawing.
+    // Winding is left alone: the 2D pipeline does not cull.
     for (std::size_t i = 0; i < vertexCount; ++i) {
         world[i * 2 + 1] = -world[i * 2 + 1];
     }
 
-    // The slot's authored colour and the entity's tint multiply. Replacing rather
-    // than multiplying would throw away what the artist set in DragonBones Pro the
-    // moment a game tinted anything.
     const float rgba[4] = {
         _colorTransform.redMultiplier * tint[0],
         _colorTransform.greenMultiplier * tint[1],
@@ -211,15 +201,9 @@ void EsArmatureProxy::dispose(bool) {
 
 // — Factory ------------------------------------------------------------------
 
-/**
- * BaseFactory leaves `_dragonBones` null and never assigns it — every integration
- * is expected to bring its own. Skipping that step does not fail to link and does
- * not fail to draw: it fails the first time an armature retires an animation
- * state, because `Animation::advanceTime` calls `_armature->_dragonBones->
- * bufferObject(state)` unconditionally. On wasm a null dereference lands in
- * readable low memory and passes unnoticed; on a device it is a SIGSEGV. So the
- * bug looked platform-specific and was not.
- */
+// BaseFactory leaves `_dragonBones` null for the integration to supply.
+// Animation::advanceTime dereferences it when a state retires: silent on wasm
+// (low memory is readable), a SIGSEGV on a device.
 EsFactory::EsFactory() {
     _dragonBones = new DragonBones(&_eventDispatcher);
 }
@@ -249,8 +233,7 @@ TextureAtlasData* EsFactory::_buildTextureAtlasData(TextureAtlasData* textureAtl
 
 Armature* EsFactory::_buildArmature(const BuildArmaturePackage& dataPackage) const {
     auto* armature = BaseObject::borrowObject<Armature>();
-    // The proxy is an interface, not a pooled BaseObject; the armature owns it for
-    // as long as it lives and drops it in dispose().
+    // Not a pooled BaseObject; the armature owns it and drops it in dispose().
     auto* proxy = new EsArmatureProxy();
     armature->init(dataPackage.armature, proxy, proxy, _dragonBones);
     return armature;
@@ -258,8 +241,7 @@ Armature* EsFactory::_buildArmature(const BuildArmaturePackage& dataPackage) con
 
 Slot* EsFactory::_buildSlot(const BuildArmaturePackage&, const SlotData* slotData, Armature* armature) const {
     auto* slot = BaseObject::borrowObject<EsSlot>();
-    // The armature is not optional: the slot reads its scale and its bones while
-    // posing, and a slot built without one silently produces nothing.
+    // A slot built without its armature silently produces nothing.
     slot->init(slotData, armature, &slot->rawDisplay, &slot->meshDisplay);
     return slot;
 }

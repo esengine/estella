@@ -4,35 +4,21 @@
 
 
 #include "../core/EstellaContext.hpp"
-#include "EngineContext.hpp"  // unset-fallback default context (see activeCtx)
+#include "EngineContext.hpp"
 
 namespace esengine {
 
-/**
- * @brief The explicitly-installed active engine context (or null if none).
- * @details Set by setActiveContext or, until N3, by
- *          the legacy initRenderer path. Read through {@link activeCtx}.
- */
+/** @brief The installed engine context, or null; read it through activeCtx. */
 inline EstellaContext* g_activeContext = nullptr;
 #ifdef ES_RENDER_THREADS
 inline thread_local EstellaContext* renderOwnerContext = nullptr;
 #endif
 
 /**
- * @brief The engine context every binding routes through — single source of truth.
- *
- * @details Returns the explicitly-installed context when present; otherwise falls
- *          back to the process default context (`EngineContext::instance`), whose
- *          constructor registers the GPU-independent logic systems, so headless
- *          tooling/tests that never call initRenderer can still run UI layout /
- *          hit-test instead of dereferencing nullptr. The default is just the
- *          unset fallback, **not** a privileged singleton — real Apps install
- *          their own context via setActiveContext.
- *
- *          Putting the fallback here (rather than in each binding file's local
- *          `ctx()`) makes headless-vs-rendered behavior **uniform**: before, only
- *          WebSDKEntry's `ctx()` had the fallback and the other binding files
- *          dereferenced `g_activeContext` bare → null deref when headless.
+ * @brief The engine context every binding routes through.
+ * @details Falls back to the process default context when none is installed, so
+ *          headless tools that never call initRenderer still run UI layout and
+ *          hit-tests. The fallback is not a privileged singleton.
  */
 inline EstellaContext& activeCtx() {
 #ifdef ES_RENDER_THREADS

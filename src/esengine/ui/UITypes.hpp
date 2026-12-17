@@ -14,14 +14,10 @@ struct Padding {
 };
 
 /**
- * @brief A CSS-style length: `value` interpreted per `unit`.
- *
- * The runtime UI box model uses
- * Dimension for width/height/min/max/inset so one field can be pixels, a
- * percentage of the parent, or content-driven — retiring the old
- * size/offset/`-1`-sentinel scheme. Kept a flat POD (f32 + u8) so it serializes
- * through the existing EHT codegen as a registered custom struct (no per-glyph
- * unrolling). `unit` mirrors the TS `DimensionUnit` enum: 0=Px, 1=Percent, 2=Auto.
+ * @brief A CSS-style length: `value` interpreted per `unit`, so one field can be
+ *        pixels, a percentage of the parent, or content-driven. Kept a flat POD
+ *        so EHT codegen serializes it as a registered custom struct. `unit`
+ *        mirrors the TS `DimensionUnit` enum.
  */
 struct Dimension {
     f32 value{0.0f};

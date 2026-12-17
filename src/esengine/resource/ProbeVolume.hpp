@@ -19,13 +19,10 @@ namespace esengine {
 /**
  * @brief Irradiance at a grid of points — an @ref Environment sampled, not held.
  *
- * @details Two shapes. DENSE: nine coefficients per probe of the grid, running x fastest then y then z, the order a
- *          bake writes and a trilinear read assumes. SPARSE: the grid cut into bricks of kBrickCells finest cells a
- *          side, each brick at a span of 1, 2, 4... finest-brick cells and carrying kBrickProbes probes (its far faces
- *          included) at its own spacing — fine where light changes against geometry, coarse in the air. Either way
- *          `resolution` is the FINEST grid's probe count, which is what places a point in it. Where the grid STANDS
- *          is the component's, so moving a volume moves the light it holds and one bake can be read at a second
- *          placement.
+ * @details DENSE: nine coefficients per probe, x fastest then y then z, as a bake writes and a trilinear read assumes.
+ *          SPARSE: bricks of kBrickCells finest cells a side at spans of 1, 2, 4... finest bricks, fine where light
+ *          changes against geometry and coarse in the air. `resolution` is always the finest grid's. Placement belongs
+ *          to the component, so moving a volume moves its light and one bake can be read at a second placement.
  */
 class ProbeVolume {
 public:
@@ -34,9 +31,8 @@ public:
     static constexpr i32 kBrickSide = kBrickCells + 1;
     static constexpr i32 kBrickProbes = kBrickSide * kBrickSide * kBrickSide;
 
-    /** @brief Probes along each axis of the finest grid. One on an axis is a constant along it —
-     *         which is what an Environment already is — so a flat volume is the
-     *         same case and not a second one. */
+    /** @brief Probes along each axis of the finest grid. One on an axis is a constant along it, so a flat
+     *         volume is the same case and not a second one. */
     glm::ivec3 resolution{0};
 
     /** @brief Nine RGB coefficients per probe: in grid order when dense, brick after brick (each brick's probes x

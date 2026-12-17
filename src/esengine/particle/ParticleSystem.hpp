@@ -26,25 +26,22 @@ namespace esengine { class RandomSource; }
 
 namespace esengine::particle {
 
-// Resolution of the per-emitter over-life lookup tables (baked in TS from a
-// gradient/curve, sampled here per particle). 32 keeps them smooth and small.
+// Resolution of the over-life lookup tables TS bakes from a gradient or curve.
 ES_CONST(ts=GRADIENT_LUT_SIZE)
 inline constexpr int kColorLutSize = 32;
 using ColorLut = std::array<glm::vec4, kColorLutSize>;
-// Size-over-life: a scalar multiplier curve × the particle's start size.
+// A multiplier on the particle's start size.
 using SizeLut = std::array<f32, kColorLutSize>;
 
-// Hard cap on a per-particle trail's recorded points (the ribbon has one segment
-// less). Bounds the per-emitter history buffer; the component's trailPoints picks
-// how many of these to actually keep.
+// Cap on a particle trail's recorded points; the component's trailPoints picks how
+// many to keep.
 inline constexpr int kMaxTrailPoints = 12;
 
-// A scene force field flattened to what the per-particle inner loop needs, gathered
-// once per update() so the hot loop touches no components.
+// Gathered once per update() so the per-particle loop touches no components.
 struct ForceFieldInstance {
     i32 type = 0;
     glm::vec3 position{0.0f};
-    glm::vec3 direction{1.0f, 0.0f, 0.0f};  // pre-normalized (Directional only)
+    glm::vec3 direction{1.0f, 0.0f, 0.0f};  // Normalized; Directional only.
     f32 strength = 0.0f;
     f32 radius = 0.0f;                 // 0 = unbounded
     f32 radiusSq = 0.0f;
@@ -109,15 +106,13 @@ struct EmitterState {
     f32 burst_timer = 0.0f;
     /// Where the scheduled bursts last looked: the emitting clock of the previous step, below zero before the first.
     f32 burst_clock = -1.0f;
-    // Monotonic clock for the noise field's scroll — advances every update
-    // regardless of play/stop so the turbulence never snaps when emission pauses.
+    // Advances even while stopped, so the turbulence never snaps when emission pauses.
     f32 noise_time = 0.0f;
     bool playing = false;
     bool first_update = true;
 
-    // Per-particle trail history, keyed by pool index and only sized once an emitter
-    // enables trails (free otherwise). trail_pos is a flat [capacity × kMaxTrailPoints]
-    // ring of raw particle-space positions (oldest→newest); trail_count is how many
+    // Sized only once trails are enabled. trail_pos is [capacity x kMaxTrailPoints]
+    // particle-space positions by pool index, oldest first; trail_count is how many
     // slots each particle has filled.
     std::vector<glm::vec3> trail_pos;
     std::vector<u8> trail_count;
@@ -142,7 +137,6 @@ struct EmitterState {
 
 class ParticleSystem : public ecs::RegistrySystem {
 public:
-    /** The engine stream this system draws from — see core/RandomSource.hpp. */
     static constexpr const char* kRandomStream = "particles";
 
     ParticleSystem();
@@ -196,12 +190,10 @@ public:
     u32 aliveCount(Entity entity) const;
 
     /**
-     * @brief Spawn @p count of @p entity's particles at a world point, now: an impact's sparks, a muzzle's flash, without
-     *        moving the emitter or replaying it.
-     * @details The emitter's own settings make them (shape, speed, size, colour, life). Its shape stands at @p position,
-     *          turned so its local +Y — a cone's or a hemisphere's axis — points along @p normal when one is given, and
-     *          as the entity is turned otherwise; @p velocity is added to every particle. A Local-space emitter keeps them
-     *          in its own frame, as a sub-emitter's burst is kept. CPU-simulated emitters only: a GPU one answers 0.
+     * @brief Spawn @p count of @p entity's particles at a world point now (sparks, a muzzle flash) without moving the
+     *        emitter. Its shape stands at @p position with local +Y along @p normal when given (else the entity's turn);
+     *        @p velocity is added to each. Local-space emitters keep them in their own frame. CPU emitters only: a GPU
+     *        one answers 0.
      * @return How many were spawned (fewer than asked when the pool or the particle budget is full).
      */
     u32 emitAt(ecs::Registry& registry, Entity entity, u32 count, const glm::vec3& position,
@@ -218,19 +210,15 @@ public:
     EmitterState* getState(Entity entity);
     const EmitterState* getState(Entity entity) const;
 
-    /** Set (count == kColorLutSize) or clear (count == 0) an entity's color-over-life
-     *  LUT. When set, particle color is sampled from it instead of start/end+easing. */
+    /** count == kColorLutSize sets, 0 clears. A set LUT replaces start/end color and easing. */
     void setColorLut(Entity entity, const f32* rgba, i32 count);
-    /** Set/clear an entity's size-over-life multiplier LUT (× the particle's start size). */
     void setSizeLut(Entity entity, const f32* values, i32 count);
 
-    /** Set/clear an entity's speed-over-life multiplier LUT. It scales how fast a
-     *  particle travels along the trajectory it already has — it is not a force,
-     *  and gravity, damping and noise still accumulate into velocity as before. */
+    /** Scales how fast a particle travels along its trajectory. It is not a force:
+     *  gravity, damping and noise still accumulate into velocity unscaled. */
     void setSpeedLut(Entity entity, const f32* values, i32 count);
 
-    /** Set/clear an entity's burst schedule: `count` pairs of (seconds, particles) in `values`. Each fires once per
-     *  pass of the emitter's clock over its time, and a looping emitter passes every duration. */
+    /** `count` pairs of (seconds, particles) in `values`. */
     void setBursts(Entity entity, const f32* values, i32 count);
 
     /// The over-life curves an entity was given, for the GPU kernel to read; null where none was set.
@@ -243,17 +231,14 @@ private:
                        const ecs::Transform& transform,
                        EmitterState& state, u32 count);
 
-    // Shared spawn core: seed `count` particles into `state` from `emitter`'s
-    // config at `frame`, adding `velocityBias` to each (a sub-emitter burst
-    // inherits the parent particle's motion that way).
-    // `allowBirthTrigger` records Birth events for a nested sub-emitter; false for a
-    // sub-burst's own spawn so a drain can't re-enter the request buffer it's reading.
+    // `velocityBias` is how a sub-emitter burst inherits its parent particle's motion.
+    // `allowBirthTrigger` is false for a sub-burst's own spawn, so a drain cannot
+    // re-enter the request buffer it is reading.
     void emitInto(const ecs::ParticleEmitter& emitter, EmitterState& state,
                   const EmitterFrame& frame, bool isWorldSpace,
                   glm::vec3 velocityBias, u32 count, bool allowBirthTrigger, u32 depth = 0,
                   const EmitterFrame* storageFrame = nullptr);
 
-    // Fire the referenced child emitter's burst at each pending sub-emit request.
     void drainSubEmitters(ecs::Registry& registry, Entity parent, Entity child,
                           f32 inheritVelocity, f32 chance);
 
@@ -272,8 +257,7 @@ private:
 
 
 
-    // A parent particle's birth/death position + velocity, queued during a parent's
-    // update and drained into its child sub-emitter right after.
+    // Queued during a parent's update and drained into its child right after.
     struct SubEmitRequest { glm::vec3 position; glm::vec3 velocity; u32 depth = 0; };
     std::vector<SubEmitRequest> subemit_requests_;
 
@@ -293,8 +277,7 @@ private:
     std::vector<Entity> scene_emitters_;
     std::vector<SubEmitRequest> drain_scratch_;
     std::unordered_map<Entity, EmitterState> states_;
-    // A play() that arrives before the emitter's first update (its state isn't
-    // created yet) is remembered here and applied on state creation, not dropped.
+    // A play() before the emitter's state exists is applied when it is created.
     std::unordered_set<Entity> pending_play_;
     std::unordered_map<Entity, ColorLut> colorLuts_;
     std::unordered_map<Entity, SizeLut> sizeLuts_;
@@ -307,8 +290,7 @@ private:
     std::unordered_set<u32> gpu_children_;
     u32 particle_limit_ = 0xffffffffu;
     std::vector<u32> dead_particle_indices_;
-    // Active scene force fields, rebuilt each update() and applied to world-space
-    // particles during integration.
+    // Rebuilt each update(); applied to world-space particles only.
     std::vector<ForceFieldInstance> force_fields_;
     std::vector<SdfColliderInstance> sdf_colliders_;
     struct GpuCollisions { Entity entity; u32 total; std::vector<CollisionEvent> events; };

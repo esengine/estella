@@ -43,15 +43,9 @@ bool postprocess_init(u32 width, u32 height) {
 
 void postprocess_shutdown() {
     if (g_postProcessPipeline) {
-        // Tear down the passes/FBOs/blit shader, but KEEP the service registered.
-        // The pipeline is owned by RenderFrame (registered as a bare-pointer service
-        // and the very object RenderFrame::begin renders through). Unregistering it
-        // here orphaned it on a warm re-play: `postprocess_init` then saw no service,
-        // built a *separate* owned duplicate, and RenderFrame kept using its own —
-        // now permanently un-initialized — pipeline, so `usePostProcess` went false
-        // and a linear-space scene rendered without the mandatory linear→sRGB encode
-        // (i.e. black). Leaving it registered lets the lazy re-init (_applyForCamera →
-        // init → resize) restore the SAME pipeline RenderFrame draws with.
+        // Keep the service registered: RenderFrame owns this pipeline and draws with
+        // it. Unregistering made postprocess_init build a duplicate on re-play, and a
+        // linear scene then rendered black without its sRGB encode.
         g_postProcessPipeline->shutdown();
     }
 }
@@ -248,8 +242,7 @@ void postprocess_begin() {
 }
 
 void postprocess_end() {
-    // The chain itself ran inside Renderer.end(), declared to the frame's graph
-    // beside the scene pass that feeds it. This closes the capture.
+    // The chain itself ran inside Renderer.end(); this closes the capture.
     if (g_postProcessPipeline) {
         g_postProcessPipeline->chainDone();
     }

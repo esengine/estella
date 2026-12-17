@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ResourcePool.hpp
- * @brief   Type-erased resource pool with reference counting
- * @details Manages collections of GPU resources with handle-based access,
- *          reference counting, and optional path-based caching.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Reference-counted resource pools with handles, path lookup and an eviction budget.
  */
 #pragma once
 
@@ -18,11 +10,9 @@
 // Includes
 // =============================================================================
 
-// Project includes
 #include "../core/Types.hpp"
 #include "Handle.hpp"
 
-// Standard library
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -33,32 +23,16 @@ namespace esengine::resource {
 // ResourcePoolBase
 // =============================================================================
 
-/**
- * @brief Abstract base class for resource pools
- *
- * @details Provides a type-erased interface for managing resource pools,
- *          allowing ResourceManager to handle different resource types
- *          uniformly.
- */
+/** @brief Lets ResourceManager treat pools of every resource type alike. */
 class ResourcePoolBase {
 public:
     virtual ~ResourcePoolBase() = default;
 
-    /**
-     * @brief Releases a resource by ID
-     * @param id The resource identifier
-     */
     virtual void release(u32 id) = 0;
 
-    /**
-     * @brief Gets the number of active resources
-     * @return Count of non-freed resources
-     */
+    /** @brief Resources not yet freed, evictable ones included. */
     virtual usize size() const = 0;
 
-    /**
-     * @brief Releases all resources
-     */
     virtual void clear() = 0;
 };
 
@@ -67,35 +41,21 @@ public:
 // =============================================================================
 
 /**
- * @brief Typed resource pool with reference counting
- *
- * @details Stores resources in a dense array with a free list for recycling
- *          slots. Supports optional path-based caching for deduplication.
- *
- * @tparam T The resource type to manage (must be movable)
- *
- * @code
- * ResourcePool<Shader> shaders;
- * auto handle = shaders.add(Shader::create(...), "shaders/color.glsl");
- * Shader* ptr = shaders.get(handle);
- * shaders.release(handle.id());
- * @endcode
+ * @brief Resources in a dense array whose freed slots are recycled; entries with
+ *        a path can be found and shared by it. Index 0 is a reserved sentinel.
  */
 template<typename T>
 class ResourcePool : public ResourcePoolBase {
 public:
-    /**
-     * @brief Entry storing a resource with metadata
-     */
     struct Entry {
-        Unique<T> resource;    ///< The owned resource
-        u32 refCount = 0;      ///< Reference count (0 = freed or evictable)
-        std::string path;      ///< Optional path for caching
-        u32 generation = 0;    ///< Reuse counter for stale handle detection
-        usize bytes = 0;       ///< Resource size, for the eviction budget (0 = untracked)
-        bool evictable = false;///< refCount==0 but retained as a cache entry (in the LRU)
-        u32 lruPrev = 0;       ///< Intrusive LRU links (entry index; 0 = sentinel/none)
-        u32 lruNext = 0;       ///< Intrusive LRU links (entry index; 0 = sentinel/none)
+        Unique<T> resource;
+        u32 refCount = 0;      ///< 0 = freed or evictable
+        std::string path;
+        u32 generation = 0;    ///< Bumped on free, so a stale handle misses
+        usize bytes = 0;       ///< Charged against the eviction budget (0 = untracked)
+        bool evictable = false;///< refCount==0 but kept as a cache entry in the LRU
+        u32 lruPrev = 0;       ///< Intrusive LRU links (entry index; 0 = none)
+        u32 lruNext = 0;
     };
 
     ResourcePool() {
@@ -103,19 +63,12 @@ public:
     }
     ~ResourcePool() override = default;
 
-    // Non-copyable, movable
     ResourcePool(const ResourcePool&) = delete;
     ResourcePool& operator=(const ResourcePool&) = delete;
     ResourcePool(ResourcePool&&) = default;
     ResourcePool& operator=(ResourcePool&&) = default;
 
-    /**
-     * @brief Adds a resource to the pool
-     * @param resource The resource to add (takes ownership)
-     * @param path Optional path for cache lookup
-     * @param bytes Resource size for the eviction budget (0 = untracked)
-     * @return Handle to the added resource
-     */
+    /** @brief Adds a resource held once. A non-empty path takes over that path from any earlier owner. */
     Handle<T> add(Unique<T> resource, const std::string& path = "", usize bytes = 0) {
         u32 index;
         u32 gen;
@@ -132,7 +85,7 @@ public:
         residentBytes_ += bytes;
         auto handle = Handle<T>::fromParts(index, gen);
         claimPath_(handle);
-        enforceBudget_();  // the new resource is held; this evicts OTHER evictables if over budget
+        enforceBudget_();  // the new resource is held, so only other evictables can go
         return handle;
     }
 
@@ -160,11 +113,7 @@ public:
         }
     }
 
-    /**
-     * @brief Gets a resource by handle
-     * @param handle The resource handle
-     * @return Pointer to the resource, or nullptr if invalid
-     */
+    /** @brief Null for a stale handle and for an evictable entry, which only addRef revives. */
     T* get(Handle<T> handle) {
         if (!handle.isValid()) return nullptr;
         u32 idx = handle.index();
@@ -176,11 +125,6 @@ public:
         return entry.resource.get();
     }
 
-    /**
-     * @brief Gets a resource by handle (const)
-     * @param handle The resource handle
-     * @return Const pointer to the resource, or nullptr if invalid
-     */
     const T* get(Handle<T> handle) const {
         if (!handle.isValid()) return nullptr;
         u32 idx = handle.index();
@@ -192,11 +136,7 @@ public:
         return entry.resource.get();
     }
 
-    /**
-     * @brief Finds a resource by its cached path
-     * @param path The path to look up
-     * @return Handle to the resource, or invalid handle if not found
-     */
+    /** @brief Also finds evictable entries; the caller revives one with addRef. */
     Handle<T> findByPath(const std::string& path) const {
         auto it = pathToId_.find(path);
         if (it == pathToId_.end()) return Handle<T>();
@@ -208,11 +148,6 @@ public:
         return Handle<T>();
     }
 
-    /**
-     * @brief Associates a path with an existing resource
-     * @param handle The resource handle
-     * @param path The path to associate
-     */
     void setPath(Handle<T> handle, const std::string& path) {
         if (!handle.isValid()) return;
         u32 idx = handle.index();
@@ -227,10 +162,6 @@ public:
         }
     }
 
-    /**
-     * @brief Increments the reference count for a resource
-     * @param handle The resource handle
-     */
     void addRef(Handle<T> handle) {
         if (!handle.isValid()) return;
         u32 idx = handle.index();
@@ -238,8 +169,7 @@ public:
         auto& entry = entries_[idx];
         if (entry.generation != handle.generation()) return;
         if (entry.evictable) {
-            // Reviving a cached (refCount==0) entry: pull it out of the LRU back
-            // into the held state. This is the cache-hit path (findByPath → addRef).
+            // The cache-hit path (findByPath, then addRef): out of the LRU, held again.
             lruRemove_(idx);
             entry.evictable = false;
             entry.refCount = 1;
@@ -248,10 +178,6 @@ public:
         }
     }
 
-    /**
-     * @brief Decrements the reference count and frees if zero
-     * @param id The resource identifier
-     */
     void release(u32 id) override {
         u32 index = Handle<T>::extractIndex(id);
         u32 gen = Handle<T>::extractGeneration(id);
@@ -260,14 +186,10 @@ public:
         if (entry.refCount == 0 || entry.generation != gen) return;
         if (--entry.refCount == 0) {
             if (budget_ == 0 || entry.path.empty()) {
-                // No budget → free immediately. Same for pathless entries even
-                // under a budget: findByPath is the only revive channel, so a
-                // cached entry nobody can find would just squat on the budget.
+                // findByPath is the only way to revive a cached entry, so a pathless
+                // one would only squat on the budget.
                 freeEntry_(index);
             } else {
-                // 3-state lifecycle: held → evictable (cached in the LRU, still
-                // findByPath-able for cache hits) → evicted. Drop the oldest
-                // evictable entries if this pushed us over the byte budget.
                 entry.evictable = true;
                 lruPushBack_(index);
                 enforceBudget_();
@@ -275,17 +197,10 @@ public:
         }
     }
 
-    /**
-     * @brief Gets the number of active resources
-     * @return Count of non-freed resources
-     */
     usize size() const override {
         return entries_.size() - freeList_.size() - 1;
     }
 
-    /**
-     * @brief Releases all resources
-     */
     void clear() override {
         entries_.clear();
         freeList_.clear();
@@ -301,25 +216,20 @@ public:
     // =========================================================================
 
     /**
-     * @brief Sets the resident-byte budget. 0 (default) disables caching — a
-     *        resource is freed the instant its refCount hits 0 (legacy behavior).
-     *        When > 0, refCount==0 resources are retained as evictable cache
-     *        entries and dropped (oldest-first) only when over budget.
+     * @brief Sets the resident-byte budget. 0 (default) frees a resource the moment
+     *        its refCount reaches 0; above 0, released resources with a path stay as
+     *        evictable cache entries and are dropped oldest-first only when over budget.
      */
     void setBudget(usize bytes) {
         budget_ = bytes;
         enforceBudget_();
     }
 
-    /** @brief The current resident-byte budget (0 = caching disabled). */
     usize budget() const { return budget_; }
 
     /**
-     * @brief Frees every evictable (refCount==0) cache entry immediately
-     * @details The memory-pressure response: held resources are untouched, but
-     *          the whole warm cache is dropped regardless of the budget. The
-     *          budget itself is unchanged — the cache refills as resources are
-     *          released afterwards.
+     * @brief Frees every evictable entry now, whatever the budget: the response to
+     *        memory pressure. Held resources and the budget are untouched.
      * @return Number of entries freed
      */
     usize trimEvictables() {
@@ -332,13 +242,9 @@ public:
     }
 
     /**
-     * @brief Severs a path's cache identity so the entry can't be revived
-     * @details For hot reload: the bytes behind `path` changed, so the cached
-     *          resource must never be handed out for that path again. Removes
-     *          the path mapping; an evictable entry is freed immediately, a
-     *          held entry stays alive for its current holders but loses its
-     *          path, so its final release frees it instead of caching it.
-     * @param path The path to invalidate
+     * @brief For hot reload: the bytes behind `path` changed, so its resource is never
+     *        handed out for it again. An evictable entry is freed now; a held one keeps
+     *        its holders but loses its path, so its last release frees it.
      * @return True if a mapping for `path` existed
      */
     bool invalidatePath(const std::string& path) {
@@ -357,10 +263,10 @@ public:
         return true;
     }
 
-    /** @brief Bytes currently resident (held + evictable entries). */
+    /** @brief Bytes of held and evictable entries together. */
     usize residentBytes() const { return residentBytes_; }
 
-    /** Move the charge after one held resource has consumed the content of another. */
+    /** Moves the charge after one held resource has consumed the content of another. */
     void transferResidentBytes(Handle<T> target, Handle<T> source) {
         if (target == source || !get(target) || !get(source)) return;
         auto& to = entries_[target.index()];
@@ -370,14 +276,12 @@ public:
         from.bytes = 0;
     }
 
-    /** @brief Number of evictable (refCount==0, cached) entries. */
     usize evictableCount() const {
         usize n = 0;
         for (u32 i = lruHead_; i != 0; i = entries_[i].lruNext) ++n;
         return n;
     }
 
-    /** @brief True if the handle's entry is alive but evictable (cached). */
     bool isEvictable(Handle<T> handle) const {
         if (!handle.isValid()) return false;
         u32 idx = handle.index();
@@ -386,11 +290,6 @@ public:
         return entry.generation == handle.generation() && entry.evictable;
     }
 
-    /**
-     * @brief Gets the current reference count for a resource
-     * @param handle The resource handle
-     * @return Reference count, or 0 if invalid
-     */
     u32 getRefCount(Handle<T> handle) const {
         if (!handle.isValid()) return 0;
         u32 idx = handle.index();
@@ -400,11 +299,6 @@ public:
         return entry.refCount;
     }
 
-    /**
-     * @brief Gets the cached path for a resource
-     * @param handle The resource handle
-     * @return The path, or empty string if not found
-     */
     const std::string& getPath(Handle<T> handle) const {
         static const std::string empty;
         if (!handle.isValid()) return empty;
@@ -425,7 +319,6 @@ private:
         pathToId_[path] = handle.id();
     }
 
-    /** Actually free an entry: drop its resource + path, recycle the slot. */
     void freeEntry_(u32 index) {
         auto& entry = entries_[index];
         if (entry.evictable) lruRemove_(index);
@@ -441,9 +334,8 @@ private:
         freeList_.push_back(index);
     }
 
-    /** Evict oldest evictable entries until resident bytes fit the budget. Held
-     *  (refCount>0) entries are never evicted, so resident can exceed the budget
-     *  when the live set alone does — that's unavoidable, not a bug. */
+    /** Held entries are never evicted, so resident bytes can stay over the budget
+     *  when the live set alone exceeds it. */
     void enforceBudget_() {
         if (budget_ == 0) return;
         while (residentBytes_ > budget_ && lruHead_ != 0) {
@@ -451,7 +343,6 @@ private:
         }
     }
 
-    /** Append `index` as the most-recently-released (LRU tail). */
     void lruPushBack_(u32 index) {
         auto& e = entries_[index];
         e.lruNext = 0;
@@ -461,7 +352,6 @@ private:
         lruTail_ = index;
     }
 
-    /** Unlink `index` from the LRU list. */
     void lruRemove_(u32 index) {
         auto& e = entries_[index];
         if (e.lruPrev != 0) entries_[e.lruPrev].lruNext = e.lruNext;
@@ -475,10 +365,10 @@ private:
     std::vector<Entry> entries_;
     std::vector<u32> freeList_;
     std::unordered_map<std::string, u32> pathToId_;
-    usize budget_ = 0;          ///< Resident-byte budget (0 = caching disabled)
-    usize residentBytes_ = 0;   ///< Sum of bytes of all alive entries (held + evictable)
-    u32 lruHead_ = 0;           ///< Oldest evictable entry (next to evict); 0 = empty
-    u32 lruTail_ = 0;           ///< Newest evictable entry; 0 = empty
+    usize budget_ = 0;
+    usize residentBytes_ = 0;
+    u32 lruHead_ = 0;           ///< Oldest evictable entry, the next to evict; 0 = empty
+    u32 lruTail_ = 0;
 };
 
 }  // namespace esengine::resource

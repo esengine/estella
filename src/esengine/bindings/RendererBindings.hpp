@@ -6,9 +6,7 @@
 #include "../core/Types.hpp"
 #include <string>
 
-// The value type embind returns for array/object results. Web-only: a native
-// build compiles this same TU (see cmake/ESEngineSources.cmake) and simply does
-// not carry the entry points that return one.
+// Web-only: a native build compiles this TU without the entry points that return a val.
 #ifdef __EMSCRIPTEN__
 namespace emscripten {
     class val;
@@ -26,8 +24,8 @@ void renderer_init(u32 width, u32 height);
 void renderer_resize(u32 width, u32 height);
 void renderer_setQualityBudgets(u32 atlasSize, u32 cellSize, u32 cascades, u32 particleLimit);
 void renderer_setShadowDistance(f32 distance);
-/** The view this frame's shadows are planned for, shared by the cameras that follow (a headset's two eyes); 0 for each camera's
- *  own again. Cleared when the next frame begins. */
+/** The view this frame's shadows are planned for, shared by the cameras that follow (a headset's eyes); 0 for each
+ *  camera's own. Cleared when the next frame begins. */
 void renderer_setShadowView(uintptr_t matrixPtr);
 /** Which view of its target the next cameras are, for the history they keep between frames (a headset's eyes share a target);
  *  0 is the only view. */
@@ -56,8 +54,8 @@ void renderer_setLodDistanceScale(f32 scale);
 void renderer_setOcclusionGridSize(u32 size);
 void renderer_setTargetPoolIdleBudget(u32 megabytes);
 /**
- * Draws whose shader the browser is still compiling are left out, not waited for: a frame never stops for a compile, and what needs the shader
- * appears when it is done (several at once compile side by side, which the waiting form never gives them). Off (the default) is a frame that waits.
+ * Leave out draws whose shader is still compiling instead of waiting, so compiles run side by side and a frame
+ * never stops for one. Off (the default) waits.
  */
 void renderer_setAsyncShaderCompile(bool on);
 /** How many shaders are still compiling in the background; a loading screen waits for it to reach 0. */
@@ -68,9 +66,8 @@ void renderer_setParticleDepthGrid(u32 texels);
 void renderer_setQualityConstants(f32 x, f32 y, f32 z, f32 w);
 std::string renderer_getPlanarReflectionStatus(u32 view, u32 entity);
 /**
- * The editor view's lighting. mode 0 = the scene's own lights (the default, and the
- * only one a packaged build ever has); 1 = studio: a neutral sky, a key and a fill, in
- * their place. View state — nothing here is saved with a scene.
+ * The editor view's lighting: mode 0 = the scene's own lights (the default, and the only
+ * one a packaged build has); 1 = studio: a neutral sky, a key and a fill. Never saved.
  */
 void renderer_setViewLighting(u32 mode, f32 rotationDegrees, f32 keyIntensity, f32 fillIntensity,
                               f32 skyIntensity, bool showSky);
@@ -86,13 +83,10 @@ void renderer_begin(uintptr_t matrixPtr, u32 targetHandle, i32 clearFlags,
                     i32 clearX, i32 clearY, u32 clearW, u32 clearH);
 void renderer_flush();
 void renderer_end();
-/// Closes the frame — the pair of beginFrame, and where a borrowed swapchain
-/// image goes back. Per FRAME, not per camera (see RenderFrame::endFrame).
+/// Closes the frame and returns a borrowed swapchain image. Once per frame, not per camera.
 void renderer_endFrame();
 
-/// The frame's screen-space overlay, drawn once after every camera and after
-/// post: begin with the projection the layout domain reaches pixels through,
-/// collect, let the host add its own screen geometry, then declare and run it.
+/// The frame's screen-space overlay, drawn once after every camera and after post.
 void renderer_beginScreenOverlay(uintptr_t projectionPtr, i32 vpX, i32 vpY, u32 vpW, u32 vpH);
 void renderer_submitScreenOverlay(ecs::Registry& registry);
 /// Asked after begin (and the layers): true, and the pass draws what the overlay already holds - submit nothing until end.
@@ -108,14 +102,14 @@ void renderer_endScreenOverlay(u32 targetHandle);
 void renderer_drawOverScreen(i32 vpX, i32 vpY, u32 vpW, u32 vpH, u32 targetHandle);
 #ifdef ES_ENABLE_BITMAP_TEXT
 #endif
-/// Geometry posed by a skeletal runtime (Spine, DragonBones): x,y,u,v,r,g,b,a per
-/// vertex, drawn as @p entity's, with its material resolved as a Sprite's is.
-// Whether the camera being rendered right now would draw this entity's geometry
-// at the local extent it promises to stay inside. A fact, not a permission.
+// Whether the camera being rendered now would draw this entity's geometry within
+// the given local extent.
 void renderer_entityVisibleToCamera(
     ecs::Registry& registry, u32 entity, i32 layer,
     f32 minX, f32 minY, f32 maxX, f32 maxY, uintptr_t outVisiblePtr);
 
+/// Geometry posed by a skeletal runtime (Spine, DragonBones): x,y,u,v,r,g,b,a per
+/// vertex, drawn as @p entity's, with its material resolved as a Sprite's is.
 void renderer_submitSkeletalBatchByEntity(
     ecs::Registry& registry,
     uintptr_t verticesPtr, i32 vertexCount,
@@ -143,16 +137,16 @@ void renderer_submitTextBatch(
  * @brief Glyph quads handed over once and submitted by the engine each frame (see RetainedText.hpp).
  * @{
  */
-/// Starts (or replaces) an entity's retained text: the layout's domain, box and order, with its batches to follow. @p autoKind says the glyph
-/// pipeline (@p sdf) was picked from the entity's world scale, which the engine then watches in place of the script.
+/// Starts or replaces an entity's retained text; its batches follow. @p autoKind says @p sdf was picked from the
+/// entity's world scale, which the engine then watches in place of the script.
 void renderer_retainedTextBegin(
     u32 entity, i32 sdf, i32 screen, i32 hasBox, i32 layer, f32 boxWidth, f32 boxHeight, i32 autoKind
 );
 void renderer_retainedTextBeginInWorld(
     ecs::Registry& registry, u32 entity, i32 sdf, i32 screen, i32 hasBox, i32 layer, f32 boxWidth, f32 boxHeight, i32 autoKind
 );
-/// One batch of glyph quads of the entity begun last: TEXT_VERTEX_FLOATS floats a vertex, whole quads, drawn from atlas page @p pageId and
-/// read as @p glyphMode says (TextGlyphMode; 0 is a plain RGBA page, 1 a distance field).
+/// One batch of whole glyph quads for the entity begun last, TEXT_VERTEX_FLOATS floats a vertex, from atlas page
+/// @p pageId read as @p glyphMode (TextGlyphMode: 0 plain RGBA, 1 distance field).
 void renderer_retainedTextBatch(
     u32 entity, uintptr_t verticesPtr, i32 vertexCount,
     uintptr_t indicesPtr, i32 indexCount, u32 pageId, i32 glyphMode
@@ -161,20 +155,20 @@ void renderer_retainedTextBatchInWorld(
     ecs::Registry& registry, u32 entity, uintptr_t verticesPtr, i32 vertexCount,
     uintptr_t indicesPtr, i32 indexCount, u32 pageId, i32 glyphMode
 );
-/// Forgets an entity's retained text.
 void renderer_retainedTextClear(u32 entity);
 void renderer_retainedTextClearInWorld(ecs::Registry& registry, u32 entity);
 /**
  * @brief The entities whose retained text no longer matches the world, written to @p outPtr as u32s.
- * @details Stale means the entity's domain or box is not the one it was laid out for, or its world scale now picks the other glyph pipeline. An entity that is gone is dropped here and not reported.
+ * @details Stale: its domain or box changed, or its world scale now picks the other glyph pipeline. A gone entity
+ *          is dropped, not reported.
  * @return How many were written, at most @p capacity.
  */
 i32 renderer_retainedTextStale(ecs::Registry& registry, uintptr_t outPtr, i32 capacity);
-/// How long an automatic label's scale stays at 1:1 before it goes back from SDF to bitmaps, in seconds (0 at once, at most 10). Not finite
-/// restores the default (RETAINED_TEXT_BITMAP_SETTLE_SECONDS).
+/// Seconds an automatic label's scale stays 1:1 before it goes from SDF back to bitmaps (0 to 10); not finite
+/// restores RETAINED_TEXT_BITMAP_SETTLE_SECONDS.
 void renderer_setTextBitmapSettle(f32 seconds);
-/// Submits every retained label of one domain into the open list: its matrix, order, opacity and cull bit read off the entity, its quads clipped
-/// against @p projectionPtr (16 floats; 0 for no clipping).
+/// Submits every retained label of one domain into the open list, its quads clipped against @p projectionPtr
+/// (16 floats; 0 for no clipping).
 void renderer_retainedTextSubmit(ecs::Registry& registry, i32 screen, uintptr_t projectionPtr);
 /** @} */
 void meshRenderer_setGeometry(
@@ -201,10 +195,8 @@ u32 mesh_createFromChannels(uintptr_t channelsPtr, u32 channelCount, u32 vertexS
                             uintptr_t bindPtr, u32 bindFloats,
                             uintptr_t morphPtr, u32 morphFloats,
                             u32 morphTargets, u32 morphNormals);
-/** @brief Releases a mesh and the buffers it owns. */
-/** @brief Puts replayed geometry behind an EXISTING mesh handle after a device
- *         loss. Returns @p targetHandle on success, 0 on failure — never a new
- *         handle, which is the whole reason this is not mesh_createFromChannels. */
+/** @brief Puts replayed geometry behind an existing mesh handle after a device loss.
+ *         Returns @p targetHandle on success, 0 on failure; never a new handle. */
 u32 mesh_rematerializeFromChannels(u32 targetHandle,
                                    uintptr_t channelsPtr, u32 channelCount, u32 vertexStride,
                                    uintptr_t vertexPtr, u32 vertexBytes,
@@ -216,22 +208,20 @@ u32 mesh_rematerializeFromChannels(u32 targetHandle,
                                    u32 morphTargets, u32 morphNormals);
 
 /**
- * @brief Gives a mesh its cluster hierarchy: `clusterCount` 48-byte records (lod::Cluster) and the indices of every
- *        level, the mesh's own first. Returns 1, or 0 where the engine refused it and the mesh stays drawn whole.
+ * @brief Gives a mesh its cluster hierarchy: 48-byte lod::Cluster records and every level's indices, the mesh's own
+ *        first. Returns 0 when refused, and the mesh stays drawn whole.
  */
 u32 mesh_setClusters(u32 meshHandle, uintptr_t clustersPtr, u32 clusterCount, uintptr_t indexPtr, u32 indexCount);
 
 /**
- * @brief Gives a skinned mesh the chunks it is drawn in: `chunkCount` records of three u32 (first index, index count, bones
- *        named) and every chunk's bones in turn as u16 indices into the bind matrices. Returns 1, or 0 where the engine
- *        refused them and a mesh bound to more joints than one draw carries is drawn static.
+ * @brief Gives a skinned mesh its draw chunks: records of three u32 (first index, index count, bone count) and each
+ *        chunk's bones as u16 bind-matrix indices. Returns 0 when refused; a mesh over one draw's joints then draws static.
  */
 u32 mesh_setSkinChunks(u32 meshHandle, uintptr_t chunksPtr, u32 chunkCount, uintptr_t bonesPtr, u32 boneCount);
 
 /**
- * @brief A mesh drawn from `sourceHandle`'s vertices through `indexCount` u32 triangle indices of its own (numbering the
- *        source's vertices), which follows the source when it is realized again. Returns its handle, or 0 where the source
- *        names no mesh of its own vertices or an index names a vertex it does not have. Given back with mesh_release.
+ * @brief A mesh drawn from `sourceHandle`'s vertices through its own u32 triangle indices; it follows the source when
+ *        that is realized again. Returns 0 for a bad source or an out-of-range index. Released with mesh_release.
  */
 u32 mesh_createBorrowing(u32 sourceHandle, uintptr_t indexPtr, u32 indexCount);
 
@@ -247,11 +237,11 @@ void environment_setSky(u32 environmentHandle, u32 skyHandle);
 void environment_setSun(u32 environmentHandle, uintptr_t skyShPtr, f32 dx, f32 dy, f32 dz,
                         f32 r, f32 g, f32 b);
 
-/** @brief Releases an environment; its atlas is an ordinary texture and outlives it. */
 /** @brief How much of the ground's bounce a face turned from the sun loses under this environment, 0..1 (0: all of it reaches it). */
 void environment_setGroundShade(u32 environmentHandle, f32 shade);
 void environment_setGroundUp(u32 environmentHandle, f32 x, f32 y, f32 z);
 
+/** @brief Releases an environment; its atlas is an ordinary texture and outlives it. */
 void environment_release(u32 environmentHandle);
 
 /** @brief The environment the sky lights the scene with, 0 for none: an Ambient light that names no
@@ -265,7 +255,6 @@ u32 probe_volume_create(i32 resX, i32 resY, i32 resZ, uintptr_t shPtr);
  *         x, y, z and span) at `bricksPtr`, and `brickCount*125*27` floats at `shPtr`, brick after brick. */
 u32 probe_volume_createBricks(i32 resX, i32 resY, i32 resZ, i32 brickCount, uintptr_t bricksPtr, uintptr_t shPtr);
 
-/** @brief Releases a probe volume. */
 void probe_volume_release(u32 volumeHandle);
 
 /** @brief The finest grid's probes along x, y and z, as three ints at `outPtr`. False for no such volume. */
@@ -275,9 +264,8 @@ bool probe_volume_getResolution(u32 volumeHandle, uintptr_t outPtr);
  *         them at `outPtr`. Returns how many it has: 0 for a dense volume or none, more than `maxBricks` when cut short. */
 i32 probe_volume_getBricks(u32 volumeHandle, uintptr_t outPtr, i32 maxBricks);
 
-/** @brief Gives a probe grid how much of the sky each probe sees: nine floats per probe, in the order its
- *         irradiance is (grid order, or brick after brick for a sparse grid; a bake with sky occlusion). The grid's irradiance then holds the lights alone, and the
- *         frame's sky is added through this. */
+/** @brief Gives a probe grid each probe's sky visibility, nine floats per probe in its irradiance order. The
+ *         grid's irradiance then holds the lights alone, and the frame's sky is added through this. */
 void probe_volume_setSkyVisibility(u32 volumeHandle, uintptr_t visibilityPtr);
 /** @brief Freezes every MeshRenderer in the world; returns how many were frozen. */
 u32 meshRenderer_makeAllResident(ecs::Registry& registry);
@@ -319,7 +307,6 @@ void particle_set_speed_lut(u32 entity, uintptr_t ptr, i32 count);
 /** Burst schedule: `count` pairs of (seconds, particles) at `ptr`; 0 clears. */
 void particle_set_bursts(u32 entity, uintptr_t ptr, i32 count);
 
-// Registry-explicit particle controls and readbacks.
 u32 particle_collisionQueryCountInWorld(ecs::Registry& registry);
 // @heapreturn esengine::particle_collisionQueryCountInWorld(esn_reg()) * 40
 uintptr_t particle_collisionQueriesInWorld(ecs::Registry& registry);
@@ -342,9 +329,9 @@ void trail_clear(ecs::Registry& registry, u32 entity);
 void springbone_update(ecs::Registry& registry, f32 dt);
 /** Puts a chain back at its animated pose on its next frame (a teleport, a respawn). */
 void springbone_reset(ecs::Registry& registry, u32 entity);
-/** Copies a chain's particles for the editor to draw and returns how many (seven floats each; see SpringBoneSystem::snapshot); read them at springbone_snapshotData(). */
 /** Gives a chain's bones back as the animation had them and forgets its state: what ends a preview. */
 void springbone_release(ecs::Registry& registry, u32 entity);
+/** Copies a chain's particles for the editor (seven floats each) and returns how many; read them at springbone_snapshotData(). */
 u32 springbone_snapshot(ecs::Registry& registry, u32 entity);
 u32 springbone_snapshotCount();
 // @heapreturn esengine::springbone_snapshotCount() * 28
@@ -357,8 +344,8 @@ u32 renderer_createTarget(u32 width, u32 height, i32 flags);
 u32 renderer_getTargetDepthTexture(u32 handle);
 void renderer_releaseTarget(u32 handle);
 u32 renderer_getTargetTexture(u32 handle);
-/// Draws a material through a PostProcess shader into a rect of a render target before the next scene (RenderFrame::queueMaterialBake);
-/// a0..a3 and b0..b3 are the shader's u_bakeA and u_bakeB. The ticket for renderer_materialBakeState.
+/// Draws a material through a PostProcess shader into a target rect before the next scene; a0..a3 and b0..b3 are
+/// u_bakeA and u_bakeB. Returns the ticket for renderer_materialBakeState.
 u32 renderer_queueMaterialBake(u32 material, u32 shader, u32 target, u32 x, u32 y, u32 w, u32 h,
                                f32 a0, f32 a1, f32 a2, f32 a3, f32 b0, f32 b1, f32 b2, f32 b3);
 /// 0 waiting, 1 drawn, -1 not drawable; a drawn or failed ticket is forgotten once asked.
@@ -380,11 +367,9 @@ std::string renderer_getPendingProgramLabels();
 /// Copy min XYZ then max XYZ for the live resident or inline geometry. False for empty bounds.
 bool meshRenderer_copyLocalBounds(ecs::Registry& registry, u32 entity, uintptr_t outputPtr);
 #ifdef __EMSCRIPTEN__
-/// GPU objects the device has not destroyed, for the resource census. Null when
-/// no device is initialized — absent counters, not zeroed ones.
+/// GPU objects the device has not destroyed, for the resource census; null with no device.
 emscripten::val renderer_getLiveObjects();
-/// Local bounds of what a MeshRenderer draws (resident geometry, else the inline
-/// payload). Null when it draws nothing — an editor boxes it by its icon then.
+/// Local bounds of what a MeshRenderer draws (resident geometry, else the inline payload); null when it draws nothing.
 emscripten::val meshRenderer_localBounds(ecs::Registry& registry, u32 entity);
 #endif
 u32 renderer_getTriangles();
@@ -397,13 +382,11 @@ f32 renderer_getGpuTimeMs();
 /** Time this frame has spent waiting for a swapchain image (`GfxDevice::surfaceWaitMs`); 0 with a render thread, whose
  *  wait is not the game thread's. */
 f32 renderer_getSurfaceWaitMs();
-/** CPU time the last present ran on the game thread (`GfxDevice::presentWorkMs`): the driver work a GLES swap or a Vulkan
- *  present does there, outside the frame's own run. 0 when not known, and with a render thread, whose present is not the
- *  game thread's. */
+/** CPU time the last present took on the game thread (`GfxDevice::presentWorkMs`); 0 when unknown or with a render
+ *  thread. */
 f32 renderer_getPresentWorkMs();
 void engine_setCpuProfiling(bool on);
-/** Reseed the engine's randomness (core/RandomSource.hpp) so a run reproduces.
- *  Unset, every run differs — which is what a player wants of particles. */
+/** Reseed the engine's randomness (core/RandomSource.hpp) so a run reproduces; unset, every run differs. */
 void engine_setRandomSeed(u32 seed);
 std::string engine_getCpuScopes();
 
@@ -416,8 +399,7 @@ f64 renderer_getEstimatedGpuBytes();
  *         stamped with an older one names programs that may be gone. */
 f64 renderer_programEpoch();
 
-/** @brief Which generation of the GPU device is current. Not part of a readiness
- *         claim — the guard that says the claim was taken on one device. */
+/** @brief Which generation of the GPU device is current; guards that a readiness claim was taken on one device. */
 f64 renderer_deviceGeneration();
 
 /**
@@ -435,14 +417,14 @@ void renderer_setAsyncComputeEnabled(bool enabled);
 bool renderer_supportsAsyncCompute();
 bool renderer_getAsyncComputeEnabled();
 /**
- * @brief The project's skin cache: on or off, which meshes go through it when their MeshSkin says Auto (0 every one, 1 only those
- *        that say Enabled), and the memory it may hold in megabytes. A device without compute poses every skin in the vertex stage.
+ * @brief The project's skin cache: on or off, which meshes use it (0 every one, 1 only MeshSkin Enabled) and its budget
+ *        in megabytes. A device without compute poses every skin in the vertex stage.
  */
 void renderer_setSkinCache(i32 enabled, i32 behavior, f32 maxMegabytes);
 /** @brief The skin cache's state: 0 active, 1 meshes held, 2 bytes held, 3 refused this frame by the budget, 4 posed this frame, 5 draws this frame that read a posed copy. */
 f64 renderer_getSkinCacheStat(i32 which);
 void renderer_setTreeSortLayers(u32 mask);
-/** 2.5D opt-in: bit i ⇒ layer i resolves by real depth. Same shape as y-sort. */
+/** 2.5D opt-in: bit i makes layer i resolve by real depth. */
 void renderer_setDepthLayers(u32 mask);
 /** Sorting layers the next collect draws (bit i = layer i). Set per camera. */
 void renderer_setCullingMask(u32 mask);
@@ -452,17 +434,14 @@ void renderer_setViewId(u32 view);
 /** Sets the perspective camera's authored clip distances after begin and before scene collection. */
 void renderer_setPerspectiveClipPlanes(f32 nearPlane, f32 farPlane);
 u32 renderer_getWidePerspectiveDepthRatio();
-/** Where the screen's frames go: a framebuffer the platform owns (an immersive XR session's layer), by the backend's own name
- *  for it, or 0 for the default one. 1 when this backend draws there; 0 when it cannot (a swapchain), and nothing changed. */
+/** Where the screen's frames go: a platform framebuffer by its backend name (an XR session's layer), or 0 for the
+ *  default. Returns 0 when this backend cannot draw there (a swapchain), and nothing changes. */
 i32 renderer_setScreenTarget(u32 nativeName);
 
 /**
- * @brief What @p view decided about @p entity's LOD, into six floats at
- *        @p outPtr: level, the level the bare thresholds ask for, how many
- *        stand-ins are reachable, screen size, the level fading out (-1 when settled), and fade progress.
- *
- * @details A level of -1 is culled. Returns 0 when this view has not measured the
- *          entity, which is not level 0 and must not be shown as one.
+ * @brief What @p view decided about @p entity's LOD, as six floats at @p outPtr: level (-1 culled), threshold level,
+ *        reachable stand-ins, screen size, the level fading out (-1 when settled), and fade progress.
+ * @details Returns 0 when this view has not measured the entity, which is not level 0.
  */
 i32 renderer_lodInspect(u32 view, u32 entity, uintptr_t outPtr);
 /** Read the decision recorded in this registry, independent of the last world submitted. */
@@ -488,9 +467,8 @@ void renderer_setLodPreviewInWorld(ecs::Registry& registry, u32 view, u32 entity
 void renderer_setImpostorAtlas(u32 entity, u32 texture, u32 frames);
 
 /**
- * @brief What size each texture was asked for since the last call, as `handle:side` pairs joined by commas, and the record starts again.
- * @details `side` is the texels across a view needs for a texel to be about a pixel where it drew a mesh with that texture (texture
- *          streaming reads it). Empty when nothing was drawn with a mesh texture.
+ * @brief The size each texture was asked for since the last call, as comma-joined `handle:side` pairs; resets the record.
+ * @details `side` is the texels across for about a texel per pixel where a mesh drew it, for texture streaming.
  */
 std::string renderer_takeTextureWants();
 
@@ -510,9 +488,7 @@ void renderer_setWorldUnitsPerMeter(f32 units);
 
 /**
  * @brief Shade a view's meshes as authored (0), as neutral clay (1), as flat albedo (2), as wireframe (3), or as clay
- *        lit by the lights alone (4) or by everything that is not a light (5).
- * @details View state, like the LOD preview beside it: the same scene drawn through
- *          another view keeps its own look. Out-of-range modes mean authored.
+ *        lit by the lights alone (4) or by everything that is not a light (5). Out-of-range modes mean authored.
  */
 void renderer_setViewShading(u32 view, i32 mode);
 
@@ -521,36 +497,28 @@ void renderer_setViewSelection(u32 view, uintptr_t idsPtr, u32 count);
 
 /**
  * @brief Give meshes realized from now on an edge buffer, for a wireframe view.
- * @details A second index buffer per mesh, so off unless an editor asks, and asked BEFORE
- *          the assets load: a mesh realized earlier has none and is drawn filled instead.
+ * @details Ask before the assets load: a mesh realized earlier has none and draws filled.
  */
 void renderer_setMeshEdgeBuffers(bool enabled);
 
 /**
  * @brief Colour one skinned entity in a view by how much a joint moves each vertex.
- * @details @p joint indexes the mesh's own bind matrices, the order its Joints channel uses; a
- *          negative joint goes back to no entity. A view that is not the editor's never asks.
+ * @details @p joint indexes the mesh's bind matrices; a negative joint clears it.
  */
 void renderer_setViewSkinWeights(u32 view, u32 entity, i32 joint);
 
 /**
- * @brief What the light cap did to @p entity last frame, into nine floats at
- *        @p outPtr: accepted, refusal, limit, requested, refusedCount, then whether
- *        a light cast the environment's sun and the aim it took.
- *
- * @details Returns 0 before any frame has collected lights, which is not a frame
- *          that refused none.
+ * @brief What the light cap did to @p entity last frame, as nine floats at @p outPtr: accepted, refusal, limit,
+ *        requested, refusedCount, then whether a light cast the environment's sun and its aim.
+ * @details Returns 0 before any frame has collected lights.
  */
 i32 renderer_lightStatus(u32 entity, uintptr_t outPtr);
 i32 renderer_primarySun(uintptr_t outPtr);
 
 /**
- * @brief What the shadow atlas gave @p entity last frame, into five floats at
- *        @p outPtr: requested, granted, refusal, deniedCasters, reducedCasters.
- *
- * @details `granted` below `requested` and above zero is a REDUCTION — a sun that
- *          kept two cascades of four still casts. Zero is a denial. Returns 0
- *          when this entity asked the atlas for nothing.
+ * @brief What the shadow atlas gave @p entity last frame, as five floats at @p outPtr: requested, granted, refusal,
+ *        deniedCasters, reducedCasters.
+ * @details Granted between zero and requested is a reduction; zero is a denial. Returns 0 when nothing was asked.
  */
 i32 renderer_shadowStatus(u32 entity, uintptr_t outPtr);
 /** Project colorSpace: 1 = linear-light rendering (set before shaders compile). */
@@ -568,8 +536,8 @@ u32 renderer_captureFrame(u32 w, u32 h);
 /** Books a readback of a render target's colour (w*h, bottom-up RGBA): poll it with renderer_pollFrameCapture. 0 when there is none. */
 u32 renderer_captureTarget(u32 target, u32 w, u32 h);
 /**
- * @brief The overhead cover map the last frame drew (what stands over each place, for rain): writes its view-projection (16 floats,
- *        column-major) at @p matrixOut and returns its colour texture's device id, or 0 when there is none. @p sizeOut takes its side.
+ * @brief The last frame's overhead cover map, for rain: its view-projection (16 floats, column-major) to @p matrixOut,
+ *        its side to @p sizeOut. Returns its colour texture's device id, or 0 when there is none.
  */
 u32 renderer_rainCover(uintptr_t matrixOut, uintptr_t sizeOut);
 /** Copies a ready target capture into @p dest (w*h*4 bytes, bottom-up RGBA) and releases it. */
@@ -593,16 +561,14 @@ u32 renderer_getSnapshotSize();
 u32 renderer_getSnapshotWidth();
 u32 renderer_getSnapshotHeight();
 
-/** The captured frame and the replay snapshot copied into the caller's buffer,
- *  for a host whose script cannot read engine memory (native). False when there
- *  is nothing to copy or @p destSize is too small for it. */
+/** Copies the captured frame and replay snapshot, for a host whose script cannot read engine memory.
+ *  False when there is nothing to copy or @p destSize is too small. */
 bool renderer_copyCapturedRecords(uintptr_t dest, u32 destSize);
 bool renderer_copyCapturedEntities(uintptr_t dest, u32 destSize);
 bool renderer_copyCapturedTextures(uintptr_t dest, u32 destSize);
 bool renderer_copySnapshot(uintptr_t dest, u32 destSize);
 
-// A skeletal preview is owned by whoever created it: every call names the
-// handle, so two of them cannot reach each other and there is no "current" one.
+// Every skeletal preview call names its handle; there is no "current" preview.
 u32 renderer_createSkeletalPreview(i32 w, i32 h);
 i32 renderer_submitSkeletalPreviewBatch(
     u32 preview,
@@ -627,9 +593,8 @@ void renderer_destroySkeletalPreview(u32 preview);
 bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u32 textureId);
 bool renderer_renderMeshPreview(u32 meshId, i32 w, i32 h);
 bool renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, i32 count, i32 w, i32 h);
-/** A whole registry into the preview target: as a camera with the world view-projection sees it, then its
- *  screen-space UI through the screen projection (0 for none). Both are 16 floats, column-major. @p studio 1
- *  lights it with the studio rig at its defaults, 0 with the registry's own lights. */
+/** Draws a whole registry into the preview target through the world view-projection, then its screen UI through
+ *  the screen projection (0 for none); both 16 floats, column-major. @p studio 1 uses the studio rig. */
 bool renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldViewProjectionPtr,
                                     uintptr_t screenProjectionPtr, i32 studio, i32 w, i32 h);
 
@@ -666,11 +631,10 @@ int registry_readInactiveEntities(ecs::Registry& registry, uintptr_t outputPtr, 
 // Output contains entity/flags/component-type rows. Returns -1 when the cursor or capacity
 // cannot cover the retained history; the caller must perform a full refresh.
 int registry_readEntityChanges(ecs::Registry& registry, double after, uintptr_t outputPtr, int capacity);
-// Stamps count components as written now, named by (component type id, entity) u32 pairs at pairsPtr: a script's writes, handed
-// over in one call rather than one call each (see World's engine stamps).
+// Stamps count components as written now, named by (component type id, entity) u32 pairs at pairsPtr,
+// so a script's writes cross in one call.
 void registry_markComponentsChanged(ecs::Registry& registry, uintptr_t pairsPtr, int count);
-// Read composed world poses for valid, active entities with a Transform.
-// Output has room for count EntityPose2D rows; returns the number written.
+// World poses of valid, active entities with a Transform; returns the rows written.
 int registry_readWorldPoses2D(ecs::Registry& registry, uintptr_t entitiesPtr, int count, uintptr_t outputPtr);
 void registry_batchSyncPhysicsTransforms(ecs::Registry& registry, uintptr_t bufferPtr, int count, float ppu);
 

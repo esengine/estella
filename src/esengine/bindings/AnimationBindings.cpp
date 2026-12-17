@@ -3,17 +3,6 @@
 /**
  * @file    AnimationBindings.cpp
  * @brief   The tween entry points the SDK's Tween API drives.
- * @details Moved out of WebSDKEntry.cpp — the emscripten entry TU — which is the
- *          only reason they were web-only: the bodies just reach the engine through
- *          activeCtx() and the registry, both portable. A device now compiles this
- *          TU and registers the same functions from generated QuickJS wrappers, so
- *          tweens run there on the same implementation.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
  */
 #include "AnimationBindings.hpp"
 
@@ -22,7 +11,6 @@
 
 namespace esengine {
 
-// The active context, spelled as every other binding TU spells it.
 static EstellaContext& ctx() { return activeCtx(); }
 
 u32 anim_createTween(ecs::Registry& registry, u32 entity, u32 targetProp,

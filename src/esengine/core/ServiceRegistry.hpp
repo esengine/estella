@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ServiceRegistry.hpp
- * @brief   Typed service locator for engine subsystems
- * @details Provides a template-based registry where subsystems can be
- *          registered and retrieved by type. Supports both owned and
- *          borrowed services.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Typed service locator for engine subsystems, owned or borrowed.
  */
 #pragma once
 
@@ -31,19 +22,7 @@ namespace esengine {
 // ServiceRegistry Class
 // =============================================================================
 
-/**
- * @brief Typed service locator for engine subsystems
- *
- * @details Allows registering and retrieving subsystems by their C++ type.
- *          - Borrowed: registerService<T>(ptr) for externally managed lifetimes
- *          - Owned: registerOwned<T>(ptr) for registry-managed lifetimes
- *
- * @code
- * ServiceRegistry services;
- * services.registerOwned<RenderContext>(makeUnique<RenderContext>());
- * auto& ctx = services.require<RenderContext>();
- * @endcode
- */
+/** registerService borrows (the caller keeps ownership); registerOwned hands ownership over. */
 class ServiceRegistry {
 public:
     ServiceRegistry() = default;
@@ -54,11 +33,6 @@ public:
     ServiceRegistry(ServiceRegistry&&) noexcept = default;
     ServiceRegistry& operator=(ServiceRegistry&&) noexcept = default;
 
-    /**
-     * @brief Registers a borrowed service
-     * @tparam T The service type
-     * @param service Pointer to the service, caller retains ownership
-     */
     template<typename T>
     void registerService(T* service) {
         TypeId id = serviceTypeId<T>();
@@ -67,11 +41,6 @@ public:
         services_[id] = static_cast<void*>(service);
     }
 
-    /**
-     * @brief Registers an owned service
-     * @tparam T The service type
-     * @param service Unique pointer transferred to the registry
-     */
     template<typename T>
     void registerOwned(Unique<T> service) {
         TypeId id = serviceTypeId<T>();
@@ -86,11 +55,7 @@ public:
         owned_.push_back({service.release(), deleter});
     }
 
-    /**
-     * @brief Gets a service by type
-     * @tparam T The service type
-     * @return Pointer to the service, or nullptr if not registered
-     */
+    /** Null when not registered. */
     template<typename T>
     T* getService() {
         auto it = services_.find(serviceTypeId<T>());
@@ -98,27 +63,16 @@ public:
         return static_cast<T*>(it->second);
     }
 
-    /**
-     * @brief Gets a service by type, asserts non-null
-     * @tparam T The service type
-     * @return Reference to the service
-     */
     template<typename T>
     T& require() {
         T* svc = getService<T>();
-        // No safe T& to return if the service is missing — returning *nullptr is
-        // a silent wasm address-0 corruption, not a fault. require() means "must
-        // exist": abort with a clear diagnostic instead. (The UI logic systems
-        // this used to trip on are now registered unconditionally via
-        // EstellaContext::registerLogicSystems, so no normal path hits this.)
+        // No safe T& exists for a missing service: *nullptr is silent wasm
+        // address-0 corruption, not a fault, so abort with a diagnostic.
         ES_VERIFY_FATAL(svc != nullptr, "Required service not registered");
         return *svc;
     }
 
-    /**
-     * @brief Removes and destroys an owned service by type
-     * @tparam T The service type to remove
-     */
+    /** Unregisters the service and destroys it if the registry owns it. */
     template<typename T>
     void removeService() {
         TypeId id = serviceTypeId<T>();
@@ -137,7 +91,7 @@ public:
         }
     }
 
-    /** @brief Removes all services, destroys owned ones in reverse registration order */
+    /** Destroys owned services in reverse registration order. */
     void clear() {
         for (auto it = owned_.rbegin(); it != owned_.rend(); ++it) {
             it->deleter(it->ptr);

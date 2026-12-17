@@ -432,9 +432,7 @@ float physics_getWheelJointMotorTorque(uint32_t entityId) {
 }
 
 // -----------------------------------------------------------------------------
-// Motor joint — drives bodyB toward a relative linear/angular velocity (or a
-// spring-held offset) against bodyA. Good for conveyors, driven platforms, and
-// the "move toward a target" behaviour the mouse-drag helper below reuses.
+// Motor joint: drives bodyB toward a relative velocity or spring-held offset from bodyA.
 // -----------------------------------------------------------------------------
 
 EMSCRIPTEN_KEEPALIVE
@@ -496,10 +494,8 @@ void physics_setMotorJointMaxVelocityTorque(uint32_t entityId, float torque) {
 }
 
 // -----------------------------------------------------------------------------
-// Mouse (drag) joint — Box2D v3 has no dedicated mouse joint, so this is the
-// canonical replacement from Box2D's own sample: a kinematic "mouse body" plus a
-// spring motor joint pulling the target toward the cursor. Only one is live at a
-// time (stored on the context); creating a new one tears down the previous.
+// Mouse joint: Box2D v3 has none, so a kinematic body and a spring motor joint pull
+// the target, as in Box2D's sample. Only one is live; creating one replaces it.
 // -----------------------------------------------------------------------------
 
 EMSCRIPTEN_KEEPALIVE
@@ -526,9 +522,8 @@ int physics_createMouseJoint(uint32_t entityId, float targetX, float targetY,
     jointDef.linearHertz = hertz;
     jointDef.linearDampingRatio = dampingRatio;
 
-    // Auto-size the spring force from the body's weight (Box2D's sample formula) when
-    // the caller passes maxForce <= 0. Top-down worlds have no gravity, so fall back
-    // to a nominal g so the drag still has bite. Also cap angular drift like the sample.
+    // maxForce <= 0 sizes the spring from the body's weight; a top-down world has no
+    // gravity, so a nominal g stands in.
     b2MassData massData = b2Body_GetMassData(it->second);
     if (maxForce <= 0.0f) {
         float g = b2Length(b2World_GetGravity(g_ctx.worldId));

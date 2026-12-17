@@ -3,18 +3,10 @@
 /**
  * @file    PhysXModuleEntry.cpp
  * @brief   The PhysX backend's world, bodies, characters, queries and readback.
- * @details Every entry point here answers what its Jolt twin answers, in the
- *          same buffer layouts (Physics3DBindings.hpp is included so a
- *          signature that drifts is a compile error). Where the two engines
- *          genuinely differ the choice follows the usual defaults of this
- *          solver: trigger volumes report character controllers, and a
- *          character stops rising when it hits a ceiling.
  *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * Each entry point answers what its Jolt twin does, in the same buffer layouts. Where
+ * the engines differ, PhysX's defaults win: triggers report character controllers, and
+ * a character stops rising when it hits a ceiling.
  */
 #include "./PhysXWorld.hpp"
 #include "../physics3d/Physics3DBindings.hpp"
@@ -42,18 +34,17 @@ World& g() { return px3::world(); }
 // The usual defaults for this solver (world settings and per body).
 constexpr float CONTACT_OFFSET = 0.01f;
 constexpr float SLEEP_THRESHOLD = 0.005f;
-/// The usual default max angular speed, in rad/s.
+/// rad/s.
 constexpr float MAX_ANGULAR_VELOCITY = 50.0f;
 constexpr float MAX_DEPENETRATION_VELOCITY = 10.0f;
 constexpr uint32_t POSITION_ITERATIONS = 6;
 constexpr uint32_t VELOCITY_ITERATIONS = 1;
-/// What the project asked for (physics3d_setSolver), the constants above until it asks.
+/// Set by physics3d_setSolver; the constants above until then.
 uint32_t gPositionIterations = POSITION_ITERATIONS;
 uint32_t gVelocityIterations = VELOCITY_ITERATIONS;
 bool gAllowSleep = true;
 constexpr float BOUNCE_THRESHOLD = 2.0f;
-/// The ABI names no mass, so a body weighs what its volume of water would: the
-/// density the Jolt backend uses, so switching backend does not change a scene.
+/// Water's density, as the Jolt backend uses, so switching backend does not change a scene.
 constexpr float DENSITY = 1000.0f;
 constexpr PxU32 MAX_OVERLAP_HITS = 256;
 
@@ -64,8 +55,7 @@ PxMaterial* material(float friction, float restitution) {
     const uint64_t key = (static_cast<uint64_t>(f) << 32) | r;
     auto found = g().materials.find(key);
     if (found != g().materials.end()) return found->second;
-    // One friction for both, as the SDK authors one; Average is the usual default
-    // combine for both friction and bounce.
+    // The SDK authors one friction, used for static and dynamic.
     PxMaterial* m = gPhysics->createMaterial(friction, friction, restitution);
     m->setFrictionCombineMode(PxCombineMode::eAVERAGE);
     m->setRestitutionCombineMode(PxCombineMode::eAVERAGE);
@@ -81,10 +71,8 @@ PxFilterData filterData(uint32_t layer, uint32_t kind) {
 }
 
 /**
- * Who meets whom. Layers are read from the live matrix, as the Jolt backend
- * reads its own. Characters push and are pushed but report no contacts — a
- * Jolt character is not a body and reports none either — while a trigger does
- * report them, which a trigger-enter callback on a player relies on.
+ * Layers come from the live matrix. Characters push and are pushed but report no
+ * contacts, as in Jolt; triggers do report them, which player trigger-enter needs.
  */
 PxFilterFlags filterShader(PxFilterObjectAttributes a0, PxFilterData d0,
                            PxFilterObjectAttributes a1, PxFilterData d1,
@@ -102,7 +90,7 @@ PxFilterFlags filterShader(PxFilterObjectAttributes a0, PxFilterData d0,
     return PxFilterFlag::eDEFAULT;
 }
 
-/** An actor's velocity at a world point before the solver, from the pair's own record of it; still things are 0. */
+/** Pre-solver velocity at a world point, from the pair's own record. */
 PxVec3 pointVelocity(const PxContactPairHeader& header, int side, const PxContactPairVelocity& v, const PxVec3& at) {
     const PxContactPairHeaderFlag::Enum removed = side == 0 ? PxContactPairHeaderFlag::eREMOVED_ACTOR_0 : PxContactPairHeaderFlag::eREMOVED_ACTOR_1;
     PxVec3 velocity = v.linearVelocity[side];
@@ -116,7 +104,7 @@ PxVec3 pointVelocity(const PxContactPairHeader& header, int side, const PxContac
     return velocity;
 }
 
-/** What one side gives the meeting: 0 for a static or kinematic actor, or one that has been removed. */
+/** Inverse mass of one side: 0 for a static, kinematic or removed actor. */
 float inverseMass(const PxContactPairHeader& header, int side) {
     const PxContactPairHeaderFlag::Enum removed = side == 0 ? PxContactPairHeaderFlag::eREMOVED_ACTOR_0 : PxContactPairHeaderFlag::eREMOVED_ACTOR_1;
     const PxActor* actor = header.actors[side];
@@ -126,18 +114,17 @@ float inverseMass(const PxContactPairHeader& header, int side) {
     return body->getInvMass();
 }
 
-/** Records what touched what, in the layouts the Jolt module writes. */
+/** Writes the layouts the Jolt module writes. */
 class ContactRecorder final : public PxSimulationEventCallback {
 public:
     void onContact(const PxContactPairHeader& header, const PxContactPair* pairs, PxU32 count) override {
-        // A removed actor's pointer is not to be read; its side is nobody.
+        // A removed actor's pointer must not be read.
         const uint32_t a = (header.flags & PxContactPairHeaderFlag::eREMOVED_ACTOR_0)
             ? 0u : px3::entityOf(header.actors[0]);
         const uint32_t b = (header.flags & PxContactPairHeaderFlag::eREMOVED_ACTOR_1)
             ? 0u : px3::entityOf(header.actors[1]);
         if (a == 0 && b == 0) return;
-        // This callback comes after the solver: the velocities the two had as they met are in the extra data, one set
-        // for each pair, asked for with ePRE_SOLVER_VELOCITY.
+        // This runs after the solver; ePRE_SOLVER_VELOCITY puts the meeting velocities in the extra data.
         const PxContactPairVelocity* before[16] = {};
         PxContactPairExtraDataIterator extra(header.extraDataStream, header.extraDataStreamSize);
         while (extra.nextItemSet()) {
@@ -149,8 +136,7 @@ public:
                 PxContactPairPoint point;
                 PxVec3 normal(0.0f), position(0.0f);
                 if (pair.contactCount > 0 && pair.extractContacts(&point, 1) > 0) {
-                    // PhysX points from the second shape to the first; the
-                    // buffer, like Jolt's, points from A to B.
+                    // PhysX points from the second shape to the first; the buffer points A to B.
                     normal = -point.normal;
                     position = point.position;
                 }
@@ -158,7 +144,7 @@ public:
                     static_cast<float>(a), static_cast<float>(b),
                     normal.x, normal.y, normal.z, position.x, position.y, position.z,
                 });
-                // How fast A closed on B at the point, along the normal from A to B; 0 where PhysX gave no velocities.
+                // 0 where PhysX gave no velocities.
                 float closing = 0.0f;
                 if (i < 16 && before[i]) {
                     const PxVec3 at[2] = { pointVelocity(header, 0, *before[i], position), pointVelocity(header, 1, *before[i], position) };
@@ -183,7 +169,7 @@ public:
             const uint32_t other = (pair.flags & PxTriggerPairFlag::eREMOVED_SHAPE_OTHER)
                 ? 0u : px3::entityOf(pair.otherActor);
             if (sensor == 0 && other == 0) continue;
-            // The sensor first, as the Jolt module writes it.
+            // The sensor first, as in the Jolt module.
             std::vector<float>& out = pair.status == PxPairFlag::eNOTIFY_TOUCH_FOUND
                 ? g().sensorEnterBuffer : g().sensorExitBuffer;
             if (pair.status != PxPairFlag::eNOTIFY_TOUCH_FOUND
@@ -216,7 +202,6 @@ PxQuat quat(float qx, float qy, float qz, float qw) {
     return q.magnitudeSquared() > 0.0f ? q.getNormalized() : PxQuat(PxIdentity);
 }
 
-/// Register one shape as a body, and remember which entity it speaks for.
 uint32_t addBody(uint32_t entity, const PxGeometry& geometry, const PxTransform& local,
                  float px, float py, float pz, float qx, float qy, float qz, float qw,
                  const BodyMotion& how, float friction, float restitution, int isSensor) {
@@ -233,7 +218,7 @@ uint32_t addBody(uint32_t entity, const PxGeometry& geometry, const PxTransform&
     }
     if (actor == nullptr) return 0;
 
-    // A trigger is still found by queries: queries hit triggers by default.
+    // Queries hit triggers by default.
     const PxShapeFlags shapeFlags = isSensor != 0
         ? PxShapeFlags(PxShapeFlag::eTRIGGER_SHAPE | PxShapeFlag::eSCENE_QUERY_SHAPE)
         : PxShapeFlags(PxShapeFlag::eSIMULATION_SHAPE | PxShapeFlag::eSCENE_QUERY_SHAPE);
@@ -257,7 +242,7 @@ uint32_t addBody(uint32_t entity, const PxGeometry& geometry, const PxTransform&
     if (dynamic != nullptr) {
         if (how.motion == 1) dynamic->setRigidBodyFlag(PxRigidBodyFlag::eKINEMATIC, true);
         if (isSensor != 0) {
-            // A trigger has no volume to weigh; it needs a mass all the same.
+            // A trigger has no volume but still needs a mass.
             dynamic->setMass(1.0f);
             dynamic->setMassSpaceInertiaTensor(PxVec3(1.0f));
         } else {
@@ -267,14 +252,14 @@ uint32_t addBody(uint32_t entity, const PxGeometry& geometry, const PxTransform&
         dynamic->setAngularDamping(how.angularDamping);
         dynamic->setMaxAngularVelocity(MAX_ANGULAR_VELOCITY);
         dynamic->setMaxDepenetrationVelocity(MAX_DEPENETRATION_VELOCITY);
-        // A threshold of 0 is energy no body falls below: it never sleeps.
+        // No body falls below a threshold of 0, so it never sleeps.
         dynamic->setSleepThreshold(gAllowSleep ? SLEEP_THRESHOLD : 0.0f);
         dynamic->setSolverIterationCounts(gPositionIterations, gVelocityIterations);
         if (how.fixedRotation != 0) {
             dynamic->setRigidDynamicLockFlags(PxRigidDynamicLockFlag::eLOCK_ANGULAR_X
                 | PxRigidDynamicLockFlag::eLOCK_ANGULAR_Y | PxRigidDynamicLockFlag::eLOCK_ANGULAR_Z);
         }
-        // A kinematic body follows its target exactly; sweeping it is an error in PhysX.
+        // PhysX rejects CCD on a kinematic body.
         if (how.continuous != 0 && how.motion == 2) {
             dynamic->setRigidBodyFlag(PxRigidBodyFlag::eENABLE_CCD, true);
         }
@@ -289,14 +274,13 @@ uint32_t addBody(uint32_t entity, const PxGeometry& geometry, const PxTransform&
     return id;
 }
 
-/// A collider's offset from the entity. A caller that leaves it off passes NaN,
-/// which means none, as `> 0` reads it in the Jolt backend.
+/// NaN means no offset, as in the Jolt backend.
 PxVec3 offset(float cx, float cy, float cz) {
     const PxVec3 v(cx, cy, cz);
     return v.isFinite() ? v : PxVec3(0.0f);
 }
 
-/// A capsule stands up: PhysX lays its axis along X, the SDK stands it along Y.
+/// PhysX lays a capsule along X; the SDK stands it along Y.
 const PxQuat& capsuleUpright() {
     static const PxQuat q(PxHalfPi, PxVec3(0.0f, 0.0f, 1.0f));
     return q;
@@ -311,8 +295,7 @@ bool isKinematic(const PxRigidDynamic* dynamic) {
     return dynamic->getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC;
 }
 
-/// What a substep does before PhysX runs it: the gravity a factor stands in for,
-/// and the targets kinematic bodies given a velocity move to.
+/// Applies scaled gravity and moves velocity-driven kinematic bodies to their targets.
 void beforeSubstep(float h) {
     const PxVec3 gravity = g().scene->getGravity();
     for (auto& entry : g().bodies) {
@@ -345,18 +328,15 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE
 void physics3d_init(float gx, float gy, float gz, uint32_t) {
     if (g().isValid()) return;
-    // Foundation and SDK are process-wide, and PhysX allows one foundation: a
-    // world built after a shutdown reuses them.
+    // PhysX allows one foundation, so a world built after a shutdown reuses it and the SDK.
     if (gFoundation == nullptr) {
         gFoundation = PxCreateFoundation(PX_PHYSICS_VERSION, allocator(), errors());
         if (gFoundation == nullptr) return;
         gPhysics = PxCreatePhysics(PX_PHYSICS_VERSION, *gFoundation, PxTolerancesScale(), false, nullptr);
         if (gPhysics == nullptr) return;
-        // No PxInitExtensions: it registers the serializers (and with them the
-        // metadata of every PhysX type), and joints need neither without PVD.
+        // No PxInitExtensions: it registers serializers, which joints need only with PVD.
     }
-    // No worker threads: a wasm module has none, and the tasks run on the
-    // thread that steps.
+    // No worker threads: a wasm module has none.
     g().dispatcher = PxDefaultCpuDispatcherCreate(0);
     PxSceneDesc desc(gPhysics->getTolerancesScale());
     desc.gravity = PxVec3(gx, gy, gz);
@@ -378,7 +358,7 @@ void physics3d_shutdown() {
     for (auto& entry : g().joints) entry.second.joint->release();
     g().joints.clear();
     g().characters.clear();
-    if (g().controllers) g().controllers->release();  // releases every controller
+    if (g().controllers) g().controllers->release();  // Releases every controller.
     g().controllers = nullptr;
     for (auto& entry : g().bodies) entry.second->actor->release();
     g().bodies.clear();
@@ -416,7 +396,7 @@ void physics3d_setSolver(int velocityIterations, int positionIterations, int all
 EMSCRIPTEN_KEEPALIVE
 void physics3d_step(float dt, int collisionSteps) {
     if (!g().isValid() || dt <= 0.0f) return;
-    // No character moved this step: what the last one met has been read, and is not told again.
+    // The last step's character hits have been read.
     if (g().characterHitsStale) g().characterHitBuffer.clear();
     g().contactEnterBuffer.clear();
     g().contactEnterSpeedBuffer.clear();
@@ -441,7 +421,7 @@ void physics3d_step(float dt, int collisionSteps) {
         const PxRigidActor* actor = active[i]->is<PxRigidActor>();
         if (actor == nullptr || actor->userData == nullptr) continue;
         const Body* body = static_cast<const Body*>(actor->userData);
-        if (body->character) continue;  // its pose comes back from moveCharacter
+        if (body->character) continue;  // Its pose comes back from moveCharacter.
         const PxTransform pose = actor->getGlobalPose();
         out.insert(out.end(), {
             static_cast<float>(body->entity), pose.p.x, pose.p.y, pose.p.z,
@@ -569,7 +549,7 @@ uint32_t physics3d_addMeshBody(uint32_t entity, uintptr_t vertexPtr, uint32_t ve
     const uint32_t* indices = reinterpret_cast<const uint32_t*>(indexPtr);
     if (positions == nullptr || indices == nullptr) return 0;
     for (uint32_t i = 0; i < indexCount; ++i) {
-        if (indices[i] >= vertexCount) return 0;  // would read past the vertices
+        if (indices[i] >= vertexCount) return 0;
     }
     PxTriangleMeshDesc desc;
     desc.points.count = vertexCount;
@@ -581,11 +561,11 @@ uint32_t physics3d_addMeshBody(uint32_t entity, uintptr_t vertexPtr, uint32_t ve
     const PxCookingParams params(gPhysics->getTolerancesScale());
     PxTriangleMesh* mesh = PxCreateTriangleMesh(params, desc, gPhysics->getPhysicsInsertionCallback());
     if (mesh == nullptr) return 0;
-    // A triangle soup has no inside, so no mass: always static, as in the Jolt backend.
+    // A triangle soup has no mass, so it is always static, as in the Jolt backend.
     const uint32_t id = addBody(entity, PxTriangleMeshGeometry(mesh), PxTransform(PxIdentity),
                                 px, py, pz, qx, qy, qz, qw, {0, 1.0f, 0.0f, 0.0f, 0, layer},
                                 friction, restitution, 0);
-    mesh->release();  // the shape holds its own reference
+    mesh->release();  // The shape holds its own reference.
     return id;
 }
 
@@ -607,7 +587,7 @@ uint32_t physics3d_addConvexBody(uint32_t entity, uintptr_t vertexPtr, uint32_t 
     desc.flags = PxConvexFlag::eCOMPUTE_CONVEX;
     const PxCookingParams params(gPhysics->getTolerancesScale());
     PxConvexMesh* mesh = PxCreateConvexMesh(params, desc, gPhysics->getPhysicsInsertionCallback());
-    // Every point on a plane, or all the same, has no hull.
+    // Coplanar or coincident points have no hull.
     if (mesh == nullptr) return 0;
     const uint32_t id = addBody(entity, PxConvexMeshGeometry(mesh), PxTransform(PxIdentity),
                                 px, py, pz, qx, qy, qz, qw,
@@ -623,7 +603,7 @@ void physics3d_removeBody(uint32_t bodyId) {
     if (!g().isValid() || found == g().bodies.end()) return;
     PxRigidActor* actor = found->second->actor;
     actor->userData = nullptr;
-    actor->release();  // leaves the scene as it goes
+    actor->release();  // Also removes it from the scene.
     g().bodies.erase(found);
 }
 
@@ -697,8 +677,8 @@ int physics3d_getBodyMassData(uint32_t bodyId) {
     const float mass = dynamic->getMass();
     if (!(mass > 0.0f)) return 0;
     const PxVec3 centre = (dynamic->getGlobalPose() * dynamic->getCMassLocalPose()).p;
-    // About the body's own axes, as the Jolt world answers: the mass frame may be turned from them, so each axis is
-    // taken into it, its inverse moments weighed along it, and the moment is the inverse of that.
+    // About the body's own axes, as in Jolt: each axis goes into the possibly rotated mass
+    // frame, and the moment is the inverse of the inverse inertia along it.
     const PxVec3 inertia = dynamic->getMassSpaceInertiaTensor();
     const PxQuat frame = dynamic->getCMassLocalPose().q;
     const PxRigidDynamicLockFlags locked = dynamic->getRigidDynamicLockFlags();
@@ -721,7 +701,7 @@ EMSCRIPTEN_KEEPALIVE
 void physics3d_addForce(uint32_t bodyId, float fx, float fy, float fz, float px, float py, float pz) {
     PxRigidDynamic* dynamic = dynamicOf(bodyId);
     if (!g().isValid() || dynamic == nullptr || isKinematic(dynamic)) return;
-    // A point that is not a number is its centre of mass: pushed there, it turns nothing.
+    // A NaN point means the centre of mass.
     if (std::isfinite(px) && std::isfinite(py) && std::isfinite(pz)) PxRigidBodyExt::addForceAtPos(*dynamic, PxVec3(fx, fy, fz), PxVec3(px, py, pz), PxForceMode::eFORCE, true);
     else dynamic->addForce(PxVec3(fx, fy, fz), PxForceMode::eFORCE, true);
 }

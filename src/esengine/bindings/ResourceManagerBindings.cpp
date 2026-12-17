@@ -11,9 +11,7 @@
 #include <algorithm>
 #include <limits>
 
-// Not under the emscripten guard below: this TU compiles for native too, and the
-// device is what `rm_supportsCompressedFormat` asks — a forward declaration
-// reaches its members on neither target.
+// Outside the emscripten guard: rm_supportsCompressedFormat needs it on native too.
 #include "../renderer/rhi/GfxDevice.hpp"
 
 #ifdef __EMSCRIPTEN__
@@ -25,10 +23,8 @@ namespace esengine {
 namespace {
 
 /**
- * The caller decides: 2 is sRGB-encoded colour, which it only asks for in a
- * linear pipeline, and 1 is plain bytes. Promoting 1 as well gamma-decoded every
- * normal map and roughness map a shipped game uploaded, while the editor's own
- * upload honoured the asset's setting and looked right.
+ * The caller decides: 2 is sRGB-encoded colour, 1 is plain bytes. Promoting 1 too
+ * would gamma-decode normal and roughness maps.
  */
 TextureFormat boundaryTextureFormat(i32 format) {
     if (format == 0) return TextureFormat::RGB8;
@@ -131,11 +127,6 @@ u32 createTextureArrayFromPixelSpan(resource::ResourceManager& rm, u32 width, u3
     return handle.id();
 }
 
-/**
- * Whether the ACTIVE backend can sample this compressed format — the question
- * WebGL extensions answer for one backend only, and answer with "none" for the
- * other, which arrives as a texture that never loaded.
- */
 bool rm_supportsCompressedFormat(resource::ResourceManager& rm, i32 format) {
     auto* device = rm.device();
     if (!device) return false;
@@ -143,7 +134,6 @@ bool rm_supportsCompressedFormat(resource::ResourceManager& rm, i32 format) {
     return device->supportsCompressedFormat(static_cast<GfxCompressedFormat>(format));
 }
 
-/** Uploads pre-transcoded blocks (level 0 first) as one compressed texture. */
 u32 rm_createCompressedTexture(resource::ResourceManager& rm, u32 width, u32 height,
                                i32 format, uintptr_t dataPtr, u32 dataLen, u32 mipLevels, u32 content) {
     if (format < 0 || format > static_cast<i32>(GfxCompressedFormat::S3TC_DXT5_SRGB)) return 0;
@@ -190,8 +180,7 @@ bool rm_adoptTextureContent(resource::ResourceManager& rm, u32 target, u32 sourc
 }
 
 std::string rm_texturesAwaitingReupload(resource::ResourceManager& rm) {
-    // One crossing: a loss owes every sourced texture at once, so a call per
-    // handle is a call per texture.
+    // One crossing for all of them: a device loss owes every sourced texture at once.
     std::string out;
     for (const auto& owed : rm.texturesAwaitingReupload()) {
         if (!out.empty()) out += '\n';

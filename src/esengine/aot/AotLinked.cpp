@@ -4,10 +4,9 @@
  * @file    AotLinked.cpp
  * @brief   Where a module linked into the app registers itself.
  *
- * @details The generated link unit (compiler `CModule.link`) calls this from a
- *          load-time constructor, before any script runs, with the symbols a
- *          loadable library would have exported. Its own translation unit, so a
- *          static library pulls it in exactly when an app references it.
+ * The generated link unit calls this from a load-time constructor, before any
+ * script runs. Its own translation unit, so a static library pulls it in only
+ * when an app references it.
  */
 #include "esengine/aot/AotModule.hpp"
 

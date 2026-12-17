@@ -4,18 +4,11 @@
  * @file    DynamicLibrary.hpp
  * @brief   Open a shared library and take a symbol out of it.
  *
- * @details Three lines of platform per operation, and every place that needs
- *          them writes the same three. Two do now — the Steamworks flat API,
- *          which carries no Valve header on purpose, and the compiled systems a
- *          native host loads — and a third copy is how they start to differ
- *          about `RTLD_LOCAL` or about what a null handle means.
  *
- *          Header-only and free of the engine, so a host, a harness or a tool
- *          can use it without linking anything.
- *
- *          It does NOT throw and does NOT log: what a failed open means is the
- *          caller's, since a missing Steam library is a feature nobody bought
- *          and a missing systems module is a build that cannot run.
+ * One copy, so callers cannot drift apart about `RTLD_LOCAL` or a null handle.
+ * Header-only and free of the engine, so a host, harness or tool links nothing.
+ * It neither throws nor logs: what a failed open means is the caller's (a
+ * missing Steam library is optional, a missing systems module is fatal).
  */
 #pragma once
 
@@ -23,9 +16,8 @@
 #  ifndef WIN32_LEAN_AND_MEAN
 #    define WIN32_LEAN_AND_MEAN
 #  endif
-// min/max arrive as MACROS otherwise, and the next numeric_limits<T>::max()
-// in any translation unit that included this reads as ::() -- reported
-// against that line, never against this one.
+// Otherwise min/max arrive as macros and break numeric_limits<T>::max() in
+// every includer, with the error reported there, not here.
 #  ifndef NOMINMAX
 #    define NOMINMAX
 #  endif
@@ -36,9 +28,8 @@
 
 namespace esengine::core {
 
-/** A loaded library, or nullptr. The path is taken as given — a leaf name is
- *  searched the way the platform searches one, which is rarely what a caller
- *  wants; pass an absolute path unless the search IS the intent. */
+/** A loaded library, or nullptr. A leaf name is searched the platform's way,
+ *  which is rarely what a caller wants: pass an absolute path. */
 inline void* openLibrary(const char* path) {
 #if defined(_WIN32)
     return reinterpret_cast<void*>(::LoadLibraryA(path));
@@ -48,7 +39,7 @@ inline void* openLibrary(const char* path) {
 #endif
 }
 
-/** Safe on nullptr, because "close whatever I got" is every caller's shape. */
+/** Safe on nullptr. */
 inline void closeLibrary(void* handle) {
     if (handle == nullptr) return;
 #if defined(_WIN32)
@@ -58,8 +49,7 @@ inline void closeLibrary(void* handle) {
 #endif
 }
 
-/** The address of an exported symbol, or nullptr — including for a null handle,
- *  so a caller that failed to open needs no second branch. */
+/** nullptr when missing, and for a null handle, so a failed open needs no second branch. */
 inline void* librarySymbol(void* handle, const char* name) {
     if (handle == nullptr) return nullptr;
 #if defined(_WIN32)

@@ -14,9 +14,8 @@ namespace emscripten { class val; }
 
 namespace esengine {
 
-// Both script hosts cross exactly the same ownership boundary. The default is
-// a rendezvous: the caller may recycle its upload scratch or mutate its world
-// immediately afterwards. Only commands with explicitly owned inputs detach.
+// The default is a rendezvous, so the caller may reuse its upload scratch or
+// mutate its world right after the call. Only commands with owned inputs detach.
 template<unsigned N> struct BindingName {
     char text[N];
     constexpr BindingName(const char (&name)[N]) {

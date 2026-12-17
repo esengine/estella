@@ -16,15 +16,9 @@
 namespace esengine::ecs {
 
 /**
- * The DFS view of the UI hierarchy, rebuilt each pass.
- *
- * It carries no dirty state of its own. It used to — a per-node LAYOUT_DIRTY
- * with a HAS_DIRTY_CHILD walk up to the root — but nothing ever produced those
- * marks except the rebuild itself, which set every node dirty every frame, so
- * the gate reading them was always open. What is actually dirty is now Yoga's
- * own answer, tracked per style field on the retained nodes it already owns
- * (UILayoutSystem.cpp); a second set of marks beside it would only be a second
- * thing to keep true.
+ * The DFS view of the UI hierarchy, rebuilt each pass. It keeps no dirty marks:
+ * Yoga's retained nodes track what is dirty per style field (UILayoutSystem.cpp),
+ * and a second set of marks would be a second thing to keep true.
  */
 struct UITree {
     struct Node {
@@ -35,10 +29,9 @@ struct UITree {
     };
 
     std::vector<Node> nodes_;
-    // FNV-1a hash of the (entity, parent index) pairs in DFS order — a compact
-    // fingerprint of the tree's shape. It changes on any spawn/despawn/reparent,
-    // sibling reorder, or UINode/Canvas add-remove, which is how a pass knows to
-    // rebuild the retained Yoga hierarchy rather than reuse it.
+    // FNV-1a of the (entity, parent index) pairs in DFS order. Any spawn, despawn,
+    // reparent, sibling reorder or UINode/Canvas change alters it, which tells a
+    // pass to rebuild the retained Yoga hierarchy rather than reuse it.
     u64 structure_sig_{0};
 
     bool builtFor(const Registry& registry) const { return entity_set_ == registry.entitySetId(); }

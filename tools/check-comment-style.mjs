@@ -34,7 +34,7 @@ const SKIP = /(^|\/)(node_modules|dist|build|third_party|\.git)\/|\.generated\.|
 /** Directories whose old comments are already cleaned up, so they are held whole. */
 const CLEAN = [
     'sdk/src/',
-    'src/esengine/ecs/', 'src/esengine/renderer/', 'src/esengine/resource/Shader',
+    'src/esengine/',
 ];
 
 const MAX_INLINE_LINES = 3;

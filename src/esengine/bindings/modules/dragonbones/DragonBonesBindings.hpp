@@ -4,20 +4,10 @@
  * @file    DragonBonesBindings.hpp
  * @brief   The DragonBones module's exported ABI, declared apart from its bodies.
  *
- * @details The web reaches these through embind; a native host reaches them
- *          through QuickJS wrappers EHT generates from THIS header. Declaring them
- *          here rather than inline in the entry is what makes the second path
- *          exist at all — a module whose ABI lives only in its .cpp links into the
- *          host and cannot be called from it.
- *
- *          `@heapreturn` marks an entry point that writes through a pointer the
- *          caller allocated, so the generator knows to marshal rather than return.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * A native host calls these through QuickJS wrappers EHT generates from this
+ * header; an ABI declared only in the .cpp links into the host but cannot be
+ * called from it. `@heapreturn` marks an entry that writes through caller-allocated
+ * pointers, so the generator marshals rather than returns.
  */
 #pragma once
 

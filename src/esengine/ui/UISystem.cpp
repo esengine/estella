@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    UISystem.cpp
- * @brief   UISystem hit-test implementation
- * @details Layout methods are defined in UILayoutSystem.cpp to share the
- *          anonymous-namespace helpers (resolveFlexChildren, etc.).
+ * @brief   UISystem hit test; layout lives in UILayoutSystem.cpp.
  */
 
 #include "./UISystem.hpp"
@@ -227,13 +225,10 @@ private:
 }  // namespace
 
 /**
- * World-space pick, for entities the layout tree does not contain — it takes its
- * geometry from UINode, leaving a bare Sprite and every MeshRenderer unreachable.
- * UI wins any overlap, hence running only after a miss.
- *
- * Sprites answer on their own plane, meshes against their oriented bounds, both
- * ranked by distance along the ray. A flat scene puts every sprite at the same
- * distance, so there the sorting layer decides alone.
+ * World-space pick for entities outside the layout tree, run only after a UI miss.
+ * Sprites answer on their own plane and meshes against their oriented bounds, ranked
+ * by ray distance; a flat scene puts every sprite at one distance, so there the
+ * sorting layer decides alone.
  */
 void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
                                const resource::ResourceManager* resources) {

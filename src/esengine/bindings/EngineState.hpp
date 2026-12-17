@@ -12,12 +12,9 @@ struct EngineState {
     bool owns_webgl_context = false;
     bool initialized = false;
     bool immediate_draw_active = false;
-    // Off by default: glGetError is a SYNCHRONOUS round-trip to the GPU process,
-    // and the per-frame drain (renderer_flush/renderer_end) pays it on every
-    // frame of every shipped game. Under a slow or contended GPU process those
-    // round-trips starve the renderer's event loop — measured as the editor's
-    // automation surface timing out while `getError` topped the profile. Opt in
-    // via GLDebug.enable(); gl_checkErrors() probes force a check regardless.
+    // Off by default: glGetError is a synchronous GPU-process round-trip paid every
+    // frame, which starves the event loop under a busy GPU. GLDebug.enable() opts in;
+    // gl_checkErrors() always checks.
     bool gl_error_check_enabled = false;
     u32 viewport_width = 1280;
     u32 viewport_height = 720;

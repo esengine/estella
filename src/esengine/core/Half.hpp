@@ -4,9 +4,7 @@
  * @file    Half.hpp
  * @brief   IEEE binary32 → binary16, for the data the GPU takes at half width.
  *
- * @details One author: a mesh's morph deltas and a frame's probe coefficients
- *          both reach the GPU as RGBA16F, and two conversions would be two
- *          roundings to keep agreeing.
+ * Morph deltas and probe coefficients both use it, so they round the same way.
  */
 #pragma once
 
@@ -16,12 +14,7 @@
 
 namespace esengine {
 
-/**
- * @brief IEEE binary32 to binary16.
- * @details The end that matters is the subnormal one — hence the explicit path
- *          rather than a cast. A value too large for half saturates to infinity,
- *          which is what a number that big would look like on screen either way.
- */
+/** Rounds subnormals explicitly; a value too large for half saturates to infinity. */
 inline u16 packHalf(f32 value) {
     u32 bits = 0;
     std::memcpy(&bits, &value, sizeof(bits));

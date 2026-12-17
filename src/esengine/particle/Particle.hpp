@@ -63,7 +63,6 @@ public:
         }
     }
 
-    /** @brief Deallocate a particle by its pool index */
     void deallocateByIndex(u32 index);
 
 private:

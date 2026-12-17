@@ -3,10 +3,9 @@
 /**
  * @file    ThreadCpuTime.hpp
  * @brief   The CPU time the calling thread has run, in milliseconds.
- * @details Wall time cannot tell work from waiting: a present that took 9 ms may have spent them building the GPU's
- *          commands or blocked on the display, and only the first is a cost a lower render resolution cannot buy back.
- *          The thread's own CPU clock counts the work alone. Not every platform has a usable one (a browser has none,
- *          Windows' moves in scheduler ticks): there the answer is negative, and the caller reads that as "not known".
+ *
+ * Wall time cannot tell work from waiting: a 9 ms present may have built GPU commands or blocked on the display, and
+ * only the first is a cost a lower render resolution cannot buy back.
  */
 #pragma once
 

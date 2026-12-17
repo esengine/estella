@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    UISystem.hpp
- * @brief   UI subsystem owning layout tree and hit-test state
- * @details Consolidates UITree and UIHitTestResult into a single service
- *          registered on EstellaContext. Replaces the previous file-level
- *          static globals (s_ui_tree, s_hit_test_result).
- *
- * @author  ESEngine Team
- * @date    2026
+ * @brief   UI subsystem owning the layout tree and hit-test state.
  */
 #pragma once
 
@@ -28,14 +22,10 @@ namespace esengine::resource { class ResourceManager; }
 
 namespace esengine::ecs {
 
-// Retained Yoga node cache — persists YGNodes across frames so a stable UI tree
-// is not reallocated every solve. Defined in UILayoutSystem.cpp (holds Yoga
-// types, kept out of this header).
+// Retained YGNodes, so a stable UI tree is not reallocated every solve. Defined
+// in UILayoutSystem.cpp to keep Yoga types out of this header.
 struct LayoutCache;
 
-/**
- * @brief Result of the most recent hit-test pass
- */
 /** The natural size of a leaf node's content (a Text's lines), as the SDK measured it. */
 struct UIContentSize {
     f32 width;
@@ -47,8 +37,8 @@ struct UIHitTestResult {
     Entity prev_hit_entity{INVALID_ENTITY};
 };
 
-/** Retained data for one registry. The active state is exposed by UISystem for
- *  direct C++ tree access. Inactive registries keep their own state. */
+/** Retained UI data for one registry. UISystem exposes the active registry's;
+ *  inactive registries keep their own. */
 class UIWorldState {
 public:
     UITree tree;
@@ -83,36 +73,22 @@ private:
     u32 hit_tick_{0};
     u64 hit_meshes_{0};
 
-    // ---- Layout skip-when-clean gate (see layoutUpdate) ----
     // Snapshot of the last solved frame; a pass whose inputs match all of these
     // (and no tween activity) reuses the retained YGNodes and computed output.
     u64 lastSig_{0};
-    // Size and center are tracked apart: a resized box needs a new solve, a moved
-    // box needs only the screen roots replaced (see layoutUpdate).
+    // A resized box needs a new solve; a moved box only replaces the screen roots.
     f32 lastBoxW_{0}, lastBoxH_{0}, lastBoxCX_{0}, lastBoxCY_{0};
     bool lastAnimActive_{false};
-    bool layoutPrimed_{false};  // force a solve on the very first pass
+    bool layoutPrimed_{false};
     std::vector<u32> screenMembers_, nextScreenMembers_;
     std::vector<Entity> screenPending_;
     Shared<UIRenderData> render_;
-    // What the SDK measured for leaves that size to their content (see setContentSize); a change re-solves the next pass.
+    // A change re-solves the next pass.
     std::unordered_map<Entity, UIContentSize> contentSizes_;
     bool contentSizesChanged_{false};
 };
 
-/**
- * @brief UI subsystem: owns layout tree + hit-test state
- *
- * @details Registered as a service on EstellaContext. All UI layout and
- *          hit-test state lives on this instance; no file-level globals.
- *
- * @code
- * auto& ui = ctx.require<ecs::UISystem>();
- * ui.layoutUpdate(registry, -960, -540, 960, 540, true);
- * ui.hitTestUpdate(registry, PickRay{cameraPos, pointerDir}, &resources);
- * auto hitEntity = ui.getHitEntity();
- * @endcode
- */
+/** UI layout and hit-test service, registered on EstellaContext. */
 class UISystem : public UIWorldState {
 public:
     UISystem();
@@ -121,15 +97,12 @@ public:
     UISystem(const UISystem&) = delete;
     UISystem& operator=(const UISystem&) = delete;
 
-    // ---- Layout pass (defined in UILayoutSystem.cpp) ----
+    // Defined in UILayoutSystem.cpp.
 
-    /** @brief Rebuild layout tree and apply layout to all dirty nodes.
-     *  The four bounds are the world-space box UI is laid out within: its size is
-     *  what Yoga solves against, its center is where screen roots are placed.
-     *  @param tsPropertyDirty  Set by the TS driver when any UINode/FlexContainer
-     *         changed since the last pass (via change-tracking). Combined with the
-     *         C++-detected structure/box/animation signals to skip the whole
-     *         rebuild+solve on a fully static frame. */
+    /** @brief The four bounds are the world-space box UI is laid out in: Yoga solves
+     *  against its size, and screen roots are placed at its center.
+     *  @param tsPropertyDirty  Any UINode/FlexContainer changed since the last pass;
+     *         with no structure, box or animation change either, the solve is skipped. */
     bool layoutUpdate(Registry& registry,
                       f32 boxLeft, f32 boxBottom, f32 boxRight, f32 boxTop,
                       bool tsPropertyDirty);
@@ -139,25 +112,20 @@ public:
      *  label in a flex row or column holds its place instead of collapsing to nothing. A negative width forgets it. */
     void setContentSize(Registry& registry, u32 entity, f32 width, f32 height);
 
-    // ---- Hit test pass (defined in UISystem.cpp) ----
-
     /**
-     * @brief Run ray-vs-content hit-test, updating hitResult. A query: what a
-     *        press or a hover MEANS is the interaction system's, and it is in TS.
-     * @details UI wins any overlap, topmost first; below it world content ranks
-     *          by distance along the ray, sorting layer breaking a flat scene's
-     *          tie. Without @p resources only inline mesh geometry can be hit.
+     * @brief Ray-vs-content hit test into hitResult. What a press or hover means
+     *        belongs to the TS interaction system. UI wins any overlap, topmost
+     *        first; world content ranks by ray distance, sorting layer breaking a
+     *        flat scene's tie. Without @p resources only inline meshes can be hit.
      */
     void hitTestUpdate(Registry& registry, const PickRay& ray,
                        const resource::ResourceManager* resources = nullptr);
 
     /**
-     * @brief The same, with a ray per DOMAIN.
-     *
-     * @details A pixel is in no domain until it is projected into one, so screen
-     *          UI answers @p screenRay and world content @p worldRay — each
-     *          entity through the projection it is DRAWN with. One ray for both
-     *          draws the HUD where it should be and clicks somewhere else.
+     * @brief The same with a ray per domain: screen UI answers @p screenRay and
+     *        world content @p worldRay, each entity through the projection it is
+     *        drawn with. One ray for both draws the HUD in one place and clicks
+     *        it in another.
      */
     void hitTestUpdate(Registry& registry, const PickRay& worldRay, const PickRay& screenRay,
                        const resource::ResourceManager* resources);
@@ -173,7 +141,7 @@ public:
     u32 pickAll(Registry& registry, f64 worldX, f64 worldY);
     u32 pickAllAlongRay(Registry& registry, const PickRay& ray, bool screen);
 
-    /** @brief Entry `index` of the last pickAll (or INVALID_ENTITY). */
+    /** @brief INVALID_ENTITY past the end. */
     u32 pickResult(u32 index) const;
     u32 pickResult(const Registry& registry, u32 index) const;
 
@@ -187,12 +155,10 @@ public:
     void updateRenderOrder(Registry& registry, i32 base);
 
     /**
-     * @brief Every entity that belongs to the SCREEN, as opposed to the world.
-     *
-     * @details Resolved once at a subtree's root and inherited by all of it: a
-     *          Canvas with no Transform parent IS the screen. The whole Transform
-     *          subtree, not just the laid-out nodes — what decides the domain is
-     *          where a transform composes FROM. Refreshed by every layout pass.
+     * @brief Every entity that belongs to the screen rather than the world. A
+     *        Canvas with no Transform parent is the screen, and its whole
+     *        Transform subtree inherits that, not just the laid-out nodes.
+     *        Refreshed by every layout pass.
      */
     const std::unordered_set<u32>& screenDomain() const { return lastLayout().domain; }
 
@@ -223,7 +189,6 @@ private:
     const UIRenderData& lastLayout() const;
     void propagateDetachedUIState(Registry& registry);
     u32 collectPicks(Registry& registry, f64 worldX, f64 worldY, const PickRay* ray, bool screen);
-    /** @brief World-space pick for entities outside the layout tree (see .cpp) */
     void hitWorldContent(Registry& registry, const PickRay& ray,
                          const resource::ResourceManager* resources);
 };

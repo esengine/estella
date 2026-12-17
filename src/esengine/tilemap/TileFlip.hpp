@@ -10,16 +10,9 @@ namespace esengine {
 namespace tilemap {
 
 /**
- * Apply Tiled's tile-flip flags to a screen corner's normalized coordinate
- * (s,t) in [0,1]², yielding the texture-space (s,t) to sample.
- *
- * Order matters: diagonal (transpose) first, then horizontal, then vertical.
- * That is the order Tiled encodes, so the standard rotation combos render as
- * true rotations:
- *   90°  CW  = flipH | flipD
- *   180°     = flipH | flipV
- *   270°  CW = flipV | flipD
- * With flipD unset this reduces to plain H/V mirroring.
+ * Maps a corner's (s,t) in [0,1]² to the texture (s,t) to sample. Diagonal first,
+ * then H, then V, as Tiled encodes them, so its rotations come out as rotations:
+ * 90° CW = H|D, 180° = H|V, 270° CW = V|D.
  */
 inline void applyTileFlip(float& s, float& t, bool flipH, bool flipV, bool flipD) {
     if (flipD) { float tmp = s; s = t; t = tmp; }

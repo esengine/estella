@@ -13,8 +13,7 @@ void TrailSystem::update(ecs::Registry& registry, f32 dt, ecs::TransformSystem* 
     if (transforms && !view.empty()) transforms->ensureComposed(registry);
     for (auto entity : view) {
         const auto& trail = view.get<ecs::TrailRenderer>(entity);
-        // Frozen (disabled) trails keep their history so re-enabling resumes the
-        // streak instead of restarting it.
+        // A disabled trail keeps its history, so re-enabling resumes the streak.
         if (!trail.enabled) continue;
 
         auto& transform = view.get<ecs::Transform>(entity);
@@ -28,9 +27,8 @@ void TrailSystem::update(ecs::Registry& registry, f32 dt, ecs::TransformSystem* 
         }
         auto& state = it->second;
 
-        // Record a new anchor when the head has moved far enough (or the trail is
-        // empty). The live head between anchors is added by the plugin from the
-        // current transform, so a stationary emitter never accretes points.
+        // The plugin adds the live head from the current transform, so a
+        // stationary emitter never accretes points.
         if (trail.emitting) {
             bool record = state.points.empty();
             if (!record) {
@@ -43,7 +41,6 @@ void TrailSystem::update(ecs::Registry& registry, f32 dt, ecs::TransformSystem* 
             }
         }
 
-        // Age out points older than `time` from the tail (front = oldest).
         f32 cutoff = time_ - trail.time;
         while (!state.points.empty() && state.points.front().birth_time < cutoff) {
             state.points.pop_front();

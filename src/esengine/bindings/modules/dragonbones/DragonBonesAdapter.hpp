@@ -2,30 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    DragonBonesAdapter.hpp
- * @brief   The host types DragonBones requires, implemented for a module that
- *          renders nothing itself and only hands triangles across a boundary.
- *
- * @details DragonBones is written against an engine that owns a scene graph: a
- *          Slot is expected to add, remove and reorder a display object, and to
- *          push a transform onto it. This module has no scene graph — it poses,
- *          reads the geometry back, and forgets. So most of the fourteen methods a
- *          Slot must implement are legitimately empty here, and the two that are
- *          not (`_updateFrame`, `_updateMesh`) build the vertices the render walk
- *          later emits.
- *
- *          THE ONE SUBTLETY IS WHOSE SPACE THE VERTICES ARE IN. A plain image or
- *          an unweighted mesh is posed in slot-local space and needs the slot's
- *          global matrix applied. A WEIGHTED mesh is already in armature space,
- *          because the bones were applied while computing it — DragonBones signals
- *          exactly this by calling `_identityTransform` instead of
- *          `_updateTransform`, and getting it backwards detaches every weighted
- *          mesh from its armature.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The host types DragonBones requires, for a module that has no scene
+ *          graph and only hands posed triangles across a boundary.
  */
 #pragma once
 
@@ -38,7 +16,6 @@
 
 DRAGONBONES_NAMESPACE_BEGIN
 
-/// One atlas page: the texture the host bound to it, and its pixel size.
 class EsTextureData : public TextureData {
     BIND_CLASS_TYPE_B(EsTextureData);
 
@@ -57,7 +34,7 @@ class EsTextureAtlasData : public TextureAtlasData {
     BIND_CLASS_TYPE_B(EsTextureAtlasData);
 
 public:
-    /// Bound after parsing, once the host has uploaded the page (see setTexture).
+    /// Bound by setTexture after parsing, once the host has uploaded the page.
     std::uint32_t textureId = 0;
 
     EsTextureAtlasData() = default;
@@ -69,7 +46,6 @@ public:
 
     TextureData* createTexture() const override { return BaseObject::borrowObject<EsTextureData>(); }
 
-    /// Point every page of this atlas at an uploaded texture.
     void setTexture(std::uint32_t id) {
         textureId = id;
         for (const auto& pair : textures) {
@@ -79,10 +55,10 @@ public:
 };
 
 /**
- * A slot that keeps its posed geometry instead of drawing it.
- *
- * Positions and UVs are parallel arrays; `armatureSpace` records which space the
- * positions are in, per the header note.
+ * A slot that keeps its posed geometry instead of drawing it. A plain image or an
+ * unweighted mesh is in slot-local space and needs the slot's global matrix; a
+ * weighted mesh is already in armature space. DragonBones signals the latter by
+ * calling `_identityTransform`; getting it backwards detaches weighted meshes.
  */
 class EsSlot : public Slot {
     BIND_CLASS_TYPE_A(EsSlot);
@@ -92,7 +68,7 @@ public:
     std::vector<float> uvs;        ///< u,v per vertex
     std::vector<std::uint16_t> indices;
     std::uint32_t textureId = 0;
-    bool armatureSpace = false;  ///< positions already have the bones applied
+    bool armatureSpace = false;
 
     /// Slot::init takes the two displays as opaque pointers and never dereferences
     /// them; `_display == _meshDisplay` is the only question ever asked of them.
@@ -108,10 +84,7 @@ public:
         Slot::_onClear();
     }
 
-    /// Pour this slot's triangles into `sink`, applying its transform if it owes one.
-    /// @param tint  RGBA multiplied onto the slot's own colour — the per-entity
-    ///              tint on top of what was authored in DragonBones Pro, not
-    ///              instead of it.
+    /// @param tint  RGBA multiplied onto the slot's authored colour, not replacing it.
     void emit(es::skeletal::TriangleSink& sink, const float tint[4]) const;
 
 protected:
@@ -134,7 +107,6 @@ protected:
     void _identityTransform() override { armatureSpace = true; }
 };
 
-/// The armature's "display": nothing, because there is nothing to display into.
 class EsArmatureProxy : public IArmatureProxy {
 public:
     ~EsArmatureProxy() override = default;
@@ -173,22 +145,16 @@ public:
     static EsFactory& instance();
 
     /**
-     * Recycle what the last frame retired, and drain the event queue.
-     *
-     * Not optional. An armature hands a finished animation state back by calling
-     * `_dragonBones->bufferObject(…)`, and the buffer is only emptied here — so
-     * without this the pool grows for the life of the app, and every queued event
-     * with it. The module calls it once per frame, before advancing armatures.
+     * Recycles what the last frame retired and drains the event queue. Call once per
+     * frame before advancing armatures: the buffer finished animation states go to
+     * is emptied only here, so skipping it grows the pool for the life of the app.
      */
     void advanceTime(float passedTime);
 
-    /// Build an armature by name; null when this data holds no such armature.
+    /// Null when this data holds no such armature.
     Armature* buildArmature(const std::string& armatureName, const std::string& dragonBonesName);
 
 protected:
-    /// The runtime object every armature recycles and buffers events through.
-    /// BaseFactory declares `_dragonBones` and leaves it null; nothing in the
-    /// vendored tree assigns it, so each integration owns one.
     EsEventDispatcher _eventDispatcher;
 
     TextureAtlasData* _buildTextureAtlasData(TextureAtlasData* textureAtlasData, void* textureAtlas) const override;

@@ -33,10 +33,8 @@ static YGSize measureContent(YGNodeConstRef node, float width, YGMeasureMode wid
     return { fit(content ? content->width : 0.0f, width, widthMode), fit(content ? content->height : 0.0f, height, heightMode) };
 }
 
-// Retained Yoga node cache: one YGNode per UI entity, kept alive across frames.
-// A stable UI tree reuses its allocations instead of YGNodeNew/FreeRecursive
-// every solve. Styles are updated on dirty passes, and child lists are rebuilt
-// only when the layout topology changes.
+// One retained YGNode per UI entity. Styles are updated on dirty passes and child
+// lists are rebuilt only when the layout topology changes.
 struct LayoutCache {
     std::unordered_map<Entity, YGNodeRef> nodes;
     // The same DFS order as UITree. Rebuild this lookup only with the Yoga hierarchy.
@@ -71,9 +69,8 @@ struct LayoutCache {
         constrained.assign(orderedNodes.size(), 0xFF);   // a reused node may hold any of them
     }
 
-    // Free the YGNodes of entities no longer in the tree. YGNodeFree disconnects
-    // each from its owner/children, so order is irrelevant (live nodes hold only
-    // live children after the pass, so none point at a reaped node).
+    // YGNodeFree disconnects each node from its owner and children, so order is
+    // irrelevant; after the pass no live node points at a reaped one.
     void reap(const std::unordered_set<Entity>& live) {
         for (auto it = nodes.begin(); it != nodes.end();) {
             if (live.find(it->first) == live.end()) {
@@ -114,7 +111,7 @@ struct LayoutCache {
 namespace {
 
 // =============================================================================
-// Flex enum → Yoga mappers (shared by the UINode container + item styling)
+// Flex enum → Yoga mappers
 // =============================================================================
 
 YGFlexDirection toYGFlexDirection(FlexDirection dir) {
@@ -181,16 +178,12 @@ YGAlign toYGAlignSelf(AlignSelf as) {
 }
 
 // =============================================================================
-// UINode (CSS box) → single-pass Yoga (the single layout model)
+// UINode (CSS box) → single-pass Yoga
 // =============================================================================
-//
-// A UINode subtree is laid out by ONE Yoga solve: each entity becomes a YGNode,
-// the hierarchy is mirrored, the root is sized to its available box, and one
-// YGNodeCalculateLayout resolves the whole subtree. Output is written as the
-// engine's center-based, y-up local Transform (implicit pivot 0.5, matching
-// UIElementPlugin) plus UINode.computed_size_ (read by the renderer/hit-test).
+// One YGNodeCalculateLayout resolves a whole UINode subtree into the engine's center-based, y-up local Transform
+// (pivot 0.5, as UIElementPlugin) plus UINode.computed_size_.
 
-// Dimension.unit codes — mirror the TS DimensionUnit enum.
+// Mirrors the TS DimensionUnit enum.
 constexpr u8 DIM_PX = 0, DIM_PERCENT = 1, DIM_AUTO = 2;
 
 void applyWidth(YGNodeRef n, const Dimension& d) {
@@ -262,13 +255,9 @@ void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg, const glm
     applyMargin(yg, YGEdgeRight, n.marginRight);
     applyMargin(yg, YGEdgeBottom, n.marginBottom);
 
-    // Container properties still come from FlexContainer (folded into UILayout in F4).
-    //
-    // The absent case is written out rather than skipped: this runs against a
-    // node that KEEPS its style between frames, so "no FlexContainer" has to
-    // actively say Yoga's defaults. Leaving them alone would let a removed
-    // FlexContainer's padding and justify go on laying the node out forever —
-    // the one thing a total style application must not do.
+    // The node keeps its style between frames, so "no FlexContainer" must write
+    // Yoga's defaults; otherwise a removed FlexContainer's padding and justify
+    // would go on laying the node out.
     if (auto* fc = registry.tryGet<FlexContainer>(entity)) {
         YGNodeStyleSetFlexDirection(yg, toYGFlexDirection(fc->direction));
         YGNodeStyleSetFlexWrap(yg, toYGWrap(fc->wrap));
@@ -296,8 +285,7 @@ void applyUINodeStyle(Registry& registry, Entity entity, YGNodeRef yg, const glm
     }
 }
 
-// Lay out the UINode subtree rooted at tree index `begin` in one Yoga solve.
-// `availW/H` + `parentPivot*` describe the available box the root sits in.
+// `availW/H` and `parentPivot*` describe the available box the root at `begin` sits in.
 void layoutUINodeSubtree(
     Registry& registry, UITree& tree, LayoutCache& cache, usize begin,
     f32 availW, f32 availH, f32 parentPivotX, f32 parentPivotY,
@@ -309,19 +297,15 @@ void layoutUINodeSubtree(
 
     const auto& yg = cache.orderedNodes;
     const glm::vec2 available{availW, availH};
-    // The retained YGNode KEEPS its style between frames, and re-applying it is
-    // how Yoga is told what moved: every YGNodeStyleSet* is `if (old != new)
-    // { set; markDirtyAndPropagate(); }`, so a field that did not change costs
-    // one comparison and dirties nothing. Resetting first (as this used to) made
-    // every field look changed, which dirtied every node and threw away the
-    // incremental solve the retained nodes exist for.
+    // Do not reset the style first: every YGNodeStyleSet* dirties only when the
+    // value changes, so re-applying is how Yoga learns what moved. A reset makes
+    // every field look changed and throws away the incremental solve.
     for (usize k = begin; k < end; ++k) {
         applyUINodeStyle(registry, nodes[k].entity, yg[k], k == begin ? &available : nullptr, cache.constrained[k]);
     }
 
-    // Parenting is rebuilt only when the tree's shape actually changed. Yoga's
-    // own child list is the retained hierarchy the rest of the time — and
-    // re-inserting an unchanged child would dirty it for nothing.
+    // Re-inserting an unchanged child would dirty it, so parenting is rebuilt
+    // only when the tree's shape changed.
     if (structureChanged) {
         for (usize k = begin; k < end; ++k) {
             YGNodeRef node = yg[k];
@@ -346,11 +330,9 @@ void layoutUINodeSubtree(
 
     YGNodeCalculateLayout(yg[begin], availW, availH, YGDirectionLTR);
 
-    // Which nodes' own box changed, by DFS slot. A node whose PARENT resized
-    // has to be written even when Yoga left its own box alone: the local
-    // position below is expressed against the parent's computed size, so the
-    // same Yoga offset inside a resized parent is a different world position.
-    // DFS order guarantees a parent's entry is filled before its children read it.
+    // By DFS slot. A node whose parent resized is written even when Yoga left its
+    // own box alone: its local position is relative to the parent's computed size.
+    // DFS order fills a parent's entry before its children read it.
     auto& resized = cache.resized;
 
     for (usize k = begin; k < end; ++k) {
@@ -359,8 +341,7 @@ void layoutUINodeSubtree(
 
         const auto parent = static_cast<usize>(nodes[k].parentIndex);
         const bool parentResized = k != begin && resized[parent] != 0;
-        // Yoga tells us what it recomputed; everything else still holds the
-        // output of the last solve, which is still correct.
+        // Nodes Yoga did not recompute still hold the last solve's correct output.
         if (!forceWriteback && !YGNodeGetHasNewLayout(node) && !parentResized) {
             resized[k] = 0;
             continue;
@@ -387,12 +368,8 @@ void layoutUINodeSubtree(
         f32 yl = YGNodeLayoutGetLeft(node);
         f32 yt = YGNodeLayoutGetTop(node);
 
-        // An absolute child centres an axis when both its insets AND both its
-        // margins on that axis are `auto`. A pivot-less CSS box can't otherwise
-        // centre an out-of-flow node: Yoga's abspos centring keys off the
-        // parent's justifyContent, so it can't differ per sibling under one
-        // Canvas. Overriding the Yoga offset makes centring a self-contained
-        // per-node anchor, independent of the parent and of which axis is main.
+        // An absolute child centres an axis when both insets and margins on it are `auto`. Yoga keys abspos centring
+        // off the parent's justifyContent, so it cannot differ per sibling; the offset override makes it per node.
         if (k != begin && un.position == UIPositionType::Absolute) {
             auto axisCentred = [](const Dimension& a, const Dimension& b,
                                   const Dimension& m0, const Dimension& m1) {
@@ -419,13 +396,12 @@ void layoutUINodeSubtree(
         }
     }
 
-    // Retained nodes are not freed here — layoutUpdate reaps entities that left
-    // the tree and the LayoutCache frees the rest on teardown.
+    // Retained nodes are not freed here: layoutUpdate reaps entities that left
+    // the tree and LayoutCache frees the rest on teardown.
 }
 
-// Resolve display:none hierarchically over the DFS-ordered tree: a node with
-// display None hides its whole subtree. Rendering, text and hit-testing read
-// the resulting UINode.hidden_in_tree_ bit so they never need tree knowledge.
+// display:none hides a whole subtree. Rendering, text and hit-testing read the
+// resulting UINode.hidden_in_tree_ bit so they never need tree knowledge.
 void propagateHiddenInTree(Registry& registry, UITree& tree) {
     auto& nodes = tree.nodes_;
     for (i32 i = 0; i < static_cast<i32>(nodes.size()); ) {
@@ -443,14 +419,9 @@ void propagateHiddenInTree(Registry& registry, UITree& tree) {
     }
 }
 
-// Resolve opacity and pointer-events hierarchically over the same DFS-ordered
-// tree: opacity multiplies down (CSS `opacity`), pointer-events latches off
-// (CSS `pointer-events: none` on an ancestor is not overridable by a child).
-// Rendering and hit-testing read the resulting UINode bits, so neither needs
-// tree knowledge — the contract propagateHiddenInTree already established.
-//
-// `depth` is monotonic in DFS order, so one running stack indexed by depth
-// carries each node's inherited value to its children without a second walk.
+// Opacity multiplies down; pointer-events latches off, as CSS `pointer-events:
+// none` on an ancestor cannot be overridden by a child. One stack indexed by
+// DFS depth carries each inherited value to the children in a single walk.
 void propagateInheritedUIState(Registry& registry, UITree& tree) {
     auto& nodes = tree.nodes_;
     if (nodes.empty()) return;
@@ -502,15 +473,14 @@ LayoutAnimationState refreshLayoutAnimation(Registry& registry, LayoutCache& cac
     return state;
 }
 
-/** @brief Whether a subtree root IS the screen: no Transform parent, so the layout
- *         box places it. A parented root rides its parent and the box only sizes it. */
+/** @brief A subtree root with no Transform parent is the screen and the layout box
+ *         places it; a parented root rides its parent and the box only sizes it. */
 bool isScreenRoot(Registry& registry, Entity e) {
     auto* p = registry.tryGet<Parent>(e);
     return !p || p->entity == INVALID_ENTITY || !registry.valid(p->entity);
 }
 
-/** @brief Place every screen root at the box's world center — authoritative for those
- *         roots' position, and idempotent, so a move-only pass may call it alone. */
+/** @brief Idempotent, so a move-only pass may call it alone. */
 void placeScreenRoots(Registry& registry, UITree& tree, LayoutCache& cache,
                       const LayoutRect& box) {
     const f32 availW = box.width();
@@ -538,7 +508,6 @@ void placeScreenRoots(Registry& registry, UITree& tree, LayoutCache& cache,
     }
 }
 
-/** @brief Record each entity and its screen root along the transform hierarchy. */
 void addScreenSubtree(Registry& registry, Entity entity, std::vector<u32>& members,
                       std::vector<u32>& rootByIndex, std::vector<Entity>& pending) {
     pending.push_back(entity);
@@ -558,12 +527,8 @@ void addScreenSubtree(Registry& registry, Entity entity, std::vector<u32>& membe
 }
 
 /**
- * @brief Which entities are the screen's rather than the world's.
- *
- * @details Decided at each Canvas and inherited downward, so one subtree has one
- *          answer. Walks the TRANSFORM hierarchy, not the layout tree: a plain
- *          Sprite parented into a HUD is not a layout node, yet its transform
- *          composes from a screen root all the same.
+ * @brief Walks the Transform hierarchy, not the layout tree: a plain Sprite
+ *        parented into a HUD is not a layout node, yet it composes from a screen root.
  */
 void collectScreenDomain(Registry& registry, UIRenderData& tables, std::vector<u32>& members,
                          std::vector<u32>& next, std::vector<Entity>& pending) {
@@ -590,9 +555,8 @@ void unifiedLayoutPass(Registry& registry, UITree& tree, LayoutCache& cache,
     for (usize i = 0; i < tree.nodes_.size(); ) {
         auto& node = tree.nodes_[i];
 
-        // A root has no UINode ancestor in this tree. Resolve its whole subtree
-        // in one solve against the layout box, then skip past it. The box's
-        // position is applied by placeScreenRoots.
+        // One solve per root against the layout box; placeScreenRoots applies the
+        // box's position.
         if (node.parentIndex < 0) {
             layoutUINodeSubtree(registry, tree, cache, i, box.width(), box.height(), 0.5f, 0.5f,
                                 structureChanged, forceWriteback, contents);
@@ -604,7 +568,7 @@ void unifiedLayoutPass(Registry& registry, UITree& tree, LayoutCache& cache,
 }  // anonymous namespace
 
 // =============================================================================
-// UISystem layout entry (defined here to share the anon-namespace helpers)
+// UISystem layout entry
 // =============================================================================
 
 void UISystem::propagateDetachedUIState(Registry& registry) {
@@ -658,17 +622,14 @@ bool UISystem::layoutUpdate(
     auto& tables = selectLayout(registry);
     if (!layoutCache_) {
         layoutCache_ = std::make_unique<LayoutCache>();
-        layoutPrimed_ = false;  // a fresh cache has no hierarchy to reuse
+        layoutPrimed_ = false;
     }
 
-    // Rebuild the DFS node list every pass: it is O(N) pointer-walking (no Yoga)
-    // and yields the structure signature that detects spawn/despawn/reparent —
-    // the reliable structural signal we don't otherwise have. The expensive part
-    // (orphan + propagateHidden + Yoga solve + reap) is what the gate below skips.
+    // The DFS rebuild is cheap pointer-walking and is the only reliable signal of
+    // spawn, despawn and reparent; the gate below skips the expensive part.
     tree.rebuild(registry);
-    // Beside the rebuild and never behind the skip gate below: a frame that needs
-    // no re-solve can still have reparented something, and a renderer reading a
-    // stale set would draw it in the wrong domain rather than in the wrong place.
+    // Never behind the skip gate: a frame with no re-solve can still reparent
+    // something, and a stale set draws it in the wrong domain.
     collectScreenDomain(registry, tables, screenMembers_, nextScreenMembers_, screenPending_);
     tables.laidOut = true;
 
@@ -682,10 +643,8 @@ bool UISystem::layoutUpdate(
 
     const auto animation = refreshLayoutAnimation(registry, *layoutCache_);
     bool sigChanged = tree.structure_sig_ != lastSig_;
-    // A resized box invalidates the solve; a box that merely MOVED does not —
-    // Yoga solves against the size alone, and only the screen roots' world
-    // placement depends on where the box sits. Keeping these apart is what stops
-    // a panning camera from rewriting the whole UI tree every frame.
+    // Only a resize invalidates the solve; a move only re-places the screen roots,
+    // so a panning camera does not rewrite the whole UI tree every frame.
     bool sizeChanged = box.width() != lastBoxW_ || box.height() != lastBoxH_;
     bool centerChanged = box.centerX() != lastBoxCX_ || box.centerY() != lastBoxCY_;
     bool wasAnimActive = lastAnimActive_;
@@ -695,10 +654,9 @@ bool UISystem::layoutUpdate(
     lastBoxCX_ = box.centerX(); lastBoxCY_ = box.centerY();
     lastAnimActive_ = animation.active;
 
-    // A fully static frame — no structural, box-size, property, or tween change
-    // since the last solve — leaves the retained YGNodes and every UINode's
-    // computed output valid, so the whole solve is safely skipped. `wasAnimActive`
-    // keeps that final frame in the layout pass too.
+    // With no structural, box-size, property or tween change the retained output
+    // stays valid and the solve is skipped. `wasAnimActive` keeps a tween's final
+    // frame in the pass.
     bool first = !layoutPrimed_;
     bool dirty = first || sigChanged || sizeChanged || tsPropertyDirty
               || animation.active || wasAnimActive || contentSizesChanged_;
@@ -715,21 +673,17 @@ bool UISystem::layoutUpdate(
     // Only a pass that may write local transforms invalidates their composition.
     invalidateTransformComposition();
 
-    // Two signals, because they answer different questions. The hierarchy has to
-    // be rebuilt when the tree's SHAPE changed. Output has to be written for
-    // every node when the ROOT'S FRAME changed — a subtree root positions itself
-    // against the box, so the same Yoga result inside a resized box is a
-    // different world position, and Yoga would rightly report no new layout.
+    // The hierarchy is rebuilt when the tree's shape changed. Every node's output
+    // is written when the root's frame changed: the same Yoga result in a resized
+    // box is a different world position, yet Yoga reports no new layout.
     bool structureChanged = first || sigChanged;
     // A released position axis must also be written if Yoga reused its result.
     bool forceWriteback = structureChanged || sizeChanged || animation.positionReleased;
 
     if (structureChanged) layoutCache_->rebuildOrder(tree);
 
-    // The retained hierarchy is rebuilt only when the tree's shape changed —
-    // which is exactly when an entity may still be owned by the parent it had
-    // last frame. Orphaning unconditionally (as this used to) dirtied every
-    // Yoga node on every pass, so no solve could ever be partial.
+    // Only a shape change can leave an entity owned by last frame's parent;
+    // orphaning on every pass would dirty every node and defeat partial solves.
     if (!detached) {
         propagateHiddenInTree(registry, tree);
         propagateInheritedUIState(registry, tree);
@@ -737,9 +691,8 @@ bool UISystem::layoutUpdate(
     unifiedLayoutPass(registry, tree, *layoutCache_, box, structureChanged, forceWriteback, contentSizes_);
     placeScreenRoots(registry, tree, *layoutCache_, box);
 
-    // Reaping is likewise a structural concern: with the same set of entities in
-    // the tree there is nothing to free, and building the live set is a hash
-    // insert per node.
+    // With the same entities there is nothing to reap, and the live set costs a
+    // hash insert per node.
     if (structureChanged) {
         std::unordered_set<Entity> live;
         live.reserve(tree.nodes_.size());
@@ -763,9 +716,7 @@ void UISystem::setContentSize(Registry& registry, u32 entity, f32 width, f32 hei
     contentSizesChanged_ = true;
 }
 
-// Out-of-line so LayoutCache is complete here (it holds Yoga types kept out of
-// the header). Defaulted — the unique_ptr frees the cache, whose destructor
-// frees the retained YGNodes.
+// Out of line so LayoutCache is a complete type here.
 UIWorldState::UIWorldState() = default;
 UIWorldState::~UIWorldState() = default;
 UIWorldState& UIWorldState::operator=(UIWorldState&&) noexcept = default;

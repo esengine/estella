@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ResourceManager.cpp
- * @brief   Central resource management system implementation
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   ResourceManager implementation.
  */
 
 #include "../core/Half.hpp"
@@ -85,15 +79,14 @@ void ResourceManager::shutdown() {
     vertexBuffers_.clear();
     indexBuffers_.clear();
 
-    // Drop the device ref so a stray create after shutdown returns an empty
-    // handle instead of dereferencing a freed GfxDevice (A10).
+    // A stray create after shutdown returns an empty handle instead of
+    // dereferencing a freed GfxDevice.
     device_ = nullptr;
     initialized_ = false;
     ES_LOG_INFO("ResourceManager shutdown complete");
 }
 
 void ResourceManager::update() {
-    // Hot reload is editor/native-only; no-op on web.
 }
 
 // =============================================================================
@@ -120,12 +113,8 @@ ShaderHandle ResourceManager::createShader(const std::string& vertSrc, const std
                                            bool rewriteLoose, GfxShaderLanguage language, bool deferLink, bool linkOnDemand) {
     if (!device_) return {};
 
-    // Lift loose non-sampler uniforms into a std140 DrawParams block, so this
-    // shader's parameters flow through the UBO seam (setUniform writes the CPU
-    // shadow; commitParams uploads + binds). ShaderParser-assembled material
-    // sources pass rewriteLoose=false: their params already live in
-    // MaterialConstants and only sampler uniforms remain loose. The rewriter is
-    // a GLSL-source transform — other languages skip it.
+    // setUniform then writes the CPU shadow and commitParams uploads and binds it.
+    // The rewriter is a GLSL-source transform; other languages skip it.
     if (rewriteLoose && language == GfxShaderLanguage::GLSL_ES300) {
         DrawParamsRewrite rw = rewriteLooseUniforms(vertSrc, fragSrc);
         if (!rw.layout.empty()) {
@@ -134,9 +123,8 @@ ShaderHandle ResourceManager::createShader(const std::string& vertSrc, const std
                 shader->adoptDrawParams(std::move(rw.layout));
                 return shaders_.add(std::move(shader));
             }
-            // The unmodified source is the author's ground truth — if the lifted
-            // form fails to compile (a rewriter blind spot), fall back to it
-            // loudly rather than failing a shader that used to work.
+            // The unmodified source is the author's ground truth: a lifted form that
+            // fails to compile is a rewriter blind spot, so fall back to it loudly.
             ES_LOG_WARN("DrawParams rewrite failed to compile; retrying shader with loose uniforms");
         }
     }
@@ -165,10 +153,8 @@ ShaderHandle ResourceManager::createShaderWithBindings(const std::string& vertSr
 }
 
 ShaderHandle ResourceManager::loadShader(const std::string& vertPath, const std::string& fragPath) {
-    // Create cache key from paths
     std::string cacheKey = vertPath + ":" + fragPath;
 
-    // Check cache
     auto cached = shaders_.findByPath(cacheKey);
     if (cached.isValid()) {
         shaders_.addRef(cached);
@@ -176,7 +162,6 @@ ShaderHandle ResourceManager::loadShader(const std::string& vertPath, const std:
         return cached;
     }
 
-    // Load from files
     if (!device_) return {};
     auto shader = Shader::createFromFile(*device_, vertPath, fragPath);
     if (!shader) {
@@ -305,10 +290,8 @@ void ResourceManager::releaseTexture(TextureHandle handle) {
     if (!handle.isValid()) return;
     const bool lastRef = textures_.getRefCount(handle) == 1;
     textures_.release(handle.id());
-    // Drop the sidecar metadata + GUID mapping only when the texture is TRULY gone.
-    // Under an eviction budget the last release keeps it resident and revivable
-    // (findByPath + addRef re-holds the SAME handle), so erasing here would strand
-    // a revived texture without its nine-slice metadata / GUID lookup.
+    // Drop the metadata and GUID mapping only when the texture is gone: under an eviction budget the last release keeps
+    // it revivable (findByPath + addRef re-holds the same handle), and a revived texture needs both.
     if (lastRef && !textures_.isEvictable(handle)) {
         if (textureMetadata_.erase(handle.id())) ++texture_metadata_revision_;
         for (auto it = guidToTexture_.begin(); it != guidToTexture_.end(); ) {
@@ -636,10 +619,9 @@ bool ResourceManager::realizeMesh(Mesh& mesh, ConstSpan<u8> vertexBytes, ConstSp
         ? toGfxContent(ResourceContent::Mesh)
         : GfxContent::retained();
 
-    // A page shared with the meshes of its vertex shape, where it can have one: drawn one after another, they switch no vertex
-    // array, buffer or pipeline. Not a mesh that reads its own vertex number (morph deltas are found by gl_VertexID, which a
-    // page's numbering would shift), and not one the device has to keep the bytes of (a page is written in parts, and kept
-    // whole would keep every mesh in it twice).
+    // Not in a page: a mesh that reads its own vertex number (morph deltas are found by gl_VertexID, which a page's
+    // numbering would shift), or one the device has to keep the bytes of (a page is written in parts, and kept whole
+    // would keep every mesh in it twice).
     const bool morphs = morph.targetCount > 0 && !morph.deltas.empty();
     MeshArena::Slot slot;
     MeshArena::Binding shared;

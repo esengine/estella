@@ -4,12 +4,8 @@
  * @file    text/SdfGenerator.cpp
  * @brief   Exact signed distance field from an antialiased coverage bitmap.
  *
- * Felzenszwalb–Huttenlocher separable squared-distance transform with
- * coverage-derived fractional seeds (tiny-sdf lineage): a partially covered
- * texel seeds the transform with (0.5 − α)², placing the edge at sub-texel
- * accuracy so magnified glyphs stay smooth. Interior and exterior fields are
- * subtracted for the signed distance; the 1D transform is exact and O(n), and
- * skips the sites that cannot change a byte of the result (see edt1d).
+ * A partially covered texel seeds the transform with (0.5 − α)² (tiny-sdf lineage);
+ * interior and exterior fields are subtracted for the signed distance.
  */
 #include "SdfGenerator.hpp"
 
@@ -30,16 +26,10 @@ struct Scratch {
 };
 
 /**
- * 1D squared-distance transform (Felzenszwalb & Huttenlocher): d[q] =
- * min_p((q-p)² + f[p]), f read every `stride` floats. The additive seed cost f is
- * what lets partially covered texels contribute fractional distances. v/z are the
- * parabola lower-envelope scratch (v: site indices, z: envelope boundaries).
- *
- * Only the sites that can matter enter the envelope, which is where a glyph's time
- * goes. One at or past `limit` is farther than anything the field encodes (a texel
- * that only it could answer has clamped either way). A zero strictly inside a run
- * of zeros answers for itself alone: past the run, an end of it is nearer. Returns
- * false when no site is left, with d untouched: the line stays as it was.
+ * d[q] = min_p((q-p)² + f[p]), f read every `stride` floats; v/z hold the parabola
+ * envelope's sites and boundaries. Sites at or past `limit` and zeros strictly inside a
+ * run of zeros are skipped: neither can change a byte. Returns false, d untouched,
+ * when no site is left.
  */
 bool edt1d(const f32* f, usize stride, f32* d, i32* v, f32* z, i32 n, f32 limit) {
     i32 k = -1;
@@ -121,10 +111,8 @@ void sdfFromAlpha(const u8* alpha, u8* out, u32 width, u32 height, f32 spread) {
     f32* outer = s.outer.data();
     f32* inner = s.inner.data();
 
-    // Squared distance to the glyph interior (outer) and exterior (inner).
-    // Coverage seeds: a fully covered texel is interior (outer seed 0); a
-    // fully empty one is exterior (inner seed 0); a partial texel sits within
-    // half a texel of the edge, on the side its coverage says.
+    // outer: squared distance to the interior; inner: to the exterior. A partial
+    // texel sits within half a texel of the edge, on the side its coverage says.
     for (usize i = 0; i < n; ++i) {
         const u8 c = alpha[i];
         if (c == 255) {

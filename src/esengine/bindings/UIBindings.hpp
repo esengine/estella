@@ -4,12 +4,6 @@
  * @file    UIBindings.hpp
  * @brief   The UI entry points the SDK drives: the Yoga layout pass, hit testing,
  *          draw order, and the computed-box queries.
- * @details These were defined inline in WebSDKEntry.cpp, which made them
- *          web-only by accident of where they sat — the implementations use
- *          nothing but `activeCtx()` and the registry. Declared here (like
- *          RendererBindings), they are registered with embind by WebSDKEntry on
- *          the web and wrapped for QuickJS by the EHT-generated native bindings,
- *          from THIS file's declarations. One implementation, two registrations.
  */
 #pragma once
 
@@ -22,27 +16,21 @@ namespace ecs {
     class Registry;
 }
 
-/** Solve the UI layout tree against the world-space box UI lives in — its size
- *  is the available area, its center is where screen roots are placed.
- *  `propertyDirty` is the SDK's O(1) "an authored UINode/FlexContainer field
- *  changed" signal. */
+/** Solve the UI layout in the world-space box: its size is the available area,
+ *  its center places screen roots. `propertyDirty` says an authored UINode or
+ *  FlexContainer field changed. */
 bool uiLayout_update(ecs::Registry& registry, f32 boxLeft, f32 boxBottom, f32 boxRight, f32 boxTop,
                      bool propertyDirty);
 
-/** The runtime raycast. The pointer is a RAY — a screen point names one, and
- *  only a chosen plane turns it into a position — so content away from z = 0
- *  (a mesh, a sprite on another layer) can be hit at all. `pick`/`pickAll`
- *  below stay a point: the editor asks about the flat design surface. */
+/** The runtime raycast. The pointer is a ray so content away from z = 0 can be
+ *  hit; `pick`/`pickAll` stay a point for the editor's flat design surface. */
 void uiHitTest_update(ecs::Registry& registry,
                       f64 originX, f64 originY, f64 originZ,
                       f32 dirX, f32 dirY, f32 dirZ);
 /**
- * @brief The hit test with a ray per domain — world content and world-space UI
+ * @brief The hit test with a ray per domain: world content and world-space UI
  *        answer the first, screen UI the second.
- *
- * @details A separate entry point rather than more parameters: these are bound by
- *          NAME, and widening a signature makes an older core throw rather than
- *          decline.
+ * @details A new name, not more parameters: a widened signature makes an older core throw.
  */
 void uiHitTest_updateDomains(ecs::Registry& registry,
                              f64 worldOriginX, f64 worldOriginY, f64 worldOriginZ,
@@ -80,19 +68,14 @@ i32 ui_getRenderOrder(ecs::Registry& registry, u32 entity);
 /** Mask bit of the owning Canvas' layer, for Camera.cullingMask. 0 = not a UI node. */
 u32 ui_getCullBit(ecs::Registry& registry, u32 entity);
 /**
- * @brief Whether @p entity belongs to the SCREEN rather than to the world.
- *
- * @details The same answer the renderer partitions its collects by, asked here
- *          because the SDK submits some of the screen's geometry itself — glyph
- *          quads — into the list the panel behind them went into.
+ * @brief Whether @p entity belongs to the screen rather than to the world.
+ * @details The renderer's own partition; the SDK needs it for the glyph quads it submits.
  */
 bool ui_isScreenDomain(ecs::Registry& registry, u32 entity);
 
 /**
- * @brief The natural size of @p entity's text, measured where the glyphs are laid out (the SDK), for layout.
- *
- * @details A UINode leaf left auto on an axis takes it there, so a label in a flex row or column holds its place. A
- *          negative @p width forgets it.
+ * @brief The natural size of @p entity's text, measured by the SDK, for layout.
+ * @details A UINode leaf left auto on an axis takes it. A negative @p width forgets it.
  */
 void ui_setContentSize(ecs::Registry& registry, u32 entity, f32 width, f32 height);
 
