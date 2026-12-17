@@ -132,3 +132,37 @@ export function landPreviewSource(source: LandSource, id: string, resolution: nu
     const { layers: _layers, maps: _maps, tints: _tints, stands: _stands, plants: _plants, ...ground } = source;
     return { ...ground, resolution, steps, output: id };
 }
+
+/** Copies of the steps `ids` name, in the list's order: what a clipboard holds. */
+export function copyLandSteps(source: LandSource, ids: readonly string[]): LandStep[] {
+    return source.steps.filter((s) => ids.includes(s.id!)).map((s) => JSON.parse(JSON.stringify(s)) as LandStep);
+}
+
+/**
+ * The source with `clip` put into it again under new ids, `dx` and `dy` from where they were. A wire between two of them joins
+ * the copies; one from outside stays on the step it came from, where the source has it. A copy keeps its salt, so it makes the
+ * ground its original makes.
+ */
+export function pasteLandSteps(source: LandSource, clip: readonly LandStep[], dx: number, dy: number): { source: LandSource; ids: string[] } {
+    const taken = new Set(source.steps.map((s) => s.id!));
+    const renamed = new Map<string, string>();
+    for (const step of clip) {
+        const id = freshId(taken, step.op);
+        taken.add(id);
+        renamed.set(step.id!, id);
+    }
+    const here = (from: string): string | undefined => renamed.get(from) ?? (source.steps.some((s) => s.id === from) ? from : undefined);
+    const made = clip.map((step) => {
+        const next = {
+            ...(JSON.parse(JSON.stringify(step)) as LandStep), id: renamed.get(step.id!)!,
+            input: typeof step.input === 'string' ? here(step.input) ?? null : null,
+            x: (step.x ?? 0) + dx, y: (step.y ?? 0) + dy,
+        } as LandStep;
+        if (next.op !== 'combine' || next.with === undefined) return next;
+        const other = here(next.with);
+        if (other !== undefined) return { ...next, with: other };
+        const { with: _with, ...rest } = next;
+        return rest as LandStep;
+    });
+    return { source: rewired(source, [...source.steps, ...made]), ids: made.map((s) => s.id!) };
+}
