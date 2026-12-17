@@ -479,3 +479,29 @@ describe('crests and beds of rock', () => {
         expect(noise({ craggy: 1 })).not.toEqual(noise({}));
     });
 });
+
+describe('snow', () => {
+    // A cone: its flanks steeper than snow rests near the top and laid back toward its foot.
+    const cone: LandStep[] = [{ op: 'fill', height: 0 }, { op: 'hill', at: [0, 0], radius: 420, height: 320 }];
+    const snowed = (over: object = {}) => land([...cone, { op: 'snow', above: 60, depth: 8, ...over } as LandStep]);
+
+    it('lies above its line, on ground that holds it, and is read by `snowy`', () => {
+        const bare = land(cone), white = snowed();
+        expect(bare.snow).toBeNull();
+        expect(white.snow!.some((v) => v > 0.9)).toBe(true);
+        // Nothing falls below the line but what slid there, and nothing reaches the edge of the land.
+        expect(white.snow![0]).toBe(0);
+        for (let k = 0; k < white.heights.length; k++) expect(white.heights[k]!).toBeGreaterThanOrEqual(bare.heights[k]! - 1e-3);
+        const painted = bakeLand({ version: 1, size: [1024, 1024], resolution: 129, steps: white.source.steps, layers: [{ name: 'rock' }, { name: 'snow', where: { snowy: 0.5 } }] } as LandSource);
+        expect(painted.report.layers).toContainEqual(expect.objectContaining({ name: 'snow' }));
+    });
+
+    it('keeps less where the ground is steeper than it rests', () => {
+        const held = (slide: number): number => snowed({ slide }).snow!.reduce((a, b) => a + b, 0);
+        expect(held(15)).not.toBe(held(70));
+    });
+
+    it('cannot be asked about before any has fallen', () => {
+        expect(() => land([...cone, { op: 'flatten', at: [0, 0], radius: 50, where: { snowy: 0.5 } }])).toThrow(/snow/);
+    });
+});

@@ -9,7 +9,7 @@
  * laid by. Nothing here knows an engine: it is arithmetic, so a test or a tool can run it anywhere.
  */
 import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
-import { growGrid, landHollow, landHorizon, landRivers, landSky, landWater, shrinkGrid, wearLand, workSide, type LandHorizon } from './landDrainage';
+import { growGrid, landSnow, landHollow, landHorizon, landRivers, landSky, landWater, shrinkGrid, wearLand, workSide, type LandHorizon } from './landDrainage';
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 import { clamp, lerp as mix, smoothstep as smooth } from '../../../sdk/src/math/scalar';
 
@@ -99,6 +99,8 @@ export interface BakedLand {
     fields: { river: Float32Array | null; road: Float32Array | null; lake: Float32Array | null; coast: Float32Array | null };
     /** What its `erode`, `wear` and `crumble` steps did to each sample (n * n world units, negative where ground was taken), or null with none. */
     shaped: Float32Array | null;
+    /** How covered in snow each sample (n * n) is, 0 to 1, or null with no `snow` step. */
+    snow: Float32Array | null;
     report: LandReport;
 }
 
@@ -276,6 +278,8 @@ class Grid {
     sea = -Infinity;
     /** What the erosion steps have done to each sample so far (see {@link BakedLand.shaped}); made by the first of them. */
     shaped: Float32Array | null = null;
+    /** How covered in snow each sample is (see {@link BakedLand.snow}); made by the first `snow` step. */
+    snow: Float32Array | null = null;
     /** Counts the steps run: what is worked out from the heights (water, hollows, sky) is kept until they change. */
     stamp = 0;
     private readonly made = new Map<string, { stamp: number; values: Float32Array }>();
@@ -360,6 +364,7 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
     const water = where.wetter !== undefined || where.drier !== undefined ? g.water() : null;
     const sky = where.shaded !== undefined || where.open !== undefined ? g.sky() : null;
     const worked = where.eroded !== undefined || where.deposited !== undefined ? g.worked() : null;
+    if (where.snowy !== undefined && !g.snow) throw new LandBuildError('where.snowy asks how much snow lies, and no `snow` step has laid any');
     const relief = (['hollow', 'crest'] as const).map((key) => {
         const by = where[key];
         if (!by) return null;
@@ -411,6 +416,7 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
             if (where.eroded !== undefined) m *= smooth(where.eroded - 0.05, where.eroded + 0.05, worked.eroded[k]!);
             if (where.deposited !== undefined) m *= smooth(where.deposited - 0.05, where.deposited + 0.05, worked.deposited[k]!);
         }
+        if (where.snowy !== undefined) m *= smooth(where.snowy - 0.1, where.snowy + 0.1, g.snow![k]!);
         if (layer) m *= layer[k]!;
         return m;
     };
@@ -487,6 +493,15 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 const rolling = mix(val - 0.5, ridged(val) - 0.5, rg);
                 h[k] = h[k]! + step.amplitude * (craggy > 0 ? mix(rolling, cragNoise(u, v, seed, oct) - 0.5, craggy) : rolling) * 2 * m;
             });
+            return;
+        }
+        case 'snow': {
+            const fall = landSnow(h, n, g.cellX, g.cellZ, { above: step.above, depth: Math.max(step.depth, 0), fade: step.fade ?? Math.max(step.depth, 0) * 10, slide: step.slide ?? 40 }, mask);
+            const cover = g.snow ??= new Float32Array(n * n), full = Math.max(step.depth * 0.25, 1e-6);
+            for (let k = 0; k < fall.length; k++) {
+                h[k] = h[k]! + fall[k]!;
+                cover[k] = Math.max(cover[k]!, Math.min(fall[k]! / full, 1));
+            }
             return;
         }
         case 'hill': {
@@ -1420,6 +1435,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         source, n, size: [source.size[0], source.size[1]], center: [center[0], center[1]], heights: g.h, m, weights, maps, tint, occlusion, horizon: horizonRest, stands, groves,
         fields: { river: g.riverD, road: g.roadD, lake: g.lakeD, coast: g.coastD },
         shaped: g.shaped,
+        snow: g.snow,
         report: {
             resolution: n, cell: +g.cellX.toFixed(3), min: +min.toFixed(2), max: +max.toFixed(2), sea: source.sea ?? null,
             slopes: { walkable: +(walk / dry).toFixed(3), steep: +(steep / dry).toFixed(3), cliff: +(cliff / dry).toFixed(3) },

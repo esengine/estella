@@ -220,6 +220,42 @@ function settleSlopes(H: Float32Array, side: number, cx: number, cz: number, kee
     }
 }
 
+/** How snow falls on a land and comes to rest. */
+export interface SnowParams {
+    /** The height snow lies above, and the rise over which it comes to its full depth. */
+    above: number;
+    fade: number;
+    /** How deep it falls on level ground. */
+    depth: number;
+    /** The steepest it rests, in degrees: on steeper ground it slides to what holds it. */
+    slide: number;
+}
+
+/** How many times the ground is smoothed to tell a rib from a hollow for the wind. */
+const WIND_PASSES = 12;
+/** How many times sliding snow is handed on downhill, and how many times it is then evened by the wind. */
+const SLIDE_PASSES = 160;
+const DRIFT_PASSES = 2;
+
+/**
+ * How deep snow lies on each sample of `h`, world units: fallen above the snow line, slid off what is too steep to hold it and
+ * gathered in the gullies and at the feet of faces below. `where`, 0 to 1 a sample, says how much of the fall each gets.
+ */
+export function landSnow(h: Float32Array, n: number, cellX: number, cellZ: number, p: SnowParams, where?: (i: number, j: number) => number): Float32Array {
+    const side = workSide(n), f = (n - 1) / (side - 1), ground = shrinkGrid(h, n, side), cx = cellX * f, cz = cellZ * f;
+    const H = Float32Array.from(ground), even = smoothed(ground, side, WIND_PASSES);
+    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+        const c = j * side + i, t = Math.min(Math.max((ground[c]! - p.above) / Math.max(p.fade, 1e-6), 0), 1);
+        // The wind strips what stands out from the ground about it and drops it in what lies under.
+        const lie = Math.min(Math.max(1 + (even[c]! - ground[c]!) / Math.max(p.depth * 0.3, 1e-6), 0), 2);
+        H[c] = H[c]! + p.depth * t * t * (3 - 2 * t) * lie * (where ? where(Math.round(i * f), Math.round(j * f)) : 1);
+    }
+    spreadFresh(H, ground, side, cx, cz, Math.tan((Math.min(Math.max(p.slide, 5), 80) * Math.PI) / 180), SLIDE_PASSES);
+    const deep = new Float32Array(H.length);
+    for (let k = 0; k < H.length; k++) deep[k] = Math.max(H[k]! - ground[k]!, 0);
+    return growGrid(smoothed(deep, side, DRIFT_PASSES), side, n);
+}
+
 /** What {@link wearLand} wears the ground with. */
 export interface WearParams {
     /** How long the water has worked, 0 to 1 and beyond: at 1 a river that drains the whole land has cut back along its whole length. */
@@ -391,22 +427,22 @@ function carryLoad(H: Float32Array, from: Float32Array, side: number, cx: number
 }
 
 /**
- * Hands sediment dropped this round (what `H` stands above `old`) on downhill while it lies steeper than {@link FAN_FALL}: a
- * stream's mouth gets a cone and not a wall along its bed. Nothing is made or lost, and the old ground is never dug.
+ * Hands loose stuff laid on the ground (what `H` stands above `old`: fresh sediment, snow) on downhill while it lies steeper than
+ * `fall`: a stream's mouth gets a cone and not a wall along its bed. Nothing is made or lost, and the old ground is never dug.
  */
-function spreadFresh(H: Float32Array, old: Float32Array, side: number, cx: number, cz: number): void {
+function spreadFresh(H: Float32Array, old: Float32Array, side: number, cx: number, cz: number, fall = FAN_FALL, passes = SPREAD_PASSES): void {
     const fresh = new Float32Array(H.length);
     for (let k = 0; k < H.length; k++) fresh[k] = Math.max(H[k]! - old[k]!, 0);
     const runs = DX.map((dx, d) => Math.hypot(dx * cx, DZ[d]! * cz));
     const excess = new Float64Array(8), which = new Int32Array(8);
-    for (let pass = 0; pass < SPREAD_PASSES; pass++) {
+    for (let pass = 0; pass < passes; pass++) {
         for (let j = 1; j < side - 1; j++) for (let i = 1; i < side - 1; i++) {
             const c = j * side + i;
             if (!(fresh[c]! > 0)) continue;
             let found = 0, sum = 0, most = 0;
             for (let d = 0; d < 8; d++) {
                 const nb = (j + DZ[d]!) * side + i + DX[d]!;
-                const over = H[c]! - H[nb]! - FAN_FALL * runs[d]!;
+                const over = H[c]! - H[nb]! - fall * runs[d]!;
                 if (over <= 0) continue;
                 excess[found] = over; which[found++] = nb; sum += over;
                 if (over > most) most = over;

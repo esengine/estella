@@ -125,6 +125,10 @@ function colourAt(land: BakedLand, view: LandViewName, read: ReturnType<typeof s
     if (sea !== null && y < sea) base = ramp(SEA_RAMP, clamp((sea - y) / Math.max(sea - min, 1e-6), 0, 1));
     else base = ramp(LAND_RAMP, clamp((y - (sea ?? min)) / Math.max(max - (sea ?? min), 1e-6), 0, 1));
     const lit = sea !== null && y < sea ? 0.85 + 0.15 * shade : 0.45 + 0.75 * shade;
+    if (land.snow && view !== 'contours') {
+        const cover = land.snow[read.index(x, z)]!;
+        base = [mix(base[0], 244, cover), mix(base[1], 247, cover), mix(base[2], 252, cover)];
+    }
     if (view === 'contours') {
         const step = gridStepFor((max - min) * 0.9) / 2, slope = Math.hypot(gx, gz) * cell * 1.5;
         const near = Math.abs(y / step - Math.round(y / step)) * step;
@@ -320,6 +324,8 @@ export interface LandProbe {
     /** What the land's erosion did there, each 0 to 1: what a `where` reads by `eroded` and `deposited`. Only when it has erosion steps. */
     eroded?: number;
     deposited?: number;
+    /** How covered in snow it is, 0 to 1: what a `where` reads by `snowy`. Only when it has a `snow` step. */
+    snowy?: number;
     /** How far the nearest water's edge, road's edge, lake's shore and coast are (negative inside it; the coast positive inland). */
     river?: number;
     road?: number;
@@ -346,6 +352,7 @@ export function probeLand(land: BakedLand, points: readonly Point2[]): LandProbe
             out.eroded = +worked.eroded[k]!.toFixed(2);
             out.deposited = +worked.deposited[k]!.toFixed(2);
         }
+        if (land.snow) out.snowy = +land.snow[k]!.toFixed(2);
         for (const key of ['river', 'road', 'lake', 'coast'] as const) {
             const field = land.fields[key];
             if (field && field[k]! < 1e8) out[key] = +field[k]!.toFixed(1);
