@@ -426,6 +426,14 @@ static inline int32_t es_to_i32(double v) {
 }
 static inline int16_t es_i16_bits(uint32_t u) { uint16_t h = (uint16_t)u; int16_t r; memcpy(&r, &h, 2); return r; }
 static inline int8_t es_i8_bits(uint32_t u) { uint8_t h = (uint8_t)u; int8_t r; memcpy(&r, &h, 1); return r; }
+/* An integer's store to each integer array but the clamped one, from its 32 bits
+   (ToUint32 already taken): what the double store makes of the same number. */
+static inline int32_t es_wrap_i32(uint32_t u) { return es_i32_bits(u); }
+static inline uint32_t es_wrap_u32(uint32_t u) { return u; }
+static inline int16_t es_wrap_i16(uint32_t u) { return es_i16_bits(u); }
+static inline uint16_t es_wrap_u16(uint32_t u) { return (uint16_t)u; }
+static inline int8_t es_wrap_i8(uint32_t u) { return es_i8_bits(u); }
+static inline uint8_t es_wrap_u8(uint32_t u) { return (uint8_t)u; }
 /* ZERO is what the store would make of the NaN an outside read gives. */
 ES_ARRAY(double, f64, v, (double)NAN)
 ES_ARRAY(float, f32, (float)v, (float)NAN)
