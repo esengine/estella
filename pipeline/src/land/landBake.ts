@@ -182,6 +182,23 @@ export function wornNoise(x: number, z: number, seed: number, octaves: number, w
 }
 /** How hard a slope holds the finer folds off it when `worn` is 1. */
 const WORN_HOLD = 1.6;
+/**
+ * Fractal crests, 0 to 1: each fold is creased into a crest of its own before it is added, and a finer one stands only where the
+ * one before it already stands high, so a range breaks into sharp spurs while its hollows stay smooth. `ridged` creases the sum
+ * once and rounds off everything finer.
+ */
+export function cragNoise(x: number, z: number, seed: number, octaves: number): number {
+    let sum = 0, amp = 0.5, norm = 0, held = 1, px = x, pz = z;
+    for (let i = 0; i < octaves; i++) {
+        const crest = (1 - Math.min(Math.abs(slopeNoise(px, pz, seed + i * 17)[0]), 1)) ** 2 * held;
+        held = Math.min(crest * 2, 1);
+        sum += amp * crest;
+        norm += amp;
+        const rx = px * 0.8 - pz * 0.6, rz = px * 0.6 + pz * 0.8;
+        px = rx * 2.03 + 11.7; pz = rz * 2.03 - 5.3; amp *= 0.5;
+    }
+    return clamp(sum / norm, 0, 1);
+}
 const ridged = (v: number): number => 1 - Math.abs(2 * v - 1);
 
 // ---- lines and outlines ----------------------------------------------------------
@@ -460,14 +477,15 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             each(whole, (i, j, k) => { h[k] = mix(h[k]!, step.height, mask(i, j)); });
             return;
         case 'noise': {
-            const warp = clamp(step.warp ?? 0, 0, 1), rg = clamp(step.ridged ?? 0, 0, 1), oct = step.octaves ?? 5, worn = clamp(step.worn ?? 0, 0, 1);
+            const warp = clamp(step.warp ?? 0, 0, 1), rg = clamp(step.ridged ?? 0, 0, 1), oct = step.octaves ?? 5, worn = clamp(step.worn ?? 0, 0, 1), craggy = clamp(step.craggy ?? 0, 0, 1);
             each(whole, (i, j, k, x, z) => {
                 const m = mask(i, j);
                 if (m <= 0) return;
                 let u = x / step.scale, v = z / step.scale;
                 if (warp > 0) { u += warp * 1.6 * (landNoise(u + 3.1, v, seed + 5, 3) - 0.5); v += warp * 1.6 * (landNoise(u, v + 7.7, seed + 6, 3) - 0.5); }
                 const val = worn > 0 ? wornNoise(u, v, seed, oct, worn) : landNoise(u, v, seed, oct);
-                h[k] = h[k]! + step.amplitude * mix(val - 0.5, ridged(val) - 0.5, rg) * 2 * m;
+                const rolling = mix(val - 0.5, ridged(val) - 0.5, rg);
+                h[k] = h[k]! + step.amplitude * (craggy > 0 ? mix(rolling, cragNoise(u, v, seed, oct) - 0.5, craggy) : rolling) * 2 * m;
             });
             return;
         }
@@ -876,7 +894,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'wear': {
-            const worn = wearLand(h, n, g.cellX, g.cellZ, { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(step.deposit !== undefined ? { deposit: step.deposit } : {}), ...(step.floor !== undefined ? { floor: step.floor } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) });
+            const worn = wearLand(h, n, g.cellX, g.cellZ, { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(step.deposit !== undefined ? { deposit: step.deposit } : {}), ...(step.strata !== undefined ? { strata: step.strata } : {}), ...(step.floor !== undefined ? { floor: step.floor } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) });
             each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, worn[k]!, m); });
             return;
         }

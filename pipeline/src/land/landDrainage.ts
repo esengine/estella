@@ -236,10 +236,38 @@ export interface WearParams {
      * the mountains builds a fan, and what reaches a plain spreads over it. Default 0: all that is cut leaves the land.
      */
     deposit?: number;
+    /** Beds of harder and softer rock the water cuts through: none when absent, and the rock is one stuff. */
+    strata?: Strata;
     /** The height of the sea, where there is one: ground under it is left as it is, and is where water leaves. */
     sea?: number;
 }
 
+/** Rock laid in beds, flat or dipping: what a sample is made of goes by its height, so cutting down through it meets each bed in turn. */
+export interface Strata {
+    /** A bed's height, world units. */
+    thickness: number;
+    /** 0 to 1: how far hard beds differ from soft. Default 0.6. */
+    contrast?: number;
+    /** How far the beds rise per unit along x and z. */
+    tilt?: readonly [number, number];
+}
+
+/** How hard the rock is at height `y` over (`x`, `z`), 0 soft to 1 hard: a bed is one hardness, changing over its last fifth. */
+function hardness(strata: Strata, x: number, z: number, y: number, seed: number): number {
+    // Beds are never flat: they wave gently, a few bed heights across.
+    const u = x / (strata.thickness * 8), w = z / (strata.thickness * 8), a = Math.floor(u), b = Math.floor(w), fu = u - a, fw = w - b;
+    const su = fu * fu * (3 - 2 * fu), sw = fw * fw * (3 - 2 * fw);
+    const near = hash(a, b, seed + 911) * (1 - su) + hash(a + 1, b, seed + 911) * su, far = hash(a, b + 1, seed + 911) * (1 - su) + hash(a + 1, b + 1, seed + 911) * su;
+    const bend = (near * (1 - sw) + far * sw - 0.5) * 0.3;
+    const at = (y - (strata.tilt?.[0] ?? 0) * x - (strata.tilt?.[1] ?? 0) * z) / Math.max(strata.thickness, 1e-6) + bend;
+    const bed = Math.floor(at), t = Math.min(Math.max((at - bed - 0.8) / 0.2, 0), 1);
+    // Hard and soft by turns, unevenly: two soft beds together would read as one thick one.
+    const of = (b: number): number => ((b & 1) === 0 ? 0.65 : 0) + hash(b, 0, seed + 517) * 0.35;
+    return of(bed) + (of(bed + 1) - of(bed)) * t * t * (3 - 2 * t);
+}
+
+/** The steepest a face of hard rock stands, rise over run: about 80 degrees. */
+const STEEPEST = 5.7;
 /** How fast a stream's cutting grows with the water in it: the trunk outruns its branches, and a rill hardly moves. */
 const WATER_POWER = 0.45;
 /** How many times the water is sent down the land as it changes under it. */
@@ -414,7 +442,7 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     // The valleys are found on a coarse grid, where a round is cheap and a drainage is the same shape, then sharpened on a finer one.
     const coarse = workSide(n, COARSE_SIDE), fine = workSide(n);
     const first = shrinkGrid(h, n, coarse), H = Float32Array.from(first);
-    wearRounds(H, first, coarse, (cellX * (n - 1)) / (coarse - 1), (cellZ * (n - 1)) / (coarse - 1), sea, repose, reach, silt, floor, drop, p.seed, 0, WEAR_ROUNDS);
+    wearRounds(H, first, coarse, (cellX * (n - 1)) / (coarse - 1), (cellZ * (n - 1)) / (coarse - 1), sea, repose, reach, silt, floor, drop, p.seed, 0, WEAR_ROUNDS, p.strata);
     if (coarse === n) return H;
     // A larger land takes what was cut, not what was left: its own fine ground stays on the slopes between.
     const cutOf = (worn: Float32Array, from: Float32Array, side: number, to: number): Float32Array => {
@@ -424,7 +452,7 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     };
     const start = fine === n ? h : shrinkGrid(h, n, fine), laid = cutOf(H, first, coarse, fine), F = new Float32Array(fine * fine);
     for (let k = 0; k < F.length; k++) F[k] = start[k]! + laid[k]!;
-    wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, floor, drop, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS);
+    wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, floor, drop, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS, p.strata);
     if (fine === n) return F;
     const whole = cutOf(F, start, fine, n);
     for (let k = 0; k < whole.length; k++) whole[k] = h[k]! + whole[k]!;
@@ -435,7 +463,7 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
  * `count` rounds of water over `H`, `silt` of a hollow's depth filled and `floor` of a river's bank worn back in each, (side by side samples, changed in place), numbered from `from` so no two rounds take the same
  * chances. `before` is the ground as it stood before any water: what says how steep each place was.
  */
-function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, repose: number, reach: number, silt: number, floor: number, drop: number, seed: number, from: number, count: number): void {
+function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, repose: number, reach: number, silt: number, floor: number, drop: number, seed: number, from: number, count: number, strata?: Strata): void {
     const total = side * side, diagonal = Math.hypot(cx, cz);
     // The slope each sample may keep: the angle loose rock lies at, or its own if it stood steeper before the water came.
     const keep = new Float32Array(total), next = new Float32Array(total);
@@ -448,7 +476,19 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
         const top = hash(a0, b0, seed + 77) * (1 - su) + hash(a0 + 1, b0, seed + 77) * su, bottom = hash(a0, b0 + 1, seed + 77) * (1 - su) + hash(a0 + 1, b0 + 1, seed + 77) * su;
         keep[j * side + i] = Math.max(repose * (0.78 + 0.44 * (top * (1 - sv) + bottom * sv)), Math.hypot(gx, gz) * 1.25);
     }
+    // With beds of rock, what a sample may keep and how fast it wears go by the bed it has been cut down to.
+    const contrast = strata ? Math.min(Math.max(strata.contrast ?? 0.6, 0), 1) : 0;
+    const base = strata ? Float32Array.from(keep) : keep, soft = strata ? new Float32Array(total).fill(1) : null;
+    const bed = (): void => {
+        if (!strata || !soft) return;
+        for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+            const c = j * side + i, hard = hardness(strata, i * cx, j * cz, H[c]!, seed);
+            soft[c] = 1 - contrast * 0.93 * hard;
+            keep[c] = Math.min(base[c]! * (1 + contrast * (2.6 * hard - 0.9)), STEEPEST);
+        }
+    };
     for (let round = from; round < from + count; round++) {
+        bed();
         const flood = floodOrder(H, side, sea, seed * 131 + round), to = drainTo(H, side, cx, cz, flood, seed * 131 + round);
         const water = gatherWater(H, side, cx, cz, flood);
         for (let at = 0; at < total; at++) {
@@ -458,7 +498,7 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
             if (flood.level[c]! > H[c]!) { H[c] = H[c]! + (flood.level[c]! - H[c]!) * silt; continue; }
             if (H[c]! <= H[r]!) continue;
             const off = r - c, run = off === 1 || off === -1 ? cx : off === side || off === -side ? cz : diagonal;
-            const power = (water[c]! / total) ** WATER_POWER, k = (reach * power) / run;
+            const power = (water[c]! / total) ** WATER_POWER, k = (reach * power) / run * (soft ? soft[c]! : 1);
             H[c] = Math.min(H[c]!, Math.max((H[c]! + k * H[r]!) / (1 + k), H[r]! + (TRUNK_FALL / power) * run));
         }
         // A river wears its banks back: the ground beside a bed comes down toward it, the more water in the bed the faster. The
@@ -491,6 +531,7 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
     }
     // What the water carried off is let down again only now: laid between the rounds, the next round's cutting took it back.
     if (drop > 0) layLoad(H, before, side, cx, cz, sea, seed, drop);
+    bed();
     // What the last round cut has had no time to fall in: it is given it, from every side.
     const last = floodOrder(H, side, sea, seed).out;
     for (let pass = 0; pass < 2; pass++) {

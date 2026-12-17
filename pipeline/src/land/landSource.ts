@@ -83,7 +83,7 @@ export type LinePoint = readonly [number, number] | readonly [number, number, nu
 
 export type LandStep = StepBase & (
     | { op: 'fill'; height: number }
-    | { op: 'noise'; amplitude: number; scale: number; octaves?: number; seed?: number; ridged?: number; warp?: number; worn?: number }
+    | { op: 'noise'; amplitude: number; scale: number; octaves?: number; seed?: number; ridged?: number; warp?: number; worn?: number; craggy?: number }
     | { op: 'hill'; at: Point2; radius: number; height: number; flat?: number }
     | { op: 'ridge'; path: readonly Point2[]; height: number; width: number; peaks?: number; spurs?: number; straight?: boolean; seed?: number }
     | { op: 'plateau'; at?: Point2; radius?: number; outline?: readonly Point2[]; height: number; edge: number; ragged?: number; ledges?: number; tilt?: readonly [number, number]; seed?: number }
@@ -97,7 +97,7 @@ export type LandStep = StepBase & (
     | { op: 'smooth'; radius?: number; passes?: number }
     | { op: 'erode'; amount: number; fine?: boolean; seed?: number }
     | { op: 'crumble'; angle: number; amount?: number; seed?: number }
-    | { op: 'wear'; amount: number; repose?: number; silt?: number; floor?: number; deposit?: number; seed?: number }
+    | { op: 'wear'; amount: number; repose?: number; silt?: number; floor?: number; deposit?: number; strata?: { thickness: number; contrast?: number; tilt?: readonly [number, number] }; seed?: number }
     | { op: 'valley'; path: readonly LinePoint[]; width: number; depth?: number; floor?: number; walls?: number; straight?: boolean; seed?: number }
     | { op: 'crater'; at: Point2; radius: number; depth: number; rim?: number }
     | { op: 'dunes'; height: number; length: number; heading?: number; seed?: number }
@@ -247,7 +247,7 @@ export interface LandSource {
 /** What each op does, in the words the tool's description gives. */
 export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>> = {
     fill: { fields: 'height', does: 'sets the ground to one height: where a land starts' },
-    noise: { fields: 'amplitude, scale, octaves?, seed?, ridged?, warp?, worn?', does: 'adds rolling ground, hills `scale` across and `amplitude` high from trough to crest; `ridged` 0..1 turns hills to sharp crests, `warp` 0..1 bends them into winding shapes, `worn` 0..1 keeps the finer hills off the steep slopes (another noise: a seed gives other hills)' },
+    noise: { fields: 'amplitude, scale, octaves?, seed?, ridged?, warp?, worn?, craggy?', does: 'adds rolling ground, hills `scale` across and `amplitude` high from trough to crest; `ridged` 0..1 turns hills to sharp crests, `warp` 0..1 bends them into winding shapes, `worn` 0..1 keeps the finer hills off the steep slopes (another noise: a seed gives other hills), `craggy` 0..1 sharp crests and spurs, for mountains' },
     hill: { fields: 'at, radius, height, flat?', does: 'adds one hill (or with a negative height a hollow), level over `flat` at its top' },
     ridge: { fields: 'path, height, width, peaks?, spurs?, seed?', does: 'raises a range along a line, `width` to each side, its crest broken into peaks (`peaks` 0..1) and its flanks into side ridges (`spurs` 0..1)' },
     plateau: { fields: 'at + radius | outline, height, edge, ragged?, ledges?, tilt?, seed?', does: 'sets a level top at `height` with a cliff `edge` wide round it; `ragged` world units bends the rim, `ledges` cuts the face into that many steps, `tilt` [per x, per z] slopes the top' },
@@ -261,7 +261,7 @@ export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>
     smooth: { fields: 'radius?, passes?', does: 'rounds the ground off: every crease and corner narrower than `radius` world units is worn to a curve that wide (default three samples), `passes` times over. Painted and stylised country is round: run it after what cuts hard edges (plateau, terrace, river, road, pillars), wide over meadow and hills, and with a `where` (gentler than 40 degrees, say) to leave the cliffs their faces' },
     erode: { fields: 'amount, fine?, seed?', does: 'lets rain wear it: gullies down the slopes and silt in the hollows, 0..1. Past 513 samples a side the rain falls on a 513 grid and the cut is laid over the whole, so a land keeps its gullies when its resolution changes; `fine: true` rains on the land\'s own grid instead, each drop running as far in world units, for gullies a few samples wide (slower: about 6 s at 1025, 25 s at 2049)' },
     crumble: { fields: 'angle, amount?, seed?', does: 'loose rock falls from ground steeper than `angle` degrees and gathers below, round after round: the face is cut back and a scree cone grows at its foot, steepest at the top. Rock is not one stuff, so in patches the angle stands higher and a face holds. `amount` (default 1) is how long it goes on, 2 about as far as it can; unlike `talus` it moves ground and keeps it, and what it lays down is `deposited`. After `wear` and `erode`' },
-    wear: { fields: 'amount, repose?, silt?, floor?, deposit?, seed?', does: 'running water wears the whole land into valleys that branch: sides at `repose` degrees (38), hollows silted by `silt` (1), river valleys floored by `floor` (0.5); `deposit` 0..1 (0) has the streams drop their load where they slow, building flat valley floors and fans where they leave the mountains; `amount` 0.3 scores the slopes, 1 cuts deep. Before rivers and roads' },
+    wear: { fields: 'amount, repose?, silt?, floor?, deposit?, strata?, seed?', does: 'running water wears the whole land into valleys that branch: sides at `repose` degrees (38), hollows silted by `silt` (1), river valleys floored by `floor` (0.5); `deposit` sediment, `strata` rock beds: topic `mountains`; `amount` 0.3 scores the slopes, 1 cuts deep. Before rivers and roads' },
     valley: { fields: 'path, width, depth?, floor?, walls?, seed?', does: 'cuts a dry valley or a canyon along [x, z, y?] points: a floor `floor` wide at the heights given (or `depth` under the ground as it lay), then walls rising `walls` per unit out; 3 and more is a slot canyon, 0.4 a broad dale' },
     crater: { fields: 'at, radius, depth, rim?', does: 'a bowl with a raised rim: a crater, a caldera on a hill, a sinkhole with rim 0' },
     dunes: { fields: 'height, length, heading?, seed?', does: 'lays dunes `length` from crest to crest, their gentle side to the wind from `heading` degrees and their steep side away' },

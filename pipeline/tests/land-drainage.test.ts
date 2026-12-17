@@ -456,3 +456,26 @@ describe('what the water lays down', () => {
         expect(worn(0.7)).toEqual(worn(0.7));
     });
 });
+
+describe('crests and beds of rock', () => {
+    const n = 129;
+    const steepness = (h: Float32Array): number[] => {
+        const out: number[] = [];
+        for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) out.push(Math.hypot(h[j * n + i + 1]! - h[j * n + i - 1]!, h[(j + 1) * n + i]! - h[(j - 1) * n + i]!) / (2 * CELL));
+        return out;
+    };
+    const spread = (v: number[]): number => { const mean = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length) / mean; };
+    const hills = (): Float32Array => lumps(n).map((v) => v * 3);
+    const worn = (strata?: { thickness: number; contrast?: number }): Float32Array => wearLand(hills(), n, CELL, CELL, { amount: 0.6, repose: 38, seed: 3, ...(strata ? { strata } : {}) });
+
+    it('stands hard beds in faces and lays soft ones back', () => {
+        expect(spread(steepness(worn({ thickness: 40, contrast: 0.9 })))).toBeGreaterThan(spread(steepness(worn())) * 1.1);
+        expect(worn({ thickness: 40 })).toEqual(worn({ thickness: 40 }));
+    });
+
+    it('breaks a range into sharper ground with `craggy`, and leaves a noise without it as it was', () => {
+        const noise = (over: object): Float32Array => land([{ op: 'noise', amplitude: 100, scale: 500, seed: 2, ...over }]).heights;
+        expect(noise({ craggy: 0 })).toEqual(noise({}));
+        expect(noise({ craggy: 1 })).not.toEqual(noise({}));
+    });
+});
