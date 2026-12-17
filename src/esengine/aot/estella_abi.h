@@ -358,6 +358,9 @@ static inline int es_disjoint(const void *a, size_t an, const void *b, size_t bn
     uintptr_t p = (uintptr_t)a, q = (uintptr_t)b;
     return p + an <= q || q + bn <= p;
 }
+/* A length as an int64: through a function, so comparing it with a constant
+   it cannot equal (a.length === -1) is no -Wtype-limits warning but false. */
+static inline int64_t es_len64(uint32_t n) { return (int64_t)n; }
 /* A speculated local's guard: a whole number within 2^52, never NaN or -0. */
 static inline int es_guard_whole(double x) {
     return x >= -4503599627370496.0 && x <= 4503599627370496.0 && (double)(int64_t)x == x && !(x == 0.0 && signbit(x));
