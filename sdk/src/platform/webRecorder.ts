@@ -4,10 +4,8 @@
  * @file    webRecorder.ts
  * @brief   A browser's screen recorder: MediaRecorder over the engine canvas.
  *
- * It exists so a record button can be built and tried where the game is made —
- * the editor's play mode and a web dev build — with the same lifecycle a
- * mini-game host runs. The result is a debug preview (`recording.blob`); a
- * browser has nowhere to publish a clip, so `canShare` is false.
+ * Lets a record button be tried in the editor and web builds with a mini-game's
+ * lifecycle. The result is a debug preview; a browser cannot publish, so `canShare` is false.
  */
 import type { PlatformCanvas, PlatformRecording, PlatformScreenRecorder } from './types';
 import { RecordingClock } from './recordingClock';

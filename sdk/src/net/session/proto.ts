@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    proto.ts
- * @brief   A protobuf message as a contract schema. The `.proto` file is the definition: the
- *          generated message (estella proto gen) brings its codec and its shape, and the
- *          contract takes both from it instead of repeating the fields in a second place.
+ * @brief   A protobuf message as a contract schema.
+ *
+ * The generated message (estella proto gen) brings its codec and shape, so the
+ * fields are not repeated in a second place.
  */
 import { decodeUtf8, encodeUtf8 } from '../../util/utf8';
 import type { PayloadCodec } from '../wire';

@@ -37,6 +37,7 @@ const CLEAN = [
     'sdk/src/water/', 'sdk/src/terrain/', 'sdk/src/postprocess/', 'sdk/src/ui/',
     'sdk/src/ecs/', 'src/esengine/ecs/', 'src/esengine/renderer/',
     'src/esengine/resource/Shader', 'sdk/src/scene/', 'sdk/src/prefab/',
+    'sdk/src/animation/', 'sdk/src/ai/', 'sdk/src/net/', 'sdk/src/platform/', 'sdk/src/runtime/',
 ];
 
 const MAX_INLINE_LINES = 3;

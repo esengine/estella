@@ -4,16 +4,8 @@
  * @file    build.ts
  * @brief   Triangles in, {@link NavMesh} out — the whole bake, in one place.
  *
- * Voxelise, filter, partition, trace, polygonise. Each stage lives in its own
- * file and is testable on its own; this is the order they go in and the one
- * place the world's units (pixels, degrees) are turned into the voxel counts
- * every stage below actually works in.
- *
- * The stages and their order are Recast's (Mikko Mononen, zlib) — this is an
- * independent TypeScript implementation of that published pipeline, not a port of
- * its source. In TypeScript rather than a second wasm module because a bake runs
- * once per volume and splitting navigation across two languages costs more than
- * it buys.
+ * The one place world units become the voxel counts the stages work in. The stages follow Recast's published
+ * pipeline (Mikko Mononen, zlib); this is an independent implementation, not a port of its source.
  */
 
 import type { Vec3 } from '../../../types';
@@ -32,45 +24,33 @@ import { buildContours } from './contours';
 import { buildPolyMesh } from './polymesh';
 
 export interface BuildNavMeshOptions {
-    /** The box of world to bake, in world pixels. */
+    /** World units, like every length here. */
     min: Vec3;
     max: Vec3;
-    /** Voxel size in the ground plane. The finer it is, the closer the mesh hugs
-     *  the geometry and the longer the bake takes. */
+    /** Voxel size in the ground plane; finer hugs the geometry closer and bakes slower. */
     cellSize: number;
-    /** Voxel size vertically. Wants to be several times smaller than `cellSize`,
-     *  because it is what decides whether two floors are one. */
+    /** Wants to be several times smaller than `cellSize`: it decides whether two floors are one. */
     cellHeight: number;
-    /** Steepest ground an agent can stand on, in degrees from level. */
     maxSlopeDegrees?: number;
-    /** How much room an agent needs above the floor, in world pixels. */
     agentHeight?: number;
-    /** How wide the agent is. The mesh is pulled back from every wall by this, so
-     *  routes over it clear the walls by construction. */
+    /** The mesh is pulled back from every wall by this, so routes clear walls by construction. */
     agentRadius?: number;
-    /** The tallest step an agent can walk up rather than round, in world pixels. */
     stepHeight?: number;
-    /** How far, in world pixels, a simplified outline may stray from the raw one. */
+    /** How far a simplified outline may stray from the raw one. */
     maxSimplificationError?: number;
-    /** How long a wall edge may get before it is split, in world pixels. 0 leaves
-     *  them alone. */
+    /** Wall edges longer than this are split; 0 leaves them alone. */
     maxEdgeLength?: number;
-    /** Smallest patch of unreachable ground worth a polygon, in world pixels
-     *  squared. Below this a stranded ledge is left out of the mesh entirely. */
+    /** Squared world units; an unreachable patch smaller than this gets no polygon. */
     minRegionArea?: number;
-    /** Corners a polygon may have. Six is the default this is tuned around. */
+    /** Six is the default this is tuned around. */
     maxVertsPerPoly?: number;
-    /** Boxes that block without being geometry — see `NavObstacle`. */
     obstacles?: readonly NavObstacleBox[];
-    /** Ways between places the ground does not join — see `NavLink`. */
     links?: readonly NavLinkSegment[];
     /**
-     * Cells along each side of the box that are baked only to be thrown away, for a tile: the ground beyond the tile is
-     * there while walls are eroded, so a wall just past the edge still keeps an agent off, and the open edge itself is not
-     * a wall. The polygons then stop exactly on the inner box, where the neighbouring tile's begin.
+     * Cells along each side baked only to be thrown away, for a tile: walls beyond the edge still erode, the open
+     * edge is not a wall, and polygons stop exactly on the inner box.
      */
     border?: number;
-    /** Boxes of ground that cost more or less to cross — see `NavArea`. */
     areas?: readonly NavAreaBox[];
 }
 
@@ -82,8 +62,7 @@ export function buildNavMesh(
     const agentRadius = opts.agentRadius ?? 0;
 
     const slopeCos = Math.cos(((opts.maxSlopeDegrees ?? 45) * Math.PI) / 180);
-    // A span has to be at least one voxel tall to exist at all, so an agent with
-    // no stated height still asks for the one voxel of headroom.
+    // A span is at least one voxel tall, so an agent with no stated height still needs one voxel of headroom.
     const walkableHeight = Math.max(1, Math.ceil((opts.agentHeight ?? 0) / ch));
     const walkableClimb = Math.floor((opts.stepHeight ?? 0) / ch);
     const walkableRadius = Math.ceil(agentRadius / cs);
@@ -106,8 +85,7 @@ export function buildNavMesh(
 
     const chf = new NavCompactField(hf, walkableHeight, walkableClimb);
     if (opts.obstacles?.length) markObstacles(chf, opts.obstacles);
-    // An obstacle takes ground away and an area only prices it, so this one does
-    // not erode anything and only ever writes over ground that is already walkable.
+    // An area only prices ground: it erodes nothing and writes only over walkable spans.
     if (opts.areas?.length) markAreas(chf, opts.areas);
     erodeWalkableArea(chf, walkableRadius);
     if (opts.border) dropBorder(chf, opts.border);
@@ -131,25 +109,19 @@ export function buildNavMesh(
         maxVertsPerPoly: mesh.maxVertsPerPoly,
         areas: mesh.areas,
         agentRadius,
-        // A point is only ever off the mesh by what the bake took away: the
-        // erosion, plus the cell the voxel grid rounded it into.
+        // A point is only ever off the mesh by the erosion plus one voxel of rounding.
         snapDistance: agentRadius + cs,
-        // A floor within an agent's own height and one step of it is one it could
-        // be standing on; anything further is a different storey.
+        // Within an agent's height plus a step it could be standing on the floor; further is another storey.
         verticalReach: Math.max((opts.agentHeight ?? 0) + (opts.stepHeight ?? 0), ch * 4),
     });
     if (opts.links?.length) built.connect(opts.links);
     return built;
 }
 
-/**
- * How many voxel columns one bake may cover. Past this it is minutes of work and
- * a heap the size of the level: a volume this big wants a coarser `cellSize`,
- * and saying so beats a frozen editor and no explanation.
- */
+/** Past this a bake is minutes of work and a level-sized heap; a warning beats a frozen editor. */
 const MAX_COLUMNS = 1_000_000;
 
-/** Every span in the outer `border` cells of the field made unwalkable, once erosion has read them. */
+/** Run after erosion has read the border cells. */
 function dropBorder(chf: NavCompactField, border: number): void {
     const { width: w, depth: d } = chf;
     for (let z = 0; z < d; z++) {

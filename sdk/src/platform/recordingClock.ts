@@ -4,7 +4,7 @@
  * @file    recordingClock.ts
  * @brief   The time axis every screen recorder cuts highlights on.
  */
-/** Recording time that does not count pauses — the axis both hosts cut clips on. */
+/** Recording time that does not count pauses. */
 export class RecordingClock {
     private startedAt_ = 0;
     private pausedAt_: number | null = null;

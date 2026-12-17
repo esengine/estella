@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  bootStages.ts — the stages a packaged game boots through, once.
+ * @file    bootStages.ts
+ * @brief   The weighted stages a packaged game boots through.
  *
- * Two very different screens read this list: a web page's start overlay, drawn
- * in HTML before any script runs, and a mini-game's host loading indicator,
- * which is an API call because the display canvas is already the GL surface.
- * They agree about the weights or they disagree about how far along the same
- * boot is.
- *
- * Weights, not stage count: the engine binary and the first app are most of a
- * cold start, and an even bar sits at 60% for as long as the rest takes.
+ * A web page's HTML start overlay and a mini-game host's loading indicator both
+ * read this list, so they agree on how far along a boot is. Stages are weighted
+ * because the engine binary and the first app are most of a cold start.
  */
 
 /** A boot stage, in the order a host reaches them. */

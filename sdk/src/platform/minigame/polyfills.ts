@@ -2,10 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    polyfills.ts
- * @brief   Vendor-neutral global polyfills for mini-game runtimes (performance,
- *          TextEncoder/TextDecoder). Fetch and WebAssembly polyfills live with
- *          their implementations (fetch.ts / the vendor's wasm module) because
- *          they depend on the host global / vendor WASM entry point.
+ * @brief   `performance` and TextEncoder/TextDecoder polyfills for mini-game runtimes.
  */
 
 export function polyfillPerformance(): void {

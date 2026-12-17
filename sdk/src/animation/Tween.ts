@@ -2,11 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Tween.ts
- * @brief   Property tween API wrapping C++ TweenSystem
- *
- * `TweenAPI` is per-app — each `App` owns an instance via the `Tween`
- * resource. Consume as `Res(Tween)` in a system or
- * `app.getResource(Tween)` outside ECS code.
+ * @brief   Per-App property tween API over the C++ TweenSystem, published as the `Tween` resource.
  */
 
 import { TweenTarget } from '../wasm/wasm.generated';
@@ -26,33 +22,19 @@ import {
     type TweenFactory,
 } from './TweenGroup';
 
-// Re-export so consumers can reach shared types via the Tween entry point
 export { EasingType, type BezierPoints } from './Easing';
 export { TweenState, LoopMode, type TweenOptions } from './TweenTypes';
 export { ValueTweenHandle } from './ValueTween';
 
 // =============================================================================
-// Tween Target (wire protocol — generated from
-// src/esengine/animation/TweenData.hpp::TweenTarget, whose order and
-// numeric values are the boundary contract).
+// Tween Target
 // =============================================================================
 
 /**
- * The 13 properties the C++ TweenSystem can drive directly.
- *
- * NOTE ON THE RELATIONSHIP TO `AnimTargetField`: Timeline uses the
- * wider, code-generated `AnimTargetField` enum (33 entries) because
- * it composes smaller setters on top of `AnimApplicator`. TweenTarget
- * is intentionally narrower — just the common property tweens that
- * have a fast C++ fast-path. Unifying the two would require
- * `anim_createTween` on the WASM boundary to accept AnimTargetField
- * values directly and an extended TWEEN_TO_ANIM_FIELD map in
- * TweenSystem.cpp. That's a larger cross-layer change tracked
- * separately; for now TweenTarget is the stable subset.
- *
- * If you need to tween a field not in this list (e.g. UINode.insetLeft.value),
- * use `tween.value(...)` with a callback that writes the field yourself,
- * or drive it via Timeline.
+ * The properties the C++ TweenSystem drives directly, generated from
+ * TweenData.hpp, whose order and values are the wasm contract. A narrower set than
+ * Timeline's `AnimTargetField`; for other fields use `tween.value(...)` with a
+ * callback, or a Timeline.
  */
 export { TweenTarget };
 
@@ -61,10 +43,8 @@ export { TweenTarget };
 // =============================================================================
 
 /**
- * Whichever engine core drives the tweens: the wasm module on the web, the native
- * host's bindings on a device (see ecs/engineApi.ts). Every call is optional-chained
- * — a core built without the tween system leaves a tween inert rather than throwing,
- * the same way particles and trails already treat an absent entry point.
+ * The wasm module on the web or the native host's bindings on a device. Calls
+ * are optional-chained so a core built without tweens leaves them inert.
  */
 export type AnimCore = NonNullable<EngineApi>;
 
@@ -128,7 +108,7 @@ export class TweenAPI {
     private readonly valueManager_: ValueTweenManager;
     private readonly compositionManager_: TweenCompositionManager;
     private updating_ = false;
-    /** Set by the first tween made in the core: the core keeps no count of its tweens, so from then on every frame may have work. */
+    /** The core keeps no tween count, so once one is made every frame may have work. */
     private madeInCore_ = false;
 
     constructor(module: AnimCore, registry: CppRegistry) {
@@ -151,7 +131,7 @@ export class TweenAPI {
         const loop = options?.loop ?? LoopMode.None;
         const loopCount = options?.loopCount ?? 0;
 
-        // No tween system in this core → an inert handle (its state reads Completed).
+        // Without a tween system the handle is inert and reads Completed.
         this.madeInCore_ = true;
         const tweenEntity = (this.module_.anim_createTween?.(
             this.registry_, entity, target, from, to, duration,
@@ -180,7 +160,7 @@ export class TweenAPI {
         this.module_.anim_cancelAllTweens?.(this.registry_, entity);
     }
 
-    /** Whether {@link update} has anything to advance: a tween ever made in the core, a value tween or a group running. */
+    /** Whether {@link update} has anything to advance. */
     hasWork(): boolean {
         return this.madeInCore_ || this.valueManager_.busy() || this.compositionManager_.activeCount > 0;
     }
@@ -214,16 +194,15 @@ export class TweenAPI {
         return new ValueTweenHandle(this.valueManager_, id);
     }
 
-    /** @internal test hook — how many groups/sequences are still being polled */
+    /** @internal For tests. */
     get activeCompositionCount(): number {
         return this.compositionManager_.activeCount;
     }
 
-    /** @internal shutdown hook for plugin cleanup */
+    /** @internal For plugin cleanup. */
     clear(): void {
         this.compositionManager_.clear();
     }
 }
 
-/** Resource handle for the per-app Tween API. */
 export const Tween = defineResource<TweenAPI>(null!, 'Tween');

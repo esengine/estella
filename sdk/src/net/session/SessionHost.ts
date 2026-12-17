@@ -2,12 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SessionHost.ts
- * @brief   The server end of a player session. It accepts connections from any
- *          transport, serves nothing but the hello until `authenticate` names the
- *          player, then serves the game's handlers with the player's context —
- *          behind frame limits, a rate limit, a heartbeat and a retry-safe
- *          request store. A host holds no game state: every handler gets the
- *          player from its context, so any number of hosts can run side by side.
+ * @brief   The server end of a player session.
+ *
+ * Serves only the hello until `authenticate` names the player, then the game's
+ * handlers with the player's context. A host holds no game state, so any number
+ * of hosts can run side by side.
  */
 import {
     NetChannel,

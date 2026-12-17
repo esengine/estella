@@ -2,12 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    node.ts
- * @brief   Node platform adapter — the authoritative-server host. The same
- *          engine wasm + SDK gameplay code runs headless: filesystem-first
- *          asset access (http(s) URLs still fetch), sockets over the global
- *          WebSocket (Node ≥ 22), silent audio, no DOM. Anything that
- *          fundamentally needs a render host (image decode, canvas) fails
- *          loud rather than pretending.
+ * @brief   Node platform adapter for the headless authoritative server.
+ *
+ * Filesystem-first assets, global WebSocket (Node ≥ 22), silent audio; image decode and
+ * canvas fail loud.
  *
  * @beta   Pre-1.0: the node/headless host is young; the adapter surface may change.
  */
@@ -39,8 +37,7 @@ class NodePlatformAdapter implements PlatformAdapter {
 
     async fetch(url: string, options?: PlatformRequestOptions): Promise<PlatformResponse> {
         if (!isUrl(url)) {
-            // Local project files resolve through the filesystem so a server
-            // can point straight at a cooked build directory.
+            // So a server can point straight at a cooked build directory.
             const buffer = await this.readFile(url);
             const text = () => Promise.resolve(new TextDecoder().decode(buffer));
             return {
@@ -134,7 +131,6 @@ class NodePlatformAdapter implements PlatformAdapter {
     }
 
     createSocket(options: PlatformSocketOptions): PlatformSocket {
-        // Node ≥ 22 ships a spec-compliant global WebSocket client.
         return new GameSocket(options);
     }
 
@@ -160,8 +156,7 @@ class NodePlatformAdapter implements PlatformAdapter {
         }
     }
 
-    // Content-addressed disk cache (hot-update offline store). Dir defaults to the
-    // OS temp dir; override with ESENGINE_CACHE_DIR.
+    // Defaults to the OS temp dir; override with ESENGINE_CACHE_DIR.
     private cacheDir_(): string {
         return process.env.ESENGINE_CACHE_DIR ?? join(tmpdir(), 'esengine-cache');
     }
@@ -182,8 +177,7 @@ class NodePlatformAdapter implements PlatformAdapter {
     async writeCacheFile(key: string, bytes: ArrayBuffer): Promise<void> {
         const dir = this.cacheDir_();
         await mkdir(dir, { recursive: true });
-        // Write to a temp file then rename: a crash mid-write must never leave a
-        // truncated file that a later content-addressed read would trust as complete.
+        // Temp file then rename: a truncated file would be trusted as complete later.
         const file = this.cacheFile_(key);
         const tmp = `${file}.${process.pid}.tmp`;
         await writeFile(tmp, new Uint8Array(bytes));

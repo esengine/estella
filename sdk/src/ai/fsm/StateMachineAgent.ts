@@ -4,9 +4,7 @@
  * @file    StateMachineAgent.ts
  * @brief   StateMachineAgent component + the compiled-FSM store.
  *
- * The component is the authorable half: which FSM to run (a registered name or a
- * `.esfsm` asset key) plus the observable current state. Named `StateMachineAgent`
- * to stay clear of the UI-owned `StateMachine` component.
+ * Named `StateMachineAgent` to stay clear of the UI-owned `StateMachine` component.
  */
 
 import { registeredAssetFields } from '../../asset/registeredAssetFields';
@@ -17,7 +15,7 @@ import { compileFsm, type CompiledFsm } from './FsmRunner';
 export interface StateMachineAgentData {
     /** Key of the FSM to run: a `registerFsm` name or a `.esfsm` asset path. */
     fsm: string;
-    /** Active state name, written by the system each tick (observable in the inspector). */
+    /** Active state name, written by the system each tick. */
     current: string;
 }
 
@@ -32,14 +30,11 @@ export const StateMachineAgent = defineComponent<StateMachineAgentData>('StateMa
 });
 
 /**
- * FSMs a game registered in CODE, process-wide. An `.esfsm` does not land here —
- * it belongs to the realm that loaded it, which a lookup asks first. Live rather
- * than copied per App: hot reload re-imports the bundle into a RUNNING app, so a
- * copy taken at build would answer with the version from before the edit.
+ * FSMs a game registered in code, process-wide; an `.esfsm` belongs to the realm that loaded it. Live rather than
+ * copied per App: hot reload re-imports the bundle into a running app, so a copy would go stale.
  */
 const fsmStore = new Map<string, CompiledFsm>();
 
-/** Register (compile) an FSM under `key` — the code half of the registry. */
 export function registerFsm(key: string, def: FsmDefinition): CompiledFsm {
     const compiled = compileFsm(def);
     fsmStore.set(key, compiled);
@@ -50,13 +45,12 @@ export function getFsm(key: string): CompiledFsm | undefined {
     return fsmStore.get(key);
 }
 
-/** Every registered FSM. What the schedule reads to learn what the FSM system
- *  reaches for — that answer lives in the loaded graphs, not in the system. */
+/** What the schedule reads to learn what the FSM system touches: the answer lives in the loaded graphs. */
 export function allFsms(): Iterable<CompiledFsm> {
     return fsmStore.values();
 }
 
-/** Drop all registered FSMs (tests / hot-reload). */
+/** For tests and hot reload. */
 export function clearFsmStore(): void {
     fsmStore.clear();
 }

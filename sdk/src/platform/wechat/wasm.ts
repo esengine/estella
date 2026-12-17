@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    wasm.ts
- * @brief   WebAssembly adapter for WeChat MiniGame using WXWebAssembly
+ * @brief   WebAssembly for WeChat MiniGame through WXWebAssembly.
  */
 
 /// <reference types="minigame-api-typings" />
@@ -13,10 +13,7 @@ import type { WasmInstantiateResult } from '../types';
 // WeChat WASM Implementation
 // =============================================================================
 
-/**
- * Instantiate WASM using WXWebAssembly
- * Note: WeChat requires path to be a string (package-relative path), not ArrayBuffer
- */
+/** WeChat takes a package-relative path, never bytes. */
 export async function wxInstantiateWasm(
     path: string,
     imports: WebAssembly.Imports
@@ -25,15 +22,12 @@ export async function wxInstantiateWasm(
         throw new Error('WXWebAssembly is not available. Requires WeChat base library >= 2.13.0');
     }
 
-    // WeChat requires the path to be a package-relative path string
-    // e.g., "esengine.wasm" not "/esengine.wasm" or ArrayBuffer
     const normalizedPath = path.startsWith('/') ? path.slice(1) : path;
 
     try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const result = await WXWebAssembly.instantiate(normalizedPath, imports as any);
         return {
-            // WXWebAssembly.instantiate returns { instance, module } but types are slightly different
             instance: (result as any).instance ?? result,
             module: (result as any).module,
         };
@@ -47,10 +41,7 @@ export async function wxInstantiateWasm(
 // Global WebAssembly Polyfill
 // =============================================================================
 
-/**
- * Polyfill global WebAssembly with WXWebAssembly
- * This allows existing code using WebAssembly.instantiate to work on WeChat
- */
+/** Lets code calling `WebAssembly.instantiate` with a path work on WeChat. */
 export function polyfillWebAssembly(): void {
     if (typeof WXWebAssembly !== 'undefined' && typeof WebAssembly === 'undefined') {
         (globalThis as any).WebAssembly = {

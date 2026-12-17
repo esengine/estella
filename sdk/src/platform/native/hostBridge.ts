@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    hostBridge.ts
- * @brief   Build a {@link NativeBridge} from the primitives a native host installs
- *          on the JS global.
- * @details The host's job is the small, unavoidable part — reading a packaged
- *          file, decoding an image, persisting a key — as `es_*` functions it
- *          binds from C++. Assembling those into the bridge the SDK consumes is
- *          the SDK's job, and belongs here rather than in a JS string inside the
- *          host: typed against the interface it must satisfy, checked by the
- *          compiler, and identical on every platform the host runs on.
+ * @brief   Build a {@link NativeBridge} from the `es_*` primitives a native host installs.
+ *
+ * The host binds only the unavoidable primitives from C++; the assembly lives here,
+ * typed and identical on every platform, rather than in a JS string inside the host.
  */
 
 import { log } from '../../util/logger';
@@ -23,56 +19,43 @@ import { cacheEntryName } from '../cacheEntryName';
 import { NativeDevice, type NativeDeviceHost } from '../../device/native';
 import { hasAudioBindings } from '../../ecs/bridge/nativeBindings';
 
-/** Touch phases the host reports, matching the order it dispatches. */
 const TOUCH_START = 0;
 const TOUCH_MOVE = 1;
 const TOUCH_END = 2;
 
-/** Pointer phases, same convention: a mouse has no cancel. */
+/** A mouse has no cancel phase. */
 const POINTER_DOWN = 0;
 const POINTER_MOVE = 1;
 
-/** The `es_*` primitives a native host binds. Required unless marked optional. */
 export interface NativeHostBindings extends NativeDeviceHost {
-    /** A packaged file's bytes, or null when it is not in the package. */
     es_readAsset(path: string): ArrayBuffer | null;
-    /** Decode a packaged image to top-first RGBA, or null on failure. */
-    /** A packaged path, or bytes already fetched (a CDN image, a cached one). */
+    /** Top-first RGBA from a packaged path or already-fetched bytes; null on failure. */
     es_loadImagePixels(pathOrBytes: string | ArrayBuffer): { width: number; height: number; pixels: ArrayBuffer } | null;
-    /** Rasterize one glyph through the OS font stack — what a 2D canvas does on
-     *  the web. Optional, all-or-nothing with the rest of {@link TEXT_BINDINGS}:
-     *  a host that has not bound its font stack draws no text. */
+    /** All-or-nothing with the rest of `TEXT_BINDINGS`; without it the host draws no text. */
     es_rasterizeGlyph?(request: PlatformGlyphRequest): {
         pixels: ArrayBuffer; width: number; height: number;
         advance: number; bearingX: number; bearingY: number;
     } | null;
-    /** A writable byte store the platform may reclaim (the host's cache dir).
-     *  Optional: without it there is no offline hot-update cache. */
+    /** A store the platform may reclaim. Without it there is no offline hot-update cache. */
     es_readCacheFile?(key: string): ArrayBuffer | null;
     es_writeCacheFile?(key: string, bytes: ArrayBuffer | Uint8Array | string): boolean;
-    /** The durable store, for what a player would notice losing. Separate from the
-     *  cache pair above because the platform is allowed to empty a cache and iOS
-     *  does: a host that maps both onto one directory has decided saves are
-     *  disposable, whether or not it meant to. */
+    /** The durable store, for saves. Separate from the cache because platforms
+     *  (iOS) empty caches; mapping both to one directory makes saves disposable. */
     es_readDataFile?(key: string): ArrayBuffer | null;
     es_writeDataFile?(key: string, bytes: ArrayBuffer | Uint8Array | string): boolean;
-    /** Native key-value store, when the host has one (NSUserDefaults /
-     *  SharedPreferences). Absent hosts persist through es_writeDataFile. */
+    /** NSUserDefaults / SharedPreferences. Absent hosts persist through es_writeDataFile. */
     es_getStorageItem?(key: string): string | null;
     es_setStorageItem?(key: string, value: string): void;
     es_removeStorageItem?(key: string): void;
     es_storageKeys?(): string[];
-    /** Screen scale (1 when the host reports surface pixels directly). */
     es_devicePixelRatio?(): number;
-    /** OS content insets, already converted to the rendered surface pixel domain. */
+    /** Already in rendered surface pixels. */
     es_safeAreaInsets?(): { top: number; bottom: number; left: number; right: number };
 
-    /** The gamepads this frame, in the W3C standard layout. Absent on a host with
-     *  no pads to report — a phone, where the SDK sees the same empty list a
-     *  browser without navigator.getGamepads() gives it. */
+    /** W3C standard layout. */
     es_pollGamepads?(): { index: number; connected: boolean; buttons: number[]; axes: number[] }[];
 
-    /** The Steam client. Bound only where one can exist (desktop). */
+    /** Desktop only. */
     es_steam_init?(appId: number): boolean;
     es_steam_available?(): boolean;
     es_steam_identity?(): { id: string; name: string };
@@ -83,13 +66,9 @@ export interface NativeHostBindings extends NativeDeviceHost {
     es_steam_store?(): boolean;
     es_steam_reset?(): boolean;
 
-    /** Ask the host's window to open at this size. Absent on a host that is given
-     *  its screen rather than owning a window. */
     es_setWindowSize?(width: number, height: number): void;
 
-    /** Perform an HTTP request off the main thread (native TLS stack), calling
-     *  back with the reply. Optional — a host without it stays offline (remote
-     *  asset groups and hot-update do not resolve). */
+    /** Off the main thread. Without it the host is offline. */
     es_fetch?(
         request: {
             url: string;
@@ -109,25 +88,18 @@ export interface NativeHostBindings extends NativeDeviceHost {
         }) => void,
     ): void;
 
-    /** What the device is called in a list: its system and model. */
     es_deviceName?(): string;
 
-    /** Whether this host is a phone or a tablet. */
     es_isHandheld?(): boolean;
 
-    /** The device language, raw from the OS ('zh-Hans-CN'); empty when unknown. */
+    /** Raw from the OS ('zh-Hans-CN'); empty when unknown. */
     es_language?(): string;
 
     es_wsOpen?(url: string, onEvent: (event: NativeSocketEvent) => void): number;
     es_wsSend?(id: number, data: string | ArrayBuffer): boolean;
     es_wsClose?(id: number, code?: number, reason?: string): void;
 
-    /** The native audio engine, all-or-nothing (see {@link AUDIO_BINDINGS}). A
-     *  host without a sound device binds none and stays silent. */
-    // The OS text-editing surface (soft keyboard + IME). Optional as a group:
-    // hasTextEditorBindings gates them, so a host that wired none simply has no
-    // editing surface. The host pushes what the user did through
-    // es_onNativeTextEditor, installed here.
+    // All three or none; the host pushes user edits through es_onNativeTextEditor.
     es_textEditor_focus?(
         value: string, selectionStart: number, selectionEnd: number,
         multiline: boolean, maxLength: number, password: boolean,
@@ -135,11 +107,11 @@ export interface NativeHostBindings extends NativeDeviceHost {
     es_textEditor_blur?(): void;
     es_textEditor_write?(value: string, selectionStart: number, selectionEnd: number): void;
 
-    // The app's own native code, by name (see ChannelBindings.cpp). Bound as a
-    // pair; replies and events come back through es_onNativeMessage.
+    // Bound as a pair; replies and events come back through es_onNativeMessage.
     es_native_has?(method: string): boolean;
     es_native_call?(id: number, method: string, args: string): boolean;
 
+    // All-or-nothing (`AUDIO_BINDINGS`); a host without a sound device binds none.
     es_audioSpectrum?(bins: number): ArrayBuffer | null;
     es_audioLoad?(bytes: ArrayBuffer, stream?: boolean): { id: number; duration: number; bytes: number; streamed?: boolean } | null;
     es_audioUnload?(bufferId: number): void;
@@ -158,18 +130,14 @@ export interface NativeHostBindings extends NativeDeviceHost {
 }
 
 /**
- * Assemble the bridge from a host's bindings. The returned object also installs
- * `es_onNativeTouch` on @p scope — the entry point the host calls per touch,
- * which fans out to whatever input sink the engine registered.
+ * Also installs the `es_onNative*` entry points the host calls on @p scope.
  *
- * @throws if a required binding is missing, naming it — a native boot should fail
- *         at the seam rather than somewhere deep in an asset load.
+ * @throws if a required binding is missing, naming it, so a native boot fails at
+ *         the seam rather than deep in an asset load.
  */
 export function createHostBridge(
     scope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>,
 ): NativeBridge {
-    // Both halves of the contract, checked at the seam: the JS environment the
-    // host had to install, then its own es_* primitives.
     assertHostEnvironment(scope);
     const bindings = scope as unknown as NativeHostBindings;
     for (const name of ['es_readAsset', 'es_loadImagePixels'] as const) {
@@ -264,8 +232,7 @@ export function createHostBridge(
         },
         devicePixelRatio: () => bindings.es_devicePixelRatio?.() ?? 1,
         safeAreaInsets: () => bindings.es_safeAreaInsets?.() ?? { top: 0, bottom: 0, left: 0, right: 0 },
-        // All-or-nothing: the host binds the whole surface or none of it, so one
-        // probe decides rather than nine optional calls at every site.
+        // The host binds the whole Steam surface or none, so one probe decides.
         ...(bindings.es_steam_init
             ? {
                 steam: {
@@ -288,9 +255,7 @@ export function createHostBridge(
             ? { setWindowSize: (w: number, h: number) => bindings.es_setWindowSize!(w, h) }
             : {}),
         ...(bindings.es_pollGamepads
-            // 'standard' is asserted HERE rather than by the host: the layout is
-            // this bridge's contract with the SDK, and a host that filled the
-            // arrays in that order has already met it.
+            // The standard layout is this bridge's contract, so it asserts 'standard'.
             ? {
                 pollGamepads: () => bindings.es_pollGamepads!().map((pad) => ({
                     index: pad.index,
@@ -308,12 +273,6 @@ export function createHostBridge(
     };
 }
 
-/**
- * One glyph from the host's font stack, as the atlas wants it. The host answers
- * with an ArrayBuffer (a native JS engine hands raw buffers across, as it does
- * for decoded images); the view is the SDK's to put on, so the atlas' upload
- * path sees the same Uint8Array it gets from a canvas.
- */
 function hostGlyph(bindings: NativeHostBindings, request: PlatformGlyphRequest): PlatformGlyph | null {
     const glyph = bindings.es_rasterizeGlyph!(request);
     if (!glyph) return null;
@@ -327,11 +286,7 @@ function hostGlyph(bindings: NativeHostBindings, request: PlatformGlyphRequest):
     };
 }
 
-/**
- * Perform an HTTP request through the host's native stack (es_fetch), wrapping
- * its callback in the Promise the adapter expects. A host without es_fetch is
- * offline — a 404, exactly as before, so remote groups just fail to resolve.
- */
+/** A host without es_fetch answers 404, so remote groups just fail to resolve. */
 function hostFetch(
     bindings: NativeHostBindings, url: string, options?: PlatformRequestOptions,
 ): Promise<NativeFetchResult> {
@@ -365,12 +320,7 @@ function hostFetch(
     });
 }
 
-/**
- * Assemble the audio bridge from the host's es_audio* primitives, or undefined
- * when the host bound none (→ silent Null backend). Also installs
- * `es_onNativeAudioEnded`, the entry point the host calls when a voice ends on
- * its own, fanning out to the subscribed backends.
- */
+/** Undefined when the host bound no audio. Installs `es_onNativeAudioEnded`. */
 function hostAudio(
     bindings: NativeHostBindings, scope: Record<string, unknown>,
 ): NativeAudioBridge | undefined {
@@ -411,22 +361,13 @@ function hostAudio(
                 ended = ended.filter(entry => entry !== subscription);
             };
         },
-        // Optional: a host without the analyser tap simply has no spectrum, and
-        // a visualizer falls back to flat bars (as it does on any backend
-        // without analysis).
         ...(bindings.es_audioSpectrum
             ? { spectrum: (bins: number) => bindings.es_audioSpectrum!(bins) }
             : {}),
     };
 }
 
-/**
- * The host's editing surface, when it bound one: calls out through its
- * `es_textEditor_*` entry points, and takes what the user did through
- * `es_onNativeTextEditor`, installed here the way the lifecycle signals are.
- * All-or-nothing — a host with only some of the entry points has no surface,
- * rather than one that opens a keyboard it cannot read.
- */
+/** All-or-nothing: a partial binding would open a keyboard it cannot read. */
 function hostTextEditor(
     bindings: NativeHostBindings,
     scope: Record<string, unknown>,
@@ -451,17 +392,12 @@ function hostTextEditor(
     };
 }
 
-/** What the host pushes through `es_onNativeMessage`: a call's answer, or an event. */
 type NativeChannelPush =
     | { kind: 'reply'; id: number; ok: boolean; payload: string }
     | { kind: 'event'; name: string; payload: string };
 
-/**
- * The channel to the app's own native code, when the host bound it. A call is
- * numbered here and answered later through `es_onNativeMessage`; one the host
- * refuses at the door (nothing answers to the name) rejects at once, so no
- * promise is left waiting on a reply that cannot come.
- */
+/** Calls are numbered and answered through `es_onNativeMessage`; one refused at the
+ *  door rejects at once, so no promise waits on a reply that cannot come. */
 function hostChannel(
     bindings: NativeHostBindings,
     scope: Record<string, unknown>,
@@ -501,17 +437,9 @@ function hostChannel(
     };
 }
 
-/**
- * The lifecycle signals the host pushes (like touch), each installed as an
- * `es_onNative*` entry the shell calls and exposed as a subscribe/unsubscribe on
- * the bridge: foreground/background (`es_onNativeVisibility` → onShow/onHide, the
- * Lifecycle plugin auto-pauses) and memory pressure (`es_onNativeMemoryWarning` →
- * onMemoryWarning, residency caches trim).
- */
 function hostLifecycle(
     scope: Record<string, unknown>,
 ): Pick<NativeBridge, 'onShow' | 'onHide' | 'onMemoryWarning'> {
-    /** A subscriber list installed behind a host push entry; returns its API. */
     const signal = (install: (fire: () => void) => void): ((cb: () => void) => () => void) => {
         let subs: (() => void)[] = [];
         install(() => { for (const cb of subs) cb(); });
@@ -536,23 +464,13 @@ function hostLifecycle(
     };
 }
 
-/** Where storage lands when the host has no native key-value store. */
 const STORAGE_FILE = 'estella-storage.json';
 
 /**
- * Key-value storage, best available: the host's own store, else a JSON file in
- * its durable directory, else memory for the session. The API is synchronous
- * (localStorage's shape), so the file variant keeps the map in memory and writes
- * through on every mutation — storage holds saves and settings, not bulk data.
- *
- * The file is WRITTEN to the DATA store, never the cache. An older host that binds
- * only the cache pair still persists through it, because a cache that usually
- * survives beats losing the save at every exit — but it is the wrong directory on
- * any platform that reclaims one, so say so once rather than let a player find out.
- *
- * It is READ from the cache too, once, when the durable store has nothing: builds
- * before the split wrote every save there, and a player updating across it would
- * otherwise open the game to a blank profile.
+ * The host's own store, else a JSON file written through on every mutation (saves
+ * and settings, not bulk data), else memory. The file goes to the durable store; a
+ * host with only the cache pair uses that, with a warning. An empty durable store
+ * adopts a save that older builds left in the cache.
  */
 function hostStorage(bindings: NativeHostBindings): Pick<
     NativeBridge, 'getStorageItem' | 'setStorageItem' | 'removeStorageItem' | 'storageKeys'
@@ -573,7 +491,6 @@ function hostStorage(bindings: NativeHostBindings): Pick<
 
     const entries = new Map<string, string>();
     const persistent = typeof read === 'function' && typeof write === 'function';
-    /** Read a stored blob into `entries`. False when it was not readable. */
     const adopt = (bytes: ArrayBuffer): boolean => {
         try {
             for (const [k, v] of Object.entries(JSON.parse(new TextDecoder().decode(bytes)) as Record<string, string>)) {
@@ -586,7 +503,7 @@ function hostStorage(bindings: NativeHostBindings): Pick<
         }
     };
 
-    /** The save came from the cache directory and owes the durable one a copy. */
+    /** The save came from the cache and owes the durable store a copy. */
     let inherited = false;
     if (!persistent) {
         log.warn('native', 'host has no storage or file bindings — saves last only for this session');
@@ -598,12 +515,8 @@ function hostStorage(bindings: NativeHostBindings): Pick<
         if (own) {
             adopt(own);
         } else if (durable) {
-            // Nothing in the durable store. Either nothing was ever saved, in which
-            // case the cache holds nothing either — or the player updated from a
-            // build that knew only the cache directory, and their save is the file
-            // sitting in it. Not looking there is indistinguishable from having
-            // deleted it, and it would happen on exactly the version that claims to
-            // have made saves safe.
+            // A player updating from a build that knew only the cache directory has
+            // their save there; not looking would be the same as deleting it.
             const previous = bindings.es_readCacheFile?.(STORAGE_FILE) ?? null;
             if (previous && adopt(previous) && entries.size > 0) {
                 inherited = true;
@@ -620,9 +533,7 @@ function hostStorage(bindings: NativeHostBindings): Pick<
         }
         failing = !stored;
     };
-    // Write an inherited save through now rather than at the next mutation: the
-    // cache copy is never read again, and the directory it is in is the one the
-    // platform is allowed to empty.
+    // Now, not at the next mutation: the cache copy is never read again and may be emptied.
     if (inherited) flush();
     return {
         getStorageItem: (key) => entries.get(key) ?? null,

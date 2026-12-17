@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  minigameEntry.ts — what every mini-game family entry does before it hands the SDK over.
+ * @file    minigameEntry.ts
+ * @brief   Setup every mini-game family entry runs before handing the SDK over.
  *
- * A CALL, for the reason wechatEntry is one: as module side effects in the shared base
- * these are dropped from a lean entry. No platform is set here — the game names its host
- * with installMiniGamePlatform(profile) at boot.
+ * A call, not module side effects, which a lean entry would drop. The game names its
+ * host platform at boot with installMiniGamePlatform(profile).
  */
 import { ensureBuiltinComponentsRegistered, markEngineComponentBaseline } from '../ecs/component';
 import { ensureBuiltinAiRegistrations } from '../ai/builtins';

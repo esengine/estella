@@ -4,37 +4,26 @@
  * @file    sense.ts
  * @brief   Line-of-sight / field-of-view sensing — pure geometry, unit-testable.
  *
- * `senseTarget` combines a range check, a cone (field-of-view) check, and an
- * optional occlusion callback (`isBlocked`, backed by a physics raycast in the
- * engine, a fake in tests) so the core stays free of any physics/wasm type. The
- * engine's perception system writes the result to a `Perception` component that
- * FSM conditions / BT leaves read via `ctx.get(Perception)`.
- *
- * Three-dimensional, with the flat case as its degenerate: a cone measured in
- * x and y sees through floors, and a scene the renderer and the solver both
- * treat as spatial has floors.
+ * Occlusion is a callback so the core stays free of physics types. Sensing is 3D with the flat case as its
+ * degenerate: a cone measured in x and y sees through floors.
  */
 import type { Quat, Vec3 } from '../../types';
 import { q } from '../../math/quat';
 
 export interface SenseResult {
-    /** Target is within range, inside the cone, and not occluded. */
     visible: boolean;
-    /** Distance to the target (always set, even when not visible). */
+    /** Set even when not visible. */
     distance: number;
     /** Unit direction observer→target, or zero when not visible. */
     dir: Vec3;
 }
 
 /**
- * Which of an entity's own axes its sensing cone points down. `x` is where a flat
- * scene's characters face (unrotated = screen-right); `-z` is where an imported
- * model faces, the convention the camera and lights use. Two conventions in one
- * engine, neither derivable from the other — the entity says which it means.
+ * The entity's own axis its sensing cone points down: `x` is where a flat scene's characters face (screen-right);
+ * `-z` is where an imported model, the camera and lights face. Neither derives from the other.
  */
 export type FacingAxis = 'x' | '-z';
 
-/** The world direction an entity with rotation `rot` faces along `axis`. */
 export function facingFromRotation(rot: Quat, axis: FacingAxis = 'x'): Vec3 {
     return q.rotate(rot, axis === 'x' ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: -1 });
 }
@@ -51,10 +40,8 @@ export function normalizeAngle(a: number): number {
 const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
 
 /**
- * Sense `target` from `observer`, which faces along `facing` (need not be unit).
- * `halfFov` is half the field-of-view in radians (≥ π means omnidirectional).
- * `isBlocked(from, to)` returns true when the line of sight is occluded. An
- * observer standing on the target is visible.
+ * `facing` need not be unit. `halfFov` is in radians; ≥ π means omnidirectional. An observer standing on the
+ * target sees it.
  */
 export function senseTarget(
     observer: Vec3, facing: Vec3,
@@ -71,10 +58,9 @@ export function senseTarget(
     const miss: SenseResult = { visible: false, distance: dist, dir: ZERO };
     if (dist > range) return miss;
     if (halfFov < Math.PI) {
-        // The cone as a dot product rather than an angle difference: the same
-        // test where both lie in a plane, and the only one that survives leaving it.
+        // A dot product rather than an angle difference, which only works in a plane.
         const fl = Math.sqrt(facing.x * facing.x + facing.y * facing.y + facing.z * facing.z);
-        if (fl === 0) return miss; // a cone with no axis points nowhere
+        if (fl === 0) return miss;
         const cos = (dx * facing.x + dy * facing.y + dz * facing.z) / (dist * fl);
         if (cos < Math.cos(halfFov)) return miss;
     }

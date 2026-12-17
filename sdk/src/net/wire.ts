@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    wire.ts
- * @brief   The two ways a NetChannel's control messages travel — the JSON text
- *          envelope and the protobuf binary envelope — and the codec a payload
- *          brings so it can travel either way.
+ * @brief   NetChannel's JSON and protobuf control envelopes, and the payload codec.
  *
  * The binary envelope is one fixed message, so the channel never needs to know a
  * game's types: it moves `payload` bytes the contract's codec made.

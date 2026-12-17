@@ -4,9 +4,7 @@
  * @file    Blackboard.ts
  * @brief   Per-agent key/value context + one-shot event triggers.
  *
- * The shared data plane for the AI layer: FSM guards and BT conditions read it,
- * actions write it, game code seeds it. Triggers are edge events:
- * fired once, consumed by the transition that takes them.
+ * Triggers are edge events: fired once, consumed by the transition that takes them.
  */
 
 import type { CompareOp, BlackboardGuard } from './types';
@@ -31,7 +29,7 @@ export class Blackboard {
         this.data.delete(key);
     }
 
-    /** Fire a one-shot event; a transition keyed on it becomes enabled until taken. */
+    /** A transition keyed on the trigger stays enabled until taken. */
     fire(trigger: string): void {
         this.triggers.add(trigger);
     }
@@ -44,13 +42,12 @@ export class Blackboard {
         this.triggers.delete(trigger);
     }
 
-    /** Drop all pending triggers (e.g. on reset). */
     clearTriggers(): void {
         this.triggers.clear();
     }
 }
 
-/** Evaluate one guard against the blackboard. Missing keys compare as undefined. */
+/** Missing keys compare as undefined. */
 export function evalGuard(bb: Blackboard, guard: BlackboardGuard): boolean {
     const actual = bb.get(guard.key);
     switch (guard.op) {
@@ -66,7 +63,6 @@ export function evalGuard(bb: Blackboard, guard: BlackboardGuard): boolean {
     }
 }
 
-/** True when every guard passes (empty set → vacuously true). */
 export function evalGuards(bb: Blackboard, guards: BlackboardGuard | BlackboardGuard[]): boolean {
     if (Array.isArray(guards)) {
         for (const g of guards) if (!evalGuard(bb, g)) return false;

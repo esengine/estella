@@ -4,21 +4,10 @@
  * @file    animatorIK.ts
  * @brief   Bending the posed skeleton to reach something the clips did not know about.
  *
- * @details Three decisions shape this.
- *
- *          IK belongs to the CONTROLLER, not to a layer. A layer answers "who is
- *          speaking"; IK is the constraint reality puts on what was said — a foot
- *          belongs on the ground whichever layer decided how the leg swings — so
- *          it runs once, on the stack's answer, rather than once per layer.
- *
- *          It solves in the RIG's own space, reading the pose this frame just
- *          stated. `Transform.worldPosition` is last frame's, computed before the
- *          animator wrote anything, so a solver reading it plants the foot against
- *          a character that has already moved on.
- *
- *          The chain is derived from the tip. A two-bone solve is BY DEFINITION
- *          the tip and the two joints above it, so naming three would be three
- *          chances to name them inconsistently.
+ * Solves in the rig's own space from the pose this frame stated:
+ * `Transform.worldPosition` is last frame's and would plant feet against a
+ * character that has moved on. A two-bone chain is derived from its tip, so it
+ * cannot be named inconsistently.
  */
 
 import type { Entity } from '../types';
@@ -32,82 +21,75 @@ import type { Pose } from './pose';
 import type { MotionParams } from './motion';
 import { v3 } from '../math/vec3';
 
-/** What an IK constraint does to the joint it names. */
 export type AnimatorIKKind = 'two-bone' | 'look-at' | 'foot-plant' | 'stride-warp' | 'orientation-warp';
 
 export interface AnimatorIK {
     kind: AnimatorIKKind;
-    /** The joint the chain ends at, by the childPath a clip names it with. */
+    /** The joint the chain ends at, by childPath. */
     tip: string;
-    /** What it should reach, or look at, named the same way. */
     target: string;
     /** 0 leaves the pose alone, 1 puts the tip on the target. */
     weight?: number;
-    /** A float parameter scaling `weight` — how a game fades a constraint in. */
+    /** Float parameter scaling `weight`, to fade a constraint in. */
     parameter?: string;
     /** two-bone: a joint the middle one bends towards. Absent keeps its own bend. */
     pole?: string;
-    /** look-at: the tip's own axis that ends up pointing at the target. */
+    /** look-at: the tip's axis that points at the target. */
     axis?: 'x' | 'y' | 'z';
-    /** foot-plant: a joint lowered so the leg reaching the lowest foot still can: the hips. */
+    /** foot-plant: lowered (the hips) so the leg reaching the lowest foot still can. */
     pelvis?: string;
-    /** foot-plant: lay the foot along the slope under it. Default true. */
+    /** foot-plant: lay the foot along the slope. Default true. */
     align?: boolean;
-    /** foot-plant: how far up and down to look for ground, in the rig's units. Default the leg's length. */
+    /** foot-plant: ground search distance up and down, in rig units. Default the leg's length. */
     reach?: number;
-    /** foot-plant: seconds to settle on a new height, so a step onto a kerb is not a jump. Default 0.06. */
+    /** foot-plant: seconds to settle on a new height, so a kerb is not a jump. Default 0.06. */
     smooth?: number;
-    /** foot-plant: the physics layers that count as ground. Default all of them. */
+    /** foot-plant: physics layers that count as ground. Default all. */
     layers?: number;
     /**
-     * orientation-warp: the joints above the hips that turn back by as much as the hips turn, shared out among them in
-     * order, so the chest still faces the way the character does. The `tip` is the hips.
+     * orientation-warp: joints above the hips (the `tip`) that turn back by the
+     * hips' turn, shared out in order, so the chest keeps facing forward.
      */
     spine?: string[];
-    /** orientation-warp: the most the hips are turned, degrees either way. Default 90. */
+    /** orientation-warp: degrees either way. Default 90. */
     maxAngle?: number;
     /**
-     * stride-warp, orientation-warp: seconds the measured speed ratio and turn are eased over, so one jolted frame does
-     * not throw the legs. The first warp that states it sets it for both. Default 0.1.
+     * stride-warp, orientation-warp: seconds the measured ratio and turn ease over.
+     * The first warp that states it sets it for both. Default 0.1.
      */
     ease?: number;
-    /** stride-warp: the shortest a stride is drawn in to, as a share of the clip's. Default 0.5. */
+    /** stride-warp: shortest stride as a share of the clip's. Default 0.5. */
     minStride?: number;
-    /** stride-warp: the longest a stride is let out to, as a share of the clip's. Default 1.6. */
+    /** stride-warp: longest stride as a share of the clip's. Default 1.6. */
     maxStride?: number;
 }
 
-/** What is under a point, in the world. */
 export interface GroundHit {
     y: number;
     normal: Vec3;
 }
 
 /**
- * Asks what ground lies below `origin`, within `drop`. Injected rather than imported:
- * the animation core runs in a game with no physics at all, and with no probe a
- * foot-plant simply leaves the clip's feet where they are.
+ * Ground below `origin` within `drop`. Injected, since a game may have no physics;
+ * without one a foot-plant leaves the clip's feet alone.
  */
 export type GroundProbe = (origin: Vec3, drop: number, layers: number) => GroundHit | null;
 
-/** What a frame's foot-plants need beyond the pose: the probe, the step, and where each foot had settled. */
 export interface GroundContext {
     probe: GroundProbe | null;
     dt: number;
+    /** Where each foot had settled. */
     memory: Map<string, { lift: number; normal: Vec3 }>;
     /** Each joint a foot-plant moves, as it stood before the first one did. */
     rest?: Map<Entity, { position: Vec3; rotation: Quat }>;
-    /**
-     * How the character's speed over the ground compares with the speed its motion travels (1 = the clip's own), and
-     * which way it went, in the world. What a stride warp fits the legs to; the animator measures it.
-     */
+    /** Ground speed over the motion's speed (1 = the clip's own) and world heading, measured by the animator. */
     stride?: { ratio: number; direction: Vec3; angle?: number };
 }
 
 interface Vec3 { x: number; y: number; z: number }
 interface Quat { w: number; x: number; y: number; z: number }
 
-/** A joint placed in the rig's space, with the parent rotation that put it there. */
+/** In the rig's space. */
 interface Placed {
     position: Vec3;
     rotation: Quat;
@@ -120,8 +102,7 @@ const AXIS: Record<'x' | 'y' | 'z', Vec3> = {
 
 const { add, sub, len, cross, dot, scale } = v3;
 
-/** Any direction perpendicular to `v`. Seeded off the component `v` leans on
- *  LEAST, so the cross never collapses. */
+/** Seeded off `v`'s smallest component so the cross never collapses. */
 function perpendicular(v: Vec3): Vec3 {
     const seed = Math.abs(v.x) < Math.abs(v.y) && Math.abs(v.x) < Math.abs(v.z)
         ? AXIS.x
@@ -129,26 +110,20 @@ function perpendicular(v: Vec3): Vec3 {
     return cross(v, seed);
 }
 
-/** The angle between two vectors, clamped out of the range acos rejects. */
 function angleBetween(a: Vec3, b: Vec3): number {
     const d = len(a) * len(b);
     if (d < 1e-9) return 0;
     return Math.acos(Math.min(1, Math.max(-1, dot(a, b) / d)));
 }
 
-/**
- * A joint's local transform THIS frame: what the pose stated, or what the world
- * holds where no motion touched it. Reading the world alone would use values the
- * layers have already replaced.
- */
+/** This frame's local transform: the pose's, else the world's where no motion touched it. */
 function localOf(world: World, pose: Pose, entity: Entity): TransformData | null {
     const track = pose.findTrack(entity, Transform);
     if (track?.def === Transform) return track.data as unknown as TransformData;
     return world.has(entity, Transform) ? world.get(entity, Transform) as TransformData : null;
 }
 
-/** The joints from `rigRoot` down to `joint`, `rigRoot` excluded. Null when the
- *  joint is not under the rig at all. */
+/** `rigRoot` excluded; null when the joint is not under the rig. */
 function chainTo(world: World, rigRoot: Entity, joint: Entity): Entity[] | null {
     const up: Entity[] = [];
     let at = joint;
@@ -167,11 +142,7 @@ function parentOf(world: World, entity: Entity): Entity | null {
     return data && typeof data.entity === 'number' ? data.entity as Entity : null;
 }
 
-/**
- * Place `joint` in the rig's space by composing the pose down the chain. Rotation
- * only — a rig scaled per joint is a different problem, and silently folding a
- * scale in here would answer it wrongly rather than not at all.
- */
+/** Composes the pose down the chain, ignoring per-joint scale. */
 function place(world: World, pose: Pose, rigRoot: Entity, joint: Entity): Placed | null {
     const chain = chainTo(world, rigRoot, joint);
     if (!chain) return null;
@@ -188,7 +159,6 @@ function place(world: World, pose: Pose, rigRoot: Entity, joint: Entity): Placed
     return { position, rotation, parentRotation };
 }
 
-/** How much of this constraint applies, the parameter scaling what was authored. */
 function weightOf(ik: AnimatorIK, params: MotionParams): number {
     const authored = ik.weight ?? 1;
     const scale = ik.parameter ? Number(params[ik.parameter] ?? 0) : 1;
@@ -196,10 +166,8 @@ function weightOf(ik: AnimatorIK, params: MotionParams): number {
 }
 
 /**
- * Move `joint`'s LOCAL rotation `weight` of the way to what the solve wants. The
- * weight is a share of the answer, exactly as a layer's is — not a share of a
- * correction applied joint by joint, which compounds down a chain and leaves a
- * half-weight limb in a pose no solve ever produced.
+ * Lean the local rotation `weight` of the way to the solved one: a share of the
+ * answer, not of a per-joint correction, which would compound down the chain.
  */
 function leanJoint(
     world: World, pose: Pose, joint: Entity,
@@ -219,8 +187,6 @@ function leanJoint(
     return q.normalize(q.mul(parentRotation, blended));
 }
 
-/** `v` with everything along `axis` taken out — the part of it that is a
- *  direction the limb can actually bend towards. */
 function orthogonal(v: Vec3, axis: Vec3): Vec3 {
     const k = dot(v, axis);
     return { x: v.x - axis.x * k, y: v.y - axis.y * k, z: v.z - axis.z * k };
@@ -233,10 +199,9 @@ const normalized = (v: Vec3): Vec3 => {
 
 
 /**
- * Two-bone IK — the tip and the two joints above it — CONSTRUCTED, not corrected.
- * The elbow lies on a circle about the root-to-target line; the law of cosines
- * fixes where along it and how far off, and the pole picks the point. Nudging by
- * angle differences cannot reach the circle's far side: the axis lies along a bone.
+ * Constructed, not iterated: the law of cosines places the elbow on a circle
+ * about the root-to-target line and the pole picks the point. Nudging by angle
+ * differences cannot reach the circle's far side.
  */
 function solveTwoBone(
     world: World, pose: Pose, rigRoot: Entity, ik: AnimatorIK, weight: number,
@@ -250,7 +215,7 @@ function solveTwoBone(
     return bendChain(world, pose, rigRoot, tip, pTarget.position, ik, weight, resolveJoint) !== null;
 }
 
-/** The chain above `tip` bent to put it at `goal`, in the rig's space. Answers the rotation the tip's parent ends at, or null when there is no chain. */
+/** Bends the two joints above `tip` to put it at `goal`; answers the parent's final rotation, or null without a chain. */
 function bendChain(
     world: World, pose: Pose, rigRoot: Entity, tip: Entity, goal: Vec3, ik: AnimatorIK, weight: number,
     resolveJoint: JointResolver,
@@ -273,9 +238,7 @@ function bendChain(
     const c = Math.min(Math.max(len(reach), Math.abs(a - b) + 1e-5), a + b - 1e-5);
     const along = normalized(reach);
 
-    // Which way the elbow leaves the line. A pole names it; without one the limb
-    // keeps the bend it already has; and a limb that is dead straight has no bend
-    // to keep, so any direction off the line will do.
+    // The pole, else the current bend, else any direction for a straight limb.
     const pole = ik.pole ? resolveJoint(rigRoot, ik.pole) : null;
     const poleAt = pole === null ? null : place(world, pose, rigRoot, pole);
     const bendTowards = pickBend(along, [
@@ -283,7 +246,6 @@ function bendChain(
         orthogonal(upper, along),
     ]);
 
-    // The triangle: how far along the line the elbow sits, and how far off it.
     const cosRoot = Math.min(1, Math.max(-1, (a * a + c * c - b * b) / (2 * a * c)));
     const newMid = add(pRoot.position,
                        add(scale(along, a * cosRoot),
@@ -292,8 +254,7 @@ function bendChain(
 
     const rootWanted = q.normalize(q.mul(
         q.rotationTo(upper, sub(newMid, pRoot.position)), pRoot.rotation));
-    // The lower bone as the root's new orientation leaves it, before the elbow
-    // turns: measured in the frame the mid joint will actually be in.
+    // The lower bone as the root's new turn carries it, before the elbow turns.
     const carried = q.normalize(q.mul(rootWanted, q.conjugate(pRoot.rotation)));
     const midWanted = q.normalize(q.mul(
         q.rotationTo(q.rotate(carried, lower), sub(newTip, newMid)),
@@ -303,7 +264,6 @@ function bendChain(
     return leanJoint(world, pose, mid, rootActual, midWanted, weight);
 }
 
-/** The first direction that leaves the line; any will do for a straight limb. */
 function pickBend(along: Vec3, candidates: (Vec3 | null)[]): Vec3 {
     for (const c of candidates) {
         if (c && len(c) > 1e-6) return normalized(c);
@@ -311,7 +271,6 @@ function pickBend(along: Vec3, candidates: (Vec3 | null)[]): Vec3 {
     return normalized(perpendicular(along));
 }
 
-/** Look-at: the tip turns so its own `axis` points at the target. */
 function solveLookAt(
     world: World, pose: Pose, rigRoot: Entity, ik: AnimatorIK, weight: number,
     resolveJoint: JointResolver,
@@ -331,11 +290,11 @@ function solveLookAt(
     return true;
 }
 
-/** The steepest a foot is laid over, whatever is under it: past this it is a wall, or a ray that found the wrong thing. */
+/** Steeper ground is a wall, or a ray that hit the wrong thing. */
 const MAX_FOOT_TILT = Math.PI / 4;
 const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
-/** Where the rig stands in the world. A root with no parent is read from what it says this frame, not the record of the last. */
+/** A root with no parent is read from this frame's values, not last frame's world record. */
 function rigFrame(world: World, rigRoot: Entity): { p: Vec3; r: Quat; s: Vec3 } {
     const t = world.get(rigRoot, Transform) as TransformData;
     return parentOf(world, rigRoot) === null
@@ -344,10 +303,9 @@ function rigFrame(world: World, rigRoot: Entity): { p: Vec3; r: Quat; s: Vec3 } 
 }
 
 /**
- * Feet on the ground the clip did not know about. The clip's height above the rig's
- * floor is kept, so a lifted foot stays lifted, and the floor under each foot is
- * moved to where the ground really is. Every foot is measured first, because the
- * pelvis has to drop for the lowest of them before any leg is solved.
+ * Moves the rig's floor under each foot to the real ground, keeping the clip's
+ * height above it so a lifted foot stays lifted. All feet are measured first,
+ * since the pelvis drops for the lowest before any leg is solved.
  */
 function plantFeet(
     world: World, pose: Pose, rigRoot: Entity, feet: readonly { ik: AnimatorIK; weight: number }[],
@@ -360,8 +318,8 @@ function plantFeet(
         const l = q.rotate(inverse, sub(v, frame.p));
         return { x: l.x / frame.s.x, y: l.y / frame.s.y, z: l.z / frame.s.z };
     };
-    // A joint no clip keys keeps what was last written to it, which here is last frame's solve: measured as the
-    // clip's foot, that would read the lift as already done and take it off again, every other frame.
+    // A joint no clip keys still holds last frame's solve; measuring that as the clip's
+    // foot would undo the lift every other frame, so restore the rest pose first.
     const rest = ground.rest ??= new Map();
     const unbend = (joint: Entity | null): void => {
         if (joint === null) return;
@@ -403,7 +361,6 @@ function plantFeet(
         let wantedLift = 0;
         let wantedNormal = UP;
         if (hit) {
-            // The same spot with the floor moved: its height above the floor kept, its place over the ground unchanged.
             const landed = toRig({ x: foot.x, y: hit.y + pTip.position.y * frame.s.y, z: foot.z });
             wantedLift = landed.y - pTip.position.y;
             wantedNormal = q.rotate(inverse, hit.normal);
@@ -418,7 +375,7 @@ function plantFeet(
         planted.push({ ik, weight, tip, at: pTip.position, rotation: pTip.rotation, lift, normal });
     }
 
-    // Each pelvis drops for the lowest foot under it, and only down: on rising ground the knees take it.
+    // A pelvis only drops; on rising ground the knees take it.
     const drops = new Map<string, number>();
     for (const f of planted) {
         if (!f.ik.pelvis) continue;
@@ -435,7 +392,7 @@ function plantFeet(
     }
 
     for (const f of planted) {
-        // From where the clip had it, not where the dropped pelvis has carried it to.
+        // From the clip's foot, not where the dropped pelvis carried it.
         const goal = { x: f.at.x, y: f.at.y + f.lift, z: f.at.z };
         const carrier = bendChain(world, pose, rigRoot, f.tip, goal, f.ik, f.weight, resolveJoint);
         if (!carrier || f.ik.align === false) continue;
@@ -448,11 +405,9 @@ function plantFeet(
 const yawTurn = (angle: number): Quat => ({ w: Math.cos(angle / 2), x: 0, y: Math.sin(angle / 2), z: 0 });
 
 /**
- * Strides fitted to the speed the character is going. A clip's feet cover the ground at the clip's own speed, and a
- * character moved by its controller goes faster or slower than that while it speeds up, slows down and blends between
- * gaits; its feet slide by the difference. This draws each foot in or lets it out along the way the character is
- * going, about the hip, by how the two speeds compare, and the leg bends to reach. The foot keeps its height and the
- * way it faces, so a heel still rolls and a foot-plant still has its say after.
+ * Fits strides to the character's real speed so the feet do not slide: each foot
+ * is drawn in or let out from the hip along the heading by the speed ratio. It
+ * keeps its height and facing, so a foot-plant still applies after.
  */
 function warpStrides(
     world: World, pose: Pose, rigRoot: Entity, feet: readonly { ik: AnimatorIK; weight: number }[],
@@ -473,7 +428,7 @@ function warpStrides(
         const pTip = place(world, pose, rigRoot, tip);
         const pHip = hip === null ? null : place(world, pose, rigRoot, hip);
         if (!pTip || !pHip) continue;
-        // How far ahead of the hip the clip has the foot, along the way the character is going: that is what scales.
+        // The foot's lead over the hip along the heading is what scales.
         const ahead = (pTip.position.x - pHip.position.x) * along.x + (pTip.position.z - pHip.position.z) * along.z;
         const goal = add(pTip.position, scale(along, ahead * (ratio - 1)));
         const carrier = bendChain(world, pose, rigRoot, tip, goal, ik, weight, resolveJoint);
@@ -482,10 +437,9 @@ function warpStrides(
 }
 
 /**
- * Legs turned to the way the character is going. A clip runs straight ahead; a character moved by its controller goes
- * off at an angle to that while it turns, and with the legs still running ahead the feet slide sideways. This turns the
- * hips about up by that angle, so the legs run the way it goes, and turns the spine back by as much, shared out joint by
- * joint, so the chest keeps facing where the character faces.
+ * Turns the hips about up toward the real heading so the legs do not slide
+ * sideways, and turns the spine back by as much, joint by joint, so the chest
+ * keeps facing where the character faces.
  */
 function warpOrientation(
     world: World, pose: Pose, rigRoot: Entity, warps: readonly { ik: AnimatorIK; weight: number }[],
@@ -512,10 +466,9 @@ function warpOrientation(
 }
 
 /**
- * Apply every constraint to the stack's answer, in the order they are declared:
- * one can move a joint another then reads, and an author who wrote them in an
- * order meant it. Foot-plants go first, together: where the feet land moves the
- * body the others are measured from.
+ * Orientation warps, stride warps and foot-plants run first, as groups, since
+ * they move the body the rest are measured from; the others then run in
+ * declared order.
  */
 export function solveAnimatorIK(
     world: World, rigRoot: Entity, pose: Pose,
@@ -523,7 +476,6 @@ export function solveAnimatorIK(
     resolveJoint: JointResolver = (root, path) => resolveChildEntity(world, root, path),
     ground?: GroundContext,
 ): void {
-    // The legs turned to the way it goes first, then their strides along it, then the feet set on the ground.
     if (ground?.stride?.angle) {
         const warps = constraints.filter((ik) => ik.kind === 'orientation-warp')
             .map((ik) => ({ ik, weight: weightOf(ik, params) })).filter((f) => f.weight > 0);

@@ -4,11 +4,8 @@
  * @file    animatorMask.ts
  * @brief   The part of a rig a layer is allowed to write.
  *
- * @details A mask needs no vocabulary of its own: a rig's joints ARE its entity
- *          hierarchy, and a clip already names what it animates by `childPath`.
- *          So a mask is a set of those same paths, each standing for the subtree
- *          under it — and it is resolved against the entity being animated,
- *          because the same controller drives rigs that are not the same objects.
+ * A mask is a set of `childPath`s, each standing for its subtree, resolved against the animated entity since one
+ * controller drives many rigs.
  */
 
 import type { Entity } from '../types';
@@ -18,22 +15,18 @@ import type { JointResolver } from './animatorAvatar';
 import type { PoseTrack } from './pose';
 import type { LayerReach } from './layerStack';
 
-/** Which subtrees of the animated entity a layer may write. */
 export interface AnimatorMask {
     /**
-     * Each names a subtree by `childPath`, its own root included; the empty path
-     * is the whole rig, and no paths admits nothing — a layer switched off, which
-     * having no mask at all does not mean. Named the CLIP's way like everything
-     * a controller says, and translated by the rig's avatar.
+     * Subtree roots, included. The empty path is the whole rig; no paths admits
+     * nothing, unlike having no mask. Named the clip's way and translated by the
+     * rig's avatar.
      */
     paths: string[];
 }
 
 /**
- * One layer's resolved mask, reused across frames. Re-resolved each time rather
- * than cached against the hierarchy: a rig gains and loses entities while it
- * plays, and a mask that went stale would silently start writing a joint the
- * author excluded.
+ * Re-resolved every frame, not cached: a rig gains and loses entities while it
+ * plays, and a stale mask would write a joint the author excluded.
  */
 export class MaskReach implements LayerReach {
     private readonly admitted_ = new Set<Entity>();

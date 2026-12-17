@@ -2,22 +2,16 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    interpolation.ts
- * @brief   Snapshot interpolation for NetGhost state. Delta frames land as
- *          per-field time series (sparse deltas need no full-snapshot
- *          reconstruction — a field simply has samples at the ticks it
- *          changed); the render clock trails the newest server tick by a
- *          fixed delay and samples each series there, so motion stays smooth
- *          across frame-rate mismatch and delivery jitter. Continuous values
- *          lerp (f32 scalars, f32 leaves of vectors, quats via nlerp);
- *          discrete values hold until their sample time passes.
+ * @brief   Snapshot interpolation for NetGhost state.
+ *
+ * Deltas land as per-field time series, so no full snapshot is rebuilt. f32
+ * values lerp (quats via nlerp); discrete values hold until their sample time passes.
  */
 import type { FieldShape } from './codec';
 import { lerp } from '../../math/scalar';
 
-// Render-clock soft-sync decay, per server tick. Chosen so that at ~1 tick/frame
-// (a 60 fps client on a 60 Hz sim) one frame bends ~10% toward the target; the
-// exponential form keeps that jitter tolerance frame-rate-independent (a 120 fps
-// client applies half as much twice, not twice as much).
+// Render-clock soft-sync decay per server tick: at one tick a frame the clock bends ~10% toward the target, and the
+// exponential form keeps that independent of frame rate (120 fps applies half as much twice).
 const RENDER_SYNC_RATE = -Math.log(0.9); // ≈ 0.10536
 
 interface Sample {
@@ -170,9 +164,7 @@ export class InterpolationState {
             this.renderTime_ = target;
         } else {
             this.renderTime_ += deltaTicks;
-            // Soft-sync toward the target so late/early bursts bend the clock —
-            // exponential in deltaTicks so the pull-per-frame doesn't scale with the
-            // client's frame rate (a fixed 0.1 per advance() made 120 fps sync 2× harder).
+            // Soft-sync toward the target, exponential in deltaTicks (see RENDER_SYNC_RATE).
             const k = 1 - Math.exp(-Math.max(deltaTicks, 0) * RENDER_SYNC_RATE);
             this.renderTime_ += (target - this.renderTime_) * k;
             // Never extrapolate past the newest data; never fall further than

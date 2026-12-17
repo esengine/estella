@@ -2,12 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ReplicationPlugin.ts
- * @brief   Replication as a normal plugin on the normal schedules — no second
- *          runtime (the defineBehavior/FSM/BT unification rule). The netcode
- *          shares the physics cadence: FixedPreUpdate applies received state,
- *          FixedPostUpdate samples + broadcasts. Role gating is a resource,
- *          not an environment flag: everything no-ops while NetRole stays
- *          'offline', so the plugin is safe to install unconditionally.
+ * @brief   Replication as a normal plugin on the fixed schedules.
+ *
+ * FixedPreUpdate applies received state; FixedPostUpdate samples and sends.
+ * Everything no-ops while NetRole stays 'offline', so it is safe to install
+ * unconditionally.
  */
 import type { App, Plugin } from '../../app/app';
 import { defineSystem, Schedule } from '../../ecs/system';
@@ -47,13 +46,9 @@ export class NetSession {
         return this.server_;
     }
 
-    /** Become a replica: handshake over the given transport. The role commits
-     *  SYNCHRONOUSLY — from this call on, the session never simulates as the
-     *  authority, even while the handshake is still in flight. (A role that
-     *  only flipped on completion let authority-gated systems run for the
-     *  first few ticks of a client realm and spawn local state that then
-     *  lingered beside the replicated ghosts.) A failed handshake reverts to
-     *  offline. */
+    /** Become a replica: handshake over the given transport. The role commits synchronously, so
+     *  authority-gated systems never run (and spawn stray local state) while the handshake is in
+     *  flight. A failed handshake reverts to offline. */
     async connect(transport: ReliableOrderedTransport, options?: ReplicationClientOptions): Promise<ReplicationClient> {
         if (this.role_ !== 'offline') throw new Error(`[repl] session already ${this.role_}`);
         const client = new ReplicationClient(this.app_.world, options);

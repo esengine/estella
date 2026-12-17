@@ -4,18 +4,14 @@
  * @file    navTiles.ts
  * @brief   Navigation over a streamed world: one tile per grid square, baked from what is there, stitched into one mesh.
  *
- * @details A tile is baked over its square with a border thrown away after erosion (`BuildNavMeshOptions.border`), so its
- *          polygons stop exactly on the square's edges, where its neighbours' begin. Their vertices do not line up there - each
- *          side simplified its own outline - so stitching splits every edge on a shared border wherever the other side has a
- *          vertex, and joins the pieces that face each other at a height an agent can step between. Pieces that face the same
- *          polygon are joined back into one, so a doorway across a seam is one portal.
+ * Each side of a shared border simplified its own outline, so vertices do not line up there: stitching splits every
+ * border edge wherever the other side has a vertex and joins pieces that face each other within a step's height.
  */
 
 import { NavMesh } from './NavMesh';
 import { buildNavMesh, type BuildNavMeshOptions } from './navmesh/build';
 import type { Vec3 } from '../../types';
 
-/** A grid square of the world, in the ground plane. */
 export interface NavSquare {
     minX: number;
     minZ: number;
@@ -23,13 +19,11 @@ export interface NavSquare {
     maxZ: number;
 }
 
-/** Triangles for a box, as `collectNavGeometry` answers. */
 export type NavTileGeometry = (min: Vec3, max: Vec3) => { verts: Float32Array; indices: ArrayLike<number> };
 
 /**
- * Bake the tile over `square`, between heights `minY` and `maxY`. The voxel size is nudged so the square is a whole number of
- * voxels, and the field reaches a border past it on every side that is eroded with the rest and then thrown away: the tile's
- * polygons end on the square's edges, and a wall just past an edge still keeps an agent off it.
+ * The voxel size is nudged so the square is a whole number of voxels, and a border past it is eroded with the rest
+ * then thrown away: polygons end on the square's edges, and a wall just past an edge still keeps agents off it.
  */
 export function bakeNavTile(
     square: NavSquare, minY: number, maxY: number, geometry: NavTileGeometry,
@@ -46,7 +40,6 @@ export function bakeNavTile(
     return { mesh, ...square };
 }
 
-/** One baked tile and the square it covers. */
 export interface NavTile {
     mesh: NavMesh;
     minX: number;
@@ -55,13 +48,12 @@ export interface NavTile {
     maxZ: number;
 }
 
-/** A polygon edge lying on a tile's border, waiting to be joined across it. */
 interface BorderEdge {
     poly: number;
-    /** 'x' when the edge runs along a line of constant x (so its span is in z), 'z' for constant z. */
+    /** 'x' for a line of constant x (the span is in z), 'z' for constant z. */
     axis: 'x' | 'z';
     line: number;
-    /** Along the line: where the edge starts and ends, in the polygon's own winding. */
+    /** In the polygon's own winding. */
     s0: number;
     s1: number;
     y0: number;
@@ -71,16 +63,12 @@ interface BorderEdge {
 
 const EPS = 1e-3;
 
-/** The height of `e` at `s` along its line. */
 function heightAt(e: BorderEdge, s: number): number {
     const t = e.s1 === e.s0 ? 0 : (s - e.s0) / (e.s1 - e.s0);
     return e.y0 + (e.y1 - e.y0) * t;
 }
 
-/**
- * One mesh from `tiles`, joined across their shared borders. `climb` is how far apart in height two edges may be and still be
- * one way through: an agent's step.
- */
+/** `climb` is how far apart in height two edges may be and still join: an agent's step. */
 export function stitchNavTiles(tiles: readonly NavTile[], climb: number): NavMesh {
     const verts: number[] = [];
     const polys: number[][] = [];
@@ -112,7 +100,6 @@ export function stitchNavTiles(tiles: readonly NavTile[], climb: number): NavMes
         verticalReach = Math.max(verticalReach, m.verticalReach);
     }
 
-    // Every open edge lying on its tile's border, grouped by the line it lies on.
     const lines = new Map<string, BorderEdge[]>();
     const x = (v: number) => verts[v * 3]!, y = (v: number) => verts[v * 3 + 1]!, z = (v: number) => verts[v * 3 + 2]!;
     for (let p = 0; p < polys.length; p++) {
@@ -140,7 +127,6 @@ export function stitchNavTiles(tiles: readonly NavTile[], climb: number): NavMes
         }
     }
 
-    // For each border edge, the pieces it splits into and what each faces.
     const splits = new Map<number, Map<number, Array<{ s: number; y: number; nei: number }>>>();
     for (const group of lines.values()) {
         for (const e of group) {
@@ -148,7 +134,6 @@ export function stitchNavTiles(tiles: readonly NavTile[], climb: number): NavMes
             const facing = group.filter((f) => f.tile !== e.tile
                 && Math.min(hi, Math.max(f.s0, f.s1)) - Math.max(lo, Math.min(f.s0, f.s1)) > EPS);
             if (facing.length === 0) continue;
-            // Breakpoints: the other side's ends that fall inside this edge, walked in this edge's own direction.
             const cuts = new Set<number>([e.s0, e.s1]);
             for (const f of facing) for (const s of [f.s0, f.s1]) if (s > lo + EPS && s < hi - EPS) cuts.add(s);
             const ordered = [...cuts].sort((a, b) => (e.s1 >= e.s0 ? a - b : b - a));
@@ -158,7 +143,7 @@ export function stitchNavTiles(tiles: readonly NavTile[], climb: number): NavMes
                 const across = facing.find((f) => mid > Math.min(f.s0, f.s1) - EPS && mid < Math.max(f.s0, f.s1) + EPS
                     && Math.abs(heightAt(f, mid) - heightAt(e, mid)) <= climb);
                 const nei = across ? across.poly : -1;
-                // A piece facing what the previous one faced is the same portal, kept whole.
+                // A piece facing what the previous one faced is the same portal, so a doorway across a seam is one.
                 if (pieces.length > 0 && pieces[pieces.length - 1]!.nei === nei) continue;
                 pieces.push({ s: ordered[k]!, y: heightAt(e, ordered[k]!), nei });
             }
@@ -169,7 +154,6 @@ export function stitchNavTiles(tiles: readonly NavTile[], climb: number): NavMes
         }
     }
 
-    // Rebuild each split polygon: a border edge becomes its pieces, a new vertex where each piece after the first begins.
     for (const [p, byEdge] of splits) {
         const ring = polys[p]!, next = neis[p]!;
         const outRing: number[] = [], outNext: number[] = [];

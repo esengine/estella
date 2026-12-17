@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    install.ts
- * @brief   Bring up a mini-game platform from a profile: the boot polyfills the
- *          family needs, then the adapter.
- *
- *          This is the whole cost of a vendor the engine does not ship. A host
- *          whose global matches {@link MiniGameProfile.global} and that uses
- *          standard `WebAssembly` needs no code at all beyond the profile
- *          literal — WeChat's own binding (../wechat/index.ts) is this call plus
- *          its WXWebAssembly polyfill.
+ * @brief   Bring up a mini-game platform from a profile: boot polyfills, then the adapter.
  */
 import { setPlatform } from '../base';
 import { MiniGamePlatformAdapter } from './adapter';
@@ -21,14 +14,9 @@ import { log } from '../../util/logger';
 let installed: string | null = null;
 
 /**
- * Install `profile`'s platform as the process-wide one and return its adapter.
- *
- * `adapter` lets a vendor that already built one (to export it by name) install
- * THAT instance — the adapter holds per-host state (the filesystem manager, the
- * input bindings), so a second instance would split it.
- *
- * Polyfills are applied once per vendor: a game that boots twice (a devtools
- * reload) does not re-polyfill, but re-installs the platform.
+ * Pass `adapter` to install an instance a vendor already exports: it holds per-host
+ * state that a second instance would split. Polyfills apply once per vendor; a second
+ * boot (devtools reload) only re-installs the platform.
  */
 export function installMiniGamePlatform(
     profile: MiniGameProfile,
@@ -40,8 +28,7 @@ export function installMiniGamePlatform(
     }
     installed = profile.id;
 
-    // Mini-game hosts have no `performance`, no `fetch` and (on some vendors) no
-    // TextEncoder. The engine and emscripten glue expect all three.
+    // Hosts lack `performance`, `fetch` and sometimes TextEncoder; the emscripten glue needs all three.
     polyfillPerformance();
     polyfillFetch(profile.global);
     polyfillTextEncoder();

@@ -4,10 +4,8 @@
  * @file    platform/fontWeights.ts
  * @brief   The weights a font file can draw, read from its own tables.
  *
- * @details A variable font holds every weight from its lightest to its heaviest in one file (its `fvar` table has a `wght`
- *          axis). A browser draws such a face at the weight a Text asks only when the face was registered as covering that
- *          range; registered without one it is a face of weight 400, and a Text at 300 gets its default instance. A font of one
- *          weight is registered as it always was, so a bold asked of it is still made bold by the browser.
+ * A browser draws a variable font at the asked weight only when the face was registered
+ * with its `wght` range; otherwise it is a weight-400 face.
  */
 
 const tag = (v: DataView, at: number): string =>
@@ -42,13 +40,11 @@ function base128(v: DataView, at: number): [number, number] {
 const WOFF2_FVAR = 47;
 /** glyf and loca: the two tables whose transform version 0 is a transform. */
 const WOFF2_GLYF = 10, WOFF2_LOCA = 11;
-/** What a variable font is said to cover when its axis cannot be read (its tables are compressed): the whole CSS scale. */
+/** Assumed when the axis cannot be read (compressed tables): the whole CSS scale. */
 const WHOLE_SCALE: [number, number] = [1, 1000];
 
-/**
- * The weights a font file (TrueType, OpenType, WOFF or WOFF2) draws: its `wght` axis as [lightest, heaviest] when it is a variable
- * font, null for a font of one weight or bytes that are no font. Pure; reads the table directory only.
- */
+/** [lightest, heaviest] for a variable TrueType/OpenType/WOFF/WOFF2 font; null for a
+ *  single-weight font or non-font bytes. Reads the table directory only. */
 export function fontWeightRange(bytes: ArrayBuffer): [number, number] | null {
     try {
         const v = new DataView(bytes);

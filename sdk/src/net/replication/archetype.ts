@@ -2,15 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    archetype.ts
- * @brief   What a ghost is built from — the construction half of a spawn.
+ * @brief   What a ghost is built from: the construction half of a spawn.
  *
- *          A spawn answers three questions under three contracts: who this
- *          entity is on the wire, what the client is DECLARED to know about it,
- *          and what it takes for a proxy of it to exist at all. This is the
- *          third. The server sends a key, the client runs the builder
- *          registered under it, and what the authority happens to have on the
- *          entity — an AI blackboard, an unrevealed objective — is not part of
- *          the answer.
+ * The server sends a key and the client runs the builder registered under it,
+ * so what the authority happens to hold (an AI blackboard, a secret objective)
+ * never shapes the ghost.
  */
 import type { World } from '../../ecs/world';
 import type { Entity } from '../../types';
@@ -31,8 +27,7 @@ const archetypes = new Map<string, ReplicationArchetype>();
 /**
  * Declare how a ghost of `key` is built. The server names one per replicated
  * entity through `Replicated.archetype`, and a client that cannot resolve the
- * key refuses the spawn rather than building half of it. Synchronous in this
- * first form: a key resolving to a preloaded prefab is a later question.
+ * key refuses the spawn rather than building half of it. Builders are synchronous.
  *
  * @experimental
  */
@@ -49,8 +44,7 @@ export function getReplicationArchetype(key: string): ReplicationArchetype | und
     return archetypes.get(key);
 }
 
-/** @internal Drop every registration — a project reload, or one test's keys
- *  leaking into the next. */
+/** @internal Drop every registration (a project reload, or between tests). */
 export function clearReplicationArchetypes(): void {
     archetypes.clear();
 }

@@ -2,23 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    workers.ts
- * @brief   The engine's job workers on a mini-game host: one packaged worker file that carries every kind, and the factory that talks to it.
+ * @brief   Job workers on a mini-game host: one packaged worker file carrying every kind, and its factory.
  *
- * @details A mini-game host has workers, but not a browser's. A worker is a file in the package, under the directory `game.json` names
- *          (`"workers"`), started by path (`wx.createWorker`); a script's text cannot be one, and nothing may be evaluated. At most ONE may
- *          exist at a time. Its global is `worker` (`worker.onMessage`, `worker.postMessage`), there is no `self`, and before base library
- *          2.20.2 a message could only be a plain key-value object (no ArrayBuffer), so older hosts get no workers at all.
- *          (developers.weixin.qq.com/minigame/dev/api/worker/wx.createWorker.html, .../Worker.postMessage.html)
- *
- *          So the export writes one file, {@link miniGameWorkerFile}, holding each worker script the content needs, each run against a
- *          `self` of its own; and {@link miniGameWorkerFactory} starts that one worker and gives every pool its own channel through it,
- *          the jobs layer seeing a worker per pool. Every message is an envelope `{ __es: name, c: channel, d: message }`: the name says
- *          which script, the channel which pool (two pools of one script must not read each other's answers).
- *
- *          The worker can be taken by the system (an experimental worker on iOS under memory pressure): every pool is then told its worker
- *          failed, and the jobs layer does their jobs on the main thread, in turns of the frame's budget, from then on.
- *
- *          Both halves of the envelope are here, so the file and the factory cannot disagree.
+ * A mini-game worker is a packaged file started by path, at most one at a time, with no `self` and
+ * no eval. So every script shares that one worker, each pool on its own channel, in envelopes
+ * `{ __es: name, c: channel, d: message }`. If the system takes the worker back, pools fall back to
+ * the main thread. (developers.weixin.qq.com/minigame/dev/api/worker/wx.createWorker.html)
  */
 import { setJobWorkerFactory, type JobWorker, type JobWorkerFactory } from '../../runtime/jobs';
 
@@ -26,16 +15,13 @@ import { setJobWorkerFactory, type JobWorker, type JobWorkerFactory } from '../.
 export const MINIGAME_WORKER_DIR = 'workers';
 export const MINIGAME_WORKER_ENTRY = `${MINIGAME_WORKER_DIR}/index.js`;
 
-/** The base library from which a worker message may be any data (an ArrayBuffer, a typed array): below it there are no workers. */
+/** Below this base library messages cannot carry ArrayBuffers, so there are no workers. */
 export const MINIGAME_WORKER_MIN_BASE_LIBRARY = '2.20.2';
 
 /**
- * The text of the packaged worker: each script in `scripts` (name to its text, as the jobs layer starts it) under a dispatcher that gives
- * each channel its own `self`. A script asked for by a name it does not carry answers `lost`, so that pool is done on the main thread.
- *
- * The scripts are written for a browser worker: `self.onmessage`, `self.postMessage`, and `self.importScripts` as the test that they run
- * in a worker; importing throws here, since a mini-game worker loads nothing by URL. The export down-levels the whole file to the host's
- * syntax floor.
+ * Each script runs under a dispatcher that gives every channel its own `self`; an unknown
+ * name answers `lost`, so that pool runs on the main thread. `importScripts` throws here,
+ * since a mini-game worker loads nothing by URL.
  */
 export function miniGameWorkerFile(scripts: Readonly<Record<string, string>>): string {
     const factories = Object.entries(scripts)
@@ -79,7 +65,6 @@ worker.onMessage(function (res) {
 `;
 }
 
-/** What the factory needs of a host's worker. */
 export interface MiniGameWorker {
     postMessage(message: unknown): void;
     onMessage(cb: (res: unknown) => void): void;
@@ -88,14 +73,13 @@ export interface MiniGameWorker {
     onError?(cb: (err: unknown) => void): void;
 }
 
-/** What the factory needs of a host's global. */
 export interface MiniGameWorkerHost {
     createWorker?(scriptPath: string, options?: { useExperimentalWorker?: boolean }): MiniGameWorker;
     getSystemInfoSync?(): { SDKVersion?: string };
     getAppBaseInfo?(): { SDKVersion?: string };
 }
 
-/** Whether `version` is at least `floor`, both dotted numbers. */
+/** Both are dotted numbers. */
 export function versionAtLeast(version: string, floor: string): boolean {
     const a = version.split('.').map((n) => parseInt(n, 10) || 0), b = floor.split('.').map((n) => parseInt(n, 10) || 0);
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -114,9 +98,9 @@ function baseLibrary(host: MiniGameWorkerHost): string | null {
 }
 
 /**
- * Starts pools on the package's one worker: a pool for each kind in `carried`, each on a channel of its own, and none for a kind the
- * package does not carry or on a host whose base library is older than {@link MINIGAME_WORKER_MIN_BASE_LIBRARY} (an unknown one counts
- * as older). However many workers a pool asks for, it is given one.
+ * No pool for a kind the package does not carry, or on a base library older than
+ * {@link MINIGAME_WORKER_MIN_BASE_LIBRARY} (unknown counts as older). Each pool gets
+ * exactly one worker channel, however many it asks for.
  */
 export function miniGameWorkerFactory(host: MiniGameWorkerHost, carried: readonly string[], entry = MINIGAME_WORKER_ENTRY): JobWorkerFactory {
     const kinds = new Set(carried);
@@ -177,7 +161,7 @@ export function miniGameWorkerFactory(host: MiniGameWorkerHost, carried: readonl
     };
 }
 
-/** Makes the jobs layer start its workers from the package's worker file, for the kinds the export put in it. */
+/** Points the jobs layer at the package's worker file, for the kinds the export put in it. */
 export function installMiniGameWorkers(host: MiniGameWorkerHost | undefined, carried: readonly string[]): void {
     if (!host || carried.length === 0) return;
     setJobWorkerFactory(miniGameWorkerFactory(host, carried));

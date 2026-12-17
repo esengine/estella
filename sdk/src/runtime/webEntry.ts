@@ -1,32 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  webEntry.ts — what every web entry does before it hands the SDK over.
+ * @file    webEntry.ts
+ * @brief   Setup every web entry runs before handing the SDK over.
  *
- * A CALL, not a module side effect. `sideEffects` in package.json is a list of
- * FILES, and which file a statement ends up in is the bundler's choice: put
- * this in a module the entries share and it lands in a chunk nobody whitelisted,
- * where tree-shaking drops it. The editor booted to "Platform not initialized".
+ * A call, not a module side effect: `sideEffects` in package.json lists files, and a
+ * bundler may move a shared statement into a chunk it then tree-shakes away.
  */
 import { setPlatform, webAdapter, isPlatformInitialized } from '../platform';
 import { ensureBuiltinComponentsRegistered, markEngineComponentBaseline } from '../ecs/component';
 import { ensureBuiltinAiRegistrations } from '../ai/builtins';
 
 /**
- * Idempotent, and deferential about the platform: a host-specific entry
- * (`esengine/node`) claims one outright, and one process can hold both — the
- * build pipeline reads a project through modules a browser also runs. Whichever
- * order they load in, the host that declared itself keeps the platform.
+ * Idempotent. Keeps a platform a host-specific entry (`esengine/node`) already
+ * set, since one process can load both in either order.
  */
 export function installWebEntry(): void {
     if (!isPlatformInitialized()) setPlatform(webAdapter);
-    // Every engine component (COMPONENT_META) up front, so a scene can never
-    // silently drop one that exists in the engine but lacks a typed const.
+    // Registers engine components that lack a typed const, so a scene never silently drops one.
     ensureBuiltinComponentsRegistered();
-    // Same for the built-in AI action/condition names, so editor palettes see
-    // them even in an SDK instance that never builds the FSM/BT plugins.
+    // Editor palettes see built-in AI names even when no FSM/BT plugin is built.
     ensureBuiltinAiRegistrations();
-    // Every engine `defineComponent` has run by now, so a project hot reload
-    // cannot wipe them.
+    // A project hot reload cannot wipe components registered before this baseline.
     markEngineComponentBaseline();
 }

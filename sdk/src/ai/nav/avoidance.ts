@@ -5,22 +5,11 @@
  * @brief   Steering round the bodies a route knows nothing about — the other
  *          agents walking it.
  *
- * A route is planned against the world, which does not move. Agents do, and a
- * dozen of them sent to one place all plan the same route and walk it as one
- * body. What each of them needs is a velocity that still heads for the next
- * waypoint and does not run into anyone: sampled rather than solved, because a
- * sample can be REJECTED for leaving the navigable world, and a velocity solved
- * from constraints has no natural place to ask that question.
- *
- * Reciprocal: every agent assumes the others are doing the same thing and each
- * takes half the avoidance, so two meeting head-on part rather than both dodging
- * the same way and meeting again.
- *
- * Pure and two-dimensional, in the ground plane — the axis an agent's own solver
- * carries is not one it steers on.
+ * Velocities are sampled rather than solved, because a sample can be rejected for leaving the navigable world.
+ * Reciprocal: each agent takes half the avoidance, so two meeting head-on part instead of dodging the same way.
+ * Pure and 2D, in the ground plane.
  */
 
-/** What one agent needs to know about another to avoid it. */
 export interface AvoidanceNeighbour {
     x: number;
     z: number;
@@ -30,18 +19,16 @@ export interface AvoidanceNeighbour {
 }
 
 export interface AvoidanceOptions {
-    /** How far ahead a collision is worth steering round, in seconds. */
+    /** Seconds ahead a collision is worth steering round. */
     horizon: number;
-    /** The agent's own top speed — candidates are sampled against it. */
     maxSpeed: number;
-    /** Whether the agent may stand somewhere. A candidate that leaves the
-     *  navigable world is refused however clear of other bodies it is. */
+    /** A candidate that leaves the navigable world is refused however clear of other bodies it is. */
     canStand?: (x: number, z: number) => boolean;
     /** A stable surface predicate can wait until the sample could improve the choice. */
     deferSurfaceCheck?: boolean;
 }
 
-/** How far ahead a rejected sample is tested for leaving the world, in seconds. */
+/** Seconds ahead a sample is tested for leaving the world. */
 const LOOKAHEAD = 0.4;
 /** Rings of candidate velocities around the desired one, and samples per ring. */
 const RINGS = 2;
@@ -50,25 +37,18 @@ const DIRECTIONS = Array.from({ length: DIVISIONS }, (_, i) => {
     const angle = (i / DIVISIONS) * Math.PI * 2;
     return { x: Math.cos(angle), z: Math.sin(angle) };
 });
-/** How much a candidate is penalised for not being the velocity that was wanted. */
+/** Penalty for not being the velocity that was wanted. */
 const WEIGHT_DESIRED = 2;
 /** …for turning away from the direction already being travelled. */
 const WEIGHT_CURRENT = 0.75;
 /** …for running into somebody soon. */
 const WEIGHT_IMPACT = 2.5;
-/**
- * …for passing on the wrong side. Two agents meeting head-on are a mirror of
- * each other, so every symmetric rule picks the same dodge for both and they meet
- * again: what parts them is a convention, and the convention is keep right.
- */
+/** …for passing on the wrong side: a symmetric rule picks the same dodge for two mirrored agents, so keep right. */
 const WEIGHT_SIDE = 0.6;
 /** Rest must not win forever when a collision-free detour is available. */
 const WEIGHT_STOP = 1.5;
 
-/**
- * The velocity to travel at: `desired` if nothing is in the way, otherwise the
- * best of a spread of alternatives around it.
- */
+/** `desired` if nothing is in the way, otherwise the best of a spread of alternatives around it. */
 export function avoidVelocity(
     self: { x: number; z: number; vx: number; vz: number; radius: number },
     desired: { x: number; z: number },
@@ -154,14 +134,12 @@ function velocityScorer(
             if (hit !== null && hit < earliest) earliest = hit;
 
             if (other.toward < 1e-6 || length < 1e-6) continue;
-            // Right of the line to them, in the ground plane. Which of the two is
-            // "right" is a convention; that both agents use the SAME one is the point.
+            // Which side is "right" is a convention; what matters is that both agents use the same one.
             side += 0.5 - (vx * other.rightX + vz * other.rightZ) / (length * 2);
         }
         const deviation = Math.hypot(vx - desired.x, vz - desired.z) / speed;
         const turn = Math.hypot(vx - self.vx, vz - self.vz) / speed;
-        // The nearer the impact, the sharper the cost — a collision a long way off is
-        // not worth walking round.
+        // A collision a long way off is not worth walking round.
         const impact = 1 / (0.1 + earliest / horizon);
         const stopping = wantsMotion
             ? WEIGHT_STOP * Math.max(0, 1 - length / speed) : 0;
@@ -182,7 +160,7 @@ function sweep(dx: number, dz: number, c: number, rvx: number, rvz: number, hori
     if (discriminant <= 0) return null;
     const root = Math.sqrt(discriminant);
     if (c < 0) {
-        if (b > 0) return 0; // The bodies would first move deeper into the overlap.
+        if (b > 0) return 0; // They would first move deeper into the overlap.
         // Positive exit root (b + root) / a, without cancellation for a shallow overlap.
         const timeToSeparate = -c / (root - b);
         return Math.max(0, horizon - timeToSeparate);

@@ -2,15 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    platform/native/textEditor.ts
- * @brief   The device's editing surface — the OS soft keyboard and its IME —
- *          behind the platform's {@link PlatformTextEditor} contract.
+ * @brief   The OS soft keyboard and IME behind {@link PlatformTextEditor}.
  *
- * The keyboard lives on the OS side of the boundary and reports asynchronously
- * (a UI-thread callback, drained into the frame), while a field reads its value
- * synchronously while rendering. So this keeps a MIRROR of the surface's state,
- * refreshed by every push from the host, and answers `read()` from it. The host
- * remains the owner: an edit the app makes goes out through `write` and comes
- * back as a push, so there is one order of events and never two truths.
+ * The keyboard reports asynchronously but fields read synchronously, so `read()` answers
+ * from a mirror refreshed by every host push. App edits go out through `write` and come
+ * back as pushes, so there is one order of events.
  */
 import type {
     PlatformTextEditor, TextEditorEvent, TextEditorOptions, TextEditorState,
@@ -47,8 +43,7 @@ export function createNativeTextEditor(bridge: NativeTextEditorBridge): Platform
                 emit({ kind: 'submit' });
                 break;
             case 'cancel':
-                // The keyboard was dismissed (back gesture / done): the field is no
-                // longer being edited, which for a UI field means losing focus.
+                // A dismissed keyboard means the field loses focus.
                 focused = false;
                 emit({ kind: 'blur' });
                 break;

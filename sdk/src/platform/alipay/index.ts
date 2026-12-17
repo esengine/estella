@@ -3,9 +3,6 @@
 /**
  * @file    index.ts
  * @brief   Alipay MiniGame platform (a profile of the mini-game family).
- *
- * Adapter, polyfills and install are the family's; Alipay adds only its profile, which is
- * the point of the family existing.
  */
 import { MiniGamePlatformAdapter, installMiniGamePlatform } from '../minigame';
 import { alipayProfile } from './profile';

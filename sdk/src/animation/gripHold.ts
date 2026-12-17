@@ -4,13 +4,9 @@
  * @file    gripHold.ts
  * @brief   A character holding an object: where the palms go on it, the arms that take them there, and the fingers once there.
  *
- * @details Three parts, each answering one thing. The object's `GripProfile` says where on it a palm sits, for the hand that leads and the one
- *          that supports. The arm is bent to take the palm there. The fingers are a pose blended over what the clip does.
- *
- *          The order is fixed and runs one way, so no hand can move what moves it: the clip's pose, then where the object is (on the leading hand,
- *          or where the game put it), then the supporting hand's anchor read off the object, then that arm, then the fingers of both. The
- *          object never reads the supporting hand. Everything comes from this frame's pose and the game's clock: the same inputs and steps give
- *          the same bones.
+ * The order runs one way so no hand moves what moves it: the clip's pose, then the object (on the leading hand or
+ * where the game put it), then the supporting hand's anchor read off the object, that arm, then both hands' fingers.
+ * Only this frame's pose and the game clock are read, so the same inputs give the same bones.
  */
 import type { App } from '../app/app';
 import { defineComponent, Children, Name, Parent, Transform, type ComponentDef, type TransformData } from '../ecs/component';
@@ -29,27 +25,27 @@ import { v3 } from '../math/vec3';
 interface Vec3 { x: number; y: number; z: number }
 interface Quat { w: number; x: number; y: number; z: number }
 
-/** Where a palm sits on a held object, and how its fingers are held there. @experimental */
+/** @experimental */
 export interface GripProfileData {
-    /** An entity under the object whose place and turn are the leading palm's: its origin the palm's centre, +Z the way the fingers point, +Y the way the palm faces. */
+    /** An entity under the object at the leading palm's centre: +Z along the fingers, +Y the way the palm faces. */
     mainAnchor: Entity;
-    /** The same for the supporting hand. None holds the object in one hand. */
+    /** None holds the object in one hand. */
     supportAnchor: Entity;
-    /** The fingers of each: a pose captured from a hand (registerFingerPose), or a GripPose by name. */
+    /** A captured finger pose (registerFingerPose) or a GripPose by name. */
     mainPose: string;
     supportPose: string;
-    /** The fingers of each said joint by joint, as JSON of a GripPoseDef (an editor writes it). Over the pose by name where it is set. */
+    /** A GripPoseDef as JSON, written by the editor; overrides the pose by name. */
     mainFingers: string;
     supportFingers: string;
-    /** The hand the anchors were placed for. Held with the other hand leading, both anchors are mirrored to it. */
+    /** The hand the anchors were placed for; held with the other hand leading, both are mirrored. */
     hand: number;
-    /** The plane of the object's own that mirrors them: the one square to its X, Y or Z. */
+    /** The object plane that mirrors them, by the axis square to it. */
     mirror: number;
-    /** Whether the fingers close onto the object's grip surfaces (GripSurface, on it or under it), each stopping where it meets one. */
+    /** Fingers close onto GripSurface shapes on or under the object, each stopping where it meets one. */
     wrap: boolean;
 }
 
-/** The plane an object's anchors are mirrored in, by the axis square to it. @experimental */
+/** By the axis square to the mirror plane. @experimental */
 export const GripMirror = { X: 0, Y: 1, Z: 2 } as const;
 
 /**
@@ -74,23 +70,23 @@ export const GripProfile: ComponentDef<GripProfileData> = /* @__PURE__ */ define
     },
 });
 
-/** Which hand leads. @experimental */
+/** @experimental */
 export const GripHand = { Right: 0, Left: 1 } as const;
-/** What places the held object: the leading hand as the clip moves it, or the game (aiming), with the leading arm brought to it. @experimental */
+/** The leading hand as the clip moves it, or the game (aiming) with the leading arm brought to it. @experimental */
 export const GripPlacement = { Hand: 0, Object: 1 } as const;
 
-/** The fields of the `GripHolder` component. @experimental */
+/** @experimental */
 export interface GripHolderData {
-    /** What it holds: an entity with a GripProfile. None holds nothing. */
+    /** An entity with a GripProfile, or none. */
     held: Entity;
     mainHand: number;
     placement: number;
-    /** How much of the hold applies over the clip, 0 to 1; and of the supporting hand's, under that. */
+    /** 0..1 over the clip; `supportWeight` scales the supporting hand under it. */
     weight: number;
     supportWeight: number;
-    /** About how long taking hold, letting go, or changing what is held takes, in seconds. */
+    /** Roughly how long taking hold, letting go or switching takes. */
     blendSeconds: number;
-    /** The hand joints, by path from this entity. Empty finds them by name. */
+    /** Paths from this entity; empty finds them by name. */
     rightHand: string;
     leftHand: string;
 }
@@ -116,24 +112,24 @@ export const GripHolder: ComponentDef<GripHolderData> = /* @__PURE__ */ defineCo
     },
 });
 
-/** A pose of the fingers as one rig holds them: each joint's own turn, by its name. @experimental */
+/** One rig's finger joints' local turns, by joint name. @experimental */
 export interface FingerPoseDef {
     joints: Record<string, Quat>;
 }
 
 const fingerPoses = new Map<string, FingerPoseDef>();
 
-/** Keeps a finger pose by name, for a GripProfile to name. Replaces one of that name. @experimental */
+/** Adds or replaces a finger pose a GripProfile can name. @experimental */
 export function registerFingerPose(name: string, pose: FingerPoseDef): void {
     fingerPoses.set(name, { joints: Object.fromEntries(Object.entries(pose.joints).map(([k, v]) => [k, q.normalize({ ...v })])) });
 }
 
-/** The finger pose of that name, or undefined. @experimental */
+/** @experimental */
 export function fingerPose(name: string): FingerPoseDef | undefined {
     return fingerPoses.get(name);
 }
 
-/** The turn of every named joint below `hand`, as it stands now: what a pose made by hand, or by a GripPose, is kept as. Plain JSON. @experimental */
+/** Every named joint's current turn below `hand`, as plain JSON. @experimental */
 export function captureFingerPose(world: World, hand: Entity): FingerPoseDef {
     const joints: Record<string, Quat> = {};
     const walk = (at: Entity): void => {
@@ -150,7 +146,7 @@ export function captureFingerPose(world: World, hand: Entity): FingerPoseDef {
     return { joints };
 }
 
-/** A place, a turn and an even scale. */
+/** Uniform scale. */
 interface Pose3 { p: Vec3; r: Quat; s: number }
 
 const { add, sub, scale, len, dot } = v3;
@@ -161,7 +157,6 @@ const inverse = (a: Pose3): Pose3 => { const r = q.conjugate(a.r), s = 1 / a.s; 
 
 export { slerpQuat };
 
-/** An entity's place in the world as it stands, from the composed transform. */
 function worldOf(world: World, e: Entity): Pose3 {
     const t = world.get(e, Transform) as TransformData;
     return { p: { ...t.worldPosition }, r: q.normalize(t.worldRotation), s: t.worldScale.x };
@@ -177,7 +172,7 @@ function parentOf(world: World, e: Entity): Entity | null {
     return p && typeof p.entity === 'number' && world.valid(p.entity) ? p.entity : null;
 }
 
-/** An anchor's place on its object: its locals composed up to the object, so it follows the object wherever this frame puts it. */
+/** Locals composed up to the object, so it follows wherever this frame puts the object. */
 function anchorOn(world: World, object: Entity, anchor: Entity): Pose3 | null {
     let at: Entity | null = anchor;
     let pose: Pose3 = { p: { x: 0, y: 0, z: 0 }, r: { w: 1, x: 0, y: 0, z: 0 }, s: 1 };
@@ -189,7 +184,6 @@ function anchorOn(world: World, object: Entity, anchor: Entity): Pose3 | null {
     return null;
 }
 
-/** An anchor's pose on its object, mirrored in the plane square to one of the object's axes: what the other hand's palm takes there. */
 function mirrored(a: Pose3, axis: number): Pose3 {
     const p = { ...a.p }, r = { ...a.r };
     if (axis === 1) {
@@ -208,14 +202,13 @@ function mirrored(a: Pose3, axis: number): Pose3 {
     return { p, r, s: a.s };
 }
 
-/** One hand's arm and palm, found once. */
 interface Arm {
     hand: Entity;
     forearm: Entity;
     upper: Entity;
-    /** The palm, from the hand joint. */
+    /** From the hand joint. */
     palm: Pose3;
-    /** The finger joints by name, for a captured pose. */
+    /** By name, for a captured pose. */
     fingers: Map<string, Entity>;
 }
 
@@ -237,31 +230,31 @@ function armOf(world: World, root: Entity, side: 'right' | 'left', path: string)
     return { hand, forearm, upper, palm: { p: frame.center, r: frame.turn, s: 1 }, fingers };
 }
 
-/** The joints a hold writes, and what it last wrote to each, to blend from when what is held changes and to tell a clip's writes from its own. */
 interface HolderState {
     arms: { right: Arm | null; left: Arm | null };
     paths: string;
     held: Entity;
-    /** How much of the hold applies now, and how fast it is moving: eased toward the weight. */
+    /** Eased toward the weight. */
     amount: number;
     speed: number;
-    /** On a change of what is held: each joint's turn as it was, eased away from. */
+    /** On a change of what is held: each joint's previous turn, eased away from. */
     from: Map<Entity, Quat>;
     change: number;
     changeSpeed: number;
+    /** What this last wrote, to tell a clip's writes from its own. */
     written: Map<Entity, Quat>;
-    /** Each joint's turn as something else last left it: the clip's, which a hold goes over. */
+    /** The clip's turn, which the hold blends over. */
     base: Map<Entity, Quat>;
-    /** Each object it carried on a hand: where it was before, and where this last put it, to give it back when a preview ends. */
+    /** Where each carried object was before and where this last put it, to restore when a preview ends. */
     carried: Map<Entity, { rest: { p: Vec3; r: Quat }; put: { p: Vec3; r: Quat } }>;
-    /** The fingers last asked of each hand, faded out by `amount` once nothing is held. */
+    /** Faded out by `amount` once nothing is held. */
     asked: { right?: HeldHand & { share: number }; left?: HeldHand & { share: number } };
-    /** How far each palm stops short of its anchor, as the arm reaches: 0 within reach. */
+    /** How far each palm stops short of its anchor; 0 within reach. */
     short: { main: number; support: number };
     mirrored: boolean;
 }
 
-/** Eases `value` toward `wanted`, critically damped: from still, and to rest without passing it. */
+/** Critically damped: starts from still and settles without overshoot. */
 function ease(value: number, speed: number, wanted: number, blend: number, dt: number): [number, number] {
     if (blend <= 0) return [wanted, 0];
     const omega = 6 / blend;
@@ -274,8 +267,8 @@ function ease(value: number, speed: number, wanted: number, blend: number, dt: n
 }
 
 /**
- * The upper arm and forearm turned so the hand joint lands on `goal`, the elbow keeping the side it is bent toward; then the hand turned to `handTurn`.
- * World turns in, each joint's own turn out. The arm cannot be longer than it is: past its reach it points straight at the goal.
+ * Bend the arm so the hand joint lands on `goal`, keeping the elbow's side, and turn the hand to `handTurn`. World
+ * turns in, local turns out; past its reach the arm points straight at the goal.
  */
 function bendArm(world: World, arm: Arm, goal: Vec3, handTurn: Quat): Map<Entity, Quat> & { short?: number } {
     const upper = worldOf(world, arm.upper), fore = worldOf(world, arm.forearm), hand = worldOf(world, arm.hand);
@@ -288,7 +281,7 @@ function bendArm(world: World, arm: Arm, goal: Vec3, handTurn: Quat): Map<Entity
     out.short = Math.max(0, len(reach) - (a + b));
     const c = Math.min(Math.max(len(reach), Math.abs(a - b) + 1e-6), a + b - 1e-6);
     const along = norm(reach);
-    // The side the elbow is bent to now; a straight arm takes any side off the line.
+    // The elbow's current side; a straight arm takes any.
     let side = sub(sub(fore.p, upper.p), scale(along, dot(sub(fore.p, upper.p), along)));
     if (len(side) < 1e-9) side = { x: -along.y, y: along.x, z: 0 };
     if (len(side) < 1e-9) side = { x: 0, y: -along.z, z: along.y };
@@ -305,13 +298,13 @@ function bendArm(world: World, arm: Arm, goal: Vec3, handTurn: Quat): Map<Entity
     return out;
 }
 
-/** Where the hand joint and its turn must be for its palm to sit on `anchor`, a pose in the world. */
+/** The hand joint's world place and turn that put its palm on `anchor`. */
 function handFor(arm: Arm, anchor: Pose3, handScale: number): { at: Vec3; turn: Quat } {
     const turn = q.normalize(q.mul(anchor.r, q.conjugate(arm.palm.r)));
     return { at: sub(anchor.p, q.rotate(turn, scale(arm.palm.p, handScale))), turn };
 }
 
-/** The fingers' own turns for a pose: a captured one by joint name. Null where it names no captured pose. */
+/** Null where `poseName` is not a captured pose. */
 function capturedFingers(arm: Arm, poseName: string): Map<Entity, Quat> | null {
     const pose = fingerPoses.get(poseName);
     if (!pose) return null;
@@ -325,7 +318,7 @@ function capturedFingers(arm: Arm, poseName: string): Map<Entity, Quat> | null {
 
 const rigs = new WeakMap<App, Map<Entity, HolderState>>();
 
-/** Runs every holder. Called by the animation plugin, before the grip poses it hands fingers to. */
+/** Installed before the grip-pose system it hands fingers to. */
 export function installGripHold(app: App): void {
     const known = new Map<Entity, HolderState>();
     rigs.set(app, known);
@@ -335,7 +328,7 @@ export function installGripHold(app: App): void {
         const holders = [...world.getEntitiesWithComponents([GripHolder])];
         if (holders.length === 0) return;
         world.ensureTransformsComposed();
-        // What a hold wrote last frame goes back to the clip's pose first, so every solve starts from this frame's clip and never from its own last answer.
+        // Restore last frame's writes to the clip's pose so every solve starts from this frame's clip.
         let restored = false;
         for (const state of known.values()) {
             for (const [joint, written] of state.written) {
@@ -356,8 +349,8 @@ export function installGripHold(app: App): void {
 }
 
 /**
- * Every joint a hold turned, and every object it carried, given back as they were before it, and every holder forgotten: an editor leaving its
- * preview, where nothing moves the bones back. What something else has moved since is left as it is. @experimental
+ * Restores every joint and carried object a hold moved and forgets the holders, for an editor leaving preview.
+ * Anything moved by something else since is left alone. @experimental
  */
 export function releaseGripHolds(app: App): void {
     const world = app.world;
@@ -380,7 +373,6 @@ export function releaseGripHolds(app: App): void {
 
 const near = (a: Vec3, b: Vec3): boolean => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.z - b.z) < 1e-6;
 
-/** Inline finger poses read once per text. */
 const parsedFingers = new Map<string, GripPoseDef | null>();
 function inlineFingers(text: string): GripPoseDef | null {
     if (!text) return null;
@@ -408,7 +400,7 @@ function hold(app: App, world: World, known: Map<Entity, HolderState>, rig: Enti
     }
     const held = data.held && world.valid(data.held) && world.has(data.held, GripProfile) ? data.held : 0 as Entity;
     if (held !== state.held) {
-        // What is held changed: every joint eases from where it was, so the hands go to the new grip and do not jump.
+        // Ease every joint from where it was so the hands do not jump to the new grip.
         state.from = new Map(state.written);
         state.change = state.from.size ? 0 : 1;
         state.changeSpeed = 0;
@@ -424,7 +416,6 @@ function hold(app: App, world: World, known: Map<Entity, HolderState>, rig: Enti
 
     if (held && main) {
         const profile = world.get(held, GripProfile) as GripProfileData;
-        // Placed for the other hand: both anchors mirrored in the object's own plane, so one set serves either.
         state.mirrored = data.mainHand !== profile.hand;
         const place = (anchor: Pose3 | null): Pose3 | null => (anchor && state!.mirrored ? mirrored(anchor, profile.mirror) : anchor);
         const mainAnchor = place(profile.mainAnchor ? anchorOn(world, held, profile.mainAnchor) : null);
@@ -433,14 +424,12 @@ function hold(app: App, world: World, known: Map<Entity, HolderState>, rig: Enti
             const handWorld = worldOf(world, main.hand);
             let object: Pose3;
             if (data.placement === GripPlacement.Object) {
-                // The game has put the object: the leading arm is brought to its anchor.
                 object = worldOf(world, held);
                 const goal = handFor(main, then(object, mainAnchor), handWorld.s);
                 const turns = bendArm(world, main, goal.at, goal.turn);
                 for (const [joint, turn] of turns) wanted.set(joint, turn);
                 state.short.main = turns.short ?? 0;
             } else {
-                // The object rides the leading hand, wherever the clip has put it.
                 object = then(then(handWorld, main.palm), inverse(mainAnchor));
                 const parent = parentOf(world, held);
                 const local = parent === null ? object : then(inverse(worldOf(world, parent)), object);
@@ -459,7 +448,7 @@ function hold(app: App, world: World, known: Map<Entity, HolderState>, rig: Enti
             fingerNames.push({ arm: main, pose: profile.mainPose, inline: profile.mainFingers, weight: 1 });
             const supportWeight = Math.min(1, Math.max(0, data.supportWeight));
             if (support && supportAnchor && supportWeight > 0) {
-                // Read off the object as it now stands; the object never reads this hand.
+                // The object never reads this hand.
                 const goal = handFor(support, then(object, supportAnchor), worldOf(world, support.hand).s);
                 const turns = bendArm(world, support, goal.at, goal.turn);
                 for (const [joint, turn] of turns) {
@@ -472,8 +461,7 @@ function hold(app: App, world: World, known: Map<Entity, HolderState>, rig: Enti
         }
     }
 
-    // The fingers last: a pose said joint by joint on the profile, a captured one by joint name, or a grip pose by name; the last two kinds are handed
-    // to the grip-pose system, which eases them on over whatever else holds that hand.
+    // Captured poses are written here; inline and named grip poses go to the grip-pose system, which eases them over the hand.
     const now: HolderState['asked'] = {};
     const wrapOn = held && (world.get(held, GripProfile) as GripProfileData).wrap !== false ? { wrap: held } : {};
     for (const { arm, pose, inline, weight } of fingerNames) {
@@ -488,7 +476,7 @@ function hold(app: App, world: World, known: Map<Entity, HolderState>, rig: Enti
             now[side] = { key: pose, pose: gripPose(pose)!, weight: 0, share: weight, ...wrapOn };
         }
     }
-    // Let go of, the last grip fades out with the hold; held, what is asked now.
+    // Once let go, the last grip fades out with the hold.
     if (held && main) state.asked = now;
     if (state.amount > 0 || held) {
         const hands = { blendSeconds: data.blendSeconds, rightHand: data.rightHand, leftHand: data.leftHand } as Parameters<typeof askHeldHands>[2];
@@ -501,11 +489,11 @@ function hold(app: App, world: World, known: Map<Entity, HolderState>, rig: Enti
         state.asked = {};
     }
 
-    // Every joint once: the clip's turn, toward the hold's by how much of it applies, and from the old grip by how far the change has come.
+    // Clip turn toward the hold's by `amount`, then from the old grip by `change`.
     const touched = new Set<Entity>([...wanted.keys(), ...state.written.keys()]);
     for (const joint of touched) {
         if (!world.valid(joint) || !world.has(joint, Transform)) continue;
-        // Already put back to the clip's turn at the top of the frame where nothing else moved it; what a clip wrote since is the new base.
+        // Restored at the top of the frame, so this is the clip's turn: the new base.
         const clip = (world.get(joint, Transform) as TransformData).rotation;
         state.base.set(joint, { w: clip.w, x: clip.x, y: clip.y, z: clip.z });
         const target = wanted.get(joint);
@@ -523,19 +511,19 @@ function hold(app: App, world: World, known: Map<Entity, HolderState>, rig: Enti
     if (state.change >= 1) state.from.clear();
 }
 
-/** Per joint, the share of the hold it takes: the supporting hand's weight on its arm and fingers. Reused across holders in one frame. */
+/** Per joint share of the hold (the supporting hand's weight); reused across holders. */
 const supportWeights = new Map<Entity, number>();
 
 const same = (a: Quat, b: Quat): boolean => Math.abs(a.w - b.w) < 1e-6 && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.z - b.z) < 1e-6;
 
-/** What a holder found and is doing. @experimental */
+/** @experimental */
 export function gripHolderStatus(app: App, rig: Entity): {
     right: boolean; left: boolean; amount: number; held: Entity;
-    /** How far each palm stops short of its anchor, in world units: 0 where the arm reaches it. */
+    /** World units; 0 where the arm reaches. */
     short: { main: number; support: number };
-    /** Whether the anchors are mirrored this frame: held by the other hand than they were placed for. */
+    /** Held by the other hand than the anchors were placed for. */
     mirrored: boolean;
-    /** How long the palm is, from the wrist to the middle knuckle, in the hand's own units: what an editor sizes an anchor's marker by. 0 with no hand found. */
+    /** Wrist to middle knuckle in the hand's units, for sizing an anchor marker; 0 with no hand. */
     palm: number;
 } | null {
     const state = rigs.get(app)?.get(rig);

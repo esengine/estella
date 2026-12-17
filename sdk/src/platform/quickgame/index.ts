@@ -3,9 +3,6 @@
 /**
  * @file    index.ts
  * @brief   快游戏联盟 MiniGame platform (a profile of the mini-game family).
- *
- * Adapter, polyfills and install are the family's; the quick-game hosts add nothing, which is
- * the point of the family existing.
  */
 import { MiniGamePlatformAdapter, installMiniGamePlatform } from '../minigame';
 import { quickgameProfile } from './profile';

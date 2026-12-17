@@ -1,24 +1,18 @@
 /**
  * @file    languageTag.ts
  * @brief   Reduce an OS locale to the language-region tag a browser reports.
- * @details Each native OS spells the device language its own way — Android and
- *          iOS say 'zh-Hans-CN', POSIX says 'zh_CN.UTF-8' — while a game written
- *          against `navigator.language` compares with 'zh-CN'. The hosts hand the
- *          OS string over raw and this is the one place it is reduced, so a
- *          project picks its language the same way on every target.
+ *
+ * Hosts pass the OS string raw ('zh-Hans-CN', 'zh_CN.UTF-8'); this is the one place it
+ * becomes what `navigator.language` reports.
  */
 
 /** Regions that write Chinese in the traditional script. */
 const TRADITIONAL_REGIONS = new Set(['TW', 'HK', 'MO']);
 
 /**
- * 'zh-Hans-CN' → 'zh-CN', 'zh_TW.UTF-8' → 'zh-TW', 'en' → 'en'. Null when the
- * host said nothing usable (an empty string, POSIX 'C'), and the caller keeps
- * its fallback.
- *
- * The script subtag is dropped, as browsers drop it — except that for Chinese
- * it decides the region when the two disagree or the region is missing, since
- * 'zh-Hant' with no region must not land on a Simplified table.
+ * 'zh-Hans-CN' → 'zh-CN', 'zh_TW.UTF-8' → 'zh-TW'. Null for nothing usable ('', POSIX
+ * 'C'). The script subtag is dropped, except that for Chinese it decides the region
+ * when they disagree or the region is missing: 'zh-Hant' must not land on Simplified.
  */
 export function browserLanguageTag(raw: string | null | undefined): string | null {
     if (!raw) return null;

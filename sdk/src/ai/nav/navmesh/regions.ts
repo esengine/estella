@@ -5,19 +5,14 @@
  * @brief   Cut the walkable spans into regions — connected patches that a single
  *          simple outline can describe.
  *
- * Monotone partitioning: sweep the field row by row, and let a run of spans keep
- * the region of the run behind it whenever the two line up one to one. What comes
- * out is a set of patches with NO HOLES, which is what lets the contour tracer
- * that follows be one walk around one boundary. Recast's other partitioners give
- * rounder patches and can produce a region with an island inside it, which then
- * needs a whole second stage to stitch back up; this pipeline buys robustness
- * with the shape of its polygons, and `cellSize` is the knob that matters more.
+ * Monotone partitioning yields regions with no holes, so the contour tracer is one walk around one boundary. The
+ * price is less round polygons, against partitioners that need a hole-stitching stage.
  */
 
 import { NAV_AREA_NULL } from './heightfield';
 import type { NavCompactField } from './compact';
 
-/** A sweep that touched more than one region behind it, so it can inherit none. */
+/** A sweep that touched more than one region behind it inherits none. */
 const AMBIGUOUS = -1;
 
 interface Sweep {
@@ -25,15 +20,13 @@ interface Sweep {
     nei: number;
     /** How many of this run's spans touch `nei`. */
     ns: number;
-    /** Final region id, decided at the end of the row. */
+    /** Decided at the end of the row. */
     id: number;
 }
 
 /**
- * Fill `chf.regs` and return how many region ids were handed out; 0 means "no
- * region", which is what an unwalkable span keeps. `minRegionArea` is in spans: a
- * patch smaller than that and reachable from nowhere else is an artefact of the
- * voxel grid, and a polygon for it is a destination nobody can walk to.
+ * Fills `chf.regs` and returns how many ids were handed out; 0 is "no region". `minRegionArea` is in spans: an
+ * isolated patch smaller than that is a voxel artefact.
  */
 export function buildRegionsMonotone(chf: NavCompactField, minRegionArea: number, border = 0): number {
     const { width: w, depth: d } = chf;
@@ -54,7 +47,6 @@ export function buildRegionsMonotone(chf: NavCompactField, minRegionArea: number
             for (let i = start; i < end; i++) {
                 if (chf.areas[i] === NAV_AREA_NULL) continue;
 
-                // Behind on this row: the run continues if it can.
                 let sweepId = 0;
                 const back = chf.neighbourSpan(x, z, i, 0);
                 if (back >= 0 && chf.areas[back] === chf.areas[i] && regs[back]! > 0) {
@@ -65,7 +57,6 @@ export function buildRegionsMonotone(chf: NavCompactField, minRegionArea: number
                     sweeps[sweepId] = { nei: 0, ns: 0, id: 0 };
                 }
 
-                // Behind on the previous row: which region this run may inherit.
                 const under = chf.neighbourSpan(x, z, i, 3);
                 if (under >= 0 && regs[under]! > 0 && chf.areas[under] === chf.areas[i]) {
                     const nr = regs[under]!;
@@ -83,9 +74,7 @@ export function buildRegionsMonotone(chf: NavCompactField, minRegionArea: number
             }
         }
 
-        // A run inherits only when it covers the whole of the run behind it —
-        // otherwise the two would become one region shaped like a Y, which is
-        // exactly the hole-prone shape this partitioner exists to avoid.
+        // A run inherits only when it covers the whole run behind it; otherwise the region would be a hole-prone Y.
         for (let i = 1; i < rid; i++) {
             const sweep = sweeps[i]!;
             sweep.id = sweep.nei > 0 && prev.get(sweep.nei) === sweep.ns ? sweep.nei : nextId++;
@@ -107,11 +96,8 @@ export function buildRegionsMonotone(chf: NavCompactField, minRegionArea: number
 }
 
 /**
- * Drop patches of walkable ground that are too small to be worth a polygon AND
- * reachable from nowhere else. Size is judged over the whole connected group of
- * regions, not one at a time: a big room cut into six regions by the sweep is
- * not six small islands. In a tile (`border` > 0) a group reaching the tile's edge is never dropped: it goes on in the next tile,
- * and how much of it lies in this one says nothing of its size.
+ * Size is judged over the whole connected group of regions: a room the sweep cut in six is not six islands. In a
+ * tile (`border` > 0) a group reaching the edge is kept, since it goes on in the next tile.
  */
 function removeSmallRegions(chf: NavCompactField, regionCount: number, minRegionArea: number, border = 0): void {
     if (minRegionArea <= 0) return;

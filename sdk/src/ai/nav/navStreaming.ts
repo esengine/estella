@@ -4,11 +4,9 @@
  * @file    navStreaming.ts
  * @brief   A streamed world's navigation: a tile per grid square that is there, rebaked as cells come and go.
  *
- * @details A square of the world's grid inside the NavVolume has a tile when its cell is resident, or when it has no cell at all
- *          (ground the persistent world alone holds). A tile is baked from every collider in and just around its square, so it
- *          is rebaked when any cell whose box reaches that far arrives or leaves; a square whose cell leaves loses its tile. The
- *          tiles are stitched into the one mesh agents walk once none is waiting to be baked, a few baked a frame so a cell's
- *          arrival is not one long frame.
+ * A square inside the NavVolume has a tile when its cell is resident or it has no cell (persistent ground). A tile
+ * bakes from colliders in and just around its square, so any cell reaching that far that arrives or leaves rebakes
+ * it. Tiles are stitched into one mesh once none is waiting.
  */
 
 import type { World } from '../../ecs/world';
@@ -21,7 +19,7 @@ import type { NavObstacleBox, NavAreaBox } from './navmesh/compact';
 import type { WorldCell, WorldManifest } from '../../residency/cells';
 import type { WorldResidencyView } from '../../residency/WorldStreamer';
 
-/** Tiles baked in one frame at most: a cell arriving costs a few frames a tile, not one frame all of them. */
+/** So a cell's arrival costs a few frames, not one long one. */
 const TILES_PER_FRAME = 2;
 
 /** The tiles of a streamed world's NavVolume, and what is waiting to be baked. @experimental */
@@ -34,20 +32,16 @@ export class StreamedNavigation {
     private manifest_: WorldManifest | null = null;
     private changed_ = false;
 
-    /** Tiles present now, by square. */
     get tileCount(): number { return this.tiles_.size; }
     /** Squares waiting to be baked. */
     get pending(): number { return this.dirty_.size; }
 
-    /** Every present tile baked again, for what changes the whole world: an obstacle moved, a cost patch changed. */
+    /** For what changes the whole world: an obstacle moved, a cost patch changed. */
     dirtyAll(): void {
         for (const key of this.tiles_.keys()) this.dirty_.add(key);
     }
 
-    /**
-     * Bring the tiles to what is resident and install the stitched mesh when they are. `geometry` is null until the world's
-     * colliders can answer, in which case nothing is baked yet.
-     */
+    /** `geometry` is null until the world's colliders can answer; nothing bakes until then. */
     update(
         world: World, nav: Navigation, residency: WorldResidencyView,
         geometry: ((min: Vec3, max: Vec3, layers: number) => { verts: Float32Array; indices: ArrayLike<number> }) | null,
@@ -58,7 +52,6 @@ export class StreamedNavigation {
         if (!manifest || volumes.length === 0) return;
         const volume = volumes[0]!;
         if (volume !== this.volume_ || manifest !== this.manifest_) {
-            // Another volume or another world: everything starts again.
             this.volume_ = volume;
             this.manifest_ = manifest;
             this.tiles_.clear();
@@ -82,7 +75,6 @@ export class StreamedNavigation {
             }
             for (const [key, square] of wanted) {
                 if (!this.tiles_.has(key)) { this.dirty_.add(key); continue; }
-                // A tile reads the colliders in and around its square: any cell reaching there that came or went changes it.
                 const pad = data.agentRadius + data.cellSize * 4;
                 if (moved.some((c) => c.minX < square.maxX + pad && c.maxX > square.minX - pad
                     && c.minZ < square.maxZ + pad && c.maxZ > square.minZ - pad)) this.dirty_.add(key);
@@ -113,7 +105,6 @@ export class StreamedNavigation {
         }
     }
 
-    /** The squares inside the volume that should have a tile: a resident cell's, or one no cell covers. */
     private wantedSquares(manifest: WorldManifest, at: Vec3, h: Vec3, resident: ReadonlySet<string>): Map<string, NavSquare> {
         const size = manifest.cellSize;
         const cells = new Map<string, WorldCell>();

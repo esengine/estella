@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  aiSupport.ts — what a build that ships gameplay AI tells the core.
+ * @file    aiSupport.ts
+ * @brief   Registers the AI runtimes and loaders with the core, for builds that ship gameplay AI.
  *
- * A call, not a file's side effect — see spine/spineSupport.ts. The action
- * vocabulary (`aiRegistry`) stays in the core, because authored event bindings
- * and UI controllers write verbs into it without any of this: what moves is the
- * navigation, perception, state-machine and behaviour-tree runtimes behind it.
+ * The action vocabulary (`aiRegistry`) stays in the core: event bindings and UI controllers write verbs into it
+ * without any of these runtimes.
  */
 import { addEntryPlugin } from '../runtime/entryPlugins';
 import { addAssetLoader } from '../asset/optionalLoaders';

@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  optionalPlugins.ts — everything optional, for an entry that wants all of it.
+ * @file    optionalPlugins.ts
+ * @brief   Registers every optional subsystem, for an entry that wants all of them.
  *
- * Each subsystem's support is a function, and this calls every one. It used to be
- * a list of `import '../spine'` lines reached by `import './runtime/optionalPlugins'`,
- * which reads as "importing this ships them" and is not what a bundler sees: a
- * bare side-effect import survives only where every layer has been told the file
- * is impure, and no layer had been. The code shipped and the registrations never
- * ran — the editor's play realm loaded a scene with 3D physics and no solver.
- *
- * An entry calling this ships them all; a lean entry calls the ones its project
- * uses and carries no more — measured on examples/hello-world, that is none.
+ * Registration is a call, not a bare side-effect import: bundlers drop those unless
+ * every layer marks the file impure. A lean entry calls only the ones its project uses.
  */
 import { VideoPlayer } from '../video/VideoAPI';
 import { setSceneOptionals } from './sceneOptionals';

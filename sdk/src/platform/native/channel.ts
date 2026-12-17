@@ -2,27 +2,20 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    platform/native/channel.ts
- * @brief   The app's own native code, by name, behind the platform's
- *          {@link PlatformNativeChannel} contract; and ads over it.
+ * @brief   The app's own native code behind {@link PlatformNativeChannel}, and ads over it.
  *
- * The host carries text both ways (a method name, JSON in, JSON out) so that it
- * needs no knowledge of what is being said. This is where that text becomes
- * values, and where a reason a call failed becomes an Error that names the call.
- *
- * Ads are the first thing said over the channel rather than a second bridge: an
- * ad SDK is the project's native code like any other, and the engine links none.
- * A project whose Java or Objective-C answers {@link NATIVE_ADS_SHOW} has ads;
- * one that does not has none, and `Ads.available` says so.
+ * The host carries only text; this decodes it. The engine links no ad SDK: a project
+ * whose native code answers {@link NATIVE_ADS_SHOW} has ads, and one that does not has none.
  */
 import type {
     PlatformInterstitialAd, PlatformNativeChannel, PlatformRewardedAd, PlatformRewardedAdResult,
 } from '../types';
 import type { NativeChannelBridge } from './bridge';
 
-/** Show one ad. Args `{ kind: 'rewarded' | 'interstitial', unitId }`; answers when
- *  the ad has CLOSED, with `{ completed: boolean }` for a rewarded one. */
+/** Args `{ kind: 'rewarded' | 'interstitial', unitId }`; answers once the ad has closed,
+ *  with `{ completed: boolean }` for a rewarded one. */
 export const NATIVE_ADS_SHOW = 'ads.show';
-/** Load one ad ahead of showing it. Same args; optional for a handler to answer. */
+/** Same args; optional for a handler to answer. */
 export const NATIVE_ADS_PRELOAD = 'ads.preload';
 
 function decode(method: string, text: string): unknown {
@@ -76,13 +69,12 @@ export function createNativeChannel(bridge: NativeChannelBridge): PlatformNative
     };
 }
 
-/** Whether this app's native code answers for ads at all. */
 export function nativeChannelHasAds(channel: PlatformNativeChannel): boolean {
     return channel.has(NATIVE_ADS_SHOW);
 }
 
 function preload(channel: PlatformNativeChannel, kind: 'rewarded' | 'interstitial', unitId: string): Promise<void> {
-    // Preloading is a courtesy: a handler that only shows loads when asked to show.
+    // Optional: a handler that only shows loads when asked to show.
     if (!channel.has(NATIVE_ADS_PRELOAD)) return Promise.resolve();
     return channel.call(NATIVE_ADS_PRELOAD, { kind, unitId }).then(() => {});
 }
@@ -92,11 +84,10 @@ export function createNativeRewardedAd(channel: PlatformNativeChannel, unitId: s
         preload: () => preload(channel, 'rewarded', unitId),
         async show(): Promise<PlatformRewardedAdResult> {
             const result = await channel.call(NATIVE_ADS_SHOW, { kind: 'rewarded', unitId });
-            // The reward is the game's currency: only a handler that SAYS it was
-            // earned grants it. A reply with no verdict is a handler that forgot.
+            // Only an explicit verdict grants the reward.
             return { completed: (result as { completed?: unknown } | null | undefined)?.completed === true };
         },
-        // The unit lives in the app's SDK, which keeps or frees it as it sees fit.
+        // The unit lives in the app's SDK, which frees it as it sees fit.
         destroy: () => {},
     };
 }

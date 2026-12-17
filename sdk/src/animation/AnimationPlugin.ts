@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AnimationPlugin.ts
- * @brief   Animation plugin registering Tween and SpriteAnimator systems
+ * @brief   Animation plugin registering Tween and SpriteAnimator systems.
  *
  * The animator graph and grip poses are SkeletalAnimationPlugin's.
  */
@@ -39,9 +39,8 @@ export class AnimationPlugin implements Plugin {
 
     build(app: App): void {
         this.cleanup(app);
-        // Whichever core is present (see ecs/engineApi.ts). Sprite animation and the
-        // animator graph are pure TypeScript, but tweens live in the engine, so a core
-        // that compiles no tween system gets the rest of the plugin and says so.
+        // Tweens live in the engine core; a core without them still gets the rest of
+        // the plugin, which is pure TypeScript.
         const engine = engineApi(app);
         const registry = app.world.getCppRegistry() as CppRegistry;
         if (engine && typeof engine.anim_createTween !== 'function') {
@@ -51,7 +50,6 @@ export class AnimationPlugin implements Plugin {
         app.insertResource(Tween, tween);
         const anim = new SpriteAnimationAPI();
         app.insertResource(SpriteAnimation, anim);
-        // A clip whose sheet names a picture plays on the picture the animator's sprite library has for it.
         const world = app.world;
 
         const cleanups: Array<() => void> = [];
@@ -60,7 +58,6 @@ export class AnimationPlugin implements Plugin {
             tween.cancelAll(entity);
             anim.removeEntityListeners(entity);
         }));
-        // A roof or a crown with a CoverFade thins out over what stands under it; with none in the scene the system finds nothing and returns.
         cleanups.push(installCoverFade(app));
         cleanups.push(installRainShelter(app));
         cleanups.push(installSpriteResolver(app));
@@ -81,9 +78,7 @@ export class AnimationPlugin implements Plugin {
             { name: 'TweenSystem' }
         ), { runIf: () => playModeOnly() && app.getResource(Tween).hasWork() });
 
-        // A `.esanim` comes from THIS app's realm, whose slots answer to the
-        // authored ref as well as the resolved path. A code registration still
-        // wins over one.
+        // From this app's realm, whose slots answer to the authored ref and the resolved path.
         anim.useAssetClips((ref, entity) => appRegistryAsset<SpriteAnimClip>(app, 'anim-clip', ref, entity));
 
         app.addSystemToSchedule(Schedule.Update, defineSystem(

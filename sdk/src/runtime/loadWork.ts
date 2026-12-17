@@ -22,8 +22,8 @@ export function setLoadWork(work: LoadWork | null): void {
 }
 
 /**
- * What the package still has to make before its content can be shown: the models it carries as recipes, baked on this device. A game runs it
- * behind a loading screen of its own; a game that never asks has it run when the first of that content is loaded.
+ * What the package still has to bake on this device (models shipped as recipes) before its content can be shown. A game
+ * may run it behind its own loading screen; otherwise it runs when that content is first loaded.
  * @experimental
  */
 export function loadWork(): LoadWork {

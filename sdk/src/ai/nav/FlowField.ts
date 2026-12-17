@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  FlowField.ts — one answer for a crowd: from every cell of a NavGrid, the way to the nearest goal.
+ * @file    FlowField.ts
+ * @brief   One answer for a crowd: from every cell of a NavGrid, the way to the nearest goal.
  *
- * A path is planned per agent, and a thousand agents making for one place plan a thousand of them. A flow field is
- * planned once: each cell holds what it costs to reach a goal from there and which neighbour to step to, and every
- * agent reads the cell it stands in. It suits many walkers with few destinations (a horde on a base, a crowd to the
- * exits); agents with destinations of their own want paths.
- *
- *  - The field is made outward from the goals, and `update(maxMs)` does a slice of that work: a large grid is built
- *    over several frames, nearest the goals first, and the cells already reached can be read meanwhile.
- *  - A cell that changes is repaired where it stands (`cellChanged`, or by itself when the grid's walkability
- *    changes): a wall that falls re-plans the cells that gain by it and no others.
- *  - `breach` prices walking THROUGH a blocked cell instead of forbidding it, so the cheapest way may lead into a
- *    wall: `next` then names a blocked cell, and what the walker does about it (chew, wait) is the game's.
+ * Suits many walkers with few destinations. `update(maxMs)` builds outward from the goals in slices, readable
+ * meanwhile; a changed cell is repaired where it stands. `breach` prices walking through a blocked cell, so `next`
+ * may name a wall and the game decides what the walker does about it.
  */
 import type { Cell, NavGrid } from './NavGrid';
 import type { NavPoint } from './NavSurface';
@@ -33,21 +26,21 @@ export interface FlowFieldOptions {
      * blocked cell diagonally.
      */
     breach?: number | ((gx: number, gy: number) => number);
-    /** Whether a step may be diagonal, between two open cells past two open corners. Default true. */
+    /** Diagonal steps go between two open cells past two open corners. Default true. */
     diagonals?: boolean;
 }
 
 export class FlowField {
     /** Cost to the nearest goal from each cell, row-major, in cells of open ground; `Infinity` where none is reached. */
     readonly distance: Float32Array;
-    /** The neighbour to step to from each cell, as an index into {@link FLOW_DX} / {@link FLOW_DY}; -1 at a goal and where none is reached. */
+    /** Index into {@link FLOW_DX} / {@link FLOW_DY}; -1 at a goal and where none is reached. */
     readonly toward: Int8Array;
 
     private readonly w_: number;
     private readonly h_: number;
     private readonly breach_: (gx: number, gy: number) => number;
     private readonly diagonals_: boolean;
-    /** What stepping into each cell costs as the field last read it, and whether it was blocked. */
+    /** Cost of stepping into each cell as the field last read it. */
     private readonly enter_: Float32Array;
     private readonly blocked_: Uint8Array;
     private readonly goal_: Uint8Array;
@@ -75,16 +68,13 @@ export class FlowField {
         this.readGrid_();
     }
 
-    /** Rises each time the goals are set or a cell is repaired: a reader that caches a direction compares it. */
+    /** Rises when the goals are set or a cell is repaired; a reader that caches a direction compares it. */
     get revision(): number { return this.revision_; }
 
-    /** Whether every cell holds its final answer. False while a build or a repair has work left for {@link update}. */
+    /** False while a build or a repair has work left for {@link update}. */
     get settled(): boolean { return this.heapSize_ === 0 && this.topology_ === this.grid.topologyRevision; }
 
-    /**
-     * Where the crowd is making for. The field is planned again from these cells; call {@link update} to do the work.
-     * A goal in a blocked cell (a building) is reached from beside it: `next` names it from an adjacent cell.
-     */
+    /** Call {@link update} to do the work. A goal in a blocked cell (a building) is reached from beside it. */
     setGoals(goals: readonly Cell[]): void {
         this.goal_.fill(0);
         this.goals_ = [];
@@ -97,11 +87,7 @@ export class FlowField {
         this.restart_();
     }
 
-    /**
-     * Do up to `maxMs` of the planning left (all of it when omitted). True once the field is settled.
-     *
-     * A change in the grid's walkability since the last call is found here and repaired.
-     */
+    /** Does up to `maxMs` of the planning left, repairing walkability changes first. True once settled. */
     update(maxMs: number = Infinity): boolean {
         if (this.topology_ !== this.grid.topologyRevision) this.syncTopology_();
         if (this.heapSize_ === 0) return true;
@@ -137,10 +123,7 @@ export class FlowField {
         return true;
     }
 
-    /**
-     * Say that a cell's walkability, cost or breach price changed. Walkability is noticed without this; a cost set with
-     * `NavGrid.setCost`, or a breach price that follows a wall's damage, is not.
-     */
+    /** Walkability changes are noticed without this; a `NavGrid.setCost` or a changed breach price is not. */
     cellChanged(gx: number, gy: number): void {
         if (!this.grid.inBounds(gx, gy)) return;
         const i = gy * this.w_ + gx;
@@ -156,14 +139,14 @@ export class FlowField {
         else this.raiseAround_(gx, gy);
     }
 
-    /** Cost to the nearest goal from a cell, in cells of open ground; `Infinity` off the grid and where none is reached. */
+    /** `Infinity` off the grid and where no goal is reached. */
     distanceAt(gx: number, gy: number): number {
         return this.grid.inBounds(gx, gy) ? this.distance[gy * this.w_ + gx]! : Infinity;
     }
 
     /**
-     * The cell to step to from `(gx, gy)`, as a row-major index, or -1 at a goal, off the grid and where no goal is
-     * reached. With a `breach` price it may be a blocked cell: ask the grid before walking in.
+     * A row-major index, or -1 at a goal, off the grid and where no goal is reached. With a `breach` price it may be
+     * a blocked cell.
      */
     next(gx: number, gy: number): number {
         if (!this.grid.inBounds(gx, gy)) return NONE;
@@ -171,10 +154,7 @@ export class FlowField {
         return d < 0 ? NONE : (gy + FLOW_DY[d]!) * this.w_ + gx + FLOW_DX[d]!;
     }
 
-    /**
-     * The way to walk from a world position: a unit vector in the grid's plane toward the centre of the next cell,
-     * written to `out`. False (and `out` zeroed) at a goal and where no goal is reached.
-     */
+    /** A unit vector in the grid's plane toward the next cell's centre. False, `out` zeroed, where there is none. */
     directionAt(p: NavPoint, out: { x: number; y: number }): boolean {
         const grid = this.grid, cell = grid.worldToCell(p), target = this.next(cell.x, cell.y);
         if (target < 0) { out.x = 0; out.y = 0; return false; }
@@ -210,10 +190,9 @@ export class FlowField {
         this.revision_++;
     }
 
-    /** Walkability changed somewhere: find the cells and repair each, or build again when there are many. */
     private syncTopology_(): void {
         const grid = this.grid, changed: number[] = [];
-        // The grid's own list of what changed, where it still holds it; the whole grid compared otherwise.
+        // The grid's change list where it still holds it; otherwise compare the whole grid.
         if (!grid.changesSince(this.changeMark_, changed)) {
             changed.length = 0;
             for (let y = 0, i = 0; y < this.h_; y++) for (let x = 0; x < this.w_; x++, i++) {
@@ -226,7 +205,7 @@ export class FlowField {
         for (const i of changed) this.cellChanged(i % this.w_, (i / this.w_) | 0);
     }
 
-    /** The cell and its eight neighbours go back on the queue as they are: each offers its answer to those around it. */
+    /** Requeues the cell and its eight neighbours as they are, so each offers its answer around. */
     private offerAround_(gx: number, gy: number): void {
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
             const x = gx + dx, y = gy + dy;
@@ -237,9 +216,8 @@ export class FlowField {
     }
 
     /**
-     * Something got harder at `(gx, gy)`. Every step whose price or right of way could have changed lies inside the
-     * three-by-three block around it, so the cells whose answer leaned on one are forgotten, with every cell that
-     * leaned on them in turn, and the cells left standing around the gap are queued to fill it again.
+     * Every step that could have got dearer lies in the 3x3 block around the cell, so answers leaning on one are
+     * forgotten, with everything leaning on them, and the survivors around the gap are queued to fill it.
      */
     private raiseAround_(gx: number, gy: number): void {
         const w = this.w_, h = this.h_, dist = this.distance, toward = this.toward;

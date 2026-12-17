@@ -5,10 +5,7 @@
  * @brief   NavAgent component — the authorable, serializable half of a
  *          pathfinding actor (tuning knobs + destination).
  *
- * The transient runtime path is held by the driving system, not this component,
- * mirroring how `defineBehavior` keeps per-entity runtime state in its system
- * closure rather than in serialized data. Named `NavAgent` (not `Agent`) and
- * with the `*Agent` suffix to stay clear of the UI-owned `StateMachine`.
+ * The runtime path lives in the driving system, not in serialized data.
  */
 
 import { defineComponent } from '../../ecs/component';
@@ -16,27 +13,22 @@ import type { World } from '../../ecs/world';
 import type { Entity } from '../../types';
 
 export interface NavAgentData {
-    /** Movement speed in world pixels per second. */
     speed: number;
     /**
-     * How wide the body is, in pixels. Planning routes it around anything it
-     * would not fit through. 0 routes it as a point, which is what every agent
-     * did before this was honoured — so it stays the default, rather than
-     * silently re-routing every project that already shipped.
+     * Planning routes the body around anything it would not fit through. 0 routes it as a point, the default so
+     * existing projects are not re-routed.
      */
     radius: number;
-    /** Stop distance from the final goal, in pixels. */
+    /** Stop distance from the final goal. */
     arriveRadius: number;
-    /** Periodic replan cadence in seconds; 0 disables periodic refresh.
-     * Target/topology changes and blocked-route recovery still replan. */
+    /** Seconds; 0 disables periodic refresh. Target/topology changes and blocked-route recovery still replan. */
     repathInterval: number;
-    /** Whether a destination is set. Cleared on arrival or `stopNavAgent`. */
+    /** Cleared on arrival or `stopNavAgent`. */
     hasTarget: boolean;
-    /** Destination in world pixels. */
     targetX: number;
     targetY: number;
     targetZ: number;
-    /** Set true by the system the frame the agent reaches its goal. */
+    /** Set by the system the frame the agent reaches its goal. */
     arrived: boolean;
 }
 
@@ -51,7 +43,7 @@ export const NavAgent = defineComponent<NavAgentData>('NavAgent', {
     targetZ: 0,
     arrived: false,
 }, {
-    // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
+    // Written at 100 units a metre, scaled to the project.
     worldUnitFields: ['speed', 'radius', 'arriveRadius'],
     fields: {
         speed: { min: 0, unit: 'px/s', category: 'Navigation' },
@@ -69,11 +61,7 @@ export const NavAgent = defineComponent<NavAgentData>('NavAgent', {
     },
 });
 
-/**
- * Point a NavAgent at a world position and (re)arm it. Safe to call every frame
- * (e.g. to chase a moving target) — the system only replans when the target
- * actually moves or the repath timer elapses.
- */
+/** Safe to call every frame: the system replans only when the target moves or the repath timer elapses. */
 export function setNavDestination(
     world: World,
     entity: Entity,
@@ -84,14 +72,12 @@ export function setNavDestination(
     agent.hasTarget = true;
     agent.targetX = target.x;
     agent.targetY = target.y;
-    // `z` is optional so a flat game keeps naming a destination in two, and a
-    // point in the ground plane of a spatial one is not silently taken as depth 0.
+    // A flat game names a destination in two axes; `z` then defaults to 0.
     agent.targetZ = target.z ?? 0;
     agent.arrived = false;
     world.set(entity, NavAgent, agent);
 }
 
-/** Clear a NavAgent's destination and stop it in place. */
 export function stopNavAgent(world: World, entity: Entity): void {
     if (!world.has(entity, NavAgent)) return;
     const agent = world.get(entity, NavAgent);

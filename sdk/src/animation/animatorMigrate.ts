@@ -4,12 +4,8 @@
  * @file    animatorMigrate.ts
  * @brief   Bringing a parsed `.esanimator` to the version this build writes.
  *
- * @details A version is a property of the FILE, not of a controller: one built in
- *          code never passes through here, having no older spelling to be read
- *          from. What the guard buys is the other direction — a file from a later
- *          build is refused rather than read for the parts this one recognises,
- *          because layers it cannot see would animate a visibly wrong character
- *          and nothing would say so.
+ * A file from a later build is refused rather than partly read, since unseen layers would silently animate the
+ * wrong character. Controllers built in code never pass through here.
  */
 
 import {
@@ -17,12 +13,11 @@ import {
     type AnimatorControllerDef, type AnimatorLayer, type AnimatorScope, type AnimatorState,
 } from './Animator';
 
-/** What a pass over a controller blob came to. */
 export interface AnimatorMigration {
     def: AnimatorControllerDef;
     /** Whether anything was upgraded; a caller may ask the author to re-save. */
     migrated: boolean;
-    /** The version the file claimed — 1 for one written before layers existed. */
+    /** 1 for a file with no `version`. */
     fromVersion: number;
 }
 
@@ -75,9 +70,8 @@ export function migrateAnimatorController(raw: unknown): AnimatorMigration {
     if (fromVersion === ANIMATOR_FORMAT_VERSION) {
         return { def, migrated: false, fromVersion };
     }
-    // Version 1 is version 2 without layers — a stack of one — whose states may
-    // spell a motion any of four ways. Folding those into `motion` here lets
-    // every later reader ask one question instead of four.
+    // Version 1 is version 2 without layers. Its states may spell a motion four
+    // ways; folding them into `motion` leaves later readers one.
     return {
         def: { ...normalizeScope(def), version: ANIMATOR_FORMAT_VERSION, layers: def.layers?.map(normalizeLayer) },
         migrated: true,
@@ -85,8 +79,7 @@ export function migrateAnimatorController(raw: unknown): AnimatorMigration {
     };
 }
 
-/** A state whose motion is spelled the one way, with the older spellings gone —
- *  left in place they would be a second answer nothing reconciles. */
+/** Drops the older spellings, which would otherwise be a second answer. */
 function normalizeState(state: AnimatorState): AnimatorState {
     const next: AnimatorState = { ...state };
     const motion = state.motion ?? legacyMotionOf(state);

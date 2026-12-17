@@ -2,11 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ValueTween.ts
- * @brief   JS-side value tweening (fallback for fields not covered by C++ TweenTarget)
+ * @brief   JS-side value tweening, for fields the C++ TweenTarget does not cover.
  *
- * Each App owns its own `ValueTweenManager` instance (held inside
- * `TweenAPI`). Handles carry a reference back to their manager so
- * `handle.state` / `handle.cancel()` etc. route to the right app.
+ * Each `TweenAPI` owns a `ValueTweenManager`; handles keep a reference to theirs so calls reach the right app.
  */
 
 import type { CppRegistry } from '../wasm';
@@ -38,7 +36,7 @@ interface ValueTweenEntry {
 }
 
 // =============================================================================
-// Value Tween Manager (per-app)
+// Value Tween Manager
 // =============================================================================
 
 export class ValueTweenManager {
@@ -106,10 +104,9 @@ export class ValueTweenManager {
             }
         }
 
-        // Reap entries that finished on a PRIOR frame — deferring the sweep to the
-        // NEXT update keeps a just-completed entry queryable for the rest of THIS
-        // frame, so the composition manager (polled after this in TweenAPI.update)
-        // observes Completed instead of a same-frame-deleted → Cancelled.
+        // Reap entries that finished on a prior frame, so the composition manager,
+        // polled after this, still sees Completed rather than a missing entry
+        // (read as Cancelled).
         for (const [id, entry] of this.entries_) {
             if (entry.state === TweenState.Completed || entry.state === TweenState.Cancelled) {
                 this.entries_.delete(id);
@@ -122,8 +119,7 @@ export class ValueTweenManager {
             if (entry.id > lastId) break;
             if (entry.state !== TweenState.Running) continue;
 
-            // Per-entry step, NOT the shared `dt` — writing `dt` here would advance
-            // every later entry in this loop by one delay's leftover, not the frame.
+            // Per entry: writing the shared `dt` would leak one delay's leftover into later entries.
             let step = dt;
             if (entry.delay > 0) {
                 entry.delay -= step;
@@ -240,8 +236,7 @@ export class ValueTweenManager {
 }
 
 // =============================================================================
-// Value Tween Handle — carries a back-ref to its manager so handle-side
-// calls route to the right app's state.
+// Value Tween Handle
 // =============================================================================
 
 export class ValueTweenHandle {
@@ -253,7 +248,7 @@ export class ValueTweenHandle {
         this.id = id;
     }
 
-    /** @internal used by TweenAPI.then() to chain the C++ tween side */
+    /** @internal For chaining with C++ tweens. */
     get manager(): ValueTweenManager {
         return this.manager_;
     }

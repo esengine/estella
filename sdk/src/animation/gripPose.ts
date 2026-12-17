@@ -4,13 +4,9 @@
  * @file    gripPose.ts
  * @brief   How a hand is held: a pistol grip, a hammer's handle, a cup, said once and fitting any hand.
  *
- * @details A pose stored as bone rotations belongs to the skeleton it was made on, since the bones of two rigs do not face the same way.
- *          So a GripPose says only what is true of a hand: how far each finger bends, how far it fans out, how far the thumb comes across.
- *          The axes are worked out from each rig's own hand, once, from where its joints stand: which way the palm faces, which way each
- *          finger points. What runs each frame is then a few quaternions a joint, and nothing at all once a hand has settled on a rig no clip moves.
- *
- *          It does not know what is held. Putting the hand on an object is the attachment's business; a holder can ask for the fingers
- *          to close onto the object's grip surfaces, which each finger then does joint by joint, the pose saying how far it may go.
+ * Bone rotations belong to one skeleton, so a pose says only how far each finger bends and fans and how far the thumb
+ * comes across; the axes are worked out once from each rig's own hand. A holder can ask the fingers to close onto an
+ * object's grip surfaces, the pose saying how far they may go.
  */
 import type { App } from '../app/app';
 import { defineComponent, getComponent, Children, Name, Parent, Transform, type ComponentDef, type TransformData } from '../ecs/component';
@@ -29,36 +25,36 @@ import { v3 } from '../math/vec3';
 
 /** How one finger is held. @experimental */
 export interface GripFinger {
-    /** How far it bends, 0 as the rig rests to 1 closed. */
+    /** 0 as the rig rests to 1 closed. */
     curl: number;
-    /** How far its first joint bends, where that differs from the rest of it: a finger laid along a frame, or hooked. Defaults to `curl`. */
+    /** The first joint's bend where it differs (a finger laid along a frame, or hooked). Defaults to `curl`. */
     base?: number;
-    /** How far the fingers fan out from one another, -1 to 1. */
+    /** -1 to 1. */
     spread?: number;
-    /** Each joint's bend, knuckle first, in degrees from where the rig rests: what a hand posed joint by joint keeps. Over `curl` and `base`. */
+    /** Each joint's bend, knuckle first, in degrees from rest. Overrides `curl` and `base`. */
     bend?: [number, number, number];
-    /** How far this finger leans out from the middle of the hand, in degrees: the index and middle toward the thumb, the ring and little finger away. Over `spread`. */
+    /** Degrees out from the middle of the hand: index and middle toward the thumb, ring and little away. Overrides `spread`. */
     fan?: number;
 }
 
-/** How the thumb is held: as a reach, since where it can rest is somewhere on the other fingers. @experimental */
+/** The thumb is held as a reach toward the other fingers. @experimental */
 export interface GripThumb {
-    /** How far it goes from where it rests to what it reaches for, 0 to 1. */
+    /** 0 at rest to 1 at its target. */
     opposition: number;
-    /** What it reaches for: the middle of the middle finger, as a fist or a handle has it, or the index finger's tip, as a pinch does. Defaults to `fingers`. */
+    /** The middle of the middle finger (fist, handle) or the index tip (pinch). Defaults to `fingers`. */
     to?: 'fingers' | 'index';
-    /** How far short of them it stops, in lengths of the index finger: what is held between, a grip or a mug. Defaults to 0. */
+    /** How far short it stops, in index-finger lengths. Defaults to 0. */
     gap?: number;
 }
 
-/** How a whole hand is held. Nothing in it names a bone, so it fits any rig. @experimental */
+/** Names no bone, so it fits any rig. @experimental */
 export interface GripPoseDef {
     thumb: GripThumb;
     index: GripFinger;
     middle: GripFinger;
     ring: GripFinger;
     pinky: GripFinger;
-    /** The index finger as `trigger` takes it to 1: pressing, where the finger above is resting. Absent, `trigger` does nothing. */
+    /** The index finger fully pressed, as the trigger amount goes to 1. Absent, `trigger` does nothing. */
     trigger?: GripFinger;
 }
 
@@ -79,35 +75,35 @@ const poses = new Map<string, GripPoseDef>(Object.entries({
     cup: { thumb: thumb(0.9, 0.8), index: f(0.45, 0.25, 0.3), middle: f(0.45, 0.25, 0.3), ring: f(0.45, 0.25, 0.3), pinky: f(0.45, 0.25, 0.3) },
 } satisfies Record<string, GripPoseDef>));
 
-/** Adds a pose of the game's own, or replaces one by name. @experimental */
+/** Adds or replaces a pose by name. @experimental */
 export function registerGripPose(name: string, pose: GripPoseDef): void {
     poses.set(name, pose);
 }
 
-/** The names a `GripPose` component can take. @experimental */
+/** @experimental */
 export function gripPoseNames(): string[] {
     return [...poses.keys()];
 }
 
-/** The pose of that name, or undefined. @experimental */
+/** @experimental */
 export function gripPose(name: string): GripPoseDef | undefined {
     return poses.get(name);
 }
 
-/** The fields of the `GripPose` component. @experimental */
+/** @experimental */
 export interface GripPoseData {
-    /** The pose each hand takes; empty leaves that hand to whatever else moves it. */
+    /** Empty leaves that hand to whatever else moves it. */
     rightPose: string;
     leftPose: string;
-    /** How much of it applies, over what a clip is doing with the fingers. */
+    /** Applied over what a clip does with the fingers. */
     rightWeight: number;
     leftWeight: number;
-    /** How far the index finger has gone from resting to pressing. */
+    /** 0 resting to 1 pressing. */
     rightTrigger: number;
     leftTrigger: number;
-    /** About how long a change of pose takes, in seconds. */
+    /** Roughly how long a change of pose takes. */
     blendSeconds: number;
-    /** The hand joint, by path from this entity. Empty looks for it by name. */
+    /** Path from this entity; empty looks for it by name. */
     rightHand: string;
     leftHand: string;
 }
@@ -136,17 +132,17 @@ export const GripPose: ComponentDef<GripPoseData> = /* @__PURE__ */ defineCompon
 interface Quat { w: number; x: number; y: number; z: number }
 interface Vec3 { x: number; y: number; z: number }
 
-/** The fingers, in the order a hand's numbers are kept. */
+/** Also the order a hand's numbers are kept in. */
 const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const;
 type FingerName = (typeof FINGERS)[number];
 
 const NAME_OF: Record<FingerName, RegExp> = {
     thumb: /thumb/i, index: /index|pointer/i, middle: /middle/i, ring: /(?<![a-z])ring|[a-z]ring(?=[\d_.:-]|$)/i, pinky: /pinky|pinkie|little/i,
 };
-/** A bone inside the palm: nothing a pose bends, and what the first joint of a finger may hang from. */
+/** Palm bones: never bent, and a finger's first joint may hang from one. */
 const INSIDE_PALM = /metacarpal|palm/i;
 
-/** How far each joint of a finger bends when it is closed: first, second, third. In radians. */
+/** Each joint's closed bend, knuckle first, in radians. */
 const CLOSED = [Math.PI / 2, (100 * Math.PI) / 180, (70 * Math.PI) / 180];
 const SPREAD = (15 * Math.PI) / 180;
 const FAN: Record<FingerName, number> = { thumb: 0, index: 1, middle: 0.15, ring: -0.6, pinky: -1 };
@@ -162,11 +158,11 @@ const axisAngle = (axis: Vec3, radians: number): Quat => {
 const nameOf = (world: World, e: Entity): string => (world.tryGet(e, Name) as { value?: string } | null)?.value ?? '';
 const childrenOf = (world: World, e: Entity): Entity[] => (world.tryGet(e, Children) as { entities?: Entity[] } | null)?.entities ?? [];
 
-/** One joint a hand moves: where it rests, and the turns a pose asks of it, in its own frame. */
+/** Axes are in the joint's own frame. */
 interface Joint {
     entity: Entity;
     rest: Quat;
-    /** Where it stands from its parent as the rig rests. */
+    /** Offset from its parent at rest. */
     at: Vec3;
     curlAxis: Vec3;
     /** On a finger's first joint. */
@@ -175,26 +171,28 @@ interface Joint {
     written: Quat;
 }
 
-/** A finger's joints, knuckle first. Those it has no joint for are left out. */
 type Finger = {
     name: FingerName; joints: Joint[]; fan: number;
-    /** Where its first joint's parent stands in the hand, and its turn: the hand itself, or a bone in the palm. */
+    /** The first joint's parent (the hand or a palm bone) in the hand's frame. */
     root: { p: Vec3; r: Quat };
-    /** Its tip, from the last joint a pose bends. */
+    /** From the last bent joint. */
     tip: Vec3;
 };
 
-/** Numbers a hand is held by, kept flat so two poses can be eased between: each finger's three joint bends and its lean (radians), then the thumb's reach, how much of it is for the index tip, and its gap. */
+/**
+ * Flat so two poses can be eased between: each finger's three bends and lean
+ * (radians), then the thumb's reach, its index-tip share and its gap.
+ */
 const PER_FINGER = 4;
 const NUMBERS = FINGERS.length * PER_FINGER + 3;
 const REACH = NUMBERS - 3, TO_INDEX = NUMBERS - 2, GAP = NUMBERS - 1;
 
-/** Which way a positive `fan` leans each finger along its spread axis: out from the middle of the hand. */
+/** Sign of a positive `fan` along each finger's spread axis: out from the middle of the hand. */
 const FAN_SIDE: Record<FingerName, number> = { thumb: 0, index: 1, middle: 1, ring: -1, pinky: -1 };
 const RAD = Math.PI / 180;
 const clampTo = (v: number, lo: number, hi: number): number => (v > lo ? (v < hi ? v : hi) : lo);
 
-/** A finger's three joint bends and its lean, in radians: a bend by joint where it says one, else its curl and base. */
+/** Three bends and the lean, in radians. */
 function anglesOf(name: FingerName, finger: GripFinger | undefined): [number, number, number, number] {
     const curl = clamp01OrZero(finger?.curl ?? 0), base = clamp01OrZero(finger?.base ?? finger?.curl ?? 0);
     const bend = (i: number, fallback: number): number => {
@@ -222,8 +220,8 @@ function numbersOf(pose: GripPoseDef | null, out: Float64Array): void {
 const clamp01OrZero = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 
 /**
- * A pose with every finger said joint by joint, in degrees: what an editor starts from when a preset is to be changed one joint at a time. It holds
- * the hand exactly as the preset does.
+ * The same pose with every finger given joint by joint in degrees, for an editor
+ * to change one joint at a time.
  *
  * @experimental
  */
@@ -242,7 +240,7 @@ export function gripPoseByJoint(pose: GripPoseDef): GripPoseDef {
     return out;
 }
 
-/** A pose read from JSON as an editor writes it, any part it leaves out taken as open. Null for text that is not one. @experimental */
+/** Parts left out are open; null for text that is not a pose. @experimental */
 export function gripPoseFromJson(text: string): GripPoseDef | null {
     if (!text) return null;
     let raw: unknown;
@@ -268,53 +266,51 @@ export function gripPoseFromJson(text: string): GripPoseDef | null {
     return pose;
 }
 
-/** What is known of one hand on one rig. */
 interface HandState {
     hand: Entity;
     fingers: Finger[];
-    /** Which fingers it could not find, to say so once. */
     missing: FingerName[];
-    /** The numbers now, and how much of them is applied now: both eased. */
+    /** `current` and `weight` ease toward `wanted`. */
     current: Float64Array;
     wanted: Float64Array;
-    /** The pose's own numbers: what `wanted` is, until fingers closing onto a surface stop short of them. */
+    /** The pose's own numbers; `wanted` stops short of them where fingers meet a surface. */
     posed: Float64Array;
-    /** The fingers whose bones touch a surface, and the surfaces and the hand as this frame has them while the hand closes onto any. */
+    /** Set while closing onto surfaces: who touches, the surfaces, and the hand's world frame. */
     touching: FingerName[];
     thumbTouching: boolean;
     surfaces: PlacedSurface[] | null;
     world: { p: Vec3; r: Quat; s: number };
     weight: number;
-    /** How fast each number is moving, and the weight after them. */
+    /** Per number, then the weight. */
     speed: Float64Array;
-    /** Whether `current` and `weight` have arrived and everything written still stands. */
+    /** `current` and `weight` have arrived and everything written still stands. */
     settled: boolean;
     pose: string;
     trigger: number;
-    /** What the thumb reaches with, where it has a chain long enough to bend. */
+    /** Null without a thumb chain long enough to bend. */
     thumb: ThumbReach | null;
-    /** The hand's own directions, in its frame. */
+    /** In the hand's frame. */
     palm: Vec3;
     across: Vec3;
-    /** The index finger's length: what a gap is measured in, and about how thick a finger is. */
+    /** The index finger's length: the gap unit, and a scale for finger thickness. */
     reachUnit: number;
     index: Entity[];
     middle: Entity[];
 }
 
-/** The thumb as a chain that reaches: where its root stands and how long each bone is, as the rig rests, in the hand's frame. */
+/** The thumb chain at rest, in the hand's frame. */
 interface ThumbReach {
     root: Vec3;
     lengths: [number, number, number];
-    /** Each bone's direction as it rests, and each joint's turn from the hand. */
     restDirs: [Vec3, Vec3, Vec3];
+    /** Each joint's turn from the hand. */
     restTurns: [Quat, Quat, Quat];
-    /** The turn of the joint the thumb's root hangs from. */
+    /** The joint the thumb's root hangs from. */
     parentTurn: Quat;
     restTip: Vec3;
 }
 
-/** A finger's bones in order, from the hand: those named for it, knuckle first, those in the palm passed through. */
+/** Bones named for the finger, knuckle first, searched through palm bones. */
 function fingerChain(world: World, hand: Entity, name: FingerName): Entity[] {
     const pattern = NAME_OF[name];
     const search = (at: Entity, depth: number): Entity | null => {
@@ -341,7 +337,6 @@ function fingerChain(world: World, hand: Entity, name: FingerName): Entity[] {
     return chain;
 }
 
-/** Where a joint stands from the hand, and its turn from it. */
 function fromHand(world: World, chain: Entity[]): { at: Vec3[]; turn: Quat[] } {
     let position: Vec3 = { x: 0, y: 0, z: 0 };
     let rotation: Quat = { w: 1, x: 0, y: 0, z: 0 };
@@ -356,7 +351,7 @@ function fromHand(world: World, chain: Entity[]): { at: Vec3[]; turn: Quat[] } {
     return { at, turn };
 }
 
-/** Which way the palm faces, and toward the thumb across it, in the hand's own frame. Null with too few fingers to tell. */
+/** Palm normal and the across-to-thumb direction in the hand's frame; null with too few fingers. */
 function palmOf(world: World, side: 'right' | 'left', chains: Partial<Record<FingerName, Entity[]>>): { palm: Vec3; across: Vec3; forward: Vec3 } | null {
     const knuckle = (name: FingerName): Vec3 | null => {
         const chain = chains[name];
@@ -373,12 +368,12 @@ function palmOf(world: World, side: 'right' | 'left', chains: Partial<Record<Fin
     const placed = long ? fromHand(world, long).at : null;
     const along = placed ? sub(placed[1]!, placed[0]!) : middle;
     const forward = norm(sub(along, scale(across, dot(along, across))));
-    // A right hand with its fingers ahead and its thumb to the left has its palm down: which is the cross product, one way round for each hand.
+    // The cross product's sign differs by hand: a right hand, fingers ahead and thumb left, faces down.
     const palm = norm(scale(cross(forward, across), side === 'right' ? -1 : 1));
     return Math.hypot(palm.x, palm.y, palm.z) < 0.5 ? null : { palm, across, forward };
 }
 
-/** The hand's joints, with the turns a pose asks of each. They are worked out from the rig as it stands now, once. */
+/** Worked out once from the rig as it stands now. */
 function buildHand(world: World, hand: Entity, side: 'right' | 'left'): HandState | null {
     const chains: Partial<Record<FingerName, Entity[]>> = {};
     for (const name of FINGERS) chains[name] = fingerChain(world, hand, name);
@@ -391,10 +386,9 @@ function buildHand(world: World, hand: Entity, side: 'right' | 'left'): HandStat
         const chain = chains[name]!;
         if (chain.length === 0) { missing.push(name); continue; }
         const { at, turn } = fromHand(world, chain);
-        // Its first joint to its second is the way it points; a finger of one joint points as the joint does from the hand.
         const pointing = norm(chain.length > 1 ? sub(at[1]!, at[0]!) : at[0]!);
         const bend = norm(cross(pointing, palm));
-        // The last bone of a chain that goes on past three is the tip's end, which nothing bends.
+        // A fourth bone is the tip's end, which nothing bends.
         const moved = chain.slice(0, 3);
         const joints: Joint[] = moved.map((entity, i) => {
             const toJoint = q.conjugate(turn[i]!);
@@ -425,7 +419,6 @@ function buildHand(world: World, hand: Entity, side: 'right' | 'left'): HandStat
     };
 }
 
-/** Where a finger's first joint's parent stands in the hand as the rig rests, and its turn: through any bone in the palm between. */
 function rootOf(world: World, hand: Entity, first: Entity): { p: Vec3; r: Quat } {
     const up: Entity[] = [];
     for (let at = (world.tryGet(first, Parent) as { entity?: Entity } | null)?.entity, guard = 0; at !== undefined && at !== hand && guard < 8; guard++) {
@@ -441,16 +434,15 @@ function rootOf(world: World, hand: Entity, first: Entity): { p: Vec3; r: Quat }
     return { p, r };
 }
 
-/** A finger's tip from its last bent joint: the next bone where the chain has one, else most of the bone before, as fingers end. */
+/** The next bone where there is one, else 0.8 of the previous bone's length. */
 function tipOf(world: World, chain: Entity[]): Vec3 {
     if (chain.length > 3) return { ...(world.get(chain[3]!, Transform) as TransformData).position };
     const last = chain[chain.length - 1]!;
     const local = world.get(last, Transform) as TransformData;
-    // The bone before, seen from the last joint: its own place from its parent, turned into its frame.
     return scale(q.rotate(q.conjugate(q.normalize(local.rotation)), local.position), 0.8);
 }
 
-/** The thumb's chain as it rests: null with fewer than three bones, since two cannot both reach and curl. */
+/** Null with fewer than three bones, since two cannot both reach and curl. */
 function thumbReach(world: World, chain: Entity[]): ThumbReach | null {
     if (chain.length < 3) return null;
     const { at, turn } = fromHand(world, chain);
@@ -467,15 +459,15 @@ function thumbReach(world: World, chain: Entity[]): ThumbReach | null {
 
 const xyz = (v: Vec3): [number, number, number] => [v.x, v.y, v.z];
 
-/** Where a bent chain's tip is, when its second and third joints each turn by `bend`, measured along its first bone and square to it. */
+/** The tip when the second and third joints each turn by `bend`, along and square to the first bone. */
 function chainTip(lengths: readonly number[], bend: number): [number, number] {
     const [a, b, c] = lengths as [number, number, number];
     return [a + b * Math.cos(bend) + c * Math.cos(2 * bend), b * Math.sin(bend) + c * Math.sin(2 * bend)];
 }
 
 /**
- * The thumb's joints turned so its tip lands on `goal`, its bones curling toward `inward`: the bend found by halving, the plane by where the goal is.
- * Answers each joint's turn from the hand; `points`, where given, gets where its root, its joints and its tip then stand in the hand.
+ * Each joint's turn from the hand so the tip lands on `goal`, curling toward `inward`; the bend is found by
+ * bisection. `points` receives the root, joints and tip in the hand's frame.
  */
 function reachThumb(reach: ThumbReach, goal: Vec3, inward: Vec3, points?: Vec3[]): [Quat, Quat, Quat] {
     const toGoal = sub(goal, reach.root);
@@ -500,7 +492,7 @@ function reachThumb(reach: ThumbReach, goal: Vec3, inward: Vec3, points?: Vec3[]
         points.push(at);
         for (let i = 0; i < 3; i++) { at = add(at, scale(dirs[i]!, reach.lengths[i]!)); points.push(at); }
     }
-    // Each bone turned the least way from where its parent left it: no twist added along it.
+    // The shortest turn from where the parent left each bone, so no twist is added.
     const turns: Quat[] = [];
     let parentNow = reach.parentTurn, parentRest = reach.parentTurn;
     for (let i = 0; i < 3; i++) {
@@ -520,8 +512,8 @@ const IS_RIGHT = /right|(^|[^a-z])r($|[^a-z])/i;
 const IS_LEFT = /left|(^|[^a-z])l($|[^a-z])/i;
 
 /**
- * The palm of a hand joint, in the hand's own frame: its centre (halfway to the middle knuckle), and the turn whose +Z is the way the fingers point
- * and whose +Y is the way the palm faces. Null for a hand whose fingers say neither. @internal
+ * The palm in the hand's frame: centre halfway to the middle knuckle, +Z along the fingers, +Y the way the palm
+ * faces. @internal
  */
 export function palmFrameOf(world: World, hand: Entity, side: 'right' | 'left'): { center: Vec3; turn: Quat } | null {
     const chains: Partial<Record<FingerName, Entity[]>> = {};
@@ -534,7 +526,6 @@ export function palmFrameOf(world: World, hand: Entity, side: 'right' | 'left'):
     return { center: scale(fromHand(world, [knuckle[0]!]).at[0]!, 0.5), turn: basisTurn(x, y, z) };
 }
 
-/** The turn that takes +X, +Y, +Z to three square unit vectors. */
 function basisTurn(x: Vec3, y: Vec3, z: Vec3): Quat {
     const trace = x.x + y.y + z.z;
     let w: number, qx: number, qy: number, qz: number;
@@ -554,7 +545,7 @@ function basisTurn(x: Vec3, y: Vec3, z: Vec3): Quat {
     return q.normalize({ w, x: qx, y: qy, z: qz });
 }
 
-/** The joint named for that hand under `root`, nearest first. @internal */
+/** Breadth first. @internal */
 export function findHand(world: World, root: Entity, side: 'right' | 'left'): Entity | null {
     const wanted = side === 'right' ? IS_RIGHT : IS_LEFT;
     const queue: Entity[] = [root];
@@ -567,15 +558,14 @@ export function findHand(world: World, root: Entity, side: 'right' | 'left'): En
     return null;
 }
 
-/** What one rig's hands are doing. */
 interface RigState { right: HandState | null; left: HandState | null; rightHand: string; leftHand: string; tried: { right: boolean; left: boolean }; byComponent: boolean; blend: number }
 
 const SAME = 1e-6;
 const same = (a: Quat, b: Quat): boolean => Math.abs(a.w - b.w) < SAME && Math.abs(a.x - b.x) < SAME && Math.abs(a.y - b.y) < SAME && Math.abs(a.z - b.z) < SAME;
 
 /**
- * A number moved toward where it is wanted, critically damped: it starts from still and comes to rest without passing it. Going a fixed share of the
- * gap each frame would be at its fastest on the first, and a finger with far to go visibly jumps.
+ * Critically damped, so it starts from still and settles without overshoot; a fixed share of the gap per frame
+ * would be fastest on the first and make a finger jump.
  */
 function ease(value: number, wanted: number, state: HandState, slot: number, blend: number, dt: number): number {
     if (blend <= 0) { state.speed[slot] = 0; return wanted; }
@@ -590,7 +580,7 @@ function ease(value: number, wanted: number, state: HandState, slot: number, ble
     return next;
 }
 
-/** A finger's joints and tip in the world, its joints bent by `bends` and its first leaning by `lean`, from the hand as this frame has it. */
+/** World positions of the joints and tip for these bends and lean. */
 function fingerInWorld(state: HandState, finger: Finger, bends: readonly number[], lean: number): Vec3[] {
     let p = finger.root.p, r = finger.root.r;
     const out: Vec3[] = [];
@@ -608,12 +598,12 @@ function fingerInWorld(state: HandState, finger: Finger, bends: readonly number[
     return out;
 }
 
-/** A finger's bone from the line through it to its skin: a share of the index finger's length, as fingers are. */
+/** Bone-to-skin radius, as a share of the index finger's length. */
 const THICKNESS = 0.08;
 
 /**
- * Each finger closed from open toward the pose, joint by joint, until it meets a surface: what `wanted` asks of its bends then. Answers whether
- * that changed anything. The thumb is moved out of the surfaces where it reaches (`thumbTurns`).
+ * Close each finger from open toward the pose until it meets a surface, writing `wanted`; answers whether that
+ * changed. The thumb is handled in `thumbTurns`.
  */
 function closeOnto(world: World, state: HandState, surfaces: PlacedSurface[]): boolean {
     const t = world.get(state.hand, Transform) as TransformData;
@@ -646,7 +636,7 @@ function closeOnto(world: World, state: HandState, surfaces: PlacedSurface[]): b
     return changed;
 }
 
-/** Whether every joint still stands as this last wrote it: something else (a clip, an editor sampling one) may have turned them since. */
+/** False once something else, such as a clip, has turned a joint since this wrote it. */
 function standsAsWritten(world: World, state: HandState): boolean {
     for (const finger of state.fingers) {
         for (const joint of finger.joints) {
@@ -656,23 +646,19 @@ function standsAsWritten(world: World, state: HandState): boolean {
     return true;
 }
 
-/**
- * Holds one hand a frame: eases its numbers on, and turns each joint to them over what is there. `poseName` tells one pose from the next; `def` is it.
- * `surfaces`, where there are any, are what the fingers close onto.
- */
+/** One frame of one hand. `poseName` tells poses apart; `def` is the pose. */
 function holdHand(world: World, state: HandState, poseName: string, def: GripPoseDef | null, weight: number, trigger: number, blend: number, dt: number, moved: boolean, surfaces: PlacedSurface[] | null): void {
     const pose = poseName ? def : null;
     if (poseName !== state.pose) {
         if (poseName && !pose) log.warn('animation', `there is no grip pose called "${poseName}": the hand is left alone`);
         state.pose = poseName;
-        // A new pose eases on from where the hand is; a hand let go keeps its numbers and fades by its weight.
+        // A released hand keeps its numbers and fades by weight.
         if (pose) { numbersOf(pose, state.posed); state.wanted.set(state.posed); }
         state.settled = false;
     }
     if (pose && surfaces && surfaces.length) {
         if (closeOnto(world, state, surfaces)) state.settled = false;
     } else if (state.surfaces) {
-        // Nothing to close onto any more: back to the pose itself.
         state.surfaces = null;
         state.touching = [];
         if (pose) state.wanted.set(state.posed);
@@ -708,7 +694,7 @@ function holdHand(world: World, state: HandState, poseName: string, def: GripPos
             const joint = finger.joints[i]!;
             let target: Quat;
             if (reached) {
-                // From the joint's turn from the hand to its own: its parent is the joint before, or for the first what the thumb hangs from.
+                // From a turn relative to the hand to one relative to the parent joint.
                 const parent = i === 0 ? state.thumb!.parentTurn : reached[i - 1]!;
                 target = q.normalize(q.mul(q.conjugate(parent), reached[i]!));
             } else {
@@ -717,7 +703,7 @@ function holdHand(world: World, state: HandState, poseName: string, def: GripPos
                 target = q.normalize(q.mul(joint.rest, turn));
             }
             const local = world.get(joint.entity, Transform) as TransformData;
-            // Moved since this wrote it, a clip is speaking and the pose goes over that; otherwise over how the rig rests.
+            // Moved since this wrote it means a clip drives it, so blend over that; otherwise over rest.
             const from = same(local.rotation, joint.written) ? joint.rest : local.rotation;
             const out = { w: from.w, x: from.x, y: from.y, z: from.z };
             if (state.weight >= 1) { out.w = target.w; out.x = target.x; out.y = target.y; out.z = target.z; }
@@ -731,8 +717,8 @@ function holdHand(world: World, state: HandState, poseName: string, def: GripPos
 }
 
 /**
- * Where the thumb goes this frame, as each joint's turn from the hand: from where it rests toward the middle of the middle finger (or the index tip) as
- * they now stand, on the palm's side of them by a finger's thickness and the pose's gap. Null with no reach asked, which leaves it as it rests.
+ * Each thumb joint's turn from the hand, reaching from rest toward the middle finger (or index tip) as they now
+ * stand, offset palmward by a finger's thickness and the gap. Null with no reach, leaving it at rest.
  */
 function thumbTurns(world: World, state: HandState): [Quat, Quat, Quat] | null {
     const reach = state.thumb!;
@@ -756,8 +742,7 @@ function thumbTurns(world: World, state: HandState): [Quat, Quat, Quat] | null {
     const goalAt = (a: number): Vec3 => add(scale(reach.restTip, 1 - a), scale(contact, a));
     state.thumbTouching = false;
     if (!state.surfaces) return reachThumb(reach, goalAt(amount), inward);
-    // Over a surface, the thumb comes in along the same way and stops where a bone of it meets one: a goal on the far side of a handle, past
-    // where the thumb can reach, would otherwise straighten it through the handle.
+    // Over a surface the thumb stops where a bone meets it; a goal past the handle would straighten it through.
     const w = state.world, surfaces = state.surfaces;
     const skin = state.reachUnit * THICKNESS * w.s;
     const bonesAt = (a: number): Vec3[] => {
@@ -788,12 +773,11 @@ function letGo(world: World, state: HandState | null): void {
 }
 
 /**
- * A hand pose something else asks of a rig each frame: a holder handing the fingers its grip. Over the rig's own GripPose for that hand, if it has
- * one. `key` tells one pose from the next. @internal
+ * A pose a holder asks of a rig's hand each frame, over the rig's own GripPose. `key` tells poses apart. @internal
  */
 export interface HeldHand {
     key: string; pose: GripPoseDef | null; weight: number;
-    /** An object whose grip surfaces, on it and under it, the fingers close onto, the pose saying how far they may. */
+    /** An object whose grip surfaces, on it and under it, the fingers close onto. */
     wrap?: Entity;
 }
 /** @internal */
@@ -801,14 +785,14 @@ export interface HeldHands { right?: HeldHand; left?: HeldHand; blendSeconds: nu
 
 const asked = new WeakMap<App, Map<Entity, HeldHands>>();
 
-/** Asks for a rig's hands this frame. Read by the next run of the grip-pose system, then forgotten. @internal */
+/** Read by the next run of the grip-pose system, then forgotten. @internal */
 export function askHeldHands(app: App, rig: Entity, hands: HeldHands): void {
     let map = asked.get(app);
     if (!map) { map = new Map(); asked.set(app, map); }
     map.set(rig, hands);
 }
 
-/** Every hand this has posed put back as the rig rests, and forgotten: an editor leaving its preview. @internal */
+/** Restores every posed hand to rest and forgets it, for an editor leaving preview. @internal */
 export function releaseGripPoses(app: App): void {
     const known = rigs.get(app);
     if (known) {
@@ -818,34 +802,31 @@ export function releaseGripPoses(app: App): void {
     asked.get(app)?.clear();
 }
 
-/** What a rig's hand was found to have. @experimental */
+/** @experimental */
 export interface GripHandStatus {
-    /** The joint it took for the hand, or null where none could be found. */
+    /** Null where none could be found. */
     hand: Entity | null;
-    /** How many joints a pose moves on it. */
+    /** Joints a pose moves. */
     joints: number;
-    /** The fingers it has no bones for: a pose simply does without them. */
+    /** Fingers without bones; a pose does without them. */
     missing: string[];
-    /** The pose it is in. */
     pose: string;
-    /** How much of it applies now. */
     weight: number;
-    /** The fingers whose bones touch a surface they were closed onto. */
     touching: string[];
 }
 
-/** One joint a pose bends, and the axis it bends about in its own frame: a positive bend turns it that way. @experimental */
+/** A joint a pose bends; a positive bend turns it about `axis`, in its own frame. @experimental */
 export interface GripJoint {
     finger: string;
     /** 0 the knuckle, 1 the middle joint, 2 the last. */
     joint: number;
     entity: Entity;
     axis: { x: number; y: number; z: number };
-    /** The bone it turns, to the next joint or the fingertip, in its own frame: where a handle shows which way a bend moves it. */
+    /** To the next joint or the fingertip, in the joint's frame. */
     bone: { x: number; y: number; z: number };
 }
 
-/** The joints each hand of a rig bends, once the grip-pose system has seen it: what an editor puts a handle on. @experimental */
+/** For an editor's handles; null until the grip-pose system has seen the rig. @experimental */
 export function gripHandJoints(app: App, rig: Entity): { right: GripJoint[]; left: GripJoint[] } | null {
     const state = rigs.get(app)?.get(rig);
     if (!state) return null;
@@ -857,7 +838,7 @@ export function gripHandJoints(app: App, rig: Entity): { right: GripJoint[]; lef
 
 const rigs = new WeakMap<App, Map<Entity, RigState>>();
 
-/** What each hand of a rig with a `GripPose` was found to have, once the system has seen it. @experimental */
+/** Null until the grip-pose system has seen the rig. @experimental */
 export function gripPoseStatus(app: App, rig: Entity): { right: GripHandStatus; left: GripHandStatus } | null {
     const state = rigs.get(app)?.get(rig);
     if (!state) return null;
@@ -868,11 +849,11 @@ export function gripPoseStatus(app: App, rig: Entity): { right: GripHandStatus; 
     return { right: of(state.right), left: of(state.left) };
 }
 
-/** Holds every rig's hands. Runs after the animator, since what a clip says of the fingers is what a pose goes over. */
+/** Runs after the animator, since a pose blends over what a clip does with the fingers. */
 export function installGripPose(app: App): void {
     const known = new Map<Entity, RigState>();
     rigs.set(app, known);
-    // By name: what moves the bones is the animator's or the timeline's, which this does not need to carry.
+    // By name, so this does not import the animator or the timeline.
     const hasClipOn = (world: World, rig: Entity): boolean => ['Animator', 'TimelinePlayer'].some((name) => { const def = getComponent(name); return !!def && world.has(rig, def); });
     // system-access: the hand's joints are found by walking the rig, so which entities it writes is known only then, and only their Transforms.
     app.addSystemToSchedule(Schedule.Update, defineSystem([Res(Time), GetWorld()], (time: TimeData, world: World) => {
@@ -882,7 +863,7 @@ export function installGripPose(app: App): void {
         for (const [rig, state] of known) {
             if (!world.valid(rig)) { known.delete(rig); continue; }
             if (comps.has(rig) || wanted.has(rig)) continue;
-            // A component taken off lets go at once, as it always has; hands a holder stopped asking for fade out below.
+            // A removed component lets go at once; hands a holder stopped asking for fade out below.
             if (state.byComponent) { letGo(world, state.right); letGo(world, state.left); known.delete(rig); }
         }
         const rigsNow = new Set<Entity>([...comps, ...wanted.keys(), ...known.keys()]);
@@ -919,7 +900,7 @@ export function installGripPose(app: App): void {
                 known.set(rig, state);
             }
             state.byComponent = !!data;
-            // Asked for, the holder's; on the rig's own, its; fading out once neither speaks, the last there was.
+            // The holder's blend, else the component's, else the last one while fading out.
             const blend = ask ? ask.blendSeconds : data ? data.blendSeconds : state.blend;
             state.blend = blend;
             const moved = hasClipOn(world, rig);
@@ -936,7 +917,6 @@ export function installGripPose(app: App): void {
                 const hand = state[side];
                 if (hand) holdHand(world, hand, poseName, hands[side].def, hands[side].weight, hands[side].trigger, blend, time.delta, moved, surfacesOf(hands[side].wrap));
             }
-            // Hands no one asks for any more, faded all the way out: nothing is left to hold.
             if (!data && !ask && (!state.right || state.right.weight === 0) && (!state.left || state.left.weight === 0)) known.delete(rig);
         }
         wanted.clear();

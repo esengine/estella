@@ -1,18 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  sceneOptionals.ts — the optional subsystems a scene load reaches, held
- *        behind a seam so the loader does not name them.
+ * @file    sceneOptionals.ts
+ * @brief   The optional subsystems a scene load reaches, behind a seam so the loader does not import them.
  *
- * `runtimeLoader` is in every package, so a subsystem it imports by value is in
- * every package too — 110KB of Spine and DragonBones in a project with neither,
- * measured on examples/hello-world. Every use of them here is already behind a
- * test (`discovered.spines.length > 0`), so the code was never RUN; it was only
- * ever shipped.
- *
- * The signatures are `Parameters<typeof …>` rather than spelled out: this is a
- * seam over the real functions, and a seam that restates their arguments is the
- * second declaration that drifts.
+ * `runtimeLoader` is in every package, so anything it imports by value ships everywhere.
+ * Signatures use `Parameters<typeof …>` so the seam cannot drift from the real functions.
  */
 import type { App } from '../app/app';
 import type { Backend } from '../asset/Backend';
@@ -82,33 +75,20 @@ export function setSceneOptionals(support: {
     if (support.video) video = support.video;
 }
 
-/** Null in a build that does not ship Spine — a scene holding one then loads
- *  without it rather than failing, which is what a lean build IS. */
+/** Each getter is null in a build that does not ship the subsystem; a scene using it then loads without it. */
 export const spineSupport = (): SpineSupport | null => spine;
 
-/** Null in a build that does not ship DragonBones. */
 export const dragonBonesSupport = (): DragonBonesSupport | null => dragonBones;
 
-/** Null in a build that does not ship 2D physics. */
 export const physicsSupport = (): PhysicsSupport | null => physics;
 
-/** Null in a build that does not ship 3D physics. */
 export const physics3dSupport = (): Physics3DSupport | null => physics3d;
 
-/** Null in a build that does not ship video. */
 export const videoSupport = (): VideoSupport | null => video;
 
 /**
- * Which optional subsystems this BUILD ships, as the seam itself answers it.
- *
- * Exported because the only honest test of that question reads the shipped
- * bundle rather than the source. Every registration here is reached from an
- * entry, and an entry is the one thing a bundler is told to keep — but what the
- * entry reaches was dropped once already, and the SDK's own suite could not see
- * it: it imports `src`, where the wiring was never in doubt.
- *
- * Diagnostic, not a switch. A scene that needs a subsystem this build does not
- * ship already says so in the log; this is how a report can say it too.
+ * Which optional subsystems this build ships, for diagnostics. Exported so a test can
+ * read the shipped bundle: the SDK suite imports `src` and cannot see a bundler dropping a registration.
  */
 export function shippedOptionalSubsystems(): string[] {
     return [

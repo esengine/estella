@@ -4,21 +4,13 @@
  * @file    polymesh.ts
  * @brief   Turn region outlines into convex polygons that know their neighbours.
  *
- * Convex is the point: inside one polygon an agent can walk from any point to
- * any other in a straight line, so a route only ever has to name the polygons it
- * crosses and the doorways between them. Getting there is ear clipping, then
- * merging the resulting triangles back into the biggest convex shapes that still
- * fit — fewer, larger polygons mean a shorter search and a straighter path.
- *
- * Vertices are shared between contours: two regions that touch traced the same
- * corners, so they land on the same vertex indices and their polygons come out
- * adjacent. Vertices at the same spot but far apart in height stay separate,
- * which is what keeps a bridge from being welded to the road under it.
+ * Ear clipping, then merging triangles into the largest convex shapes that fit. Touching regions share vertex
+ * indices, so their polygons come out adjacent; vertices far apart in height stay separate, so a bridge is not
+ * welded to the road under it.
  */
 
 import type { NavContour } from './contours';
 
-/** No polygon on this edge. */
 export const NAV_NO_NEIGHBOUR = -1;
 
 export interface NavPolyMesh {
@@ -31,15 +23,11 @@ export interface NavPolyMesh {
     neis: Int32Array;
     polyCount: number;
     maxVertsPerPoly: number;
-    /** What crossing each polygon costs, as the area its contour carried. */
+    /** The area id its contour carried. */
     areas: Uint8Array;
 }
 
-/**
- * @param maxVertsPerPoly How many corners a polygon may have. Six is Recast's
- *        default and the number this pipeline is tuned around: more merges the
- *        mesh further but makes every per-edge loop longer.
- */
+/** @param maxVertsPerPoly Six is the tuned default: more merges further but lengthens every per-edge loop. */
 export function buildPolyMesh(contours: NavContour[], maxVertsPerPoly: number): NavPolyMesh {
     const nvp = Math.max(3, maxVertsPerPoly);
     const verts: number[] = [];
@@ -57,13 +45,11 @@ export function buildPolyMesh(contours: NavContour[], maxVertsPerPoly: number): 
         indices.length = 0;
         for (let i = 0; i < n; i++) indices.push(i);
         tris.length = 0;
-        // A negative count is a contour that crossed itself; what it did manage
-        // to cut is still better than dropping the region entirely.
+        // A negative count is a self-crossing contour; what it did cut beats dropping the region.
         const ntris = Math.abs(triangulate(n, contour.verts, indices, tris));
         if (ntris === 0) continue;
 
-        // Contour-local vertex indices become mesh-wide ones here, which is where
-        // the sharing between neighbouring regions happens.
+        // Mapping to mesh-wide indices is where neighbouring regions share vertices.
         const mapped: number[] = [];
         for (let i = 0; i < n; i++) {
             mapped.push(addVertex(verts, vertLookup,
@@ -102,12 +88,6 @@ export function buildPolyMesh(contours: NavContour[], maxVertsPerPoly: number): 
     return mesh;
 }
 
-/**
- * Index of a vertex at `(x, y, z)`, adding it if it is new. Two corners at one
- * spot in the ground plane are the same vertex only if their heights are within a
- * voxel or two: two regions round a shared height slightly differently, while a
- * floor and the floor above it are nowhere near.
- */
 function addVertex(
     verts: number[], lookup: Map<number, number[]>, x: number, y: number, z: number,
 ): number {
@@ -124,16 +104,14 @@ function addVertex(
     return index;
 }
 
-/** How far apart in voxels two corners at one spot may be and still be one
- *  vertex. Recast's number, and the reason it is not zero is that the corner
- *  height is a max over four cells, taken from two different sides. */
+/** Not zero because a corner height is a max over four cells, taken from two different sides. */
 const VERTEX_WELD_VOXELS = 2;
 
 // ---------------------------------------------------------------------------
 // Ear clipping
 // ---------------------------------------------------------------------------
 
-/** Twice the signed area of a triangle in the ground plane. */
+/** Twice the signed ground-plane area. */
 function area2(verts: Int32Array, a: number, b: number, c: number): number {
     return (verts[b * 3]! - verts[a * 3]!) * (verts[c * 3 + 2]! - verts[a * 3 + 2]!)
         - (verts[c * 3]! - verts[a * 3]!) * (verts[b * 3 + 2]! - verts[a * 3 + 2]!);
@@ -184,7 +162,6 @@ function vequal(v: Int32Array, a: number, b: number): boolean {
 const INDEX_MASK = 0x0fffffff;
 const EAR_FLAG = 0x10000000;
 
-/** Whether the diagonal (i, j) stays strictly inside the polygon. */
 function diagonalie(v: Int32Array, n: number, indices: number[], i: number, j: number): boolean {
     const d0 = indices[i]! & INDEX_MASK;
     const d1 = indices[j]! & INDEX_MASK;
@@ -199,7 +176,6 @@ function diagonalie(v: Int32Array, n: number, indices: number[], i: number, j: n
     return true;
 }
 
-/** Whether the diagonal leaves vertex `i` into the polygon rather than out of it. */
 function inCone(v: Int32Array, n: number, indices: number[], i: number, j: number): boolean {
     const p = indices[i]! & INDEX_MASK;
     const pn = indices[(i + 1) % n]! & INDEX_MASK;
@@ -213,11 +189,7 @@ function diagonal(v: Int32Array, n: number, indices: number[], i: number, j: num
     return inCone(v, n, indices, i, j) && diagonalie(v, n, indices, i, j);
 }
 
-/**
- * Ear clipping over the contour, always cutting the shortest available ear so
- * the triangles stay as fat as they can. Returns how many were produced, or a
- * negative count if the contour was too tangled to finish.
- */
+/** Cuts the shortest ear first to keep triangles fat. Returns a negative count if the contour was too tangled. */
 function triangulate(n: number, verts: Int32Array, indices: number[], tris: number[]): number {
     let ntris = 0;
     let count = n;
@@ -241,8 +213,7 @@ function triangulate(n: number, verts: Int32Array, indices: number[], tris: numb
             const len = dx * dx + dz * dz;
             if (minLen < 0 || len < minLen) { minLen = len; mini = i; }
         }
-        // No ear anywhere means the outline crosses itself; hand back what there
-        // is rather than loop, and let the caller drop the contour.
+        // No ear means the outline crosses itself; return what there is rather than loop.
         if (mini === -1) return -ntris;
 
         const i = mini;
@@ -279,14 +250,12 @@ function polyVertCount(poly: number[], base: number, nvp: number): number {
     return nvp;
 }
 
-/** True when `c` is left of the line `a → b` — the convexity test at a joint. */
 function uleft(verts: number[], a: number, b: number, c: number): boolean {
     return (verts[b * 3]! - verts[a * 3]!) * (verts[c * 3 + 2]! - verts[a * 3 + 2]!)
         - (verts[c * 3]! - verts[a * 3]!) * (verts[b * 3 + 2]! - verts[a * 3 + 2]!) < 0;
 }
 
-/** Where two polygons touch, and how good a merge it would be — the squared
- *  length of the edge that would vanish, or -1 when they cannot merge at all. */
+/** The squared length of the edge that would vanish, or -1 when they cannot merge. */
 function polyMergeValue(
     polys: number[], verts: number[], a: number, b: number, nvp: number, out: Int32Array,
 ): number {
@@ -309,8 +278,7 @@ function polyMergeValue(
     }
     if (ea === -1 || eb === -1) return -1;
 
-    // Both joints where the two outlines meet have to stay convex, or the merged
-    // polygon would have a notch and "straight line inside it" would be a lie.
+    // Both joints must stay convex.
     if (!uleft(verts, polys[a + (ea + na - 1) % na]!, polys[a + ea]!, polys[b + (eb + 2) % nb]!)) return -1;
     if (!uleft(verts, polys[b + (eb + nb - 1) % nb]!, polys[b + eb]!, polys[a + (ea + 2) % na]!)) return -1;
 
@@ -356,8 +324,7 @@ function mergePolygons(polys: number[], verts: number[], nvp: number): void {
         for (let i = 0; i < nb - 1; i++) tmp[n++] = polys[b + (bestEb + 1 + i) % nb]!;
         for (let i = 0; i < nvp; i++) polys[a + i] = tmp[i]!;
 
-        // The merged-away polygon is filled by the last one, so the array stays
-        // packed without shifting everything after it.
+        // Fill the gap with the last polygon so the array stays packed.
         const last = polys.length - nvp;
         for (let i = 0; i < nvp; i++) polys[b + i] = polys[last + i]!;
         polys.length = last;
@@ -368,11 +335,7 @@ function mergePolygons(polys: number[], verts: number[], nvp: number): void {
 // Adjacency
 // ---------------------------------------------------------------------------
 
-/**
- * Link polygons that share an edge. Every interior edge is traced twice, once
- * from each side and in opposite directions — that is what a consistent winding
- * buys — so matching `(v0, v1)` against `(v1, v0)` finds each pair exactly once.
- */
+/** Consistent winding traces each interior edge once per side in opposite directions, so `(v0, v1)` meets `(v1, v0)`. */
 function buildAdjacency(mesh: NavPolyMesh): void {
     const { polys, neis, polyCount, maxVertsPerPoly: nvp } = mesh;
     const seen = new Map<number, number>();

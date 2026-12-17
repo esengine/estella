@@ -4,11 +4,8 @@
  * @file    BtPlugin.ts
  * @brief   Ticks BehaviorTreeAgents against the shared runtime + registry.
  *
- * Per-entity blackboard + tree run-state live in a closure Map (the
- * `defineBehavior` pattern); the component stays serializable. Reuses the same
- * `aiRegistry` and `AiContext` as FSM, so a tree's leaves and an FSM's actions
- * are the same named-registry entries. `stepBehaviorTrees` is extracted to
- * unit-test against a fake world. Gated to play mode; runs before nav follow.
+ * Per-entity blackboard and run state live in a closure Map so the component stays serializable. Tree leaves and
+ * FSM actions are the same `aiRegistry` entries.
  */
 
 import type { App, Plugin } from '../../app/app';
@@ -47,7 +44,7 @@ export interface AiWorldView {
 
 type MutableAiContext = { -readonly [K in keyof AiContext]: AiContext[K] };
 
-/** Get (creating if needed) an agent's blackboard — lets game code seed data early. */
+/** Creates the blackboard if needed, so game code can seed data before the first tick. */
 export function agentBtBlackboard(states: Map<Entity, BtAgentState>, entity: Entity): Blackboard {
     let st = states.get(entity);
     if (!st) {
@@ -57,15 +54,13 @@ export function agentBtBlackboard(states: Map<Entity, BtAgentState>, entity: Ent
     return st.bb;
 }
 
-/** Advance every BehaviorTreeAgent one tick. `states` carries per-entity runtime across frames. */
 export function stepBehaviorTrees(
     world: AiWorldView,
     commands: CommandsInstance,
     dt: number,
     states: Map<Entity, BtAgentState>,
-    // A `.esbt` asset registers under its resolved path; the agent holds the
-    // authored ref, so resolve before lookup (falls back to the raw ref for
-    // `registerBt` code names). Optional so tests need no realm.
+    // A `.esbt` registers under its resolved path while the agent holds the authored ref; without a hit the raw
+    // ref is tried as a `registerBt` name.
     resolveTree?: (ref: string) => BtDefinition | undefined,
     input: InputState = noInput(),
 ): void {
@@ -94,7 +89,6 @@ export function stepBehaviorTrees(
             st = { bb: new Blackboard(), rs: createBtRunState(), btKey: null, status: '' };
             states.set(entity, st);
         }
-        // A changed tree resets the run-state (Running memory would be stale).
         if (st.btKey !== agent.bt) {
             st.rs = createBtRunState();
             st.btKey = agent.bt;
@@ -113,7 +107,6 @@ export function stepBehaviorTrees(
     }
 }
 
-/** Resource for game code to reach an agent's blackboard / last status. */
 export class BehaviorTrees {
     constructor(private states: Map<Entity, BtAgentState>) {}
 
@@ -126,8 +119,7 @@ export class BehaviorTrees {
     }
 }
 
-/** Every leaf in a tree, root first. Orphans are not walked — the interpreter
- *  ticks only `root`, so an unwired subtree reaches nothing. */
+/** Pass `root`: orphans are never ticked, so they touch nothing. */
 export function* btLeaves(node: BtNode): Iterable<LeafRef> {
     if (node.name && (node.type === 'action' || node.type === 'condition')) {
         yield { kind: node.type, name: node.name, input: { arg: node.arg, params: node.params } };
@@ -135,9 +127,7 @@ export function* btLeaves(node: BtNode): Iterable<LeafRef> {
     for (const child of node.children ?? []) yield* btLeaves(child);
 }
 
-/** What the BT system reaches for: the union over every loaded tree. */
-/** The union over the trees THIS app has: its realm's, plus code-registered
- *  ones. Per app, because a schedule is per app. */
+/** The union over this app's trees (its realm's plus code-registered ones); per app because a schedule is. */
 export function btTouches(app: App): SystemTouches {
     const builder = new TouchesBuilder().writing(BehaviorTreeAgent._name);
     const loaded = [...appRegistryAssets<BtDefinition>(app, 'behaviortree'), ...allBts()];
@@ -149,7 +139,6 @@ export const AiBt = defineResource<BehaviorTrees>(null!, 'AiBt');
 
 export class BtPlugin implements Plugin {
     name = 'bt';
-    /** Nothing to tick without an agent; state per entity is dropped on despawn. */
     readonly activeWhen = [BehaviorTreeAgent];
 
     build(app: App): void {
@@ -158,7 +147,6 @@ export class BtPlugin implements Plugin {
         app.world.onDespawn((entity: Entity) => states.delete(entity));
         app.insertResource(AiBt, new BehaviorTrees(states));
 
-        // This realm's publication first, then a code registration keyed verbatim.
         const resolveTree = (ref: string): BtDefinition | undefined =>
             appRegistryAsset<BtDefinition>(app, 'behaviortree', ref);
 
@@ -169,8 +157,6 @@ export class BtPlugin implements Plugin {
                 (time: TimeData, input: InputState, commands: CommandsInstance, world) => {
                     stepBehaviorTrees(world as AiWorldView, commands, time.delta, states, resolveTree, input);
                 },
-                // See fsmTouches: the reach is the union over the loaded trees,
-                // which is why it is asked for rather than stated.
                 { name: 'BehaviorTreeSystem', touches: () => btTouches(app) },
             ),
             { runIf: playModeOnly },

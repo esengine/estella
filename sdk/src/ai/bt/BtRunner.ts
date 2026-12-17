@@ -2,15 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    BtRunner.ts
- * @brief   The behavior-tree interpreter — pure, generic, unit-testable.
+ * @brief   The behavior-tree interpreter — pure and engine-free.
  *
- * One `tickBt` per frame walks the tree; each node returns a {@link Status}.
- * Composites are reactive: each tick re-evaluates children from the
- * start, so a higher-priority branch whose condition just became true preempts a
- * lower-priority branch that was Running. Only decorators with intrinsic timing
- * (`wait`/`repeater`) keep per-node state, keyed by node path ("0.1.2"). `dt` is
- * passed explicitly (only `wait` uses it) so the core stays free of any
- * engine/context type.
+ * Composites are reactive: each tick re-evaluates children from the start, so a higher-priority branch that just
+ * became true preempts a lower-priority one that was Running. Only `wait` and `repeater` keep per-node state, keyed
+ * by node path ("0.1.2").
  */
 
 import type { Blackboard } from '../fsm/Blackboard';
@@ -21,7 +17,6 @@ import type { BtDefinition, BtNode } from './types';
 interface NodeState {
     /** Repeater: completed iterations. */
     n?: number;
-    /** Wait: elapsed seconds. */
     elapsed?: number;
 }
 
@@ -31,7 +26,6 @@ export function createBtRunState(): BtRunState {
     return new Map();
 }
 
-/** Advance the tree one tick, returning the root's status. */
 export function tickBt<Ctx>(
     def: BtDefinition,
     ctx: Ctx,
@@ -52,7 +46,6 @@ function tickNode<Ctx>(
             const name = node.name ?? '';
             if (!registry.hasAction(name)) return Status.Failure;
             const r = invokeAction(registry, name, ctx, bb, { arg: node.arg, params: node.params });
-            // A void-returning (one-shot FSM-style) action completes as Success.
             return r === undefined ? Status.Success : r;
         }
         case 'condition': {
@@ -71,7 +64,6 @@ function tickNode<Ctx>(
         case 'repeater': {
             const s = tickOnly(node, path, ctx, bb, registry, rs, dt);
             if (s === Status.Running) return Status.Running;
-            // Child finished (success or failure) = one iteration.
             const st = rs.get(path) ?? {};
             st.n = (st.n ?? 0) + 1;
             rs.set(path, st);
@@ -80,7 +72,7 @@ function tickNode<Ctx>(
                 rs.delete(path);
                 return Status.Success;
             }
-            return Status.Running; // repeat next tick
+            return Status.Running;
         }
         case 'wait': {
             const st = rs.get(path) ?? {};
@@ -103,7 +95,6 @@ function tickNode<Ctx>(
     }
 }
 
-/** A decorator's single child. */
 function tickOnly<Ctx>(
     node: BtNode, path: string, ctx: Ctx, bb: Blackboard,
     registry: AiRegistry<Ctx>, rs: BtRunState, dt: number,
@@ -113,13 +104,7 @@ function tickOnly<Ctx>(
     return tickNode(child, `${path}.0`, ctx, bb, registry, rs, dt);
 }
 
-/**
- * Sequence (isSelector=false): run children in order; a child Failure fails the
- * whole node, all-Success succeeds. Selector (isSelector=true) is the dual: a
- * child Success succeeds, all-Failure fails. Reactive: re-evaluated from the
- * first child each tick, so a higher-priority child that starts succeeding
- * preempts a lower-priority one that was Running.
- */
+/** Sequence fails on the first child Failure; a selector succeeds on the first child Success. */
 function tickCompound<Ctx>(
     node: BtNode, path: string, ctx: Ctx, bb: Blackboard,
     registry: AiRegistry<Ctx>, rs: BtRunState, dt: number, isSelector: boolean,
@@ -130,12 +115,10 @@ function tickCompound<Ctx>(
         const s = tickNode(children[i], `${path}.${i}`, ctx, bb, registry, rs, dt);
         if (s === Status.Running) return Status.Running;
         if (s === stopStatus) return stopStatus;
-        // otherwise advance to the next child
     }
     return isSelector ? Status.Failure : Status.Success;
 }
 
-/** Tick all children each frame; resolve by the success policy. */
 function tickParallel<Ctx>(
     node: BtNode, path: string, ctx: Ctx, bb: Blackboard,
     registry: AiRegistry<Ctx>, rs: BtRunState, dt: number,

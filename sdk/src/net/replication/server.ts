@@ -2,19 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    server.ts
- * @brief   The authoritative endpoint. Owns connections (one NetChannel per
- *          transport), answers the handshake, and each fixed tick: replicates
- *          spawns/despawns of `Replicated` entities on the JSON control plane
- *          and diffs replicated fields against a shadow copy into binary delta
- *          frames. WebSocket transports are reliable+ordered, so
- *          delta-since-last-send needs no ack protocol.
+ * @brief   The authoritative replication endpoint: handshake, spawns/despawns and binary delta frames.
  *
- *          With an {@link InterestPolicy} installed, spawns/despawns/deltas are
- *          filtered per connection: the shadow diff still runs once, but each
- *          connection only receives the entities the policy deems relevant,
- *          entering entities arrive as full spawns and leaving ones as
- *          despawns. Without a policy every ready connection sees everything
- *          on a single broadcast frame (the fast path).
+ * Transports are reliable and ordered, so delta-since-last-send needs no ack
+ * protocol. The shadow diff runs once per tick; with interest or a budget each
+ * connection gets its own filtered frames, otherwise one shared broadcast.
  */
 import type { World } from '../../ecs/world';
 import type { Entity } from '../../types';
@@ -86,11 +78,9 @@ interface Connection {
     viewSource: number;
     viewOwned: number;
     /**
-     * Under a bandwidth budget: for each visible entity, the tick this
-     * connection was last brought up to date on it, and how long it has waited
-     * since. What it is owed is every field that changed after that tick — read
-     * off the server's one record of when each field changed, never kept per
-     * connection, so a change costs the same however many connections see it.
+     * Under a budget: per visible entity, the tick this connection was last
+     * brought up to date on it. What it is owed is read off the server's one
+     * change record, so a change costs the same however many connections see it.
      */
     sent: Map<Entity, SentState>;
     /** Exact spawn fields to reconcile for this link on the current sample. */
@@ -163,10 +153,9 @@ export interface ReplicationBudgetOptions {
     bytesPerSecond: number;
     /**
      * How much one entity matters to one connection this sample. It adds up
-     * while the entity waits and resets when it is sent, so a low number means
-     * "less often", never "never". Default: 1 within `nearDistance` of the
-     * nearest entity the connection owns, falling off as distance grows; 1 for
-     * anything without a position.
+     * while the entity waits and resets when sent, so low means "less often",
+     * never "never". Default: 1 within `nearDistance` of the nearest owned
+     * entity, falling off with distance; 1 for anything without a position.
      */
     priority?: (view: ReplicationPriorityView) => number;
     /** For the default priority: the distance within which everything is equally urgent. Default 10. */
@@ -341,13 +330,9 @@ export interface ReplicationPlayer {
 
 export interface ReplicationServerOptions {
     /**
-     * Turn a hello's credentials into a player, or throw to refuse the
-     * connection (the error's message reaches the client; one named
-     * `SessionRejected` with `fatal: false` lets a redialing client try again).
-     * With it, a player keeps one connection id for as long as the server
-     * remembers them: a reconnect lands on the same id, so everything keyed by
-     * `Replicated.owner` carries over, and a second login replaces the first.
-     * Without it every connection is anonymous and new, as before.
+     * Turn a hello's credentials into a player, or throw to refuse (`SessionRejected` with `fatal: false` lets the client
+     * retry). A remembered player keeps one connection id, so a reconnect keeps what `Replicated.owner` names and a
+     * second login replaces the first. Without it every connection is anonymous and new.
      */
     authenticate?(credentials: unknown, hello: ReplicationHelloInfo): ReplicationPlayer | Promise<ReplicationPlayer>;
     /**
@@ -357,11 +342,10 @@ export interface ReplicationServerOptions {
      */
     reconnectGraceMs?: number;
     /**
-     * What a client may send. A frame over `maxFrameBytes` is dropped unread;
-     * control messages (the hello, input commands) beyond `messagesPerSecond`
-     * are refused; a connection that does either more than
-     * `maxViolationsPerMinute` times is kicked. Defaults: 256 KiB, 120 a
-     * second with a burst of 240, 100 a minute. `false` turns all of it off.
+     * What a client may send. An oversized frame is dropped unread, control
+     * messages past `messagesPerSecond` are refused, and more than
+     * `maxViolationsPerMinute` of either gets the connection kicked. Defaults:
+     * 256 KiB, 120/s with a burst of 240, 100 a minute. `false` turns it off.
      */
     limits?: ReplicationLimits | false;
     /**
@@ -452,12 +436,6 @@ export class ReplicationServer {
     private owing_ = false;
     /** @internal Delta rows held back by the budget, summed over connections and samples. */
     rowsDeferred = 0;
-    /**
-     * What the budgeted send reads about an entity, read once per sample and
-     * shared by every connection: N connections owed the same M entities is
-     * N x M questions with the same M answers, and a builtin component read
-     * converts out of the engine heap each time.
-     */
     /** Under a budget: when each field of each replicated entity last changed. One record for every connection. */
     private readonly changes_ = new Map<Entity, EntityChanges>();
     /** The tick the budget started: every change before it went out in full. */
@@ -467,6 +445,11 @@ export class ReplicationServer {
     private rankSorted_ = new Float64Array(256);
     /** Running mean of bytes per budgeted entity row, to guess how many fit. */
     private bytesPerRow_ = 24;
+    /**
+     * What the budgeted send reads about an entity, read once per sample and
+     * shared by every connection: N connections owed the same M entities would
+     * otherwise ask N x M questions, each builtin read copying out of the engine heap.
+     */
     private readonly sampleReads_ = {
         position: new Map<Entity, InterestPoint | null>(),
         owner: new Map<Entity, number>(),
@@ -636,9 +619,7 @@ export class ReplicationServer {
     get table(): ReplicationTable {
         if (!this.table_) {
             const table = buildReplicationTable();
-            // Installed HERE, with the table: doing it in the constructor would
-            // freeze the table before the game's own components exist, and the
-            // observation set would then describe a smaller world than the table.
+            // Installed with the table, so observation covers the same components.
             this.installObservation_(table);
             const quantized = new QuantizedBaselines<Connection>(table);
             if (quantized.enabled) this.quantized_ = quantized;
@@ -676,8 +657,8 @@ export class ReplicationServer {
         this.changeFloor_ = nextFloor;
     }
 
-    /** The registry's window, closed the same way and at the same moment. Two
-     *  functions rather than one: the two lifecycles have already diverged once. */
+    /** The registry's window, closed the same way and at the same moment. Kept
+     *  apart from the observation floor because the two lifecycles differ. */
     private advanceRegistryFloor_(): void {
         const nextFloor = this.world_.getWorldTick() - 1;
         this.world_.advanceTopologyReader(Replicated, this.registryReader_, nextFloor);
@@ -773,11 +754,9 @@ export class ReplicationServer {
 
     /**
      * Send a connected player to another server: the client is told where and
-     * with what ticket, its link is closed, and the player leaves this server
-     * at once with no grace period. A client with `dial` goes there by itself.
-     * Returns whether the id was connected. Saving the player first, and
-     * issuing a ticket the destination accepts, are the caller's (see
-     * `esengine/zones`, which does both in order).
+     * with what ticket, its link is closed, and the player leaves at once with
+     * no grace period. Saving the player and issuing a ticket the destination
+     * accepts are the caller's job (`esengine/zones` does both).
      */
     transfer(connectionId: number, target: ReplicationTransferTarget, message?: string): boolean {
         const conn = this.connections_.get(connectionId);
@@ -788,13 +767,10 @@ export class ReplicationServer {
     }
 
     /**
-     * Install (or replace / remove) the interest policy. With a policy, each
-     * ready connection only receives the entities the policy deems relevant to
-     * it; an entity entering a connection's interest arrives as a full spawn,
-     * one leaving despawns its client ghost. Entities a connection owns are
-     * always relevant to it regardless of the policy. Safe to change
-     * mid-session: the next sample tick reconciles every connection's ghost
-     * set against the new policy.
+     * Install, replace or remove the interest policy. Entering entities arrive
+     * as full spawns, leaving ones despawn; entities a connection owns are
+     * always relevant to it. Safe mid-session: the next sample reconciles
+     * every connection against the new policy.
      */
     setInterestPolicy(policy: InterestPolicy | null): void {
         this.setInterest_(policy ? { kind: 'policy', value: policy } : null);
@@ -813,17 +789,9 @@ export class ReplicationServer {
 
     /**
      * Recompute each connection's view only every `samples` samples, staggered
-     * so a `1 / samples` share of the connections is recomputed each time. In a
-     * crowd where everyone moves, every view changes every sample, and asking
-     * the interest source and diffing the answer for every connection every
-     * sample is most of what a sample costs; between recomputes a connection
-     * keeps the view it has and is sent every change to what is in it.
-     *
-     * What it costs: an entity coming into range is spawned up to `samples - 1`
-     * samples late, and one going out of range keeps being sent as long. An
-     * entity that is despawned leaves every view at once, and a connection whose
-     * owned entities change, or a replaced interest source, is recomputed in
-     * that sample. `1` (the default) recomputes every view every sample.
+     * across connections; in a moving crowd the per-view query and diff is most
+     * of a sample's cost. Entering and leaving lag up to `samples - 1` samples;
+     * despawns, owner changes and a new interest source apply at once. Default 1.
      */
     setInterestRefresh(samples: number): void {
         if (!Number.isInteger(samples) || samples < 1) {
@@ -1213,12 +1181,10 @@ export class ReplicationServer {
     }
 
     /**
-     * The input command dequeued for THIS fixed tick — each command is
-     * consumed exactly once, in order, one per tick ({@link beginTick}); when
-     * the queue runs dry the last command repeats (network jitter must not
-     * stall a held input). This is the accessor prediction-grade gameplay
-     * applies in FixedUpdate: the server acknowledges the consumed seq, and
-     * the client replays exactly the unacknowledged commands, one tick each.
+     * The input command dequeued for this fixed tick: each is consumed once, in
+     * order ({@link beginTick}), and the last repeats when the queue runs dry so
+     * jitter does not stall a held input. Prediction-grade gameplay reads this:
+     * the consumed seq is acknowledged and the client replays the rest.
      */
     tickInputOf(connectionId: number): ReplInputMsg | null {
         return this.connections_.get(connectionId)?.applied ?? null;
@@ -1390,25 +1356,10 @@ export class ReplicationServer {
     }
 
     /**
-     * Interest path in three parts: visibility, routing, sending.
-     *
-     * @note Routing is separate because one of the two ways needs every
-     *       connection's visibility settled first. A failed send is not rolled
-     *       back — that connection is a dead participant (see sendTo_).
-     */
-    /**
-     * Cap what each connection is sent per second, and send what matters most
-     * first. With a budget the server keeps, per connection, what each visible
-     * entity still owes it; every sample it adds each owed entity's priority to
-     * what it has waited, writes the most urgent rows until the connection's
-     * allowance is spent, and keeps the rest for later. A deferred entity is
-     * never lost — the next row it gets carries every field that changed since
-     * the last one — and nothing waits forever, since waiting is what raises it.
-     *
-     * Entities a connection owns always go out (prediction reconciles against
-     * every authoritative update), as do spawns, despawns and component
-     * removals; the budget meters the state stream. `null` lifts it, and what
-     * was still owed goes out on the next sample.
+     * Cap the state bytes each connection is sent per second, most urgent rows
+     * first. A deferred entity's next row carries every field changed since, and
+     * waiting raises its urgency. Owned entities, spawns, despawns and removals
+     * are never held back. `null` lifts it; what was owed goes out next sample.
      */
     setBandwidthBudget(options: ReplicationBudgetOptions | null): void {
         if (options && !(options.bytesPerSecond > 0)) throw new Error('[repl] bytesPerSecond must be positive');
@@ -1546,10 +1497,9 @@ export class ReplicationServer {
                 st.urgency += score(others[i]!);
                 u[i] = st.urgency;
             }
-            // Only the head of the ranking is ever sent. A native numeric sort of
-            // a copy finds where that head ends; only the entities above it are
-            // ranked exactly — a comparator sort of all of them cost more than
-            // everything else a connection does.
+            // Only the head of the ranking is sent, so only it is sorted: a
+            // comparator sort of every entity cost more than everything else a
+            // connection does.
             const fit = Math.ceil(Math.max(c.tokens - frame.byteLength, 0) / this.bytesPerRow_) + 2;
             if (fit < n) {
                 const copy = this.rankSorted_;
@@ -1625,6 +1575,11 @@ export class ReplicationServer {
         };
     }
 
+    /**
+     * Interest path in three parts: visibility, routing, sending. Routing waits
+     * for every connection's visibility, which one of its two ways needs. A
+     * failed send is not rolled back: that connection is detached (see sendTo_).
+     */
     private sampleWithInterest_(
         tick: number,
         spawnedEntities: Entity[],
@@ -1658,8 +1613,6 @@ export class ReplicationServer {
             rechecked: removals.map((r) => r.entity),
         });
 
-        // What each connection can see, and the index that answers the reverse
-        // question.
         const plans: {
             conn: Connection; visible: ReadonlySet<Entity>; enters: Entity[];
             leaveIds: number[]; entered: ReadonlySet<Entity>;
@@ -1742,15 +1695,14 @@ export class ReplicationServer {
             this.since_('visibility diff', at);
         }
 
-        // Whose debt is whose.
         const routing = this.mark_();
         // Under a budget the server's change record says who is owed which
         // field; only removals, which ride the control plane, are routed.
         const routed = this.route_(plans, budgeted ? [] : dirty, removals, parents);
         this.since_('routing', routing);
 
-        // The wire. Spawn payloads serialize once per entity per tick, however
-        // many connections it enters.
+        // Spawn payloads serialize once per entity per tick, however many
+        // connections it enters.
         const payloads = new Map<Entity, ReplSpawnEntity>();
         const payloadOf = (e: Entity): ReplSpawnEntity => {
             let p = payloads.get(e);
@@ -1886,10 +1838,9 @@ export class ReplicationServer {
                         if (debt.parents) (mine.parents ??= []).push(...debt.parents);
                     }
                 }
-                // Removals back into discovery order. Delta rows are not sorted:
-                // each row is applied on its own, an entity's rows stay together
-                // and in order, and sorting every connection's rows cost three
-                // times what finding them did.
+                // Removals back into discovery order. Delta rows stay unsorted:
+                // each applies on its own, an entity's rows stay in order, and
+                // sorting them cost three times what finding them did.
                 for (const mine of out.values()) {
                     if (mine.removals.length > 1) mine.removals.sort((a, b) => a - b);
                 }
@@ -1912,14 +1863,10 @@ export class ReplicationServer {
     }
 
     /**
-     * One snapshot of the interest source, and a function answering per
-     * connection from it. A provider prepares ONCE — that is the whole reason
-     * it exists — and never sees a materialized candidate array, which is the
-     * other O(population) the policy shape forces.
-     *
-     * `snapshot` is what the source says this snapshot IS, when it says
-     * anything. Null means the answers below have to be asked for; a number
-     * means a connection whose stamp already carries it holds the same answer.
+     * One snapshot of the interest source, and a per-connection answer from it.
+     * A provider prepares once and never sees a materialized candidate array.
+     * `snapshot` null means every answer must be asked for; a number means a
+     * connection whose stamp carries it already holds the same answer.
      */
     private resolveVisibility_(membership: {
         entered: readonly Entity[];
@@ -2177,8 +2124,6 @@ export class ReplicationServer {
         };
     }
 
-    /** Diff every known entity against its shadow (updating the shadow), and
-     *  return this tick's dirty component entries. */
     /**
      * What to put on the wire this sample. History SELECTS candidates; shadow ×
      * current world DECIDES truth — a component removed and re-added between
@@ -2315,8 +2260,7 @@ export class ReplicationServer {
         let anyReady = false;
         for (const c of this.connections_.values()) if (c.ready) { anyReady = true; break; }
         if (!anyReady) this.rebaseRegistry_();
-        // Everything relevant right now, full component payloads (current state
-        // included — no separate baseline frame needed).
+        // Full payloads carry the current state; no separate baseline frame.
         const visible = this.resolveVisibility_().visible(conn.id);
         const entities: ReplSpawnEntity[] = [];
         for (const e of visible) {
@@ -2332,9 +2276,8 @@ export class ReplicationServer {
         conn.interest = visible;
         conn.ready = true;
         conn.readyTick = this.tick_;
-        // After the send, not before: a connection that never heard about the
-        // world is not a viewer of it, and the early return above is the only
-        // other way out of this function.
+        // After the send: a connection that never heard about the world is not
+        // a viewer of it.
         for (const e of visible) this.watch_(e, conn.id);
     }
 

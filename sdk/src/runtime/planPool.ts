@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planPool.ts
- * @brief   The one pool of workers the engine's world planning runs on (placements, planet pages), started the first time something asks for it.
+ * @brief   The lazily started worker pool for world planning (placements, planet pages).
  */
 import { createJobPool, type JobPool } from './jobs';
 import { PLAN_WORKER_SOURCE } from './planWorkerBundle.generated';
@@ -15,10 +15,10 @@ export function planPool(): JobPool | null {
     return pool;
 }
 
-/** The plans each worker has been sent, as `worker:key`: a plan is sent to a worker once, with the first question that needs it. */
+/** `worker:key` for each plan already sent; a plan rides along only with the first question that needs it. */
 const sent = new Set<string>();
 
-/** True the first time `key` is asked of `worker` (and remembers it): that question carries the plan. */
+/** True the first time `key` is asked of `worker`; that question carries the plan. */
 export function firstSend(worker: number, key: string): boolean {
     const id = `${worker}:${key}`;
     if (sent.has(id)) return false;
@@ -26,7 +26,6 @@ export function firstSend(worker: number, key: string): boolean {
     return true;
 }
 
-/** Forgets that a worker was sent `key`, so the next question sends it again. */
 export function forgetSent(worker: number, key: string): void {
     sent.delete(`${worker}:${key}`);
 }

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    web.ts
- * @brief   Web platform adapter implementation
+ * @brief   Web platform adapter implementation.
  */
 
 import type {
@@ -47,8 +47,7 @@ function followInputDocument(el: HTMLElement, scope: ListenerScope, onAdopt: () 
             onAdopt();
             return;
         }
-        // Only changes to the canvas's ancestry can move it. Normal DOM updates
-        // inside other panels do not need to wake the engine's input adapter.
+        // Only the canvas's ancestry can move it; other DOM updates need not wake input.
         for (let node = el.parentNode; node; node = node.parentNode ?? (node as ShadowRoot).host) {
             changes.observe(node, { childList: true });
         }
@@ -56,8 +55,8 @@ function followInputDocument(el: HTMLElement, scope: ListenerScope, onAdopt: () 
     const changes = new MutationObserver(watchParents);
     scope.add(() => changes.disconnect());
     watchParents();
-    // An initially detached canvas can first appear in a different window.
-    // Its original document sees no removal in that case.
+    // An initially detached canvas can first appear in another window, which its
+    // original document never sees as a removal.
     if (typeof ResizeObserver === 'function') {
         const size = new ResizeObserver(watchParents);
         scope.add(() => size.disconnect());
@@ -71,7 +70,7 @@ function followInputDocument(el: HTMLElement, scope: ListenerScope, onAdopt: () 
 // Web Platform Adapter
 // =============================================================================
 
-/** With no pad known, how many polls pass between looks at the browser: about a second of frames. */
+/** With no pad known, polls between looks at the browser: about a second of frames. */
 const GAMEPAD_LOOK_EVERY = 60;
 const NO_GAMEPADS: GamepadSnapshot[] = [];
 
@@ -82,7 +81,7 @@ class WebPlatformAdapter implements PlatformAdapter {
     private readonly inputBinding_ = new InputBinding();
     private gamepadWindow_?: Window;
     private padAccessDenied_ = false;
-    /** Whether a pad is plugged in as far as the page knows: the last look found one, or the browser announced one since. */
+    /** The last look found a pad, or the browser announced one since. */
     private padsLive_ = false;
     private stopPadEvents_?: () => void;
     private padPolls_ = 0;
@@ -190,19 +189,16 @@ class WebPlatformAdapter implements PlatformAdapter {
         return new Image();
     }
 
-    /** A hidden textarea: the browser's own field, borrowed for its keyboard
-     *  layouts, IME and selection gestures (see platform/webTextEditor.ts). */
+    /** A hidden textarea, borrowed for the browser's keyboard layouts, IME and selection. */
     createTextEditor(canvas?: PlatformCanvas): PlatformTextEditor | null {
         return createWebTextEditor(canvas);
     }
 
-    /** Hand a shipped font to the browser's font stack, which is what Canvas2D
-     *  resolves `ctx.font` families against. `document.fonts` is the only route:
-     *  a file on disk (or behind `estella://`) is invisible to Canvas2D until a
-     *  FontFace for it is added to the document. */
+    /** Canvas2D resolves `ctx.font` only against `document.fonts`; a font file is
+     *  invisible to it until a FontFace is added there. */
     async registerFont(family: string, bytes: ArrayBuffer): Promise<void> {
         if (typeof FontFace === 'undefined' || typeof document === 'undefined') return;
-        // A variable font covers every weight on its axis: said so, a Text at weight 300 is drawn at 300 and not at the default.
+        // Declaring a variable font's weight range makes a Text at 300 draw at 300, not the default.
         const weights = fontWeightRange(bytes);
         const face = new FontFace(family, bytes, weights ? { weight: `${weights[0]} ${weights[1]}` } : undefined);
         await face.load();
@@ -382,9 +378,9 @@ class WebPlatformAdapter implements PlatformAdapter {
     }
 
     /**
-     * The pads and their state. `navigator.getGamepads()` is one of the slower calls a frame can make, and nearly every
-     * frame of nearly every game has no pad to read: with none known, the browser is asked once in GAMEPAD_LOOK_EVERY polls, and at
-     * once when it announces one (`gamepadconnected`). A pad it announced before this page listened is found by that look.
+     * `navigator.getGamepads()` is slow and nearly every frame has no pad, so with none
+     * known the browser is asked once per GAMEPAD_LOOK_EVERY polls, and at once on
+     * `gamepadconnected`. A pad announced before this page listened is found by that look.
      */
     pollGamepads(): GamepadSnapshot[] {
         if (this.padAccessDenied_) return NO_GAMEPADS;
@@ -408,7 +404,7 @@ class WebPlatformAdapter implements PlatformAdapter {
         }
         const out: GamepadSnapshot[] = [];
         for (const gp of pads) {
-            if (!gp) continue; // navigator.getGamepads() is a sparse array (null slots)
+            if (!gp) continue; // Sparse array with null slots.
             out.push({
                 index: gp.index,
                 connected: gp.connected,
@@ -433,8 +429,7 @@ class WebPlatformAdapter implements PlatformAdapter {
         return new GameSocket(options);
     }
 
-    // The content cache, in IndexedDB (webCacheStore.ts): what a page makes and would make again each visit, and what a hot
-    // update downloads, kept under the cache's own names.
+    // The content cache lives in IndexedDB (webCacheStore.ts).
     hasCacheStorage(): boolean { return webCacheAvailable(); }
     canManageCache(): boolean { return webCacheAvailable(); }
     readCacheFile(key: string): Promise<ArrayBuffer | null> { return webCacheRead(cacheEntryName(key)); }
@@ -475,15 +470,8 @@ class WebPlatformAdapter implements PlatformAdapter {
             cores: navigator.hardwareConcurrency };
     }
 
-    /**
-     * Both ways an error reaches the browser with nobody holding it.
-     *
-     * `error` carries the thrown value on the event; `unhandledrejection`
-     * carries the rejection reason, which is the more common one in practice —
-     * a promise chain in game code with no `.catch` fails completely silently
-     * otherwise. Neither is prevented: this observes, and the browser still
-     * logs to the console the way the developer expects.
-     */
+    /** Observes `error` and `unhandledrejection` without preventing them, so the
+     *  browser still logs to the console. */
     onUnhandledError(callback: (error: unknown) => void): () => void {
         if (typeof window === 'undefined') return () => {};
         const onError = (e: ErrorEvent): void => { callback(e.error ?? e.message); };
@@ -497,20 +485,13 @@ class WebPlatformAdapter implements PlatformAdapter {
     }
 
     /**
-     * Context loss, without needing to be told which canvas.
-     *
-     * `webglcontextlost` does not bubble, so a listener on `window` looks like
-     * it could not work — but a non-bubbling event still travels the CAPTURE
-     * phase down to its target, and `window` is the first stop. One listener
-     * therefore sees every canvas on the page, including one the engine did not
-     * create, and the plugin needs no canvas handed to it.
+     * `webglcontextlost` does not bubble, but it still travels the capture phase, so
+     * one capturing listener on `window` sees every canvas on the page.
      */
     onContextLost(callback: () => void): () => void {
         if (typeof window === 'undefined') return () => {};
         const onLost = (e: Event): void => {
-            // Without this the browser's default action is to abandon the context
-            // permanently: `webglcontextrestored` never fires, and no amount of
-            // recovery code downstream gets a chance to matter.
+            // Otherwise the browser abandons the context and `webglcontextrestored` never fires.
             e.preventDefault();
             callback();
         };
@@ -538,13 +519,12 @@ class WebPlatformAdapter implements PlatformAdapter {
 
 export const webAdapter = new WebPlatformAdapter();
 
-/** A browser and the system it runs on, from its user agent. Chrome on Android
- *  no longer names the phone's model there, so this is as close as a page gets. */
-/** A phone or a tablet, by its browser. An iPad's Safari says it is a Mac by default; only its touch screen tells them apart. */
+/** An iPad's Safari claims to be a Mac by default; only its touch screen tells them apart. */
 export function browserIsHandheld(ua: string, touchPoints: number): boolean {
     return /Android|iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
 }
 
+/** Browser and system; Chrome on Android does not name the phone model in its user agent. */
 export function browserDeviceName(ua: string): string {
     const system = /Android/.test(ua) ? 'Android'
         : /iPhone/.test(ua) ? 'iPhone'

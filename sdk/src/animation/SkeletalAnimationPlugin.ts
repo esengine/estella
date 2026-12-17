@@ -4,15 +4,10 @@
  * @file    SkeletalAnimationPlugin.ts
  * @brief   The animator graph (states, blends, IK, avatars, root motion) and grip poses.
  *
- * Split from AnimationPlugin because a game with no skeleton to drive — a 2D one,
- * a UI one — carried ~65KB of it all the same: tweens and sprite clips are the
- * part every package uses, this is the part a rigged character does. It installs
- * where the content uses it (see `skeletalAnimationSupport.ts`); the full entry
- * installs it beside everything else.
- *
- * Builds right after `animation` (PLUGIN_BUILD_ORDER) because spine, 3D physics,
- * the timeline and gameplay all look for the AnimatorController resource this
- * inserts and degrade without it.
+ * Split from AnimationPlugin so a game with no skeleton does not carry ~65KB of it;
+ * installed where content uses it (`skeletalAnimationSupport.ts`). Builds right
+ * after `animation` because spine, 3D physics, the timeline and gameplay look for
+ * its AnimatorController resource.
  */
 
 import type { App, Plugin } from '../app/app';
@@ -45,9 +40,7 @@ export class SkeletalAnimationPlugin implements Plugin {
         });
         this.despawnCleanups_.set(app, offDespawn);
 
-        // A `.esanimator` / `.esavatar` comes from THIS app's realm, whose slots
-        // answer to the authored ref as well as the resolved path. A code
-        // registration still wins over one.
+        // From this app's realm, whose slots answer to the authored ref and the resolved path.
         animator.useAssetAvatars((ref, entity) => appRegistryAsset<AnimatorAvatar>(app, 'avatar', ref, entity));
         animator.useAssetControllers(
             (ref, entity) => appRegistryAsset<AnimatorControllerDef>(app, 'animatorcontroller', ref, entity),
@@ -66,7 +59,7 @@ export class SkeletalAnimationPlugin implements Plugin {
             { name: 'AnimatorSystem' }
         ), { runAfter: [SystemLabel.Tween], runIf: playModeOnly });
 
-        // The hold first: it hands the fingers it does not pose itself to the grip pose after it.
+        // The hold first: it hands fingers it does not pose to the grip-pose system.
         installGripHold(app);
         installGripPose(app);
     }

@@ -4,8 +4,7 @@
  * @file    spriteMotion.ts
  * @brief   The `sprite` motion kind: an animator state driving a sprite clip.
  *
- * @details The graph selects the clip. Both standalone and graph-driven
- *          sprites advance in SpriteAnimationAPI, including their frame events.
+ * The graph selects the clip; SpriteAnimationAPI advances it and fires its frame events.
  */
 
 import type { MotionDriver, AnimatorClipMotion } from './motion';

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  createSocket.ts — open a socket through the platform adapter.
+ * @file    createSocket.ts
+ * @brief   Open a socket through the platform adapter.
  *
- * Its own module rather than the networking barrel's: the barrel re-exports
- * replication, so anything that reaches it puts the protocol in the package.
+ * Kept out of the networking barrel: the barrel re-exports replication, so
+ * anything that reaches it puts the protocol in the package.
  */
 import { GameSocket, type GameSocketOptions } from './GameSocket';
 import { isPlatformInitialized, getPlatform } from '../platform/base';

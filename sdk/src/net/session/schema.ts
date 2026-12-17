@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    schema.ts
- * @brief   Small runtime validators that also give the TypeScript type. A server
- *          never trusts what a client sent, so each request is parsed against the
- *          same definition the client's types came from — written once.
+ * @brief   Small runtime validators that also give the TypeScript type.
  */
 
 /** Thrown by `parse` with the path of the first thing that was wrong. */

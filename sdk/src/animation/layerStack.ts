@@ -4,18 +4,9 @@
  * @file    layerStack.ts
  * @brief   Laying one layer's pose over what the layers under it already said.
  *
- * @details This is the operation {@link file://./poseMix.ts} is NOT. Mixing is a
- *          weighted average over the motions that wrote a field, and it commutes
- *          — which is what a crossfade and a blend tree need, and why the answer
- *          cannot depend on sample order. A layer stack is ordered: the aim layer
- *          at weight 0.3 means "three tenths of the way from whatever is under me
- *          to what I say", and swapping two layers is a different character.
- *
- *          So the two are kept apart rather than parameterized into one function.
- *          A field the layer wrote but nothing under it did still interpolates —
- *          against the world's own value, reached by seeding the accumulator the
- *          way any pose is seeded. That is the other half of the difference:
- *          mixing gives a lone writer its field whole, a layer never does.
+ * Unlike poseMix.ts, whose weighted average commutes, a layer stack is ordered: weight 0.3 means three tenths
+ * of the way from what is under it. A field only the layer wrote interpolates against the world's value,
+ * where mixing would give a lone writer its field whole.
  */
 
 import type { Pose, PoseTrack, PoseWorld } from './pose';
@@ -30,16 +21,11 @@ function isNumericObject(v: unknown): v is Record<string, number> {
     return keys.every(k => typeof (v as Record<string, unknown>)[k] === 'number');
 }
 
-/** Scratch for one additive field; this runs on one track at a time and does
- *  not re-enter. */
+/** Scratch; this does not re-enter. */
 const DELTA: Quat = { w: 1, x: 0, y: 0, z: 0 };
 const PART: Quat = { w: 1, x: 0, y: 0, z: 0 };
 
-/**
- * `dst` turned further by the rotation `from` → `to`, a `weight` share of it.
- * Leaning the identity toward the delta is what SCALES a rotation, there being
- * nothing to scale linearly; the turn is then applied on top.
- */
+/** Turn `dst` by a `weight` share of the rotation from `from` to `to` (identity leaned toward the delta). */
 function turnQuat(dst: Quat, from: Quat, to: Quat, weight: number): void {
     deltaQuat(DELTA, from, to);
     PART.w = 1; PART.x = 0; PART.y = 0; PART.z = 0;
@@ -47,7 +33,7 @@ function turnQuat(dst: Quat, from: Quat, to: Quat, weight: number): void {
     turnByQuat(dst, PART);
 }
 
-/** Which tracks of `layer` this stack lets through; null admits every one. */
+/** A layer's mask; null admits every track. */
 export interface LayerReach {
     admits(track: PoseTrack): boolean;
 }
@@ -70,8 +56,7 @@ function leanField(
             }
         } else dst[field] = { ...to };
     } else if (weight >= 1) {
-        // A string or a flag has no halfway. It arrives only where the layer is
-        // fully on, rather than switching at some threshold nobody declared.
+        // A string or flag has no halfway, so it applies only at full weight.
         dst[field] = to;
     }
 }
@@ -96,9 +81,8 @@ function addField(
 }
 
 /**
- * Lay `layer` over `acc`: every field the layer wrote moves a `weight` share of
- * the way from what is already there to what the layer says. Where the layer is
- * the first to write a field, "already there" is the world's own value.
+ * Move each field the layer wrote a `weight` share of the way toward it; where
+ * nothing below wrote the field, from the world's value.
  */
 export function overlayPose(
     acc: Pose, layer: Pose, weight: number, world: PoseWorld, reach: LayerReach | null,
@@ -117,10 +101,8 @@ export function overlayPose(
 }
 
 /**
- * Add what `layer` says BEYOND `reference` onto `acc` — a flinch or a lean stated
- * as a departure from its own resting pose, so it reads the same over a walk as
- * over a run. Measured against the layer's own start and not against `acc`, which
- * would make the same clip mean something different under every base state.
+ * Add the layer's offset from its own `reference` pose onto `acc`, so a flinch
+ * reads the same over a walk as over a run.
  */
 export function addPoseOver(
     acc: Pose, layer: Pose, reference: Pose, weight: number,

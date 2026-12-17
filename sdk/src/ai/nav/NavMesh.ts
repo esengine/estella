@@ -4,14 +4,8 @@
  * @file    NavMesh.ts
  * @brief   A polygon navigation mesh and the routes over it.
  *
- * The representation for a world made of geometry rather than cells: ground that
- * slopes, stacks and overhangs. Its polygons are convex, so a straight line
- * between two points of one is always walkable, and a route is therefore the
- * DOORWAYS it goes through rather than a chain of little steps — which is why a
- * path over a mesh comes out as a handful of turns instead of a staircase.
- *
- * Built by {@link buildNavMesh}; queried through {@link NavSurface} like any
- * other navigable world.
+ * For ground that slopes, stacks and overhangs. Polygons are convex, so a route is the doorways it crosses, pulled
+ * taut by the funnel. Built by {@link buildNavMesh}.
  */
 
 import type { Vec3 } from '../../types';
@@ -19,7 +13,7 @@ import type { NavPoint, NavQueryOptions, NavSurface, NavSurfaceSink, NavPathResu
 import { MinHeap } from './minHeap';
 import { log } from '../../util/logger';
 
-/** A way between two places the ground does not join, in world space. */
+/** World space. */
 export interface NavLinkSegment {
     start: Vec3;
     end: Vec3;
@@ -29,7 +23,6 @@ export interface NavLinkSegment {
     radius: number;
 }
 
-/** One resolved link: the polygons it joins, and the two points it joins them at. */
 interface NavLinkEdge {
     from: number;
     to: number;
@@ -46,36 +39,20 @@ export interface NavMeshData {
     neis: Int32Array;
     polyCount: number;
     maxVertsPerPoly: number;
-    /**
-     * How far the mesh was pulled back from every wall when it was baked. An
-     * agent no wider than this fits along any route over it; the mesh IS the set
-     * of places such an agent's centre may stand.
-     */
+    /** How far the bake pulled the mesh back from walls; an agent no wider fits along any route. */
     agentRadius: number;
-    /**
-     * How far off the mesh a world point may be and still be taken as standing
-     * on it, in world pixels — the bake's own resolution, since a point is only
-     * ever off by the grid it was voxelised on plus the erosion.
-     */
+    /** How far off the mesh a point may be and still stand on it: the voxel grid plus the erosion. */
     snapDistance: number;
-    /** What crossing each polygon costs, as an area id the cost table is read by. */
+    /** Per-polygon area id, the key into the cost table. */
     areas: Uint8Array;
-    /**
-     * How far above or below a point a floor may be and still be the one it
-     * stands on. Over more than one floor the nearest wins; this is what makes a
-     * point with no floor anywhere near it answer "nowhere" rather than name the
-     * roof three storeys up.
-     */
+    /** How far above or below a point its floor may be, so a point far from any floor is not put on the roof. */
     verticalReach: number;
 }
 
-/** How much the heuristic is trusted, as Detour weights it: a straight-line
- *  distance under-estimates a route through doorways, and scaling it up trades a
- *  little optimality for a much smaller search. */
+/** Just under 1, as Detour weights it, so the straight-line estimate stays below the true cost. */
 const HEURISTIC_SCALE = 0.999;
 
 export class NavMesh implements NavSurface {
-    /** The mesh follows the ground, so off it is straight up. */
     readonly up: Vec3 = { x: 0, y: 1, z: 0 };
 
     readonly verts: Float32Array;
@@ -87,15 +64,13 @@ export class NavMesh implements NavSurface {
     readonly snapDistance: number;
     readonly verticalReach: number;
     readonly areas: Uint8Array;
-    /** What a unit of distance costs in each area, 1 for open ground. Read every
-     *  search rather than baked in, so a swamp can dry out without a rebuild. */
+    /** Read every search rather than baked in, so a swamp can dry out without a rebuild. */
     private areaCost_ = new Float32Array(256).fill(1);
-    /** Ways between polygons that share no edge, both directions listed separately. */
+    /** Both directions of a two-way link are listed separately. */
     private links_: NavLinkEdge[] = [];
     private linksFrom_: Map<number, number[]> = new Map();
 
-    /** Polygon bounds in the ground plane, four floats each — the whole of what
-     *  the lookup below needs, and cheaper to scan than the vertices. */
+    /** Ground-plane bounds, four floats per polygon: cheaper to scan than the vertices. */
     private readonly bounds: Float32Array;
     private readonly bucketMinX: number;
     private readonly bucketMinZ: number;
@@ -137,9 +112,7 @@ export class NavMesh implements NavSurface {
             minZ = Math.min(minZ, pminZ); maxZ = Math.max(maxZ, pmaxZ);
         }
 
-        // A square bucket grid, roughly one bucket per polygon: point lookup is
-        // the only thing that walks the mesh without a poly to start from, and it
-        // happens once per plan rather than once per step.
+        // Roughly one bucket per polygon: point lookup is the only walk without a polygon to start from.
         const side = Math.max(1, Math.min(64, Math.round(Math.sqrt(this.polyCount || 1))));
         this.bucketMinX = Number.isFinite(minX) ? minX : 0;
         this.bucketMinZ = Number.isFinite(minZ) ? minZ : 0;
@@ -162,27 +135,17 @@ export class NavMesh implements NavSurface {
         this.buckets = lists.map(l => Int32Array.from(l));
     }
 
-    /**
-     * Say what an area costs to cross, against 1 for open ground. Cheap makes a
-     * route prefer it and dear makes it go round; nothing here BLOCKS, because a
-     * price an agent will not pay when there is another way is still a price it
-     * pays when there is not.
-     */
+    /** Against 1 for open ground. A cost never blocks: with no other way, an agent pays it. */
     setAreaCost(area: number, cost: number): void {
         if (area < 0 || area > 255) return;
         this.areaCost_[area] = cost > 0 ? cost : 1;
     }
 
-    /** What crossing polygon `p` costs a unit of distance. */
     costOf(p: number): number {
         return this.areaCost_[this.areas[p] ?? 1] ?? 1;
     }
 
-    /**
-     * Join places the ground does not. Each segment is resolved to the polygons
-     * under its two ends; one that reaches no ground at either end joins nothing
-     * and is dropped, because a link to nowhere is a route that ends in the air.
-     */
+    /** Replaces the links. A segment with an end that reaches no ground is dropped. */
     connect(segments: readonly NavLinkSegment[]): void {
         this.links_ = [];
         this.linksFrom_ = new Map();
@@ -199,7 +162,7 @@ export class NavMesh implements NavSurface {
         }
     }
 
-    /** How many links this mesh carries, counting each direction of a two-way one. */
+    /** Counts each direction of a two-way link. */
     get linkCount(): number {
         return this.links_.length;
     }
@@ -211,7 +174,6 @@ export class NavMesh implements NavSurface {
         else this.linksFrom_.set(edge.from, [index]);
     }
 
-    /** How many corners polygon `p` actually has. */
     vertexCount(p: number): number {
         const base = p * this.maxVertsPerPoly;
         for (let i = 0; i < this.maxVertsPerPoly; i++) {
@@ -220,7 +182,6 @@ export class NavMesh implements NavSurface {
         return this.maxVertsPerPoly;
     }
 
-    /** World position of polygon `p`'s corner `i`, written into `out`. */
     corner(p: number, i: number, out: Vec3): Vec3 {
         const v = this.polys[p * this.maxVertsPerPoly + i]! * 3;
         out.x = this.verts[v]!;
@@ -229,7 +190,7 @@ export class NavMesh implements NavSurface {
         return out;
     }
 
-    /** Whether `(x, z)` is inside polygon `p`, seen from above. */
+    /** Seen from above. */
     contains(p: number, x: number, z: number): boolean {
         const n = this.vertexCount(p);
         const base = p * this.maxVertsPerPoly;
@@ -248,10 +209,8 @@ export class NavMesh implements NavSurface {
     }
 
     /**
-     * Height of polygon `p` at `(x, z)`. A convex polygon is not flat — its
-     * corners came off a voxel grid — so the answer comes from the triangle of
-     * the fan that covers the point, and from the nearest corner when the point
-     * is outside every one of them.
+     * A polygon is not flat (its corners came off a voxel grid), so the height comes from the fan triangle covering
+     * the point, or from the nearest corner when none does.
      */
     heightAt(p: number, x: number, z: number): number {
         const n = this.vertexCount(p);
@@ -276,10 +235,8 @@ export class NavMesh implements NavSurface {
     }
 
     /**
-     * The polygon a world point stands on, or -1. A point over more than one —
-     * under a bridge, on a balcony — belongs to the floor nearest its own height,
-     * which is the whole reason this mesh exists. `snap` overrides how far off the
-     * mesh the point may be, for a caller that has its own idea of near.
+     * -1 when none. A point over several floors (under a bridge) belongs to the one nearest its height. `snap`
+     * overrides how far off the mesh the point may be.
      */
     findPoly(p: NavPoint, out?: Vec3, snap?: number): number {
         const x = p.x;
@@ -329,8 +286,7 @@ export class NavMesh implements NavSurface {
         return nearest;
     }
 
-    /** Squared distance from a point to polygon `p`'s boundary, with the closest
-     *  point on it written into `hit`. */
+    /** Squared distance to polygon `p`'s boundary; the closest point goes into `hit`. */
     private distanceToEdges(p: number, x: number, y: number, z: number, hit: Float64Array): number {
         const n = this.vertexCount(p);
         const base = p * this.maxVertsPerPoly;
@@ -355,7 +311,7 @@ export class NavMesh implements NavSurface {
         return this.planWorldPath(from, to, opts).path;
     }
 
-    /** Refuse an undersized bake explicitly instead of returning an unsafe body route. */
+    /** Refuses a body wider than the bake instead of returning a route it does not fit. */
     queryWorldPath(from: NavPoint, to: NavPoint, opts?: NavQueryOptions): NavPathResult {
         if ((opts?.radius ?? 0) > this.agentRadius + 1e-3) {
             return { path: null, status: 'unavailable', reason: 'radius-mismatch' };
@@ -370,8 +326,7 @@ export class NavMesh implements NavSurface {
         const start: Vec3 = { x: 0, y: 0, z: 0 };
         const end: Vec3 = { x: 0, y: 0, z: 0 };
         const startPoly = this.findPoly(from, start);
-        // A goal off the mesh is still a direction to walk in. Only an agent that
-        // is itself nowhere has no route at all.
+        // A goal off the mesh is still a direction to walk in; only a start off it has no route.
         const endPoly = this.findPoly(to, end);
         if (startPoly < 0) return { path: null, status: 'unavailable', reason: 'start-unavailable' };
         if (endPoly < 0) { end.x = to.x; end.y = to.y; end.z = to.z ?? 0; }
@@ -383,12 +338,7 @@ export class NavMesh implements NavSurface {
             reason: polyPath.reached ? 'none' : endPoly < 0 ? 'target-unavailable' : 'disconnected' };
     }
 
-    /**
-     * The taut route, broken at every link. A link joins two points and nothing
-     * between them, so the funnel is run over each RUN of polygons the route walks
-     * and the runs are joined end to end — pulling one taut across a link would cut
-     * the corner off a ladder.
-     */
+    /** The funnel runs over each run of polygons between links; pulling taut across a link would cut off a ladder. */
     private routeThroughLinks(path: PolyPath, start: Vec3, end: Vec3): Vec3[] {
         const out: Vec3[] = [];
         let runFrom = 0;
@@ -406,22 +356,15 @@ export class NavMesh implements NavSurface {
         return out;
     }
 
-    /**
-     * A* over the polygon graph, keyed on where each doorway is crossed. A goal it
-     * cannot reach yields the route to the polygon it got NEAREST: an agent sent
-     * somewhere it cannot get to walks to the door, and the caller sees it fell
-     * short because it named the goal itself.
-     */
+    /** A* keyed on where each doorway is crossed. An unreachable goal yields the route to the nearest polygon. */
     private findPolyPath(startPoly: number, endPoly: number, start: Vec3, end: Vec3): PolyPath {
         const n = this.polyCount;
         const cost = new Float64Array(n).fill(Infinity);
         const parent = new Int32Array(n).fill(-1);
-        /** Which link was taken to reach each polygon, or -1 for a shared edge. */
+        // Which link reached each polygon, or -1 for a shared edge.
         const via = new Int32Array(n).fill(-1);
         const closed = new Uint8Array(n);
-        // Where the search entered each polygon — a doorway midpoint, or the
-        // start itself. Costs measured between these are what a route through
-        // the polygon actually costs, rather than its centre-to-centre distance.
+        // Entry points (doorway midpoints or the start): costs between them beat centre-to-centre distances.
         const enterX = new Float64Array(n);
         const enterY = new Float64Array(n);
         const enterZ = new Float64Array(n);
@@ -464,8 +407,7 @@ export class NavMesh implements NavSurface {
                 heap.push(next, g + toGoal * HEURISTIC_SCALE);
             }
 
-            // The ways the ground does not join: crossing one costs getting to the
-            // near end and then the span itself.
+            // A link costs reaching its near end plus the span itself.
             for (const li of this.linksFrom_.get(cur) ?? EMPTY_LINKS) {
                 const link = this.links_[li]!;
                 const next = link.to;
@@ -486,8 +428,6 @@ export class NavMesh implements NavSurface {
             }
         }
 
-        // Where the route actually finishes: the goal if it was reached, and the
-        // nearest the search ever came to it if it was not.
         const reached = endPoly >= 0 && cost[endPoly]! < Infinity;
         const last = reached ? endPoly : nearest;
         const finish: Vec3 = reached
@@ -497,25 +437,18 @@ export class NavMesh implements NavSurface {
         const links: number[] = [];
         for (let p = last; p !== -1; p = parent[p]!) {
             polys.push(p);
-            // The link recorded on a polygon is the one taken to REACH it, so it
-            // belongs to the step out of the polygon before it.
             links.push(via[p]!);
             if (p === startPoly) break;
         }
         polys.reverse();
         links.reverse();
-        // Shift by one: `links[i]` is now the step from `polys[i]` to `polys[i+1]`.
+        // A polygon records the link that reached it; shift so `links[i]` is the step from `polys[i]` to `polys[i+1]`.
         links.shift();
         links.push(-1);
         return { polys, links, end: finish, reached };
     }
 
-    /**
-     * Pull the route taut through the doorways it crosses — the funnel algorithm.
-     * Without it a path is the chain of polygon midpoints the search happened to
-     * visit; with it, it is the shortest line that stays inside them, and the
-     * only corners left are the ones an agent really has to turn at.
-     */
+    /** The funnel algorithm: the shortest line through the doorways the route crosses. */
     private straightPath(polyPath: readonly number[], start: Vec3, end: Vec3): Vec3[] {
         const left: Vec3[] = [{ ...start }];
         const right: Vec3[] = [{ ...start }];
@@ -625,20 +558,19 @@ export class NavMesh implements NavSurface {
 /** Keep the built-in predicate identifiable if a project overrides the prototype. */
 export const meshStandingQuery = NavMesh.prototype.isNavigable;
 
-/** A route as the search found it: the polygons walked, and for each step the
- *  link that made it, or -1 where the two polygons share an edge. */
+/** `links[i]` is the link from `polys[i]` to the next, or -1 for a shared edge. */
 interface PolyPath {
     reached: boolean;
     polys: number[];
     links: number[];
-    /** Where the route finishes, which is the goal only when it was reached. */
+    /** The goal only when it was reached. */
     end: Vec3;
 }
 
 const EMPTY_LINKS: readonly number[] = [];
 const EDGE_HIT = new Float64Array(3);
 
-/** Add waypoints, dropping one that repeats the point already there. */
+/** Drops a point that repeats the last one. */
 function append(out: Vec3[], points: readonly Vec3[]): void {
     for (const p of points) {
         const last = out[out.length - 1];
@@ -649,10 +581,8 @@ function append(out: Vec3[], points: readonly Vec3[]): void {
 
 
 /**
- * Put the taut route back on the ground. The funnel answers in the ground plane,
- * so one of its segments can cut straight over a hill the polygons under it
- * climb; every doorway it crosses has a known height there, and adding those back
- * follows the floor without bending anywhere the route did not already turn.
+ * The funnel works in the ground plane, so a segment can cut over a hill; adding the height of each doorway it
+ * crosses follows the floor without bending the route sideways.
  */
 function followGround(
     corners: Vec3[], atPortal: number[], left: Vec3[], right: Vec3[],
@@ -676,11 +606,9 @@ function followGround(
     return out;
 }
 
-/** How far a route may float over or under the floor before a waypoint is put in
- *  to pull it down, in world pixels — a centimetre at a hundred to the metre. */
+/** How far a route may float off the floor before a waypoint pulls it down: a centimetre at 100 units a metre. */
 const GROUND_TOLERANCE = 1;
 
-/** Where two segments cross in the ground plane, as the fraction along each. */
 function crossSegments2D(a: Vec3, b: Vec3, p: Vec3, q: Vec3): { t: number; s: number } | null {
     const abx = b.x - a.x, abz = b.z - a.z;
     const pqx = q.x - p.x, pqz = q.z - p.z;
@@ -696,8 +624,7 @@ function distance(ax: number, ay: number, az: number, bx: number, by: number, bz
     return Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2 + (bz - az) ** 2);
 }
 
-/** Twice the signed area of a triangle in the ground plane — the funnel's whole
- *  arithmetic, and the reason polygon winding has to be settled at bake time. */
+/** Twice the signed ground-plane area; the reason polygon winding is settled at bake time. */
 function triArea2D(a: Vec3, b: Vec3, c: Vec3): number {
     return (c.x - a.x) * (b.z - a.z) - (b.x - a.x) * (c.z - a.z);
 }
@@ -706,7 +633,6 @@ function same(a: Vec3, b: Vec3): boolean {
     return Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.z - b.z) < 1e-4;
 }
 
-/** Height of `(x, z)` on the plane of a triangle, or null when it is outside. */
 function heightInTriangle(
     verts: Float32Array, a: number, b: number, c: number, x: number, z: number,
 ): number | null {
@@ -725,8 +651,7 @@ function heightInTriangle(
 
 let radiusWarned = false;
 
-/** Said once: an agent wider than the mesh was baked for is a bake setting to
- *  change, not a per-frame condition, and repeating it every plan would bury it. */
+/** Said once: a too-wide agent is a bake setting to change, and a per-plan warning would bury it. */
 function warnRadius(radius: number, baked: number): void {
     if (radiusWarned) return;
     radiusWarned = true;

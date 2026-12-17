@@ -4,13 +4,10 @@
  * @file    recorder.ts
  * @brief   The mini-game hosts' screen recorders behind one PlatformScreenRecorder.
  *
- * WeChat and Douyin disagree on nearly everything but the verbs. WeChat's
- * control calls return promises, its outcomes are `on(event)` events, and it
- * never hands the game a file: a clip is shared by `operateGameRecorderVideo`
- * with ms ranges. Douyin's calls are synchronous with one listener per outcome,
- * `onStop` hands over a temp file, and a clip is cut live by `recordClip`, then
- * merged by `clipVideo` and published through `shareAppMessage`. Both must share
- * from inside a tap.
+ * WeChat never hands over a file and shares by `operateGameRecorderVideo` with ms
+ * ranges; Douyin hands over a temp file, cuts clips live with `recordClip`, merges
+ * them with `clipVideo` and shares through `shareAppMessage`. Both share only
+ * inside a tap.
  *
  * Sources: developers.weixin.qq.com/minigame/dev/api/game-recorder/ and
  * developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/media/screen-recording/
@@ -21,18 +18,17 @@ import type {
 import type { MiniGameGlobal, MiniGameTtRecorder, MiniGameWxRecorder } from './api';
 import { RecordingClock } from '../recordingClock';
 
-/** Hosts answer in well under a second; one that has not answered in this long
- *  will not, and a caller awaiting it would hang a record button forever. */
+/** Hosts answer in well under a second; past this one never will, and a record
+ *  button awaiting it would hang. */
 const HOST_ANSWER_MS = 5000;
 
-/** WeChat's documented ceiling on a shared clip, and its floor. */
+/** WeChat's documented limits on a shared clip. */
 const WX_SHARE_MAX_MS = 60_000;
 const WX_SHARE_MIN_MS = 2_000;
 
 /**
- * Turns "call, then wait for the host's event" into one promise. A host error
- * while a call waits is that call's failure; one while nothing waits is the
- * recording's, which the caller hears through `onStray`.
+ * Turns "call, then wait for the host's event" into one promise. A host error while
+ * a call waits fails that call; otherwise it is the recording's, reported via `onStray`.
  */
 class HostGate {
     private waiting_: {
@@ -65,7 +61,7 @@ class HostGate {
         });
     }
 
-    /** False when no call was waiting for @p event — the host acted on its own. */
+    /** False when no call was waiting for @p event: the host acted on its own. */
     fire(event: string, payload?: unknown): boolean {
         const w = this.waiting_;
         if (!w || w.event !== event) return false;
@@ -104,8 +100,7 @@ function clampSeconds(seconds: number, limits: PlatformScreenRecorder['limits'])
     return Math.min(limits.maxSeconds, Math.max(limits.minSeconds, Math.round(seconds)));
 }
 
-/** The session state both recorders share: the clock, and who to tell when a
- *  started recording dies on its own. */
+/** The clock, and who to tell when a started recording dies on its own. */
 class Session {
     readonly clock: RecordingClock;
     active = false;
@@ -203,11 +198,8 @@ export function createWxRecorder(
     };
 }
 
-/**
- * Kuaishou's share: the host publishes the last recording whole. It takes no
- * ranges, so highlights cannot narrow what is shared here — the recording
- * keeps them, and the host ignores them.
- */
+/** Kuaishou publishes the last recording whole; it takes no ranges, so highlights
+ *  cannot narrow what is shared. */
 function publish(rec: MiniGameWxRecorder, options: PlatformRecordingShareOptions): Promise<void> {
     const publishVideo = rec.publishVideo;
     if (!publishVideo) return Promise.reject(new Error('this host cannot share a recording'));
@@ -223,8 +215,8 @@ function spanOf(ranges: readonly (readonly number[])[]): number {
     return ranges.reduce((sum, [a, b]) => sum + (b - a), 0);
 }
 
-/** The newest highlights that fit WeChat's 60s ceiling — the moment a player
- *  just had is the one they want to share. Undefined shares the whole video. */
+/** The newest highlights that fit WeChat's 60s ceiling: the latest moment is the one
+ *  a player wants to share. Undefined shares the whole video. */
 export function wxTimeRange(highlights: readonly (readonly [number, number])[]): number[][] | undefined {
     if (highlights.length === 0) return undefined;
     const kept: number[][] = [];
@@ -362,8 +354,8 @@ export function createTtRecorder(g: MiniGameGlobal, now?: () => number): Platfor
     };
 }
 
-/** Whichever recorder this host has. Chosen by what the global offers, not by
- *  vendor id: a vendor copying WeChat's shape gets WeChat's recorder. */
+/** Chosen by what the global offers, not vendor id: a vendor copying WeChat's shape
+ *  gets WeChat's recorder. */
 export function createMiniGameRecorder(
     g: MiniGameGlobal,
     limits?: PlatformScreenRecorder['limits'],

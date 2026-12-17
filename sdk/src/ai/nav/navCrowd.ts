@@ -18,8 +18,7 @@ interface RadiusBand {
     columns: Map<number, Map<number, CrowdBody[]>>;
 }
 
-/** One frozen steering snapshot. Movers and parked bodies share both the
- * ground plane and the original entity order used to score candidate velocities. */
+/** A frozen steering snapshot; neighbours come back in entity order, which scores candidate velocities. */
 export class NavCrowd {
     private bands_: RadiusBand[] | null = null;
     private queries_ = 0;

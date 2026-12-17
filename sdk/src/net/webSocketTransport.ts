@@ -2,16 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    webSocketTransport.ts
- * @brief   A server-side WebSocket (the `ws` package's) as the transport
- *          replication runs over. Written against the surface of `ws` rather
- *          than importing it: the game's server owns its `ws` install,
- *          listener, TLS and proxy settings.
+ * @brief   A server-side `ws` WebSocket as a replication transport.
  *
- *          What it adds over a hand-written adapter is {@link NetTransport.batch}:
- *          a replication sample sends a client several frames (spawns, the
- *          delta, the input ack), and one socket write each is what a server
- *          spends most of its time on — measured at 47% of a 300-player
- *          authority's CPU. Batched, they leave in one write.
+ * Typed against `ws` rather than importing it: the game's server owns its `ws`
+ * install, listener and TLS. It adds {@link NetTransport.batch}: one write per
+ * frame measured 47% of a 300-player authority's CPU; batched, a sample is one.
  */
 import type { ReliableOrderedTransport } from './NetChannel';
 

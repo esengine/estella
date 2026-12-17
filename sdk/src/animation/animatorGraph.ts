@@ -2,15 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    animatorGraph.ts
- * @brief   Immutable graph operations on an AnimatorControllerDef — the
- *          animation controller editor's model.
+ * @brief   Immutable graph operations on an AnimatorControllerDef, the controller editor's model.
  *
- * The structural graph algorithms live in the shared `stateGraph` core; this
- * module binds them to the `.esanimator` shape (`initialState`, required
- * transition lists, `{to, conditions}` transitions) and adds the animator-only
- * ops (motion/props on a state, condition editing, parameters, and the
- * any-state transition rewiring on rename). An `.esanimator` payload IS the
- * runtime AnimatorControllerDef, so there is no separate editor model.
+ * Binds the shared `stateGraph` core to the `.esanimator` shape and adds the
+ * animator-only ops. The file payload is the runtime def, so there is no
+ * separate editor model.
  */
 
 import { ANIMATOR_FORMAT_VERSION } from './Animator';
@@ -33,12 +29,10 @@ import {
     setGraphInitial, addGraphTransition, removeGraphTransition, updateGraphTransition,
 } from '../stateGraph';
 
-/** A flattened transition edge, for the graph canvas. */
 export type AnimatorEdge = GraphEdge<AnimatorTransition>;
 
 type AnimatorSpec = GraphSpec<AnimatorControllerDef, AnimatorState, AnimatorTransition>;
 
-/** A controller with layer `index` patched; the base layer is the def itself. */
 function withLayer(
     def: AnimatorControllerDef, index: number, patch: Partial<AnimatorLayer>,
 ): AnimatorControllerDef {
@@ -47,19 +41,13 @@ function withLayer(
     return { ...def, layers };
 }
 
-/** Layer `index` as a scope, or an empty one for an index that is not there. */
 function scopeAt(def: AnimatorControllerDef, index: number): AnimatorScope {
     return animatorLayer(def, index) ?? EMPTY_SCOPE;
 }
 
 const EMPTY_SCOPE: AnimatorScope = { states: [], initialState: '' };
 
-/**
- * Every graph op is the same op on a different layer, so the layer is the only
- * thing that varies here — which is what keeps adding layers from multiplying
- * the editor's vocabulary. Memoized because a spec is identity-free and the ops
- * are called per keystroke.
- */
+/** One spec per layer, memoized because the ops run per keystroke. */
 const specs = new Map<number, AnimatorSpec>();
 
 function specFor(index: number): AnimatorSpec {
@@ -79,12 +67,10 @@ function specFor(index: number): AnimatorSpec {
     return found;
 }
 
-/** Flatten every state's outgoing transitions into addressable edges. */
 export function animatorEdges(def: AnimatorControllerDef, layer = 0): AnimatorEdge[] {
     return graphEdges(specFor(layer), def);
 }
 
-/** A blank controller with one initial state and no parameters. */
 export function emptyAnimatorController(): AnimatorControllerDef {
     return {
         version: ANIMATOR_FORMAT_VERSION,
@@ -109,10 +95,7 @@ export function moveState(def: AnimatorControllerDef, name: string, x: number, y
     return moveGraphState(specFor(layer), def, name, x, y);
 }
 
-/**
- * Rename a state. On top of the shared rewiring (initial + per-state transition
- * targets) an animator also has any-state transitions to repoint.
- */
+/** Also repoints any-state transitions. */
 export function renameState(
     def: AnimatorControllerDef, oldName: string, newName: string, layer = 0,
 ): AnimatorControllerDef {
@@ -128,9 +111,7 @@ export function setInitial(def: AnimatorControllerDef, name: string, layer = 0):
     return setGraphInitial(specFor(layer), def, name);
 }
 
-/**
- * Replace the motion source while retaining the state's playback settings.
- */
+/** Keeps the state's playback settings. */
 function withMotion(state: AnimatorState, source: Pick<AnimatorState, 'clip' | 'motion'>): AnimatorState {
     const next = { ...state };
     delete next.clip;
@@ -141,7 +122,7 @@ function withMotion(state: AnimatorState, source: Pick<AnimatorState, 'clip' | '
     return Object.assign(next, source);
 }
 
-/** Set the state's motion to a single sprite clip (clears any other motion). */
+/** Clears any other motion. */
 export function setStateClip(
     def: AnimatorControllerDef, name: string, clip: string, layer = 0,
 ): AnimatorControllerDef {
@@ -151,10 +132,7 @@ export function setStateClip(
     });
 }
 
-/**
- * Point the state at a motion of any registered kind — a timeline, a blend over
- * either. Null clears it, leaving a state that plays nothing.
- */
+/** Null leaves a state that plays nothing. */
 export function setStateMotion(
     def: AnimatorControllerDef, name: string, motion: AnimatorMotion | null, layer = 0,
 ): AnimatorControllerDef {
@@ -175,7 +153,7 @@ export function setStateProps(
         states: scopeAt(def, layer).states.map((s) => {
             if (s.name !== name) return s;
             const next = { ...s, ...patch };
-            // A field patched to undefined or empty is taken off, so the file says only what was chosen.
+            // Undefined or empty removes the field.
             for (const k of Object.keys(patch) as (keyof typeof patch)[]) {
                 if (patch[k] === undefined || patch[k] === '') delete (next as Record<string, unknown>)[k];
             }
@@ -207,7 +185,6 @@ export function updateTransition(
     return updateGraphTransition(specFor(layer), def, from, index, patch);
 }
 
-/** Replace the whole condition list on a transition. */
 export function setConditions(
     def: AnimatorControllerDef, from: string, index: number,
     conditions: AnimatorCondition[], layer = 0,
@@ -285,11 +262,7 @@ function changeParamReferences(def: AnimatorControllerDef, from: string, to: str
 
 // — Layers —
 
-/**
- * A new layer over the ones already there, with one state of its own. Added at
- * the top because that is what "over" means and it is where an author who just
- * asked for a layer expects to find it.
- */
+/** Added on top, with one state. */
 export function addLayer(def: AnimatorControllerDef, name: string): AnimatorControllerDef {
     if (!name || (def.layers ?? []).some(l => l.name === name)) return def;
     const layer: AnimatorLayer = {
@@ -300,15 +273,13 @@ export function addLayer(def: AnimatorControllerDef, name: string): AnimatorCont
     return { ...def, layers: [...(def.layers ?? []), layer] };
 }
 
-/** Drop layer `index`. The base layer is not one of these and cannot be removed:
- *  a controller with no base is a controller that poses nothing. */
+/** The base layer cannot be removed. */
 export function removeLayer(def: AnimatorControllerDef, index: number): AnimatorControllerDef {
     if (index <= 0 || !def.layers?.[index - 1]) return def;
     return { ...def, layers: def.layers.filter((_, i) => i !== index - 1) };
 }
 
-/** Patch what layer `index` is, as opposed to what its machine does. Refuses the
- *  base layer, which has no weight, blend or mask to set. */
+/** Refuses the base layer, which has no weight, blend or mask. */
 export function updateLayer(
     def: AnimatorControllerDef, index: number,
     patch: Pick<Partial<AnimatorLayer>, 'name' | 'weight' | 'blend' | 'mask'>,
@@ -317,11 +288,7 @@ export function updateLayer(
     return withLayer(def, index, patch);
 }
 
-/**
- * Move layer `index` to `to`, both counted with the base layer at 0. Order is
- * what a stack means, so this is an edit like any other rather than a view
- * setting — and the base layer neither moves nor is displaced.
- */
+/** Both indices count the base layer as 0, which neither moves nor is displaced. */
 export function moveLayer(
     def: AnimatorControllerDef, index: number, to: number,
 ): AnimatorControllerDef {
@@ -337,8 +304,7 @@ export function moveLayer(
 
 // — IK constraints —
 
-/** A new constraint, off until an author names what it reaches for: an empty tip
- *  resolves to nothing, so it is inert rather than wrong. */
+/** Inert until named: an empty tip resolves to nothing. */
 export function addIK(def: AnimatorControllerDef, kind: AnimatorIKKind): AnimatorControllerDef {
     const ik: AnimatorIK = { kind, tip: '', target: '' };
     return { ...def, ik: [...(def.ik ?? []), ik] };
@@ -349,11 +315,7 @@ export function removeIK(def: AnimatorControllerDef, index: number): AnimatorCon
     return { ...def, ik: def.ik.filter((_, i) => i !== index) };
 }
 
-/**
- * Patch one constraint. Changing `kind` drops the fields the other kind owns —
- * a pole on a look-at and an axis on a two-bone are fields nothing reads, and
- * leaving them makes a file that answers a question it was not asked.
- */
+/** Changing `kind` drops the fields only other kinds read. */
 export function updateIK(
     def: AnimatorControllerDef, index: number, patch: Partial<AnimatorIK>,
 ): AnimatorControllerDef {

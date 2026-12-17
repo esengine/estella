@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    primaryPointer.ts
- * @brief   The primary-pointer synthesis every touch host shares. The first
- *          active touch drives pointer 0 (down / move / up); a concurrent second
- *          touch is still forwarded as a raw touch but does not move the pointer.
- *          The primary touch's end releases the pointer and a cancellation
- *          ends it without a click. Adapters (web / native /
- *          mini-game) feed it already-extracted `(id, x, y)`; the state machine
- *          lives here once instead of being copied per adapter.
+ * @brief   The primary-pointer synthesis every touch host shares.
+ *
+ * The first active touch drives pointer 0; later touches are forwarded raw only. A
+ * cancellation ends the pointer without a click.
  */
 import type { InputEventCallbacks } from './types';
 

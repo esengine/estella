@@ -2,10 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   Platform adapter exports
+ * @brief   Platform adapter exports.
  */
 
-// Re-export types
 export type {
     PlatformAdapter,
     PlatformType,
@@ -20,7 +19,6 @@ export type {
     PlatformGlyphRequest,
 } from './types';
 
-// Re-export base functions
 export {
     setPlatform,
     extendPlatform,
@@ -77,8 +75,5 @@ export {
     platformSetCloudKeyValues,
 } from './base';
 
-// Note: webAdapter is exported here for initialization
-// wechatAdapter should be imported directly from './wechat' to avoid bundling in web builds
-
-// Re-export web adapter
+// wechatAdapter is imported from './wechat' directly so web builds do not bundle it.
 export { webAdapter } from './web';

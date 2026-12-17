@@ -4,10 +4,7 @@
  * @file    pathfind.ts
  * @brief   A* over a {@link NavGrid} — pure, allocation-lean, unit-testable.
  *
- * Uniform-cost 4- or 8-connected search with a binary min-heap open set and
- * octile/manhattan heuristics. Diagonal steps never cut corners (both shared
- * orthogonal neighbours must be walkable), so an agent following the path can't
- * clip a wall corner.
+ * Diagonal steps never cut corners: both shared orthogonal neighbours must fit, so a follower cannot clip a wall.
  */
 
 import type { NavGrid, Cell } from './NavGrid';
@@ -16,18 +13,11 @@ import { cachedGridGoal, rememberGridComponents } from './gridConnectivity';
 import type { Vec3 } from '../../types';
 
 export interface PathfindOptions {
-    /** Allow 8-connected diagonal moves. Default true. */
+    /** 8-connected; default true. */
     diagonal?: boolean;
-    /**
-     * When start/goal lands on a blocked cell, snap to the nearest walkable one
-     * within this ring radius before searching. 0 disables snapping. Default 8.
-     */
+    /** Ring radius within which a blocked start/goal snaps to a walkable cell. 0 disables; default 8. */
     snapRadius?: number;
-    /**
-     * Cells of room the agent needs on every step — a body has width, and a
-     * path planned for a point hands it one that only its centre fits through.
-     * 0 (default) plans for a point.
-     */
+    /** Cells of room the agent needs on every step; 0 (default) plans for a point. */
     clearance?: number;
 }
 
@@ -46,10 +36,8 @@ const STEPS: ReadonlyArray<readonly [dx: number, dy: number, required: number]> 
 ];
 
 /**
- * Find a grid path from `start` to `goal`, inclusive of both endpoints. A goal
- * that cannot be reached yields the route to the reachable cell NEAREST it, and
- * the caller sees it fell short because it named the goal. Null means the START
- * is nowhere: a cell off the grid has no route from it.
+ * Inclusive of both endpoints. An unreachable goal yields the route to the reachable cell nearest it. Null when
+ * the start or the goal has no fitting cell within the snap radius.
  */
 export function findPath(
     grid: NavGrid,
@@ -73,8 +61,7 @@ export function findPath(
     const end = path[path.length - 1]!;
     if (end.x === g.x && end.y === g.y) return path;
 
-    // Once disconnection is known, use the same endpoint and search target on
-    // the first request as on later requests, even when paths have equal scores.
+    // Retarget through the cache on the first request too, so ties resolve as on later requests.
     rememberGridComponents(grid, clearance);
     const fallback = cachedGridGoal(grid, s, g, clearance, distance);
     return fallback ? pathBetweenCells(grid, s, fallback, clearance, diagonal) : path;
@@ -102,7 +89,6 @@ function searchGridPath(
     cameFrom[startIdx] = -1;
     seen[startIdx] = epoch;
 
-    // The nearest the search ever got, in case it never gets there.
     let nearestIdx = startIdx;
     let nearestScore = heuristic(s.x, s.y, g.x, g.y, diagonal);
     const stepCount = diagonal ? STEPS.length : 4;
@@ -152,10 +138,8 @@ function searchGridPath(
 }
 
 /**
- * Drop the waypoints a straight line can skip, leaving only the cells a route has
- * to turn at — what the funnel does over a mesh. A shortcut is taken only along a
- * line the search itself could have walked: every cell it touches fits the body,
- * and a diagonal needs both of its shared orthogonals.
+ * Drops the waypoints a straight line can skip, as the funnel does over a mesh. A shortcut is taken only along a
+ * line the search could have walked.
  */
 export function shortenPath(grid: NavGrid, path: Cell[], clearance = 0): Cell[] {
     if (path.length <= 2) return path;
@@ -170,9 +154,7 @@ export function shortenPath(grid: NavGrid, path: Cell[], clearance = 0): Cell[] 
     return out;
 }
 
-/** Whether every cell between two cells fits the body, walking the same steps.
- *  Ground that costs something other than what the shortcut starts on is refused:
- *  a route that went round the mud must not be straightened back into it. */
+/** Ground priced differently from the start is refused: a route round the mud must not be straightened into it. */
 function clearLine(grid: NavGrid, from: Cell, to: Cell, clearance: number): boolean {
     let x = from.x;
     let y = from.y;
@@ -196,12 +178,11 @@ function clearLine(grid: NavGrid, from: Cell, to: Cell, clearance: number): bool
     }
 }
 
-/** Convert a cell path to world-space waypoints (cell centres, on the grid's plane). */
+/** Cell centres, on the grid's plane. */
 export function pathToWorld(grid: NavGrid, path: Cell[]): Vec3[] {
     return path.map(c => grid.cellToWorld(c.x, c.y));
 }
 
-/** Walkable, and with enough room around it for a body of this size. */
 function fits(grid: NavGrid, gx: number, gy: number, clearance: number): boolean {
     if (!grid.isWalkable(gx, gy)) return false;
     return clearance <= 0 || grid.clearanceAt(gx, gy) >= clearance;
@@ -211,8 +192,7 @@ function fits(grid: NavGrid, gx: number, gy: number, clearance: number): boolean
 export function resolveEndpoint(grid: NavGrid, c: Cell, snapRadius: number, clearance: number): Cell | null {
     if (fits(grid, c.x, c.y, clearance)) return c;
     if (snapRadius <= 0) return null;
-    // An agent already jammed against a wall must still be given a way out, so
-    // a start that fits nowhere falls back to merely walkable.
+    // An agent jammed against a wall still needs a way out, so a cell that fits nowhere falls back to walkable.
     return grid.nearestWalkable(c.x, c.y, snapRadius, clearance)
         ?? grid.nearestWalkable(c.x, c.y, snapRadius);
 }
@@ -220,7 +200,6 @@ export function resolveEndpoint(grid: NavGrid, c: Cell, snapRadius: number, clea
 function heuristic(ax: number, ay: number, bx: number, by: number, diagonal: boolean): number {
     const dx = Math.abs(ax - bx);
     const dy = Math.abs(ay - by);
-    // Octile for 8-connected (admissible & consistent), manhattan for 4-connected.
     return diagonal ? (dx + dy) + (SQRT2 - 2) * Math.min(dx, dy) : dx + dy;
 }
 

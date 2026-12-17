@@ -4,13 +4,8 @@
  * @file    quatMix.ts
  * @brief   Averaging rotations, for everything in the animator that averages one.
  *
- * @details {q} and {-q} name the same rotation, so a naive average of two that
- *          are written a turn apart cancels toward the long way round instead of
- *          meeting them halfway. Every consumer here has to align hemispheres
- *          first, and three of them had written that out separately — the pose
- *          mixer, the layer stack and a blend's displacement. The rule is easy to
- *          get subtly right in one place and subtly wrong in the next, which is
- *          the kind of thing that belongs in one.
+ * q and -q are the same rotation, so a naive average can go the long way round; every consumer must align
+ * hemispheres first, and does it here.
  */
 
 import type { AnyComponentDef } from '../ecs/component';
@@ -39,9 +34,8 @@ export function normalizeQuat(out: QuatLike): void {
 }
 
 /**
- * The representative of the pair {q, -q}. Applied to a RESULT this is what makes
- * a mix order-independent: aligning b to a or a to b differs only in overall
- * sign, and collapsing that leaves one answer.
+ * The representative of {q, -q}. Applied to a result it makes a mix
+ * order-independent, since alignment order changes only the overall sign.
  */
 export function canonicalizeQuat(out: QuatLike): void {
     if (out.w > 0) return;
@@ -75,7 +69,7 @@ export function leanQuat(dst: QuatLike, src: QuatLike, weight: number): void {
     normalizeQuat(dst);
 }
 
-/** `to` relative to `from`, written into `out` — the turn one states over the other. */
+/** `to` relative to `from`. */
 export function deltaQuat(out: QuatLike, from: QuatLike, to: QuatLike): void {
     out.w = to.w * from.w + to.x * from.x + to.y * from.y + to.z * from.z;
     out.x = to.x * from.w - to.w * from.x - to.y * from.z + to.z * from.y;

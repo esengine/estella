@@ -5,10 +5,8 @@
  * @brief   The boxes a scene currently says are in the way, and a number that
  *          changes when any of them does.
  *
- * Blocking is a bake input, not a query filter: an obstacle has to take its
- * ground away before the erosion, or routes would scrape along its face. So what
- * a running game needs from this is cheap CHANGE detection — walking a handful of
- * boxes every frame to find out whether the expensive thing has to happen again.
+ * Blocking is a bake input, not a query filter: an obstacle removes ground before the erosion, or routes would
+ * scrape along its face. The digests let a frame detect cheaply whether a rebake is due.
  */
 
 import type { Quat, Vec3 } from '../../types';
@@ -25,8 +23,7 @@ import { FNV_OFFSET, fnv1aStep } from '../../math/hash';
 
 export type { NavAreaBox, NavObstacleBox };
 
-/** Every obstacle currently blocking, in world space. Disabled ones are absent,
- *  which is what makes a door opening a change of this list. */
+/** Disabled ones are absent, which makes a door opening a change of this list. */
 export function collectNavObstacles(world: World): NavObstacleBox[] {
     const out: NavObstacleBox[] = [];
     for (const entity of world.getEntitiesWithComponents([NavObstacle, Transform])) {
@@ -44,11 +41,7 @@ export function collectNavObstacles(world: World): NavObstacleBox[] {
     return out;
 }
 
-/**
- * Every priced patch of ground a scene declares. Each gets an area id of its own,
- * numbered in the order they are found: a cost can then be changed without
- * rebuilding anything, because the mesh carries the ID and not the price.
- */
+/** Each patch gets its own area id, so a cost changes without a rebuild: the mesh carries the id, not the price. */
 export function collectNavAreas(world: World): Array<NavAreaBox & { cost: number }> {
     const out: Array<NavAreaBox & { cost: number }> = [];
     for (const entity of world.getEntitiesWithComponents([NavArea, Transform])) {
@@ -56,8 +49,7 @@ export function collectNavAreas(world: World): Array<NavAreaBox & { cost: number
         if (area.enabled === false) continue;
         const h = area.halfExtents;
         if (h.x <= 0 || h.y <= 0 || h.z <= 0) continue;
-        // Area 0 is unwalkable and 1 is open ground; a byte is what a span carries,
-        // so a scene may price 254 patches and no more.
+        // A span carries a byte, so a scene may price 254 patches.
         const id = FIRST_AREA + out.length;
         if (id > 255) break;
         const tf = world.get(entity, Transform);
@@ -75,13 +67,12 @@ export function collectNavAreas(world: World): Array<NavAreaBox & { cost: number
 /** The first area id a scene may use. 0 is unwalkable, 1 is open ground. */
 export const FIRST_AREA = 2;
 
-/** Folds a value into a digest at a tenth of its unit, so settling noise does not change it. */
+/** At a tenth of a unit, so a body settling under gravity does not change the digest. */
 function mixTenth(hash: number, v: number): number {
     return fnv1aStep(hash, Math.round(v * 10) | 0);
 }
 
-/** A number that differs whenever the priced patches move, resize or appear. The
- *  COST is left out: changing one costs a lookup, and moving one costs a bake. */
+/** The cost is left out: changing one costs a lookup, while moving a patch costs a bake. */
 export function navAreaDigest(areas: ReadonlyArray<NavAreaBox>): number {
     let hash = FNV_OFFSET;
     const mix = (v: number): void => { hash = mixTenth(hash, v); };
@@ -95,7 +86,6 @@ export function navAreaDigest(areas: ReadonlyArray<NavAreaBox>): number {
     return hash | 0;
 }
 
-/** Price the cells a patch covers. A grid charges by the cell, as it blocks. */
 export function applyAreasToGrid(
     grid: NavGrid, areas: ReadonlyArray<NavAreaBox & { cost: number }>,
 ): void {
@@ -127,7 +117,6 @@ export function applyAreasToGrid(
     }
 }
 
-/** Every link a scene declares, with both ends placed in the world. */
 export function collectNavLinks(world: World): NavLinkSegment[] {
     const out: NavLinkSegment[] = [];
     for (const entity of world.getEntitiesWithComponents([NavLink, Transform])) {
@@ -150,8 +139,7 @@ export function collectNavLinks(world: World): NavLinkSegment[] {
     return out;
 }
 
-/** A number that differs whenever the links do. Same shape as the obstacles'
- *  digest, and separate because re-joining a mesh is cheap and re-baking is not. */
+/** Separate from the obstacle digest because re-joining a mesh is cheap and re-baking is not. */
 export function navLinkDigest(links: readonly NavLinkSegment[]): number {
     let hash = FNV_OFFSET;
     const mix = (v: number): void => { hash = mixTenth(hash, v); };
@@ -163,11 +151,6 @@ export function navLinkDigest(links: readonly NavLinkSegment[]): number {
     return hash | 0;
 }
 
-/**
- * A number that differs whenever the obstacles do — one moved, resized, added,
- * removed or switched off. Positions are rounded to a tenth of a pixel first, so
- * a body settling under gravity does not read as a world that keeps changing.
- */
 export function navObstacleDigest(obstacles: readonly NavObstacleBox[]): number {
     let hash = FNV_OFFSET;
     const mix = (v: number): void => { hash = mixTenth(hash, v); };
@@ -180,11 +163,7 @@ export function navObstacleDigest(obstacles: readonly NavObstacleBox[]): number 
     return hash | 0;
 }
 
-/**
- * Mark the cells an obstacle is standing on. A grid blocks by the cell, so this
- * is the whole of what an obstacle does to one — and it is re-marked from scratch
- * each time, because working out which cells a box has LEFT is the same walk.
- */
+/** Re-marks from scratch: working out which cells a box has left is the same walk. */
 export function applyObstaclesToGrid(grid: NavGrid, obstacles: readonly NavObstacleBox[]): void {
     grid.clearObstructions();
     const cs = grid.cellSize;

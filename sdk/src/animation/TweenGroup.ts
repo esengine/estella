@@ -4,23 +4,15 @@
  * @file    TweenGroup.ts
  * @brief   Parallel and sequential tween composition utilities.
  *
- * `TweenGroup` / `TweenSequence` are pure logic — they wrap any set of
- * `Completable` items and expose parent-level state/pause/resume/cancel.
- * `TweenCompositionManager` owns auto-polling: call `add(group)` once and
- * `update()` each frame; it removes groups as they finish.
- *
- * There is no module-level composition singleton anymore — the manager is
- * owned by each `TweenAPI` instance so multiple apps don't share state.
+ * Each `TweenAPI` owns its `TweenCompositionManager`, so apps do not share state.
  */
 
 import { TweenState } from './TweenTypes';
 
-// Keep the handle type re-exported from this module for downstream
-// convenience (TweenAPI's composition helpers return ValueTweenHandle).
 export type { ValueTweenHandle } from './ValueTween';
 
 // =============================================================================
-// Completable - common interface for things that finish
+// Completable
 // =============================================================================
 
 export interface Completable {
@@ -72,7 +64,7 @@ export class TweenGroup implements Completable {
         return this;
     }
 
-    /** @internal - called by TweenSequence/checker to poll completion */
+    /** @internal Polled by the composition manager. */
     checkComplete(): boolean {
         if (this.completed_) return true;
         if (this.state === TweenState.Completed) {
@@ -154,7 +146,7 @@ export class TweenSequence implements Completable {
 }
 
 // =============================================================================
-// Composition Manager (per-app) - polls groups/sequences for completion
+// Composition Manager - polls groups and sequences, dropping them as they finish
 // =============================================================================
 
 export class TweenCompositionManager {
@@ -180,7 +172,3 @@ export class TweenCompositionManager {
         return this.active_.size;
     }
 }
-
-// The builder API (parallel / sequence / delay) now lives on `TweenAPI`
-// since it needs access to per-app state (value tween manager, composition
-// manager). See `TweenAPI.parallel()` / `.sequence()` / `.delay()`.

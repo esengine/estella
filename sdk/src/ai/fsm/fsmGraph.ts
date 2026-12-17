@@ -4,11 +4,7 @@
  * @file    fsmGraph.ts
  * @brief   Immutable graph operations on an FsmDefinition — the editor's model.
  *
- * The structural graph algorithms live in the shared `stateGraph` core; this
- * module binds them to the `.esfsm` shape (`initial`, optional transition lists,
- * bare `{to}` transitions) and adds the FSM-only state-hook op. A `.esfsm` IS
- * the runtime definition (states carry optional x/y layout the interpreter
- * ignores), so there is no separate editor model to compile.
+ * Binds the shared `stateGraph` algorithms to the `.esfsm` shape and adds the FSM-only state-hook op.
  */
 
 import type { FsmActionRef, FsmDefinition, FsmState, FsmTransition } from './types';
@@ -19,7 +15,6 @@ import {
     setGraphInitial, addGraphTransition, removeGraphTransition, updateGraphTransition,
 } from '../../stateGraph';
 
-/** A flattened transition edge, for the graph canvas. */
 export type FsmEdge = GraphEdge<FsmTransition>;
 
 const spec: GraphSpec<FsmDefinition, FsmState, FsmTransition> = {
@@ -33,12 +28,10 @@ const spec: GraphSpec<FsmDefinition, FsmState, FsmTransition> = {
     makeTransition: to => ({ to }),
 };
 
-/** Flatten every state's outgoing transitions into addressable edges. */
 export function fsmEdges(def: FsmDefinition): FsmEdge[] {
     return graphEdges(spec, def);
 }
 
-/** A blank machine with one initial state. */
 export function emptyFsm(): FsmDefinition {
     return { initial: 'Idle', states: [{ name: 'Idle', x: 80, y: 80 }] };
 }
@@ -80,12 +73,7 @@ export function updateTransition(
     return updateGraphTransition(spec, def, from, index, patch);
 }
 
-/**
- * Point a state hook at an action, with its input in either form: the canonical
- * string (`arg`) or the action's declared parameters. A bare name stays a bare
- * string in the data — the shorthand most hooks use — and clearing the name
- * clears the hook.
- */
+/** A bare name stays a bare string in the data; an empty `action` clears the hook. */
 export function setStateHook(
     def: FsmDefinition,
     name: string,

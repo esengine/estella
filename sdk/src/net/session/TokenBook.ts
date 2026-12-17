@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TokenBook.ts
- * @brief   Sign-in by a token handed to each player: the simplest accounts a game server can have, for
- *          a test with people the game's maker knows. The book is a JSON value the server reads from a
- *          file it keeps beside its save, never from the game's code, so a deployed server has its own
- *          players and a token in the repository opens nothing. A game with real accounts (a platform's
- *          sign-in, its own register) writes its own `authenticate` and does not use this.
+ * @brief   Sign-in by a token handed to each player, for a test with known people.
+ *
+ * The book is read from a file beside the server's save, never from the game's
+ * code, so a token in the repository opens nothing. Real accounts need their own
+ * `authenticate`.
  */
 
 export interface TokenAccount {

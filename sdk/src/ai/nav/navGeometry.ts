@@ -5,15 +5,8 @@
  * @brief   The world's static collision surface, as triangles a navmesh can be
  *          baked from.
  *
- * The bodies a scene collides against ARE the ground it can walk on, so the bake
- * takes them as its source rather than a second authored description that can
- * disagree with them. Which collider on an entity counts is decided by the same
- * projection the editor gizmo and the physics overlay read, so a navmesh cannot
- * be baked from a shape nobody can see.
- *
- * STATIC bodies only. A crate that is about to be pushed is not floor, and a
- * mesh baked over one describes the world for exactly as long as nobody touches
- * it — a moving obstacle is a job for avoidance, not for the bake.
+ * Colliders are read through the projection the editor gizmo and the physics overlay use, so the bake never uses
+ * a shape nobody can see. Static bodies only: a moving obstacle is a job for avoidance.
  */
 
 import type { Entity, Quat, Vec3 } from '../../types';
@@ -34,8 +27,7 @@ import { isImplicitStatic } from '../../physics3d/implicitStatic';
 export interface NavGeometry {
     verts: Float32Array;
     indices: Uint32Array;
-    /** How many bodies went into it — zero is the difference between "baked an
-     *  empty world" and "baked a world with no static geometry in it". */
+    /** Zero tells "no static geometry here" apart from an empty bake. */
     bodyCount: number;
 }
 
@@ -43,15 +35,13 @@ export interface CollectNavGeometryOptions {
     /** Only geometry touching this box is collected. */
     min: Vec3;
     max: Vec3;
-    /** Physics layers the ground is on, as a mask; 0 (the default) takes them all. */
+    /** 0 (the default) takes every layer. */
     layers?: number;
 }
 
 /**
- * Whether every static body's shape is available — a mesh collider has none until
- * its asset loads, and a bake that ran first would leave a hole where the level
- * is. Read from the components, not the shape projection: an unloaded mesh
- * produces no shape at all, so the projection would always report nothing amiss.
+ * A mesh collider has no shape until its asset loads, and an earlier bake would leave a hole. Read from the
+ * components, not the shape projection, where an unloaded mesh is simply absent.
  */
 export function navGeometryReady(world: World, layers = 0): boolean {
     for (const entity of bakeableEntities(world, layers)) {
@@ -61,7 +51,7 @@ export function navGeometryReady(world: World, layers = 0): boolean {
     return true;
 }
 
-/** The mesh handle an entity's collider names, loaded or not; 0 for none. */
+/** Loaded or not; 0 for none. */
 function namedMesh(world: World, entity: Entity): number {
     for (const def of [MeshCollider3D, ConvexCollider3D] as const) {
         if (!world.has(entity, def)) continue;
@@ -81,8 +71,7 @@ export function collectNavGeometry(world: World, opts: CollectNavGeometryOptions
         const local = localTriangles(world, entity);
         if (!local) continue;
 
-        // The transform the 3D SOLVER builds its bodies from — the composed WORLD pose, and for a mesh its world
-        // scale. The local pose put every collider under a parent (a prefab's meshes, a level's) somewhere else.
+        // The composed world pose the 3D solver builds bodies from; the local pose misplaces colliders under a parent.
         const tf = world.get(entity, Transform);
         const at = (tf.worldPosition ?? tf.position) as Vec3;
         const rot = (tf.worldRotation ?? tf.rotation) as Quat;
@@ -104,9 +93,7 @@ export function collectNavGeometry(world: World, opts: CollectNavGeometryOptions
             if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
         }
 
-        // Whole bodies are culled, not triangles: the rasteriser clips what
-        // crosses the edge of the box, and a body that misses it entirely is the
-        // only thing worth not transforming.
+        // Whole bodies are culled, not triangles: the rasteriser clips what crosses the box edge.
         if (maxX < opts.min.x || minX > opts.max.x || maxY < opts.min.y || minY > opts.max.y
             || maxZ < opts.min.z || minZ > opts.max.z) {
             verts.length = base * 3;
@@ -127,11 +114,9 @@ function isBakeable(world: World, entity: Entity, layers: number): boolean {
 }
 
 /**
- * The ground: every static body, the authored ones and the colliders that are static for having no RigidBody3D
- * (implicitStatic.ts) — an imported level is a MeshCollider3D on each mesh and nothing else, and baked to no ground.
+ * Static bodies, including colliders with no RigidBody3D: an imported level is only a MeshCollider3D on each mesh.
  */
 function* bakeableEntities(world: World, layers: number): Iterable<Entity> {
-    // World poses are read below, so they are made current first, as the solver does before it builds a body.
     world.ensureTransformsComposed?.();
     for (const entity of world.getEntitiesWithComponents([RigidBody3D, Transform])) {
         if (isBakeable(world, entity, layers)) yield entity;
@@ -147,9 +132,7 @@ function* bakeableEntities(world: World, layers: number): Iterable<Entity> {
     }
 }
 
-/** The one shape the solver builds for this entity, if it is part of the ground.
- *  A character is an agent walking the mesh rather than part of what it walks
- *  on, and a sensor is a trigger nobody bumps into. */
+/** Characters walk the mesh rather than form it, and sensors are not bumped into. */
 function activeCollider(world: World, entity: Entity): Collider3DInstance | null {
     for (const instance of readCollider3DShapes(world, entity)) {
         if (!instance.active || instance.isSensor) continue;
@@ -166,14 +149,11 @@ function localTriangles(
     if (!active) return null;
     if (active.component === 'MeshCollider3D' || active.component === 'ConvexCollider3D') {
         const data = getMeshCollision(namedMesh(world, entity));
-        // The hull a convex collider builds is not the mesh, but the mesh's own
-        // triangles are what describe where it is; the difference is a dent the
-        // voxeliser would have rounded away in any case.
+        // A convex hull differs from the mesh only by dents the voxeliser rounds away.
         return data ? { positions: data.positions, indices: data.indices, scaled: true } : null;
     }
     return collider3DTriangles(active.shape);
 }
 
 const STATIC = 0;
-/** Colliders that are ground on their own, with no RigidBody3D. */
 const IMPLICIT_GROUND = [MeshCollider3D, ConvexCollider3D, BoxCollider3D, SphereCollider3D, CapsuleCollider3D] as const;

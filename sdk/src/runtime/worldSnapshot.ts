@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    worldSnapshot.ts
- * @brief   A running world as an inspector shows it: the shallow tree, and one
- *          entity with its values — from the editor's Play realm and from a
- *          device alike.
+ * @brief   A running world as an inspector shows it (the shallow tree and one entity's values), for Play and devices alike.
  */
 import type { App } from '../app/app';
 import type { World } from '../ecs/world';
@@ -111,8 +109,7 @@ export function worldSnapshot(
     const parentValue = (entity: number, types: string[]): number | undefined => {
         if (!parentDef || !types.includes(parentDef._name)) return undefined;
         if (parentReader === undefined) parentReader = world.resolveGetter(parentDef);
-        // Membership comes from the current core, not the SDK's hierarchy cache.
-        // Only the scalar escapes a reader that may borrow its component value.
+        // Reads the core, not the SDK's hierarchy cache. Only the scalar escapes, since the reader may borrow its value.
         const p = (parentReader ? parentReader(entity as never) : world.get(entity as never, parentDef)) as { entity?: number } | null;
         return p?.entity;
     };

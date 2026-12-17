@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    image.ts
- * @brief   Image decode over a mini-game host (vendor-neutral): load → draw to
- *          an offscreen 2D canvas → read back pixels.
+ * @brief   Image decode over a mini-game host via an offscreen 2D canvas.
  */
 
 import type { ImageLoadResult, PlatformCanvas2DContext } from '../types';
@@ -16,12 +15,11 @@ function getOffscreenCanvas(g: MiniGameGlobal, width: number, height: number): {
     const canvas = g.createCanvas();
     canvas.width = width;
     canvas.height = height;
-    // MiniGameCanvas.getContext returns `unknown`; assert to the neutral 2D context.
     const ctx = canvas.getContext('2d') as PlatformCanvas2DContext;
     return { ctx };
 }
 
-/** Load an image from a package-relative file path. */
+/** `path` is package-relative. */
 export function mgLoadImage(g: MiniGameGlobal, path: string): Promise<MiniGameImage> {
     return new Promise((resolve, reject) => {
         const img = g.createImage();
@@ -31,7 +29,6 @@ export function mgLoadImage(g: MiniGameGlobal, path: string): Promise<MiniGameIm
     });
 }
 
-/** Extract RGBA pixel data from a loaded image. */
 export function mgGetImagePixels(g: MiniGameGlobal, img: MiniGameImage, maxEdge = 0): ImageLoadResult {
     const { width, height } = imageSizeAtEdge(img.width, img.height, maxEdge);
     const { ctx } = getOffscreenCanvas(g, width, height);
@@ -39,7 +36,6 @@ export function mgGetImagePixels(g: MiniGameGlobal, img: MiniGameImage, maxEdge 
     return readCanvasPixels(img, width, height, ctx);
 }
 
-/** Load an image and read its pixels in one call. */
 export async function mgLoadImagePixels(g: MiniGameGlobal, path: string, maxEdge = 0): Promise<ImageLoadResult> {
     const img = await mgLoadImage(g, path);
     return mgGetImagePixels(g, img, maxEdge);

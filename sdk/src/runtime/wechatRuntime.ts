@@ -2,22 +2,16 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    wechatRuntime.ts
- * @brief   WeChat's binding of the mini-game family runtime.
- *
- *          The boot sequence lives in ./miniGameRuntime.ts and is vendor-neutral.
- *          All WeChat adds is the wasm name its own build target stages, for a
- *          caller that did not pass one (the exporter always does — it is the
- *          only party that knows which glue it shipped).
+ * @brief   WeChat's binding of the vendor-neutral mini-game runtime: only the default wasm path.
  */
 
 import { initMiniGameRuntime, type MiniGameRuntimeConfig } from './miniGameRuntime';
 
-/** The wasm emitted by `build -t wechat` (esengine.wxgame.js's binary twin). */
+/** The wasm emitted by `build -t wechat`. */
 const WECHAT_ENGINE_WASM = 'wasm/esengine.wxgame.wasm';
 
 export interface WeChatRuntimeConfig extends Omit<MiniGameRuntimeConfig, 'engineWasmPath'> {
-    /** Package-relative path of the engine wasm binary; defaults to the
-     *  canonical `-t wechat` layout. */
+    /** Package-relative; the exporter always passes it, since only it knows which glue it shipped. */
     engineWasmPath?: string;
 }
 

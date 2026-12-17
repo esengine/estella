@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    image.ts
- * @brief   Public `wx*` image helpers — thin back-compat wrappers binding the
- *          WeChat global to the vendor-neutral family image decode
- *          (../minigame/image.ts). Retained as part of `esengine/wechat`.
+ * @brief   Public `wx*` image helpers over the family image decode (part of `esengine/wechat`).
  */
 
 /// <reference types="minigame-api-typings" />

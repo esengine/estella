@@ -25,26 +25,22 @@ export interface SpriteAnimFrame {
     duration?: number;
     uvOffset?: { x: number; y: number };
     uvScale?: { x: number; y: number };
-    /** The part of the frame's whole picture its packed image covers (`Sprite.imageOffset`, `Sprite.imageScale`); absent for an image packed whole. */
+    /** The part of the whole picture the packed image covers; absent for an image packed whole. */
     imageOffset?: { x: number; y: number };
     imageScale?: { x: number; y: number };
     /**
-     * The anchor this frame renders with, in `Sprite.pivot`'s own space — resolved
-     * at load time from the clip's per-frame/clip-wide anchors. Absent on EVERY
-     * frame of a clip that authors no anchors, which is what keeps playback from
-     * touching a pivot the entity owns.
+     * Resolved at load, in `Sprite.pivot`'s space. Absent on every frame of a clip
+     * that authors no anchors, so playback leaves the entity's pivot alone.
      */
     pivot?: { x: number; y: number };
-    /** The picture a sprite library names for this frame, added in clip format 1.7; see `AnimClipFrameData.label`. */
+    /** See `AnimClipFrameData.label`. */
     picture?: { category: string; label: string };
-    /** With `picture`: the anchor this frame is shifted from, and the shift in the picture's units, folded in once the picture's size is known. */
+    /** With `picture`: the anchor and the shift in picture units, folded together once the picture's size is known. */
     basePivot?: { x: number; y: number };
     offset?: { x: number; y: number };
     /**
-     * The size this frame renders at, in world units — resolved at load time from
-     * the clip's sizing mode and the frame's natural size. Absent on EVERY frame of
-     * a clip that does not own size, which is what keeps playback from resizing a
-     * sprite the entity sized itself.
+     * World units, resolved at load. Absent on every frame of a clip that does not
+     * own size, so playback does not resize the entity's sprite.
      */
     size?: { x: number; y: number };
 }
@@ -59,9 +55,9 @@ export type SpriteAnimEventHandler = (event: SpriteAnimEvent, entity: Entity) =>
 
 export interface SpriteAnimClip {
     name: string;
-    /** Whether the clip owns `Sprite.size`, so a frame that takes its picture from a library draws at the picture's own size. */
+    /** Whether the clip owns `Sprite.size`, so a library picture draws at its own size. */
     ownsSize?: boolean;
-    /** The picture a sprite library names for the clip's sheet; see `AnimClipSheetData.picture`. */
+    /** See `AnimClipSheetData.picture`. */
     skin?: { category: string; label: string };
     frames: SpriteAnimFrame[];
     fps: number;
@@ -78,9 +74,8 @@ function frameDurationOf(clip: SpriteAnimClip, index: number, speed: number, fal
 const EMPTY_CLIP_POSE = {};
 
 export function shouldFireEvent(eventFrame: number, prevFrame: number, newFrame: number, _totalFrames: number, loop: boolean): boolean {
-    // Frame-0 initial apply only. Without the `=== 0`, the completion clamp
-    // (currentFrame overflows → clamped to last, so prev === new === last) re-fires
-    // the last frame's event a second time.
+    // Frame-0 initial apply only; otherwise the completion clamp (prev === new ===
+    // last) re-fires the last frame's event.
     if (prevFrame === newFrame && eventFrame === newFrame && newFrame === 0) return true;
     if (newFrame > prevFrame) {
         return eventFrame > prevFrame && eventFrame <= newFrame;
@@ -92,10 +87,10 @@ export function shouldFireEvent(eventFrame: number, prevFrame: number, newFrame:
 }
 
 // =============================================================================
-// SpriteAnimation — per-App clip registry + frame-event listeners + system
+// SpriteAnimation
 // =============================================================================
 
-/** What a sprite library says a picture is, as far as a frame needs it. */
+/** A sprite-library picture, as far as a frame needs it. */
 export interface SkinPicture {
     texture: number;
     uvOffset?: { x: number; y: number };
@@ -104,11 +99,11 @@ export interface SkinPicture {
     height?: number;
 }
 
-/** A frame that names a library picture, drawn on that picture: its texture and cut, its size where the clip owns size, its anchor. */
+/** The frame on a library picture: its texture, cut, size where the clip owns size, and anchor. */
 function labelFrame(clip: SpriteAnimClip, frame: SpriteAnimFrame, picture: SkinPicture): SpriteAnimFrame {
     const natural = picture.width && picture.height ? { x: picture.width, y: picture.height } : undefined;
     const size = frame.size ?? (clip.ownsSize ? natural : undefined);
-    // An offset is a shift in the picture's units, folded into the anchor once there is a size to divide it by.
+    // An offset in picture units folds into the anchor once there is a size.
     const shifted = frame.offset && size && size.x > 0 && size.y > 0
         ? { x: (frame.basePivot?.x ?? 0.5) - frame.offset.x / size.x, y: (frame.basePivot?.y ?? 0.5) - frame.offset.y / size.y } : undefined;
     const pivot = shifted ?? frame.basePivot ?? frame.pivot;
@@ -121,16 +116,14 @@ function labelFrame(clip: SpriteAnimClip, frame: SpriteAnimFrame, picture: SkinP
 }
 
 /**
- * Owns one App's sprite-animation clip registry and frame-event listeners,
- * advances SpriteAnimator components, and drives goto-frame/label. Published as
- * the {@link SpriteAnimation} resource; read it as
- * `app.getResource(SpriteAnimation)`.
+ * One App's clip registry and frame-event listeners; advances SpriteAnimator
+ * components. Published as the {@link SpriteAnimation} resource.
  */
 export class SpriteAnimationAPI {
     private readonly clips = new Map<string, SpriteAnimClip>();
     private assetClips_: ((ref: string, entity?: Entity) => SpriteAnimClip | undefined) | null = null;
     private skinOf_: ((library: string, category: string, label: string) => SkinPicture | null | undefined) | null = null;
-    /** A frame drawn on a library's picture, by the picture, so a skinned frame is made once and not every time it is drawn. */
+    /** Skinned frames by picture, built once. */
     private readonly skinned_ = new WeakMap<SpriteAnimFrame, WeakMap<object, SpriteAnimFrame>>();
     private readonly playerEntities = new WeakMap<SpriteAnimatorData, Entity>();
     private readonly entityListeners = new Map<Entity, SpriteAnimEventHandler[]>();
@@ -149,11 +142,9 @@ export class SpriteAnimationAPI {
     }
 
     /**
-     * Register an EXISTING clip object under an additional lookup name. Loaders
-     * register a clip under its resolved load path, which in some realms is an
-     * absolute URL — components reference the serialized project-relative ref,
-     * so the two must alias to the SAME object (events attached through one
-     * name fire for the other).
+     * An extra name for the same clip object: a load path may be an absolute URL
+     * while components hold the project-relative ref, and events attached through
+     * one name must fire for the other.
      */
     aliasClip(name: string, clip: SpriteAnimClip): void {
         this.clips.set(name, clip);
@@ -163,24 +154,20 @@ export class SpriteAnimationAPI {
         this.clips.delete(name);
     }
 
-    /**
-     * @internal Where a clip loaded from a `.esanim` comes from: this app's
-     * realm. A code registration wins, as it always did — what changes is that
-     * the asset half is no longer a second copy kept in the map above.
-     */
+    /** @internal Where a `.esanim` clip comes from: this app's realm. A code registration wins. */
     useAssetClips(source: (ref: string, entity?: Entity) => SpriteAnimClip | undefined): void {
         this.assetClips_ = source;
     }
 
-    /** @internal Where a clip's sheet picture comes from: the sprite libraries (`undefined` while one loads, `null` for a picture it lacks). */
+    /** @internal The sprite libraries: `undefined` while one loads, `null` for a picture it lacks. */
     useSkins(source: (library: string, category: string, label: string) => SkinPicture | null | undefined): void {
         this.skinOf_ = source;
     }
 
     /**
-     * The frame to draw: the one the clip baked, or that frame on a picture the animator's library names (the clip's sheet picture, or the
-     * frame's own). `null` while that library is still loading, which holds the frame back a tick and asks again; `false` for a frame that
-     * has nothing to draw (it names a picture, has no texture of its own, and there is no library or it lacks the picture).
+     * The baked frame, or it on the animator library's picture. `null` while the
+     * library loads (retry next tick); `false` when a picture-only frame has no
+     * picture to draw.
      */
     private skinFrame(animator: SpriteAnimatorData, clip: SpriteAnimClip, frame: SpriteAnimFrame): SpriteAnimFrame | null | false {
         const own = frame.picture;
@@ -272,15 +259,14 @@ export class SpriteAnimationAPI {
                 ordered.push({ event: evt, distance });
             }
         }
-        // Most updates cross one event: avoid an allocation on that hot path.
-        // Long updates coalesce each declared event once, in playback order.
+        // Most updates cross one event, so sort (and allocate) only for more.
+        // Long updates fire each declared event once, in playback order.
         if (ordered) ordered.sort((a, b) => a.distance - b.distance);
         const count = ordered?.length ?? (first ? 1 : 0);
         for (let i = 0; i < count; i++) {
             const evt = ordered ? ordered[i].event : first!;
             const listeners = this.entityListeners.get(entity);
-            // Registration uses copy-on-write: these event snapshots stay
-            // stable without allocating listener arrays on every frame.
+            // Registration is copy-on-write, so these snapshots stay stable.
             const globals = this.globalListeners;
             if (listeners) {
                 for (const handler of listeners) {
@@ -300,8 +286,7 @@ export class SpriteAnimationAPI {
 
     /** Advances the players and reports whether a projected sprite changed. */
     update(world: World, deltaTime: number): boolean {
-        // A frame callback may control playback, but cannot recursively advance
-        // this API's current animation pass. Always release the guard on error.
+        // A frame callback may control playback but cannot re-enter this pass.
         if (this.updating) return false;
         this.updating = true;
         try {
@@ -321,8 +306,7 @@ export class SpriteAnimationAPI {
         let spriteChanged = false;
 
         for (const entity of entities) {
-            // An earlier entity's event can remove a later entity/component
-            // from the query snapshot we are currently walking.
+            // An earlier entity's event can remove a later one from this snapshot.
             if (!world.isEntityActive(entity)) continue;
             const motion = world.tryGet(entity, SpriteMotionPlayback);
             if (source === SpriteMotionPlayback) {
@@ -372,8 +356,7 @@ export class SpriteAnimationAPI {
                 continue;
             }
 
-            // playing raised on a finished one-shot = replay from the top
-            // (TimelinePlayer's flag contract).
+            // Raising playing on a finished one-shot replays it (TimelinePlayer's contract).
             if (animator.finished && animator.playing) {
                 animator.finished = false;
                 animator.currentFrame = 0;
@@ -385,9 +368,7 @@ export class SpriteAnimationAPI {
             if (!token) { token = {}; this.clipTokens.set(clip, token); }
             const needsInitialApply = this.appliedAnimators.get(animator) !== token;
             if (!animator.playing && !this.pendingApplies.has(animator) && !needsInitialApply) continue;
-            // Speed scales EVERY frame's duration (not just the fps fallback), and
-            // is guarded: 0/negative would otherwise freeze (Infinity) or run the
-            // timer backward.
+            // Speed scales every frame's duration; 0 or negative would freeze or run backward.
             const speed = Number.isFinite(animator.speed) ? Math.max(animator.speed, 1e-4) : 1;
             const fallback = 1 / (Number.isFinite(clip.fps) && clip.fps > 0 ? clip.fps : 12);
             animator.currentFrame = Number.isFinite(animator.currentFrame)
@@ -435,9 +416,8 @@ export class SpriteAnimationAPI {
 
             if (frameChanged && world.has(entity, Sprite)) {
                 const frame = clip.frames[animator.currentFrame];
-                // Borrow only after event callbacks. Speculation and editor
-                // observers use the full mutation seam; a rebound world cannot
-                // use accessors resolved against its previous registry.
+                // Direct access only after event callbacks, never while speculating or
+                // under the editor bridge, and not after the world was rebound.
                 const direct = readSprite && writeSprite && !world.speculating && !getDefaultContext().editorBridge
                     && registry === world.getCppRegistry() && module === world.getWasmModule();
                 const sprite = (direct ? readSprite(entity) : world.get(entity, Sprite)) as SpriteData;
@@ -448,7 +428,7 @@ export class SpriteAnimationAPI {
                 }
                 const drawn = this.skinFrame(animator, clip, frame);
                 if (drawn === null) {
-                    // The library is still loading: this frame is drawn when it has, not on the unskinned sheet first.
+                    // Wait for the library rather than flash the unskinned sheet.
                     this.pendingApplies.add(animator);
                     continue;
                 }
@@ -462,8 +442,7 @@ export class SpriteAnimationAPI {
             }
 
             if (frameChanged) {
-                // These are complete existing values: stamp their changes without
-                // rebuilding defaults or allocating a replacement component.
+                // Complete existing values: stamp the change without rebuilding defaults.
                 if (authored) world.set(entity, SpriteAnimator, animator);
                 this.appliedAnimators.set(animator, token);
             }
@@ -496,18 +475,14 @@ export class SpriteAnimationAPI {
     }
 }
 
-/**
- * Per-App sprite-animation resource (clip registry + frame-event listeners),
- * published by `AnimationPlugin`. Read as `app.getResource(SpriteAnimation)`.
- */
+/** Per-App sprite-animation resource, published by `AnimationPlugin`. */
 export const SpriteAnimation = defineResource<SpriteAnimationAPI>(null!, 'SpriteAnimation');
 
 // =============================================================================
 // SpriteAnimator Component
 // =============================================================================
 
-/** The fields of the `SpriteAnimator` component, whose tier this shape carries.
- *  @beta */
+/** @beta */
 export interface SpriteAnimatorData {
     clip: string;
     speed: number;
@@ -516,18 +491,18 @@ export interface SpriteAnimatorData {
     enabled: boolean;
     currentFrame: number;
     frameTimer: number;
-    /** Latched when a one-shot clip completes; runtime-only, do not author.
-     *  Raising `playing` on a finished animator replays from frame 0 — the
-     *  same flag contract as TimelinePlayer. */
+    /**
+     * Latched when a one-shot clip completes; runtime-only. Raising `playing` on a
+     * finished animator replays from frame 0, as with TimelinePlayer.
+     */
     finished: boolean;
-    /** The sprite library whose picture a clip with a sheet `picture` plays on; empty plays every clip as authored. */
+    /** Library whose pictures replace the clips' named ones; empty plays clips as authored. */
     library?: string;
 }
 
 /**
- * Frame playback on an entity: which clip, how fast, and where in it. The clip is
- * named rather than referenced, so a project registers clips from code or ships
- * them as `.esanim` and this stays the same either way.
+ * Frame playback on an entity. The clip is named, so it may be registered in code
+ * or shipped as `.esanim`.
  *
  * @beta
  */
@@ -548,16 +523,16 @@ export const SpriteAnimator: ComponentDef<SpriteAnimatorData> = defineComponent(
     },
 });
 
-// Animator lives in an optional entry point. Resolving it only for an active
-// sprite motion keeps standalone sprite playback independent of the graph.
+// Animator lives in an optional entry point, so it is resolved by name.
 function motionOwnerEnabled(world: World, entity: Entity): boolean | undefined {
     const controller = getComponent('Animator');
     return controller && world.tryGet(entity, controller)?.enabled;
 }
 
-/** @internal A sprite state's request for this update. The optional playhead is
- * used only on an entity without an authored SpriteAnimator. Scene saves omit
- * the entire request and the state machine recreates it on playback. */
+/**
+ * @internal A sprite state's request for this update. `player` is used only
+ * without an authored SpriteAnimator. Transient: the state machine recreates it.
+ */
 export const SpriteMotionPlayback = defineComponent<{
     player: SpriteAnimatorData | null;
     requested: boolean;

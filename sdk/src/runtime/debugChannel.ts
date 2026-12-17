@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    debugChannel.ts
- * @brief   A development build's line back to the editor that exported it, over
- *          which the editor's frame debugger captures the device's frames.
- *          Carried only by a package that imports `esengine/debug-channel`.
+ * @brief   A development build's connection back to the editor that exported it (logs, frame capture, control).
  *
- * Only a build whose config carries `debugChannel` opens one, and only a
- * development export writes that field. The device dials out: a phone or a
- * mini-game host cannot be reached, and the editor authenticates the dial by the
- * token in its URL before a single frame crosses.
+ * Only a development export writes `debugChannel` into the config. The device dials
+ * out, since phones and mini-game hosts cannot be reached; the editor checks the URL token first.
  */
 import { graphicsPathOf, surfaceSizeOf, type App } from '../app/app';
 import { getPlatform, platformNow } from '../platform/base';
@@ -36,8 +32,6 @@ const LOG_BACKLOG = 500;
 const LOG_FLUSH_MS = 100;
 const PIXEL_CHUNK = 256 * 1024;
 
-/** @p image scaled (nearest) so its longer side is at most @p maxSide; the full
- *  size rides along so a reader can say what it is looking at. */
 /** The smallest step this platform's clock takes, sampled over about a millisecond. */
 function clockResolutionMs(): number {
     let step = Infinity;
@@ -85,10 +79,9 @@ function appFrame(app: App): NextFrame {
 let active: { attach(app: App): void } | null = null;
 
 /**
- * Dial the editor and forward everything printed from now on — called as soon as
- * a host has read its config, so an engine that fails to boot is still heard.
- * Redials when the connection drops: the editor restarts far more often than a
- * debug session ends. Once per page; later calls keep the first channel.
+ * Dial the editor and forward everything printed from now on; hosts call it right after
+ * reading config so a failed boot is still heard. Redials on drop, since the editor restarts
+ * more often than a session ends. Once per page; later calls keep the first channel.
  */
 export function startDebugChannel(config: DebugChannelConfig): void {
     if (active) return;
@@ -117,12 +110,10 @@ export function startDebugChannel(config: DebugChannelConfig): void {
     let retry: ReturnType<typeof setTimeout> | null = null;
     let statsOn = false;
     let frameSum = 0, frames = 0, worstMs = 0;
-    // What this channel itself costs the game, so a development build's numbers can
-    // be read net of it: the console forwarding and the answers it builds in-frame.
+    // The channel's own cost (console forwarding, in-frame answers), so numbers can be read net of it.
     let agentMs = 0;
-    // A span shorter than the clock's step reads 0: a browser that is not
-    // cross-origin isolated steps performance.now() by 0.1 ms, where the channel's
-    // own work is tens of microseconds. Reported so a 0 is read as "below this".
+    // Without cross-origin isolation performance.now() steps by 0.1 ms, longer than the channel's
+    // work; the step is reported so a 0 reads as "below this".
     let clockMs = 0;
     const timed = <T>(work: () => T): T => {
         const t0 = platformNow();
@@ -161,9 +152,8 @@ export function startDebugChannel(config: DebugChannelConfig): void {
 
     const answer = async (q: DebugChannelQuery, peer: PlatformSocket): Promise<void> => {
         const reply = (m: DebugChannelMessage): void => send(m, peer);
-        // A mini-game's socket moved a full-screen image at ~180KB/s (55 s), and
-        // drops a frame that size outright: scaled to what the editor will show,
-        // then sent in chunks behind the reply.
+        // A mini-game socket drops a full-screen frame outright (and moves ~180KB/s), so the image
+        // is scaled to what the editor shows and sent in chunks behind the reply.
         const replyImage = (reqId: number, full: FrameReplayImage, maxSide?: number): void => {
             if (!isOpen(peer)) return;
             const { pixels, ...rest } = timed(() => fitWithin(full, maxSide));
@@ -201,8 +191,7 @@ export function startDebugChannel(config: DebugChannelConfig): void {
                     game.onFrameEnd((dt) => { frameSum += dt; frames++; worstMs = Math.max(worstMs, dt); });
                     statsOn = true;
                 }
-                // The device's own frame time since the last ask: the editor's clock
-                // runs on another machine and says nothing about this one.
+                // Measured on the device: the editor's clock is on another machine.
                 const report = timed(() => frameStatsReport(game));
                 const span = { frames, frameMs: frames > 0 ? frameSum / frames : 0, worstMs, agentMs, clockMs };
                 frameSum = 0; frames = 0; worstMs = 0; agentMs = 0;
@@ -229,12 +218,10 @@ export function startDebugChannel(config: DebugChannelConfig): void {
             if (q.kind === 'screen') {
                 const size = surfaceSizeOf(game);
                 if (!size) throw new Error('this build cannot read its frame back: its host did not say what size it draws at');
-                // The core through engineApi, not wasmModule: a device has no wasm
-                // module, and its engine answers the same read-back entry points.
+                // engineApi, not wasmModule: a native device has no wasm module but the same read-back entry points.
                 const module = engineApi(game) as unknown as ESEngineModule | null;
                 if (!module || !canCaptureFramePixels(module)) throw new Error('this build cannot read its frame back: its engine has no frame read-back');
-                // Asked for inside a frame, before it is handed to the page: GL reads
-                // the default framebuffer on the spot, and once presented it is cleared.
+                // Read inside the frame: GL clears the default framebuffer once it is presented.
                 const shot = await new Promise<Awaited<ReturnType<typeof captureFramePixels>>>((resolve, reject) => {
                     const off = game.onFrameEnd(() => {
                         off();
@@ -263,8 +250,7 @@ export function startDebugChannel(config: DebugChannelConfig): void {
         }
     };
 
-    // Every address the editor may be reached by, dialed together: one a device
-    // cannot route to can take a TCP timeout to fail, and the first to answer wins.
+    // All addresses are dialed together, since an unroutable one can take a TCP timeout to fail; the first answer wins.
     const candidates = [...new Set([config.url, ...(config.urls ?? [])])];
     let pending = new Set<PlatformSocket>();
     const scheduleRetry = (): void => {

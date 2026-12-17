@@ -2,17 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    compact.ts
- * @brief   Compact heightfield — the OPEN space above each solid span, with the
+ * @brief   Compact heightfield — the open space above each solid span, with the
  *          neighbours an agent can actually reach from it.
  *
- * The solid field says where the world is; this says where an agent may be. Two
- * open spans are neighbours only if the step between them is small enough to
- * climb and the gap is tall enough to stand in, so the connection graph here is
- * already the walkable one: everything after this reads adjacency instead of
- * re-deciding it.
- *
- * Flat typed arrays rather than the solid field's linked spans, because from
- * here on the field is walked far more often than it is built.
+ * Two open spans are neighbours only if the step is climbable and the gap tall enough, so later stages read
+ * adjacency instead of re-deciding it. Flat typed arrays, since the field is walked far more often than built.
  */
 
 import {
@@ -21,8 +15,7 @@ import {
 import type { Quat, Vec3 } from '../../../types';
 import { q } from '../../../math/quat';
 
-/** A direction with no reachable neighbour. Six bits per direction, so 63 is the
- *  one value that cannot also be a span offset. */
+/** Six bits per direction, so 63 is reserved and never a span offset. */
 export const NAV_NOT_CONNECTED = 0x3f;
 
 export class NavCompactField {
@@ -36,7 +29,7 @@ export class NavCompactField {
     readonly walkableHeight: number;
     readonly walkableClimb: number;
 
-    /** First span of column `x + z * width`, and how many it has. */
+    /** First span of column `x + z * width`, and the column's span count. */
     readonly cellIndex: Int32Array;
     readonly cellCount: Int32Array;
 
@@ -47,7 +40,7 @@ export class NavCompactField {
     /** Four six-bit neighbour offsets, one per direction. */
     readonly con: Int32Array;
     readonly areas: Uint8Array;
-    /** Region id, filled in by the partitioner. 0 = none. */
+    /** Filled in by the partitioner; 0 = none. */
     readonly regs: Int32Array;
     readonly spanCount: number;
 
@@ -99,7 +92,6 @@ export class NavCompactField {
         return (this.con[i]! >> (dir * 6)) & 0x3f;
     }
 
-    /** Index of the span reached from `i` in `dir`, or -1. */
     neighbourSpan(x: number, z: number, i: number, dir: number): number {
         const con = this.getCon(i, dir);
         if (con === NAV_NOT_CONNECTED) return -1;
@@ -148,20 +140,18 @@ export class NavCompactField {
     }
 }
 
-/** A box that blocks, in world space, turned by its own rotation. */
+/** World space. */
 export interface NavObstacleBox {
     center: Vec3;
     halfExtents: Vec3;
     rotation: Quat;
 }
 
-/** The same box, marking ground that costs something other than open ground. */
 export interface NavAreaBox extends NavObstacleBox {
-    /** Which area id the cells inside it take, 2 upwards. */
+    /** 2 upwards. */
     area: number;
 }
 
-/** Walk the cells of `chf` a box covers, in the box's own frame. */
 function forEachCellIn(
     chf: NavCompactField, box: NavObstacleBox,
     visit: (span: number) => void,
@@ -196,40 +186,26 @@ function forEachCellIn(
     }
 }
 
-/**
- * Give the ground inside each box its own area id. Areas do not block, so this
- * runs AFTER the erosion: pulling the walkable world back from a swamp would put
- * a wall round it, and a swamp is something to wade through.
- */
+/** Runs after the erosion: eroding round a swamp would wall it off, and a swamp is waded through. */
 export function markAreas(chf: NavCompactField, areas: readonly NavAreaBox[]): void {
     for (const box of areas) {
         forEachCellIn(chf, box, (i) => { chf.areas[i] = box.area; });
     }
 }
 
-/**
- * Take the ground inside each box away, BEFORE the erosion — so the mesh pulls
- * back from an obstacle by the agent's width, exactly as it does from a wall. An
- * obstacle marked after eroding would leave routes scraping along its face.
- */
+/** Runs before the erosion, so the mesh pulls back from an obstacle by the agent's width as from a wall. */
 export function markObstacles(chf: NavCompactField, obstacles: readonly NavObstacleBox[]): void {
     for (const box of obstacles) {
         forEachCellIn(chf, box, (i) => { chf.areas[i] = NAV_AREA_NULL; });
     }
 }
 
-/**
- * Take `radius` cells off every edge of the walkable world. An agent is a body:
- * planning it down the exact edge of a walkway puts half of it over the drop.
- * Eroding here rather than filtering per query makes the mesh the set of places
- * the agent's centre may be — and is why a mesh is baked per agent SIZE.
- */
+/** Makes the mesh the set of places an agent's centre may be, which is why a mesh is baked per agent size. */
 export function erodeWalkableArea(chf: NavCompactField, radius: number): void {
     if (radius <= 0) return;
     const { width: w, depth: d, spanCount: n } = chf;
     const dist = new Int32Array(n).fill(0xff);
 
-    // Anything on the boundary of the walkable set starts at zero distance.
     for (let z = 0; z < d; z++) {
         for (let x = 0; x < w; x++) {
             const c = x + z * w;
@@ -256,13 +232,8 @@ export function erodeWalkableArea(chf: NavCompactField, radius: number): void {
 }
 
 /**
- * Two sweeps of a 3-4 weighted chamfer transform over the connection graph — the
- * same approximation of euclidean distance the grid uses, but following reachable
- * neighbours rather than the raster, so a cell across a wall is not "one away".
- *
- * Written out rather than driven by a table of directions: this is the single
- * hottest loop of the bake, and one iterator per span per direction was costing
- * more than the arithmetic it was iterating over.
+ * Two sweeps of a 2-3 weighted chamfer transform over the connection graph, so a cell across a wall is not "one
+ * away". Unrolled because this is the hottest loop of the bake.
  */
 function chamfer(chf: NavCompactField, dist: Int32Array): void {
     const { width: w, depth: d } = chf;
@@ -270,7 +241,7 @@ function chamfer(chf: NavCompactField, dist: Int32Array): void {
     const cellCount = chf.cellCount;
     const con = chf.con;
 
-    /** The span reached from `i` in `dir`, or -1, without the method call. */
+    // neighbourSpan without the method call.
     const step = (x: number, z: number, i: number, dir: number): number => {
         const c = (con[i]! >> (dir * 6)) & 0x3f;
         if (c === NAV_NOT_CONNECTED) return -1;
@@ -283,7 +254,6 @@ function chamfer(chf: NavCompactField, dist: Int32Array): void {
             const end = cellIndex[c]! + cellCount[c]!;
             for (let i = cellIndex[c]!; i < end; i++) {
                 let best = dist[i]!;
-                // The two directions already swept, and the diagonal behind each.
                 const a = step(x, z, i, 0);
                 if (a >= 0) {
                     if (dist[a]! + 2 < best) best = dist[a]! + 2;

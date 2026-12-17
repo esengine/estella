@@ -4,9 +4,7 @@
  * @file    types.ts
  * @brief   Behavior-tree data model — the serializable shape of a `.esbt`.
  *
- * A tree is pure data; leaf `name`s resolve to real logic through the shared
- * AiRegistry at runtime (the same registry FSM actions/conditions use), so the
- * data embeds no code — matching `.esfsm` and the input maps.
+ * Leaf `name`s resolve through the AiRegistry that FSM actions and conditions share, so the data embeds no code.
  */
 
 import type { AiParamValue } from '../fsm/registry';
@@ -23,9 +21,8 @@ export interface BtNode {
     type: BtNodeType;
     /** Editor-only stable id for selection/addressing; ignored by the interpreter. */
     id?: string;
-    /** Registry name for a leaf (`action`/`condition`). */
     name?: string;
-    /** Optional string argument an `action` leaf passes to its registry fn. */
+    /** String argument an `action` leaf passes to its registry fn. */
     arg?: string;
     /** The action's declared parameters by name — the other projection of `arg`. */
     params?: Record<string, AiParamValue>;
@@ -44,9 +41,6 @@ export interface BtNode {
 
 export interface BtDefinition {
     root: BtNode;
-    /**
-     * Editor-only unconnected nodes/subtrees (created but not yet wired under
-     * root). The interpreter ignores them — only `root` is ticked.
-     */
+    /** Editor-only nodes not yet wired under `root`; the interpreter ignores them. */
     orphans?: BtNode[];
 }

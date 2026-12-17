@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  wechatEntry.ts — what every WeChat entry does before it hands the SDK over.
+ * @file    wechatEntry.ts
+ * @brief   Setup every WeChat entry runs before handing the SDK over.
  *
- * A CALL, for the reason webEntry is one: as module side effects in the shared
- * base these were dropped from both WeChat entries, so a WeChat package never
- * registered the engine components that have no typed const (MeshSkin among
- * them) or the built-in AI names.
+ * A call rather than module side effects, which bundlers drop from the shared base (see webEntry.ts).
  */
 import { setPlatform } from '../platform';
 import { wechatAdapter, initWeChatPlatform } from '../platform/wechat';

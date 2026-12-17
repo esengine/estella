@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PerceptionPlugin.ts
- * @brief   Writes each Perceiver's view of the nearest visible PerceptionTarget
- *          into its Perception component. Runs in PreUpdate (before FSM/BT), so a
- *          decision system reads a fresh Perception the same frame.
+ * @brief   Writes each Perceiver's view of the nearest visible PerceptionTarget into its Perception component.
  *
- *          `stepPerception` is extracted to unit-test against a fake world. Line
- *          of sight uses a physics raycast when a Physics2D is present, and is
- *          skipped (range + FOV only) otherwise — no hard physics dependency.
+ * Runs in PreUpdate so FSM/BT read a fresh Perception the same frame. Line of sight raycasts through Physics3D,
+ * else Physics2D, and is skipped (range + FOV only) without either.
  */
 
 import type { App, Plugin } from '../../app/app';
@@ -27,22 +24,19 @@ import { Perceiver, Perception, PerceptionTarget, Noise, type PerceptionData, ty
 import { EventReader } from '../../ecs/event';
 import { Res, Time, type TimeData } from '../../ecs/resource';
 
-/** The slice of `World` the perception step needs — lets tests inject a fake. */
+/** The slice of `World` the perception step needs, so tests can inject a fake. */
 export interface PerceptionWorldView {
     getEntitiesWithComponents(components: readonly AnyComponentDef[]): readonly Entity[];
     get<C extends AnyComponentDef>(entity: Entity, component: C): ComponentData<C>;
     set<C extends AnyComponentDef>(entity: Entity, component: C, data: ComponentData<C>): void;
     has(entity: Entity, component: AnyComponentDef): boolean;
     insert<C extends AnyComponentDef>(entity: Entity, component: C, data?: Partial<ComponentData<C>>): unknown;
-    /** Make composed (world) poses current; a fake world without them leaves this out. */
     ensureTransformsComposed?(): void;
 }
 
 /**
- * True when the line from `from` to `to` is occluded. `observer` and `target`
- * are the two bodies at its ends — whatever they own is not what the check is
- * asking about. `layers` is the 3D layer mask the caller wants cast against
- * (0 = every layer); a 2D check has no layers and ignores it.
+ * True when the line is occluded by something other than `observer` and `target`, the bodies at its ends.
+ * `layers` is the 3D layer mask (0 = every layer); a 2D check ignores it.
  */
 export type LosCheck = (
     from: Vec3, to: Vec3,
@@ -50,14 +44,13 @@ export type LosCheck = (
     layers: number,
 ) => boolean;
 
-/** Where an entity is in the world: its composed pose where the world keeps one, its own otherwise (a fake world). */
+/** The composed pose where the world keeps one, the local one otherwise (a fake world). */
 const worldAt = (tf: { position: unknown; worldPosition?: unknown }) => (tf.worldPosition ?? tf.position) as Vec3;
 
 /**
- * Update every Perceiver's Perception: the nearest visible target, and the nearest noise it heard.
- * Positions are WORLD positions, so a perceiver can sit on an eye (a head bone, a sensor) and a target on what is
- * looked at (a player's eye camera); sight measured from one character's feet to another's was cut by every kerb.
- * `noises` are this step's {@link Noise} events; `dt` ages what was heard before.
+ * Positions are world positions, so a perceiver can sit on an eye (a head bone) and a target on what is looked at;
+ * sight measured feet to feet is cut by every kerb. `noises` are this step's {@link Noise} events; `dt` ages what
+ * was heard before.
  */
 export function stepPerception(world: PerceptionWorldView, isBlocked?: LosCheck,
                                noises: readonly NoisePayload[] = [], dt = 0): void {
@@ -84,7 +77,7 @@ export function stepPerception(world: PerceptionWorldView, isBlocked?: LosCheck,
             }
         }
 
-        // Hearing: the nearest noise within reach this step, else what was heard before, a step older.
+        // The nearest noise within reach this step, else what was heard before, a step older.
         const before = world.has(e, Perception) ? world.get(e, Perception) as Partial<PerceptionData> : null;
         let heard: NoisePayload | null = null, heardAt = Infinity;
         const hearing = cfg.hearingRange ?? 0;
@@ -114,10 +107,8 @@ export function stepPerception(world: PerceptionWorldView, isBlocked?: LosCheck,
 }
 
 /**
- * Raycast-backed line of sight: occluded by anything hit before the target that
- * is not one of the two bodies at the ends. A character's collider sits at its
- * feet, so a ray aimed at the origin passes through the target's own capsule —
- * counting that hides everyone approached from below.
+ * The end bodies are skipped: a character's collider sits at its feet, so a ray aimed at the origin passes through
+ * the target's own capsule, and counting that hides everyone approached from below.
  */
 export function makeLosCheck(physics: Physics2DAPI): LosCheck {
     return (from, to, observer, target) => {
@@ -131,10 +122,8 @@ export function makeLosCheck(physics: Physics2DAPI): LosCheck {
 }
 
 /**
- * The same check through the 3D solver, which answers with the NEAREST body
- * rather than every body on the line: a ray starting inside the observer's own
- * collider reports the observer and nothing behind it, and this has to read that
- * as "not blocked". `Perceiver.losLayers` is how a scene avoids the question.
+ * The 3D solver reports only the nearest body: a ray starting inside the observer's collider reports the observer
+ * and nothing behind it, which reads as "not blocked". `Perceiver.losLayers` avoids that.
  */
 export function makeLosCheck3D(queries: Physics3DQueries): LosCheck {
     return (from, to, observer, target, layers) => {
@@ -148,7 +137,6 @@ export function makeLosCheck3D(queries: Physics3DQueries): LosCheck {
 
 export class PerceptionPlugin implements Plugin {
     name = 'perception';
-    /** Perception is a perceiver's: without one there is no one to see. */
     readonly activeWhen = [Perceiver];
 
     build(app: App): void {
@@ -157,8 +145,7 @@ export class PerceptionPlugin implements Plugin {
             defineSystem(
                 [GetWorld(), EventReader(Noise), Res(Time)],
                 (world, noises: Iterable<NoisePayload>, time: TimeData) => {
-                    // The 3D solver first where a scene has one: its bodies are the
-                    // walls of a 3D scene, and the 2D one knows nothing about them.
+                    // The 3D solver first: its bodies are a 3D scene's walls, which the 2D one knows nothing about.
                     const q3d = app.hasResource(Physics3D)
                         ? app.getResource<Physics3DQueries | null>(Physics3D) : null;
                     const physics = app.hasResource(Physics2D) ? app.getResource<Physics2DAPI>(Physics2D) : null;
@@ -167,8 +154,7 @@ export class PerceptionPlugin implements Plugin {
                 },
                 {
                     name: 'PerceptionSystem',
-                    // The World is for the cross-entity sweep (every target against
-                    // every perceiver), not for reach beyond these four.
+                    // The World is for the cross-entity sweep, not for reach beyond these four.
                     touches: {
                         reads: [Perceiver._name, PerceptionTarget._name, Transform._name],
                         writes: [Perception._name],

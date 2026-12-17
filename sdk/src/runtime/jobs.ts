@@ -2,27 +2,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    jobs.ts
- * @brief   Work done off the main thread where the host can, and inside the frame's budget where it cannot: one way to ask for both.
+ * @brief   Work done on workers where the host has them, and in turns of the frame's budget where it does not.
  *
- * @details Generating a world, transcoding a texture, rendering a sound are computation, and computation on the main thread is a frame
- *          that is not drawn however it is sliced. So such work is sent to workers, which answer with a Promise; the main thread's part is
- *          only to take the answer and put it in the world.
- *
- *          Not every host has workers. A browser does; a mini-game host has one kind of its own (a file in the package, not a script's
- *          text); node and an old WebView have none. How a worker is started is therefore the host's to say ({@link setJobWorkerFactory}),
- *          and the default starts browser workers from a script's text, so nothing depends on where a file is served from.
- *
- *          Where there are no workers, or they have failed, the same job is done here: {@link createJobs} is given the function that does
- *          it on this thread, and each job waits for a turn inside the frame's budget before it runs ({@link setMainThreadGate}; the App's
- *          `Bakes` is that budget). A job of many pieces returns a {@link WorkJob} and is given a turn for each. Without that, the hosts
- *          with the least to spare (a phone's mini-game) were the ones that did every job at once: a scene of three hundred textures was
- *          one frame of nine seconds.
- *
- *          {@link createJobPool} is the workers alone, for callers whose work done here is already spread over frames their own way (a
- *          world laid out a chunk at a time within the frame's budget); it answers null where there are none.
- *
- *          A job names the worker it wants by `affinity` (a number, taken modulo the pool's size), so the jobs that share what a worker keeps
- *          (a plan that has already worked out a layer) go to the same one; a negative affinity takes the worker with the least to do.
+ * Hosts start workers their own way ({@link setJobWorkerFactory}); the default uses browser workers from script text.
+ * Without workers, {@link createJobs} runs each job here, waiting for a turn in the frame's budget ({@link setMainThreadGate},
+ * the App's `Bakes`), one turn per {@link WorkJob} piece, so a weak host never does every job in one frame.
+ * {@link createJobPool} is the workers alone, null where there are none. `affinity` (modulo pool size) routes jobs that
+ * share worker state to one worker; a negative affinity picks the least busy.
  */
 import type { WorkJob } from './bakes';
 
@@ -35,9 +21,8 @@ export interface JobWorker {
 }
 
 /**
- * Starts `count` workers running `script`, or answers null where this host has none. `name` says which script it is (`plan`, `basis`,
- * `sound`...), for a host whose workers are files packaged under a name rather than text. A host may start fewer than asked (a
- * mini-game host allows one); the pool is as large as what it is given.
+ * Starts up to `count` workers running `script`, or null where this host has none. `name` (`plan`, `basis`, …) is for hosts
+ * that package workers as named files. A host may start fewer (a mini-game host allows one).
  */
 export type JobWorkerFactory = (script: string, name: string, count: number) => JobWorker[] | null;
 
@@ -50,7 +35,7 @@ const textWorkers: JobWorkerFactory = (script, _name, count) => {
         for (let i = 0; i < count; i++) started.push(new Worker(url) as unknown as JobWorker);
     } catch (e) {
         for (const w of started) w.terminate();
-        // A host that has Worker and refuses this one (a policy against blob workers) has none to give.
+        // A host may refuse blob workers by policy.
         if (started.length === 0) return null;
         throw e;
     } finally {
@@ -61,12 +46,12 @@ const textWorkers: JobWorkerFactory = (script, _name, count) => {
 
 let workerFactory: JobWorkerFactory = textWorkers;
 
-/** Says how this host starts workers; null puts back the default (browser workers from a script's text). Pools already started keep theirs. */
+/** Says how this host starts workers; null restores the default. Pools already started keep theirs. */
 export function setJobWorkerFactory(factory: JobWorkerFactory | null): void {
     workerFactory = factory ?? textWorkers;
 }
 
-/** Why a job did not come back from a worker when the job itself was not at fault: the worker failed, or the pool was stopped. */
+/** A job lost through no fault of its own: the worker failed, or the pool was stopped. */
 export class JobWorkerLost extends Error {
     constructor(message: string, readonly reason: 'failed' | 'disposed') {
         super(message);
@@ -74,21 +59,17 @@ export class JobWorkerLost extends Error {
     }
 }
 
-/** A pool of workers. */
 export interface JobPool {
-    /** How many workers there are. */
     readonly size: number;
     /** How many jobs are out, and how many have been answered. */
     readonly inFlight: number;
     readonly done: number;
     /**
-     * Sends `message` to the worker `affinity` names (negative: the one with the least to do) and answers with what it sends back; rejects
-     * with its error, or with {@link JobWorkerLost} when the worker is gone. A worker is given a few jobs at a time and the rest wait here,
-     * an `urgent` one ahead of those that are not: what the eye is waiting on (the ground under it) is not kept behind a long line of what
-     * it is not (the plants a kilometre off).
+     * Sends `message` to the worker `affinity` names and answers its reply; rejects with its error, or {@link JobWorkerLost}.
+     * Each worker holds a few jobs and the rest queue here, `urgent` ones first, so the ground under the eye never waits
+     * behind distant plants.
      */
     run<T>(affinity: number, message: Record<string, unknown>, transfer?: Transferable[], urgent?: boolean): Promise<T>;
-    /** Stops the workers; jobs still out are rejected. */
     dispose(): void;
 }
 
@@ -96,14 +77,13 @@ export interface JobPool {
 export interface JobPoolOptions {
     /** Which script it is, for a host that packages workers by name. */
     name?: string;
-    /** What each worker is sent before any job (a module to instantiate), asked once per worker so each can be handed its own copy. */
+    /** Sent to each worker before any job (a module to instantiate); called per worker so each gets its own copy. */
     greet?: () => { message: Record<string, unknown>; transfer?: Transferable[] };
 }
 
 /**
- * How many workers to start: the cores beside the main thread's and the render's, at most four, on a machine of eight cores or fewer (a phone,
- * whose cores are not all alike and all heat it); on a larger one half its cores, at most eight, since four of twenty left the ground a
- * fast ship flies over a long way behind her.
+ * With eight cores or fewer (phones: unequal cores that all heat the device), the cores beyond main and render, at most four.
+ * Larger machines get half their cores, at most eight, since four could not keep ground up with fast flight.
  */
 export function defaultWorkerCount(): number {
     const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 2 : 2;
@@ -111,10 +91,8 @@ export function defaultWorkerCount(): number {
 }
 
 /**
- * The worker a job goes to when a pool is shared by the ground under the eye and by everything else: the ground has the first half of the
- * workers to itself and the rest have the other half, `key` choosing among them. A long job of the one kind then never stands in front of
- * the other: sharing every worker, the pages of a planet's ground waited behind the laying out of its plants, a third of a second a page.
- * A pool of one has one worker for both.
+ * Splits a shared pool: ground under the eye gets the first half of the workers, everything else the second, `key` choosing
+ * within. Otherwise planet ground pages waited behind plant layout. A pool of one serves both.
  */
 export function workerLane(pool: Pick<JobPool, 'size'>, key: number, ground: boolean): number {
     const half = pool.size >> 1, k = Math.abs(Math.trunc(key));
@@ -132,8 +110,7 @@ export function createJobPool(script: string, size = defaultWorkerCount(), optio
     const workers = workerFactory(script, options.name ?? 'jobs', Math.max(1, size));
     if (!workers || workers.length === 0) return null;
     interface Waiting { id: number; message: Record<string, unknown>; transfer: Transferable[] }
-    // What waits for each worker, the urgent ahead of the rest, and how many jobs the worker has now. It has a few and not one: an answer is
-    // read here between frames, so a worker given one job at a time would stand idle for the rest of every frame.
+    // Each worker holds a few jobs, not one: answers are read between frames, so a single job would leave it idle the rest of the frame.
     const AT_ONCE = 3;
     const lines: { urgent: Waiting[]; rest: Waiting[]; busy: number }[] = workers.map(() => ({ urgent: [], rest: [], busy: 0 }));
     const next = (i: number): void => {
@@ -169,7 +146,7 @@ export function createJobPool(script: string, size = defaultWorkerCount(), optio
             inFlight--; done++;
             if (data.error !== undefined) p.reject(new Error(data.error)); else p.resolve(data.result);
         };
-        // A worker whose script will not even start answers nothing; without this its jobs wait for good.
+        // A worker whose script fails to start never answers; without this its jobs wait forever.
         w.onerror = (e) => lose(e.message || 'the worker stopped');
         if (options.greet) {
             const hello = options.greet();
@@ -211,14 +188,11 @@ export function createJobPool(script: string, size = defaultWorkerCount(), optio
 // The main thread's turns
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
-/**
- * The frame's budget, as jobs done here see it. The App's `Bakes` is one: the same milliseconds the world's streaming and the bakes spend,
- * so jobs done here are one more owner sharing them, not a second budget beside it.
- */
+/** The frame's budget as main-thread jobs see it: the App's `Bakes`, where they are one more owner, not a second budget. */
 export interface MainThreadGate {
     /** Answers when `owner` may run work inside a frame's budget (the next frame's, when this one is spent). */
     turn(owner: object): Promise<void>;
-    /** Whether `owner` may run one more piece in this frame; asked before each piece, it is also how the cost of a piece is learned. */
+    /** Whether `owner` may run one more piece this frame; asking before each piece is also how piece cost is learned. */
     hasTime(owner: object): boolean;
     /** Whether frames are being stepped now; when they are not (paused, hidden, quit) a turn would never come. */
     stepping(): boolean;
@@ -226,10 +200,7 @@ export interface MainThreadGate {
 
 let gate: MainThreadGate | null = null;
 
-/**
- * Sets the budget that jobs done here wait their turn in; answers what puts the previous one back. With none (a tool, a test) a job
- * done here runs a task after it is asked for, one piece a task.
- */
+/** Sets the budget main-thread jobs wait in; returns a restore. Without one (tools, tests) a job runs one piece per task. */
 export function setMainThreadGate(next: MainThreadGate | null): () => void {
     const before = gate;
     gate = next;
@@ -242,10 +213,10 @@ export function setMainThreadGate(next: MainThreadGate | null): () => void {
     };
 }
 
-/** How long a job done here waits for a turn before it runs anyway: frames that stop after it asked must not keep it waiting for good. */
+/** A job waits at most this for a turn, so frames that stop after it asked cannot strand it. */
 const TURN_WAIT_MS = 250;
 
-/** What jobs done here have cost, piece by piece: the number a check holds against the frame's budget. */
+/** Main-thread job cost per piece, which checks hold against the frame's budget. */
 export interface MainThreadJobStats {
     pieces: number;
     totalMs: number;
@@ -256,7 +227,6 @@ export interface MainThreadJobStats {
 
 const stats: MainThreadJobStats = { pieces: 0, totalMs: 0, longestMs: 0, longestName: '' };
 
-/** What jobs done here have cost since the last reset. */
 export function mainThreadJobStats(): Readonly<MainThreadJobStats> {
     return { ...stats };
 }
@@ -278,14 +248,9 @@ interface Piece {
     run: () => void;
 }
 
-/**
- * Every job done here waits in one line, whatever kind it is: the budget is asked about one piece at a time, so the cost it learns is a
- * piece's and a frame never lets through more than it has time for. Separate lines would each be given a first piece a frame, and a
- * frame with ten kinds waiting would run ten.
- */
+/** One line for every kind of job: separate lines would each get a guaranteed first piece per frame. */
 const urgentLine: Piece[] = [];
 const line: Piece[] = [];
-/** Who the budget is asked for: the jobs done here are one owner. */
 const HERE = {};
 let draining = false;
 
@@ -319,15 +284,14 @@ function drain(): void {
     draining = true;
     void (async () => {
         try {
-            // A task first: whoever asked goes on with what it was doing, and the job never runs inside the call that asked for it.
+            // A job never runs inside the call that asked for it.
             await new Promise((go) => setTimeout(go, 0));
-            // A turn given (or waited out) runs the next piece whatever the budget says after: when the frames stop after it asked, the
-            // frame it asked in stays spent, and asking again would refuse it every quarter second for good.
+            // A granted or timed-out turn runs the next piece regardless: if frames stopped, the spent frame would refuse it forever.
             let given = false;
             while (urgentLine.length + line.length > 0) {
                 const g = gate;
                 if (g && g.stepping()) {
-                    // Asked even after a turn: it starts this frame's account, and that is how the cost of a piece is learned.
+                    // Asked even after a turn: it opens this frame's account and measures piece cost.
                     const room = g.hasTime(HERE);
                     if (!room && !given) { await waitForTurn(g); given = true; continue; }
                 }
@@ -339,7 +303,7 @@ function drain(): void {
                 stats.pieces++;
                 stats.totalMs += ms;
                 if (ms > stats.longestMs) { stats.longestMs = ms; stats.longestName = piece.name; }
-                // With no frames to share, one piece a task, so the host still answers between them.
+                // Without frames, one piece per task so the host stays responsive.
                 if (!g || !g.stepping()) await new Promise((go) => setTimeout(go, 0));
             }
         } finally {
@@ -348,7 +312,7 @@ function drain(): void {
     })();
 }
 
-/** Does `here(message)` on this thread, a piece per turn of the frame's budget. */
+/** Runs `here(message)` on this thread, one piece per turn of the frame's budget. */
 function doHere<M, R>(name: string, here: (message: M) => R | Promise<R> | WorkJob<R>, message: M, urgent: boolean): Promise<R> {
     return new Promise<R>((resolve, reject) => {
         const stepOf = (job: WorkJob<R>): Piece => ({
@@ -378,41 +342,31 @@ function doHere<M, R>(name: string, here: (message: M) => R | Promise<R> | WorkJ
 // Jobs: on workers, or here in turns
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
-/** What {@link createJobs} is told. */
 export interface JobsOptions<M extends object, R> {
-    /** Which jobs these are: the worker's name for a host that packages workers by name, and what the cost of a piece is reported under. */
+    /** The worker name for hosts that package workers by name, and the label piece cost is reported under. */
     name: string;
     /** The worker's script; none, and every job is done here. */
     script?: string | null;
-    /** How many workers to ask for. */
     size?: number;
-    /** What each worker is sent before any job. */
     greet?: JobPoolOptions['greet'];
     /**
-     * Does a job on this thread: where there are no workers, after they have failed, or when the worker refused it as one only this
-     * thread can do (`doHere`). A job of many pieces returns a generator and is given a turn for each piece.
+     * Runs a job on this thread: no workers, workers failed, or the worker deferred it (`doHere`). A generator gets a turn per piece.
      */
     here: (message: M) => R | Promise<R> | WorkJob<R>;
     /** Whether an error a worker answered means "do it here" rather than "this job is wrong". */
     doHere?: (error: Error) => boolean;
-    /** Told once, when the workers fail and every job from then on is done here. */
+    /** Called once, when the workers fail and all later jobs run here. */
     onLost?: (error: JobWorkerLost) => void;
 }
 
-/** Jobs of one kind. */
 export interface Jobs<M extends object, R> {
-    /** Whether jobs go to workers now (false: done here, in turns). */
     readonly onWorkers: boolean;
-    /**
-     * Does `message`'s job and answers what it made. `transfer` is handed to the worker; a job whose buffers were handed over cannot be
-     * done again here when the worker fails, and rejects with {@link JobWorkerLost} instead.
-     */
+    /** A job whose `transfer` buffers went to a failed worker cannot be redone here and rejects with {@link JobWorkerLost}. */
     run(message: M, options?: { affinity?: number; transfer?: Transferable[]; urgent?: boolean }): Promise<R>;
-    /** Stops the workers; jobs still out on them reject with {@link JobWorkerLost} (`disposed`), and so does every later one. */
+    /** Jobs still out, and every later one, reject with {@link JobWorkerLost} (`disposed`). */
     dispose(): void;
 }
 
-/** Jobs that go to workers where the host has them and are done here, a turn of the frame's budget at a time, where it has not. */
 export function createJobs<M extends object, R>(options: JobsOptions<M, R>): Jobs<M, R> {
     let pool = options.script ? createJobPool(options.script, options.size, { name: options.name, greet: options.greet }) : null;
     let disposed = false;

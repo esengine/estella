@@ -4,17 +4,8 @@
  * @file    contours.ts
  * @brief   Walk the outline of every region and simplify it into a few corners.
  *
- * A region is thousands of cells; its shape is a dozen. The walk follows the
- * boundary cell by cell, then the simplifier keeps only the corners the outline
- * cannot be drawn without: the ones where the region on the other side changes
- * (those are the doorways between regions, and dropping one would tear the mesh
- * in two), plus enough of the rest to stay within `maxError` of the raw edge.
- *
- * Two regions that touch each trace the shared boundary from their own side, in
- * opposite directions. They must land on the SAME corners, or the polygons will
- * not share vertices and the finished mesh will have a seam no agent can cross —
- * which is why the deviation is measured in a fixed order rather than along the
- * direction of travel.
+ * Two touching regions trace their shared boundary in opposite directions and must land on the same corners, or
+ * the mesh gets a seam no agent can cross.
  */
 
 import { DIR_X, DIR_Z } from './heightfield';
@@ -24,16 +15,14 @@ import type { NavCompactField } from './compact';
 export interface NavContour {
     verts: Int32Array;
     reg: number;
-    /** What crossing this patch costs — the area its cells were marked with. */
+    /** The area id its cells were marked with. */
     area: number;
 }
 
 /**
  * @param maxError   How far, in cells, the simplified outline may stray from the
  *                   raw one.
- * @param maxEdgeLen How long a wall edge may get before it is split, in cells.
- *                   Long edges make big polygons and coarse routes along them;
- *                   0 leaves them alone.
+ * @param maxEdgeLen Wall edges longer than this, in cells, are split; 0 leaves them alone.
  */
 export function buildContours(
     chf: NavCompactField, maxError: number, maxEdgeLen: number,
@@ -54,7 +43,7 @@ export function buildContours(
                     const r = ni >= 0 ? chf.regs[ni]! : 0;
                     if (r === chf.regs[i]) same |= 1 << dir;
                 }
-                // Invert: the bits left standing are the sides that face OUT.
+                // The bits left standing are the sides that face out.
                 flags[i] = same ^ 0xf;
             }
         }
@@ -91,12 +80,7 @@ export function buildContours(
     return contours;
 }
 
-/**
- * Follow the boundary of one region, emitting a vertex per outward-facing cell
- * edge and clearing each edge as it is used, so no boundary is walked twice.
- * Turning right along an outward edge and left through an inward one is what
- * keeps the walk on the outline instead of wandering into the region.
- */
+/** Emits a vertex per outward-facing cell edge and clears each edge as it is used, so none is walked twice. */
 function walkContour(
     chf: NavCompactField, flags: Uint8Array,
     startX: number, startZ: number, startI: number, out: number[],
@@ -109,8 +93,7 @@ function walkContour(
     let z = startZ;
     let i = startI;
 
-    // A contour cannot be longer than the field has edges; the cap is a guard
-    // against a malformed field turning into a hang, not an expected limit.
+    // Guards a malformed field against a hang; not an expected limit.
     for (let iter = 0; iter < 1 << 20; iter++) {
         if (flags[i]! & (1 << dir)) {
             let px = x;
@@ -137,11 +120,7 @@ function walkContour(
     }
 }
 
-/**
- * The height of the corner between this cell and the three around it — the
- * highest floor of the four, so a contour vertex sits on top of the step rather
- * than inside it.
- */
+/** The highest floor of the four cells at the corner, so a contour vertex sits on top of a step, not inside it. */
 function cornerHeight(chf: NavCompactField, x: number, z: number, i: number, dir: number): number {
     let ch = chf.y[i]!;
     const dirp = (dir + 1) & 3;
@@ -161,7 +140,7 @@ function cornerHeight(chf: NavCompactField, x: number, z: number, i: number, dir
     return ch;
 }
 
-/** Squared distance from a point to a segment, in the ground plane. */
+/** Squared, in the ground plane. */
 function distancePtSeg(x: number, z: number, px: number, pz: number, qx: number, qz: number): number {
     const pqx = qx - px;
     const pqz = qz - pz;
@@ -187,8 +166,7 @@ function simplifyContour(
     }
 
     if (hasPortals) {
-        // Every place the region on the other side changes is a doorway, and both
-        // sides of it must agree where it starts — so it is kept, always.
+        // Doorways (where the region across changes) are always kept: both sides must agree on them.
         for (let i = 0; i < pn; i++) {
             const ii = (i + 1) % pn;
             if (points[i * 4 + 3] === points[ii * 4 + 3]) continue;
@@ -197,8 +175,7 @@ function simplifyContour(
     }
 
     if (simplified.length === 0) {
-        // An outline touching nothing has no fixed points of its own; two
-        // opposite extremes give the refinement below something to work from.
+        // An outline touching nothing has no fixed points; two opposite extremes seed the refinement.
         let llx = points[0]!, lly = points[1]!, llz = points[2]!, lli = 0;
         let urx = llx, ury = lly, urz = llz, uri = 0;
         for (let i = 0; i < pn; i++) {
@@ -224,9 +201,7 @@ function simplifyContour(
         let cinc: number;
         let endi: number;
 
-        // Walk the raw points in a fixed order regardless of which way this
-        // segment runs, so the region on the other side measures the same
-        // deviation and keeps the same corner.
+        // A fixed walk order, so the region on the other side measures the same deviation and keeps the same corner.
         if (bx > ax || (bx === ax && bz > az)) {
             cinc = 1; ci = (ai + 1) % pn; endi = bi;
         } else {
@@ -235,8 +210,7 @@ function simplifyContour(
             const tz = az; az = bz; bz = tz;
         }
 
-        // Only walls are refined: a segment shared with another region already
-        // runs doorway to doorway, and bending it would bend only this side.
+        // Only walls are refined: bending a shared segment would bend only this side.
         if (points[ci * 4 + 3] === 0) {
             while (ci !== endi) {
                 const d = distancePtSeg(points[ci * 4]!, points[ci * 4 + 2]!, ax, az, bx, bz);
@@ -297,8 +271,7 @@ function splitLongEdges(points: number[], simplified: number[], pn: number, maxE
     }
 }
 
-/** Neighbouring vertices that share a spot in the ground plane confuse the
- *  triangulator, and a zero-length edge is not a shape. */
+/** Neighbouring vertices on one ground-plane spot confuse the triangulator. */
 function removeDegenerateSegments(simplified: number[]): void {
     let n = simplified.length / 4;
     for (let i = 0; i < n; i++) {
@@ -311,12 +284,7 @@ function removeDegenerateSegments(simplified: number[]): void {
     }
 }
 
-/**
- * Every contour comes out wound the same way, so that the triangulator, the
- * polygon merger and the funnel can each assume a side without asking. The
- * measure is twice the signed area in the ground plane; a walk that produced the
- * mirror of it is simply reversed.
- */
+/** Every contour comes out wound the same way, so the triangulator, the merger and the funnel can assume a side. */
 function windCorrectly(simplified: number[]): Int32Array {
     const n = simplified.length / 4;
     let area = 0;

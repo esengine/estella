@@ -2,10 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    fs.ts
- * @brief   Public `wx*` filesystem helpers — thin back-compat wrappers that bind
- *          the WeChat filesystem manager to the vendor-neutral family fs (see
- *          ../minigame/fs.ts). Retained because they are part of the public
- *          `esengine/wechat` surface.
+ * @brief   Public `wx*` filesystem helpers over the family fs (part of `esengine/wechat`).
  */
 
 /// <reference types="minigame-api-typings" />

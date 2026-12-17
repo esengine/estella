@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    MiniGameSocket.ts
- * @brief   The mini-game family's WebSocket transport, behind the platform
- *          socket seam.
+ * @brief   The mini-game family's WebSocket transport, behind the platform socket seam.
  *
- *          Mini-game hosts have no `WebSocket` constructor; they hand out a task
- *          object from `connectSocket()`. This wraps that task against the
- *          normalized {@link MiniGameSocketTask} — so it is the socket for every
- *          vendor of the family, not for one of them.
+ * Mini-game hosts have no `WebSocket`; `connectSocket()` hands out a task. This
+ * wraps the normalized {@link MiniGameSocketTask}, so it serves every vendor.
  */
 import { Emitter } from '../ecs/emitter';
 import type { PlatformSocket, PlatformSocketEvents } from '../platform/types';

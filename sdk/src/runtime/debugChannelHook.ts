@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  debugChannelHook.ts — where the runtime starts a development build's
- *        channel, without carrying it: a shipping package never opens one, so
- *        the channel arrives only with `esengine/debug-channel`.
+ * @file    debugChannelHook.ts
+ * @brief   Starts a development build's editor channel without bundling it.
+ *
+ * A shipping package never opens one, so the channel arrives only with `esengine/debug-channel`.
  */
 import type { App } from '../app/app';
 import { log } from '../util/logger';

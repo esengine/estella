@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  debugChannelProtocol.ts — what a development build and the editor say to
- *        each other. Its own module so the core can name the protocol without
- *        carrying the channel.
+ * @file    debugChannelProtocol.ts
+ * @brief   Messages between a development build and the editor.
+ *
+ * Its own module so the core can name the protocol without carrying the channel.
  */
 import type { ConsoleLevel } from './consoleForward';
 

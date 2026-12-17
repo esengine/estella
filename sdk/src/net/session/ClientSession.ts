@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ClientSession.ts
- * @brief   The client end of a player session: one object a game holds for its
- *          whole run, however many times the link underneath drops. It dials,
- *          says hello, redials with backoff when the link is lost, and sends each
- *          request under a key so a retry after a lost reply never runs twice.
- *          Subscriptions made on the session survive every reconnect.
+ * @brief   The client end of a player session, held for the whole run across link drops.
+ *
+ * It redials with backoff, sends each request under a key so a retry after a
+ * lost reply never runs twice, and keeps subscriptions across reconnects.
  */
 import { NetChannel, NetRequestError, type MessageHandler, type PayloadCodec, type RequestCodec, type WireFormat } from '../NetChannel';
 import type { PlatformSocket } from '../../platform/types';

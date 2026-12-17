@@ -2,22 +2,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    hostEnvironment.ts
- * @brief   What a native host's JS engine must provide beyond the language.
- * @details A native host embeds a bare JS engine (QuickJS, JavaScriptCore): it
- *          implements ECMAScript and nothing else. `console`, timers, a clock and
- *          `TextDecoder` are *host* APIs a browser happens to supply — the SDK
- *          uses all four, and on a native host something has to install them.
+ * @brief   The browser globals a bare native JS engine must be given, checked at boot.
  *
- *          Without a declared contract each omission is found the hard way, at
- *          the moment some code path first reaches for it: an asset load that
- *          rejects with "setTimeout is not defined", silently, because there is
- *          no console either. This is the checklist, verified at boot so a
- *          missing global is named at the seam instead.
+ * Otherwise each omission surfaces later, often silently (no console either).
  */
 
 import { assertNativeBindings } from '../../ecs/bridge/nativeBindings';
 
-/** A host global the SDK requires, and what breaks without it. */
 interface RequiredGlobal {
     name: string;
     /** Nested member that must be callable (e.g. `performance.now`). */
@@ -33,12 +24,7 @@ const REQUIRED: RequiredGlobal[] = [
     { name: 'TextDecoder', used_for: 'reading packaged JSON (manifests, scenes, config)' },
 ];
 
-/**
- * Verify the host installed the JS globals the SDK needs, before anything uses
- * them. {@link assertNativeHost} checks this plus the es_* bindings.
- *
- * @throws naming the first missing global and what it is needed for.
- */
+/** @throws naming the first missing global and what it is needed for. */
 export function assertHostEnvironment(
     scope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>,
 ): void {
@@ -56,12 +42,8 @@ export function assertHostEnvironment(
     }
 }
 
-/**
- * The whole native host contract, checked at once: the JS environment a bare
- * engine lacks, and the es_* bindings the shell provides. Call it as the first
- * thing after evaluating the SDK — a shell that is missing something learns it
- * here, by name, rather than from a failure somewhere downstream.
- */
+/** The JS globals plus the es_* bindings. Call it first after evaluating the SDK,
+ *  so a missing piece is named here rather than failing downstream. */
 export function assertNativeHost(
     scope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>,
 ): void {

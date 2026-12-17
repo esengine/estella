@@ -2,23 +2,19 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Easing.ts
- * @brief   Pure easing math — 1:1 port of C++ EasingFunctions.hpp
- *
- * The EasingType enum values are WASM boundary contract — they must stay
- * in lock-step with src/esengine/animation/TweenData.hpp::EasingType.
+ * @brief   Pure easing math, a 1:1 port of C++ EasingFunctions.hpp.
  */
 
 import { EasingType } from '../wasm/wasm.generated';
 
 // =============================================================================
-// EasingType (wire protocol — generated from C++ TweenData.hpp)
+// EasingType
 // =============================================================================
 
 /**
- * The easing curves the C++ `TweenSystem` can drive, from the enum that owns
- * them. Generated, so this is not a second answer, and the values are in the
- * ABI layout hash — they cross as bare numbers, where a drift is a different
- * curve rather than an error.
+ * Generated from C++ TweenData.hpp. The values cross the wasm boundary as bare
+ * numbers and are covered by the ABI layout hash, since a drift would silently be
+ * a different curve.
  */
 export { EasingType } from '../wasm/wasm.generated';
 
@@ -132,8 +128,8 @@ function cubicBezier(t: number, p1x: number, p1y: number, p2x: number, p2y: numb
         const ix = 1 - x;
         const cx = 3 * p1x * ix * ix * x + 3 * p2x * ix * x * x + x * x * x - t;
         if (Math.abs(cx) < BEZIER_EPSILON) break;
-        // dX/dx of 3·p1x·(1-x)²·x + 3·p2x·(1-x)·x² + x³. The first term derivative
-        // is 3·p1x·(1-x)·(1-3x) — the (1-3x) factor, not (1-2x).
+        // dX/dx of 3·p1x·(1-x)²·x + 3·p2x·(1-x)·x² + x³; the first term's derivative
+        // has a (1-3x) factor, not (1-2x).
         const dx = 3 * p1x * (1 - 3 * x) * (1 - x)
                  + 6 * p2x * x * (1 - x)
                  - 3 * p2x * x * x

@@ -38,7 +38,7 @@ export function setSpriteFrameTexture(sprite: SpriteData, texture: SpriteData['t
     const uvScale = offset && scale ? scale : FULL_FRAME_SCALE;
     sprite.uvOffset = { x: uvOffset.x, y: uvOffset.y };
     sprite.uvScale = { x: uvScale.x, y: uvScale.y };
-    // Whoever sets a texture this way draws the whole of it: what a packed frame said of the box before does not hold.
+    // The whole texture: a previous packed frame's image rect no longer applies.
     sprite.imageOffset = { ...FULL_FRAME_OFFSET };
     sprite.imageScale = { ...FULL_FRAME_SCALE };
 }
@@ -49,7 +49,7 @@ export interface SpritePoseTracking {
 }
 
 function projectVector(sprite: SpriteData, pose: SpritePoseTracking, key: Exclude<SpriteFrameField, 'texture'>, next: Vec2): boolean {
-    // The image rect is optional on a Sprite written before it existed: absent is the whole box.
+    // Absent on older Sprites; absent is the whole box.
     const current = sprite[key] ?? (key === 'imageScale' ? FULL_FRAME_SCALE : FULL_FRAME_OFFSET);
     if (current.x === next.x && current.y === next.y) return false;
     const projected = pose.projected[key];
@@ -75,7 +75,7 @@ export function applyTrackedSpriteFrame(sprite: SpriteData, frame: SpriteAnimFra
     }
     const offsetChanged = projectVector(sprite, pose, 'uvOffset', frame.uvOffset ?? FULL_FRAME_OFFSET);
     const scaleChanged = projectVector(sprite, pose, 'uvScale', frame.uvOffset && frame.uvScale ? frame.uvScale : FULL_FRAME_SCALE);
-    // A frame packed without its empty border says where in the box it stands; any other frame fills the box.
+    // A trimmed frame says where in the box it stands; any other fills the box.
     const cut = frame.imageOffset && frame.imageScale;
     const imageMoved = projectVector(sprite, pose, 'imageOffset', cut ? frame.imageOffset! : FULL_FRAME_OFFSET);
     const imageSized = projectVector(sprite, pose, 'imageScale', cut ? frame.imageScale! : FULL_FRAME_SCALE);

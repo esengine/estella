@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    IdempotencyStore.ts
- * @brief   Remembers what a request answered, so a retry of the same request
- *          returns that answer instead of running the handler a second time.
- *          A request that spends something (a purchase, a departure) must not
- *          run twice because a reply was lost on the way back.
+ * @brief   Remembers what a request answered, so a retry gets that answer again.
+ *
+ * A request that spends something (a purchase, a departure) must not run twice
+ * because a reply was lost on the way back.
  */
 
 /** What a handler returned, as it went on the wire. */

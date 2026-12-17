@@ -2,40 +2,27 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    NavVolume.ts
- * @brief   The box a navigation mesh is baked over — where a scene SAYS its
- *          agents may walk.
- *
- * Authored, not coded. A flat scene builds its grid from a tilemap, which is
- * already data; a spatial one has only geometry, and asking every game to write
- * the bake by hand would put the one thing agents depend on outside the scene
- * that describes them.
- *
- * Every field here is a fact about the AGENT or about how finely the world is
- * measured — never about the route, which is what the bake works out from them.
+ * @brief   The box a navigation mesh is baked over — where a scene says its agents may walk.
  */
 
 import { defineComponent } from '../../ecs/component';
 import type { Vec3 } from '../../types';
 
 export interface NavVolumeData {
-    /** Half-extents of the box, in world pixels; the entity's Transform is its centre. */
+    /** The Transform is its centre. */
     halfExtents: Vec3;
-    /** Voxel size in the ground plane, in world pixels. Smaller is a mesh that
-     *  hugs the geometry more closely, and a slower bake. */
+    /** Voxel size in the ground plane; smaller hugs the geometry more closely and bakes slower. */
     cellSize: number;
-    /** Voxel size vertically, in world pixels. This is what decides whether a
-     *  balcony and the floor under it are two levels or one. */
+    /** Vertical voxel size: decides whether a balcony and the floor under it are two levels or one. */
     cellHeight: number;
-    /** Steepest ground an agent can stand on, in degrees from level. */
     maxSlopeDegrees: number;
-    /** Headroom an agent needs; ground with less is not walkable. */
+    /** Ground with less headroom is not walkable. */
     agentHeight: number;
-    /** How wide the agent is. The mesh is pulled back from every wall by this, so
-     *  a route over it clears the walls without the planner doing anything. */
+    /** The mesh is pulled back from every wall by this, so routes clear walls without the planner's help. */
     agentRadius: number;
     /** Height difference between neighbouring cells an agent can climb. */
     stepHeight: number;
-    /** Physics layers the ground is on; 0 = every layer. */
+    /** 0 = every layer. */
     layers: number;
 }
 
@@ -49,7 +36,7 @@ export const NavVolume = defineComponent<NavVolumeData>('NavVolume', {
     stepHeight: 40,
     layers: 0,
 }, {
-    // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
+    // Written at 100 units a metre, scaled to the project.
     worldUnitFields: ['halfExtents', 'cellSize', 'cellHeight', 'agentHeight', 'agentRadius', 'stepHeight'],
     fields: {
         halfExtents: { unit: 'px', category: 'Navigation' },

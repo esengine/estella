@@ -4,10 +4,8 @@
  * @file    gripContact.ts
  * @brief   What a held object is to the fingers: simple shapes they close onto, and stop at.
  *
- * @details A mesh is too much to ask of every finger every frame, and the part of an object a hand closes around is nearly always a
- *          handle, a barrel, a ball or a block. So the object says so: a `GripSurface` on it, or on anything under it, is a cylinder,
- *          a capsule, a sphere or a box, sized in its own units as a collider is. Fingers close joint by joint until a bone meets one,
- *          and the thumb's reach is moved out of them. Nothing here needs physics: it is a distance from a point to a shape.
+ * A mesh is too costly per finger per frame, and what a hand grips is nearly always a handle, barrel, ball or block, so
+ * the object declares primitives sized like colliders. Only point-to-shape distances are used; no physics is needed.
  */
 import { defineComponent, Children, Transform, type ComponentDef, type TransformData } from '../ecs/component';
 import type { World } from '../ecs/world';
@@ -17,17 +15,16 @@ import type { Entity } from '../types';
 interface Vec3 { x: number; y: number; z: number }
 interface Quat { w: number; x: number; y: number; z: number }
 
-/** The shape a grip surface is. @experimental */
+/** @experimental */
 export const GripSurfaceShape = { Cylinder: 0, Capsule: 1, Sphere: 2, Box: 3 } as const;
 
-/** The fields of the `GripSurface` component. @experimental */
+/** @experimental */
 export interface GripSurfaceData {
     shape: number;
-    /** The axis a cylinder or capsule runs along, of the entity's own: 0 X, 1 Y, 2 Z. */
+    /** A cylinder's or capsule's local axis: 0 X, 1 Y, 2 Z. */
     direction: number;
-    /** Its middle, in the entity's own units. */
+    /** In the entity's own units. */
     center: Vec3;
-    /** A cylinder's, capsule's or sphere's radius. */
     radius: number;
     /** A cylinder's or capsule's whole length, ends included. */
     height: number;
@@ -36,8 +33,8 @@ export interface GripSurfaceData {
 }
 
 /**
- * A shape on a held object that fingers close onto and stop at: a handle, a barrel, a mug's body. Goes on the object or anything under it;
- * a `GripProfile` with `wrap` on closes each hand's fingers onto every one there.
+ * A shape fingers close onto and stop at, on a held object or anything under it,
+ * used by a `GripProfile` with `wrap` on.
  *
  * @experimental
  */
@@ -54,12 +51,12 @@ export const GripSurface: ComponentDef<GripSurfaceData> = /* @__PURE__ */ define
     },
 });
 
-/** A surface as this frame has it, in world units: a shape about `center`, turned by `turn`. @internal */
+/** A surface this frame, in world units. @internal */
 export interface PlacedSurface {
     shape: number;
     center: Vec3;
     turn: Quat;
-    /** For a cylinder or capsule, the axis; the other numbers by shape: radius, half its length (a capsule's between its ends' centres), a box's half sizes. */
+    /** `half` is half the length (a capsule's between its end centres); `halves` a box's half sizes. */
     axis: number;
     radius: number;
     half: number;
@@ -69,7 +66,7 @@ export interface PlacedSurface {
 const childrenOf = (world: World, e: Entity): Entity[] => (world.tryGet(e, Children) as { entities?: Entity[] } | null)?.entities ?? [];
 const pick = (v: Vec3, axis: number): number => (axis === 0 ? v.x : axis === 2 ? v.z : v.y);
 
-/** Every grip surface on `root` and under it, placed where its transform now is. Transforms must be composed. @internal */
+/** Transforms must be composed. @internal */
 export function surfacesUnder(world: World, root: Entity): PlacedSurface[] {
     const out: PlacedSurface[] = [];
     const queue: Entity[] = [root];
@@ -85,7 +82,7 @@ export function surfacesUnder(world: World, root: Entity): PlacedSurface[] {
             const off = q.rotate(turn, { x: c.x * k.x, y: c.y * k.y, z: c.z * k.z });
             center.x += off.x; center.y += off.y; center.z += off.z;
             const axis = s.direction === 0 || s.direction === 2 ? s.direction : 1;
-            // Round across, so its radius takes the larger of the two scales square to it.
+            // The radius takes the larger of the two scales square to the axis.
             const across = axis === 0 ? Math.max(k.y, k.z) : axis === 2 ? Math.max(k.x, k.y) : Math.max(k.x, k.z);
             const radius = Math.max(0, s.radius) * (s.shape === GripSurfaceShape.Sphere ? Math.max(k.x, k.y, k.z) : across);
             const length = Math.max(0, s.height) * pick(k, axis);
@@ -99,8 +96,7 @@ export function surfacesUnder(world: World, root: Entity): PlacedSurface[] {
 }
 
 /**
- * Every grip surface on `object` and under it as lines in the world, where the fingers meet them: what an editor draws. Transforms must be
- * composed.
+ * World-space outlines of the grip surfaces on and under `object`, for an editor. Transforms must be composed.
  * @experimental
  */
 export function gripSurfaceLines(world: World, object: Entity): { x: number; y: number; z: number }[][] {
@@ -108,7 +104,6 @@ export function gripSurfaceLines(world: World, object: Entity): { x: number; y: 
     const N = 24;
     for (const s of surfacesUnder(world, object)) {
         const place = (v: Vec3): Vec3 => { const w = q.rotate(s.turn, v); return { x: s.center.x + w.x, y: s.center.y + w.y, z: s.center.z + w.z }; };
-        // A local point with `a` along the shape's axis and (u, v) round it.
         const onAxis = (a: number, u: number, v: number): Vec3 => (s.axis === 0 ? { x: a, y: u, z: v } : s.axis === 2 ? { x: u, y: v, z: a } : { x: u, y: a, z: v });
         const ring = (a: number, r: number, from = 0, to = Math.PI * 2, n = N): Vec3[] => Array.from({ length: n + 1 }, (_, i) => {
             const t = from + ((to - from) * i) / n;
@@ -130,7 +125,6 @@ export function gripSurfaceLines(world: World, object: Entity): { x: number; y: 
                 out.push([place(onAxis(-s.half, u, v)), place(onAxis(s.half, u, v))]);
             }
             if (s.shape === GripSurfaceShape.Capsule) {
-                // The two ends' half circles, across both ways.
                 for (const end of [1, -1]) {
                     for (const side of [0, 1]) {
                         out.push(Array.from({ length: N / 2 + 1 }, (_, i) => {
@@ -145,7 +139,7 @@ export function gripSurfaceLines(world: World, object: Entity): { x: number; y: 
     return out;
 }
 
-/** How far a point in the world is from the surface, outside positive, inside negative. */
+/** Signed: negative inside. */
 function distanceTo(s: PlacedSurface, p: Vec3): number {
     const l = q.rotate(q.conjugate(s.turn), { x: p.x - s.center.x, y: p.y - s.center.y, z: p.z - s.center.z });
     if (s.shape === GripSurfaceShape.Sphere) return Math.hypot(l.x, l.y, l.z) - s.radius;
@@ -163,14 +157,14 @@ function distanceTo(s: PlacedSurface, p: Vec3): number {
     return Math.min(Math.max(a, b), 0) + Math.hypot(Math.max(a, 0), Math.max(b, 0));
 }
 
-/** How far a point is from the nearest of the surfaces. Infinite with none. @internal */
+/** Infinite with no surfaces. @internal */
 export function surfaceDistance(surfaces: readonly PlacedSurface[], p: Vec3): number {
     let d = Infinity;
     for (const s of surfaces) { const v = distanceTo(s, p); if (v < d) d = v; }
     return d;
 }
 
-/** The way out of the nearest surface at a point, by the change of distance across `step`. @internal */
+/** The distance gradient by central differences over `step`. @internal */
 export function surfaceOutward(surfaces: readonly PlacedSurface[], p: Vec3, step: number): Vec3 {
     const at = (x: number, y: number, z: number): number => surfaceDistance(surfaces, { x: p.x + x, y: p.y + y, z: p.z + z });
     const g = { x: at(step, 0, 0) - at(-step, 0, 0), y: at(0, step, 0) - at(0, -step, 0), z: at(0, 0, step) - at(0, 0, -step) };
@@ -178,7 +172,7 @@ export function surfaceOutward(surfaces: readonly PlacedSurface[], p: Vec3, step
     return l < 1e-12 ? { x: 0, y: 0, z: 0 } : { x: g.x / l, y: g.y / l, z: g.z / l };
 }
 
-/** How near a bone from `a` to `b` comes to any surface, its line measured at a few points along it. @internal */
+/** Sampled at five points along the bone. @internal */
 export function boneDistance(surfaces: readonly PlacedSurface[], a: Vec3, b: Vec3): number {
     let d = Infinity;
     for (let i = 0; i <= 4; i++) {
@@ -190,9 +184,8 @@ export function boneDistance(surfaces: readonly PlacedSurface[], a: Vec3, b: Vec
 }
 
 /**
- * A finger closed from `start` toward `limit`, every free joint together, until its bones meet a surface: a bone that touches holds itself
- * and every joint before it where it touched, and those after it go on closing. `touching(bends, from)` answers the first bone from `from` on
- * that touches with these bends, or -1. Answers the bends, and whether any bone touched.
+ * Close the free joints together from `start` toward `limit`; a bone that touches holds itself and every joint
+ * before it, and later joints keep closing. `touching(bends, from)` answers the first touching bone from `from`, or -1.
  * @internal
  */
 export function closeFinger(start: readonly number[], limit: readonly number[], touching: (bends: readonly number[], from: number) => number): { bends: number[]; touched: boolean } {
@@ -206,7 +199,7 @@ export function closeFinger(start: readonly number[], limit: readonly number[], 
         const next = Math.min(1, t + 1 / STEPS);
         set(next);
         if (touching(bends, free) < 0) { t = next; continue; }
-        // Between the last clear step and this one: halve to where a bone meets it.
+        // Bisect between the last clear step and this one.
         let lo = t, hi = next;
         for (let i = 0; i < 10; i++) {
             const mid = (lo + hi) / 2;
@@ -217,7 +210,6 @@ export function closeFinger(start: readonly number[], limit: readonly number[], 
         const at = touching(bends, free);
         set(lo);
         touched = true;
-        // The bone that touched holds, and so does every joint before it; those after it go on from here.
         free = Math.max(free, at) + 1;
         t = lo;
     }

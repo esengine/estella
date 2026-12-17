@@ -2,27 +2,19 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    codec.ts
- * @brief   Reflection-driven binary codec for replication state frames. No
- *          hand-written per-component serializers: the field list comes from
- *          the `replicated` declaration (getReplicatedFields) and each field's
- *          wire shape derives from the component's default value — both ends
- *          derive from the same declaration, verified at handshake, so the
- *          layouts cannot drift independently.
+ * @brief   Reflection-driven binary codec for replication state frames.
  *
- *          Frame layout (little-endian):
- *            u32 magic 'ESRP' | u8 version | u32 tick | u16 entryCount
- *            entry: varint netId | varint componentId | varint fieldMask
- *                   | field values for set mask bits, in declaration order
+ * Fields come from the `replicated` declaration and each wire shape from the
+ * component's default value, so both ends derive one layout, checked at handshake.
  *
- *          A varint is LEB128: seven bits a byte, low first, high bit set on
- *          every byte but the last.
+ *   Frame layout (little-endian):
+ *     u32 magic 'ESRP' | u8 version | u32 tick | u16 entryCount
+ *     entry: varint netId | varint componentId | varint fieldMask
+ *            | field values for set mask bits, in declaration order
  *
- *          Value shapes: number → f32 (engine truth is f32), or, when the field
- *          is quantized (quantizeReplicatedFields), a zigzag varint of whole
- *          steps; boolean → u8,
- *          string → u16 len + utf8, plain object → keys recursively in
- *          declaration order, entity-ref field → u32 netId (remapped at both
- *          ends), anything else → JSON string fallback.
+ * Varints are LEB128. Values: number → f32, or a zigzag varint of steps when
+ * quantized; boolean → u8; string → u16 len + utf8; plain object → keys in
+ * declaration order; entity ref → u32 netId; anything else → JSON string.
  */
 import { getComponentRegistry, type AnyComponentDef } from '../../ecs/component';
 import { mapEntityRefField } from '../../ecs/entityRefField';
@@ -81,26 +73,9 @@ export function valueAtWireStep(index: number, step: number): number {
 }
 
 /**
- * Send some of a component's replicated number fields as whole numbers of a
- * step instead of 32-bit floats. A position in world units with step `1` (a
- * centimetre at 100 units a metre) costs one to three bytes an axis instead of
- * four, and the value that arrives is the nearest multiple of the step. A field
- * holding an object (a position's `x, y, z`) quantizes every number in it.
- *
- * Declare it at startup, on both ends, before any connection: each end builds
- * its table the first time it is used and keeps it, and the handshake refuses a
- * client whose steps differ from the server's. An empty `steps` removes the
- * component's quantization (for tables built after that).
- *
- * Applies to state frames, the per-tick deltas. A spawn still carries the exact
- * value. A non-finite step index or one whose absolute value is at least 2^52
- * is sent as 0.
- *
- * @example
- * ```ts
- * // Positions to the centimetre and angles to a hundredth of a degree, at 100 units a metre.
- * quantizeReplicatedFields('Transform', { position: 1, rotation: 0.01 });
- * ```
+ * Send replicated number fields (or every number in an object field) as whole steps instead of f32 in state frames,
+ * e.g. `{ position: 1, rotation: 0.01 }`; spawns stay exact. Declare on both ends before any connection: tables are
+ * built once and the handshake refuses differing steps. A non-finite index, or one of 2^52 or more, is sent as 0.
  */
 export function quantizeReplicatedFields(component: string, steps: Record<string, number>): void {
     for (const [field, step] of Object.entries(steps)) {
@@ -514,12 +489,8 @@ function writeEntry(
 const FRAME_HEADER_BYTES = 11;
 
 /**
- * One sample's rows, each encoded once however many frames carry it. A row's
- * bytes do not depend on who receives them, so a server whose connections see
- * overlapping crowds encodes a row once and copies it into each frame, where
- * encoding per frame repeated the same work once per viewer.
- *
- * Rows are named by an index the caller chooses (its own row order) and
+ * One sample's rows, each encoded once however many frames carry it: a row's
+ * bytes do not depend on the receiver. Rows are named by the caller's index and
  * encoded on first use, so a row nobody is owed costs nothing.
  */
 export class EncodedRows {
@@ -543,10 +514,8 @@ export class EncodedRows {
 
     /**
      * A state frame of these rows, in this order: the bytes a {@link FrameWriter}
-     * given the same entries would produce. Every row must be encoded.
-     *
-     * `lead` spare bytes go in front of the frame, for a transport header to be
-     * written into rather than copied in front of it.
+     * given the same entries would produce. Every row must be encoded. `lead`
+     * spare bytes go in front, for a transport header to be written into.
      */
     frame(tick: number, rows: readonly number[], lead = 0): Uint8Array {
         const start = this.start_;

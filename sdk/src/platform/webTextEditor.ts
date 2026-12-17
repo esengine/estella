@@ -2,15 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    platform/webTextEditor.ts
- * @brief   The web's editing surface: a hidden textarea, behind the platform's
- *          {@link PlatformTextEditor} contract.
+ * @brief   The web's {@link PlatformTextEditor}: a hidden textarea.
  *
- * A browser already has a text field that does everything an editable UI field
- * needs — keyboard layouts, IME composition with its candidate window, native
- * selection gestures, clipboard, undo — so the engine borrows one instead of
- * reimplementing it, keeps it invisible and click-through, and reads its value
- * and selection as the truth while a field is focused. Moving it to the caret is
- * what makes the IME candidate window pop under the text being typed.
+ * The browser's own field brings keyboard layouts, IME, selection, clipboard and undo;
+ * its value and selection are the truth while a field is focused.
  */
 import type {
     PlatformCanvas, PlatformTextEditor, TextEditorEvent, TextEditorOptions, TextEditorState,
@@ -24,8 +19,7 @@ function createHiddenTextarea(doc: Document | undefined): HTMLTextAreaElement | 
     const textarea = doc.createElement('textarea');
     textarea.style.position = 'fixed';
     // Parked off-screen until a field focuses, then moved to the caret so the IME
-    // candidate window anchors there. Invisible and click-through so the on-screen
-    // textarea never shows or steals a pointer.
+    // candidate window anchors there; invisible and click-through.
     textarea.style.left = PARKED_PX;
     textarea.style.top = PARKED_PX;
     textarea.style.width = '1px';
@@ -63,9 +57,7 @@ export function createWebTextEditor(surface?: PlatformCanvas): PlatformTextEdito
         composing = true;
         emit({ kind: 'composition', composing: true });
     };
-    // The preedit lives in the textarea's value with the caret after it, and the
-    // field reads that live — so an update carries no state, only the news that
-    // the composition moved.
+    // The field reads the preedit live from the textarea, so an update carries no state.
     const onCompositionUpdate = (): void => emit({ kind: 'composition', composing: true });
     const onCompositionEnd = (): void => {
         composing = false;
@@ -83,8 +75,7 @@ export function createWebTextEditor(surface?: PlatformCanvas): PlatformTextEdito
             emit({ kind: 'submit' });
             return;
         }
-        // Arrows, Home/End, shift-select and Ctrl-A are the textarea's own; the
-        // field mirrors its selection each frame. This only reports the motion.
+        // Caret motion and selection keys are the textarea's own; this only reports them.
         emit({ kind: 'change' });
     };
     const onBlur = (): void => {
@@ -111,8 +102,7 @@ export function createWebTextEditor(surface?: PlatformCanvas): PlatformTextEdito
             if (canvas && textarea.ownerDocument !== canvas.ownerDocument) canvas.ownerDocument.body.appendChild(textarea);
             composing = false;
             multiline = options.multiline;
-            // No limit is the ABSENCE of the attribute — assigning a negative
-            // maxLength is an IndexSizeError, not "unlimited".
+            // No limit means removing the attribute: a negative maxLength throws IndexSizeError.
             if (options.maxLength > 0) textarea.maxLength = options.maxLength;
             else textarea.removeAttribute('maxlength');
             textarea.value = state.value;

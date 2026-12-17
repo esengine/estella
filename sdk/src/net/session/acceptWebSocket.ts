@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    acceptWebSocket.ts
- * @brief   Hand a server-side WebSocket to a {@link SessionHost}. Written against
- *          the surface of the `ws` package rather than importing it: the game's
- *          server owns its `ws` install, listener, TLS and proxy settings, and
- *          this is only the seam between that socket and a session.
+ * @brief   Hand a server-side WebSocket to a {@link SessionHost}.
+ *
+ * Typed against `ws` rather than importing it: the game's server owns its `ws`
+ * install, listener and TLS.
  */
 import type { AcceptedConnection, SessionHost, SessionContext } from './SessionHost';
 import { frameToArrayBuffer } from '../webSocketTransport';

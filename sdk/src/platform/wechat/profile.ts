@@ -4,13 +4,7 @@
  * @file    profile.ts
  * @brief   WeChat as a profile of the mini-game platform family.
  *
- * Three facts and one override. Everything else — fs, fetch, canvas, image,
- * input, storage, subpackages, audio, video, sockets — is the family's, written
- * once in ../minigame/ against the normalized host global.
- *
- * WeChat's single genuine divergence is WASM: it is instantiated through
- * WXWebAssembly (a package path, not bytes), so the standard family loader does
- * not apply.
+ * The one override is WASM: WXWebAssembly takes a package path, not bytes.
  */
 
 /// <reference types="minigame-api-typings" />
@@ -23,8 +17,7 @@ export const wechatProfile: MiniGameProfile = {
     id: 'wechat',
     hostLabel: 'WeChat',
 
-    // `wx` is an ambient runtime global; read it lazily so importing this module
-    // outside a WeChat runtime (bundling/tests) never touches an undefined `wx`.
+    // Lazy, so importing this outside WeChat (bundling, tests) never touches `wx`.
     get global(): MiniGameGlobal {
         return wx as unknown as MiniGameGlobal;
     },

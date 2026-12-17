@@ -4,19 +4,10 @@
  * @file    animatorAvatar.ts
  * @brief   How one rig spells the joints another rig's clips name.
  *
- * @details A clip addresses what it animates by `childPath`, which is the name
- *          whoever exported the model chose. Two characters rigged by two people
- *          therefore share no clip at all, and the corpus shows the cost: an
- *          enemy has to be rigged with the names its clips already use.
- *
- *          An avatar is the translation, and it is a property of the RIG, not of
- *          the controller: one controller drives many characters, and what each
- *          of them calls its left hand is each of their own business.
- *
- *          It applies at the one place a path becomes an entity. There is no
- *          retarget stage and no rewritten clip — a clip is data several rigs can
- *          read at once, and rewriting it on load would make one copy per rig and
- *          a question about which copy a change reached.
+ * Clips name joints by `childPath`, so rigs exported with different names share
+ * no clip without a translation. An avatar belongs to the rig, since one
+ * controller drives many characters. It applies where a path becomes an entity;
+ * clips are never rewritten, so several rigs can read one clip.
  */
 
 import type { Entity } from '../types';
@@ -27,36 +18,25 @@ import { q } from '../math/quat';
 import type { Pose, PoseWorld } from './pose';
 import type { QuatLike } from './quatMix';
 
-/** A rig's own spelling for each joint a clip may name, and how it stands at rest. */
+/** A rig's own spelling for each joint a clip may name, and its rest pose. */
 export interface AnimatorAvatar {
-    /**
-     * The name a clip uses → the `childPath` this rig reaches that joint by. A
-     * name with no entry resolves as itself, so a clip authored against this rig
-     * keeps working and an avatar can translate only what differs.
-     */
+    /** Clip name to this rig's `childPath`; a name with no entry resolves as itself. */
     joints: Record<string, string>;
     /**
-     * Each joint's rotation in the BIND pose, by the name `joints` uses. What a
-     * clip states is where a joint is, and what it MEANS is the offset from where
-     * that joint rests — two rigs bound differently need this to read one clip
-     * the same way. Absent for a rig nothing is retargeted onto.
+     * Bind-pose rotations by clip name. A clip means the offset from rest, so rigs
+     * bound differently need this to read one clip alike.
      */
     rest?: Record<string, Quat>;
     /**
-     * Each joint's PARENT at rest, as a rotation in the rig's own space — what a
-     * joint's local values are expressed in. Two rigs whose skeletons stand on
-     * different axes (one Z-up under a turned root, one Y-up) read one clip the
-     * same way only through this. Absent is the identity.
+     * Each joint's parent rotation at rest in rig space, so skeletons on different
+     * axes (Z-up, Y-up) read one clip alike. Absent is the identity.
      */
     space?: Record<string, Quat>;
-    /** Each joint's local position at rest: a clip that moves a joint (the hips)
-     *  moves it FROM here, so another rig needs its own. */
+    /** Local rest positions: a clip that moves a joint (the hips) moves it from here. */
     restPosition?: Record<string, Vec3>;
     /**
-     * Root to the joint furthest from it, at rest — the ONE measure every avatar
-     * uses, since two measured differently give a ratio that means nothing. What
-     * it buys is displacement: a step authored on a smaller rig slides on a
-     * taller one unless it travels further.
+     * Distance from the root to the furthest joint at rest; every avatar must use
+     * this one measure. Scales displacement so a taller rig's steps do not slide.
      */
     scale?: number;
 }
@@ -64,16 +44,14 @@ export interface AnimatorAvatar {
 interface Quat { w: number; x: number; y: number; z: number }
 interface Vec3 { x: number; y: number; z: number }
 
-/** Finding a joint on a rig, whichever way a clip spelled it. */
 export type JointResolver = (root: Entity, path: string) => Entity | null;
 
 /** What a `.esavatar` this build writes claims. */
 export const AVATAR_FORMAT_VERSION = 1;
 
 /**
- * Read a parsed `.esavatar`. Throws for a shape that is not one and for a
- * version this build does not know — the same upward guard a controller has, for
- * the same reason: a translation half-read animates the wrong joints in silence.
+ * Throws for a bad shape or an unknown newer version: a half-read translation
+ * would silently animate the wrong joints.
  */
 export function parseAvatar(raw: unknown): AnimatorAvatar {
     if (typeof raw !== 'object' || raw === null) throw new Error('Avatar data must be an object');
@@ -96,7 +74,6 @@ export function parseAvatar(raw: unknown): AnimatorAvatar {
         if (typeof path !== 'string') {
             throw new Error(`Avatar joint "${name}" must map to a childPath string`);
         }
-        // An entry mapping a name to itself is what having no entry already means.
         if (path && path !== name) out[name] = path;
     }
     const scale = obj['scale'];
@@ -114,11 +91,7 @@ export function parseAvatar(raw: unknown): AnimatorAvatar {
     return avatar;
 }
 
-/**
- * How far a clip authored against `source` should travel on `target`. One where
- * either rig does not state its size — a ratio against a guess would move a
- * character by an amount nobody chose.
- */
+/** Displacement scale from `source` to `target`; 1 unless both state their size. */
 export function travelRatio(
     source: AnimatorAvatar | null, target: AnimatorAvatar | null,
 ): number {
@@ -127,9 +100,7 @@ export function travelRatio(
     return from && to ? to / from : 1;
 }
 
-/** The bind pose, one rotation per joint. A joint listed without a usable
- *  rotation is refused rather than defaulted: an identity nobody meant would
- *  rebase every clip through a pose the rig is not in. */
+/** A joint without a usable rotation is refused, not defaulted to identity. */
 function readRest(raw: unknown): Record<string, Quat> {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
         throw new Error('Avatar "rest" must be an object of joint rotations');
@@ -145,7 +116,7 @@ function readRest(raw: unknown): Record<string, Quat> {
     return out;
 }
 
-/** Rest positions, one per joint; a joint listed without all three is refused. */
+/** A joint without all three components is refused. */
 function readPositions(raw: unknown): Record<string, Vec3> {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
         throw new Error('Avatar "restPosition" must be an object of joint positions');
@@ -161,16 +132,10 @@ function readPositions(raw: unknown): Record<string, Vec3> {
     return out;
 }
 
-/** A blank avatar, which translates nothing and resolves every path as itself. */
 export function emptyAvatar(): AnimatorAvatar & { version: number } {
     return { version: AVATAR_FORMAT_VERSION, joints: {} };
 }
 
-/**
- * The resolver a rig with `avatar` uses. Null for no avatar rather than an
- * identity one, so the common case reaches {@link resolveChildEntity} with
- * nothing in between.
- */
 export function avatarResolver(
     world: Pick<World, 'tryGet'>, avatar: AnimatorAvatar | null,
 ): JointResolver {
@@ -179,9 +144,8 @@ export function avatarResolver(
 }
 
 /**
- * Re-state `pose` as this rig would stand it: a clip means a joint's turn off its
- * rest in rig space, `D = Sₚ·stated·(Sₚ·rest)⁻¹`, which the target stands on its own
- * rest as `Tₚ⁻¹·D·Tₚ·targetRest` (Sₚ, Tₚ each rig's parent space). A moved joint
+ * Retarget `pose` onto `target`: the turn off rest `D = Sₚ·stated·(Sₚ·rest)⁻¹`
+ * becomes `Tₚ⁻¹·D·Tₚ·targetRest` (Sₚ, Tₚ each rig's parent space). A moved joint
  * moves by the same rig-space displacement, scaled by the rigs' sizes.
  */
 export function rebasePose(

@@ -2,19 +2,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    FsmRunner.ts
- * @brief   The state-machine interpreter — pure, generic, unit-testable.
- *
- * `compileFsm` indexes a definition once (per loaded asset); `stepFsm` advances
- * one runtime instance one tick. Semantics: at most one transition per tick;
- * `onEnter` runs the tick a state becomes active, `onExit` when it is left,
- * `onUpdate` on ticks where no transition fires.
+ * @brief   The state-machine interpreter — pure and engine-free.
  */
 
 import { actionRefName, actionRefArg, actionRefParams, type FsmActionRef, type FsmDefinition, type FsmState, type FsmTransition } from './types';
 import { Blackboard, evalGuards } from './Blackboard';
 import { invokeAction, type AiRegistry } from './registry';
 
-/** A definition indexed by state name for O(1) lookup during ticks. */
 export interface CompiledFsm {
     initial: string;
     states: Map<string, FsmState>;
@@ -26,7 +20,7 @@ export function compileFsm(def: FsmDefinition): CompiledFsm {
     return { initial: def.initial, states };
 }
 
-/** Mutable per-instance runtime state. `entered` gates the one-shot `onEnter`. */
+/** `entered` gates the one-shot `onEnter`. */
 export interface FsmRunState {
     current: string;
     previous: string | null;
@@ -38,9 +32,8 @@ export function createFsmRunState(fsm: CompiledFsm): FsmRunState {
 }
 
 /**
- * Advance one tick. Returns true if a transition was taken. The new state's
- * `onEnter` runs on the following tick (via `entered=false`), so a pass-through
- * state cleanly enters-then-exits across two ticks rather than looping.
+ * Takes at most one transition per tick and returns whether it did. The new state's `onEnter` runs at the start of
+ * the next tick; `onUpdate` runs only on ticks where no transition fires.
  */
 export function stepFsm<Ctx>(
     fsm: CompiledFsm,

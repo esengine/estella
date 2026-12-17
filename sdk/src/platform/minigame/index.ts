@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   Mini-game platform family barrel. Vendors (wechat/, douyin/) import
- *          from here to build their profile + adapter.
+ * @brief   Mini-game platform family barrel.
  */
 
 export type {

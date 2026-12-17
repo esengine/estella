@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   `esengine/session` — an online game's request/response layer: typed
- *          contracts, retry-safe requests, a reconnecting client session and the
- *          server host that authenticates and serves it. Independent of the
- *          engine's replication; built for asynchronous play where players act
- *          on a shared world without sharing a tick.
+ * @brief   `esengine/session`: typed, retry-safe requests between game clients and servers.
+ *
+ * Independent of replication; built for asynchronous play where players act on
+ * a shared world without sharing a tick.
  */
 export {
     NetChannel,

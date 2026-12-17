@@ -86,10 +86,9 @@ export class GameSocket implements PlatformSocket {
 
     /**
      * Close the link and let go of it now. The closing handshake still goes out,
-     * but nothing waits for the peer to answer it: a peer that has stopped
-     * answering (a half-open link, which is often why a link is being closed)
-     * would hold `close` back until the browser gives up. `close` is emitted
-     * here, once, and the socket can `connect()` again straight away.
+     * but nothing waits for the answer: a half-open peer would hold `close` back
+     * until the browser gives up. `close` is emitted here, once, and the socket
+     * can `connect()` again straight away.
      */
     close(code?: number, reason?: string): void {
         const ws = this.ws_;

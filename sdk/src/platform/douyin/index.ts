@@ -3,9 +3,6 @@
 /**
  * @file    index.ts
  * @brief   Douyin MiniGame platform (a profile of the mini-game family).
- *
- * Adapter, polyfills and install are the family's; Douyin adds nothing, which is
- * the point of the family existing.
  */
 import { MiniGamePlatformAdapter, installMiniGamePlatform } from '../minigame';
 import { douyinProfile } from './profile';

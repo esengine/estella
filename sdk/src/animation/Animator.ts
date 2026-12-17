@@ -4,16 +4,9 @@
  * @file    Animator.ts
  * @brief   Animation state machine (pure TypeScript) over motions of any kind.
  *
- * Design (per REARCH_2D_PARITY.md T2): the state machine is a *strategy layer*
- * over the engine's animation channels — it does not run its own clip playback.
- * A state names a MOTION; a {@link MotionDriver} registered for that motion's
- * kind is what plays it, so the graph is the same whether the entity is a sprite
- * sheet or a skinned model, and a new kind of animation is a registration rather
- * than another branch through here. Parameters/triggers drive transitions,
- * set with SetFloat/SetBool/SetTrigger.
- *
- * The transition evaluator ({@link evaluateAnimatorTransitions}) is pure — no
- * World, no side effects — so it is fully unit-testable.
+ * A state names a motion and the {@link MotionDriver} registered for its kind
+ * plays it, so the graph is the same for a sprite sheet or a skinned model and a
+ * new kind of animation is a registration, not another branch here.
  */
 
 import { registeredAssetFields } from '../asset/registeredAssetFields';
@@ -56,20 +49,17 @@ export interface AnimatorParam {
     default?: number | boolean;
     /**
      * A trigger's input buffer, in seconds of animator time: a set trigger no
-     * transition uses within this long is dropped. A press made a little before a
-     * combo window opens still chains; one made long before does not fire an
-     * attack nobody asked for when the current one ends. Absent, a trigger waits
-     * until a transition uses it.
+     * transition uses within this long is dropped, so a press made long before a
+     * combo window does not fire a late attack. Absent, a trigger waits until a
+     * transition uses it.
      */
     buffer?: number;
 }
 
 /**
- * A transition condition. Numeric comparisons (`gt`/`lt`/`eq`/`neq`) carry a
- * `value`; `true`/`false` test a bool param; `trigger` fires when the named
- * trigger is set (and consumes it); `window` holds while the state being left
- * has the window `param` names open (a combo's input window: a custom event with
- * a duration on its clip), so a chain is taken only where the clip allows it.
+ * A transition condition. `trigger` passes when the trigger is set and consumes
+ * it; `window` holds while the state being left has the window `param` names open
+ * (a custom event with a duration on its clip, e.g. a combo's input window).
  * An empty name leaves the condition unbound and unable to pass.
  */
 export type AnimatorCondition =
@@ -77,26 +67,23 @@ export type AnimatorCondition =
     | { param: string; op: 'true' | 'false' | 'trigger' | 'window' };
 
 export interface AnimatorTransition {
-    /** Target state name. */
     to: string;
-    /** All conditions must hold (AND). Empty = unconditional. */
+    /** All must hold; empty is unconditional. */
     conditions: AnimatorCondition[];
     /**
-     * Seconds to blend from the state being left into the one being entered.
-     * Absent or 0 cuts. Honoured only where both motions can be sampled: a
-     * sprite sheet is switched, having nothing to be halfway between.
+     * Seconds to blend from the state being left into the one entered; absent or
+     * 0 cuts. A sprite sheet is always switched, having no halfway pose.
      */
     duration?: number;
     /**
-     * How the two motions meet over `duration`. `crossfade` samples both and mixes them; `inertialize` plays the
-     * new one at once and lets the difference from where the old one had each joint die away (inertialize.ts), so the
-     * character is never in two motions at once. Absent takes the controller's `transitionBlend`.
+     * `crossfade` samples both motions and mixes them; `inertialize` plays the new
+     * one at once and lets each joint's offset from the old one die away. Absent
+     * takes the controller's `transitionBlend`.
      */
     blend?: AnimatorTransitionBlend;
     /**
-     * Only fire once the current state's clip has finished (a non-looping sprite
-     * clip reached its end). Combined with `conditions`, both must hold. With no
-     * conditions, this is "auto-advance when the clip ends" (e.g. attack→idle).
+     * Fire only once the current clip has finished, besides `conditions`. With no
+     * conditions this auto-advances when the clip ends (e.g. attack to idle).
      */
     hasExitTime?: boolean;
 }
@@ -114,12 +101,11 @@ export interface AnimatorBlendThreshold {
 
 /**
  * 1D parameter-driven clip selection. The sprite channel plays one clip at a
- * time, so a "blend" here is a *selection* by threshold (idle→walk→run as a
- * speed parameter rises), not a weighted pose blend (that's the skeletal/Spine
- * follow-on). Thresholds may be given in any order.
+ * time, so this selects by threshold rather than weighting poses. Thresholds may
+ * be given in any order.
  */
 export interface AnimatorBlend1D {
-    /** Float parameter that drives the selection. */
+    /** Float parameter. */
     parameter: string;
     thresholds: AnimatorBlendThreshold[];
 }
@@ -147,46 +133,42 @@ export interface SpineAnimationDriver {
 export interface AnimatorSubMachine {
     states: AnimatorState[];
     initialState: string;
-    /** Transitions evaluated from every sub-state in this machine. */
+    /** Evaluated from every sub-state in this machine. */
     anyStateTransitions?: AnimatorTransition[];
 }
 
 export interface AnimatorState {
     name: string;
     /**
-     * What this state plays, of any registered kind (`sprite`, `timeline`, a
-     * blend over either). Takes precedence over the single-kind fields below,
-     * which are the same thing spelled for one kind and are migrated to this.
+     * What this state plays, of any registered kind. Takes precedence over the
+     * single-kind fields below, which are migrated to this.
      */
     motion?: AnimatorMotion;
-    /** Single sprite clip this state plays. Mutually exclusive with `blend`/`spine`/`stateMachine`. */
+    /** Mutually exclusive with `blend`/`spine`/`stateMachine`. */
     clip?: string;
-    /** 1D blend selection. Mutually exclusive with `clip`/`spine`/`stateMachine`. */
+    /** Mutually exclusive with `clip`/`spine`/`stateMachine`. */
     blend?: AnimatorBlend1D;
-    /** Drive a Spine animation instead of a sprite clip. */
     spine?: AnimatorSpineMotion;
-    /** Nested machine — makes this a container state (no motion of its own). */
+    /** Makes this a container state with no motion of its own. */
     stateMachine?: AnimatorSubMachine;
     /**
-     * This state's motion states where the CHARACTER goes, not how it is posed:
-     * its root track leaves the pose and becomes a request on
+     * The root track leaves the pose and becomes a request on
      * {@link AnimatorRootMotion}. Per state, because a locomotion state is
      * stick-driven and a lunge is not, and the export cannot say which.
      */
     rootMotion?: boolean;
     speed?: number;
     /**
-     * A float parameter that multiplies how fast this state plays: its clock advances by `dt * parameter`, so a run clip follows a character's
-     * speed and a parameter of 0 holds the pose. Whatever the motion's kind, because it is the state's clock that is scaled. A missing or
-     * negative parameter plays at the normal rate or stops, never backwards.
+     * Float parameter scaling this state's clock (`dt * parameter`), whatever the
+     * motion's kind; 0 holds the pose. A missing or negative parameter plays at
+     * the normal rate or stops, never backwards.
      */
     speedParameter?: string;
     /**
-     * A float parameter saying how far the character has left to go before it stops, in world units: the state is then
-     * played by distance rather than by time. Each frame it is put at the point of its motion that has that much
-     * travel left in its root track, so a stop clip's feet come to rest where the character does however hard it
-     * brakes; once the distance is spent the clip plays on by time and settles. Never backwards. For a stop, start or
-     * turn clip with a root track whose pace changes (a model imported with Root Motion, Its Own Pace).
+     * Float parameter giving the world units left before the character stops: each
+     * frame the state is put where its root track has that much travel left, so a
+     * stop clip's feet rest where the character does. Once spent, plays on by time.
+     * Never backwards. Needs a root track whose pace changes.
      */
     distanceParameter?: string;
     /** World units of travel left under which a state played by distance plays on by time instead. Default 2. */
@@ -204,9 +186,8 @@ export interface AnimatorState {
 export type AnimatorLayerBlend = 'override' | 'additive';
 
 /**
- * A layer over the base one: a state machine of its own, and how much of what it
- * says survives. Neither `weight` nor `blend` exists on the base layer, both
- * being statements about what is underneath and nothing being.
+ * A layer over the base one: a state machine of its own and how much of it
+ * survives. The base layer has no `weight` or `blend`, there being nothing under it.
  */
 export interface AnimatorLayer extends AnimatorScope {
     name: string;
@@ -230,43 +211,35 @@ export interface AnimatorControllerDef {
     parameters: AnimatorParam[];
     states: AnimatorState[];
     initialState: string;
-    /** Transitions evaluated from every state, before the current state's own. */
+    /** Evaluated from every state, before the current state's own. */
     anyStateTransitions?: AnimatorTransition[];
-    /** How a transition that does not say blends: `crossfade` when absent. Inertialization applies to the base layer. */
+    /** Default for transitions that do not say; `crossfade` when absent. Inertialization applies to the base layer. */
     transitionBlend?: AnimatorTransitionBlend;
     /**
-     * The `.esavatar` this controller's CLIPS were authored against. With one on
+     * The `.esavatar` this controller's clips were authored against. With one on
      * the rig as well, a pose is restated from that rig's bind pose to this one;
-     * without it a name map alone is only right between rigs that share a bind
-     * pose.
+     * a name map alone is only right between rigs that share a bind pose.
      */
     avatar?: string;
-    /** Layers over the base one, laid down in order. */
+    /** Laid down in order over the base layer. */
     layers?: AnimatorLayer[];
     /**
-     * Constraints applied to the stack's answer, in order. Not per layer: a layer
-     * answers who is speaking, and a foot belongs on the ground whichever one
-     * decided how the leg swings.
+     * Applied to the whole stack's answer, in order. Not per layer: a foot belongs
+     * on the ground whichever layer decided how the leg swings.
      */
     ik?: AnimatorIK[];
 }
 
-/**
- * The shape shared by the top-level controller, every layer and every nested
- * machine: a set of states, an entry point, and machine-wide any-state
- * transitions.
- */
+/** Shared by the controller, every layer and every nested machine. */
 export type AnimatorScope = Pick<AnimatorControllerDef, 'states' | 'initialState' | 'anyStateTransitions'>;
 
-/** How many state machines run on one entity: the base layer and those over it. */
 export function animatorLayerCount(def: AnimatorControllerDef): number {
     return 1 + (def.layers?.length ?? 0);
 }
 
 /**
- * Layer `index`'s active state. Read and written through here so each layer's
- * state has one home: the base layer's is `currentState`, which is what a
- * single-layer controller has always had and what every reader of one expects.
+ * Layer `index`'s active state, so each layer's state has one home: the base
+ * layer's is `currentState`, which every single-layer reader expects.
  */
 export function layerState(a: AnimatorData, index: number): string {
     return index === 0 ? a.currentState : (a.layerStates?.[index - 1] ?? '');
@@ -286,25 +259,24 @@ export function animatorLayer(def: AnimatorControllerDef, index: number): Animat
 }
 
 /**
- * Every machine a controller runs, base layer first. The ONE way to walk them: a
- * reader that reaches for `def.states` sees the base layer and calls it the
- * controller, which is how the loader shipped acquiring no clip any layer played
- * — silent in a real project, green in every hand-built test.
+ * Every machine a controller runs, base layer first. Walk them through here: a
+ * reader of `def.states` sees only the base layer and silently misses every
+ * clip the other layers play.
  */
 export function animatorScopes(def: AnimatorControllerDef): AnimatorScope[] {
     return [def, ...(def.layers ?? [])];
 }
 
 // =============================================================================
-// Pure transition evaluator (no World, no side effects → unit-testable)
+// Pure transition evaluator
 // =============================================================================
 
 export type AnimatorParamValues = Readonly<Record<string, number | boolean>>;
 
 export interface AnimatorEvalResult {
-    /** Target state if a transition fired, else null (stay). */
+    /** Null stays. */
     next: string | null;
-    /** Trigger params a fired transition consumed (caller resets them). */
+    /** The caller resets them. */
     consumedTriggers: string[];
 }
 
@@ -337,7 +309,6 @@ interface ReadyTransition {
     blend?: AnimatorTransitionBlend;
 }
 
-/** First ready transition with a valid destination, and the triggers it used. */
 function firstReady(
     scope: AnimatorScope,
     list: readonly AnimatorTransition[] | undefined,
@@ -363,11 +334,9 @@ function firstReady(
 }
 
 /**
- * Evaluate one step of the state machine. Any-state transitions are checked
- * before the current state's. `clipFinished` gates `hasExitTime` transitions
- * (true = the current clip has ended); it defaults true so transitions without
- * exit time are unaffected. Returns the next state (or null to stay) and the
- * triggers a fired transition consumed. Pure.
+ * One step of the state machine, without side effects. Any-state transitions are
+ * checked before the current state's. `clipFinished` gates `hasExitTime`
+ * transitions.
  */
 export function evaluateAnimatorTransitions(
     def: AnimatorScope,
@@ -392,11 +361,7 @@ export function evaluateAnimatorTransitions(
 /** The active state is a `/`-separated path of state names (e.g. `Combat/Attack1`). */
 export const STATE_PATH_SEP = '/';
 
-/**
- * Descend from state `name` in `scope` to a concrete leaf, returning the path
- * segments. A container state (one with a `stateMachine`) recurses into its
- * `initialState`; a normal state ends the path.
- */
+/** Path from state `name` down through containers' initial states to a leaf. */
 export function enterStatePath(scope: AnimatorScope, name: string): string[] {
     return stateEntry(scope, name).path;
 }
@@ -414,13 +379,13 @@ function stateEntry(scope: AnimatorScope, name: string): { path: string[]; hasLe
 
 interface ResolvedPath {
     segments: string[];
-    /** The scope that contains `states[i]` (top-level for i=0). */
+    /** The scope that contains `states[i]`. */
     scopes: AnimatorScope[];
-    /** The state chain from the outermost container down to the leaf. */
+    /** Outermost container down to the leaf. */
     states: AnimatorState[];
 }
 
-/** Resolve a complete path that ends at a leaf. */
+/** Null unless the path ends at a leaf. */
 function resolveStatePath(top: AnimatorScope, path: string): ResolvedPath | null {
     if (!path) return null;
     const segments = path.split(STATE_PATH_SEP);
@@ -439,22 +404,20 @@ function resolveStatePath(top: AnimatorScope, path: string): ResolvedPath | null
 }
 
 export interface AnimatorPathEvalResult {
-    /** Target path if a transition fired, else null (stay). */
+    /** Null stays. */
     nextPath: string | null;
     consumedTriggers: string[];
-    /** Seconds the fired transition blends over; 0 when it cuts. */
+    /** Seconds; 0 cuts. */
     fadeDuration: number;
-    /** How the fired transition says it blends; absent takes the controller's. */
+    /** Absent takes the controller's. */
     blend?: AnimatorTransitionBlend;
 }
 
 /**
- * Evaluate one step of a (possibly nested) state machine over a path. Transitions
- * are checked highest-priority first: top-level any-state, then each enclosing
- * machine's any-state from outermost in, then the leaf's own transitions, then the
- * container exit transitions from innermost out. A fired transition's `to` is
- * resolved within the machine that owns it (descending into a sub-machine's
- * initial state when needed). `clipFinished` reflects the leaf clip. Pure.
+ * One step of a nested state machine over a path, without side effects. Order:
+ * any-state edges from the outermost machine in, then the leaf's own, then
+ * container exits from innermost out. A `to` resolves within the machine that
+ * owns the transition.
  */
 export function evaluateAnimatorPath(
     def: AnimatorScope,
@@ -477,7 +440,6 @@ function evaluateResolvedAnimatorPath(
     windows: OpenWindows,
 ): AnimatorPathEvalResult {
     const { segments, scopes, states } = resolved;
-    // Any State edges run from the outermost machine inward.
     for (let i = 0; i < scopes.length; i++) {
         const scope = scopes[i];
         const fired = firstReady(scope, scope.anyStateTransitions, params, triggers, clipFinished, windows);
@@ -501,16 +463,14 @@ function pathTransitionResult(segments: string[], depth: number, fired: ReadyTra
     };
 }
 
-/** The leaf (motion-bearing) state of a resolved path, or null if unresolvable. */
 export function leafStateOf(def: AnimatorScope, path: string): AnimatorState | null {
     const resolved = resolveStatePath(def, path);
     return resolved ? resolved.states[resolved.states.length - 1] : null;
 }
 
 /**
- * Select a 1D blend's clip for a parameter value: the threshold with the
- * greatest `value` ≤ `value`, clamped up to the first stop when below all.
- * Pure. Returns `{ clip: '' }` for an empty blend.
+ * The threshold with the greatest `value` at or below `value`, the first stop
+ * when below all, `{ clip: '' }` for an empty blend.
  */
 export function selectBlendClip(blend: AnimatorBlend1D, value: number): AnimatorBlendThreshold {
     const sorted = [...blend.thresholds].sort((a, b) => a.value - b.value);
@@ -523,47 +483,42 @@ export function selectBlendClip(blend: AnimatorBlend1D, value: number): Animator
     return chosen;
 }
 
-/** Motion kind for a Spine animation; the spine module registers its driver. */
 /**
- * A window an animated entity's active motion holds open: a stretch of a clip
- * declared as lasting (a custom event with a duration), reported while the playhead
- * is inside it.
+ * A stretch of the active motion's clip declared as lasting (a custom event with
+ * a duration), reported while the playhead is inside it.
  *
  * @experimental
  */
 export interface AnimatorWindow {
-    /** One opening: the same while it stays open, new each time it opens. */
+    /** The same while it stays open, new each time it opens. */
     id: number;
-    /** The animator layer whose motion holds it. */
     layer: number;
     name: string;
     value: number;
     text: string;
-    /** Where it opens in the clip's own time. */
+    /** In the clip's own time. */
     start: number;
 }
 
 const NO_WINDOWS: readonly AnimatorWindow[] = [];
 
+/** Motion kind for a Spine animation; the spine module registers its driver. */
 export const SPINE_MOTION = 'spine';
 
 /**
- * Migrated motions, keyed by the state that spelled one the single-kind way.
- * A controller's states are stable objects, so this converts once rather than
- * every frame — and keeps `motionOf` free to return a fresh shape without
- * allocating one per tick.
+ * Motions migrated from the single-kind fields. States are stable objects, so
+ * each converts once instead of allocating a shape every frame.
  */
 const migratedMotions = new WeakMap<AnimatorState, AnimatorMotion | null>();
 
-/** How much faster than the clock a state's own clock runs: its speed parameter's value, or 1 for a state that names none. */
+/** The speed parameter's value, or 1 for a state that names none. */
 export function stateTimeScale(state: AnimatorState, params: Readonly<Record<string, number | boolean>>): number {
     if (!state.speedParameter) return 1;
     const value = params[state.speedParameter];
     return typeof value === 'number' && value > 0 ? value : typeof value === 'number' ? 0 : 1;
 }
 
-/** A legacy 1D blend over sprite clips, as the equivalent blend over motions.
- *  A stop's own speed/loop wins over the state's, which is what it did before. */
+/** A legacy 1D sprite blend as a blend over motions; a stop's own speed/loop wins over the state's. */
 function spriteBlendMotion(st: AnimatorState, blend: AnimatorBlend1D): AnimatorBlend1DMotion {
     return {
         kind: 'blend1d',
@@ -581,9 +536,8 @@ function spriteBlendMotion(st: AnimatorState, blend: AnimatorBlend1D): AnimatorB
 }
 
 /**
- * What `clip`, `blend` or `spine` mean as a {@link AnimatorMotion} — each is one
- * kind's own word for what `motion` says generally. Pure, so the migration and
- * the runtime's cache share one conversion rather than two that can drift.
+ * `clip`, `blend` or `spine` as a {@link AnimatorMotion}. The file migration and
+ * the runtime cache share this one conversion so they cannot drift.
  */
 export function legacyMotionOf(st: AnimatorState): AnimatorMotion | null {
     if (st.spine) return { kind: SPINE_MOTION, clip: st.spine.animation, loop: st.spine.loop };
@@ -593,10 +547,8 @@ export function legacyMotionOf(st: AnimatorState): AnimatorMotion | null {
 }
 
 /**
- * What a state plays. A file is normalized on load, so this converts only for a
- * controller built in code with the older fields — which nothing new writes, and
- * which stays readable rather than becoming a silent no-motion.
- * Null for a state with no motion of its own (a container).
+ * What a state plays; null for a container. Files are normalized on load, so
+ * this converts only a controller built in code with the older fields.
  */
 export function motionOf(st: AnimatorState): AnimatorMotion | null {
     if (st.motion) return st.motion;
@@ -608,7 +560,6 @@ export function motionOf(st: AnimatorState): AnimatorMotion | null {
     return motion;
 }
 
-/** Merge a controller's declared parameter defaults with per-entity overrides. */
 export function resolveParams(
     def: AnimatorControllerDef,
     overrides: ReadonlyMap<string, number | boolean>,
@@ -626,32 +577,25 @@ export function resolveParams(
 // Animator component
 // =============================================================================
 
-/** The fields of the `Animator` component, whose tier this shape carries.
- *  @beta */
+/** @beta */
 export interface AnimatorData {
-    /** Registered controller name (see AnimatorControllerAPI.registerController). */
     controller: string;
     /** The base layer's active state; empty until the first update seeds it. */
     currentState: string;
-    /** A `.esavatar` saying how THIS rig spells the joints the clips name. Empty
-     *  where the clips were authored against this rig and need no translation. */
+    /** A `.esavatar` saying how this rig spells the joints the clips name; empty needs no translation. */
     avatar: string;
-    /** The active state of each layer ABOVE the base one, by that layer's index
-     *  minus one — the base layer's is {@link currentState}, for the same reason
-     *  the base layer has no weight. */
+    /** Each layer above the base one, at its index minus one; the base layer's is {@link currentState}. */
     layerStates: string[];
     /**
-     * The entity whose children the clips pose, when the skeleton is not this
-     * entity's own: a character that carries its model as a child, set down and
-     * scaled where the model was imported. Every path a clip names is then found
-     * under it, and a root track is that entity's, stated in its axes and its
-     * units. Empty for a rig that hangs directly from the animator.
+     * The entity whose children the clips pose, when the model is a child of the
+     * animator. Clip paths are found under it, and a root track is stated in its
+     * axes and units. Empty poses the animator's own children.
      */
     rig?: Entity;
     enabled: boolean;
 }
 
-/** `v`, stated in `entity`'s own axes and units, as its parent sees it. */
+/** `v` in `entity`'s own axes and units, as its parent sees it. */
 function inFrameOf(world: World, entity: Entity, v: Vec3): Vec3 {
     if (!world.has(entity, Transform)) return v;
     const t = world.get(entity, Transform) as TransformData;
@@ -659,9 +603,8 @@ function inFrameOf(world: World, entity: Entity, v: Vec3): Vec3 {
 }
 
 /**
- * A state machine over clips: the controller decides which clip plays from the
- * parameters a game writes, so gameplay sets `speed` or fires a trigger rather
- * than naming a clip.
+ * A state machine over clips: gameplay sets parameters or fires triggers and the
+ * controller picks what plays.
  *
  * @beta
  */
@@ -686,15 +629,12 @@ export const Animator: ComponentDef<AnimatorData> = defineComponent('Animator', 
 });
 
 /**
- * Controllers a game registered in CODE by path, process-wide. Not where a
- * `.esanimator` lands — an asset belongs to the realm that loaded it, which is
- * why {@link AnimatorControllerAPI.getController} asks its own registrations,
- * then its realm, and only then here.
+ * Controllers registered in code by path, process-wide. A loaded `.esanimator`
+ * belongs to its realm instead, which {@link AnimatorControllerAPI.getController}
+ * asks first.
  */
 const animatorControllerStore = new Map<string, AnimatorControllerDef>();
 
-/** Register a controller under `key` (an asset path); the loader and any code
- *  path that keys by path share this store. */
 export function registerAnimatorController(key: string, def: AnimatorControllerDef): void {
     animatorControllerStore.set(key, def);
 }
@@ -703,7 +643,7 @@ export function getRegisteredAnimatorController(key: string): AnimatorController
     return animatorControllerStore.get(key);
 }
 
-/** Drop all path-registered controllers (tests / hot-reload). */
+/** For tests and hot reload. */
 export function clearAnimatorControllerStore(): void {
     animatorControllerStore.clear();
 }
@@ -713,10 +653,9 @@ export function clearAnimatorControllerStore(): void {
 // =============================================================================
 
 /**
- * Owns one App's animator-controller registry and per-entity parameter/trigger
- * values, evaluates each Animator's state machine, and drives the entity's
- * SpriteAnimator clip on state changes. Published as the {@link AnimatorController}
- * resource; read it as `app.getResource(AnimatorController)`.
+ * One App's controller registry and per-entity parameters and triggers; runs each
+ * Animator's state machine and plays its motions through the registered drivers.
+ * Published as the {@link AnimatorController} resource.
  */
 export class AnimatorControllerAPI {
     private assetControllers_: ((ref: string, entity?: Entity) => AnimatorControllerDef | undefined) | null = null;
@@ -729,19 +668,15 @@ export class AnimatorControllerAPI {
     private groundProbe_: GroundProbe | null = null;
 
     constructor() {
-        // The kinds the animation core itself can play. Everything else — a
-        // timeline, a spine track — is registered by the module that owns it,
-        // which is what keeps this file from importing them.
+        // Other kinds (timeline, spine) are registered by the module that owns them.
         this.motions_.register(SPRITE_MOTION, spriteMotionDriver);
         this.motions_.register('blend1d', blend1DMotionDriver);
         this.motions_.register('blend2d', blend2DMotionDriver);
     }
 
     /**
-     * Teach this animator a kind of motion. Called by the plugin that owns the
-     * kind (TimelinePlugin, SpinePlugin); a state naming an unregistered kind is
-     * inert rather than an error, since a scene may be authored against a module
-     * this build does not load.
+     * Called by the plugin that owns the kind. A state naming an unregistered kind
+     * is inert rather than an error: a scene may use a module this build lacks.
      */
     registerMotionDriver<M extends AnimatorMotion>(
         kind: M['kind'], driver: MotionDriver<M>,
@@ -749,31 +684,28 @@ export class AnimatorControllerAPI {
         this.motions_.register(kind, driver);
     }
 
-    /** Whether some driver can play `kind` here. */
     hasMotionDriver(kind: string): boolean {
         return this.motions_.has(kind);
     }
 
-    /** What foot-plant constraints ask about the ground; a physics plugin wires it. Without one they leave the clip's feet alone. */
+    /** Wired by a physics plugin; without one, foot-plant constraints leave the clip's feet alone. */
     setGroundProbe(probe: GroundProbe | null): void {
         this.groundProbe_ = probe;
     }
 
-    /** Inject the Spine driver (SpinePlugin wires SpineManager here). Optional —
-     *  without it, spine-targeting states are inert. */
+    /** Wired by SpinePlugin; without it, spine states are inert. */
     setSpineDriver(driver: SpineAnimationDriver | null): void {
         if (!driver) {
             this.motions_.unregister(SPINE_MOTION);
             return;
         }
         this.motions_.register<AnimatorClipMotion>(SPINE_MOTION, {
-            // On entry only: SpineManager owns track playback and mixing, and
-            // re-setting the animation every frame would restart it every frame.
+            // On entry only: re-setting the animation each frame would restart it.
             apply: (ctx: MotionContext, motion: AnimatorClipMotion, enter: boolean) => {
                 if (enter) driver.setAnimation(ctx.entity, motion.clip, motion.loop ?? true);
             },
-            // Track completion lives in SpineManager, which this seam does not
-            // read; an exit-time transition out of a spine state needs a condition.
+            // Completion lives in SpineManager, unread here; an exit-time transition
+            // out of a spine state needs a condition.
             isFinished: () => false,
         });
     }
@@ -789,27 +721,24 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * @internal Where a `.esanimator` comes from: this app's realm. Set by the
-     * animation plugin; without one only code registrations answer.
+     * @internal Where a `.esanimator` comes from: this app's realm. Without one
+     * only code registrations answer.
      */
     useAssetControllers(source: (ref: string, entity?: Entity) => AnimatorControllerDef | undefined): void {
         this.assetControllers_ = source;
     }
 
-    /** Where a `.esavatar` comes from. Same shape as the controller source, and
-     *  optional for the same reason: without one, every path resolves as itself. */
+    /** Where a `.esavatar` comes from; without one, every path resolves as itself. */
     useAssetAvatars(source: (ref: string, entity?: Entity) => AnimatorAvatar | undefined): void {
         this.assetAvatars_ = source;
     }
 
-    /** This rig's avatar, or null where its clips need no translating. */
     private avatarOf(ref: string | undefined, entity: Entity): AnimatorAvatar | null {
         return ref ? this.assetAvatars_?.(ref, entity) ?? null : null;
     }
 
     getController(name: string, entity?: Entity): AnimatorControllerDef | undefined {
-        // A code-registered name wins, then this realm's asset, then a
-        // controller registered by path through the module door.
+        // Code registration, then this realm's asset, then the process-wide store.
         return this.controllers.get(name)
             ?? this.assetControllers_?.(name, entity)
             ?? getRegisteredAnimatorController(name);
@@ -831,7 +760,7 @@ export class AnimatorControllerAPI {
 
     setTrigger(entity: Entity, name: string): void {
         this.triggerStore(entity).add(name);
-        // A press again restarts its buffer: it is the latest one that is being remembered.
+        // A repeated press restarts the buffer.
         this.triggerAges_.get(entity)?.delete(name);
     }
 
@@ -849,9 +778,9 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * What one animator was doing as of its last step, for an editor's debugger: the parameters it was set, and per
-     * layer the seconds into the current state's motion, one pass's length, and a crossfade under way. Null for an
-     * entity no animator has stepped. Which state it is in is the component's to say.
+     * One animator's parameters and per-layer playback as of its last step, for an
+     * editor's debugger; the active state is on the component. Null before the
+     * first step.
      */
     debugView(entity: Entity): AnimatorDebugView | null {
         const rt = this.runtimes_.get(entity);
@@ -870,7 +799,7 @@ export class AnimatorControllerAPI {
         };
     }
 
-    /** Drop an entity's parameter/trigger/playback state (wire to world.onDespawn). */
+    /** Wire to world.onDespawn. */
     removeEntity(entity: Entity): void {
         this.params.delete(entity);
         this.triggers.delete(entity);
@@ -893,14 +822,13 @@ export class AnimatorControllerAPI {
     // -- per-frame system -----------------------------------------------------
 
     /**
-     * `dt` seconds advance the animator's own clock, which is what a sampled
-     * motion is evaluated against and what a crossfade progresses on. `events`
-     * is where what the clips declared is posted; without one the animator still
-     * runs and simply says nothing, which is what a bare App is.
+     * `dt` advances the animator's own clock, which motions are sampled and
+     * crossfades progress on. Clip events go to `events`; without one they are
+     * dropped.
      */
     update(world: World, dt: number = 0, events?: AnimatorEventSink): void {
-        // Last update's windows are what this one's are told apart from; an entity
-        // this update does not step (disabled, removed, gone) has none afterwards.
+        // Last update's windows keep window ids stable; an entity not stepped this
+        // update has none afterwards.
         const before = this.windowsBefore_;
         this.windowsBefore_ = this.windows_;
         this.windows_ = before;
@@ -951,21 +879,19 @@ export class AnimatorControllerAPI {
                     || wrote;
             }
             if (count > 1) this.motions_.flushLayerDrives();
-            // Consumed after EVERY layer has been asked, not as each fires: one
-            // trigger is one event every layer is told about, so an attack both
-            // machines answer cannot depend on which was stepped first.
+            // Consumed after every layer has been asked, so a trigger two layers
+            // answer does not depend on which was stepped first.
             const triggers = this.triggers.get(entity);
             if (triggers) {
                 for (const t of this.spentTriggers_) triggers.delete(t);
                 if (triggers.size > 0) this.ageTriggers(entity, def, triggers, dt);
             }
-            // Restating the stack for THIS rig comes before the constraints:
-            // they measure where joints are, and this is what moves them.
+            // Retargeting comes before the constraints, which measure where joints are.
             if (wrote && rig && clips) {
                 rebasePose(rt.composed, entity, clips, rig, joints, world);
             }
-            // A transition by inertia starts from the pose the last frame ended with, before any constraint bent it:
-            // the constraints then fit the carried pose to the ground as they would any other.
+            // Inertia carries the last frame's pose from before any constraint bent it;
+            // the constraints then fit the carried pose like any other.
             if (wrote) {
                 const inertia = rt.inertia ??= { lastDt: 0 };
                 const starting = (rt.inertiaRequest ?? 0) > 0;
@@ -974,26 +900,22 @@ export class AnimatorControllerAPI {
                 applyInertia(inertia, rt.composed, dt, starting);
                 recordInertia(inertia, rt.composed, dt);
             }
-            // Constraints read the stack's answer and bend it, so they run
-            // between composing and writing — on the pose this frame stated,
-            // never on the world's record of the last one.
+            // Constraints bend this frame's composed pose, never the world's record of the last one.
             if (wrote && def.ik?.length) {
                 const ground = this.groundFor(rt, dt);
                 this.measureStride(world, entity, rt, ground, dt, strideEaseOf(def.ik));
                 // Measured in the rig's own space: with the model carried as a child, that is the child's.
                 solveAnimatorIK(world, rigRoot, rt.composed, def.ik, params, joints, ground);
             }
-            // One write for the whole stack: a layer states values, and what the
-            // entity ends up as is the stack's answer, not the topmost writer's.
+            // One write for the whole stack, not one per layer.
             if (wrote && storage.entities[entity] === actorKey) rt.composed.applyEvaluatedTo(world);
         }
     }
 
     /**
-     * Run one layer: its own clock, its own transitions, its own pose — laid over
-     * what the layers under it already put in `rt.composed`. Answers whether it
-     * left anything there, a layer driving a sprite sheet having written the
-     * entity directly instead.
+     * Run one layer's clock, transitions and pose over what the layers below put in
+     * `rt.composed`. Answers whether it left a pose there; a sprite sheet writes
+     * the entity directly instead.
      */
     private stepLayer(
         world: World, entity: Entity, a: AnimatorData, def: AnimatorControllerDef,
@@ -1003,8 +925,6 @@ export class AnimatorControllerAPI {
         const scope = animatorLayer(def, index);
         if (!scope || scope.states.length === 0) return false;
 
-        // Seed / repair the active state path. The path descends into a
-        // sub-machine's initial state when the entry point is a container.
         let fromPath = layerState(a, index);
         let resolved = resolveStatePath(scope, fromPath);
         if (!resolved) {
@@ -1017,13 +937,12 @@ export class AnimatorControllerAPI {
         const params = ctx.params;
         const triggerSet = this.triggers.get(entity);
         const lrt = rt.layers[index]!;
-        // Advance BEFORE asking whether the motion ran out: judging the clip
-        // on the previous frame's clock holds every exit-time transition one
-        // frame past the clip it was waiting for.
+        // Advance before asking whether the motion ran out, or every exit-time
+        // transition fires one frame late.
         const leafMotion = motionOf(leaf);
-        // A motion whose length moves while it plays (a blend whose weights shift) is played by PHASE: the clock is
-        // restated in the new length before it advances, so how far through its cycle the motion is stays where it
-        // was. Read at the old length, the same seconds would be another point of the cycle, and the legs would jump.
+        // A motion whose length changes while it plays (a blend whose weights shift)
+        // keeps its phase: the clock is rescaled to the new length before it
+        // advances, or the legs jump.
         const length = leafMotion !== null ? ctx.duration(leafMotion) : 0;
         if (lrt.span > 0 && length > 0 && length !== lrt.span) {
             const k = length / lrt.span;
@@ -1037,10 +956,9 @@ export class AnimatorControllerAPI {
             if (left > (leaf.distanceFloor ?? DISTANCE_MATCH_FLOOR)) {
                 const at = this.timeWithTravelLeft(world, entity, ctx, leafMotion, left);
                 if (at !== null) {
-                    // The first frame goes straight to its place: the run-up a stop clip begins with is not this
-                    // character's. After it the clip is held to at most a few times its own pace, because near the end
-                    // of its travel a root that has nearly stopped puts a sliver of distance a long way apart in time,
-                    // and the feet would jump across it.
+                    // The first frame jumps straight to its place. After that the pace is
+                    // capped: near the end a nearly stopped root puts a sliver of distance
+                    // far apart in time, and the feet would jump across it.
                     const first = lrt.prevTime <= 0;
                     const most = first ? Infinity : lrt.prevTime + dt * (leaf.distanceMaxPace ?? DISTANCE_MATCH_MAX_PACE);
                     lrt.time = Math.min(Math.max(lrt.prevTime, at), most);
@@ -1052,9 +970,8 @@ export class AnimatorControllerAPI {
         const clipFinished = fromPath === layerState(a, index) && leafMotion !== null
             && this.motionEnded(ctx, leafMotion, lrt.time);
 
-        // The windows the state being left holds over the stretch its clock just
-        // covered: a press buffered before the combo window opens is taken the
-        // frame it does, and the window being shorter than a frame does not lose it.
+        // Windows over the whole stretch the clock just covered, so one shorter
+        // than a frame is not lost.
         let sampled: Set<string> | undefined;
         const open = leafMotion ? () => {
             if (sampled) return sampled;
@@ -1073,8 +990,7 @@ export class AnimatorControllerAPI {
         for (const t of consumedTriggers) this.spentTriggers_.push(t);
 
         const target = nextPath ?? fromPath;
-        // Also true on the frame a layer is SEEDED, its recorded state being
-        // empty and the entry point what it is about to start playing.
+        // Also true on the frame a layer is seeded.
         const stateChanged = target !== layerState(a, index);
         if (stateChanged) {
             setLayerState(a, index, target);
@@ -1082,35 +998,29 @@ export class AnimatorControllerAPI {
         }
         const targetLeaf = nextPath ? leafStateOf(scope, target) : leaf;
         if (!targetLeaf) return false;
-        // Drive the active leaf every frame: a blend's selection can change as
-        // its parameter crosses a threshold without any state change. A driver
-        // is a no-op in steady state, which is what keeps that cheap.
+        // Driven every frame: a blend's selection changes without a state change.
+        // A driver is a no-op in steady state.
         const motion = targetLeaf === leaf ? leafMotion : motionOf(targetLeaf);
 
         if (stateChanged) {
-            // By inertia on the base layer: the state is cut to, and the stack's pose is carried into it after it is
-            // composed. A layer above composes over the base and is faded as it always was.
+            // Inertia applies to the base layer only: the state is cut to and the
+            // composed pose carried into it. Upper layers crossfade.
             const byInertia = index === 0 && nextPath !== null && fadeDuration > 0
                 && (blend ?? def.transitionBlend) === 'inertialize';
             this.beginState(lrt, leafMotion, leaf.rootMotion === true, motion, byInertia ? 0 : fadeDuration);
             if (byInertia) rt.inertiaRequest = fadeDuration;
         }
-        // Where the character GOES has one author. A layer states how it is
-        // posed; taking displacement from more than one would have two answers
-        // to a question the character controller asks once.
+        // Only the base layer moves the character; two layers would give two answers.
         const drivesRoot = index === 0 && targetLeaf.rootMotion === true;
-        // A layer at zero says nothing, a motion that WRITES the entity included:
-        // a sprite sheet switched by a silent layer is that layer speaking. Its
-        // machine still runs and still posts events — heard, not shown.
+        // A layer at weight zero writes nothing, sprite sheets included, but its
+        // machine still runs and posts events.
         const weight = index === 0 ? 1 : (def.layers![index - 1]!.weight ?? 1);
         const posed = motion !== null && weight > 0
             && this.poseLayer(world, ctx, lrt, motion, drivesRoot, stateChanged);
 
         if (posed) this.compose(world, ctx, def, index, rt, posed, motion!);
 
-        // What the state's own clock covered this frame. Empty on the frame it
-        // was entered, and closed there rather than half-open: an event
-        // authored at the very start of a clip happens on that frame or never.
+        // Closed on the frame the state is entered, so an event at time 0 fires.
         const span: MotionSpan = {
             from: lrt.prevTime, to: lrt.time, inclusiveStart: lrt.entered,
         };
@@ -1126,10 +1036,9 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * Put `pose` into the stack. The base layer states it outright; a layer over
-     * it leans the stack toward what it says, or adds what it says beyond its own
-     * rest pose — neither of which commutes, which is the whole difference
-     * between this and the pose mixer a crossfade uses.
+     * The base layer states `pose` outright; an upper layer overrides toward it or
+     * adds its offset from its own rest. Neither commutes, unlike the crossfade
+     * mixer.
      */
     private compose(
         world: World, ctx: MotionContext, def: AnimatorControllerDef, index: number,
@@ -1148,18 +1057,15 @@ export class AnimatorControllerAPI {
         }
         rt.rest.reset();
         ctx.extractRootMotion = false;
-        // The clip's own first frame is its rest: an additive clip says "from
-        // where this motion starts", so nothing else has to be authored for it.
+        // An additive clip's rest is its own first frame.
         if (ctx.sample(motion, 0, rt.rest)) {
             addPoseOver(rt.composed, pose, rt.rest, weight, world, reach);
         }
     }
 
     /**
-     * Post what the ACTIVE motion crossed. A motion being faded out states
-     * nothing: its clock is still running, so an attack cancelled into a dodge
-     * would go on landing its hit, and "how much of it is still on screen" is not
-     * an answer to whether it happened.
+     * Post the events the active motion crossed. A motion fading out posts none,
+     * or an attack cancelled into a dodge would still land its hit.
      */
     private emitEvents(
         ctx: MotionContext, entity: Entity,
@@ -1174,11 +1080,9 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * Record the windows the ACTIVE motion held open, by the same rule as its events:
-     * a motion being faded out holds none, so an attack cancelled into a dodge stops
-     * reaching at once. Each opening gets an id, kept while it stays open and new when
-     * it opens again, so two attacks back to back are two even where no frame passes
-     * between them - the state changing is an opening of its own.
+     * Record the windows the active motion holds open; a fading motion holds none.
+     * An id stays while a window stays open and is new each opening, a state
+     * change included, so back-to-back attacks are two.
      */
     private gatherWindows(
         ctx: MotionContext, entity: Entity, layer: number,
@@ -1204,8 +1108,7 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * The windows `entity`'s active motions held open in the last update, every
-     * layer's. Empty when none is, or the entity was not animated.
+     * Every layer's open windows on `entity` as of the last update.
      *
      * @experimental
      */
@@ -1213,7 +1116,7 @@ export class AnimatorControllerAPI {
         return this.windows_.get(entity) ?? NO_WINDOWS;
     }
 
-    /** The open window named `name` on `entity`, or null. @experimental */
+    /** @experimental */
     openWindow(entity: Entity, name: string): AnimatorWindow | null {
         const list = this.windows_.get(entity);
         if (!list) return null;
@@ -1222,10 +1125,8 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * State what the animation asks to move, for gameplay to hand on. World space,
-     * because a consumer wants "move me this way" rather than a vector in a frame
-     * it has to reconstruct; and paired with the seconds it covers, because the
-     * consumer usually steps on a different clock than this one.
+     * Publish the root-motion request in world space, paired with the seconds it
+     * covers because the consumer usually steps on another clock.
      */
     private publishRootMotion(
         world: World, entity: Entity, ctx: MotionContext,
@@ -1235,14 +1136,13 @@ export class AnimatorControllerAPI {
         const out = this.rootScratch_;
         const active = drivesRoot
             && (world.get(entity, AnimatorRootMotion) as AnimatorRootMotionData).enabled;
-        // A state that declares root motion whose clip states none asks to move
-        // nowhere — which is still the animation driving, not the stick.
+        // A root-motion state whose clip has no root track asks to stand still.
         const stated = active && motion !== null && ctx.rootDelta(motion, span, out);
         const local = stated ? out.position : ZERO_VEC;
         const turn = stated ? out.rotation : IDENTITY_QUAT;
-        // A root track is stated in the frame of the entity it is the root of: that entity's turn and its size both
-        // apply, so a model imported at a scale, or made larger in a scene, covers ground in proportion. With the
-        // rig carried as a child the track is the child's, and the character's own frame applies after it.
+        // A root track is in the frame of the entity it is the root of, scale
+        // included; with the rig carried as a child, the character's frame applies
+        // after the child's.
         let moved: Vec3 = local;
         const rigRoot = this.rigRootOf(world, entity, world.get(entity, Animator) as AnimatorData);
         if (stated) {
@@ -1252,8 +1152,7 @@ export class AnimatorControllerAPI {
 
         world.update(entity, AnimatorRootMotion, (data: AnimatorRootMotionData) => {
             data.active = active;
-            // Scaled, not the turn beside it: a taller rig covers more ground per
-            // step and turns by the same angle.
+            // A taller rig covers more ground per step but turns by the same angle.
             data.deltaPosition.x = moved.x * travel;
             data.deltaPosition.y = moved.y * travel;
             data.deltaPosition.z = moved.z * travel;
@@ -1266,9 +1165,9 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * How fast the base layer's motion travels, world units a second: its root track over this frame's span, read in
-     * the frame of the rig it is the root of and of the character carrying it. 0 for a motion that states none. Read
-     * whether or not anything moves the character by it: a stride warp compares it with how fast the character went.
+     * World units a second the base motion's root track travels this frame; 0
+     * without one. Read even when nothing moves the character by it, since a
+     * stride warp compares it with how fast the character went.
      */
     private travelSpeed(
         world: World, entity: Entity, ctx: MotionContext, motion: AnimatorMotion | null, span: MotionSpan,
@@ -1282,15 +1181,14 @@ export class AnimatorControllerAPI {
         if (rigRoot !== entity) moved = inFrameOf(world, rigRoot, moved);
         moved = inFrameOf(world, entity, moved);
         const ground = Math.hypot(moved.x, moved.z);
-        // Which way the motion goes, in the world: what an orientation warp turns the legs from.
         if (ground > 1e-9) rt.motionDirection = { x: moved.x / ground, z: moved.z / ground };
         return ground * travel / dt;
     }
 
     /**
-     * What a stride warp needs: how the speed the character went compares with the speed its motion travels, and which
-     * way over the ground it went. Measured from where the character was last frame, so it is what happened whoever
-     * moved it, and eased over a tenth of a second so one jolted frame does not throw the legs.
+     * Ratio of the character's ground speed to its motion's, and its heading, for
+     * stride and orientation warps. Measured from the last position whoever moved
+     * it, and eased so one jolted frame does not throw the legs.
      */
     private measureStride(
         world: World, entity: Entity, rt: AnimatorRuntime, ground: GroundContext, dt: number, ease: number,
@@ -1300,8 +1198,8 @@ export class AnimatorControllerAPI {
         const at = world.has(entity, Parent) ? t.worldPosition : t.position;
         const last = rt.lastAt;
         if (!last) { rt.lastAt = { x: at.x, z: at.z }; rt.sinceMoved = 0; return; }
-        // A character moved on the fixed step does not move on every frame of a display faster than the step: its speed
-        // is what it covered since it last moved, not this frame's nothing and the next frame's double.
+        // On a display faster than the fixed step the character does not move every
+        // frame: speed is distance since it last moved, not zero then double.
         const since = (rt.sinceMoved ?? 0) + dt;
         const dx = at.x - last.x, dz = at.z - last.z;
         let vx: number, vz: number;
@@ -1319,14 +1217,12 @@ export class AnimatorControllerAPI {
         }
         const went = Math.hypot(vx, vz);
         const goes = rt.motionSpeed ?? 0;
-        // A motion that travels nowhere has no stride to fit. One that does while the character comes to a halt has its
-        // strides drawn in all the way down, and not let back out to the clip's on the last frame it was moving: that
-        // throws the feet out and back in as it stops.
+        // A motion that travels nowhere has no stride to fit. While stopping, strides
+        // shrink all the way down rather than snapping back to the clip's.
         const wanted = goes > 1e-3 ? went / goes : 1;
         const was = ground.stride?.ratio ?? 1;
         const k = ease > 0 ? 1 - Math.exp(-dt / ease) : 1;
-        // How far the way it went is turned from the way its motion goes, about up: what an orientation warp turns the
-        // legs by. Nothing while either stands still.
+        // The angle about up between the heading and the motion's direction; 0 while either stands still.
         const from = rt.motionDirection;
         let turned = 0;
         if (from && goes > 1e-3 && went > 1e-3) {
@@ -1341,8 +1237,9 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * The time in `motion` at which its root track has `left` world units still to travel before its end, or null for
-     * a motion that travels nowhere. The travel left only falls as the motion plays, so halving the clip finds it.
+     * The time at which the root track has `left` world units still to travel;
+     * null for a motion that travels nowhere. Travel left only falls, so bisection
+     * finds it.
      */
     private timeWithTravelLeft(
         world: World, entity: Entity, ctx: MotionContext, motion: AnimatorMotion, left: number,
@@ -1369,16 +1266,14 @@ export class AnimatorControllerAPI {
         return 0.5 * (lo + hi);
     }
 
-    /** The entity a clip's paths start from: the rig the animator names, or the animator's own entity. */
     private rigRootOf(world: World, entity: Entity, data: AnimatorData): Entity {
         const rig = data.rig;
         return rig && world.has(rig, Transform) ? rig : entity;
     }
 
     /**
-     * Enter a state: the clock restarts, and the motion being left keeps running
-     * as the thing to fade out of. Only when BOTH can be sampled - a switched
-     * motion has no partial state to hold, so a fade over one would be a pause.
+     * The clock restarts and the motion being left keeps running to fade out of,
+     * only when both can be sampled: a fade over a switched motion would be a pause.
      */
     private beginState(
         rt: LayerRuntime,
@@ -1402,7 +1297,6 @@ export class AnimatorControllerAPI {
         rt.entered = true;
     }
 
-    /** Advance the state's clock, and the fade's if one is running. */
     private advance(rt: LayerRuntime, dt: number): void {
         rt.prevTime = rt.time;
         rt.entered = false;
@@ -1413,7 +1307,6 @@ export class AnimatorControllerAPI {
         if (rt.fadeElapsed >= rt.fadeDuration) rt.fadeFrom = null;
     }
 
-    /** This layer's mask against this rig, or null where it writes all of it. */
     private reachFor(
         world: World, entity: Entity, rt: LayerRuntime, mask: AnimatorMask | undefined,
         resolveJoint: JointResolver,
@@ -1425,10 +1318,8 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * What this layer's motion says, as a pose for the stack to compose — two
-     * composed here already when a fade is running, mixing being the operation
-     * that does not care which was sampled first. Null for a motion that can only
-     * be driven, a sprite sheet writing the entity itself and joining no stack.
+     * This layer's pose for the stack, already mixed when a fade runs. Null for a
+     * motion that can only be driven, such as a sprite sheet.
      */
     private poseLayer(
         world: World, ctx: MotionContext, rt: LayerRuntime,
@@ -1459,8 +1350,7 @@ export class AnimatorControllerAPI {
         return null;
     }
 
-    /** Whether a motion has run out. A clip whose length the driver states is
-     *  judged against our clock; anything else answers for itself. */
+    /** A motion with a stated length is judged against our clock; anything else answers for itself. */
     private motionEnded(ctx: MotionContext, motion: AnimatorMotion, time: number): boolean {
         if (ctx.loops(motion)) return false;
         const duration = ctx.duration(motion);
@@ -1471,11 +1361,6 @@ export class AnimatorControllerAPI {
         return this.motions_.driverFor(motion)?.sample !== undefined;
     }
 
-    /**
-     * This entity's clocks, grown to the controller it is now running. Grown and
-     * not rebuilt: a controller swapped for one with more layers keeps the base
-     * layer mid-clip, which is what the entity is visibly doing.
-     */
     private groundFor(rt: AnimatorRuntime, dt: number): GroundContext {
         const ground = rt.ground ??= { probe: null, dt: 0, memory: new Map() };
         ground.probe = this.groundProbe_;
@@ -1483,6 +1368,10 @@ export class AnimatorControllerAPI {
         return ground;
     }
 
+    /**
+     * Grown to the controller now running, not rebuilt, so a swap to one with more
+     * layers keeps the base layer mid-clip.
+     */
     private runtimeFor(entity: Entity, layers: number, storage: PoseStorage): AnimatorRuntime {
         let rt = this.runtimes_.get(entity);
         if (!rt) {
@@ -1502,9 +1391,8 @@ export class AnimatorControllerAPI {
     }
 
     /**
-     * Age the triggers still set after every layer was asked, and drop a buffered
-     * one past its buffer. After the layers, so a trigger is always asked at least
-     * once: a buffer of 0 is "this frame only", not "never".
+     * Drop buffered triggers past their buffer. Runs after the layers so a trigger
+     * is asked at least once: a buffer of 0 means this frame only.
      */
     private ageTriggers(entity: Entity, def: AnimatorControllerDef, triggers: Set<string>, dt: number): void {
         let ages = this.triggerAges_.get(entity);
@@ -1525,19 +1413,15 @@ export class AnimatorControllerAPI {
         }
     }
 
-    /** What this entity's layers used up this frame, spent once they have all
-     *  been asked. */
     private readonly spentTriggers_: string[] = [];
 
-    /** Reused across entities and frames: a steady animation states no events,
-     *  and an array per animated entity per frame would be the only allocation. */
+    /** Reused so a steady animation allocates nothing per frame. */
     private readonly eventScratch_: MotionEvent[] = [];
     private readonly windowScratch_: MotionWindow[] = [];
-    /** The window names a layer's leaf holds this frame, for its `window` conditions. */
     private readonly openNames_ = new Set<string>();
-    /** Seconds each still-set trigger has waited, for the ones whose parameter has a buffer. */
+    /** Seconds waited, for triggers whose parameter has a buffer. */
     private readonly triggerAges_ = new Map<Entity, Map<string, number>>();
-    /** This update's open windows by entity, and the last update's, swapped each update. */
+    /** Swapped each update. */
     private windows_ = new Map<Entity, AnimatorWindow[]>();
     private windowsBefore_ = new Map<Entity, AnimatorWindow[]>();
     private nextWindowId_ = 1;
@@ -1551,12 +1435,12 @@ export class AnimatorControllerAPI {
 }
 
 const ZERO_VEC = { x: 0, y: 0, z: 0 };
-/** Seconds a stride or orientation warp's measure eases over, where none says. */
+/** Default seconds a stride or orientation warp's measure eases over. */
 const STRIDE_EASE = 0.1;
-/** Seconds without moving after which a character is taken to be standing, not between two fixed steps. */
+/** Seconds without moving after which a character is standing, not between two fixed steps. */
 const STILL_AFTER = 0.1;
 
-/** The ease the controller's warps ask for: the first that states one. */
+/** The first warp's stated ease. */
 function strideEaseOf(ik: readonly AnimatorIK[] | undefined): number {
     for (const c of ik ?? []) {
         if ((c.kind === 'stride-warp' || c.kind === 'orientation-warp') && typeof c.ease === 'number') return Math.max(0, c.ease);
@@ -1568,46 +1452,36 @@ const DISTANCE_MATCH_FLOOR = 2;
 const DISTANCE_MATCH_MAX_PACE = 2.5;
 const IDENTITY_QUAT = { w: 1, x: 0, y: 0, z: 0 };
 
-/** One entity's playback state: transient, so it lives here and not on the
- *  component, which is what a scene saves and an inspector shows. */
+/** Transient per-entity playback state, kept off the component a scene saves. */
 interface AnimatorRuntime {
-    /** Where each planted foot had settled, for easing onto a new height. */
     ground?: GroundContext;
-    /** How fast the base layer's motion travels, world units a second, as of this frame. */
+    /** World units a second, as of this frame. */
     motionSpeed?: number;
-    /** What a transition by inertia carries from frame to frame. */
     inertia?: InertiaState;
-    /** Seconds a transition by inertia the base layer began this frame runs; 0 when none did. */
+    /** Seconds of the inertial transition the base layer began this frame; 0 when none. */
     inertiaRequest?: number;
-    /** Which way it travels over the ground, in the world; the last way it did while it stands. */
+    /** World ground direction; keeps the last one while standing. */
     motionDirection?: { x: number; z: number };
-    /** Where the character stood when it last moved, over the ground, the seconds since, and how fast it went then. */
+    /** Where the character last moved, the seconds since, and its velocity then. */
     lastAt?: { x: number; z: number };
     sinceMoved?: number;
     lastVelocity?: { x: number; z: number };
-    /** One per layer, the base layer at 0. */
     layers: LayerRuntime[];
-    /** What the whole stack came to, written to the world once. */
+    /** Written to the world once. */
     composed: Pose;
-    /** An additive layer's own resting pose, which is what its clip departs from. */
+    /** An additive layer's rest pose. */
     rest: Pose;
 }
 
-/** One layer's clock and the poses it composes from. */
 interface LayerRuntime {
-    /** Seconds the current state's motion has been playing. */
     time: number;
-    /** What {@link time} was before this frame's advance — the other end of the
-     *  window an event has to fall inside to have happened. */
+    /** {@link time} before this frame's advance; the start of the span events must fall in. */
     prevTime: number;
-    /** Whether this frame is the one the state was entered on. */
     entered: boolean;
-    /** How long one pass of the current state's motion was when {@link time} was last advanced; 0 before it first is. */
+    /** One pass's length at the last advance; 0 before the first. */
     span: number;
-    /** The motion being faded out, or null when nothing is. */
     fadeFrom: AnimatorMotion | null;
-    /** Whether the state being faded out was itself driving the character, so its
-     *  pose is sampled the way it was while it was the active one. */
+    /** Whether the faded-out state drove the root, so it is sampled as it was while active. */
     fadeFromRoot: boolean;
     fadeFromTime: number;
     fadeElapsed: number;
@@ -1615,36 +1489,27 @@ interface LayerRuntime {
     poseFrom: Pose;
     poseTo: Pose;
     mixed: Pose;
-    /** The two-slot list a crossfade mixes from. Owned rather than borrowed: a
-     *  layer fades once per frame and never inside itself, which is exactly the
-     *  case the pools exist for and this is not. */
     fade: [WeightedPose, WeightedPose];
-    /** This layer's mask, resolved against the rig it is running on. */
+    /** The mask resolved against this rig. */
     reach?: MaskReach;
 }
 
 /** One animator's playback as {@link AnimatorControllerAPI.debugView} reads it. */
 export interface AnimatorDebugView {
-    /** The parameters set on it; one never set holds the controller's default. */
+    /** Only those set on the entity; the rest hold the controller's default. */
     params: Record<string, number | boolean>;
-    /** One per layer, the base layer first. */
     layers: {
-        /** Seconds the current state's motion has played. */
         time: number;
-        /** Seconds one pass of it lasts; 0 before it is known. */
+        /** Seconds one pass lasts; 0 before it is known. */
         span: number;
-        /** A crossfade into the current state still under way. */
         fade?: { elapsed: number; duration: number };
     }[];
-    /** A transition by inertia on the base layer still under way. */
+    /** An inertial transition on the base layer still under way. */
     inertia?: { elapsed: number; duration: number };
 }
 
 const EMPTY_PARAMS: ReadonlyMap<string, number | boolean> = new Map();
 const EMPTY_TRIGGERS: ReadonlySet<string> = new Set();
 
-/**
- * Per-App animator resource (controller registry + per-entity parameters),
- * published by `AnimationPlugin`. Read as `app.getResource(AnimatorController)`.
- */
+/** Per-App animator resource, published by `AnimationPlugin`. */
 export const AnimatorController = defineResource<AnimatorControllerAPI>(null!, 'AnimatorController');

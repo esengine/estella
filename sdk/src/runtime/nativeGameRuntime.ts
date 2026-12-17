@@ -2,17 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    nativeGameRuntime.ts
- * @brief   Boot an exported project on the native (embedded-Dawn) host — the
- *          native sibling of initWeChatRuntime / the web game host.
- * @details The native app ships this runtime inside the host binary, so an export
- *          is content only: cooked assets, the addressable manifest, the scenes
- *          and `game.config.json`. Everything arrives through the host's
- *          `NativeBridge` (packaged files), and rendering belongs to the native
- *          C++ core — there is no wasm module and no canvas here.
+ * @brief   Boot an exported project on the native (embedded-Dawn) host.
  *
- *          The host drives the frame: call {@link initNativeGame} once, then
- *          `app.tick(dt)` per frame (the returned handle tolerates being ticked
- *          before the async boot settles).
+ * The host binary carries this runtime, so an export is content only. Files arrive
+ * through the host's `NativeBridge` and the native C++ core renders: there is no
+ * wasm module and no canvas. The host calls {@link initNativeGame} once, then ticks the app.
  */
 
 import { startDebugChannel } from './debugChannelHook';
@@ -50,18 +44,14 @@ export interface NativeGame {
     config: PackagedGameConfig;
 }
 
-/**
- * Boot the exported project: read the config + manifest off the device, index
- * the assets, register every shipped scene and load the entry one.
- */
 export function initNativeGame(options: NativeGameOptions): Promise<NativeGame> {
     return runGameStartup(startup => bootNativeGame(options, startup));
 }
 
 async function bootNativeGame(options: NativeGameOptions, startup: GameStartup): Promise<NativeGame> {
     const { bridge, scope, width, height } = options;
-    // Read before the app is made, as a web host does: shaders compile against what it declares. The file comes through the platform, so
-    // that goes in first.
+    // The config is read before the app is made because shaders compile against what it declares; it is read
+    // through the platform, so the platform goes in first.
     installNativePlatform(bridge);
     const config = JSON.parse(
         await platformReadTextFile(options.configPath ?? 'game.config.json'),
@@ -86,8 +76,7 @@ async function bootNativeGame(options: NativeGameOptions, startup: GameStartup):
         persistUpdateKey: config.hotUpdate?.persistUpdateKey,
         ...selection,
         aspectRatio: height > 0 ? width / height : undefined,
-        // The projection, not a hand-written list: a host that names the fields it
-        // knows about is a host the next field never reaches.
+        // Spread the projection rather than listing fields, so a new config field reaches every host.
         ...packagedRuntimeInit(config),
     });
     if (config.quality?.asyncShaderCompile && config.quality.prewarmShaders && options.setStartupCover) {

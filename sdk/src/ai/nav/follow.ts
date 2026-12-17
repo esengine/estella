@@ -8,15 +8,9 @@
 import type { Vec3 } from '../../types';
 
 /**
- * Advance `pos` up to `distance` pixels along the waypoint chain starting at
- * `startIndex`, snapping onto each reached waypoint so a single frame can cross
- * several. Mutates `pos` in place. Returns the new waypoint index — a value
- * `>= waypoints.length` means the end was reached.
- *
- * The walk is three-dimensional: a route over sloped ground is longer than its
- * shadow, and spending the frame's budget on the shadow walks an agent up a hill
- * faster than it walks along the flat. On a flat grid every waypoint shares one
- * third axis and the arithmetic is what it always was.
+ * Moves `pos` in place up to `distance` along the waypoints, snapping onto each one reached so a frame can cross
+ * several. Returns the new index; `>= waypoints.length` means the end was reached. The walk is 3D, so a slope costs
+ * its true length rather than its shadow's.
  */
 export function advanceAlongPath(
     pos: Vec3,
@@ -33,7 +27,6 @@ export function advanceAlongPath(
         const dz = wp.z - pos.z;
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (dist === 0) {
-            // Already on this waypoint; step to the next without consuming budget.
             index++;
             continue;
         }

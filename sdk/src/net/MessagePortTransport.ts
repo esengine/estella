@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    MessagePortTransport.ts
- * @brief   NetTransport over a MessagePort — replication between same-machine
- *          realms (editor multiplayer preview across play iframes, web
- *          workers) with no socket. Structured clone carries both wire planes
- *          (JSON strings and ArrayBuffer frames) natively, and a port queues
- *          messages until the other end attaches, so wiring order is free.
+ * @brief   NetTransport over a MessagePort, for same-machine realms (play iframes, workers).
+ *
+ * Structured clone carries both wire planes (JSON strings and ArrayBuffer
+ * frames), and a port queues messages until the other end attaches, so wiring
+ * order is free.
  */
 import { Emitter } from '../ecs/emitter';
 import type { ReliableOrderedTransport } from './NetChannel';

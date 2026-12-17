@@ -5,27 +5,17 @@
  * @brief   Solid voxel heightfield — the first step of turning triangles into a
  *          navigation mesh.
  *
- * Every column of the world holds a list of the SOLID intervals in it, so a
- * bridge and the road under it are two entries rather than whichever a ray met
- * first. That is the whole reason the navmesh pipeline starts with voxels: a
- * heightfield with one surface per column cannot describe a world with two.
- *
- * Triangles are clipped into the columns they cross rather than sampled, so a
- * floor tilted between two cells still fills both. The rasteriser is Recast's,
- * which is the shape this problem has had a standard answer for since 2009.
- *
- * All lengths here are WORLD pixels; heights are stored as voxel indices off
- * `min.y`, which is what keeps a span an integer pair rather than two floats.
+ * Each column lists its solid intervals, so a bridge and the road under it are two entries. Triangles are clipped
+ * into the columns they cross rather than sampled. Lengths are world units; heights are voxel indices off `min.y`.
  */
 
 import type { Vec3 } from '../../../types';
 
-/** Not walkable — either never was, or a filter took it away. */
+/** Never walkable, or a filter took it away. */
 export const NAV_AREA_NULL = 0;
-/** Ground an agent can stand on. */
 export const NAV_AREA_WALKABLE = 1;
 
-/** The tallest a span may reach, in voxels. */
+/** Voxels. */
 export const NAV_SPAN_MAX_HEIGHT = 0xffff;
 
 /** One solid interval in a column: voxels `[smin, smax)` are inside geometry. */
@@ -36,8 +26,7 @@ export interface NavSpan {
     next: NavSpan | null;
 }
 
-/** How many columns a box of world covers at this resolution. Its own function
- *  because a caller has to be able to ask before committing to the memory. */
+/** Separate so a caller can ask before committing to the memory. */
 export function heightfieldColumns(
     min: Vec3, max: Vec3, cellSize: number,
 ): { width: number; depth: number } {
@@ -48,15 +37,14 @@ export function heightfieldColumns(
 }
 
 export class NavHeightfield {
-    /** Columns along world x. */
+    /** Columns along world x; `depth` runs along z. */
     readonly width: number;
-    /** Columns along world z. */
     readonly depth: number;
     readonly min: Vec3;
     readonly max: Vec3;
     readonly cellSize: number;
     readonly cellHeight: number;
-    /** Column-major-free: `x + z * width`, lowest span first. */
+    /** Indexed `x + z * width`, lowest span first. */
     readonly spans: (NavSpan | null)[];
 
     constructor(min: Vec3, max: Vec3, cellSize: number, cellHeight: number) {
@@ -72,10 +60,8 @@ export class NavHeightfield {
 }
 
 /**
- * Add a solid interval to a column, merging it into whatever it touches: two
- * spans that overlap ARE one solid thing. `mergeThreshold` is how close two tops
- * have to be for the more walkable area to win, so a thin slab laid on a wall
- * keeps its own.
+ * Merges the interval into whatever it touches. `mergeThreshold` is how close two tops must be for the more
+ * walkable area to win, so a thin slab laid on a wall keeps its own.
  */
 export function addSpan(
     hf: NavHeightfield, x: number, z: number,
@@ -113,14 +99,9 @@ export function addSpan(
 /** Scratch for the clipper: four polygons of at most seven vertices. */
 const CLIP_BUF = new Float32Array(7 * 3 * 4);
 
-/** Where {@link dividePoly} reports the two vertex counts it produced. */
 const DIVIDE_OUT = new Int32Array(2);
 
-/**
- * Split a polygon by the plane `axis = value` into the part on the near side
- * (`out1`, where `coord <= value`) and the part beyond it (`out2`), reporting
- * their vertex counts in {@link DIVIDE_OUT}.
- */
+/** Splits by the plane `axis = value`: `out1` is where `coord <= value`. Vertex counts go to {@link DIVIDE_OUT}. */
 function dividePoly(
     buf: Float32Array, inOff: number, nin: number,
     out1: number, out2: number, value: number, axis: number,
@@ -165,15 +146,7 @@ function dividePoly(
 
 const DIVIDE_D = new Float32Array(12);
 
-/**
- * Rasterise world-space triangles into solid spans. A triangle whose normal
- * leans further from level than `walkableSlopeCos` allows is still solid — it is
- * simply not ground, which is how a wall comes to block a route rather than
- * disappear from it.
- *
- * @param verts   `vertexCount * 3` world-space floats.
- * @param indices Three per triangle.
- */
+/** A triangle too steep for `walkableSlopeCos` is still solid, just not ground, so a wall blocks a route. */
 export function rasterizeTriangles(
     hf: NavHeightfield, verts: Float32Array, indices: ArrayLike<number>,
     walkableSlopeCos: number, mergeThreshold: number,
@@ -187,7 +160,6 @@ export function rasterizeTriangles(
     }
 }
 
-/** Walkable when the triangle's own normal leans no further than allowed. */
 function triangleArea(
     verts: Float32Array, a: number, b: number, c: number, walkableSlopeCos: number,
 ): number {
@@ -248,8 +220,7 @@ function rasterizeTriangle(
         dividePoly(buf, inOff, nvIn, rowOff, p1, cz + cs, 2);
         const nvRow = DIVIDE_OUT[0]!;
         nvIn = DIVIDE_OUT[1]!;
-        // What is left of the triangle rasterises in later rows; swap so the
-        // remainder becomes the input and the buffer we just read is free.
+        // The remainder becomes the next row's input.
         const swap = inOff; inOff = p1; p1 = swap;
         if (nvRow < 3 || z < 0) continue;
 
@@ -297,11 +268,7 @@ function clampInt(v: number, lo: number, hi: number): number {
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-/**
- * A solid span low enough to step onto becomes ground. Without this a kerb, a
- * doorstep or the lip of a ramp reads as an obstacle standing on the floor, and
- * every one of them cuts the walkable world in half.
- */
+/** A solid span low enough to step onto becomes ground, or every kerb would cut the walkable world in half. */
 export function filterLowHangingWalkableObstacles(hf: NavHeightfield, walkableClimb: number): void {
     for (let i = 0; i < hf.spans.length; i++) {
         let prev: NavSpan | null = null;
@@ -320,12 +287,7 @@ export function filterLowHangingWalkableObstacles(hf: NavHeightfield, walkableCl
     }
 }
 
-/**
- * Ground on the edge of a drop is not ground. An agent standing there is half
- * over the fall, and a route planned across it walks off — so the last row of
- * cells before a ledge stops being walkable, which is also what keeps the top of
- * a wall from connecting to the floor beside it.
- */
+/** Ground on the edge of a drop stops being walkable, which also keeps a wall top from joining the floor beside it. */
 export function filterLedgeSpans(
     hf: NavHeightfield, walkableHeight: number, walkableClimb: number,
 ): void {
@@ -353,8 +315,7 @@ export function filterLedgeSpans(
                         continue;
                     }
                     let ns = spans[nx + nz * w] ?? null;
-                    // The gap under the neighbour's lowest span: the floor there
-                    // is the bottom of the world, not the span above it.
+                    // Under the neighbour's lowest span the floor is the bottom of the world.
                     if (lowestStep - bot < lowestStep && Math.min(top, ns?.smin ?? NAV_SPAN_MAX_HEIGHT)
                         - Math.max(bot, lowestStep) > walkableHeight) {
                         s.area = NAV_AREA_NULL;
@@ -381,7 +342,6 @@ export function filterLedgeSpans(
     }
 }
 
-/** Ground with less headroom than the agent is tall is a crawlspace, not floor. */
 export function filterWalkableLowHeightSpans(hf: NavHeightfield, walkableHeight: number): void {
     for (let i = 0; i < hf.spans.length; i++) {
         for (let s = hf.spans[i] ?? null; s; s = s.next) {
@@ -391,7 +351,6 @@ export function filterWalkableLowHeightSpans(hf: NavHeightfield, walkableHeight:
     }
 }
 
-/** Neighbour offsets, indexed by direction: 0 = -x, 1 = +z, 2 = +x, 3 = -z.
- *  Every walk over the field turns with `(dir + 1) & 3`, so the order matters. */
+/** 0 = -x, 1 = +z, 2 = +x, 3 = -z. Walks turn with `(dir + 1) & 3`, so the order matters. */
 export const DIR_X = [-1, 0, 1, 0] as const;
 export const DIR_Z = [0, 1, 0, -1] as const;

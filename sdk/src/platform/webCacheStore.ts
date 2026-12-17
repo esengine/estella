@@ -4,9 +4,9 @@
  * @file    webCacheStore.ts
  * @brief   The browser's content cache: files by name in IndexedDB, behind the platform's cache-file methods.
  *
- * @details The content cache holds bytes that never go stale (a key says what the bytes are). A browser keeps what a page
- *          downloads itself, but not what the page makes: a texture drawn from its recipe is made again every visit unless it is
- *          kept here. Entries are stored under the cache's own file names (cacheEntryName), with the time each was last read.
+ *
+ * The HTTP cache keeps downloads but not what a page makes (a texture from its recipe),
+ * so those are kept here, with each entry's last read time.
  */
 
 const DATABASE = 'estella-content-cache';
@@ -16,7 +16,7 @@ interface Stored { bytes: ArrayBuffer; size: number; lastAccess: number }
 
 let opening: Promise<IDBDatabase> | null = null;
 
-/** Whether this browser has a store at all (a worker-less or storage-less realm has none). */
+/** A storage-less realm has none. */
 export function webCacheAvailable(): boolean {
     return typeof indexedDB !== 'undefined';
 }

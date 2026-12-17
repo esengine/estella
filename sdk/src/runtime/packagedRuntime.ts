@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    packagedRuntime.ts
- * @brief   The asset assembly every PACKAGED realm shares — a WeChat mini-game,
- *          a native app: realms that ship cooked content beside the runtime and
- *          read it off the device rather than over HTTP.
- * @details The addressable manifest is the single source: it resolves a ref to a
- *          staged path, and its atlas metadata builds the catalog the loaders
- *          consult for their inner text refs (a material's shader). Everything
- *          here is DOM-free and transport-free — the platform layer decides how
- *          the bytes arrive, so the same code serves both realms.
+ * @brief   The asset assembly every packaged realm (mini-game, native, cooked web) shares, plus `game.config.json`.
+ *
+ * The addressable manifest resolves refs to staged paths and builds the catalog. The code is
+ * DOM-free and transport-free; the platform layer decides how bytes arrive.
  */
 
 import type { QualityConfig } from '../render/quality';
@@ -40,11 +36,7 @@ interface PackagedProjectSettings extends Omit<RuntimeProjectSettings, 'uiThemeO
     uiThemeColors?: Record<string, string>;
 }
 
-/**
- * `game.config.json` — what an export bakes about the project, and the contract
- * between the export pipeline that writes it and every runtime that reads it.
- * One declaration so the two sides cannot drift.
- */
+/** `game.config.json`: the contract between the export that writes it and every runtime that reads it. */
 export interface PackagedGameConfig extends PackagedProjectSettings {
     /** External Web distribution SDK selected by this export. */
     webChannel?: 'poki' | 'crazygames' | 'youtube';
@@ -59,17 +51,11 @@ export interface PackagedGameConfig extends PackagedProjectSettings {
     entryScene: string;
     /** Every switchable scene (SceneManager name + cooked path); includes the entry. */
     scenes?: Array<{ name: string; path: string }>;
-    /**
-     * Scenes the cook cut into cells, each with the manifest describing them.
-     * Deliberately not in `scenes`: a cell is content residency brings in, not a
-     * place a game switches to.
-     */
+    /** Scenes the cook cut into cells, with their manifests; not in `scenes`, since a game never switches to a cell. */
     worlds?: Array<{ scene: string; manifest: string }>;
     /**
-     * The project's own bundled code, as a payload-relative file name. Absent
-     * means this build has none — which is how a host tells "no project script"
-     * from "the project script failed to load". Guessing between those with a
-     * catch runs the empty world and calls it a success.
+     * The project's bundled code, payload-relative. Absent means none, which is how a host tells "no
+     * project script" from "the project script failed to load".
      */
     scripts?: string;
     /** Bitmask of render layers (0..31) that y-sort within the layer. */
@@ -80,8 +66,7 @@ export interface PackagedGameConfig extends PackagedProjectSettings {
     colorSpace?: 'gamma' | 'linear';
     /** The curve the frame applies on the way to the display; absent = none. */
     outputTransform?: 'none' | 'aces' | 'neutral';
-    /** Scene-target multisampling the project asked for; absent ⇒ 4. Clamped by
-     *  the device, which answers capability and never policy. */
+    /** Scene-target multisampling; absent ⇒ 4. The device clamps it to its capability. */
     msaaSamples?: number;
     /** The compute skin cache; absent ⇒ on, every mesh, 128 MB. */
     asyncCompute?: boolean;
@@ -91,46 +76,29 @@ export interface PackagedGameConfig extends PackagedProjectSettings {
      *  'webgpu' falls back where the machine cannot serve one. */
     renderBackend?: 'webgl2' | 'webgpu';
     threadedRendering?: boolean;
-    /** Offer immersive VR (WebXR): the page shows an Enter VR button where the browser can present, and draws with the
-     *  WebGL2 renderer on its own thread, which is the one a headset's layer takes. */
+    /** Offer WebXR VR: an Enter VR button where the browser can present, drawn by the WebGL2 renderer a headset layer takes. */
     vr?: boolean;
-    /** Project camera fit (design resolution + scale mode) — letterboxes the main
-     *  camera without a UI Canvas; absent = no fit. */
+    /** Design resolution and scale mode that letterbox the main camera without a UI Canvas; absent = no fit. */
     screenFit?: { designWidth: number; designHeight: number; scaleMode: number; matchWidthOrHeight: number };
-    /** The Steam application id, when this build ships to Steam. Its presence is
-     *  what makes the runtime try to bring a Steam client up at all. */
+    /** Its presence makes the runtime try to bring up a Steam client. */
     steamAppId?: number;
-    /**
-     * The engine binary's size as it arrives in the page, decompressed. A host
-     * that compresses states a Content-Length for fewer bytes than a download
-     * counts, so the boot bar measures against this instead.
-     */
+    /** The engine binary's decompressed size, for the boot bar: a compressing host's Content-Length undercounts. */
     engineBytes?: number;
     /** The package carries the engine built as plain JavaScript (wasm/esengine.asm.js),
      *  which the page loads where there is no WebAssembly. */
     engineJs?: boolean;
-    /** Hot-update delivery: the CDN root `remote`-group assets resolve against +
-     *  the storage key an applied update persists under (both optional). */
+    /** The CDN root `remote`-group assets resolve against, and the storage key an applied update persists under. */
     hotUpdate?: { remoteRoot?: string; persistUpdateKey?: string };
     /**
-     * Optional native modules this project supplied itself, staged beside the
-     * engine's own (see `.esengine/modules/<id>/`).
-     *
-     * The declaration ships rather than being discovered, because discovery is not
-     * possible where it matters: a mini-game cannot list a directory and a
-     * playable has no directory at all. The export knows what it staged, so it
-     * says so, and every transport resolves these ids exactly like a built-in.
+     * Project-supplied native modules (`.esengine/modules/<id>/`) the export staged. Declared, since a mini-game
+     * cannot list a directory and a playable has none; every transport resolves them like built-ins.
      */
     sideModules?: Array<{ id: string; file: string; globalName?: string }>;
-    /**
-     * Package-relative paths to the compiled systems and their common ABI manifest.
-     * Present when the build compiled at least one system.
-     */
+    /** Package-relative paths to the compiled systems and their ABI manifest, when any were compiled. */
     aot?: AotModuleConfig;
-    /** Where the editor that made this development build listens for it. Never
-     *  written by a shipping export. */
+    /** Where the editor that made this development build listens. Never written by a shipping export. */
     debugChannel?: DebugChannelConfig;
-    /** The models this package carries as recipes to bake where it loads: the file listing them, and the worker script that bakes one. */
+    /** Models shipped as recipes to bake on load: the file listing them, and the worker script that bakes one. */
     modelBakes?: { recipes: string; worker: string };
 }
 
@@ -138,37 +106,23 @@ export interface PackagedGameConfig extends PackagedProjectSettings {
 export interface PackagedAssetIndex {
     manifest: AddressableManifest;
     model: ManifestModel;
-    /** Logical → staged mapping for the loaders' inner refs; absent when the
-     *  build stages assets under their logical paths (nothing to remap). */
+    /** Logical → staged mapping for loaders' inner refs; absent when assets are staged under logical paths. */
     catalog?: Catalog;
     /** Resolve any ref spelling (`@uuid:`, logical, "/"-rooted) to a staged path. */
     resolvePath(ref: string): string;
-    /** The asset's LOGICAL source path for any ref spelling (including its own staged
-     *  path), or null when unknown — recovers the authored directory a
-     *  content-addressed rename hid. */
+    /** The logical source path for any ref spelling, staged path included; recovers the directory a content-addressed rename hid. */
     addressOf(ref: string): string | null;
-    /** Every staged asset path — content-driven discovery (locale tables). */
+    /** Every staged asset path, for content-driven discovery (locale tables). */
     assetPaths(): string[];
     /** How a texture is sampled and 9-sliced, for any ref spelling. */
     textureImport(ref: string): ParsedTextureImportSettings | undefined;
-    /** The culling contract shipped for a spine PAIR, for any ref spelling. */
+    /** The culling bound shipped for a skeleton-atlas pair, for any ref spelling. */
     spineCulling(skeleton: string, atlas: string): SpineCullingRect | undefined;
 }
 
 /**
- * Build the catalog from an addressable manifest. Content-addressed packs rename
- * physical files, so assets carrying an `address` (their logical source path) get
- * a catalog buildPath. Atlas-packed frames additionally register frame/uv, keyed
- * by every ref spelling a scene can use.
- */
-/**
- * Register the project modules this build staged, so `sideModules.acquire(id)`
- * resolves them the way it resolves the engine's own.
- *
- * Every realm calls this after reading its config and before anything acquires —
- * one line each rather than one clever shared boot, because the four realms do
- * not share a boot: the web fetches its config, native reads it off disk, a
- * mini-game requires it, and a playable has it inlined.
+ * Registers the project modules this build staged so `sideModules.acquire(id)` resolves them. Each realm calls it
+ * after reading its config and before anything acquires; the realms read config too differently to share a boot.
  */
 export function registerPackagedSideModules(config: Pick<PackagedGameConfig, 'sideModules'>): void {
     for (const m of config.sideModules ?? []) {
@@ -178,20 +132,8 @@ export function registerPackagedSideModules(config: Pick<PackagedGameConfig, 'si
 }
 
 /**
- * The app options a packaged config declares — everything an App must be built
- * WITH (shaders compile against the colour space; the layer masks are renderer
- * state set before the first frame).
- *
- * Every host projected these by hand and each list was a chance to miss one: the
- * web host was still building its App without the 2.5D depth mask after the
- * export had started shipping it, so a shipped game could carry the setting and
- * ignore it. One projection, so a field added to the config reaches every realm
- * that spreads it.
- */
-/**
- * The attributes every host creates the engine's WebGL2 context with. WebGL
- * gives no stencil buffer unless asked, and sprite masks draw through one.
- * `preserveDrawingBuffer` is for a harness that reads a composited frame back.
+ * The attributes every host creates the engine's WebGL2 context with. Stencil is requested because
+ * sprite masks need it; `preserveDrawingBuffer` is for a harness that reads a frame back.
  */
 export function glContextAttributes(preserveDrawingBuffer = false): WebGLContextAttributes {
     return {
@@ -204,6 +146,10 @@ export function glContextAttributes(preserveDrawingBuffer = false): WebGLContext
     };
 }
 
+/**
+ * The options an App must be built with (shaders compile against the colour space; layer masks are set before
+ * the first frame). Hosts spread this one projection so a new config field reaches every realm.
+ */
 export function packagedAppOptions(
     config: Pick<PackagedGameConfig,
         'ySortLayers' | 'depthLayers' | 'colorSpace' | 'outputTransform' | 'screenFit'
@@ -217,8 +163,6 @@ export function packagedAppOptions(
     asyncCompute?: boolean;
     skinCache?: SkinCacheConfig;
     quality?: QualityConfig;
-    /** GPU backend the build asks for; absent ⇒ WebGL2. A request for
-     *  'webgpu' falls back where the machine cannot serve one. */
     renderBackend?: 'webgl2' | 'webgpu';
     screenFit?: PackagedGameConfig['screenFit'];
 } {
@@ -245,9 +189,8 @@ export function applyPackagedRenderDemand(app: App, config: Pick<PackagedGameCon
 }
 
 /**
- * @experimental What a host does between its first scene and its loop: draw out of sight until the shaders are compiled when the
- * package asks for that, then apply its frame policy. Editor Play runs this too, so a game that only animates while it keeps asking
- * for frames stops in Play as it stops in the build. Hosts that cover the canvas while warming wrap the warm-up themselves.
+ * @experimental Runs between the first scene and the loop: an optional hidden shader warm-up, then the frame policy.
+ * Editor Play runs it too, so on-demand rendering behaves as in the build. Hosts that cover the canvas wrap the warm-up themselves.
  */
 export async function startPackagedRendering(
     app: App, config: Pick<PackagedGameConfig, 'quality'>, tag: string,
@@ -264,11 +207,7 @@ export async function startPackagedRendering(
     applyPackagedRenderDemand(app, config);
 }
 
-/**
- * The {@link initRuntime} arguments a packaged config declares — everything
- * applied to a LIVE app rather than baked into its construction. The twin of
- * {@link packagedAppOptions}; between them a host names the config once.
- */
+/** The {@link initRuntime} arguments a packaged config declares, applied to a live app; the twin of {@link packagedAppOptions}. */
 export function packagedRuntimeInit(
     config: PackagedProjectSettings & PackagedBootFields,
 ): RuntimeProjectSettings & PackagedBootFields {
@@ -277,12 +216,8 @@ export function packagedRuntimeInit(
         uiTheme: config.uiTheme,
         uiThemeOverrides: parseThemeOverrides(config.uiThemeColors),
         steamAppId: config.steamAppId,
-        // Also here, not only in packagedAppOptions: the camera fit is baked into
-        // the app's construction, but the WINDOW is sized on a live one.
+        // Also in packagedAppOptions: the camera fit is construction state, but the window is sized on a live app.
         screenFit: config.screenFit,
-        // Here rather than per host: a host that names the fields it knows about
-        // is a host the next one never reaches, and this one reached none of the
-        // native road until it was asked for by hand.
         aot: config.aot,
         debugChannel: config.debugChannel,
     };
@@ -292,6 +227,10 @@ export function catalogFromManifest(manifest: AddressableManifest): Catalog | un
     return catalogForModel(ManifestModel.fromJson(manifest));
 }
 
+/**
+ * Assets with an `address` get a catalog buildPath, since content-addressed packs rename files. Atlas-packed
+ * frames also register frame/uv under every ref spelling a scene can use.
+ */
 export function catalogForModel(model: ManifestModel): Catalog | undefined {
     const entries: Record<string, CatalogEntry> = Object.create(null);
     let tagged = false;
@@ -369,24 +308,14 @@ export function indexPackagedManifest(manifest: AddressableManifest): PackagedAs
 function packagedLookups(model: ManifestModel): Omit<PackagedAssetIndex, 'manifest' | 'model'> {
     return {
         catalog: catalogForModel(model),
-        // A scene spells asset refs `@uuid:<v4>`, while the manifest indexes bare
-        // uuids — strip the prefix before looking up, or every `@uuid:` ref falls
-        // through as a literal path and 404s.
         resolvePath: (ref) => model.resolvePath(ref),
-        // The authored logical path behind any spelling — its uuid, its logical
-        // address, or its staged (content-addressed) path. Lets a loader recover the
-        // directory a sibling was authored in after the rename hid it.
         addressOf: (ref) => {
             const asset = model.recordForRef(ref)?.asset;
             return asset ? (asset.address ?? asset.path) : null;
         },
-        // The logical address where there is one (content-addressed packs rename
-        // the staged file), else the staged path — either keeps the extension
-        // .eslocale discovery filters on.
+        // Either spelling keeps the extension .eslocale discovery filters on.
         assetPaths: () => model.allAssets().map((a) => a.address ?? a.path),
-        // Built once per index: a scene preload asks for every texture it uses,
-        // and rebuilding the spelling map per ref would walk the whole manifest
-        // each time.
+        // Built once per index: rebuilding per ref would walk the whole manifest for every texture.
         textureImport: model.textureImportLookup(),
         spineCulling: model.spineCullingLookup(),
     };
@@ -396,18 +325,12 @@ function packagedLookups(model: ManifestModel): Omit<PackagedAssetIndex, 'manife
 export interface PackagedAssetSourceOptions {
     /** Where bytes come from; the platform's packaged-file reader by default. */
     backend?: Backend;
-    /** Image → RGBA; the platform's decode by default. A cooked web build passes
-     *  a fetch+blob decoder instead: drawing a cross-origin image into a canvas
-     *  taints it, and getImageData then throws. */
+    /** Image → RGBA; the platform's decode by default. A cooked web build passes a fetch+blob decoder,
+     *  since a cross-origin image taints the canvas and getImageData throws. */
     decodePixels?: RuntimeAssetSource['decodePixels'];
 }
 
-/**
- * The asset source a packaged realm runs on: manifest-driven ref resolution over
- * whatever transport the realm has. One construction for every realm that ships
- * cooked content — a mini-game, a native app, a cooked web build — so a fix to
- * how refs or asset listings resolve reaches all three.
- */
+/** Manifest-driven ref resolution over the realm's transport, shared by every realm that ships cooked content. */
 export function createPackagedAssetSource(
     index: PackagedAssetIndex,
     options: PackagedAssetSourceOptions = {},
@@ -429,12 +352,7 @@ export function createPackagedAssetSource(
     };
 }
 
-/**
- * Route audio and video refs through the same resolver as every other asset.
- * `playSFX` / a video source take plain paths rather than `@uuid:` refs, so
- * without this they would miss the logical→staged mapping a cooked build needs —
- * one resolution channel, not a parallel base-URL scheme per media type.
- */
+/** Routes audio and video refs through the same resolver as every other asset, so they get the logical→staged mapping. */
 export function applyAssetRefResolvers(app: App, resolveRef: (ref: string) => string): void {
     if (app.hasResource(Audio)) app.getResource(Audio).setRefResolver(resolveRef);
     if (app.hasResource(VideoPlayer)) app.getResource(VideoPlayer).setRefResolver(resolveRef);

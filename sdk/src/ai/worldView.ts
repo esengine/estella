@@ -2,16 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    worldView.ts
- * @brief   What the systems that run AUTHORED graphs actually touch.
+ * @brief   What the systems that run authored graphs read and write.
  *
- * An FSM system's reach is not a property of the system — it is the union of the
- * leaves the loaded graphs name. That is unknowable when the system is defined
- * and perfectly knowable once the data is there, which is why the schedule reads
- * these through a function rather than a literal.
- *
- * One unknown leaf makes the whole claim opaque, and that is the point: a union
- * that quietly drops the leaf it could not read would be a claim the scheduler
- * trusts and the frame disproves.
+ * The claim is the union of the leaves the loaded graphs name, known only once the data is loaded, so the schedule
+ * reads it through a function. One undeclared leaf makes the whole claim opaque: a union that dropped it would be a
+ * claim the scheduler trusts and the frame disproves.
  */
 
 import type { AiRegistry, AiTouches, AiActionInput } from './fsm/registry';
@@ -23,7 +18,7 @@ export class TouchesBuilder {
     private readonly writes = new Set<string>();
     private unknown = false;
 
-    /** A leaf that declared. `undefined` is a leaf that did not — see `opaque`. */
+    /** `undefined` is a leaf that declared nothing, which makes the claim opaque. */
     add(touches: AiTouches | undefined): this {
         if (!touches) {
             this.unknown = true;
@@ -55,7 +50,6 @@ export class TouchesBuilder {
     }
 }
 
-/** An authored leaf reference: the registry name plus whatever input it carries. */
 export interface LeafRef {
     kind: 'action' | 'condition';
     name: string;

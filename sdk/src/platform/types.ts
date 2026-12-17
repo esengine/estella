@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    types.ts
- * @brief   Platform adapter interface definitions
+ * @brief   Platform adapter interface definitions.
  */
 
 import type { AchievementProvider } from '../services/achievements';
@@ -52,7 +52,7 @@ export interface InputEventCallbacks {
     /** Return true to cancel the host default (e.g. browser Tab traversal). */
     onKeyDown(code: string): boolean | void;
     onKeyUp(code: string): void;
-    /** `dx` and `dy` are how far the pointer moved since the last event, where the host says (a locked pointer has no position to move, only this). */
+    /** `dx`/`dy` are the movement since the last event; a locked pointer reports only these. */
     onPointerMove(x: number, y: number, dx?: number, dy?: number): void;
     onPointerDown(button: number, x: number, y: number): void;
     onPointerUp(button: number, x?: number, y?: number): void;
@@ -69,11 +69,9 @@ export interface InputEventCallbacks {
 }
 
 /**
- * A per-frame snapshot of one gamepad. With `mapping === 'standard'` the button
- * and axis indices follow the W3C "standard gamepad" layout (see GamepadButton /
- * GamepadAxis in input.ts). `buttons[i]` is analog in [0,1] (1 = fully pressed);
- * `axes[i]` is signed in [-1,1]. Gamepads are POLLED (no DOM events), so the
- * platform produces these each frame rather than via InputEventCallbacks.
+ * A per-frame snapshot of one gamepad. With `mapping === 'standard'` indices follow
+ * the W3C standard gamepad layout. `buttons[i]` is in [0,1], `axes[i]` in [-1,1].
+ * Gamepads are polled, so the platform produces these each frame, not via callbacks.
  */
 export interface GamepadSnapshot {
     index: number;
@@ -107,7 +105,6 @@ export interface PlatformSocketOptions {
     protocols?: string | string[];
 }
 
-/** Event payloads for {@link PlatformSocket.on}. */
 export interface PlatformSocketEvents {
     open: [];
     message: [data: string | ArrayBuffer];
@@ -115,15 +112,10 @@ export interface PlatformSocketEvents {
     error: [error: unknown];
 }
 
-/**
- * The platform-neutral socket surface (GameSocket / WeChatSocket / a Node ws
- * wrapper all fit): multicast `on(event, fn)` → unsubscribe, queues sends
- * until open, moves string|ArrayBuffer frames.
- */
+/** The platform-neutral socket: multicast `on` returning an unsubscribe, sends queued until open. */
 export interface PlatformSocket {
-    /** Every platform socket is a WebSocket (browser, `wx.connectSocket`, Node
-     *  `ws`), so every one of them delivers in order and loses nothing — which
-     *  is what lets a socket be handed straight to replication. */
+    /** Every platform socket is a WebSocket, so delivery is ordered and lossless;
+     *  that is what lets a socket go straight to replication. */
     readonly delivery: 'reliable-ordered';
     readyState: PlatformSocketReadyState;
     on<K extends keyof PlatformSocketEvents>(
@@ -139,28 +131,16 @@ export interface PlatformSocket {
 // Neutral Surfaces (DOM-free)
 // =============================================================================
 //
-// The offscreen 2D surface the engine uses for image decode and dynamic glyph
-// rasterization. These are a bounded STRUCTURAL SUBSET of the DOM
-// Canvas/OffscreenCanvas + HTMLImageElement so a real HTMLCanvasElement /
-// OffscreenCanvas / HTMLImageElement is assignable to them (web/mini-game adapters
-// need no casts), while a native host — which has no DOM — can implement the
-// PlatformAdapter contract honestly (createCanvas/createImage simply throw there;
-// native textures come from loadImagePixels, the C++ createTextureFromPixels path).
-//
-// The main RENDER surface does NOT flow through here — it enters the C++ renderer
-// via a GL context handle / preinitialized WebGPU device (see WebAppOptions), not
-// createCanvas. So the neutral canvas is 2D-only.
+// Structural subsets of the DOM canvas and image types: DOM objects fit without casts and a native host can implement
+// them. The neutral canvas is 2D-only; the render surface reaches C++ as a GL context or WebGPU device.
 
-/** RGBA readback from getImageData. The DOM `ImageData` is assignable (its extra
- *  members are ignored structurally). */
 export interface PlatformImageData {
     readonly data: Uint8ClampedArray;
     readonly width: number;
     readonly height: number;
 }
 
-/** The subset of `TextMetrics` the glyph rasterizer reads. `TextMetrics` is
- *  assignable. */
+/** The subset of `TextMetrics` the glyph rasterizer reads. */
 export interface PlatformTextMetrics {
     readonly width: number;
     readonly actualBoundingBoxLeft?: number;
@@ -173,33 +153,27 @@ export interface PlatformTextMetrics {
 // Text editing
 // =============================================================================
 
-/**
- * What an editing surface holds while a field has focus. Selection indices are
- * UTF-16 code units, as every platform's text field counts them.
- */
+/** Selection indices are UTF-16 code units, as every platform's text field counts them. */
 export interface TextEditorState {
     value: string;
     selectionStart: number;
     selectionEnd: number;
-    /** The caret sits at `selectionStart` — a shift-left / shift-up selection. */
+    /** The caret sits at `selectionStart` (a shift-left / shift-up selection). */
     backward: boolean;
 }
 
-/** What the surface needs to know about the field it is editing. */
 export interface TextEditorOptions {
     /** Enter inserts a newline instead of submitting. */
     multiline: boolean;
     /** 0 = unlimited. The plugin enforces it too; a surface that can, should. */
     maxLength: number;
-    /** The field renders its own bullets — this is for the keyboard's benefit
-     *  (no autocorrect / suggestion strip over a password). */
+    /** The field draws its own bullets; this tells the keyboard to skip autocorrect. */
     password: boolean;
 }
 
 export type TextEditorEvent =
-    /** The surface's value or selection changed — typing, paste, caret motion. */
     | { kind: 'change' }
-    /** An IME composition began or ended; the preedit sits in `read().value`. */
+    /** The IME preedit sits in `read().value` while composing. */
     | { kind: 'composition'; composing: boolean }
     /** Enter on a single-line field, or the keyboard's done/go key. */
     | { kind: 'submit' }
@@ -209,73 +183,50 @@ export type TextEditorEvent =
     | { kind: 'blur' };
 
 /**
- * The OS text-editing surface behind an editable field: a hidden textarea on the
- * web, the soft keyboard and its IME on a device. It OWNS the value and the
- * selection while focused — caret motion, native shift/Ctrl-A selection and the
- * live IME preedit all land there — so the field renders what {@link read}
- * answers and pushes its own edits back through {@link write}.
- *
- * One contract for every platform, so the text-input plugin is the same code
- * everywhere; a host with no surface simply has none, and its fields render but
- * do not type.
+ * The OS text-editing surface behind an editable field. It owns value and selection
+ * while focused (caret motion, native selection, IME preedit), so the field renders
+ * what {@link read} answers and pushes its own edits through {@link write}. A host
+ * without one renders fields that cannot be typed into.
  */
 export interface PlatformTextEditor {
-    /** Take focus with this state. On a device this opens the soft keyboard. */
+    /** On a device this opens the soft keyboard. */
     focus(state: TextEditorState, options: TextEditorOptions): void;
-    /** Give up focus (and close the keyboard). */
     blur(): void;
-    /** The surface's live state. */
     read(): TextEditorState;
-    /** Push a state the app decided: a programmatic setValue, click-to-caret, a
-     *  maxLength truncation. */
+    /** Push a state the app decided: setValue, click-to-caret, maxLength truncation. */
     write(state: TextEditorState): void;
-    /**
-     * Put the caret at this point in the drawing surface's CSS input coordinates,
-     * so an IME pops its candidate window there instead of in
-     * a screen corner. Optional — a platform whose IME is a fixed system panel
-     * has nowhere to put it.
-     */
+    /** Caret position in CSS input coordinates, so the IME candidate window opens there.
+     *  Absent where the IME is a fixed system panel. */
     setCaretAnchor?(left: number, top: number): void;
-    /** Listen for what the surface did. Returns an unsubscribe. */
     subscribe(handler: (event: TextEditorEvent) => void): () => void;
     dispose(): void;
 }
 
-/** The `getContext('2d', …)` options actually used. */
 export interface PlatformCanvasContextAttributes {
     willReadFrequently?: boolean;
     alpha?: boolean;
 }
 
 /**
- * A drawable source for `ctx.drawImage`. Typed `object` deliberately: it is the
- * only DOM-free SUPERTYPE of lib.dom's `CanvasImageSource` union (its
- * `SVGImageElement`/`VideoFrame` branches share no structural `{width;height}`),
- * so the real `CanvasRenderingContext2D.drawImage(CanvasImageSource)` stays
- * assignable to this neutral method while callers pass an `ImageBitmap` OR a
- * `PlatformImage` with no `as unknown` cast.
+ * `object` is the only DOM-free supertype of lib.dom's `CanvasImageSource` union, so
+ * the real `drawImage` stays assignable while callers pass an `ImageBitmap` or a
+ * `PlatformImage` without casts.
  */
 export type PlatformImageSource = object;
 
-/** Paint value for `fillStyle`. `string | object` is the DOM-free supertype of the
- *  real `string | CanvasGradient | CanvasPattern` (callers only ever assign a color
- *  string; the supertype is what keeps the real 2D context assignable). */
+/** DOM-free supertype of `string | CanvasGradient | CanvasPattern`; callers only assign colors. */
 export type PlatformCanvasPaint = string | object;
 
 /**
- * The offscreen 2D context the engine uses: image decode (`drawImage`/
- * `getImageData`/`clearRect`) and dynamic glyph rasterization (`font`/`measureText`/
- * `fillText`/…). Every member is present on BOTH `CanvasRenderingContext2D` and
- * `OffscreenCanvasRenderingContext2D` with covariance-compatible types, so both are
- * assignable here.
+ * The offscreen 2D context for image decode and glyph rasterization. Every member
+ * exists on both `CanvasRenderingContext2D` and `OffscreenCanvasRenderingContext2D`
+ * with compatible types, so both are assignable.
  */
 export interface PlatformCanvas2DContext {
-    // Image decode.
     drawImage(image: PlatformImageSource, dx: number, dy: number): void;
     drawImage(image: PlatformImageSource, dx: number, dy: number, dw: number, dh: number): void;
     getImageData(sx: number, sy: number, sw: number, sh: number): PlatformImageData;
     clearRect(x: number, y: number, w: number, h: number): void;
-    // Glyph rasterization (ui/text/glyph-rasterizer.ts).
     font: string;
     textBaseline: string;
     textAlign: string;
@@ -284,11 +235,7 @@ export interface PlatformCanvas2DContext {
     fillText(text: string, x: number, y: number): void;
 }
 
-/**
- * The offscreen 2D canvas surface. `HTMLCanvasElement` and `OffscreenCanvas` are
- * structurally assignable: their overloaded `getContext` matches this `'2d'`
- * overload, whose real return is assignable to {@link PlatformCanvas2DContext}.
- */
+/** `HTMLCanvasElement` and `OffscreenCanvas` are assignable through their `'2d'` overload. */
 export interface PlatformCanvas {
     width: number;
     height: number;
@@ -299,28 +246,26 @@ export interface PlatformCanvas {
 }
 
 /**
- * A glyph to rasterize, for a platform whose text comes from the OS rather than a
- * 2D canvas. `style` carries the atlas' bold/italic bits (1 | 2), and `sdf` +
- * `padding` say which encoding the atlas wants — the same two the Canvas2D
- * rasterizer implements, so both backends fill the same atlas.
+ * A glyph to rasterize through the OS text stack. `style` carries bold/italic bits
+ * (1 | 2); `sdf` and `padding` pick the same encodings the Canvas2D rasterizer
+ * implements, so both backends fill the same atlas.
  */
 export interface PlatformGlyphRequest {
     codepoint: number;
     fontFamily: string;
     style: number;
-    /** Em size to rasterize at, in px. */
+    /** Em size in px. */
     pixelSize: number;
-    /** Signed distance field (128 = edge, `padding` px per half byte-range) vs
-     *  plain antialiased coverage. */
+    /** Signed distance field (128 = edge, `padding` px per half byte-range) vs plain coverage. */
     sdf: boolean;
-    /** Padding around the ink — the SDF spread — in px. */
+    /** The SDF spread around the ink, in px. */
     padding: number;
 }
 
 /**
- * A rasterized glyph: an upload-ready RGBA8 tile (RGB = 255, A = coverage or SDF)
- * plus its metrics in `pixelSize` units. Structurally the atlas' `RasterGlyph`;
- * declared here so the platform layer stays independent of ui/text.
+ * An upload-ready RGBA8 tile (RGB = 255, A = coverage or SDF) plus metrics in
+ * `pixelSize` units. Structurally the atlas' `RasterGlyph`, declared here so the
+ * platform layer does not depend on ui/text.
  */
 export interface PlatformGlyph {
     pixels: Uint8Array;
@@ -332,19 +277,15 @@ export interface PlatformGlyph {
 }
 
 /**
- * A load/error callback SINK: callers only ever ASSIGN one (`img.onload = …`); the
- * host image invokes it. The parameter is the bottom type `never` so, by
- * contravariance, EVERY real handler shape is assignable to it — the DOM
- * `(ev: Event) => any`, the mini-game `() => void`, and the SDK's own
- * `() => resolve()` — without this "neutral" type naming any DOM type (`Event`).
+ * Callers only assign a handler; the parameter is `never` so, by contravariance,
+ * the DOM `(ev: Event) => any`, the mini-game `() => void` and the SDK's own
+ * handlers are all assignable without naming a DOM type.
  */
 export type PlatformImageEventHandler = ((ev: never) => void) | null;
 
 /**
- * A decodable image (the offscreen `<img>` on DOM hosts). `HTMLImageElement` and a
- * mini-game image are both structurally assignable. Native never creates one
- * (createImage throws), so the DOM-shaped members impose nothing on native.
- * `crossOrigin` is optional so a mini-game image (which lacks it) fits too.
+ * A decodable image. `HTMLImageElement` and a mini-game image are both assignable;
+ * `crossOrigin` is optional because mini-game images lack it. Native never creates one.
  */
 export interface PlatformImage {
     width: number;
@@ -360,34 +301,26 @@ export interface PlatformImage {
 // =============================================================================
 
 /**
- * A platform's identity. The engine's own platforms are named here for
- * completion; the type stays OPEN so a game can ship an adapter for a host the
- * engine does not know about (a mini-game vendor of its own, an embedded
- * runtime) without editing this file. Capability checks read {@link
- * PlatformAdapter.family}, never the name, so an unknown name is never a
- * degraded platform — only an unfamiliar one.
+ * A platform's identity. Open so a game can ship an adapter for a host the engine
+ * does not know. Capability checks read {@link PlatformAdapter.family}, never the
+ * name, so an unknown name is never a degraded platform.
  */
 export type PlatformName = 'web' | 'wechat' | 'douyin' | 'node' | 'native' | (string & {});
 
 /**
- * A capability family several platforms belong to. Engine code that means "no
- * DOM, packaged filesystem, subpackages" asks for the FAMILY (`isMiniGame()`),
- * not a vendor name — so a third-party mini-game host gets the same behavior as
- * WeChat by declaring itself here rather than by being enumerated in the SDK.
+ * A capability family. Code that means "no DOM, packaged filesystem, subpackages"
+ * asks for the family (`isMiniGame()`), so a third-party mini-game host joins by
+ * declaring it rather than by being enumerated in the SDK.
  */
 export type PlatformFamily = 'minigame';
 
 export interface PlatformAdapter {
-    /** Lazy device services, so unused games bind no sensor/lifecycle listeners. */
+    /** Lazy, so unused games bind no sensor/lifecycle listeners. */
     device?(): import('../device/types').DeviceBackend;
     deviceQualityInfo?(): DeviceQualityInfo;
     readonly name: PlatformName;
 
-    /**
-     * The capability family this platform belongs to, if any. Absent means the
-     * platform stands alone (web, node, native). Set by the mini-game family
-     * adapter — the single reason `isMiniGame()` needs no vendor list.
-     */
+    /** Absent means the platform stands alone (web, node, native). */
     readonly family?: PlatformFamily;
 
     fetch(url: string, options?: PlatformRequestOptions): Promise<PlatformResponse>;
@@ -409,37 +342,20 @@ export interface PlatformAdapter {
     createCanvas(width: number, height: number): PlatformCanvas;
 
     /**
-     * Rasterize one glyph through the OS text stack, for a platform with no 2D
-     * canvas to draw it on. Synchronous: the dynamic glyph atlas fills cells
-     * during the frame it needs them.
-     *
-     * Optional — a platform that has {@link createCanvas} omits it and the atlas
-     * uses the Canvas2D rasterizer (web, WeChat). Native implements it (the
-     * embedded-Dawn host has no DOM), and `null` means the font or the glyph was
-     * unavailable, which the atlas treats as "no cell" exactly as it does a
-     * canvas miss.
+     * Rasterize one glyph through the OS text stack, for a platform with no 2D canvas
+     * (native). Synchronous: the atlas fills cells during the frame that needs them.
+     * `null` means the font or glyph is unavailable, treated as a canvas miss.
      */
     rasterizeGlyph?(request: PlatformGlyphRequest): PlatformGlyph | null;
 
     /**
-     * Make a font file the app SHIPS usable under `family`, so `Text` can name
-     * it the same way it names a system font. Every platform resolves a family
-     * through its own text stack — Canvas2D on the web, the OS matcher on native
-     * — and none of them can see a file inside the project, so a shipped font
-     * has to be handed to that stack explicitly. This is that hand-off; the font
-     * asset loader calls it once per font.
-     *
-     * Optional: a host without it simply has no project fonts, and `Text` falls
-     * back to `fontFamily` (documented behaviour, not a silent failure).
-     * Resolves when the family is ready to rasterize with.
+     * Make a shipped font file usable under `family`. No platform text stack can see
+     * files inside the project, so the font asset loader hands each one over. Without
+     * it a host has no project fonts and `Text` falls back to `fontFamily`.
      */
     registerFont?(family: string, bytes: ArrayBuffer): Promise<void>;
 
-    /**
-     * The OS text-editing surface for editable fields (see
-     * {@link PlatformTextEditor}). Optional — a host without one (a headless
-     * realm, the editor's edit mode) renders fields but cannot type into them.
-     */
+    /** Absent on hosts (headless, editor edit mode) whose fields render but cannot type. */
     createTextEditor?(canvas?: PlatformCanvas): PlatformTextEditor | null;
 
     now(): number;
@@ -448,256 +364,140 @@ export interface PlatformAdapter {
 
     bindInputEvents(callbacks: InputEventCallbacks, target?: unknown): void;
 
-    /**
-     * Whether this device can be touched at all. A game that only shows its
-     * on-screen controls after the first touch asks its player to touch the
-     * screen twice, the first time at nothing — so the question has to be
-     * answerable before anyone has touched anything. Absent means no.
-     */
+    /** Answerable before the first touch, so on-screen controls need not wait for one.
+     *  Absent means no. */
     hasTouch?(): boolean;
 
-    /** Tear down the current input listeners. When given the callbacks from a
-     * bind, release only that binding. A host without listeners may omit this. */
+    /** With the callbacks from a bind, release only that binding. */
     unbindInputEvents?(owner?: InputEventCallbacks): void;
 
-    /** Poll connected gamepads for this frame. Optional — platforms without
-     *  gamepad support (WeChat, headless) omit it and the input plugin skips
-     *  gamepad polling entirely. */
+    /** Absent where there is no gamepad support; the input plugin then skips polling. */
     pollGamepads?(): GamepadSnapshot[];
 
-    /**
-     * Bring a store's achievement service up for @p appId, or null.
-     *
-     * A platform with no store omits it; a desktop build with no client running
-     * answers null. The service then keeps its local provider, so a game's code
-     * never branches on any of this.
-     */
+    /** Null when no store client is running; the service then keeps its local provider. */
     steamAchievements?(appId: number): AchievementProvider | null;
 
-    /** The signed-in store account, or null. `id` is a STRING — 64 bits of
-     *  account id do not survive a double. */
+    /** `id` is a string: a 64-bit account id does not survive a double. */
     steamIdentity?(): { id: string; name: string } | null;
 
-    /**
-     * Ask for a window this big, in design pixels.
-     *
-     * Only a platform that OWNS a window has one to size — a phone is given a
-     * screen and a browser a canvas. Best-effort: the host clamps it to the
-     * display, and only the first ask counts.
-     */
+    /** Window size in design pixels, for platforms that own a window. Best-effort:
+     *  the host clamps to the display and only the first ask counts. */
     setWindowSize?(width: number, height: number): void;
 
-    /**
-     * Tell me when the store's overlay covers the game, and when it stops.
-     *
-     * A takeover the game did not ask for: the player pressed Shift+Tab and can
-     * no longer act, so it pauses exactly as a fullscreen ad does. Returns an
-     * unsubscribe. Absent where no overlay exists, and nothing is missed there.
-     */
+    /** Fires when the store overlay covers the game and when it stops; the game
+     *  pauses as for a fullscreen ad. Returns an unsubscribe. */
     onStoreOverlay?(listener: (covered: boolean) => void): () => void;
 
-    /** Create the platform audio backend (WebAudio on web, the mini-game audio API
-     *  on WeChat). Optional — a host with no audio device (headless node, the
-     *  unshipped native shell) omits it and the audio system falls back to the
-     *  silent Null backend, exactly like {@link createVideoBackend}. */
+    /** Absent on hosts with no audio device; the audio system then uses the silent Null backend. */
     createAudioBackend?(): import('../audio/PlatformAudioBackend').PlatformAudioBackend;
 
-    /** Create the platform video backend: HTMLVideoElement on web, the wasm
-     *  software decoder (videodec side module) on WeChat. The choice is a static
-     *  per-platform matrix — no runtime fallback chain. Optional — a platform
-     *  without video (headless server) omits it and the video system uses the
-     *  silent Null backend. */
+    /** The backend choice is a static per-platform matrix, with no runtime fallback
+     *  chain. Absent means the silent Null backend. */
     createVideoBackend?(
         ctx: import('../video/PlatformVideoBackend').VideoBackendContext
     ): import('../video/PlatformVideoBackend').PlatformVideoBackend;
 
-    /** Download an on-demand asset subpackage by name and resolve when its files
-     *  are available. WeChat → wx.loadSubpackage; platforms with no subpackage
-     *  concept (web) omit it and lazy groups load directly from their URLs. */
+    /** Absent on platforms with no subpackage concept; lazy groups then load from their URLs. */
     loadSubpackage?(name: string): Promise<void>;
 
     /**
-     * Persistent content-addressed byte cache — the offline/disk primitive behind
-     * hot-update. `key` is an immutable content-addressed url (the asset's `<hash>.<ext>`
-     * CDN url), so an entry NEVER goes stale and needs no invalidation. Hot-update
-     * writes each verified downloaded asset here; the http backend reads it first so
-     * updated assets stay available offline and skip the CDN roundtrip.
-     *
-     * Optional — a platform with no local storage (web relies on the browser HTTP
-     * cache) omits BOTH; then `platformReadCacheFile` returns null (a miss → normal
-     * fetch) and `platformWriteCacheFile` is a no-op. Node (fs) and native (the shell's
-     * on-disk store) implement them; WeChat may later back them with `wx` user storage.
+     * Persistent content-addressed byte cache behind hot-update. `key` is an immutable
+     * `<hash>.<ext>` url, so entries never go stale. Without these a read is a miss and
+     * a write is a no-op.
      */
     readCacheFile?(key: string): Promise<ArrayBuffer | null>;
     writeCacheFile?(key: string, bytes: ArrayBuffer): Promise<void>;
-    /** Cache management is separate from byte storage. Entries are opaque safe
-     * names, never arbitrary paths; hosts must exclude application saves. */
+    /** Entries are opaque safe names, never arbitrary paths; hosts must exclude application saves. */
     canManageCache?(): boolean;
     hasCacheStorage?(): boolean;
     listCacheFiles?(): Promise<{ name: string; size: number; lastAccess: number }[]>;
     removeCacheFile?(name: string): Promise<void>;
 
-    /** Open a socket connection. Web → WebSocket, WeChat → wx.connectSocket,
-     *  Node → a ws wrapper. Optional — platforms without networking (playable
-     *  ads) omit it and `createSocket()` fails loud. */
+    /** Absent on platforms without networking (playable ads); `createSocket()` then fails loud. */
     createSocket?(options: PlatformSocketOptions): PlatformSocket;
 
-    /** Subscribe to OS memory-pressure warnings; returns an unsubscribe.
-     *  WeChat → wx.onMemoryWarning; platforms without a pressure signal (web)
-     *  omit it. Residency caches subscribe to drop their evictable entries. */
+    /** Residency caches subscribe to drop their evictable entries. */
     onMemoryWarning?(callback: () => void): () => void;
 
     /**
-     * Subscribe to errors that reached the host with nobody catching them —
-     * `window.onerror` + `unhandledrejection` on the web, `wx.onError` +
-     * `wx.onUnhandledRejection` on a mini-game. Returns an unsubscribe.
-     *
-     * This is the only channel for the failures that happen OUTSIDE a system:
-     * a throw in a `setTimeout`, a promise nobody awaited, a callback from the
-     * host. The engine's own errors go through the logger and need no platform.
-     * Optional — a platform without the signal simply never fires, and the
-     * diagnostics plugin still collects everything else.
+     * Errors nobody caught: a throw in a timer, an unawaited promise, a host callback.
+     * The engine's own errors go through the logger. A platform without the signal
+     * simply never fires.
      */
     onUnhandledError?(callback: (error: unknown) => void): () => void;
 
     /**
-     * Subscribe to the GPU taking the rendering context away — backgrounding,
-     * a driver reset, too many live contexts on the page. Returns an
-     * unsubscribe.
-     *
-     * Worth its own channel because it is invisible from everywhere else: no
-     * error is thrown and no log is written, the frames simply stop containing
-     * anything. A game whose players report "it went black" has no other way to
-     * find out that this is what happened.
-     *
-     * Who can answer this, and who cannot:
-     *
-     *   web — yes. `webglcontextlost` does not bubble, but a non-bubbling event
-     *   still travels the capture phase, so one window-level listener sees every
-     *   canvas.
-     *
-     *   native — yes, IF the shell wired it (`NativeBridge.onContextLost`). The
-     *   surface belongs to the host binary and is not visible from JS at all, so
-     *   it has to be pushed in, like memory pressure and foreground/background.
-     *
-     *   mini-game — NO, and this is a platform limit rather than a gap here. A
-     *   mini-game canvas is not a DOM element: `MiniGameCanvas` is width, height
-     *   and getContext, with no listener registration and no vendor API for
-     *   context loss. Nothing to duck-type for. Left unimplemented rather than
-     *   approximated, because a hook that silently never fires reads as "this
-     *   never happens" — which on a phone is the opposite of true.
+     * The GPU took the rendering context away. Nothing else reports it: frames just
+     * go black. Web listens in the capture phase; native needs the shell to push it.
+     * Mini-games cannot answer (their canvas has no listener API), so it stays unset.
      */
     onContextLost?(callback: () => void): () => void;
 
-    /** The native shell and mini-game hosts push foreground/background events
-     * through these hooks. Each registration returns its own unsubscribe. */
+    /** Each registration returns its own unsubscribe. */
     onAppShow?(callback: () => void): () => void;
     onAppHide?(callback: () => void): () => void;
 
-    /** The host's UI language tag ('zh-CN', 'en-US', …). WeChat reports
-     *  'zh_CN'-style tags — `platformLanguage()` normalizes underscores.
-     *  Optional; web falls through to navigator.language. */
+    /** WeChat reports 'zh_CN'-style tags; `platformLanguage()` normalizes underscores. */
     language?(): string;
-    /** What a person would call this device when picking it from a list: a
-     *  phone's model, or a browser and its system. Optional. */
+    /** What a person would call this device in a list: phone model, or browser and system. */
     deviceName?(): string;
-    /** Whether this is a phone or a tablet: a small GPU, on a battery, behind a very dense screen. Optional; absent is no. What level such a
-     *  device runs is the project's `quality.handheldMode`, set per target. */
+    /** Phone or tablet: small GPU, battery, very dense screen. Absent is no. The level
+     *  such a device runs is the project's `quality.handheldMode`. */
     isHandheld?(): boolean;
 
-    /** One rewarded ad unit. Mini-game hosts implement it over their
-     *  RewardedVideoAd; platforms without an ad system (web, a native app whose own
-     *  code answers for none, playable — networks forbid nested ads) omit the
-     *  method, and a family adapter whose PARTICULAR host lacks the capability
-     *  returns null. Both answers mean the same thing to the services layer:
-     *  substitute the mock provider or fail loud with the reason. */
+    /** Absent where there is no ad system; null when this particular host lacks it.
+     *  Both mean the services layer substitutes the mock or fails loud. */
     createRewardedAd?(adUnitId: string): PlatformRewardedAd | null;
-    /** One interstitial ad unit — same availability story as rewarded. */
     createInterstitialAd?(adUnitId: string): PlatformInterstitialAd | null;
-    /**
-     * The app's own native code, reached by method name: the Java or Objective-C
-     * a packaged game links beside the engine (an ad SDK, a store, a sign-in).
-     * Present only on a native host; null there when the host binary predates
-     * the channel. The web and mini-games omit it: a page has no native code,
-     * and a mini-game's host API is the vendor's, not the project's.
-     */
+    /** The app's own native code (Java or Objective-C beside the engine). Native only;
+     *  null when the host binary predates the channel. */
     nativeChannel?(): PlatformNativeChannel | null;
-    /** Actively open the host's share sheet. Fire-and-forget: since 2021 no
-     *  mini-game host reports whether the player actually shared. */
+    /** Fire-and-forget: no mini-game host reports whether the player actually shared. */
     share?(options: PlatformShareOptions): void;
-    /** Provide the card for PASSIVE shares (the host's own share menu). The
-     *  host asks at share time, so the provider can answer with live state. */
+    /** The card for the host's own share menu; asked at share time, so it can use live state. */
     onShareRequest?(provide: () => PlatformShareOptions): void;
 
-    /** Record a bound canvas for its App's lifetime, or use the host screen
-     *  when called without arguments. A null canvas is an App with no drawable;
-     *  mini-game hosts supply their screen directly. */
+    /** Record a bound canvas for its App's lifetime, or the host screen with no
+     *  arguments. A null canvas is an App with no drawable. */
     screenRecorder?(canvas?: PlatformCanvas | null, lifetime?: AbortSignal): PlatformScreenRecorder | null;
 
-    /** Send a message into the open data context — the second JS runtime that
-     *  is the only place friend data can be read. ONE WAY by nature: no host
-     *  offers a channel back, so this returns nothing and nothing awaits it. */
+    /** One way: no host offers a channel back from the open data context. */
     openDataPostMessage?(message: Record<string, unknown>): void;
-    /** The canvas the open data context draws on, for the main domain to sample
-     *  as a texture. Null when the host has the capability but this game's
-     *  package declares no context to draw with. */
+    /** Null when the package declares no open data context. */
     openDataCanvas?(): PlatformCanvas | null;
-    /**
-     * Begin a host sign-in. Resolves with the one-time CODE, never a session:
-     * turning a code into an identity needs the app secret, which must not be
-     * in anything a player can open, so the exchange is the game's own server's
-     * to make. A platform with no sign-in omits this.
-     */
+    /** Resolves with the one-time code, never a session: the exchange needs the app
+     *  secret, so it belongs to the game's own server. */
     login?(): Promise<string>;
-    /**
-     * Whether {@link login} would reach a real sign-in.
-     *
-     * Method presence is not a capability probe for a FAMILY adapter — one
-     * class serves every mini-game vendor, so it defines `login` whether or not
-     * the host behind it has one. An adapter that is one platform can omit this
-     * and presence stands; a family answers for the host it actually wraps.
-     */
+    /** One family adapter serves every vendor and defines `login` regardless, so a
+     *  family answers for the host it wraps; single-platform adapters may omit this. */
     canSignIn?(): boolean;
 
-    /**
-     * Whether in-game purchase is permitted HERE.
-     *
-     * A separate question from whether the host exposes the call, and the
-     * reason this is a capability rather than a try-and-see: on WeChat, paying
-     * inside a mini-game is an Android-only permission — the API is present on
-     * an iPhone and refusing it is the platform's rule, not a fault. A game has
-     * to be able to ask before it shows a shop.
-     */
+    /** Whether purchase is permitted here; on WeChat it is Android-only though the API
+     *  exists on iPhone, so a game asks before showing a shop. */
     canPay?(): boolean;
-    /** Buy `quantity` units of the host's in-game currency. Resolves when the
-     *  host reports the purchase done; rejects with the host's own reason. */
+    /** Rejects with the host's own reason. */
     requestPayment?(request: PlatformPaymentRequest): Promise<void>;
-    /** Whether the host still regards the last sign-in as current, so a game
-     *  can skip re-exchanging a code it does not need. */
     checkSession?(): Promise<boolean>;
-    /** Write this player's own rows to the host's per-player cloud store — the
-     *  writable half of a leaderboard. Reading is the open data context's
-     *  alone, which is the whole reason that context exists. Returns whether
-     *  there was a store to write to; the write itself is fire-and-forget. */
+    /** The writable half of a leaderboard; reading belongs to the open data context.
+     *  Returns whether a store existed; the write is fire-and-forget. */
     setCloudKeyValues?(entries: Readonly<Record<string, string>>): boolean;
 
     devicePixelRatio(): number;
 
-    /** Live native content insets in framebuffer pixels, independent of DPR.
-     *  Absent on hosts without a safe-area source. */
+    /** Framebuffer pixels, independent of DPR. */
     safeAreaInsets?(): { top: number; bottom: number; left: number; right: number };
 
     /** Host audio policy; game volume/resume controls cannot override it. */
     onAudioMute?(handler: (muted: boolean) => void): () => void;
 
-    /** Send one score to the host. Completion does not certify ranking acceptance. */
+    /** Completion does not certify ranking acceptance. */
     submitScore?(score: number): Promise<void>;
 
     getStorageItem(key: string): string | null;
     setStorageItem(key: string, value: string): void;
     removeStorageItem(key: string): void;
     clearStorage(prefix: string): void;
-    /** Await pending asynchronous storage writes. Absence implies synchronous storage only. */
+    /** Absence implies synchronous storage only. */
     flushStorage?(): Promise<void>;
 }
 
@@ -705,31 +505,23 @@ export interface PlatformAdapter {
 // Monetization / share services
 // =============================================================================
 
-/**
- * The app's own native code, by name. Values cross as JSON, so anything JSON
- * carries is an argument, a result or an event's data.
- */
+/** Values cross as JSON. */
 export interface PlatformNativeChannel {
-    /** Whether anything answers to `method`. Synchronous: it is asked while a
-     *  menu decides what to offer. */
+    /** Synchronous: asked while a menu decides what to offer. */
     has(method: string): boolean;
-    /** Call `method`. Rejects when nothing answers to the name, or with the
-     *  reason the native side gave. */
+    /** Rejects when nothing answers, or with the native side's reason. */
     call(method: string, args?: unknown): Promise<unknown>;
-    /** Hear every `event` the native side raises. Returns the unsubscribe. */
     on(event: string, handler: (data: unknown) => void): () => void;
 }
 
-/** How a rewarded ad ended: `completed` is whether the reward was earned. */
 export interface PlatformRewardedAdResult {
     completed: boolean;
 }
 
 /**
- * One rewarded ad unit. `show()` resolves when the ad CLOSED (however that
- * went), never while it is covering the game — the services layer wraps the
- * whole span in pause/resume. Implementations own the host's load/show dance
- * (load on demand, one reload retry on a stale instance).
+ * `show()` resolves when the ad closed, never while it covers the game; the
+ * services layer wraps the span in pause/resume. Implementations own the host's
+ * load/show dance (load on demand, one reload retry on a stale instance).
  */
 export interface PlatformRewardedAd {
     preload(): Promise<void>;
@@ -737,75 +529,59 @@ export interface PlatformRewardedAd {
     destroy(): void;
 }
 
-/** One interstitial ad unit. Same contract as rewarded, minus the reward. */
 export interface PlatformInterstitialAd {
     preload(): Promise<void>;
     show(): Promise<void>;
     destroy(): void;
 }
 
-/** One in-game purchase, in the vocabulary every mini-game host shares. */
 export interface PlatformPaymentRequest {
-    /** The offer this game sells under, from the host's developer console. */
+    /** From the host's developer console. */
     offerId: string;
-    /** How many units of the host's in-game currency to buy. */
+    /** Units of the host's in-game currency. */
     quantity: number;
-    /** Which of the game's zones/servers the currency lands in. Hosts default
-     *  it to the first one; a single-zone game can leave it out. */
+    /** Hosts default to the first zone. */
     zoneId?: string;
-    /** Use the host's sandbox rather than charging real money. */
     sandbox?: boolean;
 }
 
-/** The share card for an active or passive share. `query` rides the launch
- *  options of whoever opens the shared card (invite links, room codes). */
+/** `query` rides the launch options of whoever opens the card. */
 export interface PlatformShareOptions {
     title?: string;
     imageUrl?: string;
     query?: string;
 }
 
-/** A finished recording. What it carries depends on who keeps the video: WeChat
- *  keeps it to itself and shares it on the game's behalf, Douyin hands over a
- *  temp file, a browser hands over the encoded bytes. */
+/** WeChat keeps the video and shares it itself, Douyin hands over a temp file, a
+ *  browser hands over the encoded bytes. */
 export interface PlatformRecording {
     readonly durationMs: number;
-    /** The host's temp file for the video (Douyin). */
     readonly path?: string;
-    /** The encoded video (web) — a debug preview, not something a host can share. */
+    /** A debug preview; no host can share it. */
     readonly blob?: Blob;
-    /** Highlight ranges in ms from the start of the recording, merged and in order. */
+    /** Ranges in ms from the start, merged and in order. */
     readonly highlights: readonly (readonly [number, number])[];
 }
 
-/** What a shared clip says when it is opened. `query` rides the launch options
- *  of whoever opens it, as a share card's does. */
 export interface PlatformRecordingShareOptions {
     title?: string;
     desc?: string;
     query?: string;
 }
 
-/**
- * The game-screen recorder for a browser render surface or a mini-game host
- * (both vendors hand out a singleton). Commands resolve when the host confirms
- * them so that a refused start cannot leave a game showing "recording".
- */
+/** Commands resolve when the host confirms them, so a refused start cannot leave a
+ *  game showing "recording". */
 export interface PlatformScreenRecorder {
-    /** The recording length the host accepts, in seconds. */
     readonly limits: { readonly minSeconds: number; readonly maxSeconds: number };
-    /** Whether a finished recording can be shared from here at all. */
     readonly canShare: boolean;
-    /** `onFailure` hears a failure after the start was accepted — the recording
-     *  is gone when it is called. */
+    /** `onFailure` hears a failure after the start was accepted; the recording is gone then. */
     start(maxSeconds: number, onFailure: (error: Error) => void): Promise<void>;
     pause(): Promise<void>;
     resume(): Promise<void>;
     stop(): Promise<PlatformRecording>;
     abort(): Promise<void>;
-    /** Keep `beforeSeconds` before now and `afterSeconds` after it for sharing. */
     highlight(beforeSeconds: number, afterSeconds: number): void;
-    /** Both hosts refuse unless this runs inside the player's tap. */
+    /** Hosts refuse unless this runs inside the player's tap. */
     share(recording: PlatformRecording, options: PlatformRecordingShareOptions): Promise<void>;
 }
 

@@ -2,17 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    pose.ts
- * @brief   What a motion evaluates to before anything is written: component
- *          values, held so several motions can be composed into one result.
+ * @brief   Component values a motion evaluates to, held so several motions compose before one write.
  *
- * @details A sampler that writes the world as it goes cannot be blended - the
- *          second motion overwrites the first, and the result depends on which
- *          ran last. Sampling into a pose separates "what this motion says at
- *          this time" from "what the entity ends up as", so composition is an
- *          operation on values and the world is written once.
- *
- *          Runtime-internal: the buffers are reused between frames, so nothing
- *          outside the animation runtime should hold one.
+ * Sampling into a pose rather than the world is what makes blending order-independent. Runtime-internal: the
+ * buffers are reused between frames, so nothing outside the animation runtime should hold one.
  */
 
 import type { Entity } from '../types';
@@ -35,7 +28,7 @@ function writeComponent(world: PoseWorld, entity: Entity, def: AnyComponentDef, 
 export interface PoseTrack {
     entity: Entity;
     def: AnyComponentDef;
-    /** The component's values with this motion's channels written in. */
+    /** The base values with this motion's channels written in. */
     data: Record<string, unknown>;
     /** Top-level fields this motion wrote; the rest of `data` is the base. */
     touched: Set<string>;
@@ -109,9 +102,8 @@ export class Pose {
     }
 
     /**
-     * The track for this component, seeded from the world the first time this
-     * frame asks for it. The seed is what makes an untouched field survive: a
-     * motion animating only position must not zero the rotation beside it.
+     * Seeded from the world on first use each frame, so a motion animating only
+     * position does not zero the rotation beside it.
      */
     track(world: PoseWorld, entity: Entity, def: AnyComponentDef): PoseTrack | null {
         if (this.stored_ && this.live_.length === 0) {
@@ -138,7 +130,7 @@ export class Pose {
         return track;
     }
 
-    /** Write this pose's touched fields to the world. */
+    /** Writes only touched fields. */
     applyTo(world: PoseWorld): void {
         this.writeTracks_(world, writeComponent);
     }

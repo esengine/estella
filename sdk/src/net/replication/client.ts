@@ -2,24 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    client.ts
- * @brief   The replica endpoint. Handshakes schema + ABI, spawns NetGhost
- *          proxies from server spawn batches using the scene loader's codecs
- *          and validation, and queues binary delta
- *          frames to apply at the FixedPreUpdate boundary — state lands at a
- *          deterministic point in the frame, not mid-schedule on socket
- *          timing.
+ * @brief   The replica endpoint: handshakes, builds NetGhost proxies and applies server state.
  *
- *          With {@link PredictionOptions} enabled, the entities this connection
- *          owns are simulated locally: `sendInput` applies the command to them
- *          immediately (zero perceived latency) and keeps it in a pending
- *          buffer; authoritative state for owned entities lands in a shadow
- *          "authority copy" instead of the live components; each fixed tick the
- *          live state is rebuilt as authority ⊕ replay of the unacknowledged
- *          commands (one server tick each — the server consumes the input
- *          queue at the same cadence, see `tickInputOf`). Mispredictions can
- *          therefore never accumulate: every field snaps back to the last
- *          authoritative value before the replay. Owned entities bypass
- *          snapshot interpolation entirely.
+ * Received batches and delta frames queue until the FixedPreUpdate boundary, so
+ * state lands at a deterministic point in the frame rather than on socket timing.
  */
 import { patchComponentFields, type World } from '../../ecs/world';
 import { replay, type ReplayReport, type SpeculationScope } from '../../ecs/speculation';
@@ -47,11 +33,10 @@ import { GhostHierarchy } from './hierarchy';
 import { InterpolationState } from './interpolation';
 
 /**
- * Client-side prediction for owned entities. `apply` is the same input-to-
- * state logic the server's gameplay runs (register one function, use it on
- * both ends — the single source of the movement rules); with it enabled,
- * `sendInput` also applies the command locally and unacknowledged commands
- * replay on top of every authoritative update.
+ * Client-side prediction for owned entities; `apply` is the same function the
+ * server's gameplay runs. Each fixed tick an owned entity is rebuilt from its last
+ * authoritative state plus a replay of unacknowledged commands, one server tick
+ * each, so mispredictions never accumulate. Owned entities skip interpolation.
  */
 export interface PredictionOptions {
     /** Advance one owned entity by one fixed tick of `actions`. Must depend
@@ -60,21 +45,17 @@ export interface PredictionOptions {
     /** Cap on unacknowledged commands kept for replay (default 120). */
     maxPendingInputs?: number;
     /**
-     * Ease reconciliation corrections out instead of hard-snapping: the
-     * numeric fields of owned entities keep a decaying visual error toward
-     * their pre-correction value. Purely presentational — the simulation
-     * rebuilds from the authority copy every tick regardless, so the error can
-     * never accumulate. Off by default (corrections snap).
+     * Ease reconciliation corrections out instead of snapping: numeric fields of
+     * owned entities keep a decaying visual error toward their pre-correction
+     * value. Purely presentational. Off by default.
      */
     smoothing?: PredictionSmoothing;
 }
 
 /**
- * Ask whether an `apply` is what reconciliation needs it to be.
- *
- * The promise above is the one the rebuild rests on, and until now only a
- * desync could report it broken. Runs the step twice from the same state and
- * takes both back, so a game can ask in a test without paying for it in play.
+ * Ask whether an `apply` depends only on world state, actions and dt, as
+ * reconciliation requires. Runs the step twice from the same state and takes
+ * both back, so a game can check it in a test without paying for it in play.
  *
  * @experimental
  */
@@ -134,34 +115,27 @@ export interface ReplicationClientOptions {
      * 0 disables buffering (state applies the moment it drains).
      */
     interpolationDelayTicks?: number;
-    /** Enable client-side prediction for the entities this connection owns. */
     prediction?: PredictionOptions;
     /** Handed to the server's `authenticate` in every hello, the first and each reconnect. */
     credentials?: unknown;
     /**
-     * Redial when the link drops. Works over a platform socket (`GameSocket`,
-     * `createSocket`), which can be opened again; the client waits, reopens it,
-     * says hello with the same credentials and takes up its old connection id
-     * when the server still holds the player. Ghosts it already has stay the
-     * same entities. Off by default; `true` waits 0.5 s, doubling to 8 s.
-     * It stops for good when the server says this player was replaced by
-     * another login or kicked, or refuses the hello as final.
+     * Redial when a platform socket (`GameSocket`, `createSocket`) drops, keeping
+     * the connection id and ghosts when the server still holds the player. Off by
+     * default; `true` waits 0.5 s, doubling to 8 s. Stops for good when the server
+     * replaces or kicks this player, or refuses the hello as final.
      */
     reconnect?: boolean | ReplicationReconnectOptions;
     /**
-     * Open a transport to an address a server names when it transfers this
-     * client elsewhere (`server.transfer`, `esengine/zones`): typically
-     * `(url) => createSocket({ url })`. With it, a transfer drops every ghost
-     * from the old server and connects to the new one by itself, showing its
-     * ticket. Without it, a transfer ends the client (`closeReason`
-     * `'transfer'`, `transferTarget` says where).
+     * Opens a transport to the address a transfer names (`server.transfer`,
+     * `esengine/zones`), typically `(url) => createSocket({ url })`. Without it a
+     * transfer ends the client (`closeReason` `'transfer'`, `transferTarget` says
+     * where); with it the client drops the old ghosts and connects there itself.
      */
     dial?: (address: string) => ReliableOrderedTransport;
     /**
-     * Ping the server every `intervalMs`; silent for `timeoutMs` and a link
-     * that can be reopened is closed, so `reconnect` redials it — a server
-     * that vanished without closing the socket is noticed. Default 5 s / 15 s
-     * over a platform socket, off otherwise; `false` turns it off.
+     * Ping every `intervalMs`; after `timeoutMs` of silence a reopenable link is
+     * closed so `reconnect` redials it, catching a server that vanished without
+     * closing the socket. Default 5 s / 15 s over a platform socket, else off.
      */
     heartbeat?: { intervalMs: number; timeoutMs: number } | false;
     /**
@@ -397,11 +371,9 @@ export class ReplicationClient {
     }
 
     /**
-     * Say hello again over a new link and carry on where the old one left off:
-     * the same connection id when the server still holds this player, and the
-     * ghosts already held reconciled in place against what the server sends.
-     * What `reconnect` does by itself; call it for a transport that cannot be
-     * reopened. Rejects when the server refuses.
+     * Say hello again over a new link and carry on: the same connection id when
+     * the server still holds this player, held ghosts reconciled in place. What
+     * `reconnect` does by itself, for a transport that cannot be reopened.
      */
     async resume(transport: ReliableOrderedTransport): Promise<void> {
         this.cancelRedial_();
@@ -643,11 +615,8 @@ export class ReplicationClient {
         this.redialTimer_ = setTimeout(() => {
             this.redialTimer_ = null;
             if (this.state_ !== 'reconnecting') return;
-            // The server this client was on has not come back: log in at the
-            // entry instead, which sends it where it belongs now.
             // The address being redialed has not come back: log in at the next
-            // entry instead (the first after the lost server, then each in turn),
-            // which sends it where it belongs now.
+            // entry instead, which sends the client where it belongs now.
             if (this.entries_.length > 0 && this.dial_ && Date.now() - this.dialingSince_ >= this.entryAfterMs_) {
                 this.entryAt_ = (this.entryAt_ + 1) % this.entries_.length;
                 this.dialingSince_ = Date.now();
@@ -686,12 +655,10 @@ export class ReplicationClient {
     }
 
     /**
-     * Enable (or reconfigure) prediction after construction — the path for
-     * game code whose connection a HOST made (the editor's multiplayer
-     * preview connects the client realm itself, options-free): call from a
-     * fixed-tick system once the session is a client. Owned entities that
-     * already spawned start from their newest received state, including updates
-     * still waiting on the interpolation clock.
+     * Enable or reconfigure prediction for a connection a host made without
+     * options (the editor's multiplayer preview); call from a fixed-tick system.
+     * Owned ghosts already spawned start from their newest received state,
+     * including updates still waiting on the interpolation clock.
      */
     enablePrediction(options: PredictionOptions): void {
         this.prediction_ = options;
@@ -723,11 +690,6 @@ export class ReplicationClient {
         this.pendingInputs_.length = 0;
     }
 
-    /** Send an input command (typically the InputMap's evaluated action values,
-     *  once per fixed tick — with prediction enabled that cadence is the
-     *  contract, since the server consumes one command per tick). The seq
-     *  stamp makes stale deliveries harmless. With prediction the command also
-     *  applies to the owned entities immediately. */
     /**
      * Send a game message to the server (`ReplicationServer.onMessage`). Returns
      * false, and sends nothing, while not connected: a message is not queued
@@ -750,6 +712,11 @@ export class ReplicationClient {
         return () => { set!.delete(handler); };
     }
 
+    /**
+     * Send an input command once per fixed tick: the server consumes one per tick,
+     * and prediction relies on that cadence. The seq stamp makes stale deliveries
+     * harmless; with prediction the command also applies to owned entities at once.
+     */
     sendInput(actions: Record<string, unknown>): void {
         if (!this.channel_) return;
         const msg: ReplInputMsg = { seq: ++this.inputSeq_, actions };
@@ -769,12 +736,9 @@ export class ReplicationClient {
         return repl !== null && repl.owner === this.connectionId_ && this.connectionId_ !== 0;
     }
 
-    /** Apply everything received since the last fixed step, in the order it
-     *  arrived — which is the order the authority sent it. Within one server
-     *  tick that is already spawn → remove → despawn → state, so a frame never
-     *  precedes the spawn it references and nothing has to be re-sorted here.
-     *  With prediction enabled, ends by reconciling every owned entity:
-     *  live state ← authority copy ⊕ replay of unacknowledged inputs. */
+    /** Apply everything received since the last fixed step in arrival order, which
+     *  is the authority's send order (spawn, remove, despawn, state within a tick),
+     *  so nothing is re-sorted. With prediction, ends by reconciling owned entities. */
     applyPending(): void {
         while (this.inbox_.length > 0) {
             const op = this.inbox_.shift()!;

@@ -5,23 +5,15 @@
  * @brief   Uniform navigation grid — a walkability bitmap plus the affine map
  *          between grid cells and world space.
  *
- * The representation for a world that IS a grid: a tilemap, or any flat scene
- * whose ground is one plane. Its two advantages over a baked mesh are that it
- * costs nothing to build from data that is already cells, and that a single cell
- * can be flipped while the game runs — a door closes, a tower goes up. Ground
- * that slopes or stacks is not its question; that is {@link NavMesh}.
- *
- * Pure data + math, zero engine/wasm dependency, so the whole pathfinding core
- * is unit-testable in isolation. The engine binding (build one from a tilemap
- * layer) lives beside it; A* in pathfind.ts.
+ * For a world whose ground is one plane: free to build from cells, and a cell can be flipped while the game runs.
+ * Sloped or stacked ground is {@link NavMesh}'s job. Pure, with no engine or wasm dependency.
  */
 
 import type { Vec3 } from '../../types';
 import type { NavPoint, NavQueryOptions, NavSurface, NavSurfaceSink, NavPathResult } from './NavSurface';
 import { findPath, pathToWorld, shortenPath, resolveEndpoint } from './pathfind';
 
-/** Integer grid coordinate. Its own type rather than a world vector, so a cell
- *  coordinate cannot be passed where world pixels are expected. */
+/** Its own type rather than a world vector, so a cell cannot be passed where world units are expected. */
 export interface Cell {
     x: number;
     y: number;
@@ -31,25 +23,19 @@ export interface Cell {
 const CHANGE_LOG = 256;
 
 export interface NavGridOptions {
-    /** Cell columns. */
     width: number;
-    /** Cell rows. */
     height: number;
-    /** World pixels per cell (square). */
+    /** World units per cell side. */
     cellSize: number;
     origin?: { x: number; y: number; z?: number };
     plane?: 'xy' | 'xz';
-    /**
-     * Walkability, row-major `width * height`, 1 = walkable / 0 = blocked.
-     * Defaults to fully walkable. Copied in, not retained.
-     */
+    /** Row-major, 1 = walkable. Defaults to fully walkable; copied, not retained. */
     walkable?: ArrayLike<number>;
 }
 
 /**
- * A uniform-cost square grid with a walkability mask. `gy` increases with world
- * +Y; a Y-down source (e.g. a tilemap) flips rows when it builds the grid, so
- * NavGrid itself stays direction-agnostic.
+ * A square grid with a walkability mask and optional per-cell costs. `gy` increases with world +Y; a Y-down source
+ * (a tilemap) flips rows when it builds the grid.
  */
 export class NavGrid implements NavSurface {
     readonly plane: 'xy' | 'xz';
@@ -60,18 +46,15 @@ export class NavGrid implements NavSurface {
     /** Cell (0,0)'s centre. */
     readonly originX: number;
     readonly originY: number;
-    /** The depth the grid lies at — carried onto every waypoint it hands back. */
     readonly originZ: number;
-    /** Row-major walkability, 1 = walkable. Mutable via {@link setWalkable}. */
+    /** Row-major, 1 = walkable. Change it through {@link setWalkable}. */
     readonly walkable: Uint8Array;
-    /** Cells an obstacle is standing on, or null while nothing blocks. Kept apart
-     *  from `walkable` so a door closing and reopening cannot erase the map. */
+    /** Null while nothing blocks. Kept apart from `walkable` so a door closing and reopening cannot erase the map. */
     private obstructed_: Uint8Array | null = null;
-    /** What crossing each cell costs, or null while it all costs the same. */
+    /** Null while every cell costs the same. */
     private cost_: Float32Array | null = null;
     private topologyRevision_ = 0;
-    /** The cells whose walkability last changed, newest over oldest: what lets a reader repair those cells instead
-     *  of comparing the whole grid. */
+    /** Ring buffer of changed cells, so a reader repairs those cells instead of comparing the whole grid. */
     private readonly changeLog_ = new Int32Array(CHANGE_LOG);
     private changeCount_ = 0;
     /** The change count at the last change that named no cell (every obstruction lifted at once). */
@@ -80,13 +63,12 @@ export class NavGrid implements NavSurface {
     /** @internal Invalidates derived connectivity after walkability changes. */
     get topologyRevision(): number { return this.topologyRevision_; }
 
-    /** @internal How many walkability changes there have been: the mark a reader keeps for {@link changesSince}. */
+    /** @internal The mark a reader keeps for {@link changesSince}. */
     get changeCount(): number { return this.changeCount_; }
 
     /**
-     * @internal The cells whose walkability changed since a reader's `mark`, appended to `out` as row-major indices
-     * (a cell may repeat). False when the log no longer holds them all, or a change named no cell: the reader
-     * compares the grid itself.
+     * @internal Appends the row-major indices changed since `mark` (a cell may repeat). False when the log no longer
+     * holds them all or a change named no cell; the reader then compares the grid itself.
      */
     changesSince(mark: number, out: number[]): boolean {
         if (mark < this.changeFlood_ || this.changeCount_ - mark > CHANGE_LOG) return false;
@@ -141,11 +123,7 @@ export class NavGrid implements NavSurface {
         this.clearance_ = null;
     }
 
-    /**
-     * Put something in the way of a cell, or take it out again. The map's own
-     * walkability is untouched: an obstacle is a thing standing ON the ground, and
-     * lifting it has to give back exactly the ground that was there.
-     */
+    /** Leaves the map's own walkability untouched, so lifting an obstacle gives back exactly the ground that was there. */
     setObstructed(gx: number, gy: number, obstructed: boolean): void {
         if (!this.inBounds(gx, gy)) return;
         if (!this.obstructed_) {
@@ -159,7 +137,6 @@ export class NavGrid implements NavSurface {
         this.clearance_ = null;
     }
 
-    /** Lift everything off the ground at once, before the obstacles are re-marked. */
     clearObstructions(): void {
         if (!this.obstructed_) return;
         this.obstructed_.fill(0);
@@ -168,12 +145,7 @@ export class NavGrid implements NavSurface {
         this.clearance_ = null;
     }
 
-    /**
-     * What crossing a cell costs, against 1 for open ground. Cheap makes a route
-     * prefer it and dear makes it go round; it never blocks, because a price an
-     * agent will not pay when there is another way is still one it pays when
-     * there is not.
-     */
+    /** Against 1 for open ground. A cost never blocks: with no other way, an agent pays it. */
     costAt(gx: number, gy: number): number {
         if (!this.cost_ || !this.inBounds(gx, gy)) return 1;
         return this.cost_[gy * this.width + gx]!;
@@ -188,17 +160,11 @@ export class NavGrid implements NavSurface {
         this.cost_[gy * this.width + gx] = cost > 0 ? cost : 1;
     }
 
-    /** Put every cell back to open-ground price, before the areas are re-marked. */
     clearCosts(): void {
         this.cost_?.fill(1);
     }
 
-    /**
-     * Cells from here to the nearest thing that blocks — off the grid counts as
-     * blocked. An agent is a body: a path hugging a wall is walkable for the
-     * cell it was planned through and a wall for the half hanging over the next.
-     * Computed on first ask, dropped when walkability changes.
-     */
+    /** Cells to the nearest blocker, off-grid counting as blocked. Computed on first ask, dropped on any change. */
     clearanceAt(gx: number, gy: number): number {
         if (!this.inBounds(gx, gy)) return 0;
         if (!this.clearance_) {
@@ -229,11 +195,7 @@ export class NavGrid implements NavSurface {
         };
     }
 
-    /**
-     * Nearest walkable cell to `(gx, gy)` by outward ring search, or null if the
-     * whole grid is blocked. Used to snap a start/goal that lands on a wall onto
-     * a usable cell before searching.
-     */
+    /** Outward ring search; null when nothing fits within `maxRadius`. */
     nearestWalkable(gx: number, gy: number, maxRadius = 8, clearance = 0): Cell | null {
         const fits = (cx: number, cy: number): boolean =>
             this.isWalkable(cx, cy) && (clearance <= 0 || this.clearanceAt(cx, cy) >= clearance);
@@ -241,7 +203,6 @@ export class NavGrid implements NavSurface {
         for (let r = 1; r <= maxRadius; r++) {
             for (let dy = -r; dy <= r; dy++) {
                 for (let dx = -r; dx <= r; dx++) {
-                    // Only the ring perimeter at radius r (interior already checked).
                     if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
                     if (fits(gx + dx, gy + dy)) return { x: gx + dx, y: gy + dy };
                 }
@@ -282,7 +243,7 @@ export class NavGrid implements NavSurface {
         return true;
     }
 
-    /** Diagnose a route without treating a best-effort partial path as arrival. */
+    /** Does not treat a best-effort partial path as arrival. */
     queryWorldPath(from: NavPoint, to: NavPoint, opts?: NavQueryOptions): NavPathResult {
         const radius = opts?.radius ?? 0;
         const clearance = radius > 0 ? Math.ceil(radius / this.cellSize + 0.5) : 0;
@@ -303,10 +264,7 @@ export class NavGrid implements NavSurface {
         return { path, status: path ? 'partial' : 'unavailable', reason: 'disconnected' };
     }
 
-    /**
-     * Every walkable cell as a quad, and every edge where the walkable world
-     * stops. The corner array is reused between calls — see {@link NavSurfaceSink}.
-     */
+    /** The corner array is reused between calls; see {@link NavSurfaceSink}. */
     describe(sink: NavSurfaceSink): void {
         const h = this.cellSize / 2;
         const xz = this.plane === 'xz';
@@ -331,8 +289,6 @@ export class NavGrid implements NavSurface {
                 put(quad[3]!, cx - h, cy + h);
                 sink.face(quad);
 
-                // The four sides that face something unwalkable — the outline of
-                // where a route can go, which the faces alone do not show.
                 for (let e = 0; e < 4; e++) {
                     const dx = e === 0 ? 1 : e === 2 ? -1 : 0;
                     const dy = e === 1 ? 1 : e === 3 ? -1 : 0;
@@ -352,10 +308,8 @@ export class NavGrid implements NavSurface {
 export const gridStandingQuery = NavGrid.prototype.isNavigable;
 
 /**
- * Chamfer distance transform, 3-4 weighted, in two sweeps: a cheap and close
- * approximation of the euclidean distance to the nearest blocked cell. Reported
- * in whole cells (the 3 is the orthogonal step's weight), capped at 255 —
- * nothing needs to know it is standing 300 cells from a wall.
+ * Two-sweep 3-4 chamfer transform, close to the euclidean distance to the nearest blocked cell. Reported in whole
+ * cells (3 is the orthogonal weight), capped at 255.
  */
 function buildClearance(width: number, height: number, walkable: Uint8Array): Uint8Array {
     const FAR = 0x7fff;

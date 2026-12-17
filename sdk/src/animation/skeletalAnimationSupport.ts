@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  skeletalAnimationSupport.ts — what a build that ships a skeleton tells the core.
+ * @file    skeletalAnimationSupport.ts
+ * @brief   Registers the skeletal animation plugin and its asset loaders, for builds that ship it.
  *
- * A call, not a file's side effect — see tilemap/tilemapSupport.ts. Both halves
- * come from here: the plugin an app installs, and the loaders that read a
- * `.esanimator` and a `.esavatar`. A loader names the animator's parsers, so one
- * the asset registry constructs is one every package carries.
+ * A call rather than an import side effect, so packages that never call it do not carry the animator's parsers.
  */
 import { addEntryPlugin } from '../runtime/entryPlugins';
 import { addAssetLoader } from '../asset/optionalLoaders';

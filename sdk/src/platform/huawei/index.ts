@@ -3,9 +3,6 @@
 /**
  * @file    index.ts
  * @brief   Huawei quick-game platform (a profile of the mini-game family).
- *
- * Adapter, polyfills and install are the family's; Huawei adds nothing, which is
- * the point of the family existing.
  */
 import { MiniGamePlatformAdapter, installMiniGamePlatform } from '../minigame';
 import { huaweiProfile } from './profile';

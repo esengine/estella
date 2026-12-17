@@ -2,14 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    adapter.ts
- * @brief   The mini-game platform adapter family.
+ * @brief   The one `PlatformAdapter` every mini-game vendor shares.
  *
- * ONE implementation of `PlatformAdapter` shared by every mini-game vendor. It
- * reads `profile.global` for the shared capabilities (canvas, fs, fetch, image,
- * input, storage, subpackage, memory-warning, DPR, language) and delegates the
- * genuine per-vendor divergences (WASM, audio, video, sockets) to the profile.
- *
- * Adding a vendor = one `MiniGameProfile`, not a parallel adapter.
+ * Adding a vendor means one `MiniGameProfile`, not a parallel adapter.
  */
 
 import type {
@@ -55,7 +50,6 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     private device_: MiniGameDevice | null = null;
     device(): MiniGameDevice { return this.device_ ??= new MiniGameDevice(this.g_); }
     readonly name: PlatformAdapter['name'];
-    /** Every vendor built on this adapter answers `isMiniGame()` — no name list. */
     readonly family = 'minigame' as const;
 
     private readonly profile_: MiniGameProfile;
@@ -76,9 +70,7 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     }
 
     /**
-     * The host global, for the few capabilities only a mini-game has — the
-     * loading indicator a boot reports through, which exists because the display
-     * canvas is the GL surface and nothing 2D can be drawn over it.
+     * The host global, for capabilities only a mini-game has (the boot loading indicator).
      *
      * @internal Read-only: the adapter stays the one caller of what it abstracts.
      */
@@ -107,8 +99,6 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         return mgFileExistsSync(this.fs(), path);
     }
 
-    /** Hot update's content cache, flat under the host's user data directory and
-     *  named as on every other platform. */
     async readCacheFile(key: string): Promise<ArrayBuffer | null> {
         const dir = this.g_.env?.USER_DATA_PATH;
         if (!dir) return null;
@@ -176,8 +166,7 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         return mgLoadImagePixels(this.g_, this.cachedFileOf_(path) ?? path, maxEdge);
     }
 
-    /** Where hot update stored @p url's bytes, when it did: an image drawn from the
-     *  CDN url instead goes blank the first launch without a network. */
+    /** Drawing from the CDN url instead would go blank on a launch without network. */
     private cachedFileOf_(url: string): string | null {
         const dir = this.g_.env?.USER_DATA_PATH;
         if (!dir || !/^https?:\/\//i.test(url)) return null;
@@ -191,16 +180,12 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     ): Promise<WasmInstantiateResult> {
         const own = this.profile_.instantiateWasm?.(pathOrBuffer, imports);
         if (own) return own;
-        // Family default: standard WebAssembly over the packaged filesystem. A
-        // path is read through the host fs first — mini-game packages ship the
-        // binary as a file, and there is no `fetch` to stream it from.
+        // Packages ship the binary as a file and there is no `fetch` to stream it from.
         const bytes = typeof pathOrBuffer === 'string' ? await this.readFile(pathOrBuffer) : pathOrBuffer;
         return WebAssembly.instantiate(bytes, imports);
     }
 
     createImage(): PlatformImage {
-        // MiniGameImage is structurally assignable to PlatformImage (crossOrigin is
-        // optional, its handlers fit the neutral optional-arg shape) — no cast.
         return this.g_.createImage();
     }
 
@@ -228,8 +213,6 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         return pending;
     }
 
-    /** One rewarded ad over the host's RewardedVideoAd; null when this vendor
-     *  has no ad API (the services layer substitutes its mock or fails loud). */
     createRewardedAd(adUnitId: string): PlatformRewardedAd | null {
         const create = this.g_.createRewardedVideoAd;
         if (!create) return null;
@@ -240,26 +223,23 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
                 let settle!: (r: PlatformRewardedAdResult) => void;
                 const onClose = (res?: { isEnded: boolean }): void => {
                     ad.offClose(onClose);
-                    // An absent record is a host that granted the reward without
-                    // saying so (documented behavior on older runtimes) — only an
-                    // explicit isEnded:false is an abandoned video.
+                    // Older runtimes omit the record after granting the reward; only
+                    // an explicit isEnded:false is an abandoned video.
                     settle({ completed: res?.isEnded !== false });
                 };
                 const closed = new Promise<PlatformRewardedAdResult>((r) => { settle = r; });
                 ad.onClose(onClose);
-                // The host's documented dance: show() rejects when no fill is
-                // loaded; one load()+show() retry is the remedy, and a second
-                // failure is a real "no ad right now" the caller must hear.
+                // show() rejects when no fill is loaded; one load()+show() retry is
+                // the documented remedy, and a second failure means no ad right now.
                 return ad.show()
                     .catch(() => ad.load().then(() => ad.show()))
                     .then(() => closed, (e) => { ad.offClose(onClose); throw e; });
             },
-            // Rewarded ads are host singletons per unit — nothing to free.
+            // Rewarded ads are host singletons per unit.
             destroy: () => {},
         };
     }
 
-    /** One interstitial over the host's InterstitialAd; null when absent. */
     createInterstitialAd(adUnitId: string): PlatformInterstitialAd | null {
         const create = this.g_.createInterstitialAd;
         if (!create) return null;
@@ -279,9 +259,8 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         };
     }
 
-    /** Open the host's share sheet. A vendor without `shareAppMessage` no-ops:
-     *  every shipped mini-game host has it, and "the sheet did not open" is not
-     *  a state the caller can act on (no host reports share outcomes at all). */
+    /** No-op without `shareAppMessage`: no host reports share outcomes, so the caller
+     *  could not act on it anyway. */
     share(options: PlatformShareOptions): void {
         this.g_.shareAppMessage?.call(this.g_, options);
     }
@@ -294,7 +273,6 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         return miniGameEvents.hide(this.g_, callback);
     }
 
-    /** Register the passive-share card provider (the host's own share menu). */
     onShareRequest(provide: () => PlatformShareOptions): void {
         this.g_.onShareAppMessage?.call(this.g_, provide);
     }
@@ -307,34 +285,27 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         return this.recorder_;
     }
 
-    /** This one class serves every vendor, so it defines `login` regardless —
-     *  the honest answer is whether the host behind it has one. */
+    /** This class defines `login` for every vendor; the answer is whether the host has one. */
     canSignIn(): boolean {
         return this.g_.login !== undefined;
     }
 
     /**
-     * Whether a purchase may happen on THIS device.
-     *
-     * Paying inside a mini-game is an Android-only permission: the call exists
-     * on an iPhone and the platform refuses it. That is a rule, not a fault, so
-     * it belongs in the capability rather than in an error a game discovers by
-     * charging someone. Devtools counts — that is where a purchase flow is
-     * built, against the host's sandbox.
+     * Paying inside a mini-game is Android-only: the call exists on an iPhone and the
+     * platform refuses it, so the capability says so up front. Devtools counts, since
+     * purchase flows are built there against the sandbox.
      */
     canPay(): boolean {
         if (this.profile_.pay) return this.profile_.pay.can();
         if (!this.g_.requestMidasPayment) return false;
         const where = this.g_.getSystemInfoSync().platform;
-        // Unknown means a host that did not say. Treated as allowed: refusing
-        // on silence would disable purchase on any vendor whose system info we
-        // have not met, and the host still gets the final word at call time.
+        // An unknown platform is allowed: refusing on silence would disable purchase on
+        // unfamiliar vendors, and the host still has the final word at call time.
         return where === undefined || where === 'android' || where === 'devtools';
     }
 
-    /** Buy in-game currency. Rejects with the host's own reason: "the purchase
-     *  failed" without a code cannot be told apart from the player changing
-     *  their mind, and those need different UI. */
+    /** Rejects with the host's own reason, so a failure can be told apart from the
+     *  player changing their mind. */
     requestPayment(request: PlatformPaymentRequest): Promise<void> {
         if (this.profile_.pay) return this.profile_.pay.request(request);
         const pay = this.g_.requestMidasPayment;
@@ -346,16 +317,12 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
                 buyQuantity: request.quantity,
                 zoneId: request.zoneId ?? '1',
                 currencyType: 'CNY',
-                // Named explicitly rather than left to the host's default: the
-                // one platform this is allowed on is the one it must say.
                 platform: 'android',
                 ...(request.sandbox ? { env: 1 } : {}),
                 success: () => resolve(),
                 fail: (err) => {
                     const e = new Error(err?.errMsg ?? 'payment failed') as Error & { code?: number };
-                    // Carried, not interpreted: the codes are the host's, they
-                    // differ between vendors, and a mapping this layer invented
-                    // would be a guess a game then branches on.
+                    // Carried, not interpreted: the codes differ between vendors.
                     e.code = err?.errCode;
                     reject(e);
                 },
@@ -363,16 +330,13 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         });
     }
 
-    /** Begin a sign-in, as a promise. Rejects with the host's own words: this
-     *  is a network round trip and "it failed" without why is unactionable. */
+    /** Rejects with the host's own words. */
     login(): Promise<string> {
         const begin = this.g_.login;
         if (!begin) return Promise.reject(new Error('this host has no sign-in'));
         return new Promise<string>((resolve, reject) => {
             begin.call(this.g_, {
                 success: (res) => {
-                    // A host that answers success with no code has not signed
-                    // anyone in, whatever it says.
                     if (res?.code) resolve(res.code);
                     else reject(new Error('sign-in returned no code'));
                 },
@@ -381,8 +345,6 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         });
     }
 
-    /** Whether the last sign-in is still current. The hosts answer by which
-     *  callback they call, so this is where that becomes a boolean. */
     checkSession(): Promise<boolean> {
         const check = this.g_.checkSession;
         if (!check) return Promise.resolve(false);
@@ -392,13 +354,8 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     }
 
     /**
-     * The open data context, resolved once and kept.
-     *
-     * `getOpenDataContext()` is documented as returning the same object every
-     * time, but it is not free — and this is asked on the frame a leaderboard
-     * opens, not at boot, because a host whose package declares no context
-     * throws rather than answering null. Caching a THROW as "absent" is the
-     * point: the second ask would throw again to no one's benefit.
+     * Resolved once, on first use rather than at boot: a host whose package declares
+     * no context throws instead of answering null, and the throw is cached as absent.
      */
     private openData_(): MiniGameOpenDataContext | null {
         if (this.openDataResolved_) return this.openDataCtx_;
@@ -411,21 +368,17 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         return this.openDataCtx_;
     }
 
-    /** Send one message into the open data context. Absent context = no-op:
-     *  the caller already asked `available` if it cared. */
     openDataPostMessage(message: Record<string, unknown>): void {
         this.openData_()?.postMessage(message);
     }
 
-    /** The shared canvas, for the main domain to sample as a texture. The same
-     *  honest cast {@link createCanvas} makes, for the same reason. */
+    /** The same cast {@link createCanvas} makes, for the same reason. */
     openDataCanvas(): PlatformCanvas | null {
         return (this.openData_()?.canvas as unknown as PlatformCanvas | undefined) ?? null;
     }
 
-    /** Write this player's own rows to the host's cloud store. Whether there
-     *  was a store is reported; whether the write landed is not — that failure
-     *  (offline) is the one no host distinguishes for us. */
+    /** Reports whether a store exists, not whether the write landed: no host
+     *  distinguishes an offline failure. */
     setCloudKeyValues(entries: Readonly<Record<string, string>>): boolean {
         const set = this.g_.setUserCloudStorage;
         if (!set) return false;
@@ -445,14 +398,8 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     }
 
     /**
-     * The host's two uncaught channels, each subscribed only if this base
-     * library has it.
-     *
-     * A script error arrives as a STRING on WeChat rather than an Error, so the
-     * stack is in the text and there is nothing to take a `.stack` off — which
-     * is why the diagnostics layer tolerates non-Errors instead of assuming one.
-     * `onUnhandledRejection` is newer than `onError`; a base without it loses
-     * only the promise half.
+     * Each channel is subscribed only if this base library has it. WeChat reports
+     * script errors as strings, not Errors, so diagnostics must tolerate non-Errors.
      */
     onUnhandledError(callback: (error: unknown) => void): () => void {
         const onError = this.g_.onError;
@@ -470,8 +417,7 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     }
 
     createCanvas(width: number, height: number): PlatformCanvas {
-        // One honest cast: MiniGameCanvas.getContext returns `unknown`, so it is not
-        // structurally assignable to PlatformCanvas's typed 2D getContext.
+        // MiniGameCanvas.getContext returns `unknown`, so it is not assignable without a cast.
         const canvas = this.g_.createCanvas() as unknown as PlatformCanvas;
         canvas.width = width;
         canvas.height = height;
@@ -479,28 +425,21 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     }
 
     /**
-     * The ON-SCREEN canvas, sized to the device viewport.
-     *
-     * Distinct from {@link createCanvas}, which makes offscreen 2D surfaces for
-     * image decode and glyph rasterization: on every mini-game host the FIRST
-     * `createCanvas()` of the process returns the display canvas, and the render
-     * surface is the GL context taken from it. The runtime calls this once at
-     * boot, before anything else touches createCanvas.
+     * The on-screen canvas, sized to the viewport. The first `createCanvas()` of the
+     * process is the display canvas, so the runtime calls this once at boot before
+     * anything else touches createCanvas.
      */
     createScreenCanvas(): MiniGameCanvas {
         // A start screen of the project's own has already taken the first canvas.
         const canvas = (bootSink()?.canvas as MiniGameCanvas | undefined) ?? this.g_.createCanvas();
         this.sizeScreenCanvas_(canvas, this.g_.getSystemInfoSync());
-        // The window is not fixed — a rotation, a foldable, a host that opens in
-        // the other orientation. Sized once, the canvas keeps the old space while
-        // touches keep arriving in the window's, and taps stop landing at all.
+        // Rotations and foldables resize the window; a canvas sized once would keep the
+        // old space while touches arrive in the new one.
         this.g_.onWindowResize?.((res) => this.sizeScreenCanvas_(canvas, res));
         return canvas;
     }
 
-    /** Size the display canvas to a window measurement. Left at the host's own
-     *  default when the measurement is incomplete — a 0×0 surface would be worse
-     *  than the host's guess. */
+    /** An incomplete measurement leaves the host's default: 0×0 would be worse. */
     private sizeScreenCanvas_(
         canvas: MiniGameCanvas,
         size: { windowWidth?: number; windowHeight?: number },
@@ -534,9 +473,8 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
             pointer.cancelAll(retire);
             callbacks.onInputCancel?.();
         };
-        // A pointer is read in logical pixels and scaled by pixelRatio to reach the
-        // canvas; a host that reports touches in physical pixels would land every
-        // tap pixelRatio times too far out, past the edge of the screen.
+        // Pointers are logical pixels scaled by pixelRatio later; physical-pixel hosts
+        // would otherwise land every tap pixelRatio times too far out.
         const toLogical = this.profile_.windowInPhysicalPixels ? 1 / this.devicePixelRatio() : 1;
 
         const onTouchStart = (res: MiniGameTouchEvent) => {
@@ -584,10 +522,8 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
     }
 
     createVideoBackend(ctx: VideoBackendContext): PlatformVideoBackend {
-        // The engine-owned wasm decoder is the family default on every vendor:
-        // host video decoders are absent on desktop clients and unreliable on
-        // phones (per-device staging, null frames, no playhead), so the
-        // deterministic single path wins even where one exists.
+        // Host video decoders are absent on desktop clients and unreliable on phones
+        // (null frames, no playhead), so the engine's own decoder is the default.
         return this.profile_.createVideoBackend?.(ctx) ?? new WasmVideoBackend(ctx);
     }
 
@@ -595,8 +531,8 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         return this.profile_.createSocket?.(options) ?? new MiniGameSocket(options, this.g_);
     }
 
-    /** The host returns `''` for both absent keys and stored empty strings.
-     *  Only that ambiguous result needs the key list; normal reads stay direct. */
+    /** The host returns `''` for both absent keys and stored empty strings; only that
+     *  case needs the key list. */
     getStorageItem(key: string): string | null {
         try {
             const value = this.g_.getStorageSync(key);
@@ -624,8 +560,8 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         }
     }
 
-    /** Read once and again after a resize: the UI, the cameras and text ask every
-     *  frame, and on vivo each read is a synchronous call across its bridge. */
+    /** Cached until a resize: it is asked every frame, and on vivo each read is a
+     *  synchronous bridge call. */
     devicePixelRatio(): number {
         if (this.pixelRatio_ !== null) return this.pixelRatio_;
         try {
@@ -645,7 +581,7 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
         }
     }
 
-    /** A phone or tablet host; the same mini-game opened in a PC or Mac client is not. */
+    /** The same mini-game opened in a PC or Mac client is not handheld. */
     isHandheld(): boolean {
         try {
             return /^(ios|android|ohos|harmony)/i.test(this.g_.getSystemInfoSync?.()?.platform ?? '');
@@ -669,7 +605,6 @@ export class MiniGamePlatformAdapter implements PlatformAdapter {
 
     language(): string {
         try {
-            // Hosts report 'zh_CN'-style tags; platformLanguage() normalizes underscores.
             return this.g_.getSystemInfoSync?.()?.language ?? 'en';
         } catch {
             return 'en';

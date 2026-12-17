@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    playableRuntime.ts
- * @brief   Playable ad runtime initialization (single-HTML builds)
+ * @brief   Playable ad runtime initialization (single-HTML builds).
  *
- * @details Side modules (physics, spine) are NOT wired here: the host page builds
- *          an {@link createEmbeddedSideModuleHost} from the exporter-inlined
- *          base64 registry and hands it to `createWebApp`, so physics and spine
- *          self-gate off `app.sideModules` exactly as in every other realm. This
- *          entry only owns the embedded asset source + the runtime boot.
+ * Side modules are not wired here: the host page hands `createWebApp` a
+ * {@link createEmbeddedSideModuleHost} built from the inlined registry.
  */
 import type { App } from '../app/app';
 import { setAppHostPaused } from '../app/hostPause';
@@ -36,11 +33,8 @@ export interface PlayableRuntimeConfig extends RuntimeProjectSettings {
     canvas: HTMLCanvasElement;
     assets: Record<string, string>;
     /**
-     * Logical (source) path → embedded-asset key (`@uuid:<id>`), so path-style
-     * refs (a scene's "assets/x.esmaterial", a material's rewritten logical
-     * refs) resolve to the inlined data. Applied as in-memory ALIASES onto the
-     * assets map — every channel (fetch, image decode, audio) reads that one
-     * map, and aliases share the data-URL strings (no payload duplication).
+     * Logical path → embedded-asset key (`@uuid:<id>`), applied as aliases onto `assets`
+     * so path-style refs resolve to the inlined data without duplicating it.
      */
     assetPathMap?: Record<string, string>;
     scenes: Array<{ name: string; data: SceneData }>;
@@ -50,19 +44,16 @@ export interface PlayableRuntimeConfig extends RuntimeProjectSettings {
     /** Bitmask of render layers (0..31) that resolve by real depth (2.5D). */
     depthLayers?: number;
     manifest?: AddressableManifest | null;
-    /** Where each atlas-packed frame sits on its page: what makes a packed sprite draw its own frame and not the page. */
+    /** Where each atlas-packed frame sits on its page; without it a packed sprite draws the whole page. */
     catalog?: CatalogData;
     /** The packaged project's frame policy, applied after startup warm-up. */
     quality?: PackagedGameConfig['quality'];
-    /**
-     * Draw the first scene out of sight (the canvas hidden) until its shaders have compiled, and show it complete: `quality.prewarmShaders` of a
-     * project that also compiles them in the background. The wait is at most `timeoutMs`.
-     */
-    prewarmShaders?: { timeoutMs?: number; /** Called after each frame drawn out of sight with how many shaders are still compiling and how much of the scene is still to be made. */ onProgress?: (pending: number, making: number) => void };
-    /** Called once everything is loaded and warmed, just before the loop starts: where a page takes its start screen away. */
+    /** Draw the first scene with the canvas hidden until its shaders compile, waiting at most `timeoutMs`. */
+    prewarmShaders?: { timeoutMs?: number; /** After each hidden frame: shaders still compiling, scene parts still to make. */ onProgress?: (pending: number, making: number) => void };
+    /** Called just before the loop starts; where a page removes its start screen. */
     onBeforeRun?: () => void;
     readyAfter?: Promise<void>;
-    /** Stands between the runtime and the inlined assets: what a host uses to answer for assets the file does not carry, as it makes them. */
+    /** Wraps the inlined source, so a host can answer for assets the file does not carry. */
     serve?: (source: RuntimeAssetSource) => RuntimeAssetSource;
 }
 
@@ -78,14 +69,11 @@ function decodeDataUrlBinary(dataUrl: string): Uint8Array {
 export async function initPlayableRuntime(config: PlayableRuntimeConfig): Promise<void> {
     const { app, module, scenes, firstScene } = config;
 
-    // The playable boot pre-creates the app, so the project's y-sort layers are
-    // applied here rather than through createWebApp options.
+    // The playable boot pre-creates the app, so layers are applied here rather than through createWebApp options.
     if (config.ySortLayers) module.renderer_setYSortLayers?.(config.ySortLayers >>> 0);
     if (config.depthLayers) module.renderer_setDepthLayers?.(config.depthLayers >>> 0);
 
-    // Alias logical paths onto the embedded map (both spellings the cook may
-    // emit) — the aliases point at the SAME data-URL strings, so path refs cost
-    // nothing and every consumer below resolves through one map.
+    // Alias both spellings the cook may emit onto the same data-URL strings.
     const assets = { ...config.assets };
     const keyToPath = new Map<string, string>();
     for (const [logical, key] of Object.entries(config.assetPathMap ?? {})) {
@@ -93,19 +81,14 @@ export async function initPlayableRuntime(config: PlayableRuntimeConfig): Promis
         if (!data) continue;
         assets[logical] ??= data;
         assets[`/${logical}`] ??= data;
-        // Reverse index (@uuid key → its logical source path); first path wins.
+        // First logical path wins.
         const id = assetRefId(key);
         const ref = id ? UUID_REF_PREFIX + id : key;
         if (!keyToPath.has(ref)) keyToPath.set(ref, logical);
     }
 
-    // Canonical asset source: the shared EmbeddedBackend (data-URLs) + a DOM image
-    // decode over the same data-URL. `resolveRef` yields a logical PATH (not the
-    // bare @uuid key) so consumers that derive sibling paths from a resolved ref
-    // work — e.g. a Spine atlas names its texture pages by filename, resolved
-    // against the atlas's own directory. This matches the web/manifest runtime's
-    // resolveRef contract; a ref with no known path (or already a path) passes
-    // through, and the backend resolves both spellings off the same aliased map.
+    // `resolveRef` yields a logical path, not the bare @uuid key, so consumers that derive
+    // sibling paths work (a Spine atlas names its pages relative to its own directory).
     const backend = new EmbeddedBackend(assets);
     const model = config.manifest && Object.keys(config.manifest.groups).length
         ? ManifestModel.fromJson(config.manifest) : undefined;
@@ -122,12 +105,8 @@ export async function initPlayableRuntime(config: PlayableRuntimeConfig): Promis
         resolveRef: resolveRefToPath,
         resolveAddress: ref => model?.recordForRef(ref)?.asset.address ?? embeddedPath(ref),
         decodePixels: (path, _flip, maxEdge) => platformLoadImagePixels(backend.resolveUrl(path), maxEdge),
-        // Map keys are the shippable paths (logical aliases included) — the
-        // .eslocale discovery filters on extension, so aliases resolve fine.
         listAssetPaths: () => Object.keys(assets),
-        // A single-file playable inlines the bytes but still ships the manifest,
-        // so filter/wrap/sRGB and the 9-slice border reach it the same way they
-        // reach every other packaged realm.
+        // The manifest still ships, carrying texture import settings as in other packaged realms.
         textureImportSettings: model?.textureImportLookup(),
         spineCulling: model?.spineCullingLookup(),
     };
@@ -142,10 +121,8 @@ export async function initPlayableRuntime(config: PlayableRuntimeConfig): Promis
         });
     }
 
-    // A single-file playable makes NO external requests, so a video's ref has to
-    // come out as the inlined data URL — the path→URL step the backend owns. Same
-    // composition the scene loader installs (it re-binds this per scene load); both
-    // spell it out so a play() before the first scene resolves too.
+    // A video ref must resolve to its inlined data URL. The scene loader rebinds this per
+    // load; binding it here too covers a play() before the first scene.
     if (app.hasResource(VideoPlayer)) {
         app.getResource(VideoPlayer).setRefResolver((ref) => backend.resolveUrl(resolveRefToPath(ref)));
     }
@@ -183,7 +160,7 @@ export async function initPlayableRuntime(config: PlayableRuntimeConfig): Promis
         });
     }
     if (config.prewarmShaders) {
-        // A playable has no splash to draw behind: the canvas itself is kept out of sight, and the page's background is what shows.
+        // A playable has no splash, so the canvas itself is hidden and the page background shows.
         const style = config.canvas.style;
         const shown = style.visibility;
         style.visibility = 'hidden';

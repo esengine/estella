@@ -4,13 +4,10 @@
  * @file    interest.ts
  * @brief   Interest management — per-connection relevance filtering.
  *
- * A policy decides which replicated entities a connection receives. The server
- * evaluates it once per ready connection per sample tick; entities entering a
- * connection's interest are spawned to it (full current state), entities
- * leaving are despawned (the client drops the ghost), and delta frames carry
- * only entities inside it. Two invariants live in the server, not here: a
- * connection always sees the entities it owns, and with no policy installed
- * every connection sees everything (the pre-interest broadcast behavior).
+ * Entities entering a connection's interest are spawned to it with full state,
+ * entities leaving are despawned, and delta frames carry only entities inside
+ * it. The server, not this file, enforces two invariants: a connection always
+ * sees what it owns, and with no policy every connection sees everything.
  */
 import type { World } from '../../ecs/world';
 import type { Entity } from '../../types';
@@ -19,10 +16,9 @@ import { Replicated, type ReplicatedData } from './components';
 
 /** What a policy sees when the server asks it for one connection's interest. */
 export interface InterestView {
-    /** The connection being evaluated. */
     connectionId: number;
     world: World;
-    /** Every currently replicated entity — the set to filter. */
+    /** Every replicated entity: the set to filter. */
     candidates: readonly Entity[];
     /** The entities this connection owns, when the host keeps an index of them.
      *  A policy that needs its own anchors should prefer this over reading
@@ -170,11 +166,10 @@ export function radiusInterest(radius: number, options: RadiusInterestOptions = 
 }
 
 /**
- * WORLD space, as the option documents: `position` is authoring input relative
- * to the parent, so two children of different parents sharing an offset would
- * otherwise occupy the same point. The server composes before it samples.
+ * @internal The world position the built-in policies read: `Transform.worldPosition`.
+ * Not `position`, which is parent-relative: two children of different parents
+ * sharing an offset would otherwise occupy the same point.
  */
-/** @internal The world position the built-in policies read: `Transform.worldPosition`. */
 export function transformPosition(world: World, entity: Entity): InterestPoint | null {
     return defaultPosition(world, entity);
 }
@@ -189,14 +184,10 @@ function defaultPosition(world: World, entity: Entity): InterestPoint | null {
 }
 
 /**
- * {@link radiusInterest} as a provider. With the canonical `Transform` reader the
- * grid is KEPT: membership from the server's enter/leave, movement from what the
- * composition says changed. A custom `position` rebuilds every sample, because
- * nothing can know when an arbitrary function would answer differently.
- *
- * The kept lane also publishes a {@link PreparedInterest.generation}, so a
- * sample in which nothing entered, left or MOVED is one no connection has to be
- * queried for. The rebuilt lane publishes none.
+ * {@link radiusInterest} as a provider. With the canonical `Transform` reader the grid is kept (membership from
+ * enter/leave, movement from what the composition says changed) and publishes a {@link PreparedInterest.generation},
+ * so a sample where nothing entered, left or moved needs no query. A custom `position` rebuilds every sample and
+ * publishes none: nothing can know when an arbitrary function would answer differently.
  *
  * @experimental
  * @see radiusInterest
@@ -212,14 +203,13 @@ export function radiusInterestProvider(
     const key = (x: number, y: number, z: number): string =>
         `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
 
-    /** The index, whether it is rebuilt every sample or carried between them. */
     const at = new Map<Entity, InterestPoint>();
     const placeless = new Set<Entity>();
     const cells = new Map<string, Entity[]>();
     /** Which bucket holds an entity, so it can be taken out of it in O(1). */
     const where = new Map<Entity, { key: string; idx: number }>();
     let seeded = false;
-    /** Whether this core can report what a composition changed. Null until asked. */
+    /** Whether the world can report what a composition changed; null until asked. */
     let reports: boolean | null = null;
     let heldWorld: World | null = null;
     /**
@@ -229,11 +219,9 @@ export function radiusInterestProvider(
      */
     let generation = 0;
     /**
-     * Each probed cell's neighbourhood — the 27 buckets around it, with their
-     * places laid out flat — gathered once per sample. Players crowd: a cell
-     * holds many of them, and each asking for its own neighbourhood repeated the
-     * 27 lookups and a map read per candidate. Cleared whenever the index
-     * changes, which is every prepare.
+     * Each probed cell's 27-bucket neighbourhood, laid out flat and gathered once
+     * per sample: players crowd, so many anchors share a cell and would otherwise
+     * each repeat the lookups. Cleared on every prepare.
      */
     const hoods = new Map<string, { ents: Entity[]; xs: number[]; ys: number[]; zs: number[] }>();
 
@@ -382,12 +370,6 @@ export function radiusInterestProvider(
         return visible;
     }
 
-    /**
-     * The kept lane publishes its generation; the rebuilt one cannot. Nothing
-     * can know when an arbitrary reader would answer differently, so a caller
-     * offered a number for it would be told the world stood still while it
-     * moved.
-     */
     const prepared: PreparedInterest = custom
         ? { query: answer }
         : { get generation() { return generation; }, query: answer };
@@ -396,8 +378,6 @@ export function radiusInterestProvider(
         prepare(view): PreparedInterest {
             const { world, entities } = view;
             hoods.clear();
-            // An arbitrary reader has no invalidation the server can know about,
-            // so it is rebuilt every sample and nothing is carried.
             if (custom) { seed(world, entities); return prepared; }
 
             if (world !== heldWorld) { heldWorld = world; seeded = false; reports = null; }

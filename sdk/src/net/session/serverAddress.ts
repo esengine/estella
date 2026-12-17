@@ -2,13 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    serverAddress.ts
- * @brief   Where a web client finds its game server. A deployed game serves its page and its server
- *          from one origin (`estella export --platform server` writes the proxy that does so), so the
- *          address is the page's own host at the server's path, over `wss:` when the page came over
- *          `https:`. A page served from somewhere else (GitHub Pages, a desktop app) carries its
- *          server's address instead: the project's `server.url`, which the export writes into the page as
- *          `<meta name="estella-server">`. A `?server=` in the page's address overrides both, for a
- *          server run somewhere else while developing.
+ * @brief   Where a web client finds its game server.
+ *
+ * A deployed game serves page and server from one origin (`estella export
+ * --platform server` writes the proxy). A page hosted elsewhere carries the
+ * project's `server.url`, which the export writes as `<meta name="estella-server">`.
  */
 
 export interface ServerAddressOptions {

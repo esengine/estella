@@ -2,15 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    NavPlugin.ts
- * @brief   Bakes NavVolumes and drives NavAgents: plan-on-demand + kinematic
- *          path following.
+ * @brief   Bakes NavVolumes and drives NavAgents: plan-on-demand + path following.
  *
- * One system, gated to play mode. Per-entity runtime path lives in a closure
- * Map (the `defineBehavior` pattern) so the NavAgent component stays purely
- * authorable/serializable. The per-frame logic is `stepNavigation`, extracted
- * so it unit-tests against a fake world. MVP integrates the Transform directly
- * (kinematic); physics `moveCharacter` avoidance is a later stage
- * (REARCH_GAMEPLAY_AI.md AI4) — the planned route already clears static blockers.
+ * Per-entity runtime paths live in a closure Map so NavAgent stays serializable. An agent with a
+ * CharacterController3D is steered through its solver; any other agent's Transform is moved directly.
  */
 
 import type { App, Plugin } from '../../app/app';
@@ -50,7 +45,6 @@ import { avoidVelocity, type AvoidanceNeighbour } from './avoidance';
 import { NavCrowd, type CrowdBody } from './navCrowd';
 import { planNavigation } from './navPlanning';
 
-/** Per-entity runtime path state, owned by the driving system (not serialized). */
 export interface AgentRuntime {
     waypoints: Vec3[];
     index: number;
@@ -64,22 +58,15 @@ export interface AgentRuntime {
     stallTime?: number;
     repathTimer: number;
     reachable: boolean;
-    /** What it travelled at last frame, on the two axes it steers on. Everyone
-     *  avoiding everyone needs to know what everyone is already doing. */
+    /** Last frame's velocity on the two steering axes, which reciprocal avoidance reads. */
     velocityA: number;
     velocityB: number;
 }
 
-/** Where the bake gets its triangles. Null until the world can answer — a mesh
- *  collider has none until its asset has loaded, and a volume is baked once. */
+/** Callers pass null instead until mesh collider assets have loaded, since a volume is baked once. */
 export type NavGeometryProvider = (min: Vec3, max: Vec3, layers: number) => NavGeometry;
 
-/**
- * Bake the scene's NavVolume and install the mesh. A scene has ONE navigable
- * world, so the first volume is baked and the rest are named in the log: a box
- * decides where to LOOK, walkability comes from the geometry in it, and one box
- * big enough for the level costs voxels rather than correctness.
- */
+/** A scene has one navigable world: only the first volume is baked and the rest are reported. */
 export function bakeVolumes(
     world: NavWorldView,
     nav: Navigation,
@@ -94,7 +81,6 @@ export function bakeVolumes(
     for (const entity of volumes) {
         if (baked.has(entity)) continue;
         const volume = world.get(entity, NavVolume);
-        // The volume is placed in the same space the geometry is collected in.
         const at = world.get(entity, Transform).position;
         const h = volume.halfExtents;
         const min = { x: at.x - h.x, y: at.y - h.y, z: at.z - h.z };
@@ -117,8 +103,7 @@ export function bakeVolumes(
         });
         nav.setSurface(mesh);
 
-        // Baked once, so a volume that found nothing stays empty: say so rather
-        // than leave a scene with agents that never move and no reason given.
+        // Baked once, so an empty result stays empty: say why agents will not move.
         if (mesh.polyCount === 0) {
             log.warn('nav', `NavVolume on entity ${entity} baked no walkable ground from `
                 + `${geo.bodyCount} static bodies — check that it covers the floor, that the`
@@ -135,10 +120,8 @@ export function bakeVolumes(
 }
 
 /**
- * Take the obstacles as they are now, and say whether the surface had to be
- * rebuilt for them. Blocking is a bake input, not a query filter — one marked
- * after the erosion would leave routes scraping its face — so a door opening is a
- * mesh bake, throttled to one per NAV_REBAKE_MS. Grids mark blockers immediately.
+ * Returns whether a mesh must be rebaked; a door opening is a bake, throttled to one per NAV_REBAKE_MS. Grids are
+ * re-marked in place immediately.
  */
 export function updateObstacles(
     nav: Navigation, obstacles: readonly NavObstacleBox[], state: ObstacleState, now: number,
@@ -146,14 +129,11 @@ export function updateObstacles(
     const digest = navObstacleDigest(obstacles);
     const grid = nav.surface instanceof NavGrid ? nav.surface : null;
     const changed = digest !== state.digest;
-    // A grid the game only just installed has never had the obstacles put on it,
-    // however long they have stood still.
+    // A newly installed grid has never had the obstacles put on it, however long they have stood still.
     const unmarked = grid !== null && grid !== state.grid;
     if (!changed && !unmarked) return false;
     if (changed && !grid && now - state.at < NAV_REBAKE_MS) {
-        // Something is still moving. Say so ONCE: an obstacle that never settles
-        // rebuilds the world several times a second, which is a scene to fix
-        // rather than a cost to absorb.
+        // Warn once: an obstacle that never settles rebuilds the world several times a second.
         if (++state.deferred === REBAKE_COMPLAINT) {
             log.warn('nav', 'a NavObstacle keeps moving, so the navigable world keeps being'
                 + ' rebuilt — an obstacle is for something that blocks and then stops,'
@@ -164,8 +144,6 @@ export function updateObstacles(
     state.digest = digest;
     state.at = now;
     state.deferred = 0;
-    // A grid blocks by the cell and can be re-marked in place; a mesh has to be
-    // baked again, which is what the caller does with a `true`.
     if (grid) {
         applyObstaclesToGrid(grid, obstacles);
         state.grid = grid;
@@ -173,12 +151,7 @@ export function updateObstacles(
     return changed;
 }
 
-/**
- * Re-join a mesh's links when the scene's have changed. Separate from the
- * obstacles because it is a different KIND of change: a link joins polygons that
- * already exist, so moving one costs a lookup rather than a bake, and paying a
- * bake for it would be the reason nobody moves one.
- */
+/** Separate from obstacles: a link joins polygons that already exist, so moving one costs a lookup, not a bake. */
 export function updateLinks(
     nav: Navigation, links: readonly NavLinkSegment[], state: LinkState,
 ): void {
@@ -190,7 +163,6 @@ export function updateLinks(
     if (mesh) { mesh.connect(links); nav.invalidatePaths(); }
 }
 
-/** What the obstacles were when the world was last built for them. */
 export interface ObstacleState {
     digest: number;
     at: number;
@@ -198,17 +170,12 @@ export interface ObstacleState {
     grid: NavGrid | null;
 }
 
-/** What the links were when the mesh was last joined for them. */
 export interface LinkState {
     digest: number;
     mesh: NavMesh | null;
 }
 
-/**
- * Tell the surface what each priced patch costs, and say whether one of them
- * MOVED — the price is a lookup and the place is a bake, which is why they are
- * two answers and not one.
- */
+/** Applies the prices and returns whether a patch moved: a price is a lookup, a place is a bake. */
 export function updateAreas(
     nav: Navigation, areas: ReadonlyArray<NavAreaBox & { cost: number }>, state: AreaState,
 ): boolean {
@@ -225,18 +192,16 @@ export function updateAreas(
     return true;
 }
 
-/** Where the priced patches were when the world was last built for them. */
 export interface AreaState {
     digest: number;
 }
 
-/** The shortest gap between two rebuilds. A door should shut at once; something
- *  that keeps moving must not take the frame rate with it. */
+/** Shortest gap between rebuilds, so something that keeps moving does not take the frame rate with it. */
 const NAV_REBAKE_MS = 200;
-/** How many deferred rebuilds in a row are worth a word about the scene. */
+/** Deferred rebuilds in a row before the warning. */
 const REBAKE_COMPLAINT = 8;
 
-/** The slice of `World` the nav step needs — lets tests inject a fake. */
+/** The slice of `World` the nav step needs, so tests can inject a fake. */
 export interface NavWorldView {
     getEntitiesWithComponents(components: readonly AnyComponentDef[]): readonly Entity[];
     has<C extends AnyComponentDef>(entity: Entity, component: C): boolean;
@@ -244,11 +209,6 @@ export interface NavWorldView {
     set<C extends AnyComponentDef>(entity: Entity, component: C, data: ComponentData<C>): void;
 }
 
-/**
- * Advance every NavAgent one frame: (re)plan when the target moved or the
- * repath timer elapsed, then follow the path kinematically. `runtimes` carries
- * per-entity path state across frames.
- */
 export function stepNavigation(
     world: NavWorldView,
     nav: Navigation,
@@ -257,8 +217,7 @@ export function stepNavigation(
 ): void {
     if (dt <= 0) return;
 
-    // Which two axes an agent steers on: the ones the surface's own up leaves out.
-    // A flat scene is walked in x/y; ground with height in it, in x/z.
+    // Agents steer on the two axes the surface's up leaves out: x/y on a flat scene, x/z otherwise.
     const flat = Math.abs(nav.surface?.up.z ?? 0) > Math.abs(nav.surface?.up.y ?? 1);
     const entities = world.getEntitiesWithComponents([NavAgent, Transform]);
     if (nav.surfaceUpdatePending) {
@@ -286,15 +245,12 @@ export function stepNavigation(
 
         const rt = runtimes.get(entity);
 
-        // Keep an unreachable agent's runtime for throttled retry (next target
-        // change or repath timer) rather than churning it every frame.
+        // An unreachable agent keeps its runtime for throttled retry rather than replanning every frame.
         if (!rt?.reachable) continue;
         if (rt.partial && rt.index >= rt.waypoints.length) continue;
 
         const tf = world.get(entity, Transform);
-        // A body walks; anything else is moved, and which one an entity is, is
-        // what it CARRIES. A character has a solver that collides, steps up and
-        // falls; a follower writing the Transform would fight all three.
+        // A character's solver collides, steps up and falls; writing its Transform would fight all three.
         const character = world.has(entity, CharacterController3D)
             ? world.get(entity, CharacterController3D) : null;
         const steering = agent.radius > 0
@@ -329,10 +285,7 @@ function clearNavigationVelocity(world: NavWorldView, entity: Entity, runtimes: 
     world.set(entity, CharacterController3D, character);
 }
 
-/**
- * Everyone on the surface who is a BODY, in the two axes they steer on. An agent
- * routed as a point declares no body and neither gives way nor is given way to.
- */
+/** An agent routed as a point (radius 0) neither gives way nor is given way to. */
 function gatherCrowd(
     world: NavWorldView, entities: readonly Entity[],
     runtimes: Map<Entity, AgentRuntime>, flat: boolean,
@@ -356,11 +309,7 @@ function gatherCrowd(
     return new NavCrowd(out);
 }
 
-/**
- * The velocity to travel at this frame: straight at the next waypoint, bent round
- * whoever else is walking there. Only a body steers — an agent routed as a point
- * has nothing to be in the way of, and nothing to be in its way.
- */
+/** Straight at the next waypoint, bent round `neighbours` when there are any. */
 function steerTo(
     target: Vec3, at: Vec3, agent: ComponentData<typeof NavAgent>, rt: AgentRuntime,
     flat: boolean, neighbours: AvoidanceNeighbour[] | null, nav: Navigation, dt: number,
@@ -405,10 +354,10 @@ function gridMoveFits(nav: Navigation, from: Vec3, to: Vec3, radius: number): bo
     return true;
 }
 
-/** How far ahead a collision with another body is worth steering round. */
+/** Seconds ahead a collision with another body is worth steering round. */
 const AVOID_HORIZON = 1.6;
 
-/** Move the Transform along the path directly. Returns whether the goal is reached. */
+/** Returns whether the goal is reached. */
 function walkTransform(
     world: NavWorldView, entity: Entity, agent: ComponentData<typeof NavAgent>,
     rt: AgentRuntime, tf: ComponentData<typeof Transform>, dt: number,
@@ -426,20 +375,14 @@ function walkTransform(
     tf.position.z = pos.z;
     world.set(entity, Transform, tf);
 
-    // Arrival is a DISTANCE, not the end of the list: an agent that has to stop
-    // short of what it is chasing never reaches the last waypoint, and one that
-    // walks the path exactly stands on top of its target.
+    // Arrival is a distance, not the end of the list: an agent chasing a target must stop short of it.
     const goal = rt.waypoints[rt.waypoints.length - 1];
     const withinGoal = goal !== undefined && agent.arriveRadius > 0
         && Math.hypot(goal.x - pos.x, goal.y - pos.y, goal.z - pos.z) <= agent.arriveRadius;
     return rt.index >= rt.waypoints.length || withinGoal;
 }
 
-/**
- * A body walking among other bodies: it is steered rather than marched, because a
- * route walked exactly is a route that goes through whoever is standing on it. The
- * waypoint moves on by proximity, since a body cannot be snapped onto a point.
- */
+/** Steered rather than marched, since a route walked exactly goes through whoever stands on it. */
 function walkAmongBodies(
     world: NavWorldView, entity: Entity, agent: ComponentData<typeof NavAgent>,
     rt: AgentRuntime, tf: ComponentData<typeof Transform>, dt: number,
@@ -496,10 +439,8 @@ function walkAmongBodies(
     return false;
 }
 
-/** How fast a steered agent settles onto the height of the ground it is over. */
 const HEIGHT_FOLLOW = 8;
 
-/** Distance in the two axes an agent steers on. */
 function planeDistance(a: Vec3, b: Vec3, flat: boolean): number {
     return Math.hypot(a.x - b.x, (flat ? a.y : a.z) - (flat ? b.y : b.z));
 }
@@ -511,10 +452,8 @@ function sameGroundPoint(a: Vec3, b: Vec3, flat: boolean): boolean {
 }
 
 /**
- * Point a character controller at the next waypoint and let its own solver move
- * it. Only the horizontal axes are written — the vertical one is the world's, and
- * that is what makes a route down a step a fall. Distances are in the ground plane
- * for the same reason: a capsule stands with its CENTRE above the floor.
+ * Writes only the horizontal velocity; the vertical axis is the solver's, so a step down is a fall. Distances are
+ * in the ground plane because a capsule's centre stands above the floor.
  */
 function steerCharacter(
     world: NavWorldView, entity: Entity, agent: ComponentData<typeof NavAgent>,
@@ -523,9 +462,7 @@ function steerCharacter(
 ): boolean {
     const tf = world.get(entity, Transform);
     const pos = tf.position;
-    // A body cannot be snapped onto a waypoint, so one counts as reached when it
-    // is closer than the step this frame would have taken — otherwise an agent
-    // orbits the waypoint it can never land exactly on.
+    // A body cannot land exactly on a waypoint, so within one frame's step counts as reached; else it orbits.
     const reach = Math.max(agent.speed * dt * 1.5, WAYPOINT_REACH);
     while (rt.index < rt.waypoints.length) {
         const wp = rt.waypoints[rt.index]!;
@@ -557,25 +494,21 @@ function steerCharacter(
     return done;
 }
 
-/** How close a body has to get to a waypoint before the route moves on, in world
- *  pixels, for an agent too slow for its own step to be the answer. */
+/** Waypoint reach for an agent too slow for its own step to be the answer. */
 const WAYPOINT_REACH = 8;
 
 export class NavPlugin implements Plugin {
     name = 'nav';
     private readonly overlays_ = new PluginInstallations<() => void>();
-    /** A volume to bake or an agent to move; the frame after the last one goes still runs, so a mesh is let go. */
+    /** The frame after the last one goes still runs, so the mesh is let go. */
     readonly activeWhen = [NavVolume, NavAgent];
 
     build(app: App): void {
         app.insertResource(Nav, new Navigation());
-        // Installed with the surface, drawn only once a game turns the resource
-        // on — the same bargain the 3D physics overlay makes.
         this.overlays_.set(app, setupNavDebugDraw(app));
 
         const runtimes = new Map<Entity, AgentRuntime>();
         const baked = new Set<Entity>();
-        // A streamed world's volume is baked a tile per grid square as its cells come and go, not once.
         const streamed = new StreamedNavigation();
         const obstacleState: ObstacleState = { digest: 0, at: 0, deferred: 0, grid: null };
         const linkState: LinkState = { digest: 0, mesh: null };
@@ -590,9 +523,7 @@ export class NavPlugin implements Plugin {
             defineSystem(
                 [Res(Nav), Res(Time), GetWorld()],
                 (nav: Navigation, time: TimeData, world) => {
-                    // A NavVolume is baked from the colliders a scene authors, so
-                    // there is no solver to wait for — only the mesh assets some
-                    // of those colliders read, which arrive when they arrive.
+                    // No solver to wait for, only the mesh assets some colliders read.
                     const provider = navGeometryReady(app.world)
                         ? (min: Vec3, max: Vec3, layers: number) =>
                             collectNavGeometry(app.world, { min, max, layers })
@@ -619,9 +550,7 @@ export class NavPlugin implements Plugin {
                         reads: [NavVolume._name, NavObstacle._name, NavLink._name, NavArea._name],
                         writes: [NavAgent._name, Transform._name, CharacterController3D._name],
                     },
-                    // Both move an entity; for one carrying both, the path is the
-                    // intent and the drift is not, so the follow lands last. The
-                    // order registration already produced — declared, not changed.
+                    // For an entity carrying both, the path is the intent, so the follow lands last.
                     runAfter: ['VelocitySystem'],
                 },
             ),

@@ -2,11 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    runtimeAssets.ts
- * @brief   Shared runtime asset primitives — the pluggable asset-fetch provider
- *          interface and the decoded-pixels → GL texture upload — used by the
- *          builder runtime loader and the spine scene loader (and any editor that
- *          drives the same load path). Kept in its own module so neither the
- *          runtime loader nor the spine loader has to import the other.
+ * @brief   The runtime asset source interface and pixel-to-texture uploads.
+ *
+ * Its own module so the runtime loader and the Spine loader need not import each other.
  */
 import { TextureContent, type ESEngineModule, type CppResourceManager } from '../wasm';
 import { samplesAsSrgb } from '../ecs/env';
@@ -18,17 +16,9 @@ import { requireResourceManager } from '../wasm/resourceManager';
 import { withMalloc } from '../wasm/wasmScratch';
 
 /**
- * How a target supplies scene assets to the single `Assets` channel, built from
- * canonical parts instead of a bespoke provider:
- *   - `backend`  — canonical fetch (text/binary, incl. KTX2 containers)
- *   - `decodePixels` — platform image → RGBA (URL `<img>` can't reach `estella://`
- *     / WeChat package files / inlined data-URLs); `flip` is applied on upload via
- *     `createTextureFromPixels`, so decoders return top-first and ignore it
- *   - `resolveRef` — ref → resolved (extension-bearing) path; must run before the
- *     `TextureLoader` KTX2 extension check, so uuid/manifest lookup lives HERE, not
- *     in `backend.resolveUrl`. Omit for identity.
- * (Signature declared locally, not imported from TextureLoader — that module
- * imports from this one, so importing back would cycle.)
+ * How a target supplies scene assets to `Assets`. `decodePixels` returns rows top-first and
+ * ignores `flip`, which the upload applies. `resolveRef` (identity when omitted) must yield the
+ * extension-bearing path before TextureLoader's KTX2 check, so uuid lookup lives here, not in the backend.
  */
 export interface RuntimeAssetSource {
     backend: Backend;
@@ -37,43 +27,26 @@ export interface RuntimeAssetSource {
     decodePixels(path: string, flip: boolean, maxEdge?: number): Promise<ImageLoadResult>;
     resolveRef?(ref: string): string;
     /**
-     * The LOGICAL source path a ref was authored at (e.g. `assets/spine/hero.atlas`),
-     * even after a content-addressed build renamed the physical file to a hash. A
-     * loader that resolves a SIBLING by name — a Spine atlas naming its page PNG
-     * relative to itself — needs the logical directory, which `resolveRef` (a build
-     * path) has lost. Optional: a realm that stages under logical paths has nothing
-     * to recover, and a caller falls back to the resolved path.
+     * The logical path a ref was authored at, even after a content-addressed build renamed
+     * the file. Loaders that resolve siblings by name (a Spine atlas's pages) need it;
+     * callers fall back to the resolved path.
      */
     resolveAddress?(ref: string): string | null;
-    /**
-     * A texture as its host keeps it GPU-compressed (TextureLoader's
-     * `TextureCompressedSource`). The editor's play realm supplies it, so the
-     * running game holds the art compressed as the edit viewport does.
-     */
+    /** A texture as the host keeps it GPU-compressed; the editor's Play realm supplies it. */
     compressedTexture?(path: string): Promise<Uint8Array | 'pending' | null>;
     /**
-     * Every asset path this realm ships (logical, extension-bearing). Powers
-     * content-driven discovery of assets NO scene references — locale string
-     * tables (`.eslocale`), which Text binds by KEY, not path. Optional: a
-     * realm without it simply can't auto-load such assets (the runtime loader
-     * warns when a scene needs them).
+     * Every logical asset path this realm ships, for discovering assets no scene references
+     * (`.eslocale` tables, which Text binds by key). Without it such assets are not auto-loaded.
      */
     listAssetPaths?(): string[];
     /**
-     * Per-texture import settings (filter/wrap/sRGB and the 9-slice border) for a
-     * ref. These belong to the ASSET, not to any scene that uses it, which is why
-     * they arrive through the realm's source alongside `resolveRef` rather than
-     * being copied into every scene that references the texture — a copy in the
-     * scene goes stale the moment the `.meta` changes.
-     *
-     * Optional: a realm without it renders with loader defaults. Each realm has
-     * the data already — the editor from its asset database, a cooked build from
-     * the `importer` block the cook copies into the ship manifest.
+     * Per-texture import settings (filter, wrap, sRGB, 9-slice border). They belong to the
+     * asset, so they come from the realm rather than a scene copy that would go stale when
+     * the `.meta` changes. Without it the loader defaults apply.
      */
     textureImportSettings?(ref: string): ParsedTextureImportSettings | undefined;
-    /** The rectangle no pose of this spine PAIR leaves, in the skeleton's own
-     *  space. Both refs, since an atlas the promise was not recorded against
-     *  inherits nothing; a realm without this certifies nothing. */
+    /** The rectangle no pose of this skeleton-atlas pair leaves, in skeleton space. Keyed by both
+     *  refs: a different atlas inherits no bound. */
     spineCulling?(skeleton: string, atlas: string):
         { x: number; y: number; width: number; height: number } | undefined;
 }
@@ -103,8 +76,7 @@ export function textureWrapCode(mode?: string): number {
 }
 
 /** Create a texture from RGBA pixels, or allocate storage when pixels are null.
- *  `module` is the wasm-heap marshalling vehicle; it may be null on the native
- *  (embedded-Dawn) backend, whose ResourceManager takes the bytes directly. */
+ *  `module` may be null on the native backend, whose ResourceManager takes bytes directly. */
 export function createTextureFromPixels(
     module: ESEngineModule | null,
     result: { width: number; height: number; pixels: Uint8Array | null },
@@ -117,9 +89,7 @@ export function createTextureFromPixels(
     // Format code 2 = sRGB-encoded color (linear pipeline); 1 = plain RGBA8.
     const format = samplesAsSrgb(params?.srgb) ? 2 : 1;
     const { width, height, pixels } = result;
-    // Native path: the ResourceManager accepts bytes without a wasm offset.
-    // The wasm embind object has no createTextureFromBytes, so web falls through
-    // to the heap path below unchanged.
+    // Only the native ResourceManager has createTextureFromBytes; web takes the heap path.
     if (rm.createTextureFromBytes) {
         const filter = params ? textureFilterCode(params) : undefined;
         const wrap = params?.wrapMode ? textureWrapCode(params.wrapMode) : undefined;
@@ -182,10 +152,8 @@ export function createTextureArrayFromPixels(
 }
 
 /**
- * Upload pixels into a sub-rectangle of an existing texture. Lets the dynamic
- * glyph atlas pack glyphs individually instead of re-uploading
- * the whole atlas. `pixels` must match the texture's format (RGBA8) and the
- * rect must lie inside the texture. Throws when the engine rejects the upload.
+ * Upload RGBA8 pixels into a sub-rectangle inside an existing texture. Throws when the
+ * engine rejects the upload.
  */
 export function updateTextureSubregion(
     module: ESEngineModule | null,
@@ -213,7 +181,7 @@ export function updateTextureSubregion(
     } else {
         accepted = false;
     }
-    // Older packaged hosts completed the call without a status.
+    // Some packaged hosts return no status; only an explicit false is a rejection.
     if (accepted === false) {
         throw new Error(`Texture ${handle} rejected a ${width}x${height} upload at (${x}, ${y})`);
     }

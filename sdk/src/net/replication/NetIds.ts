@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    NetIds.ts
- * @brief   NetId ↔ Entity mapping. Entity handles are realm-local (packed
- *          generation|index, recycled on despawn), so the wire never carries
- *          them — a server-allocated NetId is the one cross-machine identity,
- *          and each endpoint keeps this bidirectional table.
+ * @brief   NetId ↔ Entity mapping.
+ *
+ * Entity handles are realm-local and recycled, so the wire never carries them;
+ * a server-allocated NetId is the one cross-machine identity.
  */
 import type { Entity } from '../../types';
 import type { EntityRefMap } from './codec';

@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    contract.ts
- * @brief   One definition of every request and event a game's client and server
- *          exchange. The server's handlers and the client's calls are typed from
- *          it, requests are checked on arrival, and replies are checked on
- *          receipt — so a client built before a change cannot half-understand a
- *          server built after it.
+ * @brief   One definition of every request and event a game's client and server exchange.
+ *
+ * Both sides are typed from it and check what arrives, so a client built before
+ * a change cannot half-understand a server built after it.
  */
 import type { MessageHandler, PayloadCodec, RequestCodec } from '../NetChannel';
 import { hashSeed } from '../../math/random';

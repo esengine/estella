@@ -4,18 +4,10 @@
  * @file    socketWorker.ts
  * @brief   A game server's sockets on a thread of their own (Node only).
  *
- *          Measured on a 400-player replication server, a third of the main
- *          thread went to writing to sockets — one system call per client per
- *          tick, plus WebSocket framing — on the thread the simulation needs.
- *          Here a worker thread owns the listener and every socket: the main
- *          thread queues what it sends and hands the whole tick's worth over
- *          in one message; the worker writes each client's frames in one
- *          write and passes back what clients sent, also in batches.
- *
- *          Each connection reaches the main thread as an ordinary
- *          {@link ReliableOrderedTransport}, so `server.attachConnection` takes
- *          it unchanged. The worker needs the `ws` package where the server
- *          runs, as `webSocketTransport` does.
+ * On a 400-player server a third of the main thread went to socket writes. The
+ * main thread hands each tick's sends over in one message, and the worker writes
+ * each client's frames in one write. Each connection arrives as an ordinary
+ * {@link ReliableOrderedTransport}. Needs the `ws` package where the server runs.
  */
 import type { ReliableOrderedTransport } from './NetChannel';
 

@@ -2,11 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    NetChannel.ts
- * @brief   A typed message + request/response layer over a raw socket. The raw
- *          GameSocket / WeChatSocket only move string|ArrayBuffer frames; this
- *          is the single channel that gives them typed events (`on`/`send`) and
- *          RPC (`handle`/`request`) with a small JSON envelope. Transport-
- *          agnostic — anything that can `send` and surface `message` events works.
+ * @brief   Typed events and request/response over any frame transport.
  */
 import { decodeUtf8, encodeUtf8 } from '../util/utf8';
 import type { IdempotencyStore } from './IdempotencyStore';
@@ -27,10 +23,9 @@ export interface NetTransport {
     on(event: 'message', handler: (data: string | ArrayBuffer) => void): () => void;
     /**
      * Optional. Holds what is sent from now on and returns the function that
-     * lets it go, so a burst of frames leaves in one write to the network
-     * instead of one write per frame. Order and framing are unchanged: only
-     * when the bytes reach the socket moves. The replication server opens one
-     * around each sample; a transport without it sends as before.
+     * lets it go, so a burst of frames leaves in one network write. Order and
+     * framing are unchanged. The replication server opens one around each
+     * sample; a transport without it sends each frame at once.
      */
     batch?(): () => void;
     /**
@@ -61,12 +56,8 @@ export const NET_RATE_LIMITED = 'rate limited';
 export const NET_ATTEMPT_FAILED = 'the first attempt failed, retry';
 
 /**
- * Why a request did not return a value.
- *
- * - `timeout`: no answer in time; the peer may or may not have run it.
- * - `closed`: the channel went away with the request in flight; same doubt.
- * - `rate-limited` / `retry`: the peer ran nothing and says to send it again.
- * - `remote`: the peer's handler threw, or has none; its message is in `message`.
+ * Why a request returned no value. After `timeout` or `closed` the peer may or may not have run it; after
+ * `rate-limited` / `retry` it ran nothing; `remote` means its handler threw or is missing (see `message`).
  */
 export type NetRequestErrorCode = 'timeout' | 'closed' | 'rate-limited' | 'retry' | 'remote';
 
@@ -108,10 +99,7 @@ export interface NetLimitOptions {
 export interface NetChannelOptions {
     /** Default RPC timeout in ms (0 disables). Default 10000. */
     requestTimeoutMs?: number;
-    /**
-     * Answer a retried request from memory. Only requests that carry a key
-     * (`idempotencyKey` on the sender) are looked up; the rest run as before.
-     */
+    /** Answer a retried request from memory. Only requests that carry an `idempotencyKey` are looked up. */
     idempotency?: IdempotencyStore;
     /** Prefixes every key so two players cannot collide on one. Usually the player id. */
     idempotencyScope?: string;
@@ -160,15 +148,10 @@ interface Incoming {
 }
 
 /**
- * Typed messaging over a {@link NetTransport}. Subscribes to the transport's
- * `message` events (it is the message router). Events are fire-and-forget;
- * requests await a matching response by id (or reject on timeout / remote
- * error).
- *
- * Two planes share the one transport: string frames carry the JSON control
- * envelope; binary frames carry a 1-byte channel id + payload for high-rate
- * data (replication snapshots claim channel 1). A binary frame with no
- * registered channel handler is dropped.
+ * Typed messaging over a {@link NetTransport}; it owns the transport's `message`
+ * events. Control messages travel as JSON strings, or as binary frames on
+ * channel 255 on the protobuf wire. Other binary frames carry a 1-byte channel id
+ * and payload (replication claims channel 1); one with no handler is dropped.
  */
 export class NetChannel {
     private readonly transport: NetTransport;

@@ -2,16 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    miniGameRuntime.ts
- * @brief   Boot for the mini-game platform family — the shipped package's entry
- *          point on WeChat, Douyin, or a vendor a game brought itself.
+ * @brief   Boot for the mini-game platform family (WeChat, Douyin, or a vendor a game brings).
  *
- *          Everything here is written against the platform seam, never a vendor
- *          global: the display canvas and its size come from the family adapter
- *          (`createScreenCanvas`), the wasm binary through `instantiateWasm`
- *          (where the one genuine per-vendor divergence lives), scenes through
- *          `platformReadTextFile`. So a new vendor boots on this file unchanged
- *          — {@link initWeChatRuntime} is nothing but this function with
- *          WeChat's staged wasm name filled in.
+ * Written against the platform seam, never a vendor global, so a new vendor boots on this
+ * file unchanged; the per-vendor divergence lives in the adapter's `instantiateWasm`.
  */
 
 import { createWebApp } from './webAppFactory';
@@ -39,10 +33,8 @@ import { Schedule, defineSystem } from '../ecs/system';
 import type { App, Plugin } from '../app/app';
 
 /**
- * WebGL1 extensions WebGL2 made core. Emscripten asks for each unconditionally and
- * swaps the context's own methods for any that answers; vivo's WebGL2 context
- * answers OES_vertex_array_object and then hangs the first createVertexArray.
- * Withheld, as the spec already says a WebGL2 context must.
+ * WebGL1 extensions WebGL2 made core, withheld as the spec requires. Emscripten swaps in any
+ * that answers, and vivo's WebGL2 answers OES_vertex_array_object, then hangs on createVertexArray.
  */
 const CORE_IN_WEBGL2 = new Set(['OES_vertex_array_object', 'ANGLE_instanced_arrays', 'WEBGL_draw_buffers']);
 
@@ -52,8 +44,7 @@ export function hideCoreExtensions(gl: WebGLRenderingContext): void {
         (name: string) => (CORE_IN_WEBGL2.has(name) ? null : getExtension(name));
 }
 
-/** A mini-game console prints a thrown object as `[object Object]`, so the one
- *  line a device gives you says nothing unless it is made into text here. */
+/** A mini-game console prints a thrown object as `[object Object]`, so it is made into text here. */
 function describeError(e: unknown): string {
     if (e instanceof Error) return `${e.name}: ${e.message}`;
     if (e && typeof e === 'object') {
@@ -73,9 +64,7 @@ export interface MiniGameRuntimeConfig extends RenderOptions, RuntimeProjectSett
     /** Reuse the bundled project's registrations on each start. */
     projectPlugin?: Plugin;
     engineFactory: (opts: unknown) => Promise<ESEngineModule>;
-    /** Package-relative path of the engine wasm binary. The exporter stages the
-     *  runtime under wasm/ and knows which glue it shipped, so it passes the
-     *  glue's `.wasm` twin here. */
+    /** Package-relative path of the engine wasm; the exporter passes the twin of the glue it shipped. */
     engineWasmPath: string;
     ident?: boolean;
     /** How long the intro plays, in ms. */
@@ -87,47 +76,28 @@ export interface MiniGameRuntimeConfig extends RenderOptions, RuntimeProjectSett
     sceneFiles?: readonly { name: string; path: string }[];
     firstScene: string;
     runtimeConfig?: RuntimeBuildConfig;
-    /** id → emscripten factory (`require('./wasm/<file>.js')`); the generated
-     *  game.js supplies exactly the modules the scene needs. Physics + spine
-     *  self-gate off these via {@link createMiniGameSideModuleHost}. */
+    /** id → emscripten factory (`require('./wasm/<file>.js')`), exactly the modules the scene needs;
+     *  read through {@link createMiniGameSideModuleHost}. */
     sideModuleFactories?: MiniGameSideModuleFactories;
-    /**
-     * Suffix the export staged those binaries under — `.wasm.br` where the
-     * vendor's loader takes one and the project asked for it. Declared rather
-     * than guessed: the package carries ONE binary per module, and a loader that
-     * spelled the suffix itself would name a file the package does not have.
-     */
+    /** Suffix the export staged those binaries under (e.g. `.wasm.br`). Declared, not guessed: the package has one binary per module. */
     sideModuleSuffix?: string;
     /** Binary locations that differ from wasm/<file> plus the default suffix. */
     sideModuleBinaries?: Readonly<Record<string, MiniGameSideModuleBinary>>;
     /**
-     * Project-supplied modules (`.esengine/modules/<id>/`) the export staged, so
-     * their ids resolve to an artifact name.
-     *
-     * Separate from the factories above because they answer different questions:
-     * a factory is the glue `game.js` already require()'d, this is where the
-     * BINARY sits — and a mini-game instantiates from a package path, so without
-     * it an acquired module has a factory and nowhere to load from. Built-in ids
-     * need no entry; the engine's table already has them.
+     * Where the binaries of staged project modules (`.esengine/modules/<id>/`) sit. A factory is only the glue;
+     * a mini-game instantiates from a package path. Built-in ids need no entry.
      */
     sideModules?: Array<{ id: string; file: string; globalName?: string }>;
-    /**
-     * The compiled twins this build produced (docs/REARCH_AOT.md), as the path
-     * the export staged them at. A path and never bytes: WXWebAssembly compiles
-     * a package file and nothing else, which is also why the seam instantiates.
-     */
+    /** Paths of the AOT-compiled twins this build staged. Paths, not bytes: WXWebAssembly compiles only package files. */
     aot?: PackagedGameConfig['aot'];
     debugChannel?: DebugChannelConfig;
-    /** The CDN root remote groups resolve against, and the key an applied update
-     *  is stored under — the same field every packaged runtime reads. */
+    /** The CDN root remote groups resolve against, and the key an applied update is stored under. */
     hotUpdate?: PackagedGameConfig['hotUpdate'];
 }
 
 /**
- * The host's loading indicator, driven by the same stage list the web start
- * screen reads. It is the only progress surface a mini-game has: the display
- * canvas is the GL surface, so nothing 2D can be drawn over it. Every call is
- * optional — an indicator is something a boot SHOWS, never something it fails on.
+ * The host's loading indicator, driven by the shared boot stages; the only progress surface, since the canvas is the GL
+ * surface. Every call is optional: a boot never fails on its indicator.
  */
 export function hostProgress(global: {
     showLoading?: (o: { title: string; mask?: boolean; complete?: () => void }) => void;
@@ -164,7 +134,7 @@ export function hostProgress(global: {
     };
 }
 
-/** What a GLX context carries (WeChat's "EmscriptenGLX 原生引擎接入"). */
+/** What a WeChat EmscriptenGLX context carries. */
 export interface GlxContext { isWebGL2: boolean; platform: number; ctxid: number }
 export type GlxModule = { ccall(name: string, ret: string | null, args: string[], values: unknown[]): unknown; wxContextGlobal?: GlxContext };
 
@@ -226,8 +196,7 @@ export function startIdent(canvas: { width: number; height: number; getContext(t
     }
 }
 
-/** Starts the linked GLX in the order WeChat's guide gives: told whether the host
- *  gave a GLX context at all, then, when it did, its buffers and GL state. */
+/** Starts the linked GLX in the order WeChat's guide gives: whether there is a context, then its buffers and GL state. */
 export function startGlx(module: GlxModule, glx: GlxContext | undefined): void {
     module.ccall('glxInit', null, ['bool'], [!!glx]);
     if (!glx || module.wxContextGlobal !== undefined) return;
@@ -279,8 +248,6 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
     progress.reach('config');
     progress.reach('scripts');
 
-    // The packaged-realm asset assembly, shared with the native runtime: read the
-    // addressable manifest off the device, index it, build the catalog.
     const index = await loadPackagedAssetIndex();
     const { model: manifestModel, catalog } = index;
     progress.reach('manifest');
@@ -300,16 +267,13 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
         ident.stop();
     }
 
-    // EmscriptenGLX runs the engine's GL calls inside the wasm and hands them to
-    // the host in batches. Asked for only when the engine was linked with it and
-    // the host offers it; anything else is the ordinary WebGL2 context.
+    // EmscriptenGLX batches GL calls to the host; used only when both the engine build and the host support it.
     const glxLinked = typeof (module as { _glxInit?: unknown })._glxInit === 'function';
     const hostEnv = (adapter.host as { env?: { isSupportEmscriptenGLX?: boolean } }).env;
     const wantGlx = glxLinked && hostEnv?.isSupportEmscriptenGLX === true;
     const gl = canvas.getContext(wantGlx ? 'wxwebgl2' : 'webgl2', glContextAttributes()) as WebGLRenderingContext | null;
     if (!gl) {
-        // The renderer is GLSL ES 3.0 throughout, so a WebGL1 context would boot
-        // to shader failures and a black screen; this says why instead.
+        // The renderer is GLSL ES 3.0; a WebGL1 context would only show a black screen.
         const offersWebGL1 = canvas.getContext('webgl') !== null;
         throw new Error(offersWebGL1
             ? 'This host offers only WebGL1, and the engine renders on WebGL2 — the game cannot start here'
@@ -335,7 +299,6 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
             width: canvas.width,
             height: canvas.height,
         }),
-        // Physics + spine self-gate off these factories (require()'d in game.js).
         sideModules: config.sideModuleFactories
             ? createMiniGameSideModuleHost(config.sideModuleFactories, config.sideModuleSuffix, config.sideModuleBinaries)
             : undefined,
@@ -347,20 +310,14 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
         applyBuildRuntimeConfig(app, config.runtimeConfig);
     }
 
-    // Canonical asset source: the host filesystem backend, host image decode,
-    // manifest ref resolution (bare-uuid → build path).
     const source = createPackagedAssetSource(index);
     applyAssetRefResolvers(app, source.resolveRef!);
 
     const sceneFiles = config.sceneFiles ?? config.sceneNames.map(name => ({ name, path: `scenes/${name}.json` }));
     const selection = await loadPackagedSceneList(sceneFiles, index, config.firstScene);
 
-    // The manifest rides into initRuntime, which sets it on the per-App runtime
-    // Assets — so game code can `Assets.loadGroup(name)` on demand (a lazy
-    // subpackage group triggers the host's loadSubpackage first, an eager 'main'
-    // group loads directly), and it survives scene switches. Setting it on the
-    // pre-initRuntime Assets resource was a bug: the runtime instance replaced
-    // that resource, so loadGroup lost the manifest after the first scene load.
+    // The manifest goes through initRuntime, not the pre-init Assets resource, which initRuntime
+    // replaces; only then does `Assets.loadGroup` keep working across scene switches.
     progress.reach('assets');
     await initRuntime({
         app,
@@ -428,9 +385,8 @@ export function countDraws(gl: object): { readonly count: number; release(): voi
 }
 
 /**
- * Tell the host the first screen has rendered, where it asks to be told:
- * Bilibili reviews a game by it (「需要在游戏首页成功渲染时调用」`bl.launchSuccess`).
- * At the end of the first frame, once; a host without the call is skipped.
+ * Tells the host the first screen rendered, once, at the end of the first frame. Bilibili's review
+ * requires `bl.launchSuccess`; hosts without such a call are skipped.
  */
 export function reportFirstFrame(app: Pick<App, 'addSystemToSchedule'>, host: { launchSuccess?: () => void }): void {
     if (typeof host.launchSuccess !== 'function') return;

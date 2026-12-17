@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    runtimeLoader.ts
- * @brief   Runtime scene loader for builder targets (WeChat, Playable, etc.)
+ * @brief   Runtime scene loader shared by every shipping realm and editor Play.
  */
 
 import { SceneOwner } from '../ecs/component';
@@ -84,8 +84,6 @@ import { setWorldUnitsPerMeter, setWorldGravity, REFERENCE_UNITS_PER_METER, STAN
 // Public Interface
 // =============================================================================
 
-// RuntimeAssetSource + createTextureFromPixels live in ./runtimeAssets so the
-// spine scene loader can share them without importing this module.
 export type { RuntimeAssetSource } from './runtimeAssets';
 
 // =============================================================================
@@ -105,23 +103,10 @@ function sceneLocalization(app: App): LocalizationAPI {
 }
 
 /**
- * The per-App runtime `Assets`, loading through the single canonical asset
- * channel driven by the realm's `RuntimeAssetSource`:
- *   - fetch (text/binary, incl. KTX2 containers) → `source.backend`
- *   - texture pixels → `source.decodePixels` (handles `estella://` / WeChat
- *     package files / inlined data-URLs that a URL `<img>` can't)
- *   - KTX2 transcode → the same self-gating Basis side-module the editor wires
- * `source.resolveRef` is the single ref resolver, so refs resolve to their real
- * (extension-bearing) build paths before KTX2 detection and fetch.
- *
- * Created ONCE per App and installed as the app resource, replacing the default
- * AssetPlugin instance (whose HttpBackend/URL `<img>` decode can't read this
- * realm's sources). Every later scene load reuses it, so caches, refcounts and
- * the addressable manifest survive scene switches — `Assets.loadGroup` keeps
- * working after the first scene, and re-entering a scene revives resident
- * textures instead of re-decoding. The first scene load's `source` wins; one
- * App is expected to keep one asset source for its lifetime. Reference tracking
- * shares the same World observer as AssetPlugin, including native runtimes.
+ * The per-App runtime `Assets`, loading through the realm's `RuntimeAssetSource`. Created once and installed
+ * over the default AssetPlugin instance, whose HTTP and `<img>` decode cannot read these sources. Later scene
+ * loads reuse it, so caches, refcounts and the manifest survive scene switches. The first load's `source`
+ * wins: an App keeps one asset source for its lifetime.
  */
 function ensureRuntimeAssets(
     app: App, module: ESEngineModule | null, source: RuntimeAssetSource, catalog?: Catalog,
@@ -152,8 +137,7 @@ function ensureRuntimeAssets(
     const loader = assets.getTextureLoader();
     loader.setPixelDecoder((path, flip, maxEdge) => source.decodePixels(path, flip, maxEdge));
     if (source.compressedTexture) loader.setCompressedSource((path) => source.compressedTexture!(path));
-    // KTX2 transcoder, self-gated off app.sideModules — identical wiring to
-    // AssetPlugin.build so eager + on-demand loads transcode the same way.
+    // Wired as AssetPlugin.build does, so eager and on-demand loads transcode alike.
     loader.setTranscoderProvider(() => basisTranscoderFor(app.sideModules));
 
     if (source.textureImportSettings) assets.setTextureImportSettingsResolver(ref => source.textureImportSettings!(ref));
@@ -169,52 +153,39 @@ function ensureRuntimeAssets(
 export interface LoadRuntimeSceneOptions {
     /** Completed asset preparations and their total, reported as this scene is read. */
     onProgress?: SceneLoadProgressCallback;
-    /**
-     * Awaited between the pieces of a preparation (a streamed cell's): resolves when a frame has time for the next piece, so
-     * what runs after a fetch answers runs inside a frame's budget and not whenever the network answers. Absent: at once.
-     */
+    /** Awaited between pieces of a preparation, so work after a fetch runs inside a frame's budget. Absent: at once. */
     gate?: () => Promise<void>;
-    /**
-     * One of the many scenes a streamed world brings in (a cell, a far proxy): the line saying what its preload took is a
-     * debug line, since a world says it hundreds of times and the residency report (`delivery`) holds the same numbers.
-     */
+    /** One of a streamed world's many scenes: its preload timing logs at debug level, since `delivery` holds the same numbers. */
     streamedPiece?: boolean;
-    /** Authored ids this scene may reference in ANOTHER document — the persistent
-     *  rows a streamed cell names. See {@link SceneLoadOptions.externalEntities}. */
+    /** Authored ids in another document this scene may reference. See {@link SceneLoadOptions.externalEntities}. */
     externalEntities?: ReadonlyMap<number, Entity>;
     /** @internal External IDs to keep free during expansion, even before the targets are resident. */
     externalEntityIds?: Pick<ReadonlySet<number>, 'has'>;
     /** Where this load spent its time. See {@link SceneLoadOptions.onPhase}. */
     onPhase?: (phase: string, ms: number) => void;
     app: App;
-    /** The wasm module, or null on a native host — the engine core is arm64 there,
-     *  so there is no Module to reach through. */
+    /** The wasm module, or null on a native host. */
     module: ESEngineModule | null;
     sceneData: SceneData;
     source: RuntimeAssetSource;
     spineModule?: SpineWasmModule | null;
     spineManager?: SpineManager | null;
     physicsModule?: PhysicsWasmModule | null;
-    /** Project-declared physics world config (gravity, solver tuning, collision-layer
-     *  masks, sleep/continuous toggles) — threaded from the editor's Project Settings. */
+    /** The project's 2D physics world config (gravity, solver, collision layers). */
     physicsConfig?: Physics2DPluginConfig;
     /** The 3D physics backend; selects the side module the 3D world is acquired from. Absent ⇒ Jolt. */
     physics3dBackend?: Physics3DBackend;
     /** The project's 3D world: scene units per metre and gravity (Project Settings → Physics → 3D). Absent ⇒ centimetre units, Earth gravity. */
     physics3dWorld?: Partial<Physics3DWorldConfig>;
-    /** Project-declared physics enable (`.uproject` features analog) — installs
-     *  physics even for runtime-spawned bodies the static scene doesn't show.
-     *  OR-combined with a content scan. */
+    /** Installs 2D physics even for bodies only code spawns; OR-combined with a content scan. */
     physicsEnabled?: boolean;
     /** The project's 3D physics module is set to Include: a 3D world in every scene, for bodies only code spawns. */
     physics3dEnabled?: boolean;
     /** An already-resolved 3D physics module, for tests and headless hosts. */
     physics3dModule?: Physics3DWasmModule;
-    /** Optional palette to select when publishing this scene. Without a value
-     *  the scene inherits the current world theme. */
+    /** Palette to select when publishing this scene; otherwise the current theme stays. */
     uiTheme?: 'dark' | 'light';
-    /** Project-declared partial re-skin over the base theme (Project Settings →
-     *  UI theme colors); merged via {@link resolveThemeTokens}. */
+    /** Partial re-skin over the base theme, merged via {@link resolveThemeTokens}. */
     uiThemeOverrides?: ThemeOverrides;
     sceneName?: string;
 }
@@ -240,9 +211,7 @@ function usesI18n(comp: SceneComponentData): boolean {
     return typeof key === 'string' && key.length > 0;
 }
 
-/** True if any Text or TextInput hint binds to a localization key — the scene needs
- *  the Localization resource + the project's `.eslocale` tables to render as
- *  authored (an unbound key would show as the raw key string). */
+/** Whether any Text or TextInput binds a localization key; without the tables it would show the raw key. */
 export function sceneUsesI18n(sceneData: SceneData): boolean {
     return hasSceneComponent(sceneData, usesI18n);
 }
@@ -288,11 +257,8 @@ async function prepareScenePhysics<T>(
 }
 
 /**
- * A cell's load, done as far as it can go without the world seeing anything.
- *
- * Preparation may speculate about future residency and may own data and assets;
- * only publication may create runtime entities. That is the whole contract, and
- * it is what makes "prepared" impossible to observe: there is nothing to see.
+ * A scene load taken as far as it can go unseen. Preparation may own data and assets; only publication
+ * creates entities, so a prepared scene is unobservable.
  *
  * @experimental
  */
@@ -322,11 +288,8 @@ export interface PreparedRuntimeScene {
 const saidNoPhysics = new WeakSet<App>();
 
 /**
- * Everything a scene load can do before the world can tell: fetch, expand,
- * acquire, and ready the subsystems it needs. Creates no entities.
- *
- * The receipts are OWNED by what this returns — publishing moves them to the
- * scene, discarding gives them back. Never both, never acquired twice.
+ * Fetches, expands, acquires and readies subsystems for a scene without creating entities. The result
+ * owns the receipts: publishing moves them to the scene, discarding gives them back, never both.
  *
  * @experimental
  */
@@ -349,7 +312,7 @@ async function readRuntimeScene(
     const { app, module, source, physicsConfig, physicsEnabled, sceneName } = options;
     const onPhase = attempt.observe(options.onPhase);
     const timed = scenePhaseRunner(onPhase);
-    // Waiting for a turn is not work: a phase is charged its own time and not the frames it waited (`wait`).
+    // A phase is charged its own time, not the frames it waited for a turn.
     const gate = options.gate;
     const turn = async (): Promise<void> => {
         if (gate) {
@@ -360,15 +323,11 @@ async function readRuntimeScene(
         attempt.assertCurrent();
     };
 
-    // The SpineManager is owned by SpinePlugin (built from the realm's
-    // app.sideModules host); read it from there so every realm — play / playable /
-    // wechat — loads spine assets through one manager. An explicit option still
-    // wins for headless/tests.
+    // SpinePlugin owns the manager, so every realm loads through one; an explicit option wins for tests.
     const spine = spineSupport();
     const spineManager = options.spineManager ?? spine?.manager(app) ?? null;
 
-    // A cooked scene keeps prefab refs and overrides. Expand them through the
-    // same loader as authoring before discovery walks the resulting entities.
+    // Cooked scenes keep prefab refs; expand them as authoring does before discovery.
     let runtimeAssets: AssetsClass | undefined;
     // Resolution writes handles over authored refs. Only a freshly parsed private document can be used in place.
     let sceneData = options.sceneData;
@@ -385,16 +344,14 @@ async function readRuntimeScene(
         sceneData = await timed('prefab', () => expandScenePrefabAssets(sceneData, assets, attempt, externalIds));
         attempt.assertCurrent();
     }
-    // A streamed world's cell, as the world remembers it: what was destroyed taken out, what was left set back, before anything
-    // of it spawns.
+    // A streamed cell as the world remembers it: destroyed entities removed, changed ones restored, before spawning.
     let fromVersion: number | undefined;
     if (app.hasResource(WorldMemoryRes)) {
         fromVersion = requireSupportedSceneDocument(sceneData);
         sceneData = app.getResource(WorldMemoryRes).adapt(sceneName ?? '', sceneData);
     }
 
-    // Prefabs and remembered components can also carry older names. Discovery,
-    // subsystem selection and spawn all consume the same normalized document.
+    // Normalize older component names once, for discovery, subsystem selection and spawn alike.
     const migrationBegan = onPhase ? performance.now() : 0;
     migrateOwnedSceneData(sceneData, fromVersion);
     if (onPhase) onPhase('migrate', copyMs + performance.now() - migrationBegan);
@@ -404,20 +361,10 @@ async function readRuntimeScene(
     requireUnambiguousSceneHierarchy(sceneData);
     const discoverBegan = onPhase ? performance.now() : 0;
 
-    // Eager scene assets (textures / fonts / materials / anim-clips / tilemaps /
-    // audio) load through the single canonical Assets channel — one per-type
-    // loader implementation, shared with the editor — driven by this realm's
-    // source. The instance is per-App (installed as the app resource, so plugins
-    // that resolve `@uuid:` refs at runtime — e.g. the tilemap plugin — find the
-    // SAME resolver the preload keyed the caches with) and persists across scene
-    // loads. Spine stays a two-phase load+apply below (skipSpine).
+    // Per-App and installed as the resource, so runtime `@uuid:` resolvers (the tilemap plugin) share the preload's caches.
     const sceneAssets = runtimeAssets ?? ensureRuntimeAssets(app, module, source);
-    // Video source refs resolve through the SAME channel as every other asset
-    // (the editor's play realm wires this too) — a cooked build maps the
-    // authored logical ref (clip.mp4 / @uuid) to its staged .esv. The staged path
-    // then goes through the realm's backend, because what a video element needs is
-    // a URL it can open: identity for http/filesystem realms, the inlined data URL
-    // for the single-file playable (where there is no file to fetch at all).
+    // Video refs resolve like every asset, then through the backend: a video element needs a URL it can open
+    // (the inlined data URL in a single-file playable).
     if (source.resolveRef) {
         const backend = sceneAssets.backend;
         videoSupport()?.setRefResolver(app, ref => backend.resolveUrl(sceneAssets.resolveLoadPath(ref)), backend);
@@ -467,21 +414,15 @@ async function readRuntimeScene(
     const auxiliaryAssets = prepareSceneAuxiliaryAssets(sceneData, assetResult, sceneRef);
     sceneAssets.resolveSceneAssetPaths(sceneData, assetResult);
 
-    // KTX2 atlas pages transcode through the realm's basis module, acquired the
-    // same lazy way the TextureLoader's provider does (AssetPlugin). Spine itself
-    // rides `app.sideModules` — a fetched wasm module on the web, the runtime
-    // compiled into the binary on a device — so what decides here is whether the
-    // realm has an acquirer at all, not whether it has a wasm engine module (the
-    // atlas upload takes bytes without one).
+    // Spine comes through `app.sideModules` (fetched wasm on the web, compiled in on a device), so what
+    // matters is having an acquirer, not a wasm engine module.
     if (!app.sideModules && discovered.spines.length > 0) {
         log.warn('scene', `${discovered.spines.length} spine asset(s) skipped — `
             + 'this realm has no optional-module host to load a Spine runtime from');
     }
     const transcoderProvider = (): Promise<BasisTranscoder | null> => basisTranscoderFor(app.sideModules);
     const subsystemsBegan = onPhase ? performance.now() : 0;
-    // Prepared by the realm, owned by the scene: the receipts join the scope
-    // this scene gives back, and a second scene of one spine asset joins its era
-    // instead of uploading its pages again.
+    // The receipts join this scene's scope, so a second scene of one Spine asset reuses its uploaded pages.
     if (discovered.spines.length > 0 && !spine) {
         log.warn('scene', `${discovered.spines.length} Spine asset(s) skipped — this build ships`
             + ' without the Spine runtime');
@@ -492,9 +433,7 @@ async function readRuntimeScene(
         : new Map<string, SpineAssetInfo>();
     attempt.assertCurrent();
 
-    // DragonBones, the same two phases. The manager is acquired only when the
-    // scene actually holds an armature — the plugin fetches its wasm on the first
-    // ask, so a scene without one costs nothing.
+    // The DragonBones manager is acquired only for a scene with an armature, since that fetches its wasm.
     let dragonBonesManager: DragonBonesManager | null = null;
     let dragonBonesAssetInfo = new Map<string, DragonBonesAssetInfo>();
     if (discovered.dragonBones.length > 0) {
@@ -517,12 +456,11 @@ async function readRuntimeScene(
         }
     }
 
-    // Read the physics modules this project or scene needs through its own realm.
     // Publication installs the first live scene's world on each solver.
     const physicsInstalls: Array<() => void> = [];
     const wantsPhysics = !!physicsEnabled || hasSceneComponent(sceneData, uses2DPhysics, 'spawned');
     if (!wantsPhysics) {
-        // Once per game: said per scene, a streamed world said it for every cell it brought in.
+        // Once per app, or a streamed world logs it for every cell.
         if (!saidNoPhysics.has(app)) {
             saidNoPhysics.add(app);
             log.info('physics', 'not installed — not declared (features.physics) and scene has no physics components');
@@ -541,8 +479,7 @@ async function readRuntimeScene(
                     contactDampingRatio: physicsConfig?.contactDampingRatio ?? 10,
                     contactSpeed: physicsConfig?.contactSpeed ?? 10,
                 };
-                // Pass through the remaining world config only when the project set it, so
-                // the plugin's own defaults still apply otherwise.
+                // Only fields the project set, so the plugin's defaults apply otherwise.
                 if (physicsConfig?.collisionLayerMasks) config.collisionLayerMasks = physicsConfig.collisionLayerMasks;
                 if (physicsConfig?.enableSleep !== undefined) config.enableSleep = physicsConfig.enableSleep;
                 if (physicsConfig?.enableContinuous !== undefined) config.enableContinuous = physicsConfig.enableContinuous;
@@ -552,12 +489,8 @@ async function readRuntimeScene(
         }
     }
 
-    // The 3D world gates itself the same way, on its own components and its own
-    // module: the two never share a solver, so a scene wanting one is not asking
-    // for the other.
-    // A project whose 3D physics module is set to Include has a world in every scene, as 2D does: a scene whose bodies
-    // are all spawned as it plays (a thing's broken pieces, a wave of crates) holds no physics component to be found here.
-    // The same setting is what ships the module, so the two cannot disagree.
+    // 3D gates independently of 2D. A project whose 3D module is set to Include gets a world in every scene,
+    // since bodies only code spawns leave no component to find; that same setting ships the module.
     if (options.physics3dEnabled || hasSceneComponent(sceneData, uses3DPhysics, 'spawned')) {
         const physics = physics3dSupport();
         if (!physics) log.warn('physics3d', 'the project or the scene asks for 3D physics but this build ships without the 3D physics runtime');
@@ -597,14 +530,7 @@ async function readRuntimeScene(
         };
     }
 
-    // Loading the runtimes a cell's content needs, and the tables it binds. All
-    // of it self-gating and installed once, so the first cell of a world pays
-    // for the world and the ones after it pay for their own content only.
     if (onPhase) onPhase('subsystems', performance.now() - subsystemsBegan);
-
-    // The one place a packaged scene's entities come into being. `externalEntities`
-    // is what lets a streamed cell name the persistent world: without it a cross
-    // document reference resolves to nothing, quietly.
 
     return {
         name: sceneName, lifetime: attempt.lifetime, options, sceneData, assetResult, retainEntityAssets, auxiliaryAssets,
@@ -648,11 +574,8 @@ function guardedAssetProgress(
 }
 
 /**
- * Bring a prepared scene into the world.
- *
- * The publication boundary: before this returns no system has seen a single one
- * of the cell's entities, because none of them existed. Nothing downstream has
- * to learn to ignore a half-arrived cell.
+ * Brings a prepared scene into the world. Its entities only come into existence here, so no system ever
+ * sees a half-arrived cell.
  *
  * @experimental
  */
@@ -662,9 +585,8 @@ export function publishRuntimeScene(
     // native resources belong to the registry in which they were acquired.
     now?: PublicationTarget,
     /**
-     * Spread the spawn over frames (a streamed cell): handed the staged spawn as a job, it runs it under the frame's budget.
-     * The scene's roots stay switched off until the end of this call and are switched on whole, so nothing sees it half
-     * arrived — time-sliced, with the level visible only once it returns true.
+     * Spreads the spawn over frames (a streamed cell). The roots stay inactive until the end of the call and switch on
+     * whole, so nothing sees the scene half arrived.
      */
     spread?: SpreadSceneSpawn,
 ): Promise<void> {
@@ -724,13 +646,7 @@ async function publishPreparedScene(
     const hasSceneManager = !!sceneName && app.hasResource(SceneManager);
     const ctx = now.context;
     const assertCurrent = () => attempt.assertCurrent();
-    /**
-     * The synchronous sibling of `timed`, for the steps that ARE synchronous.
-     *
-     * `timed` is `async`, so measuring these with it opens a microtask gap per
-     * step through which another cell's publication could interleave — an
-     * instrument that changed the thing it measures.
-     */
+    /** Synchronous `timed`: the async one would open a microtask gap where another cell's publication could interleave. */
     const mark = <T>(phase: string, run: () => T): T => {
         assertCurrent();
         if (!onPhase) return run();
@@ -753,8 +669,7 @@ async function publishPreparedScene(
     assertCurrent();
     app.getResource(AssetsResource).trackSceneAssetReferences(sceneData, entityMap, app.world);
     registerDeferredInstances(app.world, sceneData.deferredInstances, entityMap, externalEntities);
-    // Which document row each entity came from, when someone is keeping track
-    // (an editor inspecting its own running game). No-op otherwise.
+    // A no-op unless something tracks origins (an editor inspecting its running game).
     mark('origins', () => recordSceneDocumentOrigins(app, entityMap, sceneName));
 
     const cppRegistry = app.world.getCppRegistry();
@@ -777,8 +692,7 @@ async function publishPreparedScene(
     }
 
     if (hasSceneManager) {
-        // Adopt into the SceneManager's instance set so unload/switchTo actually
-        // despawns these entities — SceneOwner alone is only the persistence tag.
+        // Adopted so unload/switchTo despawns them; SceneOwner alone is only the persistence tag.
         mark('adopt', () => {
             for (const entity of entityMap.values()) {
                 assertCurrent();
@@ -825,10 +739,7 @@ async function publishPreparedScene(
     else handoff();
 }
 
-/**
- * Prepare a scene and publish it. What every caller outside residency wants, and
- * the shape the two halves are defined against.
- */
+/** Prepares a scene and publishes it: what every caller outside residency wants. */
 export async function loadRuntimeScene(options: LoadRuntimeSceneOptions): Promise<void> {
     const { app, sceneName } = options;
     const context = sceneName && app.hasResource(SceneManager) ? app.getResource(SceneManager).getScene(sceneName) : null;
@@ -841,7 +752,7 @@ export async function loadRuntimeScene(options: LoadRuntimeSceneOptions): Promis
 
 /** A streamed cell's scene: brought in and taken out over frames, under the frame's budget (see `createRuntimeSceneConfig`). */
 export interface StreamedSceneOptions {
-    /** What the work is called where work in hand is shown (the editor's status bar, a loading screen). */
+    /** The label shown for this work in the status bar or a loading screen. */
     label?: string;
 }
 
@@ -875,11 +786,8 @@ function createRuntimeSceneConfigWithData(
     scenePath?: string,
     streamed?: StreamedSceneOptions,
 ): SceneConfig {
-    // Built first and closed over, so whoever sets `externalEntities` / `onPhase`
-    // on the CONFIG is honoured here too: declared in one place and read in
-    // another, a cell's reference to the persistent world resolved to nothing.
-    // Held by the config, which IS the per-scene object: a prepared cell has one
-    // place to live and one owner to release it.
+    // Options set later on the config (`externalEntities`, `onPhase`) are read through it. The config is the
+    // per-scene object, so a prepared cell has one owner to release it.
     type ReadyScene = PreparedRuntimeScene & { publishDocument?: () => void };
     interface ContentVersion {
         runtimeAssets: AssetsClass | undefined;
@@ -895,12 +803,10 @@ function createRuntimeSceneConfigWithData(
         assertOwner?: () => void;
     }
     let preparation: Preparation | undefined;
-    // A streamed cell's work over frames: the one job in hand (its arrival or its departure), and whether a player would
-    // see it missing. Urgency is said to the budget only while there is work for it to speed.
+    // The one job in hand (arrival or departure). Urgency reaches the budget only while there is work to speed.
     let spreading: { finish: () => void } | null = null;
     let urgent = false;
-    // Rushed before its job began (the load still awaiting what comes before the spawn): the job is finished the moment
-    // it starts. Forgotten once the scene is no longer urgent.
+    // Rushed before its job began: the job finishes as soon as it starts. Cleared once no longer urgent.
     let rushed = false;
     const label = streamed?.label ?? name;
     const overFrames = async <T>(what: string, job: Generator<number, T, void>): Promise<T> => {
@@ -916,8 +822,7 @@ function createRuntimeSceneConfigWithData(
             bakes.urge(config, false);
         }
     };
-    // A streamed cell's preparation takes its pieces in a frame's turns (`Bakes.turn`); urgent, it is let through at once.
-    // Rushed (`rush`), it waits for no turn at all until it is no longer wanted at once: the frames may have stopped.
+    // Preparation takes its pieces in frame turns (`Bakes.turn`). Rushed, it skips turns, since frames may have stopped.
     let hurried = false;
     const gate = streamed
         ? (): Promise<void> => (urgent || hurried ? Promise.resolve() : bakesOf(options.app).turn(config))
@@ -931,14 +836,12 @@ function createRuntimeSceneConfigWithData(
         let data = preloadedData();
         let document: SceneDocumentOwnership = 'borrowed';
         if (!data) {
-            // Lazy scene: fetched by path through the per-App runtime Assets, so
-            // the data arrives via the realm's own backend — http on web, wx fs
-            // on WeChat — and only when something asks for the scene.
+            // Fetched by path through the realm's backend, only when something asks for the scene.
             if (!scenePath) throw new Error(`scene "${name}" registered with neither data nor path`);
             const began = performance.now();
             const text = await attempt.waitForShared(() => options.app.getResource(AssetsResource).fetchText(scenePath));
             config.onPhase?.('fetch', performance.now() - began);
-            // Parsed in a frame's turn: a cell's document is the largest single piece of its preparation.
+            // Parsed in a turn: the document is the largest single piece of a cell's preparation.
             if (gate) {
                 const waited = performance.now();
                 await attempt.waitForShared(gate);
@@ -1017,8 +920,7 @@ function createRuntimeSceneConfigWithData(
             return undefined;
         });
     const startPreparation = (): Preparation => {
-        // Install the slot before a read or observer can reenter. Setup takes this
-        // same promise even when the assets it needs are still arriving.
+        // Installed before a read or observer can reenter; setup awaits the same promise.
         const cancel = createAbort();
         const started: Preparation = {
             cancel, attempt: new SceneLoadAttempt(options.app.world, name, {
@@ -1055,9 +957,7 @@ function createRuntimeSceneConfigWithData(
                 pending.attempt.assertCurrent();
             }
         },
-        // The second obligation. It runs on what `prepare` decoded, so the mesh
-        // references are already handles; readying from an unprepared scene would
-        // describe requirements for geometry nothing has acquired.
+        // Runs on what `prepare` decoded, so mesh references are already handles of acquired geometry.
         async readyRenderPrograms(): Promise<RenderReadiness> {
             const pending = currentPreparation();
             const prepared = pending?.ready;
@@ -1078,8 +978,7 @@ function createRuntimeSceneConfigWithData(
             }
         },
         discardPrepared() {
-            // Speculation is not authority: what nobody asked for is given back,
-            // receipts included, rather than published because it was ready.
+            // A preparation nobody asked for is given back, receipts included, not published because it was ready.
             const pending = preparation;
             preparation = undefined;
             hurried = false;
@@ -1127,14 +1026,13 @@ function createRuntimeSceneConfigWithData(
         },
     };
     if (streamed) {
-        // Hold the doomed entities inactive in this frame, then destroy them under the budget:
-        // incremental unregistration (`s.LevelStreamingUnregisterComponentsTimeLimit`), with the place gone the moment it goes.
+        // Hidden this frame, then destroyed incrementally under the budget, so the place vanishes at once.
         config.retire = async (doomed, retirement = new SceneEntityBatch(options.app.world, doomed)) => {
             retirement.hideRoots();
             await overFrames('Taking out', despawnJob(retirement, doomed));
         };
         config.rush = () => {
-            // Its preparation waits for no more turns either: rushed is wanted now, or the frames have stopped.
+            // Its preparation skips turns too: it is wanted now, or frames have stopped.
             hurried = true;
             bakesOf(options.app).release(config);
             if (spreading) spreading.finish();
@@ -1157,68 +1055,44 @@ export interface RuntimeInitConfig extends RuntimeProjectSettings {
     /** The wasm module, or null on a native host (see LoadRuntimeSceneOptions). */
     module: ESEngineModule | null;
     source: RuntimeAssetSource;
-    /**
-     * Addressable manifest for the app's Assets, enabling `Assets.loadGroup`
-     * (on-demand groups / subpackages) from game code. Set here — on the
-     * per-App runtime instance — rather than on whatever Assets resource
-     * existed before initRuntime, which the runtime instance replaces.
-     */
+    /** Addressable manifest for `Assets.loadGroup`. Pass it here: initRuntime replaces any earlier Assets resource. */
     manifest?: AddressableManifest | ManifestModel | null;
-    /** CDN root that `remote`-group assets resolve against ({@link Assets.setRemoteRoot}) —
-     *  enables hot-update delivery from a remote origin. */
+    /** CDN root `remote`-group assets resolve against ({@link Assets.setRemoteRoot}); enables hot updates. */
     remoteRoot?: string;
-    /** Storage key an applied hot-update persists the manifest under. When set,
-     *  initRuntime restores any manifest a prior run persisted there — a returning
-     *  player boots on the updated content ({@link Assets.restorePersistedUpdate}). */
+    /** Storage key a hot update persists the manifest under; a prior run's update is restored at boot
+     *  ({@link Assets.restorePersistedUpdate}). */
     persistUpdateKey?: string;
-    /**
-     * Logical-path → build-path catalog for cooked builds (content-addressed
-     * staging renames physical files): loaders route their inner text refs (a
-     * material's shader path) through Catalog.getBuildPath, which is identity
-     * without one. Applied when the per-App runtime Assets is first created.
-     */
+    /** Logical → build-path catalog for cooked builds, for loaders' inner refs; applied when runtime Assets is created. */
     catalog?: Catalog;
-    /** Every scene the game can switch to. `data` is a preloaded document.
-     *  `path` is fetched by runtime Assets on load when no document is supplied
-     *  or the active manifest has replaced the preloaded file. */
+    /** Every scene the game can switch to. `path` is fetched when no `data` is given or the active manifest replaced it. */
     scenes: Array<{ name: string; data?: SceneData; path?: string; worldPath?: string }>;
     /** Preloaded world manifests keyed by their persistent scene's registered name. */
     worlds?: WorldManifest[];
     /** Cut an authored scene on first use when the host serves source documents (editor Play). */
     prepareWorld?: (scene: SceneData, name: string, readPrefab?: PrefabAssetResolver) => Promise<Pick<CutWorld, 'persistent' | 'manifest' | 'documents'> | null>;
-    /**
-     * Cell name → its document, for a host that already holds them: an editor
-     * Play session cuts the unsaved scene in memory and has nowhere to fetch a
-     * cell FROM. A package leaves this out and every cell arrives by its path;
-     * the manifest is the same either way, cell paths included.
-     */
+    /** Cell name → document, for a host that cut the scene in memory (editor Play); packages fetch cells by path. */
     cellDocuments?: ReadonlyMap<string, SceneData>;
     firstScene: string;
     spineModule?: SpineWasmModule | null;
     spineManager?: SpineManager | null;
     physicsModule?: PhysicsWasmModule | null;
-    /** The design resolution and camera fit. A desktop window opens at the design
-     *  size; the fit itself is applied by createWebApp/createNativeApp. */
+    /** A desktop window opens at the design size; the fit itself is applied by createWebApp/createNativeApp. */
     screenFit?: { designWidth: number; designHeight: number; scaleMode: number; matchWidthOrHeight: number };
-    /** The Steam application id; present ⇒ try to bring a Steam client up and let
-     *  it answer for achievements. Absent or unavailable keeps the local one. */
+    /** Present ⇒ try a Steam client for achievements; otherwise the local one stays. */
     steamAppId?: number;
     /** The startup aspect to use if the app has no usable drawable surface yet. */
     aspectRatio?: number;
     /**
-     * The compiled twins a build produced (docs/REARCH_AOT.md): bytes, because
-     * fetching them is the transport's job — http here, `wx` there. Installed
-     * before the first scene registers, the only moment where no component
-     * exists yet to be left behind in the wrong memory.
+     * The AOT-compiled systems, as bytes the transport fetched. Installed before the first scene, when no
+     * component exists yet to be left in the wrong memory.
      */
     aot?: AotModuleConfig<string | BufferSource>;
     debugChannel?: DebugChannelConfig;
 }
 
 /**
- * Sets the app's FixedUpdate step to the project's, whether or not physics is installed: a game that steps its own logic at a fixed rate
- * sets it in the same place (Project Settings > Physics > Fixed timestep). Before, only the physics plugins handed it to the app, so
- * without physics it stayed 1/60 whatever the project said. A missing or unusable step leaves the app's own.
+ * Sets the app's FixedUpdate step to the project's (Project Settings > Physics > Fixed timestep), with or without
+ * physics. A missing or unusable step leaves the app's own.
  * @internal
  */
 export function applyFixedTimestep(app: Pick<App, 'setFixedTimestep'>, physics: { fixedTimestep?: number } | undefined): void {
@@ -1249,8 +1123,7 @@ function registerRuntimeScenes(
         }
         return version;
     };
-    // The packaged path can belong to the shipped revision. Keep the record
-    // key so Assets can resolve the active revision at load time.
+    // Keep the record key so Assets resolves the active revision, not the shipped path.
     const packagedRef = (path?: string): string | undefined =>
         path ? shippedManifest?.recordForRef(path)?.key ?? path : undefined;
     for (const manifest of config.worlds ?? []) {
@@ -1337,8 +1210,7 @@ function registerRuntimeScenes(
 
 export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
     const { app, firstScene, aspectRatio } = config;
-    // The App this bring-up is for. Quit while it awaits, it stops at the next step instead of
-    // loading a scene into, and handing a loop to, an App that was released under it.
+    // If the App quits while this awaits, bring-up stops at the next step.
     const life = app.signal;
 
     const theme = config.uiTheme || config.uiThemeOverrides
@@ -1346,8 +1218,7 @@ export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
         : getTheme(app.world);
     switchTheme(app.world, theme);
 
-    // Project plugins can capture Assets or register a loader while building.
-    // Give them the same packaged asset realm and manifest that scenes will use.
+    // Project plugins may capture Assets while building, so install the scenes' asset realm first.
     const assets = ensureRuntimeAssets(app, config.module, config.source, config.catalog);
     if (config.manifest) assets.setManifest(config.manifest);
     const shippedManifest = config.manifest ? assets.getManifest() : null;
@@ -1359,22 +1230,20 @@ export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
     if (config.projectPlugin) app.addPlugin(config.projectPlugin);
     else flushPendingRegistrations(app);
 
-    // Before any scene: what a component's default fills in is in the project's units (ecs/worldUnits.ts).
+    // Before any scene, so component defaults are in the project's units (ecs/worldUnits.ts).
     setWorldUnitsPerMeter(config.physics3dWorld?.unitsPerMeter ?? REFERENCE_UNITS_PER_METER);
-    // And how hard it pulls: what falls with no physics body (waves, a waterfall) falls as a body does.
+    // Gravity too, so things without a physics body (waves, waterfalls) fall as bodies do.
     const g = config.physics3dWorld?.gravity;
     setWorldGravity(g ? Math.hypot(g.x, g.y, g.z) : STANDARD_GRAVITY);
 
     applyFixedTimestep(app, config.physicsConfig);
-    // The frame's budget, from the first frame: work done on the main thread where this host has no workers (a mini-game) waits its turn
-    // in it rather than holding a frame for as long as it takes.
+    // From the first frame, so main-thread fallbacks for worker jobs wait their turn instead of holding a frame.
     bakesOf(app);
 
     // Apply the asset timeouts and cache budgets before loading the first scene.
     if (config.runtime) applyBuildRuntimeConfig(app, config.runtime);
 
-    // After the project's components are registered (the manifest names them)
-    // and before any exists (its rows must be in the memory the module reads).
+    // After project components register and before any exists, so rows live in the memory the module reads.
     // A module that disagrees with this engine or project throws here.
     if (config.aot) {
         const { module, sharedModule, manifest } = config.aot;
@@ -1387,28 +1256,22 @@ export async function initRuntime(config: RuntimeInitConfig): Promise<void> {
 
     if (config.debugChannel) startDebugChannel(config.debugChannel);
 
-    // Once the content it runs is known, so the editor is told which revision it is.
+    // After the content is known, so the editor learns its revision.
     attachDebugChannel(app);
-    // Built-in rebinder: on a hot update, swap the changed texture into live
-    // sprites/meshes automatically — a scene @uuid ref updates with no game code.
+    // On a hot update, changed textures swap into live sprites and meshes without game code.
     installHotUpdateRebind(app, assets);
 
     if (config.audioConfig && app.hasResource(Audio)) {
         applyAudioProjectConfig(app.getResource(Audio), config.audioConfig);
     }
 
-    // A desktop window opens at the project's design resolution. The host cannot
-    // read it for itself — the window exists before any JS does, and the host has
-    // no JSON parser — so this is where the two meet.
+    // The desktop host opens its window before any JS and cannot parse the config, so the design size is sent from here.
     if (config.screenFit) {
         getPlatform().setWindowSize?.(config.screenFit.designWidth, config.screenFit.designHeight);
     }
 
-    // The declared achievement ids, so an unlock outside the set is refused here
-    // rather than accepted by a store and silently dropped.
+    // An unlock outside the declared set is refused here rather than silently dropped by a store.
     app.getResource(Achievements)?.setKnown(config.achievements ?? null);
-    // A store, if there is one behind this build. Everything about the game's code
-    // is the same either way — what changes is whether Steam also hears.
     if (config.steamAppId) {
         const provider = getPlatform().steamAchievements?.(config.steamAppId);
         if (provider) app.getResource(Achievements)?.setProvider(provider);

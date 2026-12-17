@@ -2,25 +2,22 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    components.ts
- * @brief   The replication marker components. `Replicated` is the authoring
- *          surface: put it on a server entity and the entity replicates —
- *          which fields flow is declared per component (`replicated`
- *          annotations / metadata), not here. `NetGhost` tags the client-side
- *          proxies so local simulation (physics, AI) can yield to the incoming
- *          authoritative state via Without(NetGhost) queries.
+ * @brief   The replication marker components.
+ *
+ * Which fields flow is declared per component, not on `Replicated`. `NetGhost`
+ * lets local simulation skip proxies with Without(NetGhost) queries.
  */
 import { defineComponent, defineTag } from '../../ecs/component';
 
 export interface ReplicatedData {
     /** Stable network identity, allocated by the server (0 = unassigned). */
     netId: number;
-    /** Owning connection id (0 = the server) — input/authority routing (N4). */
+    /** Owning connection id (0 = the server), for input and authority routing. */
     owner: number;
     /**
      * Which {@link registerReplicationArchetype} builder gives this entity's
-     * ghosts their shape. Empty means a bare ghost carrying only the replication
-     * baseline. Never replicated as a FIELD — it rides the spawn as protocol
-     * metadata, like `netId` and `owner`.
+     * ghosts their shape; empty means a bare ghost. Never replicated as a field:
+     * it rides the spawn as protocol metadata, like `netId` and `owner`.
      */
     archetype: string;
 }
@@ -35,9 +32,8 @@ export const Replicated = defineComponent<ReplicatedData>('Replicated', {
 export const NetGhost = defineTag('NetGhost');
 
 /**
- * Re-register after a user-component registry reset (project reload wipes the
- * per-context catalogue; the interned-by-name _id keeps old const handles and
- * fresh registrations pointing at the same storage). ReplicationPlugin.build
+ * Re-register after a project reload wipes the user-component registry; the
+ * interned-by-name _id keeps old handles on the same storage. ReplicationPlugin.build
  * calls this, so any app built after a reset still serializes these.
  */
 export function ensureReplicationComponentsRegistered(): void {

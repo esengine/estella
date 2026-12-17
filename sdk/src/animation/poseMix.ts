@@ -4,16 +4,8 @@
  * @file    poseMix.ts
  * @brief   Composing several weighted poses into the one that gets written.
  *
- * @details Every field is a weighted average over the poses that WROTE it, and
- *          the weights are renormalized per field. That is what lets a motion
- *          animating only position fade against one animating only rotation:
- *          each channel is shared out among its own contributors, so a field
- *          only one motion drives arrives whole instead of fading toward the
- *          base value.
- *
- *          Addition commutes, so the result does not depend on the order the
- *          poses were sampled or mixed - which is the property crossfade needs
- *          and the reason sampling writes here rather than into the world.
+ * Each field is a weighted average over the poses that wrote it, renormalized per field, so a field only one
+ * motion drives arrives whole. The sum commutes, so the result does not depend on sample order.
  */
 
 import { PoseTrackIndex, type Pose, type PoseTrack, type PoseWorld } from './pose';
@@ -22,7 +14,6 @@ import {
     type QuatLike as Quat,
 } from './quatMix';
 
-/** A pose and how much of it the result is made of. */
 export interface WeightedPose {
     pose: Pose;
     weight: number;
@@ -42,8 +33,7 @@ interface Contribution {
 }
 
 function mixQuaternionField(field: string, parts: Contribution[], into: Record<string, unknown>): void {
-    // The first contributor names the hemisphere the rest align to. WHICH one it
-    // is does not change the rotation that comes out - see canonicalize.
+    // The first contributor names the hemisphere; canonicalize makes the choice irrelevant.
     let ref: Quat | null = null;
     const acc: Quat = { w: 0, x: 0, y: 0, z: 0 };
     for (const part of parts) {
@@ -55,9 +45,7 @@ function mixQuaternionField(field: string, parts: Contribution[], into: Record<s
     if (ref === null) return;
     normalizeQuat(acc);
     canonicalizeQuat(acc);
-    // `+ 0` collapses -0 to 0. Negating a zero component leaves one, and while
-    // it compares equal it is still a trace of which hemisphere was picked -
-    // enough to make two orderings differ bit for bit.
+    // `+ 0` collapses -0, which would otherwise make two orderings differ bit for bit.
     const dst = (into[field] ??= {}) as Record<string, number>;
     dst.w = acc.w + 0; dst.x = acc.x + 0; dst.y = acc.y + 0; dst.z = acc.z + 0;
 }
@@ -89,10 +77,8 @@ function mixScalarField(
 }
 
 /**
- * Blend `sources` into `out`, then write it. Weights need not sum to one: each
- * field divides by the weight that actually reached it. `out` is seeded from the
- * world like any pose, so a component some motion touches only partly keeps its
- * other fields; `count` reads a prefix, so a varying blend need not allocate.
+ * Weights need not sum to one: each field divides by the weight that reached it.
+ * `count` reads a prefix of `sources`, so a varying blend need not allocate.
  */
 export function mixPoses(
     sources: readonly WeightedPose[], out: Pose, world: PoseWorld,
@@ -124,8 +110,7 @@ export function mixPoses(
         const target = out.track(world, first.track.entity, first.track.def);
         if (!target) continue;
 
-        // Per FIELD, not per track: the weights that count are the ones whose
-        // motion wrote this field.
+        // Per field, not per track.
         const fields = new Set<string>();
         for (const part of parts) for (const f of part.track.touched) fields.add(f);
 
@@ -145,9 +130,8 @@ export function mixPoses(
             else if (isNumericObject(sample)) {
                 mixNumericObjectField(field, writers, total, target.data);
             } else {
-                // Nothing to average between (a string, a flag). Left at the base
-                // value rather than picked from one side, which would make the
-                // answer depend on which motion was sampled first.
+                // A string or flag stays at the base value; picking a side would
+                // depend on sample order.
                 continue;
             }
             target.touched.add(field);

@@ -2,26 +2,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    bakes.ts
- * @brief   Work the engine spreads over frames (a terrain worn by rain, a water zone baked, pages made), and how far along it is.
+ * @brief   Work the engine spreads over frames (terrain wear, water bakes, pages), the frame's shared budget, and progress.
  *
- * @details A bake that runs in one go holds the frame until it is done: the editor freezes, a game's first frame waits, and nobody
- *          can say what for. So such work is a job: a generator that yields how far along it is, stepped each frame for as long as
- *          the frame can spare. Every job running is listed with its label and progress, which the editor shows in its status bar
- *          and a game can put on a loading screen.
- *
- *          The frame's budget is one, and it is here: the jobs and the work stepped elsewhere (pages made, chunks of the world built)
- *          spend the same milliseconds. The jobs run first each frame; when the rest could not finish the frame before, the jobs leave
- *          them half of it.
- *
- *          What is left is SHARED among the work stepped elsewhere, not taken by whichever system runs first. Each asks under its own
- *          name (`hasTime(owner)`) and is given an equal part of what remains when it starts; what one does not use passes to those
- *          after it. Without that the ground's far pages, asked first each frame, took every millisecond for half a minute while the
- *          trees beside the player waited for a turn that never came.
- *
- *          And the budget is not one number. Work that the player would SEE missing (the chunk they stand in, the page under their
- *          feet) says so (`urge`), and while any does the frame gives `priorityExtraMs` more: a few frames run slower so that the
- *          world is there, where a steady budget would keep the frame rate and show the hole. This is the main thread's part only —
- *          putting made things in the world. Making them is for workers, which no budget here slows.
+ * Jobs are generators that yield progress and are stepped while the frame can spare time; the editor's status bar and a
+ * loading screen read {@link Bakes.active}. Jobs and work stepped elsewhere spend one budget. Jobs run first, but leave half
+ * when the rest starved last frame. The rest is split equally among owners (`hasTime(owner)`), so the first asker cannot
+ * starve the others. Work the player would see missing (`urge`) raises the budget by `priorityExtraMs`. This budget covers
+ * only the main thread's part; workers are not slowed by it.
  */
 import type { App } from '../app/app';
 import { defineResource } from '../ecs/resource';
@@ -37,10 +24,7 @@ export interface BakeProgress {
 /** A job: yields its progress (0 to 1) whenever it may be paused, and returns what it made. */
 export type WorkJob<T> = Generator<number, T, void>;
 
-/**
- * What a job yields while its work runs elsewhere (a worker it posted to): its progress, and no more turns this frame. Stepping it
- * again would only ask the same question until the frame's budget was gone.
- */
+/** Yielded while a job's work runs on a worker: no more turns this frame, since stepping again would only spin. */
 export const elsewhere = (progress: number): number => -1 - Math.min(Math.max(progress, 0), 1);
 
 interface Running {
@@ -51,40 +35,33 @@ interface Running {
     fail: (error: unknown) => void;
 }
 
-/** Who asks when a caller names nobody: every such caller is one owner, and shares one turn. */
+/** The owner for callers that name none; they all share one turn. */
 const SHARED = {};
 
 /** The jobs an App is running. Read {@link Bakes.active} for what to show. */
 export class Bakes implements MainThreadGate {
-    /** How long, in milliseconds, all the work spread over frames may take of one frame between it. */
+    /** Milliseconds per frame for all work spread over frames. */
     budgetMs = 8;
-    /** How much more a frame gives while work that would be seen missing is still to do (see `urge`). */
+    /** Extra milliseconds while urgent work is outstanding (see `urge`). */
     priorityExtraMs = 12;
-    /** What this frame's work stepped elsewhere may still take, after the jobs and whoever went before. */
+    /** What remains this frame for work stepped elsewhere. */
     private left_ = 0;
-    /** Who asked for time this frame, in the order they first did, and who asked the frame before. */
+    /** Owners that asked this frame or the one before, in first-ask order. */
     private readonly turns_ = new Map<object, { start: number; last: number; allowance: number }>();
     private waiting_ = new Set<object>();
     private open_: { start: number; last: number; allowance: number } | null = null;
-    /** How long one piece of each owner's work has been taking, smoothed. */
     private readonly piece_ = new WeakMap<object, number>();
-    /** Whose remaining work would be seen missing. */
     private readonly urgent_ = new Set<object>();
     private clock_: () => number = () => performance.now();
-    /** Whether work stepped elsewhere ran out of time, this frame and the one before. */
     private starved_ = false;
     private starvedBefore_ = false;
     private readonly running_ = new Set<Running>();
     private readonly marks_ = new Map<object, { label: string; progress: number }>();
-    /** Who holds the game for work that must finish first (see `hold`). */
     private readonly holds_ = new Set<object>();
-    /** Work waiting for its turn in a frame (see `turn`), in the order it asked. */
     private gates_: Array<{ owner: object; open: () => void }> = [];
-    /** How long the work after one turn has been taking, smoothed as `piece_` is; and the turn last given, to measure it. */
     private gateCost_ = 0;
     private lastGate_: { at: number; frame: number } | null = null;
     private frame_ = 0;
-    /** When the frames were last stepped, on the clock they were stepped by. */
     private steppedAt_ = -Infinity;
 
     constructor(private readonly lifetime_?: AbortSignal) {}
@@ -93,17 +70,13 @@ export class Bakes implements MainThreadGate {
     get ownerEnded(): boolean { return this.lifetime_?.aborted ?? false; }
 
     /**
-     * Waits for a turn inside a frame's budget. For work that is not a job but runs whenever something it waited on answers
-     * (a cell's preparation resuming from a fetch): without it every such answer ran in full the moment it came, and four
-     * cells answered in one task were one long frame. Awaited between pieces of that work, it moves each piece into a frame
-     * that has the time for it — as many turns a frame as the budget's remainder fits, and always one.
-     *
-     * An owner whose work would be seen missing (`urge`) is let through at once, and `release` lets an owner's waiting
-     * turns through (it is finishing now, or the frames have stopped).
+     * Waits for a turn inside a frame's budget, for non-job work resuming from a callback (a fetch), so several answers in
+     * one task do not make one long frame. Each frame gives as many turns as fit, and at least one. Urgent owners pass at
+     * once; `release` lets an owner's waiting turns through.
      */
     turn(owner: object = SHARED): Promise<void> {
         const now = this.clock_();
-        // The work since the last turn given, if it ran in that turn's frame: what one piece costs.
+        // The time since the last turn, if still in its frame, is what one piece costs.
         if (this.lastGate_ && this.lastGate_.frame === this.frame_) {
             const piece = now - this.lastGate_.at;
             this.gateCost_ = Math.max(piece, this.gateCost_ * 0.9);
@@ -113,15 +86,11 @@ export class Bakes implements MainThreadGate {
         return new Promise<void>((open) => { this.gates_.push({ owner, open }); });
     }
 
-    /**
-     * Whether frames are being stepped: one was in the last quarter second. A game paused at its menu, a hidden editor or an App that
-     * has quit steps none, and a turn asked for there would not come.
-     */
+    /** Whether a frame was stepped in the last quarter second; otherwise (paused, hidden, quit) a turn would never come. */
     stepping(): boolean {
         return !this.ownerEnded && this.clock_() - this.steppedAt_ < 250;
     }
 
-    /** Lets every turn `owner` is waiting for through, now. */
     release(owner: object): void {
         const kept: typeof this.gates_ = [];
         for (const gate of this.gates_) {
@@ -131,12 +100,11 @@ export class Bakes implements MainThreadGate {
         this.gates_ = kept;
     }
 
-    /** How many turns are waiting. */
     get waiting(): number {
         return this.gates_.length;
     }
 
-    /** Gives this frame's turns: in the order asked, as many as fit what the frame has left, and at least one. */
+    /** Gives this frame's turns in order: as many as fit, and at least one. */
     private openGates_(now: () => number, left: number): void {
         let given = 0;
         while (this.gates_.length > 0) {
@@ -147,23 +115,19 @@ export class Bakes implements MainThreadGate {
         }
         if (given > 0) {
             this.lastGate_ = { at: now(), frame: this.frame_ };
-            // What the turns given will take comes off what the work stepped elsewhere may still have this frame.
             this.left_ -= given * this.gateCost_;
         }
     }
 
     /**
-     * Holds the game while `owner`'s work finishes: the App is paused for it and the jobs go on being stepped through the
-     * pause, as a world that cannot keep up with its player stops the game rather than showing a hole
-     * `wp.Runtime.BlockOnSlowStreaming`). Say false when the work is done. A pause the game itself asked for does not step
-     * the jobs; only a hold does.
+     * Pauses the App while `owner`'s work finishes, still stepping the jobs, so a world that cannot keep up stops the game
+     * rather than showing a hole. Say false when done. A pause the game asked for does not step the jobs.
      */
     hold(owner: object, held: boolean): void {
         if (held) this.holds_.add(owner);
         else this.holds_.delete(owner);
     }
 
-    /** Whether anyone holds the game for its work. */
     get holding(): boolean {
         return this.holds_.size > 0;
     }
@@ -181,15 +145,14 @@ export class Bakes implements MainThreadGate {
         return {
             done,
             cancel: () => { this.running_.delete(entry); },
-            // What is left, now, in this call: for work that must not wait for frames any more (the player is upon it, or
-            // the frames have stopped and something waits on the promise).
+            // Runs the rest now, for work that can no longer wait for frames (the player is upon it, or frames stopped).
             finish: () => {
                 if (!this.running_.delete(entry)) return;
                 try {
                     for (;;) {
                         const next = entry.job.next();
                         if (next.done) { entry.done(next.value); return; }
-                        // Waiting on a worker: nothing here can finish it now, so it goes back to the frames.
+                        // Waiting on a worker: nothing here can finish it, so it returns to the frames.
                         if (next.value < 0) { this.running_.add(entry); return; }
                     }
                 } catch (e) {
@@ -199,10 +162,7 @@ export class Bakes implements MainThreadGate {
         };
     }
 
-    /**
-     * Shows work that is stepped elsewhere (pages made a few a frame) under `label` while `progress` is below 1; `owner` names it,
-     * so a later mark replaces it. Mark it 1, or `clear` it, when it is done.
-     */
+    /** Lists work stepped elsewhere under `label` while `progress` < 1; a later mark by `owner` replaces it. */
     mark(owner: object, label: string, progress: number): void {
         if (progress >= 1) this.marks_.delete(owner);
         else this.marks_.set(owner, { label, progress: Math.max(0, progress) });
@@ -213,7 +173,6 @@ export class Bakes implements MainThreadGate {
         this.urgent_.delete(owner);
     }
 
-    /** Every piece of work in hand now. Empty when the engine is idle. */
     get active(): BakeProgress[] {
         const out: BakeProgress[] = [];
         for (const r of this.running_) out.push({ label: r.label, progress: r.progress });
@@ -222,17 +181,13 @@ export class Bakes implements MainThreadGate {
     }
 
     /**
-     * Whether `owner`'s work stepped elsewhere may go on this frame. Such work does what it must at once (what stands right by the
-     * player) whatever this says, and stops when it says no; saying no is remembered, so the jobs leave it more of the next frame.
-     *
-     * The first time an owner asks in a frame it is given its part: what the frame has left, divided among it and those that asked
-     * the frame before and have not had their turn yet. An owner that asks alone has all of it.
+     * Whether `owner`'s work stepped elsewhere may go on this frame. A no is remembered, so the jobs leave more next frame.
+     * An owner's first ask in a frame gets what is left divided among it and last frame's askers still to come.
      */
     hasTime(owner: object = SHARED): boolean {
         const now = this.clock_();
         let turn = this.turns_.get(owner);
         if (!turn) {
-            // Whoever went before is done for this frame: what it took comes off what is left.
             if (this.open_) this.left_ -= this.open_.last - this.open_.start;
             this.waiting_.delete(owner);
             turn = { start: now, last: now, allowance: Math.max(0, this.left_) / (this.waiting_.size + 1) };
@@ -240,46 +195,41 @@ export class Bakes implements MainThreadGate {
             this.open_ = turn;
         }
         else {
-            // What one piece of this owner's work takes, from the time between its asks: a piece is not started that would run past
-            // the owner's part. Asking only "is there time left" let a stepper whose pieces take as long as the budget start a second
-            // and a third, and a frame meant to give 8 ms gave 21.
-            // The LONGEST lately, let down slowly, and not the mean: an owner's pieces are not alike (a cell of grass is 8 ms, a chunk
-            // with nothing in it is none), and a mean pulled down by the empty ones lets the next full one through.
+            // No piece starts that would overrun the owner's part. The piece cost is the longest lately, decaying slowly,
+            // not the mean: pieces vary (8 ms of grass, an empty chunk at 0), and a mean lets the next full one overrun.
             const piece = now - turn.last;
             const known = this.piece_.get(owner);
             this.piece_.set(owner, known === undefined ? piece : Math.max(piece, known * 0.9));
         }
         const first = turn.last === turn.start && now === turn.start;
         turn.last = now;
-        // The first piece of a turn is always given: a part smaller than one piece would otherwise never make anything.
+        // The first piece of a turn is always given, or a part smaller than one piece would never progress.
         if (first ? turn.allowance > 0 : now - turn.start + (this.piece_.get(owner) ?? 0) <= turn.allowance) return true;
         this.starved_ = true;
         return false;
     }
 
     /**
-     * Says whether what `owner` still has to do would be seen missing by the player: the chunk they stand in, the ground under them.
-     * While any owner says so the frame's budget is larger by `priorityExtraMs`. Say false when it is done, or it is held for good.
+     * Marks `owner`'s remaining work as visible to the player if missing (the chunk they stand in). While any owner is urgent
+     * the budget grows by `priorityExtraMs`. Say false when done.
      */
     urge(owner: object, urgent: boolean): void {
         if (urgent) {
             this.urgent_.add(owner);
-            // What it is waiting for a turn for is now wanted at once.
             this.release(owner);
         } else this.urgent_.delete(owner);
     }
 
-    /** Whether something the player would see missing is still being made: what a loading screen waits for. */
+    /** What a loading screen waits for. */
     get urgent(): boolean {
         return this.urgent_.size > 0;
     }
 
-    /** What this frame may spend: the steady budget, and the extra while something urgent is outstanding. */
     get frameBudgetMs(): number {
         return this.budgetMs + (this.urgent_.size > 0 ? this.priorityExtraMs : 0);
     }
 
-    /** Starts the frame's budget and steps the jobs for their part of it, oldest first; a job that finishes or throws settles its promise. */
+    /** Starts the frame's budget and steps the jobs for their part of it, oldest first. */
     step(now: () => number = () => performance.now()): void {
         this.clock_ = now;
         this.frame_++;
@@ -288,7 +238,7 @@ export class Bakes implements MainThreadGate {
         this.starved_ = false;
         const start = now();
         const budget = this.frameBudgetMs;
-        // Those that asked last frame are expected again: each new turn is sized by how many of them are still to come.
+        // Last frame's askers are expected again; each part is sized by how many are still to come.
         this.waiting_ = new Set(this.turns_.keys());
         this.turns_.clear();
         this.open_ = null;
@@ -303,10 +253,8 @@ export class Bakes implements MainThreadGate {
     }
 
     /**
-     * Advance queued jobs between draws on a loading screen, for at most the
-     * requested milliseconds plus the last indivisible job step. Leaves the
-     * frame's gates, priority and render budget intact. Call from a separate
-     * host task while waiting for a driver or a frame, never from a job.
+     * Advances queued jobs between loading-screen draws for at most `budgetMs` plus one indivisible step, leaving
+     * the frame's gates, priority and budget intact. Call from a host task, never from a job.
      */
     advanceJobs(budgetMs: number, now: () => number = () => performance.now()): void {
         if (!(budgetMs > 0) || !Number.isFinite(budgetMs) || this.ownerEnded || !this.running_.size) return;
@@ -341,7 +289,7 @@ export class Bakes implements MainThreadGate {
 /** The resource; {@link bakesOf} installs it where it is missing. @experimental */
 export const BakesRes = defineResource<Bakes>(new Bakes(), 'Bakes');
 
-/** The App's jobs, installed (with the system that steps them, before Update) on first use, so a plugin that bakes needs nothing else. */
+/** The App's jobs, installed with their stepping system on first use. */
 export function bakesOf(app: App): Bakes {
     if (app.hasResource(BakesRes)) {
         const current = app.getResource(BakesRes);
@@ -349,12 +297,12 @@ export function bakesOf(app: App): Bakes {
     }
     const bakes = new Bakes(app.signal);
     let restoreGate: (() => void) | undefined;
-    // A plugin of its own, for the reason chunksOf has one: a gated plugin's build must not gate the App's jobs.
+    // Its own plugin so a gated plugin's build cannot gate the App's jobs.
     app.addPlugin({ name: 'bakes', build: () => {
         app.insertResource(BakesRes, bakes);
-        // Jobs done on the main thread (no workers on this host, or they failed) wait their turn in this App's budget.
+        // Main-thread fallbacks for worker jobs wait their turn in this App's budget.
         restoreGate = setMainThreadGate(bakes);
-        // Through a pause only while something holds the game for its work: a game paused at its menu bakes nothing, as before.
+        // Steps through a pause only while something holds the game.
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem([], () => {
             if (app.isPaused() && !bakes.holding) return;
             bakes.step();

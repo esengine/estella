@@ -2,30 +2,17 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    protocol.ts
- * @brief   The replication wire contract — one dependency-free module both
- *          endpoints import (the playProtocol pattern). The control plane
- *          rides NetChannel JSON events/RPC; the state plane rides the binary
- *          channel {@link REPLICATION_CHANNEL} (see codec.ts for the frame
- *          layout). Version or schema drift refuses the connection at
- *          handshake — never a silently mismatched simulation.
+ * @brief   The replication wire contract, one dependency-free module both endpoints import.
+ *
+ * Control messages ride NetChannel events and requests; state frames ride the
+ * binary channel {@link REPLICATION_CHANNEL} (layout in codec.ts). Version or
+ * schema drift refuses the connection at handshake.
  */
 import type { SceneComponentData } from '../../scene/scene';
 
 /**
- * 6: a state-frame row's netId, component id and field mask are variable-length
- * integers, and a number field may be declared quantized (a step, sent as a
- * whole number of steps). A v5 endpoint would read the row header as fixed
- * width and every row after the first as garbage.
- *
- * 5: a hello may carry credentials and the answer names the player; the first
- * spawn batch of a connection is marked `initial` (it is sent even when empty),
- * and the server can say why it is closing a connection. A v4 server would
- * admit a client that sent credentials as nobody in particular.
- *
- * 4: a spawn stopped being a scene snapshot. It now carries protocol identity,
- * a ghost-construction key, and a baseline of DECLARED replication fields only —
- * a v3 endpoint would read the same JSON and build a different world, which is
- * exactly what a version is for.
+ * Bump whenever an endpoint of the previous version would read the wire and
+ * build a different world (row header layout, spawn contents, hello meaning).
  */
 export const REPLICATION_PROTOCOL_VERSION = 6;
 
@@ -71,8 +58,7 @@ export interface ReplHelloRequest {
     protocolVersion: number;
     /** The client accepts structural parent updates alongside spawn baselines. */
     parentUpdates?: boolean;
-    /** EHT layout hash — builtins replicate by heap layout, so both ends must
-     *  run the same component ABI. */
+    /** EHT layout hash: builtins replicate by heap layout, so both ends must run the same component ABI. */
     abiHash: string;
     /** The client's full replication table, for exact schema comparison. */
     components: ReplComponentSchema[];
@@ -84,12 +70,11 @@ export interface ReplHelloRequest {
 
 export interface ReplHelloOk {
     ok: true;
-    /** Server-assigned connection id — the ownership handle (0 = the server). */
+    /** Server-assigned connection id, the ownership handle (0 = the server). */
     connectionId: number;
     /** The server's current fixed tick, so the client can offset its buffers. */
     tick: number;
-    /** The server's fixed timestep in seconds (0 if it hasn't ticked yet) —
-     *  the dt client prediction replays unacknowledged inputs with. */
+    /** The server's fixed timestep in seconds (0 before its first tick); prediction replays inputs with it. */
     fixedDelta: number;
     /**
      * This server process, as a random id. netIds mean something only within
@@ -98,9 +83,8 @@ export interface ReplHelloOk {
      * matching them to the new server's entities by number.
      */
     serverId?: string;
-    /** Who the server says this is, when it authenticates players. The same
-     *  player always gets the same `connectionId` back while the server
-     *  remembers them, which is what makes a reconnect land on the same pawn. */
+    /** Who the server says this is, when it authenticates players. The same player gets the same
+     *  `connectionId` back while the server remembers them, so a reconnect lands on the same pawn. */
     playerId?: string;
 }
 
@@ -120,10 +104,9 @@ export interface ReplHelloError {
 export type ReplHelloResponse = ReplHelloOk | ReplHelloError;
 
 /**
- * One replicated entity's spawn, in the three contracts it is actually made of.
- * Identity is protocol, not state; construction is declared, not inferred from
- * what the authority holds; and the baseline carries replication-table
- * components with their DECLARED fields and nothing else.
+ * One replicated entity's spawn. Identity is protocol, not state; construction
+ * is declared by archetype, not inferred; the baseline carries table components
+ * with their declared fields and nothing else.
  */
 export interface ReplSpawnEntity {
     netId: number;
@@ -178,12 +161,9 @@ export interface ReplComponentRemoveBatch {
 
 /**
  * Client → server input command. `actions` is game-defined (typically one
- * InputMap's evaluated values per fixed tick: booleans, axes, {x,y} pairs);
- * `seq` is a client-monotonic counter so stale deliveries never overwrite
- * newer state. The server keeps the latest per connection for gameplay that
- * reads `ReplicationServer.inputOf(connectionId)`, and additionally queues
- * commands for exactly-once per-tick consumption via `tickInputOf` — the
- * contract client prediction replays against.
+ * InputMap's values per fixed tick); `seq` is client-monotonic so stale
+ * deliveries never overwrite newer state. The server keeps the latest for
+ * `inputOf` and queues each once for `tickInputOf`, which prediction replays against.
  */
 export interface ReplInputMsg {
     seq: number;

@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AnimClipLoader.ts
- * @brief   .esanim asset format: parsing, serialization, sheet-grid math, and
- *          per-frame anchor resolution
+ * @brief   .esanim asset format: parsing, serialization, sheet cells and per-frame size and anchor.
  */
 
 import type { SpriteAnimClip } from './SpriteAnimator';
@@ -22,82 +21,66 @@ import {
 export const ANIM_CLIP_FORMAT_VERSION = '1.7';
 
 /**
- * A frame's anchor, normalized inside the frame's own rect — EXACTLY the space
- * `Sprite.pivot` uses: (0,0) = bottom-left, (0.5,0.5) = center, (1,1) = top-right.
- * The same numbers travel from the file to the component with no conversion, so
- * "feet on the ground" is `{ x: 0.5, y: 0 }` in both places. Values outside 0–1
- * are allowed (they anchor outside the frame), matching `Sprite.pivot`.
+ * A frame's anchor in exactly the space of `Sprite.pivot`: (0,0) bottom-left,
+ * (1,1) top-right, values outside 0..1 allowed. The numbers reach the component
+ * unconverted, so feet on the ground is `{ x: 0.5, y: 0 }` in both.
  */
 export interface AnimClipPivotData {
     x: number;
     y: number;
 }
 
-/** The anchor a clip that authors pivots falls back to — the `Sprite.pivot` default. */
+/** The `Sprite.pivot` default. */
 export const DEFAULT_ANIM_CLIP_PIVOT: AnimClipPivotData = { x: 0.5, y: 0.5 };
 
-/** A pair in the clip's own units — world units, which the engine authors at 1 = 1
- *  design pixel. Frame sizes and offsets are both in it. */
+/** World units (1 = 1 design pixel), for frame sizes and offsets. */
 export interface AnimClipVec2 {
     x: number;
     y: number;
 }
 
 /**
- * Who owns `Sprite.size` while the clip plays. `'entity'` — the default, and what
- * every clip written before format 1.5 does — leaves the entity's size alone, so
- * every frame draws at that one size. `'frame'` hands size to the clip and each
- * frame draws at its own, which is what lets frames of DIFFERENT sizes share a clip.
+ * Who owns `Sprite.size` while the clip plays. `'entity'` (the default) draws
+ * every frame at the entity's size; `'frame'` draws each at its own, so frames of
+ * different sizes can share a clip.
  */
 export type AnimClipSizing = 'entity' | 'frame';
 
 /**
- * Sprite-sheet slicing grid. When present, frames may reference grid cells
- * instead of per-frame textures; all cell frames share `texture`.
- * `pageWidth`/`pageHeight` are baked by the editor from the image's natural
- * size (UV normalization needs them; the runtime never reads the image).
+ * A clip's sheet: a slicing grid over `texture`, which every cell frame shares.
+ * `pageWidth`/`pageHeight` are baked by the editor; the runtime never reads the image.
  */
-/** A clip's sheet: the cutting geometry every sheet has, plus the image it cuts. */
 export interface AnimClipSheetData extends SheetGrid {
     texture: string;
     /**
-     * The picture a sprite library names for the sheet, added in format 1.6. An entity whose `SpriteAnimator.library` has it plays the clip
-     * on that picture instead of `texture`, with the same cells: another look of the same animation. The libraries' sheets must be cut the
-     * way `texture` is (the same size and grid), and `texture` is what plays where there is no library or it has no such picture.
+     * A sprite-library picture to play instead of `texture` on an entity whose
+     * `SpriteAnimator.library` has it, with the same cells. Library sheets must be
+     * cut like `texture`, which plays where the library lacks the picture.
      */
     picture?: { category: string; label: string };
 }
 
 export interface AnimClipFrameData {
-    /** Per-frame texture ref; absent on sheet-cell frames and on frames that only name a library picture. */
+    /** Absent on sheet-cell frames and on frames that only name a library picture. */
     texture?: string;
     /**
-     * The picture a sprite library names for this frame, added in format 1.7: an entity whose `SpriteAnimator.library` has it draws the
-     * frame with that picture (a texture of its own, or a cut of a sheet) in place of `texture`, so one clip plays in every look the
-     * libraries have. The category is `category`, else the clip's. A frame with a `texture` and a `label` plays the texture where there
-     * is no library or it lacks the picture; one with only a `label` is skipped there.
+     * A sprite-library picture drawn instead of `texture` where the entity's
+     * library has it; its category is `category`, else the clip's. Where the
+     * picture is missing, `texture` plays, and a frame with no texture is skipped.
      */
     label?: string;
     category?: string;
-    /** Sheet cell index (row-major, 0-based); requires a `sheet` section. */
+    /** Row-major, 0-based; requires a `sheet`. */
     cell?: number;
     duration?: number;
-    /**
-     * Anchor override for this frame; absent = the clip's `pivot`. Added in format
-     * 1.4 — this is what keeps a character's feet planted when the artwork shifts
-     * inside the cell from frame to frame.
-     */
+    /** Absent takes the clip's `pivot`; keeps feet planted when artwork shifts inside the cell. */
     pivot?: AnimClipPivotData;
-    /**
-     * What this frame draws at. Absent = its own natural size (its sheet cell, or
-     * its texture's pixels), which is what an author almost always means.
-     */
+    /** Absent is the natural size (the sheet cell or the texture's pixels). */
     size?: AnimClipVec2;
     /**
-     * Shifts this frame's artwork away from the clip's anchor, in {@link size}'s
-     * units, and folded into the frame's pivot at load. Units rather than a
-     * normalized pivot because the same offset is the same visual shift on frames
-     * of any size — a pivot is not.
+     * Shifts the artwork away from the clip's anchor, in {@link size}'s units, and
+     * is folded into the pivot at load. Units, because one offset is the same
+     * visual shift at any frame size and a pivot is not.
      */
     offset?: AnimClipVec2;
     atlasFrame?: {
@@ -110,11 +93,7 @@ export interface AnimClipFrameData {
     };
 }
 
-/**
- * A frame event: as the playhead crosses `frame`, the runtime fires `name`
- * (with optional `data`) to any listener. Added in format 1.3; the runtime
- * (SpriteAnimator) always supported events, only the format/editor did not.
- */
+/** Fired to listeners as the playhead crosses `frame`. */
 export interface AnimClipEventData {
     frame: number;
     name: string;
@@ -127,16 +106,14 @@ export interface AnimClipAssetData {
     fps?: number;
     loop?: boolean;
     /**
-     * Clip-wide anchor every frame inherits (frames override it per frame) — the
-     * same fallback relationship `fps` has with per-frame `duration`. Absent means
-     * the clip does not author anchors at all and playback leaves `Sprite.pivot`
-     * exactly as the entity authored it.
+     * Anchor frames inherit unless they override it. Absent with no frame anchors,
+     * playback leaves `Sprite.pivot` as the entity authored it.
      */
     pivot?: AnimClipPivotData;
-    /** Who owns `Sprite.size` — see {@link AnimClipSizing}. Absent = `'entity'`. */
+    /** Absent is `'entity'`. */
     frameSizing?: AnimClipSizing;
     sheet?: AnimClipSheetData;
-    /** The category a frame's `label` is looked up in when the frame names none. Added in format 1.7. */
+    /** Where a frame's `label` is looked up when the frame names no category. */
     category?: string;
     frames: AnimClipFrameData[];
     events?: AnimClipEventData[];
@@ -146,9 +123,7 @@ export interface AnimClipAssetData {
 // Sheet grid math
 // =============================================================================
 
-// The arithmetic is asset/sheetGrid.ts's; these four are its `.esanim` spellings,
-// kept because the flipbook's own code reads them. New callers take the neutral
-// names — a sprite should not have to call itself an anim clip to find a cell.
+// `.esanim` spellings of asset/sheetGrid.ts; new callers use the neutral names.
 
 /** @see sheetCols */
 export function animClipSheetCols(sheet: AnimClipSheetData): number {
@@ -199,12 +174,8 @@ export function animClipImageUv(crop: AnimClipFrameData['atlasFrame'], atlas?: A
 // =============================================================================
 
 /**
- * Does this clip author anchors at all? True as soon as the clip OR any single
- * frame declares one. All-or-nothing on purpose: a clip that anchored only some
- * frames would leave the last override standing on the plain ones — the same
- * staleness the UV window has to reset away.
- *
- * An offset counts: it IS an anchor, written in units instead of fractions.
+ * True once the clip or any frame declares an anchor or offset. All or nothing,
+ * or plain frames would keep the last frame's override.
  */
 export function animClipDrivesPivot(data: AnimClipAssetData): boolean {
     return data.pivot !== undefined
@@ -212,21 +183,15 @@ export function animClipDrivesPivot(data: AnimClipAssetData): boolean {
 }
 
 /**
- * Does this clip own `Sprite.size`? The mode says so outright, an authored frame
- * size says so by existing — and so does an offset, which needs the size it is a
- * fraction of. Left to the entity, one clip on two entities would shift by two
- * different amounts, the very drift offsets exist to remove.
+ * True for `'frame'` sizing, or any frame size or offset: an offset needs the
+ * frame's own size, or one clip would shift differently on two entities.
  */
 export function animClipDrivesSize(data: AnimClipAssetData): boolean {
     return data.frameSizing === 'frame'
         || data.frames.some(f => f.size !== undefined || f.offset !== undefined);
 }
 
-/**
- * The size a frame renders at: its own override, else its natural size (the
- * caller's — a sheet cell, or the texture's pixels) — or `null` when the clip
- * does not own size, which leaves `Sprite.size` as the entity authored it.
- */
+/** The frame's size, else `natural`; null when the clip does not own size. */
 export function animClipFrameSize(
     data: AnimClipAssetData,
     frame: AnimClipFrameData,
@@ -245,12 +210,8 @@ function defaultClipPivot(data: AnimClipAssetData): AnimClipPivotData | null {
 }
 
 /**
- * The anchor a frame actually renders with: its own override, else the clip
- * default, else centered — or `null` when the clip authors no anchors, which is
- * the signal to leave `Sprite.pivot` exactly as the entity set it.
- *
- * The one place this resolution lives: the runtime bake, the edit-mode viewport
- * projection, and the editor's drag handle all read it here.
+ * The frame's anchor, else the clip's, else centred; null when the clip authors
+ * none. The runtime bake, the viewport projection and the editor handle all use it.
  */
 export function animClipFramePivot(
     data: AnimClipAssetData,
@@ -262,9 +223,8 @@ export function animClipFramePivot(
 
 function resolveFramePivot(frame: AnimClipFrameData, size: AnimClipVec2 | null | undefined, base: AnimClipPivotData | null): AnimClipPivotData | null {
     if (!frame.offset) return base ? { x: base.x, y: base.y } : null;
-    // Moving the artwork one way is the anchor moving the other. With no size to
-    // divide by the shift is dropped rather than guessed; animClipDrivesSize is
-    // what keeps that from happening on a clip that authors offsets.
+    // Moving the artwork one way moves the anchor the other. Without a size the
+    // shift is dropped, which animClipDrivesSize prevents for clips with offsets.
     if (!size || size.x <= 0 || size.y <= 0) return base ? { x: base.x, y: base.y } : null;
     const b = base ?? DEFAULT_ANIM_CLIP_PIVOT;
     return { x: b.x - frame.offset.x / size.x, y: b.y - frame.offset.y / size.y };
@@ -284,8 +244,7 @@ function nonNeg(v: unknown, fallback: number): number {
     return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback;
 }
 
-/** A `{x,y}` anchor, or undefined when the field is missing or not a finite pair.
- *  Deliberately unclamped: an anchor outside 0–1 is legal on `Sprite.pivot` too. */
+/** Unclamped: an anchor outside 0..1 is legal on `Sprite.pivot` too. */
 function pivotOf(v: unknown): AnimClipPivotData | undefined {
     const p = v as { x?: unknown; y?: unknown } | null | undefined;
     if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') return undefined;
@@ -293,8 +252,7 @@ function pivotOf(v: unknown): AnimClipPivotData | undefined {
     return { x: p.x, y: p.y };
 }
 
-/** A `{x,y}` in clip units, or undefined. `positive` rejects a zero/negative size,
- *  which would divide an offset by nothing and blank the sprite. */
+/** `positive` rejects a non-positive size, which would divide an offset by zero. */
 function vec2Of(v: unknown, positive: boolean): AnimClipVec2 | undefined {
     const p = v as { x?: unknown; y?: unknown } | null | undefined;
     if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') return undefined;
@@ -303,7 +261,7 @@ function vec2Of(v: unknown, positive: boolean): AnimClipVec2 | undefined {
     return { x: p.x, y: p.y };
 }
 
-/** Parse arbitrary JSON into a normalized {@link AnimClipAssetData} (tolerant of missing fields). */
+/** Tolerant of missing fields. */
 export function parseAnimClipAsset(rawJson: unknown): AnimClipAssetData {
     const raw = rawJson as Record<string, any> | null | undefined;
     let sheet: AnimClipSheetData | undefined;
@@ -382,10 +340,8 @@ export function parseAnimClipAsset(rawJson: unknown): AnimClipAssetData {
 }
 
 /**
- * Serialize an {@link AnimClipAssetData} to a plain JSON-ready object (drops
- * empty/undefined). Stamps the CURRENT format version: whatever the file said when
- * it was read, this writer produced what is on disk now — a clip that gained 1.4
- * anchors must not keep claiming 1.3.
+ * Drops empty fields and stamps the current format version, since this writer
+ * produced what is on disk whatever the file claimed when read.
  */
 export function serializeAnimClip(asset: AnimClipAssetData): Record<string, unknown> {
     return {
@@ -396,7 +352,7 @@ export function serializeAnimClip(asset: AnimClipAssetData): Record<string, unkn
         ...(asset.pivot ? { pivot: { ...asset.pivot } } : {}),
         ...(asset.frameSizing ? { frameSizing: asset.frameSizing } : {}),
         ...(asset.category ? { category: asset.category } : {}),
-        // Half a picture is none: an editor holds one while its other half is being typed, and the file keeps only a whole one.
+        // A half-typed picture (category or label missing) is not written.
         ...(asset.sheet ? { sheet: { ...asset.sheet, picture: undefined, ...(asset.sheet.picture?.category && asset.sheet.picture.label ? { picture: { ...asset.sheet.picture } } : {}) } } : {}),
         frames: asset.frames.map(f => ({
             ...f,
@@ -408,7 +364,6 @@ export function serializeAnimClip(asset: AnimClipAssetData): Record<string, unkn
     };
 }
 
-/** A fresh sheet-sliced clip over a texture (no frames yet). */
 export function createAnimClip(
     texture: string,
     cellWidth: number,
@@ -426,11 +381,7 @@ export function createAnimClip(
     };
 }
 
-/**
- * A fresh clip over a sequence of per-frame textures — the shape a flipbook of
- * separate images is. Owns size from the start: images drawn at one shared size
- * is the thing an image sequence is authored to avoid.
- */
+/** Owns size from the start: an image sequence is not meant to draw at one shared size. */
 export function createAnimClipFromTextures(textures: string[]): AnimClipAssetData {
     return {
         version: ANIM_CLIP_FORMAT_VERSION,
@@ -459,7 +410,7 @@ export function extractAnimClipTexturePaths(data: AnimClipAssetData): string[] {
     return Array.from(paths);
 }
 
-/** @internal One source image can occupy a frame inside a shared GPU texture. */
+/** @internal A source image, possibly packed inside a shared GPU texture. */
 export interface AnimClipTexture {
     handle: number;
     size?: AnimClipVec2;
@@ -467,9 +418,8 @@ export interface AnimClipTexture {
 }
 
 /**
- * Bake a parsed clip into what the runtime plays. @p textureSizes carries each
- * frame texture's pixel size, which is the natural size of a per-texture frame —
- * without it a clip that owns size has nothing to fall back to and says so.
+ * @p textureSizes gives each frame texture's pixel size, the natural size a clip
+ * that owns size falls back to.
  */
 export function parseAnimClipData(
     clipPath: string,
@@ -500,9 +450,6 @@ export function bakeAnimClip(
         ...(drivesSize ? { ownsSize: true } : {}),
         ...(data.events?.length ? { events: data.events.map(e => ({ frame: e.frame, name: e.name, data: e.data })) } : {}),
         frames: data.frames.map(f => {
-            // Resolved once at load: at runtime a frame either carries the size and
-            // anchor it renders with, or the clip authors none and playback leaves
-            // the entity's own standing.
             const { texture: ref, crop } = animClipFrameImage(sheet, f);
             const texture = textureFor(ref ?? '');
             const natural = crop ? { x: crop.width, y: crop.height } : texture?.size;
@@ -519,10 +466,9 @@ export function bakeAnimClip(
                 ...(pivot ? { pivot } : {}),
                 ...(size ? { size } : {}),
                 ...animClipImageUv(crop, texture?.atlas),
-                // An image packed without its empty border is one a clip draws whole (the cook cuts no image a clip crops).
+                // The cook trims borders only of images no clip crops.
                 ...(crop ? {} : atlasFrameImageRect(texture?.atlas)),
-                // A frame that names a library picture is finished when the entity's library is known: the picture's own size and the
-                // anchor an offset implies are not.
+                // A library picture's size, and the anchor its offset implies, resolve once the entity's library is known.
                 ...(f.label && category ? { picture: { category, label: f.label }, ...(f.offset ? { offset: { ...f.offset } } : {}),
                     basePivot: f.pivot ?? defaultPivot ?? undefined } : {}),
             };

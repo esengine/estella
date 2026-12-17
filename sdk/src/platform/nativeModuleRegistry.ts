@@ -2,22 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    nativeModuleRegistry.ts
- * @brief   The public `esengine/*` subpath namespaces, published for a native
- *          game script to resolve against THIS module graph.
+ * @brief   The `esengine/*` subpath namespaces a native game script resolves against.
  *
- *          A native build has no module loader: the exporter rewrites every
- *          `esengine` import to something already evaluated. The bare specifier
- *          binds to `globalThis.ESEngine`; a subpath binds here.
- *
- *          It has to be this graph and not a second copy. `Physics3D` is
- *          `defineResource(null, 'Physics3D')` — a JS identity, not a C++
- *          binding — and `Res` is keyed by that identity. A separately bundled
- *          `physics3d` would mint a second token, the runtime would install a
- *          resource under the first, and the game would ask for the second and
- *          be told nothing is there.
- *
- *          NOT public API. It is a non-enumerable global the packaging step
- *          resolves against, and nothing re-exports it.
+ * A native build has no module loader, so the exporter binds subpath imports here. It must
+ * be this module graph, not a second copy: resources like `Physics3D` are JS identities,
+ * and a separate bundle would mint tokens the runtime never installed. Not public API.
  */
 import * as Physics2DModule from '../physics';
 import * as Physics3DModule from '../physics3d';
@@ -52,10 +41,7 @@ import * as GameplayModule from '../gameplay';
  *  what the exporter emits and what check-native-script-modules reads. */
 export const NATIVE_MODULE_REGISTRY = '__ESTELLA_NATIVE_MODULES__';
 
-/**
- * Namespace per specifier. The keys are the specifiers a project writes, so the
- * exporter's lookup and this table are spelled the same way on both sides.
- */
+/** Keyed by the specifiers a project writes, as the exporter looks them up. */
 export const NATIVE_MODULE_NAMESPACES: Readonly<Record<string, unknown>> = {
     'esengine/physics': Physics2DModule,
     'esengine/physics3d': Physics3DModule,
@@ -87,12 +73,8 @@ export const NATIVE_MODULE_NAMESPACES: Readonly<Record<string, unknown>> = {
     'esengine/gameplay': GameplayModule,
 };
 
-/**
- * Publish the namespaces on the global the exporter resolves against.
- *
- * Non-enumerable so it stays out of anything that walks globalThis, and
- * idempotent because a host may evaluate the bundle more than once.
- */
+/** Non-enumerable to stay out of globalThis walks; idempotent because a host may
+ *  evaluate the bundle more than once. */
 export function installNativeModuleRegistry(target: object = globalThis): void {
     const holder = target as Record<string, unknown>;
     if (holder[NATIVE_MODULE_REGISTRY]) return;

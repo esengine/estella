@@ -115,7 +115,6 @@ function responseHeaders(values: Record<string, string>): Headers | MiniGameResp
     return new MiniGameResponseHeaders(values);
 }
 
-/** Read-only response header view, like a network Response's immutable headers. */
 class MiniGameResponseHeaders {
     private readonly values_: Map<string, string>;
     constructor(values: Record<string, string>) { this.values_ = new Map(Object.entries(values)); }

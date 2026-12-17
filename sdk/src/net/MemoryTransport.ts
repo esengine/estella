@@ -2,12 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    MemoryTransport.ts
- * @brief   An in-process transport pair — two NetTransports wired to each
- *          other with no socket. This is the replication test seam: a server
- *          App and a client App connect through a pair inside one process and
- *          step deterministically. `manualFlush` holds frames until the test
- *          pumps them, which is how delivery order, latency and packet
- *          interleaving are simulated.
+ * @brief   An in-process transport pair: two NetTransports wired with no socket.
+ *
+ * The replication test seam. `manualFlush` holds frames until the test pumps
+ * them, which is how delivery order, latency and interleaving are simulated.
  */
 import { Emitter } from '../ecs/emitter';
 import type { ReliableOrderedTransport } from './NetChannel';
