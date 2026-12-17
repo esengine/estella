@@ -176,6 +176,21 @@ static inline double es_ceil(double x) { return ceil(x); }
 static inline double es_trunc(double x) { return trunc(x); }
 static inline double es_sqrt(double x) { return sqrt(x); }
 
+#define ES_PIO2_HI 1.5707963267341256
+#define ES_PIO2_LO 6.077100506506192e-11
+#define ES_TWO_OVER_PI 0.6366197723675814
+#define ES_EXACT_S1 -0.16666666666666632
+#define ES_EXACT_S2 0.008333333333324894
+#define ES_EXACT_S3 -0.0001984126982985795
+#define ES_EXACT_S4 0.000002755731370707007
+#define ES_EXACT_S5 -2.505076025340686e-8
+#define ES_EXACT_S6 1.58969099521155e-10
+#define ES_EXACT_C1 0.0416666666666666
+#define ES_EXACT_C2 -0.001388888888887411
+#define ES_EXACT_C3 0.00002480158728947673
+#define ES_EXACT_C4 -2.7557314351390663e-7
+#define ES_EXACT_C5 2.087572321298175e-9
+#define ES_EXACT_C6 -1.1359647557788195e-11
 /* ---------------------------------------------------------------------------
    Trigonometry, SPECIFIED. Math.sin is implementation-defined, so an
    interpreted build and a compiled one may both be right and disagree — which
@@ -185,27 +200,25 @@ static inline double es_sqrt(double x) { return sqrt(x); }
    sdk/src/math/exact.ts, line for line. Reordering either side is a change to
    the result, and a differential compares them bit for bit.
 
-   The COEFFICIENTS come from that file, written in below: what is implemented
-   twice here is the structure, which a differential can compare, and not
-   fifteen decimals, which retyping only puts at risk.
+   The COEFFICIENTS come from that file, defined before this as ES_PIO2_HI,
+   ES_PIO2_LO, ES_TWO_OVER_PI and ES_EXACT_S1..S6, ES_EXACT_C1..C6: what is
+   implemented twice here is the structure, which a differential can compare,
+   and not fifteen decimals, which retyping only puts at risk.
    --------------------------------------------------------------------------- */
-#define ES_PIO2_HI 1.5707963267341256
-#define ES_PIO2_LO 6.077100506506192e-11
-#define ES_TWO_OVER_PI 0.6366197723675814
 
 static inline double es_kernel_sin(double x) {
     double z = x * x;
-    double r = -0.16666666666666632 + z * (0.008333333333324894
-        + z * (-0.0001984126982985795 + z * (0.000002755731370707007
-        + z * (-2.505076025340686e-8 + z * 1.58969099521155e-10))));
+    double r = ES_EXACT_S1 + z * (ES_EXACT_S2
+        + z * (ES_EXACT_S3 + z * (ES_EXACT_S4
+        + z * (ES_EXACT_S5 + z * ES_EXACT_S6))));
     return x + x * z * r;
 }
 
 static inline double es_kernel_cos(double x) {
     double z = x * x;
-    double r = 0.0416666666666666 + z * (-0.001388888888887411
-        + z * (0.00002480158728947673 + z * (-2.7557314351390663e-7
-        + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11))));
+    double r = ES_EXACT_C1 + z * (ES_EXACT_C2
+        + z * (ES_EXACT_C3 + z * (ES_EXACT_C4
+        + z * (ES_EXACT_C5 + z * ES_EXACT_C6))));
     return 1.0 - 0.5 * z + z * z * r;
 }
 
