@@ -1,25 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The set of platforms this project can package for, and whether each one
- *        can actually run right now.
+ * @file    platformCatalog.ts
+ * @brief   The platforms a project can package for, and whether each is ready on this machine.
  *
- *        Two things the renderer cannot answer for itself:
- *
- *        1. READINESS. A target needs its engine runtime on disk; the dialog used
- *           to carry a static "requires the X runtime" line that showed whether or
- *           not you had built it — noise when you had, and a surprise mid-export
- *           when you hadn't. Readiness is a filesystem fact, so it is probed here.
- *
- *        2. PROJECT PLATFORMS. A game can ship a vendor the editor does not know
- *           about by dropping a profile in `.esengine/platforms/<id>.mjs`. Those
- *           modules export FUNCTIONS (emitConfigFiles / emitEntry), which cannot
- *           cross the IPC boundary — so the renderer gets metadata only, and the
- *           profile itself is loaded here, in the process that runs the export.
- *
- *        The mini-game family is what makes (2) cheap: the pipeline is already
- *        vendor-neutral (exportMiniGame), so a project platform is a data literal
- *        merged over MINIGAME_PROFILE_DEFAULTS, not a fork of anything.
+ * Project platforms (`.esengine/platforms/<id>.mjs`) export functions that cannot cross
+ * IPC, so they are loaded here, in the process that runs the export; the renderer gets metadata.
  */
 import { existsSync } from 'node:fs';
 import { readdir, mkdir, writeFile } from 'node:fs/promises';
@@ -37,45 +23,36 @@ import { resolveNativeTemplate } from './nativeTemplates';
 import { templateId } from '../../../build-tools/utils/nativeTemplate.js';
 import { MINIGAME_ENGINE_BUILD, MINIGAME_ENGINE_GLUE, type MiniGameExportProfile, type MiniGameConfigContext } from './miniGameExportProfile';
 
-/** Where a project keeps its own platform profiles. */
 export const PROJECT_PLATFORM_DIR = path.join('.esengine', 'platforms');
 
 /** Engine runtime dirs the probes look in (resolved by main.ts). */
 export interface PlatformRuntimeDirs {
   /** Web/playable engine runtime (esengine.js + esengine.wasm). */
   web: string;
-  /** The mini-game engine runtime every vendor takes — see MINIGAME_ENGINE_GLUE.
-   *  The directory is what makes a package's engine CommonJS; the filename in it
-   *  is only a name, and a project's own vendor dir may use either. */
+  /** The directory is what makes a package's engine CommonJS; the glue filename in it
+   *  is only a name (see MINIGAME_ENGINE_GLUE). */
   minigame: string;
   /** The mini-game engine without SIMD and BigInt i64, for the quick-game hosts. */
   quickgame: string;
 }
 
-/** What the renderer needs to draw one platform row. Serializable by construction. */
+/** One platform row for the renderer; serializable. */
 export interface PlatformStatus {
   id: string;
-  /** 'builtin' rows get their label/icon/blurb from the editor's i18n; 'project'
-   *  rows carry their own, since the project named them. */
+  /** 'builtin' rows get label/icon/blurb from the editor's i18n; 'project' rows carry their own. */
   source: 'builtin' | 'project';
-  /** Everything this target needs to produce an installable package is present. */
   ready: boolean;
   /** Present when `ready` is false. */
   prereq?: PlatformPrereq;
-  /** Project platforms only — display data lifted from the profile. */
+  /** Project platforms only, lifted from the profile. */
   label?: string;
   blurb?: string;
   defaultOut?: string;
-  /** Project platforms only — the module failed to load, and why. The row still
-   *  appears (silently dropping a file the user wrote is worse than naming it). */
+  /** Project platforms only: why the module failed to load. The row still appears. */
   error?: string;
-  /** Project platforms only — the profile hasn't been approved yet, so it was NOT
-   *  imported. The row appears so the user can see it exists and go approve it,
-   *  rather than wondering why the target never showed up. */
+  /** Project platforms only: the profile is not approved, so it was not imported. */
   needsTrust?: boolean;
-  /** Project platforms only — the caps this vendor declared, so the build dialog
-   *  can state them before a package exists. A built-in target's are the
-   *  platform's rule and live in sizeBudget.ts, which the renderer reads. */
+  /** Project platforms only. A built-in target's caps live in sizeBudget.ts. */
   sizeBudgets?: readonly SizeBudget[];
 }
 
@@ -83,11 +60,9 @@ export interface PlatformStatus {
 // Built-in readiness
 // =============================================================================
 
-/** Display paths with forward slashes — the dialog shows them to a human, and a
- *  Windows `build\wasm\acme` reads worse than `build/wasm/acme`. */
+/** Display paths, shown to a human, use forward slashes. */
 const posix = (p: string): string => p.split(path.sep).join('/');
 
-/** A built-in target's runtime dependency, as a real file probe. */
 function builtinReadiness(
   id: string, dirs: PlatformRuntimeDirs, engineVersion: string,
 ): { ready: boolean; prereq?: PlatformPrereq } {
@@ -95,41 +70,33 @@ function builtinReadiness(
 
   switch (id) {
     case 'web':
-      // The web payload's engine runtime ships with the editor.
       return has(dirs.web, 'esengine.js')
         ? { ready: true }
         : { ready: false, prereq: { kind: 'runtime-missing', dir: posix(dirs.web), looked: ['esengine.js'], command: 'node build-tools/cli.js build -t web' } };
 
     case 'desktop': {
-      // Like Android: the runtime template IS the prerequisite, because the app is
-      // assembled here in pure Node. ANY desktop template makes the target usable,
-      // not this machine's: assembly does not care which OS runs it, so a Mac with
-      // only the Windows template installed can still package — and does.
+      // The app is assembled in pure Node, so any OS's desktop template makes the
+      // target usable; the one offered is this machine's, which a developer can run.
       const installed = DESKTOP_OSES.filter((os) => resolveNativeTemplate(os, engineVersion));
       if (installed.length > 0) return { ready: true };
-      // Which one to offer, though, IS this machine's: it is the build a developer
-      // can double-click when it comes out.
       const mine = desktopTemplateFor(process.platform);
       return { ready: false, prereq: { kind: 'template-missing', id: templateId(mine), version: engineVersion } };
     }
 
     case 'playable':
-      // Playable inlines the WEB runtime (exportPlayable reads esengine.js) — it
-      // does NOT need a `-t playable` build, whatever the old static hint said.
+      // Playable inlines the web runtime; there is no separate playable build.
       return has(dirs.web, 'esengine.js')
         ? { ready: true }
         : { ready: false, prereq: { kind: 'runtime-missing', dir: posix(dirs.web), looked: ['esengine.js'], command: 'node build-tools/cli.js build -t web' } };
 
     case 'kuaishou':
     case 'bilibili':
-      // One probe for the family: they run the same engine build, so a machine
-      // ready for one is ready for the other — and answering otherwise offers a
-      // build command that produces a file the target already has.
+      // One probe for the family: they run the same engine build.
       return MINIGAME_ENGINE_GLUE.some((g) => has(dirs.minigame, g))
         ? { ready: true }
         : { ready: false, prereq: { kind: 'runtime-missing', dir: posix(dirs.minigame), looked: [...MINIGAME_ENGINE_GLUE], command: `node build-tools/cli.js build -t ${MINIGAME_ENGINE_BUILD}` } };
 
-    // The engine without wasm SIMD (engineBuildFor), what these export.
+    // These export the engine without wasm SIMD (engineBuildFor).
     case 'wechat':
     case 'douyin':
     case 'quickgame':
@@ -140,17 +107,14 @@ function builtinReadiness(
         : { ready: false, prereq: { kind: 'runtime-missing', dir: posix(dirs.quickgame), looked: [...MINIGAME_ENGINE_GLUE], command: 'node build-tools/cli.js build -t quickgame' } };
 
     case 'android':
-      // The runtime template is the whole prerequisite: the APK is assembled and
-      // signed here, on any OS, with nothing from the Android SDK.
+      // The APK is assembled and signed here, on any OS, without the Android SDK.
       return resolveNativeTemplate('android', engineVersion)
         ? { ready: true }
         : { ready: false, prereq: { kind: 'template-missing', id: templateId('android'), version: engineVersion } };
 
     case 'ios': {
-      // The template comes first because it is the harder blocker: without it the
-      // export cannot even write the Xcode project. WITH it, a Windows editor
-      // writes a complete project (the xcframework included) to carry to a Mac —
-      // the artifact is portable even though Apple's toolchain is not.
+      // The template is the harder blocker: without it no Xcode project is written.
+      // With it, any OS writes a complete project to carry to a Mac.
       if (!resolveNativeTemplate('ios', engineVersion)) {
         return { ready: false, prereq: { kind: 'template-missing', id: templateId('ios'), version: engineVersion } };
       }
@@ -170,10 +134,8 @@ function builtinReadiness(
 // =============================================================================
 
 /**
- * Everything a mini-game export profile needs when the project did not say.
- * Defaults describe a STANDARD host: the vendor-neutral SDK entry, the engine
- * build every mini-game host takes, and the generic entry above. A project
- * platform that matches those supplies only `id`, `label` and `emitConfigFiles`.
+ * Defaults for a standard mini-game host; a project platform that matches them
+ * supplies only `id`, `label` and `emitConfigFiles`.
  */
 export const MINIGAME_PROFILE_DEFAULTS = {
   sdkEntryFile: 'index.minigame.js',
@@ -190,54 +152,43 @@ export const MINIGAME_PROFILE_DEFAULTS = {
   hostGlobal: null as string | null,
   wasmBrotli: false,
   subpackageDir: 'subpackages',
-  // Most vendors take a root of assets as a subpackage; the ones that want an
-  // entry script in it say so (WeChat: game.js).
+  // Vendors that want an entry script in a subpackage say so (WeChat: game.js).
   subpackageEntry: undefined as string | undefined,
   emitEntry: defaultMiniGameEntry,
 };
 
 /**
- * What a project profile declares itself to be. A mini-game vendor is a whole
- * PLATFORM (its own host, packaging and runtime); a playable ad network is a
- * variant of the built-in `playable` target (same browser host, same single-file
- * pipeline — only the network's cap, head markup and click-through API differ).
- * Absent ⇒ mini-game, which is what every profile written before this meant.
+ * A mini-game vendor is a whole platform (host, packaging, runtime); a playable ad
+ * network is a variant of the built-in `playable` target. Absent means mini-game.
  */
 export type ProjectPlatformKind = 'minigame' | 'playable';
 
-/** The shape a `.esengine/platforms/<id>.mjs` default-exports. */
+/** The default export of `.esengine/platforms/<id>.mjs`. */
 export interface ProjectPlatformModule extends Partial<MiniGameExportProfile>, Partial<PlayableAdProfile> {
   id: string;
-  /** A shipped packaging/runtime profile, opt-in through the existing project platform seam. */
+  /** A packaging/runtime profile the editor ships. */
   preset?: 'openpaas';
   /** Family engine variant to use unless wasmDir overrides it. */
   engineBuild?: 'minigame' | 'quickgame';
-  /** Shown in the platform list (the project names its own platforms). */
   label: string;
   kind?: ProjectPlatformKind;
   blurb?: string;
   defaultOut?: string;
-  /** Engine runtime dir for this platform, relative to the project root.
-   *  Absent → the mini-game runtime the editor ships. */
+  /** Relative to the project root. Absent: the family runtime the editor ships. */
   wasmDir?: string;
   /**
-   * Project-relative module whose default export is the RUNTIME
-   * `MiniGameProfile`: `{ id, hostLabel, global }` plus any capability this
-   * vendor replaces — its own video decoder, audio backend, socket or wasm
-   * loader. The generated entry installs it before booting.
-   *
-   * This file is the packaging half of a vendor; that module is the runtime
-   * half. Naming it here is what joins them.
+   * Project-relative module whose default export is the runtime `MiniGameProfile`
+   * (`{ id, hostLabel, global }` plus any capability the vendor replaces). The
+   * generated entry installs it before booting.
    */
   runtimeProfile?: string;
-  /** Mini-game kind only — a playable network has no vendor config files. */
+  /** Mini-game kind only. */
   emitConfigFiles?(ctx: MiniGameConfigContext): Array<{ file: string; content: string }>;
 }
 
-/** A loaded project platform: the export profile plus where its runtime lives. */
 export interface ProjectPlatform {
   profile: MiniGameExportProfile;
-  /** Absolute runtime dir, resolved from the module's `wasmDir` or the web default. */
+  /** Absolute; from the module's `wasmDir`, else the minigame or quickgame runtime dir. */
   wasmDir: string;
   defaultOut: string;
 }
@@ -250,20 +201,15 @@ function platformDir(root: string): string {
 // Scaffolding
 // =============================================================================
 
-/** Where the generated runtime half goes, relative to the project root. */
 const runtimeHalfPath = (scriptsDir: string, id: string): string =>
   path.join(scriptsDir, 'platforms', `${id}.runtime.ts`);
 
-/** The packaging half — data plus the one emitter a vendor must write. */
 function packagingTemplate(id: string, label: string, runtimeRel: string): string {
   return `// Packaging profile for "${label}" — how Estella builds the package.
 //
-// This is one half of a platform. The other half (${runtimeRel}) describes the
-// HOST at runtime, and is where you replace a capability: your own video
-// decoder, audio backend, socket or wasm loader.
-//
-// Everything not set here defaults to a standard mini-game host, so this file
-// only carries what is genuinely yours.
+// The other half of the platform (${runtimeRel}) describes the host at runtime
+// and is where you replace a capability (video, audio, socket, wasm loader).
+// Anything not set here defaults to a standard mini-game host.
 export default {
   id: '${id}',
   label: '${label}',
@@ -294,17 +240,12 @@ export default {
   },
 
   // Uncomment if your host needs its own engine build; the default is the
-  // editor's web runtime.
+  // family's mini-game runtime.
   // wasmDir: 'build/wasm/${id}',
 };
 `;
 }
 
-/**
- * A playable ad network. One file: the pipeline and the host are unchanged (a
- * playable always runs in a browser), so all a network can differ in is the size
- * it accepts, what it wants in `<head>`, and the API its click-through calls.
- */
 function playableTemplate(id: string, label: string): string {
   return `// Ad-network profile for "${label}" — how Estella packages a playable for it.
 //
@@ -334,7 +275,6 @@ export default {
 `;
 }
 
-/** The runtime half — the host global, plus anything this vendor replaces. */
 function runtimeTemplate(id: string, label: string): string {
   return `// Runtime profile for "${label}" — what the host is, at run time.
 //
@@ -371,8 +311,7 @@ const profile: MiniGameProfile = {
   // Your own video decoding, instead of the engine's wasm MPEG-1 decoder:
   // createVideoBackend(ctx) { return new MySoftwareDecoder(ctx); },
 
-  // Your own audio or socket transport, instead of the family defaults built on
-  // the host global:
+  // Your own audio or socket transport instead of the family defaults:
   // createAudioBackend() { return new MyAudioBackend(); },
   // createSocket(options) { return new MySocket(options); },
 };
@@ -384,18 +323,12 @@ export default profile;
 export interface CreatePlatformResult {
   ok: boolean;
   error?: string;
-  /** Project-relative paths of the two files written. */
+  /** Project-relative. */
   packagingFile?: string;
   runtimeFile?: string;
 }
 
-/**
- * Scaffold a project platform: both halves, already joined.
- *
- * The editor writes them rather than asking the developer to create files by
- * hand — the shape of a vendor (two files, linked by `runtimeProfile`) is
- * exactly the thing that is hard to know before you have seen one.
- */
+/** Scaffolds a project platform: a mini-game gets both halves, joined by `runtimeProfile`. */
 export async function createProjectPlatform(
   root: string,
   id: string,
@@ -440,7 +373,6 @@ export async function createProjectPlatform(
   }
 }
 
-/** Ids that would collide with a built-in, or that are unsafe as a directory name. */
 function idProblem(id: unknown): string | null {
   if (typeof id !== 'string' || id.length === 0) return 'profile has no string `id`';
   if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) return `id "${id}" must be lowercase letters, digits and dashes`;
@@ -448,8 +380,7 @@ function idProblem(id: unknown): string | null {
   return null;
 }
 
-/** A playable network's id: same spelling rules, but it competes with the networks
- *  the editor ships rather than with the platform list. */
+/** A playable network's id competes with the built-in networks, not the platform list. */
 function playableIdProblem(id: unknown): string | null {
   if (typeof id !== 'string' || id.length === 0) return 'profile has no string `id`';
   if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) return `id "${id}" must be lowercase letters, digits and dashes`;
@@ -458,12 +389,8 @@ function playableIdProblem(id: unknown): string | null {
 }
 
 /**
- * Whether the user has approved a project platform profile. Injected (rather than
- * threading a userData path through every catalog signature) the same way
- * setAssetRefProblemResolver injects the editor's registry into the control surface.
- *
- * Unset means "not gated" — the pure-Node tests and any caller that has no user to
- * ask see the pre-gate behaviour, which is what keeps this module unit-testable.
+ * Whether the user has approved a project platform profile, injected by the editor.
+ * Unset means not gated, for the pure-Node tests and callers with no user to ask.
  */
 let trustGate: ((id: string, file: string) => boolean) | null = null;
 
@@ -471,34 +398,25 @@ export function setPlatformTrustGate(fn: ((id: string, file: string) => boolean)
   trustGate = fn;
 }
 
-/** Id a platform profile file is approved under (shared with the Plugins panel). */
+/** The id a profile file is approved under; shared with the Plugins panel. */
 export const platformTrustId = (file: string): string => `platform.${path.basename(file, '.mjs')}`;
 
 /**
- * Import one project platform module. Returns its raw export, an error string, or
- * `untrusted` when the user hasn't approved it — never throws: a project that ships
- * a broken profile must still be able to open the dialog and package for every
- * other target.
- *
- * The trust check comes FIRST and is the whole reason it exists here: this import
- * runs project-supplied code in the MAIN process, with full Node — strictly more
- * privileged than a renderer plugin, which the editor already gates. Leaving it open
- * while gating the plugin would have the protection backwards.
+ * Never throws, so a broken profile does not block packaging for other targets.
+ * The trust check comes first: the import runs project code in the main process
+ * with full Node, more privileged than a renderer plugin, which is also gated.
  */
 async function importPlatformModule(
   file: string,
 ): Promise<{ mod?: ProjectPlatformModule; error?: string; untrusted?: boolean }> {
   if (trustGate && !trustGate(platformTrustId(file), file)) return { untrusted: true };
   try {
-    // Cache-busted so editing the profile and re-opening the dialog picks it up
-    // without restarting the editor.
+    // Cache-busted so an edited profile loads without restarting the editor.
     const url = `${pathToFileURL(file).href}?t=${Date.now()}`;
     const ns = (await import(/* @vite-ignore */ url)) as { default?: unknown };
     const mod = ns.default;
     if (!mod || typeof mod !== 'object') return { error: 'module has no default export object' };
     const candidate = mod as ProjectPlatformModule;
-    // A playable network shares the `playable` target's id space (it is a variant of
-    // it, not a rival platform), so only a mini-game platform must avoid built-in ids.
     const bad = candidate.kind === 'playable' ? playableIdProblem(candidate.id) : idProblem(candidate.id);
     if (bad) return { error: bad };
     if (typeof candidate.label !== 'string' || !candidate.label) return { error: 'profile has no `label`' };
@@ -549,7 +467,7 @@ async function importPlatformModule(
   }
 }
 
-/** Every `.mjs` under the project's platform dir, sorted for a stable list. */
+/** Sorted for a stable list. */
 async function projectPlatformFiles(root: string): Promise<string[]> {
   const dir = platformDir(root);
   if (!existsSync(dir)) return [];
@@ -561,17 +479,12 @@ async function projectPlatformFiles(root: string): Promise<string[]> {
   }
 }
 
-/**
- * Load the project platform with this id, merged over the family defaults and
- * ready to hand to {@link exportMiniGame}. Null when there is no such platform.
- */
+/** The project platform with this id, merged over the family defaults; null when absent. */
 export async function loadProjectPlatform(root: string, id: string, dirs: PlatformRuntimeDirs): Promise<ProjectPlatform | null> {
   for (const file of await projectPlatformFiles(root)) {
     const { mod } = await importPlatformModule(file);
     if (!mod || mod.id !== id || mod.kind === 'playable') continue;
-    // The runtime half is resolved to an absolute path here: the generated entry
-    // is bundled with `resolveDir` at the project root, but an absolute specifier
-    // is unambiguous whatever the profile wrote.
+    // Absolute, so the specifier is unambiguous whatever the profile wrote.
     const runtimeProfileModule = mod.runtimeProfile
       ? (path.isAbsolute(mod.runtimeProfile) ? mod.runtimeProfile : path.join(root, mod.runtimeProfile))
       : undefined;
@@ -591,34 +504,25 @@ export async function loadProjectPlatform(root: string, id: string, dirs: Platfo
 // Playable ad networks
 // =============================================================================
 
-/** One row of the network picker. Serializable by construction (it crosses IPC). */
+/** One row of the network picker; crosses IPC. */
 export interface PlayableNetworkOption {
   id: string;
   label: string;
   source: 'builtin' | 'project';
-  /** Project networks only — the profile that defines it, project-relative. A network
-   *  the project WROTE is a file it has to be able to find and edit, so the dialog can
-   *  point at it (and at the error, when one fails to load). */
+  /** Project networks only: the defining profile, project-relative, so the dialog can point at it. */
   file?: string;
-  /** Present when a project profile failed to load, and why — the row still appears. */
+  /** Why a project profile failed to load or is not yet approved; the row still appears. */
   error?: string;
 }
 
-/**
- * Every ad network this project can package a playable for: the ones the editor
- * ships, then the project's own. One list, one contract — a network the editor
- * never heard of appears here on equal terms, which is the whole point of the
- * `kind: 'playable'` profile.
- */
+/** The built-in networks, then the project's own on equal terms. */
 export async function listPlayableNetworks(root: string | null): Promise<PlayableNetworkOption[]> {
   const out: PlayableNetworkOption[] = BUILTIN_PLAYABLE_PROFILES
     .map((p) => ({ id: p.id, label: p.label, source: 'builtin' as const }));
   if (!root) return out;
   for (const file of await projectPlatformFiles(root)) {
     const { mod, error, untrusted } = await importPlatformModule(file);
-    // A broken profile is NAMED rather than dropped — a project that wrote a file
-    // and sees nothing cannot tell the difference between "not loaded" and "typo".
-    // The same applies to one awaiting approval.
+    // A broken or unapproved profile is named rather than dropped.
     const rel = posix(path.relative(root, file));
     if (untrusted) {
       const id = path.basename(file, '.mjs');
@@ -639,10 +543,8 @@ export async function listPlayableNetworks(root: string | null): Promise<Playabl
 }
 
 /**
- * Resolve a network id to the profile the playable export runs with. Built-ins
- * first, then the project's; an id that resolves to nothing falls back to generic
- * rather than failing the export — a package that ships without a click-through is
- * still a package, and the missing network is reported as a warning by the caller.
+ * Built-ins first, then the project's. No id gives the generic profile; an id that
+ * resolves to nothing gives null, and the caller decides how to report it.
  */
 export async function loadPlayableProfile(root: string | null, id: string | undefined): Promise<PlayableAdProfile | null> {
   if (!id) return genericPlayableProfile;
@@ -652,9 +554,7 @@ export async function loadPlayableProfile(root: string | null, id: string | unde
   for (const file of await projectPlatformFiles(root)) {
     const { mod } = await importPlatformModule(file);
     if (!mod || mod.kind !== 'playable' || mod.id !== id) continue;
-    // Field by field rather than a spread: this object crosses into the export as a
-    // profile, and a project module carrying stray keys (or a mini-game field) must
-    // not become part of one.
+    // Field by field so stray keys or mini-game fields never reach the export.
     return {
       id: mod.id,
       label: mod.label,
@@ -680,16 +580,10 @@ export async function loadPlayableProfile(root: string | null, id: string | unde
 // The catalog
 // =============================================================================
 
-/**
- * Every platform this project can target, built-ins first, then the project's
- * own — each with its readiness probed.
- */
+/** Built-ins first, then the project's own, each with its readiness probed. */
 export async function listPlatforms(
   root: string | null, dirs: PlatformRuntimeDirs, engineVersion: string,
-  /** The compilers this machine has, one per target a package can be built
-   *  for. Required rather than probed here so the caller passes the SAME
-   *  answers to the export — a readiness the dialog computed one way and the
-   *  export another is worse than none. */
+  /** Passed in rather than probed so the export gets the same answers as the dialog. */
   toolchains: AotToolchains,
 ): Promise<PlatformStatus[]> {
   const out: PlatformStatus[] = BUILTIN_PLATFORMS.map((id) => ({
@@ -722,14 +616,12 @@ export async function listPlatforms(
       });
       continue;
     }
-    // A playable network is not a platform row — it is chosen inside the built-in
-    // `playable` target (Project Settings → Packaging → Playable).
+    // A playable network is chosen inside the built-in `playable` target, not as a row.
     if (mod.kind === 'playable') continue;
     const wasmDir = mod.wasmDir
       ? (path.isAbsolute(mod.wasmDir) ? mod.wasmDir : path.join(root, mod.wasmDir))
       : dirs[mod.engineBuild ?? (mod.preset === 'openpaas' ? 'quickgame' : 'minigame')];
-    // A runtime half that points nowhere is caught here rather than on a device:
-    // the export would bundle fine and then fail to resolve the import.
+    // Caught here: the export would bundle fine and then fail to resolve the import.
     if (mod.runtimeProfile) {
       const abs = path.isAbsolute(mod.runtimeProfile) ? mod.runtimeProfile : path.join(root, mod.runtimeProfile);
       if (![abs, `${abs}.ts`, `${abs}.js`, `${abs}.mjs`].some(existsSync)) {
@@ -755,8 +647,7 @@ export async function listPlatforms(
       sizeBudgets: mod.sizeBudgets,
       prereq: ready
         ? undefined
-        // No command: the editor does not know how this project builds its own
-        // engine runtime, so it reports where it looked and stops there.
+        // No command: the editor does not know how this project builds its runtime.
         : { kind: 'runtime-missing', dir: posix(path.relative(root, wasmDir) || wasmDir), looked: [...glues] },
     });
   }
@@ -764,22 +655,18 @@ export async function listPlatforms(
   return withAotPrereq(out, root, toolchains);
 }
 
-/** What a machine has for each road a compiled module can be built along. */
 export interface AotToolchains {
-  /** emcc, for a module that shares the engine's memory. */
+  /** For a module that shares the engine's memory. */
   emcc: string | null;
   /** The host's own C compiler, for a library a native host loads. */
   cc: string | null;
-  /** Whether the Android NDK is here, which cross-compiles an Android package's module. Absent: not probed. */
+  /** Whether the Android NDK is present. Absent: not probed. */
   ndk?: boolean;
 }
 
 /**
- * Mark the targets whose export would compile systems this machine cannot build.
- *
- * Unlike Xcode this cannot be deferred: the module ships inside the package. A
- * project that promised nothing is told nothing, and a row already blocked by a
- * missing engine runtime keeps that harder answer.
+ * Marks targets whose export would compile systems this machine cannot build; the
+ * module ships inside the package. A row already blocked keeps its harder answer.
  */
 function withAotPrereq(
   rows: PlatformStatus[], root: string, toolchains: AotToolchains,
@@ -788,12 +675,9 @@ function withAotPrereq(
   for (const row of rows) {
     if (!row.ready) continue;
     const target = compileTargetFor(row.id);
-    // `linked` is compiled by Xcode, with the app: nothing to install here.
+    // `linked` is compiled by Xcode, with the app.
     if (target === null || target === 'linked') continue;
-    // One probe per road: a machine with emcc and no cc packages for the web
-    // and not for the desktop, and being sent to install the other toolchain
-    // is worse than being told nothing.
-    // Android cross-compiles: its compiler is the NDK, not this machine's own cc.
+    // Each target checks only its own compiler; Android's is the NDK, not cc.
     const android = row.id === 'android';
     if (target === 'wasm' ? toolchains.emcc : android ? toolchains.ndk !== false : toolchains.cc) continue;
     row.ready = false;
