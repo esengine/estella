@@ -289,7 +289,7 @@ export interface Strata {
 }
 
 /** How hard the rock is at height `y` over (`x`, `z`), 0 soft to 1 hard: a bed is one hardness, changing over its last fifth. */
-function hardness(strata: Strata, x: number, z: number, y: number, seed: number): number {
+export function rockHardness(strata: Strata, x: number, z: number, y: number, seed: number): number {
     // Beds are never flat: they wave gently, a few bed heights across.
     const u = x / (strata.thickness * 8), w = z / (strata.thickness * 8), a = Math.floor(u), b = Math.floor(w), fu = u - a, fw = w - b;
     const su = fu * fu * (3 - 2 * fu), sw = fw * fw * (3 - 2 * fw);
@@ -521,7 +521,7 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
     const bed = (): void => {
         if (!strata || !soft) return;
         for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
-            const c = j * side + i, hard = hardness(strata, i * cx, j * cz, H[c]!, seed);
+            const c = j * side + i, hard = rockHardness(strata, i * cx, j * cz, H[c]!, seed);
             soft[c] = 1 - contrast * 0.93 * hard;
             keep[c] = Math.min(base[c]! * (1 + contrast * (2.6 * hard - 0.9)), STEEPEST);
         }

@@ -9,7 +9,7 @@
  * laid by. Nothing here knows an engine: it is arithmetic, so a test or a tool can run it anywhere.
  */
 import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
-import { growGrid, landSnow, landHollow, landHorizon, landRivers, landSky, landWater, shrinkGrid, wearLand, workSide, type LandHorizon } from './landDrainage';
+import { growGrid, rockHardness, type Strata, landSnow, landHollow, landHorizon, landRivers, landSky, landWater, shrinkGrid, wearLand, workSide, type LandHorizon } from './landDrainage';
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 import { clamp, lerp as mix, smoothstep as smooth } from '../../../sdk/src/math/scalar';
 import { remembered } from './landMemo';
@@ -281,6 +281,8 @@ class Grid {
     shaped: Float32Array | null = null;
     /** How covered in snow each sample is (see {@link BakedLand.snow}); made by the first `snow` step. */
     snow: Float32Array | null = null;
+    /** The beds of rock the last `wear` with `strata` cut through, and the seed they were laid by. */
+    beds: { strata: Strata; seed: number } | null = null;
     /** Counts the steps run: what is worked out from the heights (water, hollows, sky) is kept until they change. */
     stamp = 0;
     private readonly made = new Map<string, { stamp: number; values: Float32Array }>();
@@ -366,6 +368,7 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
     const sky = where.shaded !== undefined || where.open !== undefined ? g.sky() : null;
     const worked = where.eroded !== undefined || where.deposited !== undefined ? g.worked() : null;
     if (where.snowy !== undefined && !g.snow) throw new LandBuildError('where.snowy asks how much snow lies, and no `snow` step has laid any');
+    if (where.hard !== undefined && !g.beds) throw new LandBuildError('where.hard asks how hard the rock is, and no `wear` step has `strata`');
     const relief = (['hollow', 'crest'] as const).map((key) => {
         const by = where[key];
         if (!by) return null;
@@ -418,6 +421,7 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
             if (where.deposited !== undefined) m *= smooth(where.deposited - 0.05, where.deposited + 0.05, worked.deposited[k]!);
         }
         if (where.snowy !== undefined) m *= smooth(where.snowy - 0.1, where.snowy + 0.1, g.snow![k]!);
+        if (where.hard !== undefined) m *= smooth(where.hard - 0.1, where.hard + 0.1, rockHardness(g.beds!.strata, i * g.cellX, j * g.cellZ, h, g.beds!.seed));
         if (layer) m *= layer[k]!;
         return m;
     };
@@ -938,6 +942,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             const water = { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(step.deposit !== undefined ? { deposit: step.deposit } : {}), ...(step.strata !== undefined ? { strata: step.strata } : {}), ...(step.floor !== undefined ? { floor: step.floor } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) };
             const worn = remembered('wear', h, [g.cellX, g.cellZ, water], () => wearLand(h, n, g.cellX, g.cellZ, water));
             each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, worn[k]!, m); });
+            if (step.strata) g.beds = { strata: step.strata, seed };
             return;
         }
         case 'valley': {

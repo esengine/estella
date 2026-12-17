@@ -521,3 +521,21 @@ describe('what a bake keeps for the next', () => {
         expect(land([...work(12).slice(0, 2), { op: 'wear', amount: 0.9 }, { op: 'erode', amount: 0.5 }]).heights).not.toEqual(one);
     });
 });
+
+describe('beds seen', () => {
+    const steps: LandStep[] = [{ op: 'fill', height: 0 }, { op: 'hill', at: [0, 0], radius: 420, height: 320 }, { op: 'wear', amount: 0.3, strata: { thickness: 40 } }];
+    const share = (source: Partial<LandSource>): number => {
+        const report = bakeLand({ version: 1, size: [1024, 1024], resolution: 129, steps, layers: [{ name: 'base' }, { name: 'bed', where: { above: 10, hard: 0.5 } }], ...source } as LandSource).report;
+        return report.layers.find((l) => l.name === 'bed')!.cover;
+    };
+
+    it('are asked for by `hard`, hard and soft by turns up a slope', () => {
+        expect(share({})).toBeGreaterThan(0.05);
+        expect(() => land([{ op: 'fill', height: 1 }, { op: 'flatten', at: [0, 0], radius: 40, where: { hard: 0.5 } }])).toThrow(/strata/);
+    });
+
+    it('are as thick in a source written in another unit', () => {
+        const small: Partial<LandSource> = { unit: 100 };
+        expect(share(small)).toBeCloseTo(share({}), 2);
+    });
+});

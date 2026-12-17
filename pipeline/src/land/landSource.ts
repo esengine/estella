@@ -75,6 +75,12 @@ export interface Where {
      */
     snowy?: number;
     /**
+     * By how hard the rock of a `wear` step's `strata` is at a place, 0 soft to 1 hard: hard and soft beds lie by turns, so
+     * `hard: 0.5` is every other bed and `not: { hard: 0.5 }` the ones between. Fades over 0.1. A colour or a layer by it is
+     * how beds are seen.
+     */
+    hard?: number;
+    /**
      * None of it where this holds: a place to keep out (a town in a wood), or several, each a `where` of its own. Its edges fade as
      * its own keys say, so a clearing has as soft a rim as the circle or outline that makes it.
      */
@@ -363,6 +369,8 @@ export function landInWorldUnits(source: LandSource): LandSource {
                 ...(stroke.height !== undefined ? { height: scaled(stroke.height, k) } : {}),
             }));
         }
+        // A bed's height is a length; its tilt is a rise over a run and stays.
+        if (step.op === 'wear' && step.strata) out.strata = { ...step.strata, thickness: scaled(step.strata.thickness, k) };
         const where = (step as { where?: Where }).where;
         if (where) out.where = whereInWorld(where, k);
         return out as unknown as LandStep;
