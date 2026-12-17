@@ -13,6 +13,7 @@ import { growGrid, rockHardness, type Strata, landSnow, landHollow, landHorizon,
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 import { clamp, lerp as mix, smoothstep as smooth } from '../../../sdk/src/math/scalar';
 import { remembered } from './landMemo';
+import { combineInto, copyState, type LandState } from './landBranch';
 
 export interface BakedRiver {
     name: string;
@@ -348,7 +349,28 @@ class Grid {
 /** A heightmap picture a source names, read by whoever runs the bake: its heights 0 to 1, row by row. */
 export interface LandPicture { width: number; height: number; data: Float32Array }
 
-interface StepOut { rivers: BakedRiver[]; roads: BakedRoad[]; lakes: BakedLake[]; warnings: string[]; inputs?: Readonly<Record<string, LandPicture>> }
+interface StepOut { rivers: BakedRiver[]; roads: BakedRoad[]; lakes: BakedLake[]; warnings: string[]; inputs?: Readonly<Record<string, LandPicture>>; saved: Map<string, Saved> }
+/** A step's ground, kept because a later step names it, with the water and roads made on the way to it. */
+interface Saved { state: LandState; beds: Grid['beds']; rivers: BakedRiver[]; roads: BakedRoad[]; lakes: BakedLake[] }
+
+const stateOf = (g: Grid): LandState => ({ h: g.h, riverD: g.riverD, roadD: g.roadD, lakeD: g.lakeD, coastD: g.coastD, shaped: g.shaped, snow: g.snow });
+const save = (g: Grid, out: StepOut): Saved => ({ state: copyState(stateOf(g)), beds: g.beds, rivers: [...out.rivers], roads: [...out.roads], lakes: [...out.lakes] });
+/** Lays on the grid what a combined or a kept ground carries beside its heights. */
+function lay(g: Grid, state: LandState): void {
+    g.riverD = state.riverD; g.roadD = state.roadD; g.lakeD = state.lakeD; g.coastD = state.coastD;
+    g.shaped = state.shaped;
+    g.snow = state.snow;
+}
+/** Puts the grid where `from` was left; null, flat ground with nothing laid on it. */
+function restore(g: Grid, out: StepOut, from: Saved | null): void {
+    const state = from ? copyState(from.state) : { h: new Float32Array(g.n * g.n), riverD: null, roadD: null, lakeD: null, coastD: null, shaped: null, snow: null };
+    g.h.set(state.h);
+    lay(g, state);
+    g.beds = from?.beds ?? null;
+    out.rivers = [...(from?.rivers ?? [])];
+    out.roads = [...(from?.roads ?? [])];
+    out.lakes = [...(from?.lakes ?? [])];
+}
 
 type Mask = (i: number, j: number) => number;
 const ALL: Mask = () => 1;
@@ -522,6 +544,16 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 h[k] = h[k]! + fall[k]!;
                 cover[k] = Math.max(cover[k]!, Math.min(fall[k]! / full, 1));
             }
+            return;
+        }
+        case 'combine': {
+            const other = out.saved.get(step.with)!, amount = clamp(step.amount ?? 1, 0, 1);
+            const state = stateOf(g);
+            combineInto(state, other.state, step.mode, (k) => mask(k % n, Math.floor(k / n)) * amount);
+            lay(g, state);
+            for (const item of other.rivers) if (!out.rivers.includes(item)) out.rivers.push(item);
+            for (const item of other.roads) if (!out.roads.includes(item)) out.roads.push(item);
+            for (const item of other.lakes) if (!out.lakes.includes(item)) out.lakes.push(item);
             return;
         }
         case 'hill': {
@@ -1233,11 +1265,20 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     const n = source.resolution, center = source.center ?? [0, 0];
     const g = new Grid(n, source.size[0], source.size[1], center[0], center[1]);
     if (source.sea !== undefined) g.sea = source.sea;
-    const out: StepOut = { rivers: [], roads: [], lakes: [], warnings: [], ...(inputs ? { inputs } : {}) };
+    const out: StepOut = { rivers: [], roads: [], lakes: [], warnings: [], saved: new Map(), ...(inputs ? { inputs } : {}) };
+    // Only the grounds a later step names are kept: a grid each.
+    const named = new Set(source.steps.flatMap((s) => [...(typeof s.input === 'string' ? [s.input] : []), ...(s.op === 'combine' ? [s.with] : [])]));
     const steps: LandReport['steps'] = [];
     const before = new Float32Array(n * n);
     let range = 1;
     source.steps.forEach((step, index) => {
+        // A step works on the ground its input left: the one before it unless it says otherwise.
+        if (step.input !== undefined && !(index > 0 && step.input === source.steps[index - 1]!.id)) {
+            restore(g, out, step.input === null ? null : out.saved.get(step.input)!);
+            let lo = Infinity, hi = -Infinity;
+            for (const v of g.h) { if (v < lo) lo = v; if (v > hi) hi = v; }
+            range = Math.max(hi - lo, 1);
+        }
         before.set(g.h);
         g.stamp++;
         try {
@@ -1258,6 +1299,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
             const shaped = g.shaped ??= new Float32Array(n * n);
             for (let k = 0; k < shaped.length; k++) shaped[k] = shaped[k]! + g.h[k]! - before[k]!;
         }
+        if (step.id !== undefined && named.has(step.id)) out.saved.set(step.id, save(g, out));
         steps.push({ index, op: step.op, ...(step.id ? { id: step.id } : {}), raised: +raised.toFixed(2), lowered: +lowered.toFixed(2) });
         if ((step.op === 'river' || step.op === 'stream') && raised > step.width) {
             out.warnings.push(`step ${index} (${step.op}${step.name ? ` "${step.name}"` : ''}) banks the ground up by ${raised.toFixed(0)} to carry its water: somewhere its heights run that far above the ground it crosses. Look at a profile along it, and give it heights at or under the ground`);

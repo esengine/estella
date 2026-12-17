@@ -9,6 +9,8 @@
  * The same shape a `.esmodel` is for a mesh. Everything is in the scene's own world units; angles are degrees.
  */
 
+import { COMBINE_MODES, type CombineMode } from './landBranch';
+
 /** The file a land source is saved as; its heightmap and maps are written beside it. */
 export const LAND_SOURCE_EXT = '.esland';
 
@@ -87,13 +89,22 @@ export interface Where {
     not?: Where | readonly Where[];
 }
 
-interface StepBase { id?: string; where?: Where }
+interface StepBase {
+    id?: string;
+    where?: Where;
+    /**
+     * The step whose ground this one works on, by its id: absent, the step before it; null, flat ground at 0, the start of a way of
+     * its own. What the land ends as is what its last step leaves.
+     */
+    input?: string | null;
+}
 
 /** A river's or a road's line: [x, z], or [x, z, y] where its height is said, or [x, z, y, width] for a river. */
 export type LinePoint = readonly [number, number] | readonly [number, number, number] | readonly [number, number, number, number];
 
 export type LandStep = StepBase & (
     | { op: 'fill'; height: number }
+    | { op: 'combine'; with: string; mode: CombineMode; amount?: number }
     | { op: 'noise'; amplitude: number; scale: number; octaves?: number; seed?: number; ridged?: number; warp?: number; worn?: number; craggy?: number }
     | { op: 'hill'; at: Point2; radius: number; height: number; flat?: number }
     | { op: 'ridge'; path: readonly Point2[]; height: number; width: number; peaks?: number; spurs?: number; straight?: boolean; seed?: number }
@@ -259,7 +270,8 @@ export interface LandSource {
 /** What each op does, in the words the tool's description gives. */
 export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>> = {
     fill: { fields: 'height', does: 'sets the ground to one height: where a land starts' },
-    noise: { fields: 'amplitude, scale, octaves?, seed?, ridged?, warp?, worn?, craggy?', does: 'adds rolling ground, hills `scale` across and `amplitude` high from trough to crest; `ridged` 0..1 turns hills to sharp crests, `warp` 0..1 bends them into winding shapes, `worn` 0..1 keeps the finer hills off the steep slopes (another noise: a seed gives other hills), `craggy` 0..1 sharp mountain crests' },
+    combine: { fields: 'with, mode, amount?', does: 'merges step `with`\'s ground in: max, min, add, blend' },
+    noise: { fields: 'amplitude, scale, octaves?, seed?, ridged?, warp?, worn?, craggy?', does: 'adds rolling ground, hills `scale` across and `amplitude` high from trough to crest; `ridged` 0..1 turns hills to sharp crests, `warp` 0..1 bends them into winding shapes, `worn` 0..1 keeps the finer hills off the steep slopes, `craggy` 0..1 sharp mountain crests' },
     hill: { fields: 'at, radius, height, flat?', does: 'adds one hill (or with a negative height a hollow), level over `flat` at its top' },
     ridge: { fields: 'path, height, width, peaks?, spurs?, seed?', does: 'raises a range along a line, `width` to each side, its crest broken into peaks (`peaks` 0..1) and its flanks into side ridges (`spurs` 0..1)' },
     plateau: { fields: 'at + radius | outline, height, edge, ragged?, ledges?, tilt?, seed?', does: 'sets a level top at `height` with a cliff `edge` wide round it; `ragged` world units bends the rim, `ledges` cuts the face into that many steps, `tilt` [per x, per z] slopes the top' },
@@ -272,7 +284,7 @@ export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>
     coast: { fields: 'at + radius | outline, ragged?, beach, cliffs?, shelf?, floor, seed?', does: 'ends the land at a shore: inside it the last `beach` units run down to the sea (ground higher than `cliffs` above the sea stays as a cliff), outside a `shelf` [width, depth] of shallows and then the bed at `floor` below the sea' },
     smooth: { fields: 'radius?, passes?', does: 'rounds the ground off: every crease and corner narrower than `radius` world units is worn to a curve that wide (default three samples), `passes` times over. Painted and stylised country is round: run it after what cuts hard edges (plateau, terrace, river, road, pillars), wide over meadow and hills, and with a `where` (gentler than 40 degrees, say) to leave the cliffs their faces' },
     erode: { fields: 'amount, fine?, seed?', does: 'lets rain wear it: gullies down the slopes and silt in the hollows, 0..1. Past 513 samples a side the rain falls on a 513 grid and the cut is laid over the whole, so a land keeps its gullies when its resolution changes; `fine: true` rains on the land\'s own grid instead, each drop running as far in world units, for gullies a few samples wide (slower: about 6 s at 1025, 25 s at 2049)' },
-    snow: { fields: 'above, depth, fade?, slide?', does: 'lays snow `depth` deep above height `above`, last of all (topic `mountains`)' },
+    snow: { fields: 'above, depth, fade?, slide?', does: 'snow above `above`, last (topic `mountains`)' },
     crumble: { fields: 'angle, amount?, seed?', does: 'loose rock falls from ground steeper than `angle` degrees and gathers below, round after round: the face is cut back and a scree cone grows at its foot, steepest at the top. `amount` (default 1) is how long it goes on, 2 about as far as it can; unlike `talus` it moves ground and keeps it, and what it lays down is `deposited`. After `wear` and `erode`' },
     wear: { fields: 'amount, repose?, silt?, floor?, deposit?, strata?, seed?', does: 'running water wears the whole land into valleys that branch: sides at `repose` degrees (38), hollows silted by `silt` (1), river valleys floored by `floor` (0.5); `deposit`, `strata`: topic `mountains`; `amount` 0.3 scores the slopes, 1 cuts deep. Before rivers and roads' },
     valley: { fields: 'path, width, depth?, floor?, walls?, seed?', does: 'cuts a dry valley or a canyon along [x, z, y?] points: a floor `floor` wide at the heights given (or `depth` under the ground as it lay), then walls rising `walls` per unit out; 3 and more is a slot canyon, 0.4 a broad dale' },
@@ -299,6 +311,7 @@ const RESOLUTIONS = [129, 257, 513, 1025, 2049, 4097];
  */
 const STEP_LENGTHS: Readonly<Record<LandOp, readonly string[]>> = {
     fill: ['height'],
+    combine: [],
     noise: ['amplitude', 'scale'],
     hill: ['at', 'radius', 'height', 'flat'],
     ridge: ['path', 'height', 'width'],
@@ -435,6 +448,22 @@ export function validateLandSource(raw: unknown): LandSource {
         if (!(step.op in LAND_OPS)) throw at(`step ${i} has no op "${String((step as { op?: unknown }).op)}"; there are ${Object.keys(LAND_OPS).join(', ')}`);
         if ((step.op === 'river' || step.op === 'road' || step.op === 'ridge' || step.op === 'valley') && (!Array.isArray(step.path) || step.path.length < 2 || !step.path.every((p) => isPoint(p)))) {
             throw at(`${step.op} wants a path of at least two [x, z] points`);
+        }
+    });
+    const made = new Set<string>();
+    (s.steps as readonly LandStep[]).forEach((step, i) => {
+        const at = (why: string): LandBuildError => new LandBuildError(`step ${i} (${step.op}): ${why}`, i, step.id ?? null, step.op);
+        const earlier = (id: unknown, field: string): void => {
+            if (typeof id !== 'string' || !made.has(id)) throw at(`\`${field}\` names "${String(id)}", which is not the id of a step before it${made.size ? ` (${[...made].join(', ')})` : ''}`);
+        };
+        if (step.input !== undefined && step.input !== null) earlier(step.input, 'input');
+        if (step.op === 'combine') {
+            earlier(step.with, 'with');
+            if (!COMBINE_MODES.includes(step.mode)) throw at(`\`mode\` is ${COMBINE_MODES.join(', ')}, not "${String(step.mode)}"`);
+        }
+        if (step.id !== undefined) {
+            if (made.has(step.id)) throw at(`two steps have the id "${step.id}"`);
+            made.add(step.id);
         }
     });
     const names = new Set<string>();
