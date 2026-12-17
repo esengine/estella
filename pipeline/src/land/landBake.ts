@@ -1288,7 +1288,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         before.set(g.h);
         g.stamp++;
         try {
-            runStep(g, step, index, source, out, range);
+            if (!step.off) runStep(g, step, index, source, out, range);
         } catch (e) {
             if (e instanceof LandBuildError && e.stepIndex === null) throw new LandBuildError(e.message, index, step.id ?? null, step.op);
             throw e;
@@ -1310,7 +1310,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         if ((step.op === 'river' || step.op === 'stream') && raised > step.width) {
             out.warnings.push(`step ${index} (${step.op}${step.name ? ` "${step.name}"` : ''}) banks the ground up by ${raised.toFixed(0)} to carry its water: somewhere its heights run that far above the ground it crosses. Look at a profile along it, and give it heights at or under the ground`);
         }
-        if (raised === 0 && lowered === 0 && step.op !== 'fill') out.warnings.push(`step ${index} (${step.op}${step.id ? ` "${step.id}"` : ''}) changed nothing: it lies outside the land, or its \`where\` matches no ground`);
+        if (raised === 0 && lowered === 0 && step.op !== 'fill' && !step.off) out.warnings.push(`step ${index} (${step.op}${step.id ? ` "${step.id}"` : ''}) changed nothing: it lies outside the land, or its \`where\` matches no ground`);
     });
     if (source.output !== undefined && source.output !== source.steps[source.steps.length - 1]!.id) restore(g, out, out.saved.get(source.output)!);
     g.stamp++;

@@ -102,6 +102,11 @@ interface StepBase {
      * put in or taken out before it.
      */
     salt?: number;
+    /** Kept in the source and not run: the ground passes through it, so what it does can be seen by its absence. */
+    off?: boolean;
+    /** Where a node editor keeps the step. */
+    x?: number;
+    y?: number;
 }
 
 /** A river's or a road's line: [x, z], or [x, z, y] where its height is said, or [x, z, y, width] for a river. */
