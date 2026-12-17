@@ -530,11 +530,14 @@ Promise.resolve(app?.whenReady()).then(async () => {
       // probe capture draws a face a frame — would otherwise lose the race on a loaded machine, whose steps run slow.
       const ms = Number(process.env.ESTELLA_VERIFY_SETTLE_MS) || 1500;
       const minSteps = Number(process.env.ESTELLA_VERIFY_SETTLE_STEPS) || 0;
+      // Timed from the end of the first frame: a backend that compiles its programs in that frame (WebGL2 here, over 1.5 s) spent
+      // the whole settle in it, and what takes frames after it (a custom sky's capture) never ran.
       await exec(`(async () => {
         const api = window.__estellaHeadless.api;
-        const end = performance.now() + ${ms};
+        let end = Infinity;
         for (let n = 0; performance.now() < end || n < ${minSteps}; n++) {
           await api.step(1, 1 / 60);
+          if (n === 0) end = performance.now() + ${ms};
           await new Promise((r) => setTimeout(r, 16));
         }
       })()`);
