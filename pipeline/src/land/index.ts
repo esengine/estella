@@ -15,3 +15,7 @@ export {
     gridStepFor, LAND_VIEWS, landProfile, probeLand, renderLandProfile, renderLandSheet,
     type LandPictureOut, type LandProbe, type LandProfile, type LandViewName, type LandViewOptions,
 } from './landViews';
+export {
+    addLandStep, connectLand, disconnectLand, explicitLand, landInputsOf, landOutputOf, landPreviewSource, landUpstream, orderLand, removeLandStep, type NewLandStep,
+} from './landGraph';
+export { COMBINE_MODES, type CombineMode } from './landBranch';

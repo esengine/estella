@@ -94,9 +94,14 @@ interface StepBase {
     where?: Where;
     /**
      * The step whose ground this one works on, by its id: absent, the step before it; null, flat ground at 0, the start of a way of
-     * its own. What the land ends as is what its last step leaves.
+     * its own.
      */
     input?: string | null;
+    /**
+     * What the step's chance is drawn by, in place of its place in the list: a step keeps what its seed gives it when others are
+     * put in or taken out before it.
+     */
+    salt?: number;
 }
 
 /** A river's or a road's line: [x, z], or [x, z, y] where its height is said, or [x, z, y, width] for a river. */
@@ -104,7 +109,7 @@ export type LinePoint = readonly [number, number] | readonly [number, number, nu
 
 export type LandStep = StepBase & (
     | { op: 'fill'; height: number }
-    | { op: 'combine'; with: string; mode: CombineMode; amount?: number }
+    | { op: 'combine'; with?: string; mode: CombineMode; amount?: number }
     | { op: 'noise'; amplitude: number; scale: number; octaves?: number; seed?: number; ridged?: number; warp?: number; worn?: number; craggy?: number }
     | { op: 'hill'; at: Point2; radius: number; height: number; flat?: number }
     | { op: 'ridge'; path: readonly Point2[]; height: number; width: number; peaks?: number; spurs?: number; straight?: boolean; seed?: number }
@@ -244,6 +249,8 @@ export interface LandSource {
     /** The height of the sea, if the land has one: drawn in the pictures, and what a coast runs down to. */
     sea?: number;
     steps: LandStep[];
+    /** The id of the step whose ground the land is; absent, the last step's. */
+    output?: string;
     layers?: LandLayer[];
     maps?: LandMap[];
     tints?: LandTint[];
@@ -458,7 +465,7 @@ export function validateLandSource(raw: unknown): LandSource {
         };
         if (step.input !== undefined && step.input !== null) earlier(step.input, 'input');
         if (step.op === 'combine') {
-            earlier(step.with, 'with');
+            if (step.with !== undefined) earlier(step.with, 'with');
             if (!COMBINE_MODES.includes(step.mode)) throw at(`\`mode\` is ${COMBINE_MODES.join(', ')}, not "${String(step.mode)}"`);
         }
         if (step.id !== undefined) {
@@ -466,6 +473,7 @@ export function validateLandSource(raw: unknown): LandSource {
             made.add(step.id);
         }
     });
+    if (s.output !== undefined && !made.has(s.output)) throw new LandBuildError(`\`output\` names "${String(s.output)}", which is not the id of a step`);
     const names = new Set<string>();
     for (const layer of s.layers ?? []) {
         if (!layer || typeof layer.name !== 'string' || !layer.name) throw new LandBuildError('every layer has a name');

@@ -13,6 +13,7 @@ import { growGrid, rockHardness, type Strata, landSnow, landHollow, landHorizon,
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 import { clamp, lerp as mix, smoothstep as smooth } from '../../../sdk/src/math/scalar';
 import { remembered } from './landMemo';
+import { landInputsOf } from './landGraph';
 import { combineInto, copyState, type LandState } from './landBranch';
 
 export interface BakedRiver {
@@ -519,7 +520,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
         for (let j = box[1]; j <= box[3]; j++) { const z = g.z(j); for (let i = box[0]; i <= box[2]; i++) fn(i, j, j * n + i, g.x(i), z); }
     };
     const whole: [number, number, number, number] = [0, 0, n - 1, n - 1];
-    const seed = ('seed' in step && step.seed !== undefined ? step.seed : 1) + index * 101;
+    const seed = ('seed' in step && step.seed !== undefined ? step.seed : 1) + (step.salt ?? index) * 101;
     switch (step.op) {
         case 'fill':
             each(whole, (i, j, k) => { h[k] = mix(h[k]!, step.height, mask(i, j)); });
@@ -547,6 +548,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'combine': {
+            if (step.with === undefined) { out.warnings.push(`step ${index} (combine) has no \`with\`: there is nothing to merge in`); return; }
             const other = out.saved.get(step.with)!, amount = clamp(step.amount ?? 1, 0, 1);
             const state = stateOf(g);
             combineInto(state, other.state, step.mode, (k) => mask(k % n, Math.floor(k / n)) * amount);
@@ -1270,7 +1272,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     if (source.sea !== undefined) g.sea = source.sea;
     const out: StepOut = { rivers: [], roads: [], lakes: [], warnings: [], saved: new Map(), ...(inputs ? { inputs } : {}) };
     // Only the grounds a later step names are kept: a grid each.
-    const named = new Set(source.steps.flatMap((s) => [...(typeof s.input === 'string' ? [s.input] : []), ...(s.op === 'combine' ? [s.with] : [])]));
+    const named = new Set([...source.steps.flatMap(landInputsOf), ...(source.output !== undefined ? [source.output] : [])]);
     const steps: LandReport['steps'] = [];
     const before = new Float32Array(n * n);
     let range = 1;
@@ -1310,6 +1312,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         }
         if (raised === 0 && lowered === 0 && step.op !== 'fill') out.warnings.push(`step ${index} (${step.op}${step.id ? ` "${step.id}"` : ''}) changed nothing: it lies outside the land, or its \`where\` matches no ground`);
     });
+    if (source.output !== undefined && source.output !== source.steps[source.steps.length - 1]!.id) restore(g, out, out.saved.get(source.output)!);
     g.stamp++;
     let min = Infinity, max = -Infinity;
     for (const v of g.h) { if (v < min) min = v; if (v > max) max = v; }
