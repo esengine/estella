@@ -4,12 +4,11 @@
  * @file  springBoneSource.ts
  * @brief The spring-bone data a glTF states outright, as per-node facts the prefab assembly turns into components.
  *
- * Two sources, in the order they are trusted. `VRMC_springBone` (the VRM 1.0 extension) lists springs and colliders with their numbers; a node's own
- * `extras.estella` can carry the same for one chain root (`springBone`) or one collider (`springCollider`), which is how a Blender custom property gets in
- * without a name to parse. Names (`Hair_...`, `SBC_...`) are the fallback, handled by the assembly for whatever these leave unsaid.
  *
- * Sizes stay in the model's metres here; the assembly applies the import scale. A VRM spring becomes a SpringBone on its FIRST joint's node (that bone is
- * held, the ones below it are simulated), since several springs may start under one parent and a bone holds only one SpringBone.
+ * Sources: `VRMC_springBone`, then a node's `extras.estella` (`springBone` / `springCollider`, e.g. Blender custom
+ * properties). Name conventions (`Hair_...`, `SBC_...`) are the assembly's fallback. Sizes stay in model metres; the
+ * assembly applies the import scale. A VRM spring becomes a SpringBone on its first joint's node, because several
+ * springs may start under one parent and a bone holds only one SpringBone.
  */
 import type { ImportedSpringBone, ImportedSpringCollider } from './modelImport';
 

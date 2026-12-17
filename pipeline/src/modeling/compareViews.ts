@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** Compare a rest mesh with a measured drawing. The drawing contributes pixels only,
- * so changing a model never changes the registration it is being checked against. */
+/**
+ * @file  compareViews.ts
+ * @brief Compares a rest mesh with a measured drawing. The drawing contributes pixels only, so changing a model never
+ *        changes the registration it is checked against.
+ */
 import { needsPreparing, prepareModeling } from './booleans';
 import { bakeModel, type BakedModel } from './modelBake';
 import { validateModelSource } from './modelSource';

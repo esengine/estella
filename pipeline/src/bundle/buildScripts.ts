@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Project-script bundler.
+ * @file    buildScripts.ts
+ * @brief   Bundles a project's scripts for Play, with `esengine` left external.
  *
- * Bundles a project's `src/main.ts` into a single ESM with `esengine` left
- * EXTERNAL, written to `.esengine/cache/`. The bundle's bare `import ... from
- * "esengine"` is resolved by an import map in the isolated play realm to that
- * realm's own SDK instance — so the engine is never duplicated into each project
- * bundle, and the realm runs the project's real (shipped) code (play==ship).
- *
- * Pure Node (esbuild + fs/path), no Electron imports, so it is unit-testable and
- * reusable; the IPC wiring lives in main.ts.
+ * The play realm's import map resolves `esengine` to its own SDK instance, so the realm runs the shipped code
+ * without a second copy of the engine.
  */
 import type { BuildResult } from 'esbuild';
 import { existsSync } from 'node:fs';
@@ -21,11 +16,8 @@ import { explainBundleErrors, type BundleMessage } from './bundleDiagnostics';
 import { officialPackagesPlugin } from './officialPackages';
 import { projectSourcesPlugin } from './projectSourcesPlugin';
 
-/** esengine and any subpath import are left for the realm's import map to resolve. */
 const EXTERNAL = ['esengine', 'esengine/*'];
-/** Default startup entry (project-relative). */
 const DEFAULT_ENTRY = 'src/main.ts';
-/** Local, gitignored build cache inside the project (next to workspace.json). */
 const CACHE_DIR = '.esengine/cache';
 const OUTPUT = 'scripts.mjs';
 
@@ -38,11 +30,10 @@ export interface BuildScriptsResult {
 }
 
 /** Bumped when what a build does changes in a way the stamp cannot see, so an older bundle is rebuilt. */
-// 2: the project's Math.sin and Math.cos run as the engine's exact ones.
 const STAMP_VERSION = 2;
 const STAMP = 'scripts.stamp.json';
 
-/** What a bundle was built from: enough to know, without building, whether building again would give the same bytes. */
+/** What a bundle was built from: enough to tell, without building, whether a build would give the same bytes. */
 interface BuildStamp {
   version: number;
   esbuild: string;
@@ -81,7 +72,7 @@ async function currentStamp(stampPath: string, outputPath: string, want: Omit<Bu
   if (stamp.version !== want.version || stamp.esbuild !== want.esbuild
     || stamp.entry !== want.entry || stamp.packagesDir !== want.packagesDir) return null;
   const files = Object.entries(stamp.inputs);
-  // in slices, so a project of thousands of scripts does not open thousands of files at once
+  // In slices, so a project of thousands of scripts does not open thousands of files at once.
   for (let i = 0; i < files.length; i += 256) {
     const now = await Promise.all(files.slice(i, i + 256).map(([file]) => signature(file)));
     for (const [j, sig] of now.entries()) {
@@ -93,12 +84,9 @@ async function currentStamp(stampPath: string, outputPath: string, want: Omit<Bu
 }
 
 /**
- * Bundle `<root>/<entry>` (project-relative, default `src/main.ts`) →
- * `<root>/.esengine/cache/scripts.mjs`, esengine external. Never throws —
- * failures come back as `{ ok:false, errors }`.
- *
- * A bundle of a project of thousands of scripts takes seconds, and the editor asks for one at every Play. It is built again only when a file
- * it read has changed (or how it is built has): the files are stamped beside it, and checking them costs a stat each.
+ * Bundle `<root>/<entry>` to `<root>/.esengine/cache/scripts.mjs`. Never throws.
+ * The editor asks at every Play, so the bundle is rebuilt only when a file it read (stamped beside it, a stat
+ * each to check) or how it is built has changed.
  */
 export async function buildProjectScripts(
   root: string,
@@ -123,7 +111,7 @@ export async function buildProjectScripts(
       platform: 'browser',
       target: 'es2020',
       external: EXTERNAL,
-      // The trig a package computes, so Play and a package agree.
+      // projectSourcesPlugin gives scripts the engine's exact trig, so Play and a package agree.
       plugins: [projectSourcesPlugin(root), officialPackagesPlugin(opts.packagesDir)],
       outfile: outputPath,
       sourcemap: true,
@@ -132,7 +120,7 @@ export async function buildProjectScripts(
       logLevel: 'silent',
     });
     const warnings = result.warnings.map((w) => w.text);
-    // What it read, plus what esbuild reads without reporting: the project's tsconfig and package.json decide how a file is compiled.
+    // esbuild also reads tsconfig.json and package.json without reporting them, and they decide how a file compiles.
     const files = new Set<string>([path.join(root, 'tsconfig.json'), path.join(root, 'package.json')]);
     for (const key of Object.keys(result.metafile?.inputs ?? {})) {
       const file = inputFile(key);

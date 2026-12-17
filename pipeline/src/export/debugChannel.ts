@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  debugChannel.ts — whether a package carries the line back to the editor.
+ * @file    debugChannel.ts
+ * @brief   Whether a package carries the debug channel back to the editor.
  */
 import type { DebugChannelConfig } from 'esengine';
 
 /**
- * The channel a package is built with, or none. A shipping export that was handed
- * one fails rather than drops it: a caller asking for both has a bug, and a build
+ * The channel a package is built with, or none. A shipping export handed one fails rather than drops it: a build
  * that dials an editor must never reach a player.
  */
 export function packagedDebugChannel(

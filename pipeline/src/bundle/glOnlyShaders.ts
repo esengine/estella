@@ -4,17 +4,10 @@
  * @file    glOnlyShaders.ts
  * @brief   A package that never draws through WebGPU ships its shaders without their WGSL.
  *
- * Every built-in shader carries both languages: the GLSL stages, and a `#pragma vertex wgsl` / `#pragma fragment wgsl` section
- * for each stage, up to its `#pragma end`. A mini-game and a playable draw through WebGL only, and a web build that did not ask
- * for WebGPU never reaches it either, so the WGSL sections are text they carry and never read — a fifth of the SDK's shader text.
- * The engine takes a shader with no WGSL section as one with no twin, which only a WebGPU device asks for.
- *
- * This runs on the SDK's built JavaScript, where no TypeScript parser is to hand, so it works on the text and only where that is
- * provably safe: a section is cut from the start of its pragma line to the end of its `#pragma end` line, and only when no
- * backtick lies between them. Line breaks are real only inside a template literal, so both ends are in one, and with no backtick
- * between them they are in the same one: what is cut is that template's text and any `${...}` inside it, whole. A section whose
- * end is spliced in from elsewhere, or that holds a nested template, is left as it was. What a cut section referred to and
- * nothing else does (a WGSL helper constant) is then dropped by the bundler as unused.
+ * The `#pragma <stage> wgsl` ... `#pragma end` sections are about a fifth of the SDK's shader text. This works on the
+ * built JavaScript's text: a section is cut only when no backtick lies between its ends, so both ends sit in the same
+ * template literal and the cut removes that template's text and any `${...}` in it whole. Helpers only a cut section
+ * used are then dropped by the bundler as unused.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -55,7 +48,7 @@ export function drawsOnlyThroughGL(target: 'web' | 'minigame' | 'playable', rend
     return target !== 'web' || renderBackend !== 'webgpu';
 }
 
-/** The esbuild plugin: the SDK's own modules, under `sdkDir`, load without their WGSL sections. */
+/** The SDK's own modules, under `sdkDir`, load without their WGSL sections. */
 export function glOnlyShadersPlugin(sdkDir: string, stats?: { removed: number; sections: number }): Plugin {
     const root = path.resolve(sdkDir);
     return {

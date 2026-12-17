@@ -1,20 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  AssetDatabase scanner (REARCH_ASSETS.md A2). The single project-level
- *        index of "what assets exist": walk the project, read each `.meta`
- *        sidecar (uuid / type / importer), and build a uuid→path registry plus a
- *        dependency graph (which scene/prefab references which asset). The result
- *        is written to `.esengine/cache/assets.json` (the artifact pattern shared
- *        with schemas.json / scripts.mjs) and returned for the editor to load.
+ * @file  assetDb.ts
+ * @brief The project asset index: a uuid→path registry and dependency graph read from the `.meta` sidecars.
  *
- * The editor consumes this instead of resolving assets ad-hoc: it feeds the
- * entries into the engine `Assets` registry (one resolution path), drives the
- * Content Browser from it, and (later) cooks ship bundles by walking `deps`.
- *
- * Pure Node (fs/path), no Electron imports → unit-testable; IPC wiring is in
- * main.ts. The `.meta` files carry the authored `type`, so this needs no
- * extension→type table — it reads the type each meta already declares.
+ * Written to `.esengine/cache/assets.json`. The editor's asset registry, the Content Browser and the cook all read it,
+ * so assets resolve one way.
  */
 import { readFile, writeFile, mkdir, readdir, stat, lstat, rename } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
@@ -29,8 +20,7 @@ import { mapLimit } from '../fs/mapLimit';
 import { META_EXT, isContentDir, isContentFile, isExcludedByProject, isNonContentPath } from './contentPolicy';
 import { adoptOrphan, metaTypeForFile } from './assetMeta';
 import { canonicalMetaType, metaTypeForExt } from '../../../tools/assetMetaTable.js';
-// The runtime's tileset-path resolver (a dependency-free leaf) — shared so the dep scan
-// discovers a tilemap's tileset images the same way the loader will later request them.
+// Shared with the runtime so the dep scan finds references the way the loaders request them.
 import { findDocumentAsset, isFileAssetRef, matchesAssetFieldType, resolveDocumentRef } from '../../../sdk/src/asset/documentRef';
 import { bitmapFontMetricsField, type BitmapFontDocument } from '../../../sdk/src/asset/bitmapFontDocument';
 import { registeredAssetFields } from '../../../sdk/src/asset/registeredAssetFields';
@@ -43,8 +33,6 @@ import { mapMaterialRefs } from './materialRefs';
 import { canBeTiledExternalTileset, mapTileDocumentRefs, parseTileDocument, tileDocumentKind, TILED_MAP } from './tileDocuments';
 import { assetRefId, localAssetPathWithoutSuffix, UUID_REF_PREFIX, UUID_V4_REGEX as UUID_V4 } from '../../../sdk/src/asset/AssetRegistry';
 import { resolveMeshGI } from '../../../sdk/src/gi/meshGIAssets';
-// The spine-atlas page parser (a dependency-free leaf) — shared with the runtime loaders
-// so the dep scan discovers an atlas's texture pages the same way they will be requested.
 import { parseSpineAtlasPages } from '../../../sdk/src/spine/atlasPages';
 import { dragonBonesAtlasImagePath } from '../../../sdk/src/dragonbones/atlasImagePath';
 import { someRichTextImageRef } from './sceneRichTextRefs';
@@ -56,11 +44,9 @@ import { mapGroomAssetRefs } from '../../../sdk/src/groom/groomFormat';
 import { isSoundEventPath, mapSoundEventClipRefs } from '../../../sdk/src/audio/soundEventRefs';
 import { isSpriteLibraryPath, mapSpriteLibraryTextureRefs } from '../../../sdk/src/spritelib/spriteLibraryRefs';
 
-/** Local, gitignored cache inside the project (next to workspace.json). */
 const CACHE_DIR = '.esengine/cache';
 const OUTPUT = 'assets.json';
 
-/** One asset: stable uuid, current project-relative path, type + importer settings. */
 export interface AssetEntry {
   uuid: string;
   path: string;
@@ -108,9 +94,8 @@ async function readIndexEntry(root: string, metaRel: string): Promise<{ entry: A
 }
 
 /**
- * The project asset index. `entries` is the uuid↔path registry; `deps` maps a
- * scene/prefab uuid to the asset uuids it references (for delete-detection +
- * cook). Same `version`/`entries` shape as the engine's AssetManifest, extended.
+ * `deps` maps a document's uuid to the asset uuids it references (for delete detection and the cook). Same
+ * `version`/`entries` shape as the engine's AssetManifest, extended.
  */
 export interface AssetIndex {
   version: '1.0';
@@ -119,7 +104,7 @@ export interface AssetIndex {
   deps: Record<string, string[]>;
   /** External Tiled tilesets without the conventional .tsj suffix, by map UUID. */
   tiledExternalTilesetsByMap?: Record<string, string[]>;
-  /** The content filter used to build this index. Older caches omitted it. */
+  /** The content filter this index was built with; a cache may lack it. */
   assetExclude?: string[];
 }
 
@@ -129,37 +114,18 @@ export interface ScanAssetsResult {
   outputPath: string | null;
   index: AssetIndex;
   warnings: string[];
-  /** Orphan content files the scan adopted (minted a `.meta` for) this pass. */
+  /** Orphan content files the scan minted a `.meta` for this pass. */
   adopted: string[];
-  /** Files whose `.meta` carried a uuid another file already had, re-minted this
-   *  pass (see {@link resolveDuplicateUuids}). */
+  /** Files re-minted this pass because another file had their uuid (see {@link resolveDuplicateUuids}). */
   reminted: string[];
-  /** Per-sub-phase wall time (ms) — surfaced in the renderer boot profile so the
-   *  cost of this O(files) scan is visible and attributable (adopt vs meta-walk
-   *  vs dependency graph vs write-back). */
+  /** Per-phase wall time (ms), shown in the renderer boot profile. */
   timingMs?: { adopt: number; walk: number; deps: number; write: number; total: number; files: number };
 }
 
 /**
- * Give every file its own identity back when two `.meta`s claim the same uuid.
- *
- * A uuid IS the asset's identity: every stored reference is written against it, and
- * the registry is a uuid→path map. Two files sharing one means the map keeps a
- * single winner — so one of the files is not in the registry at all, and every ref
- * to that uuid resolves to the other. Nothing about that is visible: the Content
- * Browser lists files from disk and previews the path it selected, so the picture on
- * screen is right, while the sprite in the scene shows a DIFFERENT image. That is
- * how it gets reported — "what I dropped is not what I see" — and the last place
- * anyone looks is the sidecar.
- *
- * Duplicates arrive in bulk: a folder copied in with its sidecars, a script that
- * stamped one uuid into every meta it wrote, a file duplicated outside the editor.
- *
- * The first file in path order keeps the uuid (deterministic, so a re-scan does not
- * shuffle identities); the rest are re-minted on disk. Re-minting is safe precisely
- * BECAUSE the uuid was ambiguous: no reference to it could have been resolving
- * reliably, and a ref that now fails to resolve says so in diagnostics instead of
- * quietly drawing the wrong thing.
+ * Two files sharing a uuid leave one out of the registry and silently resolve its refs to the other. The first in
+ * path order keeps the uuid, so re-scans are stable; the rest are re-minted on disk. That is safe because no ref to
+ * an ambiguous uuid resolved reliably, and a ref that now fails says so in diagnostics.
  */
 async function resolveDuplicateUuids(
   root: string,
@@ -196,16 +162,14 @@ async function resolveDuplicateUuids(
 }
 
 /**
- * A directory entry that leaves the project through a link — never indexed. The
- * cook reads every indexed path and writes what it reads into the shipped game,
- * and a project is not trusted input. A link that stays inside is an ordinary
- * file here, and only links pay the realpath call.
+ * A link out of the project is never indexed: the cook ships what every indexed path reads, and a project is not
+ * trusted input. A link that stays inside is an ordinary file.
  */
 function leavesProject(root: string, dirent: Dirent, parent: string): boolean {
   return dirent.isSymbolicLink() && !isInsideRoot(root, path.join(parent, dirent.name));
 }
 
-/** Recursively yield the sidecars of present content files, with project-relative forward slashes. */
+/** Sidecars of present content files, project-relative with forward slashes. */
 async function* walkMeta(root: string, rel = '', exclude?: readonly string[]): AsyncGenerator<string> {
   const abs = rel ? path.join(root, rel) : root;
   let entries;
@@ -260,41 +224,24 @@ async function* walkOrphanCandidates(
       if (isExcludedByProject(relPath, exclude)) continue;
       yield* walkOrphanCandidates(root, relPath, exclude);
     } else if (isContentFile(e.name) && !sidecars.has(e.name + META_EXT)) {
-      // The project-root thumbnail.png is the editor-managed launcher cover
-      // (rewritten on every scene save), not an asset — adopting it would put
-      // a churning file in the registry.
+      // The root thumbnail.png is the launcher cover, rewritten on every scene save; it is not an asset.
       if (relPath === 'thumbnail.png') continue;
       yield relPath;
     }
   }
 }
 
-/**
- * Asset types whose JSON documents can reference other assets — these are
- * dependency-scanned so the cook's reachability closure includes what they
- * pull in (a material's shader + textures, a tileset's atlas, a tilemap's tileset
- * images, …).
- */
-// 'animation' covers .estimeline (AnimFrames tracks reference textures) and
-// legacy .esanim metas written before the type split to 'animclip'.
-// A skeletal atlas names its page images, and nothing else in the project does —
-// no component references them. Scanned for deps whatever their own asset type is,
-// so the cook keeps the textures instead of shipping an atlas that 404s them.
+// A skeletal atlas is the only thing naming its page images, so it is scanned or the cook ships an atlas that 404s.
 const SKELETAL_ATLAS_TYPES = new Set(['spine-atlas', 'dragonbones-atlas']);
 
-// A bitmap font is the same shape one step over: TEXT, naming its page image as a
-// sibling, and nothing else in the project names that image either.
+// A bitmap font is text naming its page image as a sibling, and nothing else names that image either.
 const FNT_PAGE = /(?:^|\n)\s*page\b[^\n]*\bfile="([^"]+)"/g;
 const BITMAP_FONT = metaTypeForExt('.fnt');
 
-// 'json' is a game's own data table. It is scanned like the rest because a
-// data-driven game names assets FROM its data — a spawn table holding `@uuid:`
-// refs is the ordinary way to do that — and an unscanned table means the cook
-// culls what only it points at, which surfaces as a missing asset in the build
-// and nowhere else.
-// 'environment' names its reflection atlas and 'animatorcontroller' the clips its
-// states play — both the skeletal-atlas shape, where the only reference lives
-// inside a document, so an unscanned type 404s what the document needs.
+/**
+ * JSON document types scanned for references, so the cook keeps what only they name. 'animation' covers .estimeline
+ * and legacy .esanim metas; 'json' is a game's own data table, where a data-driven game holds `@uuid:` refs.
+ */
 const JSON_REF_TYPES = new Set([
   'scene', 'prefab', 'material', 'tileset', 'tilemap', 'animclip', 'animation', 'statemachine', 'behaviortree',
   'scriptgraph',
@@ -332,8 +279,8 @@ function resolveCandidate(candidate: RefCandidate, resolvePath: (ref: string, sl
 }
 
 /**
- * What a document can refer to by name, before any of it is resolved: its `@uuid:` strings, its bare uuids and the strings that could be file paths.
- * This is what reading and parsing a document finds; which of them are assets is a question of the rest of the project, asked again on every scan.
+ * Unresolved candidates: `@uuid:` strings, bare uuids and path-like strings. Which are assets depends on the rest of
+ * the project and is asked again on every scan, so candidates can be cached per document.
  */
 function collectCandidates(value: unknown, into: Set<string>, documentType: string, named: NamedCandidate[]): void {
     if (typeof value === 'string') {
@@ -387,18 +334,16 @@ async function writeCandidateCache(root: string, cache: CandidateCache): Promise
 }
 
 /**
- * Whether a string could name a file: it ends in an extension. Almost every string in a document is a name, a type or
- * a label (`Transform`, `Cocos.Widget`, `ui_layer`), and each one asked of the path index costs a normalisation and a lookup; in a project of
- * thousands of documents those are most of the scan.
+ * A string that ends in an extension could name a file. Most document strings are names or labels, and looking each
+ * up in the path index would be most of the scan in a large project.
  */
 const PATH_LIKE = /\.[a-z0-9]{1,16}(?:[?#].*)?$/i;
 
 const SIBLING_REF_TYPES = new Set(['material', 'environment', 'animatorcontroller']);
 
-/** Reads in flight during the meta-walk and dependency passes. Serial reads were about five times slower on an 800-file project. */
+/** Reads in flight during the meta-walk and dependency passes; serial reads are about five times slower on 800 files. */
 const SCAN_IO_CONCURRENCY = 48;
 
-/** Register content dropped into the project before scanning its metadata. */
 async function adoptOrphans(root: string, exclude: readonly string[]): Promise<string[]> {
   const candidates: string[] = [];
   for await (const rel of walkOrphanCandidates(root, '', exclude)) candidates.push(rel);
@@ -419,12 +364,9 @@ async function adoptOrphans(root: string, exclude: readonly string[]): Promise<s
 }
 
 /**
- * Build the dependency edges for `targets` (default: every ref-carrying entry),
- * resolving refs against the FULL `entries` set. Any JSON asset can reference
- * others by uuid or by path (project-relative, or relative to the referencing
- * document); only strings naming a real asset create edges — no false positives.
- * Returns a partial deps map (`uuid → sorted ref uuids`, edge-bearing only) so the
- * incremental path can recompute just the touched assets and merge over the rest.
+ * Dependency edges for `targets` (default: every ref-carrying entry), resolved against all `entries`. Only strings
+ * naming a real asset create edges. Returns a partial map (edge-bearing entries only) so an incremental scan can
+ * merge it over the rest.
  */
 async function computeDeps(
   root: string,
@@ -442,16 +384,14 @@ async function computeDeps(
     (e) => JSON_REF_TYPES.has(e.type) || e.type === BITMAP_FONT || e.type === 'mesh' || isTextureRecipe(e) || isAudioRecipe(e) || isSoundEventPath(e.path) || isSpriteLibraryPath(e.path)
       || SKELETAL_ATLAS_TYPES.has(getEditorType(e.path)),
   );
-  // A content-only edit to an ordinary texture or audio file cannot introduce
-  // outbound references. A full scan still prunes cache entries for removed files.
+  // A content edit to an ordinary texture or audio file cannot add references.
   if (targets && refEntries.length === 0 && !Object.keys(previousTilesets).some(uuid => removed?.has(uuid))) {
     return { deps: {}, warnings: [], tilesetsByMap: previousTilesets, changedTilesets: [] };
   }
   const byPath = indexedPaths ?? new Map(entries.map(e => [e.path, e]));
   const byKey = new Map(entries.map(e => [e.uuid, e]));
   type DepResult = { uuid: string; refs: string[] } | { warning: string };
-  // Reading one changed document is cheaper than loading and rewriting the whole
-  // cache. Full scans still refresh its entries using the on-disk file stamps.
+  // Reading one changed document is cheaper than loading and rewriting the whole cache.
   const cache = targets && refEntries.length === 1 ? null : await readCandidateCache(root);
   let cacheDirty = false;
   const seenFiles = new Set<string>();
@@ -539,8 +479,7 @@ async function computeDeps(
   const mapRefs = new Map<string, Promise<RefCandidate[]>>();
   const changedMaps = refEntries.filter(entry => TILED_MAP.test(entry.path));
   if (changedMaps.length > 0 && entries.some(canBeTiledExternalTileset)) {
-    // A map's source field declares the role. Reuse its parsed candidates in the
-    // dependency pass so an ordinary JSON table stays an ordinary JSON table.
+    // Only a map's source field makes a JSON file an external tileset; the dependency pass reuses these candidates.
     const sets = await mapLimit(changedMaps, SCAN_IO_CONCURRENCY, async entry => {
       const reading = jsonRefs(entry);
       mapRefs.set(entry.path, reading);
@@ -575,10 +514,6 @@ async function computeDeps(
     if (changedTilesets.length) refEntries.sort((a, b) => a.path.localeCompare(b.path));
   }
   const dependenciesOf = async (entry: AssetEntry): Promise<DepResult> => {
-    // A spine `.atlas` is a TEXT manifest (not JSON): its page image names are
-    // texture deps — the same edge the SpineAssetLoader walks at runtime. Scan it
-    // apart from the JSON path so the cook embeds those textures (else the atlas
-    // ships but its .png is culled and the playable 404s it).
     const editorType = getEditorType(entry.path);
     const isSpineAtlas = editorType === 'spine-atlas';
     const skeletalAtlas = SKELETAL_ATLAS_TYPES.has(editorType);
@@ -652,7 +587,7 @@ async function computeDeps(
     // Counted as each document is done, whichever way it ends.
     try { return await dependenciesOf(entry); } finally { onProgress?.({ phase: 'references', done: ++finished, total: refEntries.length }); }
   });
-  // A full scan forgets the documents that are gone; one of some documents only (`targets`) leaves the rest as they are.
+  // Only a full scan forgets documents that are gone.
   if (cache) {
     if (!targets) for (const rel of Object.keys(cache.files)) if (!seenFiles.has(rel)) { delete cache.files[rel]; cacheDirty = true; }
     if (cacheDirty) await writeCandidateCache(root, cache);
@@ -667,10 +602,8 @@ async function computeDeps(
 }
 
 /**
- * Write `.esengine/cache/assets.json` only when its bytes actually change. The
- * watcher can't tell our cache write from a real edit, so an unconditional write
- * would make every refresh re-trigger itself (scan → write → fsChanged → scan …).
- * Returns the artifact path.
+ * Writes only when the bytes change: the watcher cannot tell this write from a real edit, so an unconditional
+ * write would make every refresh re-trigger itself. Returns the artifact path.
  */
 async function writeIndexIfChanged(root: string, index: AssetIndex): Promise<string> {
   const outputPath = path.join(root, CACHE_DIR, OUTPUT);
@@ -689,12 +622,8 @@ async function writeIndexIfChanged(root: string, index: AssetIndex): Promise<str
 }
 
 /**
- * Read the cached asset index (assets.json) WITHOUT walking the tree. The boot
- * path uses this to build the registry immediately — the full O(files) scan
- * (~1.5s cold on an 800-file project, dominated by per-file disk reads) then
- * runs off the critical path to catch anything changed while the project was
- * closed. Returns null when the cache is absent/unparseable/malformed, so the
- * caller falls back to a full scan (first-ever open of a project).
+ * The cached index without walking the tree, so boot builds the registry at once and the full scan runs off the
+ * critical path. Null when the cache is absent or malformed; the caller then does a full scan.
  */
 export async function readCachedAssetIndex(root: string): Promise<AssetIndex | null> {
   try {
@@ -713,7 +642,7 @@ export async function readCachedAssetIndex(root: string): Promise<AssetIndex | n
       };
     }
   } catch {
-    // missing or malformed — caller falls back to a full scan
+    // Missing or malformed.
   }
   return null;
 }
@@ -776,22 +705,15 @@ export async function scanAssetEntries(root: string, exclude?: readonly string[]
   return { entries, warnings, reminted };
 }
 
-/**
- * Scan `root` for `.meta` sidecars → build the asset index (registry + dep
- * graph) and (unless `write: false`) write `.esengine/cache/assets.json`.
- */
+/** Builds the asset index and, unless `write: false`, writes `.esengine/cache/assets.json`. */
 export async function scanAssetDatabase(
   root: string,
   opts?: { write?: boolean; adopt?: boolean; onProgress?: (progress: ScanProgress) => void },
 ): Promise<ScanAssetsResult> {
-  // Sub-phase timing: this scan is O(files) and runs on every project open, so
-  // make each phase's cost visible (returned as timingMs, folded into the boot
-  // profile). performance.now() is a Node global.
   const t = { adopt: 0, walk: 0, deps: 0, write: 0 };
   const tStart = performance.now();
 
-  // Adopt-before-index: orphans minted here are picked up by the meta walk below,
-  // so a single scan both registers and indexes them (no second pass needed).
+  // Adopt before the walk, so one scan both registers and indexes orphans.
   const exclude = await readAssetExcludedFolders(root);
   const adopted = opts?.adopt === false ? [] : await adoptOrphans(root, exclude);
   t.adopt = performance.now() - tStart;
@@ -826,8 +748,7 @@ export async function scanAssetDatabase(
   return { ok: true, outputPath, index, warnings, adopted, reminted, timingMs };
 }
 
-/** Above this many changed paths a full rescan is cheaper/safer than per-path
- *  work — a bulk edit (git checkout, a dropped asset folder) rather than a save. */
+/** Above this many changed paths (a git checkout, a dropped folder) a full rescan is cheaper than per-path work. */
 export const INCREMENTAL_PATH_LIMIT = 100;
 
 const nativeRealpath = promisify(realpath.native);
@@ -843,22 +764,12 @@ async function hasDifferentSidecarCase(root: string, sidecar: string): Promise<b
   }
 }
 
-/** A {@link ScanAssetsResult} plus whether the incremental path fell back to a
- *  full rescan (and why) — so the caller can log it and pick its cache strategy. */
 export type IncrementalScanResult = ScanAssetsResult & { fullRescan: boolean; reason?: string };
 
 /**
- * Incrementally update a previous {@link AssetIndex} for exactly the `changed`
- * paths the watcher delivered, instead of re-walking the whole tree (the full
- * scan is ~1.5s cold, dominated by reading EVERY `.meta`). The result is what a
- * full {@link scanAssetDatabase} of the same on-disk state would produce —
- * identical `entries` AND `deps` — so Find Usages, delete warnings and the cook
- * see the same graph.
- *
- * Falls back to a full rescan (returning `fullRescan: true` + a `reason`, never
- * silently) for what a per-path update can't cover: an empty change set (watcher
- * overflow, filename unknown), a bulk change above {@link INCREMENTAL_PATH_LIMIT},
- * or a directory create/rename/move (the file moves under it aren't in `changed`).
+ * Updates @p prev for the `changed` paths only; the result equals a full {@link scanAssetDatabase}, `deps` included.
+ * Falls back to a full rescan (`fullRescan` with a `reason`) for an empty change set, more than
+ * {@link INCREMENTAL_PATH_LIMIT} paths, or a directory change whose files are not in `changed`.
  */
 export async function updateAssetIndex(
   root: string,
@@ -880,8 +791,7 @@ export async function updateAssetIndex(
     return full('asset exclusions changed');
   }
 
-  // The content paths touched (strip `.meta` pairing; dedup — a texture edit fires
-  // both foo.png and foo.png.meta). Skip plumbing paths + the editor-managed cover.
+  // A texture edit fires both foo.png and foo.png.meta; both count once.
   const contentPaths = new Set<string>();
   for (const raw of changed) {
     const rel = raw.replace(/\\/g, '/');
@@ -897,9 +807,6 @@ export async function updateAssetIndex(
   const byPath = new Map<string, AssetEntry>();
   for (const entry of prev.entries) byPath.set(entry.path, entry);
   const warnings: string[] = [];
-  // An ADD or a uuid/type change makes path + bare-uuid resolution global again —
-  // a ref that used to dangle can now land. A REMOVAL cannot do that, so the two
-  // are tracked apart; see the deps branch below for what each costs.
   let resolutionChanged = false;
   let hasNewPath = false;
   const addedUuids = new Set<string>();
@@ -916,9 +823,8 @@ export async function updateAssetIndex(
   const folderChecks = new Map<string, Promise<boolean>>();
   type EntryRead = Awaited<ReturnType<typeof readIndexEntry>>;
   type Change = { content: string; state: EntryRead | 'missing' | 'orphan' };
-  // A folder that was indexed already and is named beside files changed in it is the folder of those files (Windows names
-  // the directory of every write): they are folded in by name, and the folder is no reason to walk the whole project. A
-  // folder named with nothing under it, or one the index has never seen, is still a move, a rename or a copy and walks.
+  // Windows names the directory of every write. A known folder named beside changed files in it needs no walk; one
+  // named alone, or never indexed, is a move, rename or copy and walks.
   const knownFolder = (folder: string): boolean => prev.entries.some(entry => entry.path.startsWith(`${folder}/`));
   const namesChildOf = (folder: string): boolean => {
     for (const other of contentPaths) if (other !== folder && other.startsWith(`${folder}/`)) return true;
@@ -972,8 +878,7 @@ export async function updateAssetIndex(
       continue;
     }
     if (state === 'orphan') {
-      // Orphan content with no sidecar: a full scan would mint one this pass
-      // (unknown extensions are left alone). Mirror that so it enters the index now.
+      // A full scan would mint its sidecar this pass, so do the same.
       const abs = path.join(root, content);
       if ((await adoptOrphan(abs)) === 'adopted') {
         adopted.push(content);
@@ -1012,24 +917,13 @@ export async function updateAssetIndex(
   const entries = [...byPath.values()];
   // Map replacement and deletion preserve the existing path order.
   if (hasNewPath) entries.sort((a, b) => a.path.localeCompare(b.path));
-  // Here too, and here MOST: a folder of assets dropped in with their sidecars
-  // arrives through the watcher, which is exactly where duplicate uuids come from.
-  // Before deps, which are keyed by uuid.
+  // Folders dropped in with their sidecars arrive here, the usual source of duplicate uuids. Before deps, keyed by uuid.
   const reminted = await resolveDuplicateUuids(root, entries, warnings);
   if (reminted.length > 0) resolutionChanged = true;
 
-  // Deps: recomputing the whole graph means READING AND PARSING every ref-carrying
-  // asset in the project — a second or more once a project has a few thousand, and
-  // the main process is blocked throughout. So it is reserved for the case that
-  // needs it: an ADDED entry (or a re-minted uuid, or a changed type) makes path +
-  // bare-uuid resolution global again, because a reference that used to resolve to
-  // nothing may now land somewhere.
-  //
-  // A REMOVAL cannot move an edge that isn't already pointing at what left: for
-  // every other document the same paths and uuids resolve the same way. So the
-  // patch set is the touched files plus whoever referenced something removed —
-  // those must be re-read, since a path or bare-uuid ref to a gone asset stops
-  // being an edge (an `@uuid:` one does not, and re-reading is how we tell).
+  // A full graph re-reads every ref-carrying document, so only an add, a re-mint or a type change (which can make a
+  // dangling ref land) pays for it. A removal only re-reads the touched files and whoever referenced what left: a
+  // path ref to a gone asset stops being an edge, an `@uuid:` one does not.
   let deps: Record<string, string[]>;
   let tilesetsByMap: Record<string, string[]>;
   if (resolutionChanged) {
@@ -1052,7 +946,7 @@ export async function updateAssetIndex(
         const entry = byPath.get(content);
         return entry ? [entry] : [];
       }).sort((a, b) => a.path.localeCompare(b.path));
-    for (const e of touched) delete deps[e.uuid]; // clear stale before recompute
+    for (const e of touched) delete deps[e.uuid];
     const r = await computeDeps(root, entries, {
       targets: touched, byPath, previousTilesets: prev.tiledExternalTilesetsByMap, removed: removedUuids,
     });

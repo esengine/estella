@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  hairStyle.ts — a head of hair dressed lock by lock: strands rooted on the person's own scalp, each lock told where
- *        it goes.
+ * @file  hairStyle.ts
+ * @brief A dressed hairstyle as locks of strands rooted on the person's scalp, output as groom curves (sdk groomFormat).
  *
- *        Hair grown from a few numbers falls as hair falls, which is one style. A dressed head is said in parts: this
- *        hair is drawn back to a knot, that falls down the back, these two hang in front of the ears. A lock takes the
- *        roots in its part of the scalp and sends them one of three ways: `to` a point, lying over the head as hair pulled
- *        tight does; along `guides`, as a fall or a tress; or round a `coil`, which is a knot.
- *
- *        Roots are on the template's scalp faces, so the hairline is the same faces on every person and follows the head
- *        it is on. What comes out is curves as a groom holds them (sdk groomFormat), in metres, in the body's own space.
+ * Each lock sends its part of the scalp's roots `to` a point (pulled tight over the head), along `guides` (a fall or tress),
+ * or round a `coil` (a knot). Roots lie on the template's scalp faces, so the hairline follows any head. Metres, body space.
  */
 import type { BaseMesh } from './makehumanData';
 import { mulberry32 } from '../../../sdk/src/math/hash';
@@ -26,26 +21,26 @@ export interface HairEllipsoid {
 
 export interface HairLock {
     name?: string;
-    /** Which of the scalp's roots are this lock's: those inside this box, in the body's space. Absent, all of them. */
+    /** The roots inside this body-space box; absent, all of them. */
     within?: { min?: readonly (number | null)[]; max?: readonly (number | null)[] };
     strands: number;
     /** Points along a strand. Default 16. */
     points?: number;
-    /** Drawn tight over the head to this point. */
+    /** Pulled tight over the head to this point. */
     to?: Vec3;
-    /** Lines the lock follows, each from by the scalp to its end. A strand follows the two that start nearest its root. */
+    /** Lines from the scalp to the lock's end; each strand follows the two starting nearest its root. */
     guides?: readonly (readonly Vec3[])[];
-    /** Wound round a ring: the knot hair is drawn `to`. These strands have no roots of their own. */
-    coil?: { center: Vec3; /** The ring's radius, and the roll of hair's own. */ radius: number; thickness: number; /** The way through the ring. Default up. */ axis?: Vec3; turns?: number };
-    /** Along `guides`: how far the strands close onto their line by the end, 0..1. Default 0.5. */
+    /** Wound round a horizontal ring: the knot other hair is drawn `to`. These strands have no roots. `axis` is not yet read. */
+    coil?: { center: Vec3; /** Ring radius, and the roll's own thickness. */ radius: number; thickness: number; axis?: Vec3; turns?: number };
+    /** Along `guides`: how far strands close onto their line by the end, 0..1. Default 0.5. */
     gather?: number;
     /** How far off the scalp the hair lies, in metres. Default 0.004. */
     lift?: number;
-    /** Each strand's own stray by its tip, in metres. Default 0.002. */
+    /** Each strand's tip stray, in metres. Default 0.002. */
     stray?: number;
     /**
-     * A strand's width at its root and tip, in millimetres. Default 0.6 and 0.3: several hairs wide, as a drawn strand stands for
-     * several. A hair's own width is under a pixel in a portrait, and strands that thin draw as grains, not as hair.
+     * Strand width at root and tip, in millimetres. Default 0.6 and 0.3: a drawn strand stands for several hairs, since
+     * sub-pixel strands render as grain.
      */
     width?: { root?: number; tip?: number };
     color?: { root?: Rgb; tip?: Rgb; jitter?: number };
@@ -53,7 +48,7 @@ export interface HairLock {
 
 export interface HairStyle {
     locks: readonly HairLock[];
-    /** What the hair lies outside of besides the head: shoulders, a back, a collar. */
+    /** Extra colliders besides the head: shoulders, a back, a collar. */
     collide?: readonly HairEllipsoid[];
     seed?: number;
 }
@@ -64,7 +59,7 @@ export interface StyledCurves {
 }
 interface StyledSet { counts: Uint16Array; positions: Float32Array; radii: Float32Array; colors?: Uint8Array; clumpIds?: Uint32Array }
 
-/** A line read by the share of its length, rounded through its points. */
+/** A Catmull-Rom curve through the points, sampled by arc-length share. */
 function lineOf(points: readonly Vec3[]): (t: number) => [number, number, number] {
     if (points.length < 2) throw new Error('each of a lock\'s `guides` needs two points or more');
     const round = (u: number): [number, number, number] => {
@@ -88,7 +83,7 @@ function lineOf(points: readonly Vec3[]): (t: number) => [number, number, number
     };
 }
 
-/** The head as an egg round the scalp it was given: what hair pulled tight lies over. */
+/** An ellipsoid fitted to the scalp, which pulled-tight hair lies over. */
 export function headEllipsoid(positions: Float32Array, scalp: readonly number[]): HairEllipsoid {
     let lox = Infinity, hix = -Infinity, hiy = -Infinity, loz = Infinity, hiz = -Infinity;
     for (const v of scalp) {
@@ -113,10 +108,7 @@ function keepOutside(p: [number, number, number], e: HairEllipsoid, lift: number
 
 const MAX_STRANDS = 400_000;
 
-/**
- * The strands of @p style on the body @p positions gives the template. @p scalp is the template's faces hair grows from,
- * as indices into the base mesh's faces.
- */
+/** The strands of @p style on the shaped body @p positions. @p scalp indexes the base mesh faces hair grows from. */
 export function styleHair(base: BaseMesh, positions: Float32Array, scalp: readonly number[], style: HairStyle): StyledCurves {
     if (scalp.length === 0) throw new Error('hair needs a scalp to grow from, and no face was given');
     const random = mulberry32(style.seed ?? 1);
@@ -177,14 +169,14 @@ export function styleHair(base: BaseMesh, positions: Float32Array, scalp: readon
         for (let s = 0; s < lock.strands; s++) {
             let root: [number, number, number] = [0, 0, 0];
             if (!lock.coil) {
-                // A root in the lock's own part of the scalp: tried until one falls there.
+                // Rejection-sample a root inside the lock's box.
                 let found = false;
                 for (let tries = 0; tries < 400 && !found; tries++) { root = rootAt(); found = inBox(root, lock.within); }
                 if (!found) throw new Error(`${label}: none of the scalp is inside \`within\``);
             }
             const shade = 1 + (random() - 0.5) * 2 * jitter;
             const wander: Vec3 = [random() - 0.5, random() - 0.5, random() - 0.5];
-            // For a coil: where round the ring this strand starts, and where round the roll.
+            // Coil start angles round the ring and round the roll.
             const [turnAt, rollAt] = [random() * Math.PI * 2, random() * Math.PI * 2];
             let near = [0, 0], weight = [1, 0];
             if (lines) {
@@ -199,13 +191,13 @@ export function styleHair(base: BaseMesh, positions: Float32Array, scalp: readon
                 const t = i / (points - 1);
                 let p: [number, number, number];
                 if (lock.to) {
-                    // Straight toward the point, then put back on the head: the chord becomes the way over the skull.
+                    // The chord to the point, pushed back onto the head, becomes the path over the skull.
                     p = [root[0] + (lock.to[0] - root[0]) * t, root[1] + (lock.to[1] - root[1]) * t, root[2] + (lock.to[2] - root[2]) * t];
                     keepOutside(p, head, lift * (0.4 + 2.4 * t * (1 - t) + 0.6 * t));
                 } else if (lines) {
                     const [a, b] = [lines[near[0]!]!, lines[near[1]!]!];
                     const [pa, pb] = [a.at(t), b.at(t)];
-                    // Each line carried from its own start to this root, less so the further along as the lock gathers.
+                    // Guides offset to this root, the offset shrinking along the strand as the lock gathers.
                     const hold = 1 - gather * t;
                     p = [0, 1, 2].map((k) => (pa[k]! + (root[k]! - a.start[k]!) * hold) * weight[0]! + (pb[k]! + (root[k]! - b.start[k]!) * hold) * weight[1]!) as [number, number, number];
                     keepOutside(p, head, lift);

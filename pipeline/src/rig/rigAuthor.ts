@@ -4,12 +4,8 @@
  * @file    rigAuthor.ts
  * @brief   A 2D rig as a model writes one: bones from a joint to a tip and parts as boxes on a picture, in the character's own pixels.
  *
- * @details The `.esrig` keeps bones in their parents' space and parts as meshes with a weight list per vertex, which is what a scene
- *          needs and nothing anyone can write by hand. This is the other side: every point is where it is on the assembled character,
- *          in pixels with y up and the point it stands on at 0, 0, and what each part follows is a list of bone names. Building one
- *          covers each part with the same grid the Rig editor uses and binds it with the same weights, so a rig made here opens there
- *          and goes on being edited by hand. Reading a rig back gives the description again, so a model can change one bone and write
- *          it whole without restating anything it did not mean to change.
+ * Points are on the assembled character, y up, standing point at 0, 0. Building meshes each part with the Rig editor's own
+ * grid and weights, so the rig goes on being edited there by hand. A rig reads back to the description.
  */
 import {
   RIG_SOURCE_VERSION, autoWeightPart, bindPartToBone, checkRig, coverRigPart, findRigParts, rigBoneWorlds, rigVertex,
@@ -22,9 +18,9 @@ export interface RigBoneSpec {
   name: string;
   /** A bone named earlier or later; none for a root. */
   parent?: string;
-  /** The joint, in character pixels with y up. */
+  /** The joint, character pixels. */
   from: [number, number];
-  /** Where it reaches. Left out it has no length and points the way its parent does, or along `angle`. */
+  /** The tip. Left out, the bone has no length and points as its parent does, or along `angle`. */
   to?: [number, number];
   /** Degrees counter-clockwise from right, for a bone with no `to`. */
   angle?: number;
@@ -32,15 +28,15 @@ export interface RigBoneSpec {
 
 export interface RigPartSpec {
   name: string;
-  /** The box on the picture it was drawn in, [x, y, w, h] in the picture's pixels from its top left. Trimmed to what is drawn in it. */
+  /** [x, y, w, h] in picture pixels from its top left; trimmed to what is drawn in it. */
   rect: [number, number, number, number];
-  /** Where the middle of `rect` stands on the character. Left out, it stands where it lies on the picture, measured from `origin`. */
+  /** Where the middle of `rect` stands on the character. Left out, where it lies on the picture relative to `origin`. */
   at?: [number, number];
   /** Follows this bone alone and does not bend: a head, a hand, a sword. */
   bone?: string;
-  /** Bends between these bones by how near each vertex is to each. */
+  /** Bends between these bones, weighted by distance. */
   bones?: string[];
-  /** How sharply a bone's pull ends between two of `bones`; 4 by default, higher for a crisper joint. */
+  /** How sharply a bone's pull ends between two of `bones`; 4 by default, higher is crisper. */
   falloff?: number;
   /** Grid cell in picture pixels; 16 by default. Smaller bends smoother and costs triangles. */
   cell?: number;
@@ -49,32 +45,31 @@ export interface RigPartSpec {
 export interface RigSpec {
   /** Project path of the picture the parts are cut from. */
   image: string;
-  /** World units a picture pixel covers; 1 by default, which is what a 2D scene's camera usually counts in. */
+  /** World units per picture pixel; 1 by default. */
   unitsPerPixel?: number;
-  /** The picture pixel the character stands on, for parts with no `at`. The middle of its bottom edge by default. */
+  /** The picture pixel the character stands on, for parts with no `at`; the middle of the bottom edge by default. */
   origin?: [number, number];
   bones: RigBoneSpec[];
-  /** Drawn in this order, the first at the back. */
+  /** Drawn in order, the first at the back. */
   parts: RigPartSpec[];
   /** Alpha (0-255) below which a pixel counts as empty; 8 by default. */
   threshold?: number;
 }
 
-/** Pixel coverage of the picture, and its size. */
 export type RigPicture = RigImage;
 
 export interface RigBuild {
   rig: RigSource;
-  /** What a reader should know: what each part was bound to when nothing was said, joints nothing covers, drawings no part takes. */
+  /** Defaulted bindings, joints nothing covers, drawings no part takes. */
   notes: string[];
-  /** Per part, the bones it follows, as chosen. */
+  /** Per part, the bones it follows. */
   follows: Record<string, string[]>;
 }
 
 const isPoint = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 const isBox = (v: unknown): v is [number, number, number, number] => Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-/** Every way a description is not one, as sentences; empty when it can be built. Does not look at the picture. */
+/** Every reason a description cannot be built, as sentences. Does not look at the picture. */
 export function checkRigSpec(spec: RigSpec): string[] {
   const out: string[] = [];
   if (!spec || typeof spec !== 'object') return ['the rig is not an object'];
@@ -123,7 +118,7 @@ export function checkRigSpec(spec: RigSpec): string[] {
   return out;
 }
 
-/** The bones with every parent before its children, keeping the written order otherwise. */
+/** Parents before children, written order otherwise. */
 function parentsFirst(bones: readonly RigBoneSpec[]): RigBoneSpec[] {
   const byName = new Map(bones.map((b) => [b.name, b])), placed = new Set<string>(), out: RigBoneSpec[] = [];
   const place = (b: RigBoneSpec): void => {
@@ -136,7 +131,7 @@ function parentsFirst(bones: readonly RigBoneSpec[]): RigBoneSpec[] {
   return out;
 }
 
-/** The part of `rect` (clipped to the picture) with something drawn in it, or null when it is empty. */
+/** `rect` clipped to the picture and trimmed to what is drawn; null when empty. */
 function trimmed(image: RigPicture, rect: readonly number[], threshold: number): { x: number; y: number; w: number; h: number } | null {
   const x0 = Math.max(0, Math.floor(rect[0]!)), y0 = Math.max(0, Math.floor(rect[1]!));
   const x1 = Math.min(image.width, Math.ceil(rect[0]! + rect[2]!)), y1 = Math.min(image.height, Math.ceil(rect[1]! + rect[3]!));
@@ -149,11 +144,11 @@ function trimmed(image: RigPicture, rect: readonly number[], threshold: number):
   return minX === Infinity ? null : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 
-/** Which sides of the box run through the drawing: what was drawn there goes on past the box and is cut off. */
+/** Sides of the box the drawing runs past, so it is cut off. */
 function cutSides(image: RigPicture, rect: readonly number[], threshold: number): string[] {
   const x0 = Math.floor(rect[0]!), y0 = Math.floor(rect[1]!), x1 = Math.ceil(rect[0]! + rect[2]!) - 1, y1 = Math.ceil(rect[1]! + rect[3]!) - 1;
   const drawn = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < image.width && y < image.height && image.alpha(x, y) >= threshold;
-  // Drawn on the edge AND just past it: a part that merely touches its box is not cut.
+  // Drawn on the edge and just past it: a part that merely touches its box is not cut.
   const side = (name: string, n: number, at: (i: number) => [number, number, number, number]): string | null => {
     for (let i = 0; i < n; i++) { const [x, y, ox, oy] = at(i); if (drawn(x, y) && drawn(ox, oy)) return name; }
     return null;
@@ -173,7 +168,7 @@ function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: n
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** How far a bone comes to a box (left, top, w, h in rig space, y up): 0 when it runs through it. */
+/** Distance from a bone to a box (rig space, y up); 0 when it runs through it. */
 function segmentToBox(g: { ax: number; ay: number; bx: number; by: number }, left: number, top: number, w: number, h: number): number {
   let best = Infinity;
   for (let k = 0; k <= 16; k++) {
@@ -184,7 +179,7 @@ function segmentToBox(g: { ax: number; ay: number; bx: number; by: number }, lef
   return best;
 }
 
-/** Where each bone runs in rig space, joint to tip. */
+/** Each bone in rig space, joint to tip. */
 export function rigBoneSegments(rig: RigSource): { ax: number; ay: number; bx: number; by: number }[] {
   return rigBoneWorlds(rig.bones).map((w, i) => {
     const length = rig.bones[i]!.length;
@@ -192,7 +187,6 @@ export function rigBoneSegments(rig: RigSource): { ax: number; ay: number; bx: n
   });
 }
 
-/** Whether a rig-space point lies on something drawn of a part. */
 function partCovers(rig: RigSource, image: RigPicture, part: RigPart, x: number, y: number, threshold: number): boolean {
   const px = (x - part.x) / rig.unitsPerPixel + part.rect.x, py = (part.y - y) / rig.unitsPerPixel + part.rect.y;
   const ix = Math.floor(px), iy = Math.floor(py);
@@ -200,7 +194,7 @@ function partCovers(rig: RigSource, image: RigPicture, part: RigPart, x: number,
   return image.alpha(ix, iy) >= threshold;
 }
 
-/** Builds the `.esrig` a description says, on `texture` (the asset ref the rig names its picture by). Throws on one that cannot be built. */
+/** `texture` is the asset ref the rig names its picture by. Throws on a description that cannot be built. */
 export function buildRig(spec: RigSpec, image: RigPicture, texture: string): RigBuild {
   const problems = checkRigSpec(spec);
   if (problems.length) throw new Error(problems.join('; '));
@@ -237,7 +231,6 @@ export function buildRig(spec: RigSpec, image: RigPicture, texture: string): Rig
     if (cut.length) notes.push(`part "${p.name}": the drawing goes on past the ${cut.join(' and ')} of its rect and is cut off there; widen the rect, or leave a clear gap between parts on the picture`);
     const cx = p.rect[0] + p.rect[2] / 2, cy = p.rect[1] + p.rect[3] / 2;
     const at = p.at ?? [cx - origin[0], origin[1] - cy];
-    // The trimmed box's top left, moved as the middle of the written box is.
     const left = at[0] + (box.x - cx), top = at[1] - (box.y - cy);
     const cell = p.cell ?? 16;
     const part: RigPart = { name: p.name, rect: box, x: left * upp, y: top * upp, ...coverRigPart(image, box, { cell, threshold }), weights: [] };
@@ -248,7 +241,7 @@ export function buildRig(spec: RigSpec, image: RigPicture, texture: string): Rig
     } else {
       if (p.bones) chosen = p.bones.map((n) => index.get(n)!);
       else {
-        // Nothing said: the bone nearest the middle of the part, and those joined to it that run through the part.
+        // Default: the bone nearest the part's middle, plus those joined to it that run through the part.
         const mx = (left + box.w / 2) * upp, my = (top - box.h / 2) * upp, reach = Math.hypot(box.w, box.h) / 2 * upp + cell * upp;
         const dist = segments.map((g) => distanceToSegment(mx, my, g.ax, g.ay, g.bx, g.by));
         const nearest = dist.indexOf(Math.min(...dist));
@@ -260,7 +253,7 @@ export function buildRig(spec: RigSpec, image: RigPicture, texture: string): Rig
       autoWeightPart(rig, part, { bones: chosen, falloff: p.falloff });
     }
     follows[p.name] = chosen.map((i) => bones[i]!.name);
-    // A part away from every bone it follows swings round them at a distance, as a flag round its pole.
+    // A part away from every bone it follows swings round them at a distance.
     const gap = Math.min(...chosen.map((i) => segmentToBox(segments[i]!, left * upp, top * upp, box.w * upp, box.h * upp))) / upp;
     if (gap > Math.max(4, Math.min(box.w, box.h) / 4)) {
       notes.push(`part "${p.name}" is ${round(gap)} px from the nearest bone it follows (${follows[p.name]!.join(', ')}): it will swing round it at a distance. Check its \`at\`, or which bones it follows`);
@@ -282,7 +275,6 @@ export function buildRig(spec: RigSpec, image: RigPicture, texture: string): Rig
     }
   });
 
-  // What is drawn that no part takes.
   const taken = rig.parts.map((p) => p.rect);
   for (const island of findRigParts(image, { threshold, minArea: 64 })) {
     const cx = island.x + island.w / 2, cy = island.y + island.h / 2;
@@ -299,7 +291,7 @@ const round = (v: number, places = 1): number => {
   return Math.round(v * k) / k;
 };
 
-/** The description an `.esrig` is, as {@link buildRig} reads one: what rig_read answers, to change and write again. */
+/** An `.esrig` read back as the description {@link buildRig} takes. */
 export function describeRig(rig: RigSource, image: string): RigSpec {
   const upp = rig.unitsPerPixel, worlds = rigBoneWorlds(rig.bones);
   const bones: RigBoneSpec[] = rig.bones.map((b, i) => {
@@ -326,7 +318,7 @@ export function describeRig(rig: RigSource, image: string): RigSpec {
   return { image, unitsPerPixel: upp, bones, parts };
 }
 
-/** Where a part's vertex is in character pixels; for tests and pictures. */
+/** A part's vertex in character pixels. */
 export function rigVertexPixels(rig: RigSource, part: RigPart, vertex: number): [number, number] {
   const v = rigVertex(rig, part, vertex);
   return [v.x / rig.unitsPerPixel, v.y / rig.unitsPerPixel];

@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What a `.aseprite` becomes: one sprite sheet and one `.esanim` per tag.
+ * @file    asepriteImport.ts
+ * @brief   Turns a `.aseprite` into one sprite sheet and one `.esanim` per tag.
  *
- *        An Aseprite document is frames and tags where a PSD is a stack, so the
- *        products differ even though the division is the same one the PSD and
- *        model imports draw — {@link ./asepriteFile} reads the format, and the
- *        translation into project files happens here.
- *
- *        The frame composite is the artwork: layers exist so the artist can
- *        work, and what plays is what they see. So the layer stack collapses
- *        here, and the sheet's cells are frames rather than parts.
+ * The frame composite is the artwork, so the layer stack collapses here and the
+ * sheet's cells are frames rather than parts.
  */
 import { PNG } from 'pngjs';
 import type { AnimClipAssetData, AnimClipFrameData } from 'esengine';
@@ -20,7 +15,6 @@ import {
 import { blendPixel } from './asepriteBlend';
 import { asepriteClipName, availableName } from './asepriteTagIdentity';
 
-/** Widest sheet this import will lay out before it wraps to another row. */
 const MAX_SHEET_SIDE = 4096;
 
 export interface AsepriteSheetImage {
@@ -80,11 +74,8 @@ function layerVisible(doc: AsepriteDocument, index: number): boolean {
 }
 
 /**
- * Composite frame `index` into `dst` at cell origin (`ox`,`oy`) of a `stride`-wide
- * RGBA image.
- *
- * Cels draw in layer order, shifted by the per-cel z-index that lets one frame
- * reorder what the stack says.
+ * Composite frame `index` into a `stride`-wide RGBA image. Cels draw in layer
+ * order, shifted by the per-cel z-index that lets one frame reorder the stack.
  */
 function compositeFrame(doc: AsepriteDocument, index: number, visible: boolean[],
                         dst: Uint8Array, stride: number, ox: number, oy: number): void {
@@ -112,7 +103,6 @@ function compositeFrame(doc: AsepriteDocument, index: number, visible: boolean[]
     }
 }
 
-/** The frame indices a tag plays, in order — its direction spelled out as a sequence. */
 function tagSequence(tag: AsepriteTag): number[] {
     const forward: number[] = [];
     for (let i = tag.from; i <= tag.to; i++) forward.push(i);
@@ -131,11 +121,8 @@ function tagSequence(tag: AsepriteTag): number[] {
 }
 
 /**
- * Read `bytes` and produce what a project can hold.
- *
- * `stem` names the products. `refPrefix` is what a texture ref has to carry to
- * resolve from the project root — the clips are written beside the sheet, so it
- * is the destination folder.
+ * `stem` names the products. `refPrefix` is what a texture ref carries to resolve
+ * from the project root: the destination folder, since clips sit beside the sheet.
  */
 export function importAseprite(bytes: Uint8Array, stem: string,
                                refPrefix = ''): AsepriteImportResult {
@@ -218,11 +205,9 @@ export function importAseprite(bytes: Uint8Array, stem: string,
 }
 
 /**
- * The anchor every frame inherits, from the first slice the artist gave a pivot.
- *
- * A slice's pivot is the one place an Aseprite document says where its artwork is
- * held — "the feet", "the hand" — and it is stated in canvas pixels from the
- * top-left, where a clip's anchor is normalized inside the frame with Y up.
+ * The anchor every frame inherits, from the first slice with a pivot. A slice
+ * pivot is in canvas pixels from the top-left; a clip's anchor is normalized
+ * inside the frame with Y up.
  */
 function clipPivot(doc: AsepriteDocument, warnings: string[]): { x: number; y: number } | null {
     if (doc.slices.some((s) => s.keys.some((k) => k.center !== null))) {
@@ -247,7 +232,6 @@ function clipPivot(doc: AsepriteDocument, warnings: string[]): { x: number; y: n
     return null;
 }
 
-/** The extensions this import claims. */
 export const ASEPRITE_EXTENSIONS = ['.aseprite', '.ase'];
 
 export function isAsepriteSource(file: string): boolean {

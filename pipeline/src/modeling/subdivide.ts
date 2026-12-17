@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  subdivide.ts — Catmull-Clark: a cage of a few polygons becomes a smooth surface.
+ * @file  subdivide.ts
+ * @brief Catmull-Clark: a cage of a few polygons becomes a smooth surface.
  *
- *        It acts on whole shells, because the new vertices on a shell's edges would
- *        leave cracks against any neighbour left out. `crease` keeps edges sharper
- *        than that angle hard, so a rounded body can keep a panel line.
+ * It acts on whole shells, as new vertices on a shell's edges would crack against a neighbour left out. `crease` keeps edges
+ * sharper than that angle hard, so a rounded body can keep a panel line.
  */
 import {
     add, collectEdges, compact, dot, edgeKey, faceCenter, faceNormal, scale, selectFaces,

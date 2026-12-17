@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  A Radiance `.hdr` panorama → the two things a renderer actually asks an
- *        environment for: irradiance for the diffuse term, and a roughness-indexed
- *        reflection for the specular one.
+ * @file    environmentImport.ts
+ * @brief   A Radiance `.hdr` panorama becomes irradiance SH and a roughness-indexed RGBM reflection atlas.
  *
- *        Both are precomputed here rather than at load: the convolutions are the
- *        expensive part and the answer never changes, so the product carries it.
- *        The diffuse half becomes nine spherical-harmonic coefficients — no texture
- *        at all — and the specular half one ordinary RGBA8 image, so nothing
- *        downstream learns a cube map or a float format.
+ * The convolutions are precomputed at import, and the output is nine coefficients and one RGBA8
+ * image, so nothing downstream needs a cube map or a float format.
  */
 import { shBasis, evalIrradianceSH, panoramaDirection, samplePanorama, octDecode, octEncode,
          projectIrradianceSH, atlasLayout, encodeRgbm, decodeRgbm, prefilterOctahedral as prefilterOctahedralAtlas,
@@ -20,83 +16,66 @@ export { samplePanorama, octDecode, octEncode, projectIrradianceSH, atlasLayout,
 import { encodeRgbaPng } from './png';
 
 
-/** The `.esenv` document. `specular` is filled in by the importer, which is what
- *  knows the atlas' project path. */
+/** The `.esenv` document. The importer fills `specular`, since it knows the atlas' project path. */
 export interface EnvironmentAssetData {
     version: number;
-    /** Nine RGB coefficients, already divided by π: evaluating them at N gives the
-     *  value that multiplies albedo directly, the way `ambient` does. */
+    /** Nine RGB coefficients, already divided by π, so they multiply albedo directly as `ambient` does. */
     irradiance: number[];
     /** The octahedral mip atlas, named as a sibling of this document. */
     specular: string;
     /** Edge length of mip 0's octahedral face, in texels. */
     faceSize: number;
-    /** How many mips the atlas holds; mip i is prefiltered for roughness i/(mipCount-1). */
+    /** Mip i is prefiltered for roughness i/(mipCount-1). */
     mipCount: number;
     /** The RGBM decode range: `(rgb*a)^2 * maxRange` is the stored radiance. */
     maxRange: number;
-    /** Octahedral pyramids standing side by side in that atlas. Absent is one —
-     *  a sky. A scene BAKE writes several, column 0 the sky and the rest a
-     *  reflection probe each. */
+    /** Pyramids side by side in the atlas; absent is one (a sky). A scene bake writes column 0 the sky,
+     *  then one per reflection probe. */
     columns?: number;
-    /** The panorama itself, for drawing the sky: equirectangular, row 0 up, RGBM
-     *  under the same `maxRange`. Absent draws the sky from the atlas' mip 0. */
+    /** Equirectangular panorama for drawing the sky, row 0 up, RGBM under `maxRange`. Absent draws the
+     *  sky from the atlas' mip 0. */
     sky?: string;
-    /** The sun, when the panorama has one: what a directional light following the
-     *  environment casts. Absent for a sky with no compact source bright enough. */
+    /** What a directional light following the environment casts; absent without a compact bright source. */
     sun?: EnvironmentSun;
 }
 
-/** A panorama's sun, separated from its sky. */
 export interface EnvironmentSun {
     /** Toward the sun, in the panorama's frame, unit length. */
     direction: [number, number, number];
-    /** Its irradiance over π per channel: the unit `irradiance` is in, and what a
-     *  light's colour times intensity is. */
+    /** Irradiance over π per channel, the unit of `irradiance` and of a light's colour times intensity. */
     color: [number, number, number];
-    /** `irradiance` with the sun's texels filled from the sky around them — what
-     *  the environment lights with while a light casts the sun. */
+    /** `irradiance` with the sun's texels filled from the sky round them, for use while a light casts the sun. */
     skyIrradiance: number[];
 }
 
 export const ENVIRONMENT_FORMAT_VERSION = 1;
 export { ENV_IMAGE_FIELDS } from './environmentFormat';
 
-/** Mip 0's face size, and how many mips follow it. Five mips put roughness on a
- *  0.25 grid, which is finer than the prefilter's own error at the rough end. */
+/** Five mips put roughness on a 0.25 grid, finer than the prefilter's error at the rough end. */
 export const ENV_FACE_SIZE = 128;
 export const ENV_MIP_COUNT = 5;
-/** No mip goes below this. An octahedral face of a few texels is not a blurrier
- *  environment, it is a different one: the roughest lobe covers most of the
- *  sphere, and at 4 texels the SEAM is a quarter of what a sample can reach. */
+/** A face of a few texels is a different environment, not a blurrier one: at 4 texels the seam is a
+ *  quarter of what a sample reaches. */
 export const ENV_MIN_FACE = 8;
 
-/** How many mips `faceSize` supports without falling under {@link ENV_MIN_FACE}. */
 export function mipCountFor(faceSize: number, want = ENV_MIP_COUNT): number {
     return Math.max(1, Math.min(want, Math.floor(Math.log2(faceSize / ENV_MIN_FACE)) + 1));
 }
-/** The widest sky texture an import writes by default. The sky is looked at
- *  directly, so it keeps the source's resolution up to here. */
+/** Default widest sky texture; the sky is seen directly, so it keeps source resolution up to here. */
 export const ENV_SKY_MAX_WIDTH = 2048;
 
-/** The `.meta` settings every image an environment import writes carries: RGBM
- *  radiance, not a picture — sRGB would linearize what is already linear, and a
- *  block compressor would quantize the shared multiplier with the colour. */
+/** RGBM radiance: sRGB would linearize what is already linear, and block compression would quantize
+ *  the shared multiplier with the colour. */
 export const ENV_IMAGE_SETTINGS = { sRGB: false, compress: 'off', wrapMode: 'clamp' } as const;
 
-/** Radiance above this clips. Sky detail lives well below it; a sun disc does not,
- *  and is meant to survive as a bright blob rather than as its true thousands. */
+/** Radiance above this clips; a sun disc survives as a bright blob rather than its true thousands. */
 export const ENV_MAX_RANGE = 8;
 
 // =============================================================================
 // Radiance (.hdr) decode
 // =============================================================================
 
-/**
- * Decode a Radiance RGBE file. Both the flat and the adaptive-RLE scanline
- * encodings appear in the wild; a decoder that handles one silently produces
- * garbage for the other, so both are here.
- */
+/** Handles both the flat and the adaptive-RLE scanline encodings, which both occur in the wild. */
 export function decodeRadianceHdr(bytes: Uint8Array): Panorama {
     let at = 0;
     const line = (): string => {
@@ -120,8 +99,7 @@ export function decodeRadianceHdr(bytes: Uint8Array): Panorama {
         throw new Error(`unsupported Radiance format ${format}`);
     }
 
-    // Only the -Y +X orientation is produced by panorama tools; another one would
-    // arrive mirrored, which is worse than refused.
+    // Panorama tools write only -Y +X; another order would arrive mirrored, which is worse than refused.
     const resolution = /^-Y\s+(\d+)\s+\+X\s+(\d+)$/.exec(line().trim());
     if (!resolution) throw new Error('unsupported Radiance scanline order (want "-Y h +X w")');
     const height = Number(resolution[1]);
@@ -143,14 +121,13 @@ export function decodeRadianceHdr(bytes: Uint8Array): Panorama {
     return { width, height, rgb };
 }
 
-/** Read one scanline into `out` as RGBE quadruples; returns where it ended. */
+/** Returns the offset after the scanline. */
 function readScanline(bytes: Uint8Array, at: number, width: number, out: Uint8Array): number {
     const adaptive = width >= 8 && width < 32768
         && bytes[at] === 2 && bytes[at + 1] === 2
         && ((bytes[at + 2]! << 8) | bytes[at + 3]!) === width;
     if (!adaptive) {
-        // Flat RGBE. The old run marker is (1,1,1,count) — NOT an all-255 pixel,
-        // which is what a mid-grey encodes to and must stay.
+        // The legacy run marker is (1,1,1,count), not an all-255 pixel, which is a real colour.
         let x = 0;
         while (x < width) {
             const r = bytes[at]!, g = bytes[at + 1]!, b = bytes[at + 2]!, e = bytes[at + 3]!;
@@ -185,10 +162,6 @@ function readScanline(bytes: Uint8Array, at: number, width: number, out: Uint8Ar
 }
 
 // =============================================================================
-// Directions
-// =============================================================================
-
-// =============================================================================
 // Diffuse: nine coefficients
 // =============================================================================
 
@@ -198,17 +171,13 @@ export { shBasis, evalIrradianceSH };
 // Specular: one prefiltered octahedral atlas
 // =============================================================================
 
-/** Prefilter `env` into the octahedral mip atlas, as RGBA8 rows top-first (the SDK's, with the import's defaults). */
+/** The SDK's prefilter with the import's defaults; RGBA8 rows top-first. */
 export function prefilterOctahedral(env: Panorama, faceSize = ENV_FACE_SIZE, mipCount = ENV_MIP_COUNT,
                                     maxRange = ENV_MAX_RANGE): { width: number; height: number; rgba: Uint8Array } {
     return prefilterOctahedralAtlas(env, faceSize, mipCount, maxRange);
 }
 
-/**
- * The panorama as the sky texture, at most `maxWidth` wide: box-filtered down by
- * a whole factor where it is wider, so each texel is an average of whole source
- * texels rather than a point sample that skips some.
- */
+/** Box-filtered down by a whole factor to at most `maxWidth`, so no source texel is skipped. */
 export function encodeSkyPanorama(env: Panorama, maxWidth = ENV_SKY_MAX_WIDTH,
                                   maxRange = ENV_MAX_RANGE): {
     width: number; height: number; rgba: Uint8Array;
@@ -233,22 +202,17 @@ export function encodeSkyPanorama(env: Panorama, maxWidth = ENV_SKY_MAX_WIDTH,
     return { width, height, rgba };
 }
 
-/** Past this solid angle a bright region is a patch of sky, not a sun: the real
- *  disc is 7e-5 sr, and this leaves room for the halo a photograph gives it. */
+/** Past this a bright region is sky, not sun: the disc is 7e-5 sr, plus room for a photograph's halo. */
 const SUN_MAX_SOLID_ANGLE = 0.005;
-/** A texel belongs to the sun above this fraction of the brightest one... */
+/** A sun texel is above this fraction of the peak and above SUN_OVER_MEDIAN times the median. */
 const SUN_EDGE_OF_PEAK = 0.002;
-/** ...and above this many times the panorama's median, so a flat sky has none. */
 const SUN_OVER_MEDIAN = 20;
-/** The least share of the panorama's light a sun must carry to be worth a light. */
+/** Least share of the panorama's light a sun must carry to be worth a light. */
 const SUN_MIN_SHARE = 0.05;
 
 /**
- * Find the panorama's sun and take it out of the sky, or null when it has none.
- *
- * The region around the brightest texel, bright against both peak and sky: too
- * wide is a lit patch of sky, too faint a highlight. Its irradiance is summed, not
- * fitted, so the light replacing it gives what the texels gave.
+ * Takes the region round the brightest texel out of the sky as a sun, or returns null. Its irradiance
+ * is summed, not fitted, so the replacing light gives what the texels gave.
  */
 export function separateSun(env: Panorama): EnvironmentSun | null {
     const { width: W, height: H, rgb } = env;
@@ -310,8 +274,7 @@ export function separateSun(env: Panorama): EnvironmentSun | null {
     const length = Math.hypot(toward[0]!, toward[1]!, toward[2]!);
     if (!(length > 0)) return null;
 
-    // The hole is filled with the sky that rims it, so the coefficients keep the
-    // brightness around the sun and lose only the sun.
+    // Fill the hole with the rim's sky, so the coefficients lose only the sun.
     const ring = [0, 0, 0];
     let rim = 0;
     for (const i of region) {
@@ -338,44 +301,38 @@ export function separateSun(env: Panorama): EnvironmentSun | null {
     };
 }
 
-/** What an import measured about itself — the numbers an author weighs quality against. */
+/** Numbers an author weighs quality against. */
 export interface EnvironmentImportReport {
     sourceWidth: number;
     sourceHeight: number;
-    /** Mip 0's face edge, in texels, and how many mips follow it. */
     faceSize: number;
     mipCount: number;
-    /** The sky texture's size; 0 when none was written. */
+    /** 0 when no sky texture was written. */
     skyWidth: number;
     skyHeight: number;
     atlasBytes: number;
     skyBytes: number;
-    /** The radiance the RGBM encoding tops out at. */
     maxRange: number;
-    /** The share of source texels with a channel above {@link maxRange}: what the sky and the
-     *  reflections clip, which a diffuse term (summed from the unclipped source) does not. */
+    /** Share of source texels above {@link maxRange}: what sky and reflections clip, and the diffuse
+     *  term, summed from the unclipped source, does not. */
     clippedFraction: number;
-    /** The brightest channel in the source, so a clip can be told apart from a dim exposure. */
+    /** Brightest source channel, so a clip can be told apart from a dim exposure. */
     peak: number;
 }
 
-/** Everything a panorama becomes, less the reference the caller has to resolve. */
 export interface ImportedEnvironment {
-    /** `<stem>_env.png` — the octahedral atlas. */
+    /** `<stem>_env.png`. */
     atlasName: string;
     atlasBytes: Uint8Array;
-    /** `<stem>_sky.png` — the panorama the sky is drawn from; null when the import
-     *  was asked for none (`skyWidth: 0`). */
+    /** `<stem>_sky.png`; null for `skyWidth: 0`. */
     sky: { name: string; bytes: Uint8Array } | null;
-    /** The `.esenv` document, with `specular` still empty. */
+    /** `specular` still empty. */
     document: EnvironmentAssetData;
-    /** What the source says that this import had to reinterpret. */
     warnings: string[];
     report: EnvironmentImportReport;
 }
 
-/** The most an import is allowed to ask for: past these the memory and time are not a
- *  quality setting but a way to run out of both. */
+/** Past these, memory and time are not a quality setting but a way to run out of both. */
 export const ENV_MAX_FACE_SIZE = 1024;
 export const ENV_MAX_SKY_WIDTH = 8192;
 
@@ -385,17 +342,14 @@ export interface EnvironmentImportOptions {
     skyWidth?: number;
 }
 
-/** Turn a Radiance panorama into the assets a scene can reference. */
 export function importEnvironment(bytes: Uint8Array, stem: string,
                                   options: EnvironmentImportOptions = {}): ImportedEnvironment {
     return importEnvironmentFromPanorama(decodeRadianceHdr(bytes), stem, options);
 }
 
 /**
- * Turn a panorama in linear light into the assets a scene can reference.
- *
- * @param faceSize Mip 0's face size; smaller is faster and is what tests use.
- * @param skyWidth The sky texture's widest edge; 0 writes none.
+ * @param panorama In linear light.
+ * @param options  `skyWidth` 0 writes no sky texture.
  */
 export function importEnvironmentFromPanorama(panorama: Panorama, stem: string,
                                               options: EnvironmentImportOptions = {}): ImportedEnvironment {
@@ -411,8 +365,6 @@ export function importEnvironmentFromPanorama(panorama: Panorama, stem: string,
         skyWidth = ENV_MAX_SKY_WIDTH;
     }
     const mipCount = mipCountFor(faceSize, options.mipCount ?? ENV_MIP_COUNT);
-    // Equirectangular is 2:1 by construction. Another ratio still bakes, but the
-    // sphere it wraps onto is not the one the file draws — said, not guessed at.
     if (Math.abs(panorama.width - panorama.height * 2) > 1) {
         warnings.push(`the panorama is ${panorama.width}x${panorama.height}, not the 2:1 an`
             + ' equirectangular projection is; it was wrapped as if it were');

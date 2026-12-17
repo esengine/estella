@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  musicPicture.ts — a piece of music drawn for whoever cannot hear it: every note as a bar, when it sounds
- *        across and how high it is up, in its instrument's colour.
+ * @file    musicPicture.ts
+ * @brief   A piece of music drawn for whoever cannot hear it: every note as a bar by time and pitch, in its instrument's colour.
  *
- *        What a spectrum shows of music is a smear; what is wrong with a piece is nearly always in its notes, and those
- *        can be drawn exactly. Two lines in one octave lie on top of each other, a bar with nothing in it is a gap, a
- *        bass that never moves is a flat line, and a part that is too full is a block of colour.
+ * A spectrum of music is a smear, while what is wrong with a piece is nearly always in its notes, which draw exactly.
  */
 import type { RenderedMusic } from './musicRender';
 
@@ -14,9 +12,8 @@ export interface MusicPicture {
     width: number;
     height: number;
     rgba: Uint8Array;
-    /** Which colour each instrument is drawn in. */
     colours: Record<string, string>;
-    /** The lowest and highest note of the part of the picture where pitch is up, 60 being middle C. */
+    /** MIDI range of the pitched area, 60 being middle C. */
     low: number;
     high: number;
 }
@@ -26,7 +23,7 @@ const PALETTE: [string, number, number, number][] = [
     ['yellow', 240, 220, 90], ['cyan', 90, 225, 225], ['red', 255, 95, 95], ['violet', 180, 140, 255],
 ];
 
-/** The loudness over time on top, the notes by pitch under it, and a row for each instrument that has no pitch. */
+/** Loudness on top, notes by pitch under it, and a row per unpitched instrument. */
 export function musicPicture(music: RenderedMusic): MusicPicture {
     const names = Object.keys(music.instruments);
     const bars = Math.max(1, Math.round(music.seconds / music.barSeconds));
@@ -49,8 +46,7 @@ export function musicPicture(music: RenderedMusic): MusicPicture {
     };
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) put(x, y, y < waveH ? 22 : 10, y < waveH ? 24 : 10, y < waveH ? 30 : 16);
 
-    // Loudness: each column from the quietest to the loudest sample it covers.
-    // The bars only: what a piece that ends rings on by is past the right edge.
+    // The bars only: the ring-out after the last bar is past the right edge.
     const frames = Math.min(music.channels[0]!.length, Math.round(music.seconds * music.rate));
     for (let x = 0; x < width; x++) {
         const [from, to] = [Math.floor((x / width) * frames), Math.floor(((x + 1) / width) * frames)];
@@ -59,14 +55,14 @@ export function musicPicture(music: RenderedMusic): MusicPicture {
         for (let y = Math.round((waveH - 2) * (1 - top)); y < waveH - 1; y++) put(x, y, 120, 214, 255);
     }
 
-    // The rows of the white keys' C, and the black keys darker, as on a keyboard laid on its side.
+    // C rows marked and black-key rows darker, as on a keyboard on its side.
     for (let midi = low; midi <= high; midi++) {
         const y = waveH + (high - midi) * row;
         const black = [1, 3, 6, 8, 10].includes(((midi % 12) + 12) % 12);
         if (black) for (let dy = 0; dy < row; dy++) for (let x = 0; x < width; x++) put(x, y + dy, 0, 0, 0, 0.35);
         if (midi % 12 === 0) for (let x = 0; x < width; x++) put(x, y + row - 1, 255, 255, 255, 0.22);
     }
-    // Every bar, and brighter where a part of the song begins.
+    // Bar lines, brighter where a song part begins.
     const starts = new Set(music.parts.map((p) => Math.round(p.at / music.barSeconds)));
     for (let b = 0; b <= bars; b++) {
         const x = Math.min(width - 1, Math.round((b * music.barSeconds / music.seconds) * width));
@@ -83,12 +79,11 @@ export function musicPicture(music: RenderedMusic): MusicPicture {
         const [top, tall] = e.midi !== null
             ? [waveH + (high - e.midi) * row, row - (row > 3 ? 1 : 0)]
             : [waveH + rollH + gap + drums.indexOf(e.instrument) * drumRow + 2, drumRow - 4];
-        // A drum is drawn as short as it is, not as long as its step.
+        // A drum is drawn short, not as long as its step.
         const end = e.midi !== null ? x1 : x0 + 3;
         for (let y = top; y < top + tall; y++) for (let x = x0; x < end && x < width; x++) put(x, y, r, g, b, strength);
-        // The front of a note is bright, so two of one pitch in a row are seen as two.
+        // A bright front, so two notes of one pitch in a row read as two.
         for (let y = top; y < top + tall; y++) put(x0, y, 255, 255, 255, 0.55);
-        // A note outside the key has a white line over it.
         if (e.outside) for (let x = x0; x < end && x < width; x++) put(x, top, 255, 255, 255, 0.9);
     }
     for (let x = 0; x < width; x++) put(x, waveH, 90, 96, 110);

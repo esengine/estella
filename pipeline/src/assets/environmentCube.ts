@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Six square images → the panorama an environment import takes.
+ * @file    environmentCube.ts
+ * @brief   Six skybox faces resampled into the equirectangular panorama an environment import takes.
  *
- * A skybox set is the other common way artists hand over a sky. The engine loads no
- * cube map, so the six faces are resampled into one equirectangular panorama and
- * then go through the same import as a `.hdr`: one atlas, nine coefficients, and a
- * sky drawn from the panorama.
- *
- * Each face is read as a viewer standing inside the box sees it — facing +Z, right
- * is -X, which is also how `panoramaDirection` reads a panorama — so a face with
- * text on it shows the text unmirrored. A set authored with another convention is
- * fixed per face with `rotate` and `flip`, never by editing the images.
+ * Faces are read as seen from inside the box (facing +Z, right is -X, as `panoramaDirection` reads a
+ * panorama). Another convention is fixed per face with `rotate` and `flip`, not by editing the images.
  */
 import type { Panorama } from './environmentImport';
 import { SRGB_TO_LINEAR } from './ldrPanorama';
@@ -19,12 +13,10 @@ import { SRGB_TO_LINEAR } from './ldrPanorama';
 export const CUBE_FACE_NAMES = ['px', 'nx', 'py', 'ny', 'pz', 'nz'] as const;
 export type CubeFaceName = typeof CUBE_FACE_NAMES[number];
 
-/** The axis each face looks along, for messages an author reads. */
 export const CUBE_FACE_LABELS: Record<CubeFaceName, string> = {
     px: '+X', nx: '-X', py: '+Y', ny: '-Y', pz: '+Z', nz: '-Z',
 };
 
-/** The widest face an import takes: six of them at this size are 6 x 4096² x 4 bytes. */
 export const CUBE_MAX_FACE = 4096;
 
 export interface CubeFace {
@@ -32,15 +24,14 @@ export interface CubeFace {
     height: number;
     /** RGBA8, row 0 = top. */
     rgba: Uint8Array;
-    /** Turn the image clockwise by this many degrees. Default 0. */
+    /** Clockwise degrees. */
     rotate?: 0 | 90 | 180 | 270;
-    /** Mirror the image left to right, before it is turned. */
+    /** Mirror left to right, before the rotation. */
     flip?: boolean;
 }
 
 export type CubeFaceSet = Partial<Record<CubeFaceName, CubeFace>>;
 
-/** A face set that cannot be imported, naming the face it is about when it has one. */
 export class CubeImportError extends Error {
     constructor(message: string, readonly face?: CubeFaceName) {
         super(message);
@@ -48,8 +39,7 @@ export class CubeImportError extends Error {
     }
 }
 
-/** Check a set is six matching squares. Never fills a face in: a black face would
- *  import cleanly and light the scene wrongly. */
+/** Never fills a missing face in: a black face would import cleanly and light the scene wrongly. */
 export function validateCubeFaces(faces: CubeFaceSet): void {
     const missing = CUBE_FACE_NAMES.filter((n) => !faces[n]);
     if (missing.length > 0) {
@@ -76,8 +66,7 @@ export function validateCubeFaces(faces: CubeFaceSet): void {
     }
 }
 
-/** A direction → the face it leaves through and where on it, in [0, 1]² of the face as
- *  seen from inside, before any rotate or flip. */
+/** Face coordinates are in [0, 1]² as seen from inside, before any rotate or flip. */
 function faceOf(x: number, y: number, z: number): { face: CubeFaceName; a: number; b: number } {
     const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
     let face: CubeFaceName, sc: number, tc: number, ma: number;
@@ -118,8 +107,7 @@ function faceOf(x: number, y: number, z: number): { face: CubeFaceName; a: numbe
     return { face, a: (sc / ma + 1) / 2, b: (tc / ma + 1) / 2 };
 }
 
-/** Where the displayed point (a, b) sits in the source image, once the face's own
- *  rotate and flip are undone. */
+/** Undoes the face's rotate and flip. */
 function sourcePoint(face: CubeFace, a: number, b: number): [number, number] {
     let x: number, y: number;
     switch (face.rotate ?? 0) {
@@ -132,11 +120,8 @@ function sourcePoint(face: CubeFace, a: number, b: number): [number, number] {
 }
 
 /**
- * Resample six faces into a linear equirectangular panorama, 4n by 2n for faces of n.
- *
- * @param colorSpace How the 8-bit faces are encoded. `srgb` is what a PNG or JPEG is,
- *        and is linearized; this is a low-dynamic-range source, so nothing here
- *        brightens it past 1 — a sun in a JPEG is as bright as white.
+ * A linear panorama 4n by 2n for faces of n. Nothing is brightened past 1: a sun in a
+ * JPEG is as bright as white.
  */
 export function cubeFacesToPanorama(faces: CubeFaceSet, colorSpace: 'srgb' | 'linear' = 'srgb'): Panorama {
     validateCubeFaces(faces);
@@ -173,30 +158,22 @@ export function cubeFacesToPanorama(faces: CubeFaceSet, colorSpace: 'srgb' | 'li
     return { width, height, rgb };
 }
 
-/** The version of the `.escube` document. */
 export const CUBE_SOURCE_VERSION = 1;
 
 /**
- * An environment's source made of six images — the `.escube` file, a sibling of `.hdr` as a
- * source: importing it produces the same `.esenv`, atlas and sky. The images are named, not
- * embedded, so replacing one is a re-import, and what the author chose about each face
- * (its turn, its mirroring) is part of the source rather than of a dialog's memory.
+ * The `.escube` source, imported like a `.hdr`. Images are named, not embedded, so each face's
+ * rotate and flip live in the source and replacing an image is a re-import.
  */
 export interface CubeSourceDocument {
     version: typeof CUBE_SOURCE_VERSION;
-    /** How the images are encoded. PNG and JPEG are sRGB, the default. */
+    /** Default sRGB, as PNG and JPEG are. */
     colorSpace?: 'srgb' | 'linear';
     faces: Partial<Record<CubeFaceName, { file: string; rotate?: 0 | 90 | 180 | 270; flip?: boolean }>>;
-    /**
-     * Instead of six faces, one equirectangular picture (PNG or JPEG). The source is then a
-     * low-dynamic-range panorama: it needs a colour space chosen, and it is not a recovered
-     * HDR — nothing in it is brighter than white. `faces` is empty beside it.
-     */
+    /** One LDR equirectangular PNG or JPEG instead of six faces; `faces` is then empty. */
     panorama?: { file: string };
 }
 
-/** Read a `.escube` document, refusing what it cannot mean. A face left out is allowed here:
- *  an unfinished set is a document, and the import names what is missing. */
+/** A missing face is allowed here: an unfinished set is a document, and the import names what is missing. */
 export function parseCubeSource(raw: unknown): CubeSourceDocument {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
         throw new CubeImportError('a cube source is a JSON object');

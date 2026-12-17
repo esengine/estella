@@ -1,20 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelExpand.ts — a model source's names, sums and repeats, turned into the plain steps the build runs.
+ * @file  modelExpand.ts
+ * @brief A model source's names, sums and repeats, turned into the plain steps the build runs.
  *
- *        A model is the steps that build it, and a shape with ten fronds was ten times the steps: the numbers that make a
- *        frond were written out for each, so making every frond a little longer was ten edits. Three things take that away,
- *        and none of them is a programming language:
- *
- *          * `params` names numbers once: `{ "length": 1.9 }`.
- *          * A value written `"=length * 0.4"` is a sum over those names (modelExpr.ts).
- *          * `{ "op": "repeat", "over": [ ...rows ], "steps": [ ... ] }` runs its steps once for each row, the row's fields
- *            being names inside it; `count` in place of `over` runs them that many times. `{ "op": "let", ... }` names a
- *            value for the steps that follow it.
- *
- *        What comes out is a source of plain steps with plain numbers, which is what everything downstream reads. What
- *        is saved, and what an edit changes, is the source as written.
+ * `params` names numbers once, a value written `"=length * 0.4"` is a sum over them (modelExpr.ts), `repeat` runs its steps
+ * once per row of `over` (or `count` times) with the row's fields as names, and `let` names a value for the steps after it.
+ * What comes out is plain steps with plain numbers; what is saved and edited is the source as written.
  */
 import { evaluate, type ExprScope, type ExprValue } from './modelExpr';
 

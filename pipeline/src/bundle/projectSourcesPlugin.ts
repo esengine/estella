@@ -2,22 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    projectSourcesPlugin.ts
- * @brief   What a bundle changes in the project's own sources so a compiled
- *          system and its interpreted twin compute the same thing.
+ * @brief   Rewrites the project's compiled sources so a compiled system and its interpreted twin agree.
  *
- * @details Two rewrites, each matching a promise the compiler makes:
- *          - `Math.sin` / `Math.cos` become the engine's `exact.sin` / `exact.cos`.
- *            ECMAScript leaves their last bits to the host, and the compiled
- *            code computes the engine's (EngineFacts `exact.replacesMath`), so
- *            the interpreted code computes the same function. Every bundle of
- *            the project does it, the editor's Play included, so a game behaves
- *            alike in the editor and in a package.
- *          - With `moduleState`, a module's shareable top-level `let`s gain the
- *            accessors a compiled system reads them through (compiler
- *            `moduleStateOfText`, the same answer the compiler lowered against).
- *
- *          The sources are the compiler's: `.ts` under `src/`. Nothing else is
- *          touched — not the engine, not a package.
+ * `Math.sin` / `Math.cos` become the engine's `exact` ones, which compiled code uses (ECMAScript leaves the last
+ * bits to the host). With `moduleState`, shareable top-level `let`s gain the accessors compiled systems read them
+ * through. Only the compiler's sources are touched.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -40,9 +29,8 @@ export function moduleStateAccessors(state: ModuleState): string {
 }
 
 /**
- * `text` with every `Math.sin` and `Math.cos` reading the engine's instead, or
- * null when it has none. Found on the syntax tree, so a string or a comment
- * that spells one is left as it is.
+ * `text` with every `Math.sin` and `Math.cos` reading the engine's instead, or null when it has none.
+ * Found on the syntax tree, so strings and comments are left alone.
  */
 export function exactTrig(file: string, text: string): string | null {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true);
@@ -61,7 +49,6 @@ export function exactTrig(file: string, text: string): string | null {
     return `${out}\n;import { exact as ${EXACT} } from 'esengine';\n`;
 }
 
-/** esbuild plugin over the sources the compiler reads, under the project `root`. */
 export function projectSourcesPlugin(root: string, opts: { moduleState?: boolean } = {}): Plugin {
     const compiled = new Set(compiledSources(root).map((f) => path.resolve(f)));
     return {

@@ -30,9 +30,8 @@ export interface PlayableOptimizationReport {
 }
 
 /**
- * The bytes `JSON.stringify` writes for a `key -> data URL` map, worked out from the payload sizes alone. The page carries
- * every asset as one such JSON object, so its size is a fixed part plus this; measuring it by building the object (a base64
- * copy of every asset) for each candidate encoding made the search cost the whole package once per candidate.
+ * The bytes `JSON.stringify` writes for a `key -> data URL` map, computed from payload sizes alone so measuring
+ * does not build a base64 copy of every asset.
  */
 export function playableAssetsJsonBytes(payloads: ReadonlyMap<string, PlayablePayload>): number {
   if (payloads.size === 0) return 2;
@@ -64,8 +63,7 @@ async function webp(bin: string, png: Uint8Array, quality: 'lossless' | 90 | 80)
   const dir = await mkdtemp(path.join(tempRoot, 'estella-playable-webp-'));
   try {
     const file = path.join(dir, 'texture.webp');
-    // The WebP muxer must seek to finalize alpha chunks and RIFF length. Its
-    // pipe output can decode in ffmpeg but is rejected by browsers.
+    // The WebP muxer must seek to finalize alpha chunks and the RIFF length; its pipe output is rejected by browsers.
     await new Promise<void>((resolve, reject) => {
       const child = spawn(bin, ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-frames:v', '1',
         '-c:v', 'libwebp', '-lossless', quality === 'lossless' ? '1' : '0', '-quality',
@@ -94,10 +92,8 @@ async function webp(bin: string, png: Uint8Array, quality: 'lossless' | 90 | 80)
 }
 
 /**
- * A playable's PNGs in the WebP encoding the person chose, and nothing else: no size budget picks an encoding or lowers
- * one. Font pages, nearest-filtered art and non-colour data keep every sample, so they take lossless whatever was
- * chosen; a PNG WebP cannot carry faithfully (a colour profile, gamma, animation, 16-bit samples) stays PNG, and so does
- * one WebP would make larger. The report is what was done and how the package stands against its budget.
+ * A playable's PNGs in the WebP encoding the person chose; no size budget picks or lowers it. Assets that must keep
+ * every sample take lossless; a PNG WebP cannot carry faithfully, or one WebP would make larger, stays PNG.
  */
 export async function optimizePlayableAssets(opts: {
   root: string;
@@ -126,7 +122,6 @@ export async function optimizePlayableAssets(opts: {
   }
   for (const asset of encoder ? images : []) {
     const settings = readTextureCookSettings(asset.importer, 'playable');
-    // A texture whose Import Settings say not to compress it is shipped as authored.
     if (settings.compress === 'off') continue;
     if (!canReencodePng(asset.data)) {
       opts.warnings.push(`${asset.path}: kept PNG, as WebP cannot carry its colour profile, gamma, animation or sample depth.`);

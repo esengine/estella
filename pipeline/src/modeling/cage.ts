@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** Indexed control surfaces. A loop refers only to this step's vertices, even after an earlier step changes size. */
+/**
+ * @file  cage.ts
+ * @brief Indexed control surfaces. A loop refers only to this step's vertices, even after an earlier step changes size.
+ */
 import { append, MAX_FACES, type Placed } from './modelOps';
 import { faceArea, type PolyMesh, type Vec3 } from './polyMesh';
 

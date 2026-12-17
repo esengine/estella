@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    tightOutline.ts
- * @brief   The few-sided convex outline a sprite is drawn as instead of its whole rectangle, so the clear corners of its
- *          picture are not shaded: every texel with any alpha lies inside it, with a margin for filtering.
+ * @brief   A few-sided convex outline a sprite draws instead of its rectangle, so clear corners are not shaded.
  */
 
-/** What the outline is worked out with. */
 export interface TightOutlineOptions {
-    /** The most corners the outline may have. */
     readonly maxVertices?: number;
     /** Texels of clear margin kept round what is drawn, for filtering and smaller mips (a mip spreads alpha out by its texel). */
     readonly margin?: number;

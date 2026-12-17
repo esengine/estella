@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  landBake.ts — runs a land source's steps over a grid of heights, and measures what came of them.
+ * @file  landBake.ts
+ * @brief Runs a land source's steps over a height grid and reports what came of them.
  *
- * Heights are world units on a square grid, row 0 the least z. Each step changes them in place and says how far it raised and
- * lowered the ground; rivers, roads and lakes also leave where they are (a line with heights, a level), which is what a scene
- * puts water and road surfaces on, and how far every sample is from the nearest of each, which is what layers and maps are
- * laid by. Nothing here knows an engine: it is arithmetic, so a test or a tool can run it anywhere.
+ * Heights are world units on a square grid, row 0 the least z. Rivers, roads and lakes also leave their lines and
+ * distance fields, which layers and maps are laid by. Engine-free arithmetic, so tests and tools can run it anywhere.
  */
 import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
 import { growGrid, rockHardness, type Strata, landSnow, landHollow, landHorizon, landRivers, landSky, landWater, shrinkGrid, wearLand, workSide, type LandHorizon } from './landDrainage';
@@ -48,21 +47,19 @@ export interface LandReport {
     sea: number | null;
     /** Shares of the ground (above the sea) by how steep it is: walkable under 25 degrees, steep to 45, cliff beyond. */
     slopes: { walkable: number; steep: number; cliff: number };
-    /** The share of the ground (above the sea) that is creased: where it bends by more than 25 degrees from one sample to the next. Round country has almost none outside its cliffs. */
+    /** The share of the ground (above the sea) that bends by more than 25 degrees from one sample to the next. */
     creased: number;
     steps: { index: number; op: string; id?: string; raised: number; lowered: number }[];
     rivers: BakedRiver[];
     roads: BakedRoad[];
     lakes: BakedLake[];
     layers: { name: string; cover: number }[];
-    /** How many of each stand there are. */
     stands: { name: string; count: number }[];
-    /** How many of each plant that is placed one by one stand. */
     groves: { plant: string; count: number }[];
     warnings: string[];
 }
 
-/** A kind of plant placed one by one: where each stands, five numbers a plant (x, y, z in the world, its turn in radians, its size). */
+/** Individually placed plants of one kind; `places` holds five numbers each: world x, y, z, turn (radians), size. */
 export interface BakedGrove { plant: string; places: number[] }
 
 export interface StandPlace { model: number; x: number; y: number; z: number; scale: number; turn: number; lean: number; leanToward: number }
@@ -94,7 +91,7 @@ export interface BakedLand {
      * and north. North-east is what is left: eight times what the occlusion's red hides, less the other seven.
      */
     horizon: Uint8Array | null;
-    /** What stands on the land, each place in the world: where its foot is, which model, how large, turned (degrees about upright) and leant (a unit axis in the ground and degrees about it). */
+    /** Stands in world places: foot, model, scale, turn (degrees about upright) and lean (degrees about a ground axis). */
     stands: BakedStand[];
     /** The plants that are placed one by one (those with `lods`), a grove for each. */
     groves: BakedGrove[];
@@ -108,8 +105,8 @@ export interface BakedLand {
 }
 
 /**
- * What a land's erosion did, read as `where` reads it: `eroded` and `deposited` each 0 to 1, 1 at about the twentieth of the
- * ground that was cut (or filled) most, so the same reading picks out the worn rock of a big land and of a small one.
+ * What a land's erosion did, as `where` reads it: `eroded` and `deposited` 0 to 1, reaching 1 at the 95th percentile of
+ * cut (or fill), so the reading is independent of the land's size.
  */
 export function landWorked(shaped: Float32Array): { eroded: Float32Array; deposited: Float32Array } {
     const cuts: number[] = [], fills: number[] = [];
@@ -125,7 +122,7 @@ export function landWorked(shaped: Float32Array): { eroded: Float32Array; deposi
     return { eroded, deposited };
 }
 
-/** The most samples a side `erode` lets its rain fall on: the grid a land is shaped at, so raising its resolution leaves its gullies where they were. */
+/** The largest grid `erode` runs on, so raising a land's resolution leaves its gullies where they were. */
 const ERODE_SIDE = 513;
 
 // ---- noise ---------------------------------------------------------------------
@@ -167,15 +164,13 @@ function slopeNoise(x: number, z: number, seed: number): [number, number, number
     ];
 }
 /**
- * Fractal noise, 0 to 1, as ground that water has run over: each finer fold is laid thinner where the broader ones already stand
- * steep, by `worn` (0..1), so a slope runs cleaner from crest to foot than the crests and the flats lie. Each fold
- * is turned against the one before, so none lines up with the grid.
+ * Fractal noise, 0 to 1, as water-worn ground: each finer octave is damped where the broader ones are already steep, by
+ * `worn` (0..1), so slopes run cleaner than crests and flats. Each octave is rotated so none lines up with the grid.
  */
 export function wornNoise(x: number, z: number, seed: number, octaves: number, worn: number): number {
     let sum = 0, amp = 0.5, norm = 0, gx = 0, gz = 0, cos = 1, sin = 0, px = x, pz = z, freq = 1;
     for (let i = 0; i < octaves; i++) {
         const [n, dx, dz] = slopeNoise(px, pz, seed + i * 17);
-        // A fold is held off by the slope of those broader than it, in the land's own frame and at its own scale: the broadest is whole.
         sum += (amp * n) / (1 + worn * WORN_HOLD * (gx * gx + gz * gz));
         gx += amp * freq * (dx * cos + dz * sin); gz += amp * freq * (dz * cos - dx * sin);
         norm += amp;
@@ -185,12 +180,11 @@ export function wornNoise(x: number, z: number, seed: number, octaves: number, w
     }
     return clamp(0.5 + (0.5 * sum) / norm, 0, 1);
 }
-/** How hard a slope holds the finer folds off it when `worn` is 1. */
+/** How strongly slope damps finer octaves when `worn` is 1. */
 const WORN_HOLD = 1.6;
 /**
- * Fractal crests, 0 to 1: each fold is creased into a crest of its own before it is added, and a finer one stands only where the
- * one before it already stands high, so a range breaks into sharp spurs while its hollows stay smooth. `ridged` creases the sum
- * once and rounds off everything finer.
+ * Fractal crests, 0 to 1: each octave is creased into a crest, and a finer one stands only where the one before stands
+ * high, so a range breaks into sharp spurs while its hollows stay smooth.
  */
 export function cragNoise(x: number, z: number, seed: number, octaves: number): number {
     let sum = 0, amp = 0.5, norm = 0, held = 1, px = x, pz = z;
@@ -217,10 +211,9 @@ function lineOf(points: readonly (readonly number[])[]): Line {
     return { xs, zs, at, length: at[points.length - 1]! };
 }
 /**
- * A line's points with more put between them, on a curve that passes through every one (Catmull-Rom): a river or a road written as
- * six points bends as water and feet do, where the six joined by straight runs cut a valley with corners. A stretch shorter than
- * `keep` is left straight, so two points set close together to make a fall stay a fall. Every value a point carries beside its
- * place (its height, its width) is carried along evenly between the points it lay between; `undefined` stays undefined.
+ * A line resampled on a Catmull-Rom curve through its points, so a river or road bends instead of cornering. A stretch
+ * shorter than `keep` stays straight, so two close points keep a fall. Extra values (height, width) are interpolated
+ * linearly; `undefined` stays undefined.
  */
 function rounded<T extends readonly (number | undefined)[]>(points: readonly T[], keep: number, stride: number): (number | undefined)[][] {
     if (points.length < 3) return points.map((p) => [...p]);
@@ -272,12 +265,12 @@ class Grid {
     readonly h: Float32Array;
     readonly cellX: number;
     readonly cellZ: number;
-    /** How far each sample is from the nearest water's edge, road's edge, lake's shore and coast (inland positive); made when first written. */
+    /** Distance fields (see {@link BakedLand.fields}); allocated when first written. */
     riverD: Float32Array | null = null;
     roadD: Float32Array | null = null;
     lakeD: Float32Array | null = null;
     coastD: Float32Array | null = null;
-    /** The sea's height, where the land has one: where its water leaves. */
+    /** The sea's height, where the land has one; water drains out there. */
     sea = -Infinity;
     /** What the erosion steps have done to each sample so far (see {@link BakedLand.shaped}); made by the first of them. */
     shaped: Float32Array | null = null;
@@ -285,7 +278,7 @@ class Grid {
     snow: Float32Array | null = null;
     /** The beds of rock the last `wear` with `strata` cut through, and the seed they were laid by. */
     beds: { strata: Strata; seed: number } | null = null;
-    /** Counts the steps run: what is worked out from the heights (water, hollows, sky) is kept until they change. */
+    /** Bumped per step; fields derived from the heights (water, hollows, sky) are cached per stamp. */
     stamp = 0;
     private readonly made = new Map<string, { stamp: number; values: Float32Array }>();
     constructor(readonly n: number, readonly sx: number, readonly sz: number, readonly cx: number, readonly cz: number) {
@@ -295,7 +288,6 @@ class Grid {
     }
     x(i: number): number { return this.cx + (i / (this.n - 1) - 0.5) * this.sx; }
     z(j: number): number { return this.cz + (j / (this.n - 1) - 0.5) * this.sz; }
-    /** The index range that holds a world box, clamped to the grid. */
     box(x0: number, z0: number, x1: number, z1: number): [number, number, number, number] {
         const i0 = clamp(Math.floor((x0 - this.cx) / this.sx * (this.n - 1) + (this.n - 1) / 2), 0, this.n - 1);
         const i1 = clamp(Math.ceil((x1 - this.cx) / this.sx * (this.n - 1) + (this.n - 1) / 2), 0, this.n - 1);
@@ -303,7 +295,7 @@ class Grid {
         const j1 = clamp(Math.ceil((z1 - this.cz) / this.sz * (this.n - 1) + (this.n - 1) / 2), 0, this.n - 1);
         return [i0, j0, i1, j1];
     }
-    /** The ground at a world place, between samples. */
+    /** Bilinear ground height at a world place. */
     at(x: number, z: number): number {
         const fi = clamp((x - this.cx) / this.sx * (this.n - 1) + (this.n - 1) / 2, 0, this.n - 1.001);
         const fj = clamp((z - this.cz) / this.sz * (this.n - 1) + (this.n - 1) / 2, 0, this.n - 1.001);
@@ -324,7 +316,6 @@ class Grid {
         this.made.set(key, { stamp: this.stamp, values });
         return values;
     }
-    /** What erosion did at each sample, read as `eroded` and `deposited` read it. */
     worked(): { eroded: Float32Array; deposited: Float32Array } {
         const eroded = this.kept('eroded', () => landWorked(this.shaped ?? new Float32Array(this.n * this.n)).eroded);
         return { eroded, deposited: this.kept('deposited', () => landWorked(this.shaped ?? new Float32Array(this.n * this.n)).deposited) };
@@ -356,13 +347,13 @@ interface Saved { state: LandState; beds: Grid['beds']; rivers: BakedRiver[]; ro
 
 const stateOf = (g: Grid): LandState => ({ h: g.h, riverD: g.riverD, roadD: g.roadD, lakeD: g.lakeD, coastD: g.coastD, shaped: g.shaped, snow: g.snow });
 const save = (g: Grid, out: StepOut): Saved => ({ state: copyState(stateOf(g)), beds: g.beds, rivers: [...out.rivers], roads: [...out.roads], lakes: [...out.lakes] });
-/** Lays on the grid what a combined or a kept ground carries beside its heights. */
+/** Lays a saved or combined ground's fields (not heights) on the grid. */
 function lay(g: Grid, state: LandState): void {
     g.riverD = state.riverD; g.roadD = state.roadD; g.lakeD = state.lakeD; g.coastD = state.coastD;
     g.shaped = state.shaped;
     g.snow = state.snow;
 }
-/** Puts the grid where `from` was left; null, flat ground with nothing laid on it. */
+/** Restores the grid to `from`; null means flat ground with nothing laid on it. */
 function restore(g: Grid, out: StepOut, from: Saved | null): void {
     const state = from ? copyState(from.state) : { h: new Float32Array(g.n * g.n), riverD: null, roadD: null, lakeD: null, coastD: null, shaped: null, snow: null };
     g.h.set(state.h);
@@ -450,13 +441,13 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
     };
 }
 
-/** The least share of `slope * beyond` that {@link wallRise} gives a long way out: a cut's reach is sized by it, or its box shows as a rim. */
+/** The least share of `slope * beyond` that {@link wallRise} gives far out; a cut's reach is sized by it, or its box shows as a rim. */
 const WALL_LEAST = 0.6;
 
 /**
- * How far a valley wall rises `beyond` its floor at `slope` per unit, with the unevenness a wall has: a grain of about `grain`
- * across as deep as a quarter of the rise over a `grain` of run, never more, and a slower swell of a share of the whole rise. A rise of
- * `slope * beyond` times one noise of `grain` across would raise bumps of that size tens of units high a long way out.
+ * How far a valley wall rises `beyond` its floor at `slope` per unit, with unevenness: a fine grain capped at the rise over
+ * one `grain` of run, plus a slow swell proportional to the whole rise. Scaling the full rise by fine noise would raise
+ * huge bumps far out.
  */
 function wallRise(x: number, z: number, beyond: number, slope: number, grain: number, seed: number): number {
     const fine = landNoise(x / grain, z / grain, seed, 2) - 0.5, broad = landNoise(x / (grain * 12), z / (grain * 12), seed + 31, 2) - 0.5;
@@ -470,7 +461,7 @@ function reachBelow(line: Line, ys: ArrayLike<number>, widths: ArrayLike<number>
         const t = len2 > 0 ? clamp(((x - ax) * ex + (z - az) * ez) / len2, 0, 1) : 0;
         const foot = mix(ys[q]!, ys[q + 1]!, t) + lift;
         if (foot >= ground) continue;
-        // How near the reach has to be for its wall to pass under the ground, compared squared: this runs for every reach of every sample.
+        // Compared squared: this runs for every reach of every sample.
         const within = (ground - foot) / (slope * WALL_LEAST) + mix(widths[q]!, widths[q + 1]!, t) / 2 + shoulder;
         const dx = x - ax - ex * t, dz = z - az - ez * t;
         if (dx * dx + dz * dz < within * within) return true;
@@ -485,10 +476,11 @@ function ledged(h: number, step: number, hard: number, phase: number): number {
     return mix(h, (f + smooth(0.5 - half, 0.5 + half, fr) - phase) * step, hard);
 }
 
-/** The heights a line's points are said to have, filled in between by distance along it; `undefined` where none was said. */
+/** The heights a line's points are written with; `undefined` where none was written. */
 function saidHeights(path: readonly LinePoint[]): (number | undefined)[] {
     return path.map((p) => (p.length >= 3 ? p[2] : undefined)) as (number | undefined)[];
 }
+/** Fills heights between written ones by distance along the line. */
 function fillBetween(ys: (number | undefined)[], line: Line): number[] {
     const out = ys.slice() as number[];
     let last = -1;
@@ -501,9 +493,8 @@ function fillBetween(ys: (number | undefined)[], line: Line): number[] {
 }
 
 /**
- * A step's mask read once, from the ground as it stands before the step: read sample by sample while the step raised it, a
- * sample's slope was the one its neighbours had just been given, so where a step went followed the order the samples were made
- * in (dunes under `gentler` were hatched diagonally across every crest, a hill under it lost its flanks).
+ * A step's mask read once, from the ground before the step. Read while the step writes, a sample's slope would depend on
+ * which neighbours were already written, so the result would follow the scan order.
  */
 function settled(g: Grid, mask: Mask, conditional: boolean): Mask {
     if (!conditional) return mask;
@@ -625,7 +616,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'river': {
-            // Heights and widths are settled on the points as written; then the line is rounded through them.
+            // Heights are checked on the written points first, then the line is rounded through them.
             const written = lineOf(step.path);
             const given = saidHeights(step.path);
             if (given[0] === undefined) given[0] = g.at(written.xs[0]!, written.zs[0]!);
@@ -635,7 +626,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 given[end] = Math.min(g.at(written.xs[end]!, written.zs[end]!), before, source.sea ?? Infinity);
             }
             const settled = fillBetween(given, written);
-            // Said of the points as the author wrote them: the ones the curve adds are not theirs to mend.
+            // Reported against the author's point numbering, not the curve's.
             for (let i = 1; i < settled.length; i++) {
                 if (settled[i]! > settled[i - 1]! + 1e-6) throw new LandBuildError(`the river rises from ${settled[i - 1]!.toFixed(1)} to ${settled[i]!.toFixed(1)} at point ${i}: water runs down, so give heights that never rise`);
             }
@@ -676,17 +667,16 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 else if (edge <= bank) cut = mix(bed, Math.min(Math.max(h[k]!, alt + depth * 0.25), alt + depth * 0.9), smooth(0, bank, edge));
                 else {
                     const beyond = Math.max(0, edge - bank - plain);
-                    // A wall never rises less than WALL_LEAST of its slope (see {@link wallRise}), so ground under that for every
-                    // reach is not cut at all, and the unevenness, which is dear, is not worked out for it.
+                    // A wall never rises less than WALL_LEAST of its slope, so ground below that for every reach is never
+                    // cut and skips the costly unevenness.
                     if (alt + depth * 0.9 + valley * beyond * WALL_LEAST >= h[k]! && !reachBelow(line, ys, widths, x, z, h[k]!, depth * 0.9, bank + plain, Math.max(valley, 6))) {
                         const floor = mix(alt + depth * 0.7, h[k]!, smooth(bank, bank + plain + width, edge));
                         h[k] = mix(h[k]!, Math.max(h[k]!, Math.min(floor, alt + depth * 0.9)), m);
                         return;
                     }
                     let wall = alt + depth * 0.9 + wallRise(x, z, beyond, valley, width * 4, seed + 9);
-                    // Away from its own bank the wall is as low as ANY reach of the river allows, not only the nearest: under a fall the
-                    // lower reach's valley opens round the foot of it, so the headwall is a bowl about the plunge and not a ruled line
-                    // across the valley where the nearest reach changes.
+                    // Away from its bank the wall is as low as any reach allows, not only the nearest, so under a fall the
+                    // headwall is a bowl about the plunge rather than a line where the nearest reach changes.
                     const open = smooth(bank + plain, bank + plain + width * 3, edge);
                     if (open > 0) {
                         let lowest = wall;
@@ -694,8 +684,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                             const ax = line.xs[q]!, az = line.zs[q]!, ex = line.xs[q + 1]! - ax, ez = line.zs[q + 1]! - az, len2 = ex * ex + ez * ez;
                             const t = len2 > 0 ? clamp(((x - ax) * ex + (z - az) * ez) / len2, 0, 1) : 0;
                             const far = Math.hypot(x - ax - ex * t, z - az - ez * t) - mix(widths[q]!, widths[q + 1]!, t) / 2 - bank - plain;
-                            // Round a plunge the rock stands sheer: a reach that is not the nearest cuts its bowl far steeper than its own
-                            // valley's sides, or a fall would land on a slope half way down.
+                            // Other reaches cut far steeper than their own valley sides, or a fall would land on a slope half way down.
                             const foot = mix(ys[q]!, ys[q + 1]!, t) + depth * 0.9;
                             if (foot + Math.max(valley, 6) * Math.max(0, far) * WALL_LEAST >= lowest) continue;
                             const other = foot + wallRise(x, z, Math.max(0, far), Math.max(valley, 6), width * 4, seed + 9);
@@ -723,7 +712,6 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             const coarse = lineOf(bent as number[][]);
             const saidAt: (number | undefined)[] = bent.map((p) => p[2]);
             const ds = Math.max(g.cellX, step.width / 2);
-            // The way, a sample every `ds` along it, with the heights its points pin.
             const count = Math.max(2, Math.ceil(coarse.length / ds) + 1);
             const px = new Float64Array(count), pz = new Float64Array(count), ground = new Float64Array(count), y = new Float64Array(count);
             const pinned = new Uint8Array(count);
@@ -735,7 +723,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 px[s] = mix(coarse.xs[seg]!, coarse.xs[seg + 1]!, t); pz[s] = mix(coarse.zs[seg]!, coarse.zs[seg + 1]!, t);
                 ground[s] = g.at(px[s]!, pz[s]!);
             }
-            // Only a height the author wrote pins the way (those between were carried along the curve, and are not theirs), and its ends.
+            // Only author-written heights and the two ends pin the way; curve-interpolated heights do not.
             const wrote = new Set<string>(step.path.filter((p) => p.length >= 3).map((p) => `${p[0]},${p[1]}`));
             for (let p = 0; p < bent.length; p++) {
                 const s = Math.round(coarse.at[p]! / coarse.length * (count - 1));
@@ -743,9 +731,8 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 else if (p === 0 || p === bent.length - 1) { y[s] = ground[s]!; pinned[s] = 1; }
             }
             const step1 = coarse.length / (count - 1), grade = Math.max(step.grade ?? 0.18, 0.005);
-            // Between each two pinned heights the way follows the ground eased along it, held to what the grade allows: no further from
-            // either pin than the run to it can climb, and no stretch steeper than the grade. Where the pins are further apart in
-            // height than the run between them can climb, it is a straight ramp, as steep as it must be, and the reply says so.
+            // Between pins the way follows the smoothed ground, clamped so no stretch exceeds the grade. Pins too far apart in
+            // height for the grade get a straight ramp, and the report says it is unreachable.
             const most = grade * step1;
             const pins: number[] = [];
             for (let s = 0; s < count; s++) if (pinned[s]) pins.push(s);
@@ -837,9 +824,8 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 if (m <= 0) return;
                 const cx = Math.floor(x / cell), cz = Math.floor(z / cell);
                 let top = 0;
-                // One pillar's height here: a sheer shaft with a top that is level (or canted), shoulders stepping out below it, a foot of fallen rock.
-                // Where two shapes meet (a shoulder and its shaft, a pillar and its splinter) the higher wins, and the inside corner between
-                // them is filled a little: a crease there, on a grid, is a row of teeth.
+                // A pillar: a sheer shaft with a level (or canted) top, stepped shoulders and a foot of fallen rock. Where shapes meet the
+                // higher wins and the inside corner is filled slightly (`join`), since a crease on a grid reads as a row of teeth.
                 const fill = 3 * g.cellX;
                 const join = (a: number, b: number, k: number): number => Math.max(a, b) + (k > 1e-9 ? Math.max(k - Math.abs(a - b), 0) ** 2 / (4 * k) : 0);
                 const stand = (px: number, pz: number, radius: number, tall: number, key: number): number => {
@@ -850,7 +836,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                     if (u > 4.2) return 0;
                     const lean = hash(key, 11, seed + 8) * Math.PI * 2;
                     const cant = 1 + tilt * 0.22 * clamp(((x - px) * Math.cos(lean) + (z - pz) * Math.sin(lean)) / radius, -1, 1);
-                    // A face is as sheer as the grid can carry: three samples from its brow to its foot at the least, or it is a saw.
+                    // At least three samples from brow to foot, or the face aliases into a saw.
                     const band = Math.max(0.2, 3 * g.cellX / radius);
                     let shape = smooth(1 + band * 0.6, 1 - band * 0.4, u) * (0.95 + 0.05 * smooth(1, 0, u)) * cant;
                     let out = 1;
@@ -914,9 +900,8 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'smooth': {
-            // A blur as wide as the radius asked, by three runs of a box along each axis (which is very nearly a bell): what is
-            // narrower than the radius is rounded off, and what is broader keeps its shape. The mask is read from the ground as it
-            // stood, so "gentler than 40 degrees" means the slopes that were, not the ones the blur is making.
+            // Three box passes per axis approximate a Gaussian of the asked radius. The mask is read from the ground before the blur,
+            // so slope conditions refer to the original slopes.
             const passes = clamp(Math.round(step.passes ?? 1), 1, 16);
             const reachX = Math.max(1, Math.round((step.radius ?? g.cellX * 3) / g.cellX / 2)), reachZ = Math.max(1, Math.round((step.radius ?? g.cellZ * 3) / g.cellZ / 2));
             const may = new Float32Array(n * n), from = new Float32Array(n * n), to = new Float32Array(n * n), original = new Float32Array(n * n);
@@ -932,8 +917,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                     }
                 }
             };
-            // Where it applies fades in over the same width, or the line between ground that was rounded and ground that was not
-            // would be a new crease of its own, all the way round every cliff.
+            // The mask is blurred over the same width, or the boundary of the smoothed area would become a new crease.
             if (step.where) {
                 from.set(may);
                 for (let box = 0; box < 3; box++) { run(from, to, 1, reachX * 2); run(to, from, n, reachZ * 2); }
@@ -948,14 +932,14 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'erode': {
-            // Rain is counted in drops a sample and a drop runs forty samples, so on a finer grid the same rain wears far less
-            // ground. A land larger than the grid it is shaped on is worn on that grid, and what was cut is laid over the whole.
+            // Rain is counted per sample and a drop runs forty samples, so a finer grid would wear far less. A larger land is worn
+            // on the ERODE_SIDE grid and the cut is upsampled onto the whole.
             const side = n > ERODE_SIDE && !step.fine ? workSide(n, ERODE_SIDE) : n, ground = side === n ? h : shrinkGrid(h, n, side);
             let lo = Infinity, hi = -Infinity;
             for (const v of ground) { if (v < lo) lo = v; if (v > hi) hi = v; }
             const span = Math.max(hi - lo, 1e-6), data = new Float32Array(side * side);
             for (let k = 0; k < data.length; k++) data[k] = (ground[k]! - lo) / span;
-            // On a finer grid a drop runs as far in world units as one on the 513 grid does, and more of them fall.
+            // With `fine`, drops run as far in world units as on the 513 grid, and more of them fall.
             const finer = Math.max((side - 1) / (ERODE_SIDE - 1), 1);
             const rain = {
                 amount: clamp(step.amount, 0, 4), seed, sizeX: g.sx, sizeZ: g.sz, height: span,
@@ -1031,12 +1015,12 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'crumble': {
-            // Thermal erosion: in each round every sample steeper than its angle toward a lower neighbour sheds part of the excess
-            // to the neighbours it stands over, in proportion to how far over each it stands. Ground is moved, never made or lost.
+            // Thermal erosion: a sample steeper than its angle sheds part of the excess to the lower neighbours, in proportion to
+            // each excess. Mass is conserved.
             const rounds = Math.round(clamp(step.amount ?? 1, 0, 4) * 150);
             if (rounds === 0) return;
             const base = Math.tan((clamp(step.angle, 5, 85) * Math.PI) / 180);
-            // Hard and soft rock in patches a sixtieth of the land across, and a finer grain: a face holds here and gives there.
+            // Hard and soft rock in patches a sixtieth of the land across, so a face holds here and gives there.
             const most = new Float32Array(n * n);
             each(whole, (_i, _j, k, x, z) => {
                 const patch = landNoise(x / (Math.max(g.sx, g.sz) / 60), z / (Math.max(g.sx, g.sz) / 60), seed, 3);
@@ -1071,9 +1055,8 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'talus': {
-            // The gentlest ground that is nowhere steeper than the angle: half way between the highest such ground that lies under
-            // what is there (the cliff cut back) and the lowest that lies over it (its foot filled), each found in two sweeps over the
-            // grid, the way a distance is. What a pile of rock does: the top of a face comes down and gathers at its foot.
+            // Halfway between the highest angle-limited ground under the terrain (cliff cut back) and the lowest over it (foot
+            // filled), each found by forward/backward sweeps like a distance transform.
             const most = Math.tan((clamp(step.angle, 1, 89) * Math.PI) / 180), passes = clamp(Math.round(step.passes ?? 2), 1, 8);
             const dx = most * g.cellX, dz = most * g.cellZ, dd = most * Math.hypot(g.cellX, g.cellZ);
             const under = new Float32Array(n * n), over = new Float32Array(n * n);
@@ -1114,7 +1097,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                     const many = line.xs.length > 1;
                     const t = many ? clamp((along - line.at[seg]!) / Math.max(line.at[seg + 1]! - line.at[seg]!, 1e-9), 0, 1) : 0;
                     const cx = many ? mix(line.xs[seg]!, line.xs[seg + 1]!, t) : line.xs[0]!, cz = many ? mix(line.zs[seg]!, line.zs[seg + 1]!, t) : line.zs[0]!;
-                    // A stroke moves the ground by `by` at its middle once it has passed: a place under it takes about four dabs.
+                    // Dabs are a quarter radius apart, so a place takes about four: the full stroke moves the middle by `by`.
                     const per = dabs === 1 ? 1 : 0.25;
                     each(g.box(cx - stroke.radius, cz - stroke.radius, cx + stroke.radius, cz + stroke.radius), (i, j, k, x, z) => {
                         const w = smooth(stroke.radius, stroke.radius * (1 - soft), Math.hypot(x - cx, z - cz)) * mask(i, j);
@@ -1133,10 +1116,10 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'stream': {
-            // Water finds its own way: from where it rises, always to the lowest ground a stride away, and where a hollow holds
-            // it, toward the nearest ground lower than it stands on, which its bed is then cut through to.
+            // From `from`, water steps to the lowest ground a stride away; in a hollow it heads for the nearest lower ground and
+            // the bed is cut through to it.
             if (!step.from) {
-                // No rising place said: every bed the land's own water makes that gathers enough is a river, the longest first.
+                // No source: every drainage bed that gathers enough water becomes a river, longest first.
                 const least = (1 / 65536) * 65536 ** clamp(step.wetter ?? 0.7, 0.3, 1), most = clamp(Math.round(step.most ?? 8), 1, 32);
                 const found = landRivers(h, n, g.cellX, g.cellZ, source.sea ?? -Infinity, least, most, Math.max(8, (step.width * 20) / g.cellX)), f = (n - 1) / (found.side - 1);
                 if (found.rivers.length === 0) { out.warnings.push(`step ${index} (stream) found no bed that gathers that much water: lower \`wetter\`, or \`wear\` the land first so its water runs together`); return; }
@@ -1144,7 +1127,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 const levels: number[][] = [];
                 found.rivers.forEach((river, q) => {
                     const place = (c: number): [number, number] => [g.x((c % found.side) * f), g.z(Math.floor(c / found.side) * f)];
-                    // Water runs at the ground it was found on and never rises: a rim it meets it is cut through, as a stream's is.
+                    // The level follows the ground but never rises; a rim is cut through.
                     const level: number[] = [];
                     let low = Infinity;
                     for (const c of river.cells) { const [x, z] = place(c); low = Math.min(low - 1e-3, g.at(x, z)); level.push(low); }
@@ -1202,7 +1185,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 const len = Math.hypot(bx - x, bz - z) || 1;
                 heading = [(bx - x) / len, (bz - z) / len];
                 x = bx; z = bz; run += len;
-                // Past the edge there is no ground to read: the water leaves at the height it had.
+                // Past the edge there is no ground: keep the current level.
                 level = Math.min(level - 1e-4 * len, Number.isFinite(bh) ? bh : Infinity);
                 const done = !inside(x, z) || level <= sea || reached(x, z);
                 if (done || guard % 3 === 2) path.push([x, z, done ? Math.max(level, sea - 0.01) : level, step.width + (step.grow ?? 0) * run]);
@@ -1246,7 +1229,7 @@ function layWeights(g: Grid, layers: readonly LandLayer[], range: number): { wei
             const k = j * g.n + i, a = index === 0 && !layer.where ? 1 : mask(i, j) * amount;
             if (a <= 0) continue;
             w[k] = a;
-            // Laid over what is there: every layer before it gives way by as much.
+            // Each earlier layer gives way by the new layer's weight.
             for (const name of order) { const under = weights.get(name)!; under[k] = under[k]! * (1 - a); }
         }
         weights.set(layer.name, w);
@@ -1255,30 +1238,29 @@ function layWeights(g: Grid, layers: readonly LandLayer[], range: number): { wei
     return { weights, order };
 }
 
-/** The heightmap pictures a source's steps name, for whoever runs it to read first. */
+/** The heightmap pictures a source's steps name, which the caller reads before baking. */
 export function landPictures(source: LandSource): string[] {
     return [...new Set(source.steps.flatMap((s) => (s.op === 'image' ? [s.file] : [])))];
 }
 
 /**
- * Runs a source. Throws {@link LandBuildError}, naming the step, when one cannot run. `inputs` are the pictures its `image` steps name;
- * `onStep` hears each step as it starts, for whoever is waiting on a long one.
+ * Runs a source in world units. Throws {@link LandBuildError}, naming the step, when one cannot run. `inputs` are the pictures
+ * its `image` steps name; `onStep` reports each step as it starts.
  */
 export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPicture>>, onStep?: (index: number, total: number, op: string) => void): BakedLand {
-    // Worked from in world units, whatever unit it was written in.
     const source = landInWorldUnits(validateLandSource(raw));
     const n = source.resolution, center = source.center ?? [0, 0];
     const g = new Grid(n, source.size[0], source.size[1], center[0], center[1]);
     if (source.sea !== undefined) g.sea = source.sea;
     const out: StepOut = { rivers: [], roads: [], lakes: [], warnings: [], saved: new Map(), ...(inputs ? { inputs } : {}) };
-    // Only the grounds a later step names are kept: a grid each.
+    // Only grounds a later step names are saved, since each costs a grid.
     const named = new Set([...source.steps.flatMap(landInputsOf), ...(source.output !== undefined ? [source.output] : [])]);
     const steps: LandReport['steps'] = [];
     const before = new Float32Array(n * n);
     let range = 1;
     source.steps.forEach((step, index) => {
         onStep?.(index, source.steps.length, step.op);
-        // A step works on the ground its input left: the one before it unless it says otherwise.
+        // A step works on its `input`'s ground, by default the previous step's.
         if (step.input !== undefined && !(index > 0 && step.input === source.steps[index - 1]!.id)) {
             restore(g, out, step.input === null ? null : out.saved.get(step.input)!);
             let lo = Infinity, hi = -Infinity;
@@ -1316,7 +1298,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     g.stamp++;
     let min = Infinity, max = -Infinity;
     for (const v of g.h) { if (v < min) min = v; if (v > max) max = v; }
-    // How steep the ground is, of what stands above the sea.
+    // Slope shares of the ground above the sea, sampled every other sample.
     let walk = 0, steep = 0, cliff = 0, creases = 0;
     for (let j = 0; j < n; j += 2) for (let i = 0; i < n; i += 2) {
         if (source.sea !== undefined && g.h[j * n + i]! < source.sea) continue;
@@ -1340,7 +1322,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) w[j * n + i] = mask(i, j) * amount;
         return { name: map.name, values: pack(w) };
     });
-    // What stands on it: a place in every cell the mask lets one stand in, and the places written by hand.
+    // Stands: one per cell the mask allows, plus hand-written places.
     const stands: BakedStand[] = (source.stands ?? []).map((stand: LandStand) => {
         const seed = Math.round(stand.seed ?? 1) * 7919 + 13, clear = clamp(stand.clearings ?? 0, 0, 1);
         const [lo, hi] = stand.scale ?? [1, 1], sink = stand.sink ?? 0, lean = clamp(stand.lean ?? 0, 0, 45);
@@ -1348,7 +1330,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         const mask = maskOf(g, stand.where, max - min, laidLayers.weights);
         const index = (x: number, z: number): [number, number] => [
             clamp(Math.round((x - g.cx) / g.sx * (n - 1) + (n - 1) / 2), 0, n - 1), clamp(Math.round((z - g.cz) / g.sz * (n - 1) + (n - 1) / 2), 0, n - 1)];
-        // The lowest ground under its foot: it stands in a slope, not on the high corner of one.
+        // The lowest ground under its foot, so it sits into a slope rather than on its high corner.
         const ground = (x: number, z: number, reach: number): number => {
             let low = g.at(x, z);
             if (reach > 0) for (let a = 0; a < 8; a++) low = Math.min(low, g.at(x + Math.cos(a * Math.PI / 4) * reach, z + Math.sin(a * Math.PI / 4) * reach));
@@ -1379,7 +1361,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         (stand.at ?? []).forEach((p, at) => { if (p.length >= 2) put(p[0]!, p[1]!, 100000 + at, p[2], p[3]); });
         return { name: stand.name, models: stand.models.map((m) => ({ mesh: m.mesh, ...(m.material ? { material: m.material } : {}), ...(m.texture ? { texture: m.texture } : {}) })), collide: stand.collide !== false, places };
     });
-    // The plants placed one by one: `count` tries to a cell, each kept as often as its map is white there, on ground level enough to grow it.
+    // Groves: `count` tries per cell, each kept with its map's weight as probability, on ground level enough (`minUp`).
     const groves: BakedGrove[] = (source.plants ?? []).filter((plant) => plant.mesh && plant.lods?.length).map((plant) => {
         const values = maps.find((map) => map.name === plant.map)?.values;
         const places: number[] = [];
@@ -1412,7 +1394,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         if (stand.places.length === 0) out.warnings.push(`stand "${stand.name}" stands nowhere: its \`where\` matches no ground, or its \`clearings\` leave none`);
         if (stand.places.length > 4000) out.warnings.push(`stand "${stand.name}" is ${stand.places.length} models, each an entity of its own: past a few thousand, scatter them as a Foliage or a PlacedFoliage instead`);
     }
-    // The wash: each tint over those before it, its colour kept linear until it is written.
+    // Tints layer in order, blended in linear colour and encoded to sRGB at the end.
     let tint: Uint8Array | null = null;
     if (source.tints?.length) {
         const rgb = new Float32Array(n * n * 3), laid = new Float32Array(n * n);
@@ -1421,7 +1403,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
             for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
                 const k = j * n + i, a = mask(i, j) * amount;
                 if (a <= 0) continue;
-                // The first colour laid on a place is that colour whole: there is nothing under it to mix with.
+                // The first colour laid on a place is taken whole; there is nothing under it to mix with.
                 const under = laid[k]! > 0 ? 1 : 0;
                 for (let c = 0; c < 3; c++) rgb[k * 3 + c] = mix(under ? rgb[k * 3 + c]! : t.color[c]!, t.color[c]!, a);
                 laid[k] = laid[k]! + a * (1 - laid[k]!);
@@ -1439,9 +1421,8 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         const { side, ways } = g.horizon();
         occlusion = new Uint8Array(m * m * 4);
         horizonRest = new Uint8Array(m * m * 4);
-        // The height grid includes both endpoints. The terrain samples the maps
-        // at texel centres, halfway between vertices. Project those centres
-        // straight onto the horizon grid, even when it was computed at lower resolution.
+        // The terrain samples maps at texel centres, halfway between height vertices; project those centres onto the
+        // horizon grid, which may be coarser.
         const base = new Uint32Array(m), fraction = new Float32Array(m);
         for (let i = 0; i < m; i++) {
             const at = (i + 0.5) * (side - 1) / m;
@@ -1469,19 +1450,16 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
                     if (value < 255) canRaise++;
                     if (value > 0) canLower++;
                 }
-                // tnHorizon recovers north-east from eight times the stored mean
-                // minus the other seven bytes. Make that mean exact, sharing the
-                // rounding cost across bearings instead of putting it all on one.
+                // tnHorizon recovers north-east as eight times the stored mean minus the other seven bytes, so the mean must
+                // be exact; the rounding is spread across bearings instead of landing on one.
                 let delta = Math.round(sum / 8) * 8 - sum;
-                // If too many values are at a limit, use the adjacent mean so
-                // each byte still moves by at most one, even on a lone ridge.
+                // With too many bytes at a limit, use the adjacent mean so each byte still moves by at most one.
                 if (delta > canRaise) delta -= 8;
                 else if (-delta > canLower) delta += 8;
                 occlusion[o] = 255 - (sum + delta) / 8;
                 const direction = delta > 0 ? 1 : -1;
                 for (let left = Math.abs(delta); left > 0; left--) {
-                    // Prefer the least expensive rounding change, using open
-                    // bearings only when the nonzero bearings cannot carry it.
+                    // Cheapest rounding change first; zero bearings only when nonzero ones cannot carry it.
                     let best = -1, score = -Infinity;
                     // Break ties around the ridge, not a fixed compass direction.
                     for (let step = 0; step < 8; step++) {
@@ -1526,10 +1504,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     };
 }
 
-/**
- * How sharply the ground bends at a sample, in degrees: the most its slope turns across it, along x or along z. A smooth hill is a
- * degree or two, a crease between two facets is the angle between them.
- */
+/** How sharply the ground bends at a sample, in degrees: the larger slope change across it along x or z. */
 export function landBend(h: Float32Array, n: number, cellX: number, cellZ: number, i: number, j: number): number {
     if (i < 1 || j < 1 || i > n - 2 || j > n - 2) return 0;
     const k = j * n + i, deg = 180 / Math.PI;
@@ -1538,7 +1513,7 @@ export function landBend(h: Float32Array, n: number, cellX: number, cellZ: numbe
     return Math.max(bx, bz) * deg;
 }
 
-/** The ground of a baked land at a world place, between samples. */
+/** Bilinear ground height of a baked land at a world place. */
 export function landHeightAt(land: BakedLand, x: number, z: number): number {
     const n = land.n;
     const fi = clamp((x - land.center[0]) / land.size[0] * (n - 1) + (n - 1) / 2, 0, n - 1.001);

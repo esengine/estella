@@ -1,18 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What the last build of this target weighed, so this one can say what moved.
+ * @file    sizeHistory.ts
+ * @brief   What the last build of a target weighed, per file, so the next can say what moved.
  *
- *        A total is not an answer: "the package grew 3MB" sends a developer
- *        hunting, while "these four files are new and this texture doubled" is the
- *        fix. So the whole per-file record is kept per platform, beside the
- *        project rather than inside the build — a shipped package has no business
- *        carrying the last one's measurements.
- *
- *        The record also carries the SETTINGS that decide size (compression,
- *        content addressing, minification). Comparing a compressed build against
- *        an uncompressed one otherwise reads as a regression nobody caused, which
- *        is the one way a comparison like this becomes noise.
+ * The record sits beside the project, not in the build, and carries the settings that decide size so a change of
+ * compression does not read as a content regression.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -21,10 +14,8 @@ import type { ExportPlatform } from '../project/platforms';
 import type { WebpImages } from '../project/format';
 
 /**
- * Build options that change what a package weighs WITHOUT changing what is in
- * it. A setting that ships different content belongs in the file diff, where a
- * developer can see which files moved; one that ships the same content packed
- * differently belongs here, or the next build reads it as a regression.
+ * Build options that change what a package weighs without changing what is in it. Settings that ship different
+ * content show up in the file diff instead.
  */
 export interface SizeSettings {
   contentAddressed?: boolean;
@@ -39,15 +30,12 @@ export interface SizeSettings {
   compressWasm?: boolean;
   engineSubpackage?: boolean;
   separateCdn?: boolean;
-  /** The export profile the build was made with, if any. */
   profile?: string;
 }
 
 /**
- * What each packaging setting does to a measurement: the {@link SizeSettings}
- * key recording it, `content` (the file diff is the honest answer), or `inert`.
- * Exhaustive over `ProjectPackaging` — three levers were recorded nowhere, so
- * flipping `compressWasm` moved 1.4MB and the report blamed content.
+ * What each packaging setting does to a measurement: the {@link SizeSettings} key recording it, `content` (the
+ * file diff shows it), or `inert`. Exhaustive over `ProjectPackaging`, so no size lever goes unrecorded.
  */
 export const PACKAGING_SIZE_ROLE: Readonly<Record<string, keyof SizeSettings | 'content' | 'inert'>> = {
     platform: 'inert',
@@ -80,7 +68,6 @@ export const PACKAGING_SIZE_ROLE: Readonly<Record<string, keyof SizeSettings | '
     remoteRoot: 'inert',
 };
 
-/** The settings this build ran with, out of everything the export was given. */
 export function sizeSettingsOf(opts: SizeSettings): SizeSettings {
     const keys: (keyof SizeSettings)[] = [
         'contentAddressed', 'compressTextures', 'compressAudio', 'atlasTextures', 'webpImages',
@@ -91,9 +78,8 @@ export function sizeSettingsOf(opts: SizeSettings): SizeSettings {
     return out as SizeSettings;
 }
 
-/** One build's measurement, as the history file stores it. */
 export interface SizeRecord {
-  /** ISO timestamp of the build that wrote it. */
+  /** ISO timestamp. */
   at: string;
   platform: ExportPlatform;
   settings: SizeSettings;
@@ -103,11 +89,10 @@ export interface SizeRecord {
   packageBytes: number;
   totalBytes: number;
   fileCount: number;
-  /** Every shipped file, not just the largest — this is what the next build diffs. */
+  /** Every shipped file, not just the largest: the next build diffs it. */
   files: BuildSizeEntry[];
 }
 
-/** One file that is new, gone, or a different size than last build. */
 export interface SizeChange {
   path: string;
   /** 0 when the file is gone. */
@@ -118,14 +103,10 @@ export interface SizeChange {
   why?: BuildSizeEntry['why'];
 }
 
-/** This build against the last one of the same platform. */
 export interface SizeComparison {
   /** When the build being compared against was made. */
   at: string;
-  /**
-   * Settings that differ between the two builds, by name. Non-empty means the
-   * numbers below are not comparing the same thing being built two ways.
-   */
+  /** Settings that differ between the two builds; non-empty means the numbers are not like for like. */
   settingsChanged: string[];
   initialDelta: number;
   packageDelta: number;
@@ -133,17 +114,14 @@ export interface SizeComparison {
   changes: SizeChange[];
 }
 
-/** How many changed files a comparison names. */
 export const MOST_CHANGED = 12;
 
 const RECORD_VERSION = 1;
 
-/** Where a platform's last measurement sits: beside the project, not in the build. */
 export function sizeRecordPath(projectRoot: string, platform: ExportPlatform): string {
   return path.join(projectRoot, '.esengine', 'build-size', `${platform}.json`);
 }
 
-/** The previous record, or null when this is the first build of this target. */
 export async function readSizeRecord(
   projectRoot: string, platform: ExportPlatform,
 ): Promise<SizeRecord | null> {
@@ -152,7 +130,7 @@ export async function readSizeRecord(
       { version?: number; record?: SizeRecord };
     return raw.version === RECORD_VERSION && raw.record ? raw.record : null;
   } catch {
-    return null;  // absent or unreadable — a first build, which compares to nothing
+    return null;  // Absent or unreadable: a first build.
   }
 }
 
@@ -164,7 +142,6 @@ export async function writeSizeRecord(
   await writeFile(file, JSON.stringify({ version: RECORD_VERSION, record }, null, 2) + '\n');
 }
 
-/** The record this build leaves for the next one. */
 export function recordOf(
   report: BuildSizeReport, platform: ExportPlatform, settings: SizeSettings, files: readonly BuildSizeEntry[],
   at = new Date().toISOString(),
@@ -181,13 +158,11 @@ export function recordOf(
   };
 }
 
-/** Which settings the two builds disagree on. */
 export function settingsDiff(before: SizeSettings, after: SizeSettings): string[] {
   const names = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof SizeSettings)[]);
   return [...names].filter((name) => (before[name] ?? false) !== (after[name] ?? false)).sort();
 }
 
-/** This build's files against the previous record's. Pure — the tests drive it. */
 export function compareSizes(previous: SizeRecord, current: SizeRecord): SizeComparison {
   const was = new Map(previous.files.map((f) => [f.path, f.bytes]));
   const changes: SizeChange[] = [];

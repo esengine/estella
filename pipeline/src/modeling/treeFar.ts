@@ -4,17 +4,10 @@
  * @file    treeFar.ts
  * @brief   A tree for the far distance: two cards crossed through its trunk and one laid across its crown, and the picture they show.
  *
- * @details A wood a kilometre off is thousands of trees a few pixels tall, and the cheapest mesh of each is still dozens of triangles
- *          with a crown that is one smooth body. Here the tree itself is drawn from the front, from the side and from above into one
- *          picture, its leaves cut out as the engine cuts them. Two upright cards crossed at the trunk show the first two, and a
- *          level card across the crown the third: twenty-six triangles with the tree's own outline, branches and sky between them,
- *          from along the ground and from the air.
- *
- *          The picture holds the tree's colours as its material would multiply them (the leaf's own green, the bark's grain), a little
- *          darker where the sky does not reach. A second picture holds which way the tree faces at every pixel, as a normal map in
- *          each card's own frame, so the scene's sun lights a crown on its sunward side and leaves the other in shade, as it does
- *          the tree the card stands for. An upright card is two faces back to back, each drawn from its own side: the tree seen
- *          from behind is the same picture, lit as its far side. The cards carry what the wind reads, so a far wood leans with the near one.
+ * The tree is drawn from the front, the side and above into one picture, leaves cut out as the engine cuts them: 26 triangles
+ * with the tree's own outline. The picture holds its colours as its material would multiply them, darker where the sky does not
+ * reach; a second holds a normal map in each card's frame, so the sun lights a crown's sunward side. An upright card is two
+ * faces back to back, and the cards carry what the wind reads.
  */
 import { cross, normalize, sub, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 

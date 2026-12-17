@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  canvasSurface.ts — how many pixels a page's game canvas draws, from the box the page gives it.
+ * @file    canvasSurface.ts
+ * @brief   Sizes the game canvas's drawing buffer from the box the page gives it.
  *
- * The drawing buffer has to be the canvas's own box times the device pixel ratio, or the browser stretches the
- * picture to fit. The page an export writes makes the canvas fill the window, so the window's size used to stand in
- * for it; a page that gives the canvas any other box (the editor's browser preview shaped to a target screen, a site
- * embedding the game in a column) then drew a squashed game.
+ * The buffer must be the canvas's own box times the device pixel ratio, not the window's size: a page that embeds the
+ * game in another box (a preview shaped to a target screen, a site column) would otherwise draw it squashed.
  */
 
-/** The drawing-buffer size for @p canvas: its laid-out box in device pixels, or the window's before it has a box. */
+/** The laid-out box in device pixels, or the window's before the canvas has a box. */
 export function canvasSurfaceSize(canvas: HTMLElement, win: Window = window): { width: number; height: number } {
   const dpr = win.devicePixelRatio || 1;
   const box = canvas.getBoundingClientRect();
@@ -18,10 +17,7 @@ export function canvasSurfaceSize(canvas: HTMLElement, win: Window = window): { 
   return { width: Math.max(1, Math.floor(width * dpr)), height: Math.max(1, Math.floor(height * dpr)) };
 }
 
-/**
- * Call @p resize whenever the canvas's box or the pixel ratio may have changed: the window resizing, and the canvas
- * resized by the page without the window moving. Answers the function that stops watching.
- */
+/** Calls @p resize whenever the canvas box or pixel ratio may have changed, window resize or not. Returns the stop function. */
 export function watchCanvasSurface(canvas: HTMLElement, resize: () => void, win: Window = window): () => void {
   win.addEventListener('resize', resize);
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;

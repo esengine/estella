@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelBake.ts — from polygons to the `.esmesh` a scene draws, and the report
- *        that says what came out.
+ * @file  modelBake.ts
+ * @brief From polygons to the `.esmesh` a scene draws, and the report that says what came out.
  *
- *        The report exists because the caller often cannot look: a model that says
- *        "2 open edges" or "this shell is inside out" gets fixed on the next call,
- *        where the same fault in a lit picture reads as a slightly odd shadow.
+ * The report exists because the caller often cannot look: "2 open edges" gets fixed on the next call, where the same
+ * fault in a lit picture reads as a slightly odd shadow.
  */
 import { CullMode, MATERIAL_FORMAT_VERSION } from 'esengine';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData, type MeshMorphTargets } from '../../../sdk/src/asset/meshFormat';
@@ -45,7 +44,6 @@ export interface ModelReport {
     /** Separate connected pieces. A building of a body and a roof that never share a vertex is two, and that is fine. */
     shells: number;
     bounds: { min: Vec3; max: Vec3; size: Vec3; center: Vec3 };
-    /** How many faces carry each tag. */
     tags: Record<string, number>;
     /** Edges with one face: a hole you can see into. */
     openEdges: number;
@@ -564,9 +562,9 @@ export function bakeModel(raw: unknown, onStep?: (index: number, total: number, 
         if (idle.length) warnings.push(`joint${idle.length > 1 ? 's' : ''} ${idle.join(', ')} move${idle.length > 1 ? '' : 's'} no vertex the most: too near another, or outside the surface`);
     }
 
-    // A decimate is the triangles its author means the model to have. A step after it that splits faces to carry its own detail (a
-    // patterned stain, a displace, a sculpt) takes them back without saying so: a rock decimated to 1100 came out at 214,534, and a
-    // field of them was gigabytes. Said once for each such step, against what the decimate before it left.
+    // A decimate is the triangles its author means the model to have. A later step that splits faces for its own detail
+    // (a patterned stain, a displace, a sculpt) silently takes them back, so each such step is reported once, against what
+    // the decimate before it left.
     let decimated: { label: string; triangles: number } | null = null;
     let was = 0;
     for (const s of steps) {

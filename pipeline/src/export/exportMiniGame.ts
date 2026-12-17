@@ -1,31 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Mini-game export pipeline (REARCH_EXPORT E2), shared by every vendor.
+ * @file  exportMiniGame.ts
+ * @brief Mini-game export shared by every vendor, in the shape `initWeChatRuntime` / `initMiniGameRuntime` consume.
  *
- *        Assembles a project into the exact shape the shipped runtime
- *        `initWeChatRuntime` / `initMiniGameRuntime` consumes — correct-by-
- *        construction against that contract (this sandbox has no mini-game
- *        devtools, so runtime correctness is validated by the user in devtools):
- *
- *          asset-manifest.json  AddressableManifest (groups.<g>.assets[uuid] = {path,…});
- *                               the resolver keys by uuid → path.
- *          scenes/<name>.json   the entry scene, refs as authored (`@uuid:` like the web package).
- *          game-bundle.js       esbuild CJS of [the vendor SDK (esengine aliased) +
- *                               project scripts + a boot()] — one esengine instance
- *                               so custom components/systems run.
- *          game.js              the MiniGame entry: require the wasm factory + boot.
- *          wasm/                the vendor engine runtime (WXWebAssembly glue).
- *          game.json / project.config.json   MiniGame config (per profile).
- *
- *        Everything vendor-specific — the config/entry files, the packaging
- *        suffix policy, the SDK entry + glue names, the es-target floor — is a
- *        field/hook on the passed `MiniGameExportProfile`. Adding Douyin is one
- *        profile, not a fork of this file.
- *
- *        Unlike web/desktop (which share the import-map web payload), mini-games
- *        have no import maps and a different module/asset model, so this is its
- *        own path. Pure Node (esbuild + fs) — IPC wiring is in main.ts.
+ * Writes asset-manifest.json, scenes/<name>.json, one CJS game-bundle.js (vendor SDK + project scripts + boot(), so
+ * there is one esengine instance), the entry, wasm/ and the vendor config. Everything vendor-specific is a field or
+ * hook on `MiniGameExportProfile`: a new vendor is one profile, not a fork of this file.
  */
 import { minifiesScripts } from './scriptMinify';
 import type { DebugChannelConfig, MiniGameSideModuleBinary } from 'esengine';
@@ -86,8 +67,7 @@ function enginePairIn(dirs: readonly string[], glueNames: readonly string[]) {
 }
 
 
-/** The icon's bytes, or null. A path that no longer exists is a warning: the
- *  package is still correct, it just carries the vendor profile's default. */
+/** A missing icon file is a warning: the package is still correct, with the vendor profile's default icon. */
 async function readAppIcon(root: string, rel: string | undefined, warnings: string[]): Promise<Uint8Array | null> {
   if (!rel) return null;
   const file = path.join(root, rel);
@@ -107,17 +87,13 @@ export interface ExportMiniGameResult {
   spineRuntimes?: SpineRuntimePlan['decisions'];
   /** @internal Why each asset is in the build; the size report consumes and drops it. */
   inclusion?: Record<string, Inclusion>;
-  /** What each subsystem costs inside `game-bundle.js`, largest first. The bundle
-   *  is the main package's biggest file once the engine binary can move out, and
-   *  a vendor's brotli path does not take `.js`, so this is where the remaining
-   *  room is. */
+  /** What each subsystem costs inside `game-bundle.js`, largest first. */
   bundleModules?: ModuleBytes[];
-  /** Project-relative subpackage roots — what is NOT on the main package's cap. */
+  /** Project-relative subpackage roots, which are not on the main package's cap. */
   subPackageRoots?: string[];
   /** The single file the vendor takes, when it takes one (a quick game's `.rpk`). */
   packageFile?: string;
-  /** Staged path → what that file weighed before this export packed it. A limit
-   *  is judged on packed bytes, so the report has no other way to know. */
+  /** Staged path to its size before this export packed it; limits are judged on packed bytes. */
   packedFrom?: Record<string, number>;
 }
 
@@ -132,37 +108,29 @@ interface CookManifest {
 const brotliPack = promisify(brotliCompressCb);
 
 
-/** What this export stages into `wasm/`, and the engine path the loader is told. */
+/**
+ * What this export stages, decided once and read by both the boot config and the copy loop, so what lands is what
+ * the loader is told. All paths are package-relative.
+ */
 interface RuntimeLayout {
-  /** Package-relative path the boot config hands the loader. */
   readonly enginePath: string;
-  /** Package-relative directory the runtime artifacts land in, as the generated
-   *  entry requires them (`./wasm/`) — one author for where they are and where
-   *  they are asked for. */
+  /** Where the generated entry requires the runtime artifacts from. */
   readonly runtimeDir: string;
-  /** Engine artifacts to stage: the name in `wasmDir` → the PACKAGE-RELATIVE path
-   *  it lands at, so a binary that moves into a 分包 is the same list with a
-   *  different path rather than a second staging rule. */
+  /** Name in `wasmDir` to staged path, so a binary moving into a 分包 is the same list with another path. */
   readonly files: ReadonlyArray<{ src: string; staged: string; brotli?: boolean }>;
   readonly engineSubpackage: string | null;
-  /** Where the script bundle lands, package-relative: in the engine's 分包 where the host runs a 分包's entry, else at the root. */
+  /** In the engine's 分包 where the host runs a 分包's entry, else at the root. */
   readonly bundlePath: string;
   readonly subpackages: Array<{ name: string; root: string }>;
   readonly sideModuleBinaries: Record<string, MiniGameSideModuleBinary>;
-  /** Suffix the side-module binaries landed under, for the boot config. */
+  /** Side modules compress with the engine; the runtime is told this suffix rather than spelling it. */
   readonly sideModuleSuffix: string;
 }
 
-/**
- * Decided ONCE, read by the boot config and the copy loop: what lands is what
- * the loader is told. The side modules compress with the engine — the mini-game
- * transport is TOLD the suffix (`sideModuleSuffix`) rather than spelling it.
- */
 const ENGINE_SUBPACKAGE = 'engine';
 const GAME_BUNDLE_FILE = 'game-bundle.js';
 
-/** What a compressed binary is called. The vendor's loader takes this path
- *  verbatim, so the package carries one binary per module, not two. */
+/** The vendor's loader takes this path verbatim, so the package carries one binary per module, not two. */
 const BROTLI_SUFFIX = '.wasm.br';
 
 function planRuntimeLayout(
@@ -181,9 +149,8 @@ function planRuntimeLayout(
   const engineSubpackage = opts.subpackage ? reserveName(ENGINE_SUBPACKAGE) : null;
   const engineBinary = engineGlueFile.replace(/\.js$/, '.wasm');
   const engineName = opts.brotli ? `${engineBinary}.br` : engineBinary;
-  // The binary moves, and the script bundle with it where the host runs a 分包's entry (that entry hands the bundle to
-  // the game's). The glue is `require`d by the entry, and a 分包's files are not requirable before the host has loaded
-  // it — so it stays beside game.js, which is where every engine that ships this keeps it.
+  // The binary moves, and the script bundle with it where the host runs a 分包's entry. The glue stays beside
+  // game.js: the entry `require`s it, and a 分包's files are not requirable before the host has loaded it.
   const engineDir = engineSubpackage ? `${opts.subpackageDir}/${engineSubpackage}` : 'wasm';
   const enginePath = `${engineDir}/${engineName}`;
   if (engineSubpackage) subpackages.push({ name: engineSubpackage, root: engineDir });
@@ -194,8 +161,8 @@ function planRuntimeLayout(
   ];
   const sideModuleBinaries: Record<string, MiniGameSideModuleBinary> = {};
   for (const { id, file } of sideModules) {
-    // Each optional binary can fit its own package and load when first acquired.
-    // Under wasm/ it is also pruned on a re-export that drops the module.
+    // Each optional binary gets its own package and loads when first acquired. Under wasm/ it is also
+    // pruned on a re-export that drops the module.
     const dir = opts.subpackage ? `wasm/${file}` : 'wasm';
     const staged = `${dir}/${file}${sideModuleSuffix}`;
     if (opts.subpackage) {
@@ -256,10 +223,8 @@ async function pruneEngineSubpackages(output: string, profile: MiniGameExportPro
 }
 
 /**
- * The vendor subPackage roots this package actually carries, read off the STAGED
- * paths: a root the package lacks fails the whole game at load ("root 不存在").
- * Only LAZY delivery is a 分包 — a group's name outlives its delivery, so a
- * project that once had one still carries the name of one.
+ * The vendor subpackage roots this package carries, read off the staged paths: a declared root the package lacks
+ * fails the whole game at load. Only lazy delivery is a 分包; a group's name outlives its delivery mode.
  */
 function subPackagesOf(
   entries: CookManifest['entries'],
@@ -279,10 +244,10 @@ function subPackagesOf(
   };
 }
 
-/** packOptions.include suffix rules for every custom extension the cook staged.
- *  Extensions the packer/fs handles without an entry (script + config it compiles
- *  itself) are excluded via `nativeSuffixes`; the rest get an include rule —
- *  mini-game packers deny fs reads of unlisted custom types (.skel/.atlas/.ktx2). */
+/**
+ * packOptions.include suffixes for every staged extension not in `nativeSuffixes`: mini-game packers deny fs reads
+ * of unlisted custom types (.skel/.atlas/.ktx2).
+ */
 function packIncludeSuffixes(entries: CookManifest['entries'], nativeSuffixes: ReadonlySet<string>): string[] {
   const suffixes = new Set<string>();
   for (const e of entries) {
@@ -292,9 +257,7 @@ function packIncludeSuffixes(entries: CookManifest['entries'], nativeSuffixes: R
   return [...suffixes].sort();
 }
 
-/** A needed module absent from the vendor wasm dir is a HARD error — the package
- *  would otherwise ship silently broken (same contract as the playable
- *  exporter's collectSideModules). */
+/** A needed module absent from the vendor wasm dir is an error: the package would otherwise ship silently broken. */
 async function scanSideModules(
   profile: MiniGameExportProfile,
   physicsUsage: PhysicsUsage,
@@ -307,9 +270,6 @@ async function scanSideModules(
   choices: Readonly<Record<string, ModuleChoice>>,
   onSpine: (plan: SpineRuntimePlan) => void,
 ): Promise<Array<{ id: string; file: string }>> {
-  // One decision for every target (resolveSpineRuntimes): a mini-game pays for
-  // each Spine runtime it carries, and fails to boot a skeleton whose runtime it
-  // dropped, so the project's per-runtime choice is applied here too.
   const { ids, spine } = await planSideModules({
     physicsUsage, cookEntries, stagedDir: absOut, forced, physics3dBackend, choices,
   });
@@ -339,50 +299,41 @@ async function scanSideModules(
 }
 
 /**
- * Export the open project as a mini-game for `profile`'s vendor into `outDir`.
- * `sdkDir` is the SDK dist dir the bundle aliases `esengine` to (the vendor
- * build, profile.sdkEntryFile); `wasmDir` the vendor engine runtime to copy.
+ * Exports the project as a mini-game for `profile`'s vendor. `sdkDir` is the vendor SDK dist the bundle aliases
+ * `esengine` to; `wasmDir` holds the vendor engine runtime.
  */
 export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   root: string;
   entryScene: string;
-  /** Every switchable scene to ship (name + project-relative path, entry
-   *  included) — discovered by exportGame. Absent: the entry scene only. */
+  /** Every switchable scene to ship, entry included. Absent: the entry scene only. */
   scenes?: ExportScene[];
   scriptsEntry?: string;
   sdkDir: string;
   wasmDir: string;
   engineWarning?: (engineBinary: string) => string | null;
-  /** WeChat: ship the engine built with EmscriptenGLX, from the `-glx` runtime
-   *  beside `wasmDir`; the side modules still come from `wasmDir`. */
+  /** WeChat: ship the EmscriptenGLX engine from the `-glx` runtime beside `wasmDir`; side modules still come from `wasmDir`. */
   engineGlx?: boolean;
   ident?: boolean;
   identMs?: number;
   loadingText?: string;
-  /** The project's own start screen, run by the entry before the engine. */
+  /** The project's own start screen, run before the engine. */
   bootScript?: string;
   outDir: string;
-  /** Where the runtime hosts live — sources in dev, a prebuilt tree in a packaged
-   *  editor. A built-in vendor's platform profile is resolved against it. */
+  /** Runtime hosts: sources in dev, a prebuilt tree in a packaged editor. Built-in platform profiles resolve here. */
   hostsDir: string;
-  /** The official `estella-plugin-*` packages the editor ships (`plugins/`);
-   *  a project's scripts resolve them from here. */
+  /** The official `estella-plugin-*` packages the editor ships; a project's scripts resolve them from here. */
   packagesDir: string;
   title?: string;
-  /** MiniGame appid (Project Settings) → project config. */
   appid?: string;
-  /** The project's version (ProjectManifest.version), for a host config that asks. */
   appVersion?: string;
-  /** The build ordinal, for a host that compares packages by it. Absent ⇒ 1. */
+  /** The build ordinal, for a host that compares packages by it. Absent means 1. */
   versionCode?: number;
-  /** The app icon, project-relative (packaging.icon). */
+  /** Project-relative. */
   appIcon?: string;
-  /** The project's signing key, for a vendor that takes a signed file. */
+  /** For a vendor that takes a signed file. */
   releaseKey?: RpkSigningKey;
-  /** Screen orientation (Project Settings) → game.json. */
   orientation?: 'portrait' | 'landscape';
-  /** The project's runtime settings, derived once by `runtimeConfigOf`; the
-   *  generated boot passes the packaged slice of them to the vendor runtime. */
+  /** The generated boot passes the packaged slice of these to the vendor runtime. */
   runtime?: RuntimeProjectConfig;
   minify?: boolean;
   minifyScripts?: boolean;
@@ -391,31 +342,22 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   debugChannel?: DebugChannelConfig | null;
   /** Overrides the project's own CDN root / persistence key (see `packagedHotUpdate`). */
   hotUpdate?: { remoteRoot?: string; persistUpdateKey?: string };
-  /**
-   * Where emcc is, for the systems a project marked `@compiled`
-   * (docs/REARCH_AOT.md). Absent ⇒ found from the environment; a project that
-   * promised nothing never needs one.
-   */
+  /** Where emcc is, for `@compiled` systems. Absent: found from the environment. */
   emcc?: string | null;
-  /** Whether this export compiles `@compiled` systems; see exportGame. */
   aotMode?: BuildMode;
-  /** Content-addressed asset filenames (<hash><ext>), on unless turned off: a remote
-   *  asset whose content changed must have a new URL, or a hot update and the CDN
-   *  serve the old bytes under it. */
+  /**
+   * Content-addressed asset filenames, on unless turned off: a remote asset whose content changed needs a new URL,
+   * or a hot update and the CDN serve the old bytes under it.
+   */
   contentAddressed?: boolean;
-  /** Encode raster textures to GPU-compressed KTX2 at cook time. */
   compressTextures?: boolean;
   compressAudio?: boolean;
-  /** Pack `<name>.atlas/` folder PNGs into atlas pages at cook time. */
   atlasTextures?: boolean;
-  /** The project's `packaging.compressWasm`; honoured only where the vendor can
-   *  load a `.wasm.br` (profile.wasmBrotli) — policy meeting capability. */
+  /** Honoured only where the vendor can load a `.wasm.br` (`profile.wasmBrotli`). */
   compressWasm?: boolean;
   /** Split runtime binaries into subpackages, with the core loaded at startup. */
   engineSubpackage?: boolean;
-  /** What the project says about its engine modules; see ProjectFeatures.modules. */
   features?: ProjectFeatures;
-  /** Per-target overrides laid over those. */
   modulesByPlatform?: ProjectPackaging['modulesByPlatform'];
   onProgress?: OnExportProgress;
 }): Promise<ExportMiniGameResult> {
@@ -425,11 +367,9 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   const warnings: string[] = [];
   const errors: string[] = [];
 
-  // 0. The generated entry unconditionally requires the engine glue, so a
-  //    missing vendor runtime cannot produce a runnable package — fail before
-  //    cooking. By its ACTUAL name in the wasm dir; see MINIGAME_ENGINE_GLUE.
-  // The GLX engine is WeChat's alone and keeps WeChat's name beside the engine WeChat exports (`…/quickgame` → `…/wechat-glx`,
-  // `wasm-quickgame` → `wasm-wechat-glx`); a runtime dir given with its own `-glx` beside it uses that.
+  // The generated entry always requires the engine glue, so a missing runtime fails before cooking. The GLX engine
+  // is WeChat's alone and keeps WeChat's name (`wasm-quickgame` → `wasm-wechat-glx`), unless the runtime dir has
+  // its own `-glx` sibling.
   const wasmBase = opts.wasmDir.replace(/[\\/]+$/, '');
   const glx = opts.engineGlx === true && profile.emscriptenGLX === true;
   const runtimeDirs = glx ? [...new Set([`${wasmBase}-glx`, `${wasmBase.replace(/quickgame$/, 'wechat')}-glx`])] : [opts.wasmDir];
@@ -440,8 +380,6 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     return { ok: false, platform: profile.id, outDir: absOut, included: 0, warnings, errors };
   }
   if (!primaryEngine) {
-    // The optional-module targets come off the profile, so the guidance names
-    // THIS vendor's builds rather than a hardcoded WeChat pair.
     const moduleTargets = [...new Set(Object.values(profile.sideModuleBuildTargets))];
     errors.push(
       `${profile.id} engine runtime pair not found in ${opts.wasmDir} — ` +
@@ -453,8 +391,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     return { ok: false, platform: profile.id, outDir: absOut, included: 0, warnings, errors };
   }
 
-  // ...and it has to be a build this host can load. The browser artifact throws
-  // `Unexpected token 'export'` at the entry's first line: a package that exports
+  // The browser artifact throws `Unexpected token 'export'` at the entry's first line: a package that exports
   // clean, installs, and never reaches a frame.
   const engineGlueFile = primaryEngine.glue;
   const gluePath = path.join(primaryEngine.dir, engineGlueFile);
@@ -469,26 +406,19 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   const createdOutput = await mkdir(absOut, { recursive: true });
   const previousAssets = await exportedAssetFiles(absOut);
 
-  // Every switchable scene ships; the exporter's caller (exportGame) discovers
-  // them from the project's scenes dir. Absent (tests / direct calls): entry only.
   const entryScene = normalizeScenePath(opts.entryScene);
   const scenes: ExportScene[] = opts.scenes?.map(scene => ({ ...scene, path: normalizeScenePath(scene.path) })) ?? [
     { name: path.posix.basename(entryScene).replace(/\.[^.]+$/, ''), path: entryScene },
   ];
   const sceneName = scenes.find(s => s.path === entryScene)?.name ?? scenes[0].name;
 
-  // 1. Cook reachable assets from every scene root (paths preserved) + the flat
-  //    manifest. KTX2 textures are fine here: the scan below sees the staged
-  //    .ktx2 files and ships the Basis transcoder side module with them.
+  // KTX2 is fine here: the side-module scan sees the staged .ktx2 files and ships the Basis transcoder with them.
   progress({ phase: 'Cooking assets' });
-  // `platform: profile.id` — the cook reads each texture's per-platform Import
-  // Settings under this key, so a vendor must cook against ITS OWN overrides.
   const cook = await cookAssets(opts.root, { entryScenes: scenes.map((s) => s.path), outDir: absOut, contentAddressed: opts.contentAddressed ?? true, compressTextures: opts.compressTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, transcodeVideo: true, platform: profile.id, textureDecoderBytes: textureDecoderBytes(opts.wasmDir), analyzeContent: true });
   warnings.push(...cook.warnings);
   for (const file of cook.failed) errors.push(`asset not packaged — ${file}`);
 
-  // 1a. Anything the packer will not upload ships as `<name>.<ext>.bin`. Scenes
-  //     have their own transform below (`<x>.esscene` → `scenes/<name>.json`).
+  // Anything the packer will not upload ships as `<name>.<ext>.bin`; scenes have their own transform.
   progress({ phase: 'Transforming scenes' });
   const needsRestage = (p: string): boolean => {
     if (!profile.packerSuffixes) return false;
@@ -550,13 +480,11 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     }
     if (fallbackIndex > 0) sceneFileArg = `, sceneFiles: ${JSON.stringify([...scenesBySource.values()])}`;
     for (const e of flat.entries) {
-      // Scenes FIRST: they have a transform of their own below, which leaves a
-      // `.json` the packer takes. Restaging one would ship the authored file
-      // beside the transformed one, under a name nothing reads.
+      // Scenes are not restaged: their transform leaves a `.json` the packer takes, and restaging would ship the
+      // authored file beside it under a name nothing reads.
       const scene = scenesBySource.get(e.path);
       if (!scene && needsRestage(e.path)) {
-        // Assets share an output freely — every sprite packed into an atlas
-        // names the same page — so the file moves once and the rest follow it.
+        // Assets share an output (every sprite in an atlas names the same page), so the file moves once.
         let moved = restaged.get(e.path);
         if (moved === undefined) {
           moved = `${e.path}.bin`;
@@ -582,9 +510,6 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     errors.push(`scene transform: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // 1b. Scan the shipped content for the optional modules it needs (physics/spine),
-  //     so the generated entry requires exactly those — the export-time half of
-  //     the runtime's self-gating.
   const moduleChoiceMap = moduleChoices(opts.features, opts.modulesByPlatform?.[profile.id]);
   let spineRuntimes: SpineRuntimePlan['decisions'] | undefined;
   const moduleErrors: string[] = [];
@@ -599,11 +524,8 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     return { ok: false, platform: profile.id, outDir: absOut, included: cook.included.length,
       warnings, errors: [...errors, ...moduleErrors], inclusion: cook.inclusion, spineRuntimes };
   }
-  // …plus the ones the PROJECT supplies. They are not scanned for: a project put
-  // them in `.esengine/modules/` in order to use them, and unlike physics or
-  // spine there is no component in the scene the engine could recognize as the
-  // thing that needs one. Staged and required by the same code path, so a
-  // third-party runtime loads on a device exactly like a built-in.
+  // Project modules in `.esengine/modules/` are not scanned for: no scene component marks the need, and the
+  // project put them there to use them. They stage and load through the same path as built-ins.
   const projectModules = await loadProjectModules(opts.root, profile.id);
   const sideModules = [
     ...engineSideModules,
@@ -612,7 +534,6 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   const sceneRaw = sceneRawByName.get(sceneName) ?? null;
   if (!sceneRaw) errors.push(`entry scene "${opts.entryScene}" was not staged by the cook`);
 
-  // 2. Flat manifest → AddressableManifest (asset-manifest.json); drop the web one.
   progress({ phase: 'Building manifest' });
   try {
     await writeFile(path.join(absOut, 'asset-manifest.json'), await buildAddressableManifest(absOut));
@@ -622,16 +543,12 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     errors.push(`manifest: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // 4. game-bundle.js — vendor SDK (esengine aliased) + project scripts + boot(),
-  //    one esengine instance so the project's defineComponent/defineSystem run.
   const scriptsAbs = opts.scriptsEntry ? path.join(opts.root, opts.scriptsEntry) : null;
-  // Compressing needs both halves: a vendor whose loader takes `.wasm.br`, and a
-  // project that asked for it. Either alone leaves the binary as built.
   const brotli = profile.wasmBrotli && (opts.compressWasm ?? false);
   const cooked = subPackagesOf(cookEntries, profile.subpackageDir);
   const runtimeLayout = planRuntimeLayout(engineGlueFile, engineSideModules, {
     brotli,
-    // No API global ⇒ nothing to ask for the 分包 with, so it stays in the main package.
+    // Without an API global nothing can load the 分包, so it stays in the main package.
     subpackage: profile.hostGlobal !== null && profile.subpackageDir !== '' && (opts.engineSubpackage ?? false),
     scripts: hasMiniGameFeature(profile.id, 'scriptSubpackage') && !!profile.subpackageEntry,
     subpackageDir: profile.subpackageDir,
@@ -648,14 +565,8 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     (Object.keys(runtimeLayout.sideModuleBinaries).length
       ? `, sideModuleBinaries: ${JSON.stringify(runtimeLayout.sideModuleBinaries)}` : '');
   const engineWasmPath = runtimeLayout.enginePath;
-  // The packaged slice of the project's settings, GENERATED rather than listed:
-  // a setting added to packagedRuntimeFields reaches this boot without anyone
-  // having to remember that this template exists. Theme colours are the one that
-  // is not a plain value — the runtime takes parsed overrides, so a call is
-  // emitted for them instead.
-  // Every mini-game vendor gives the runtime a GL context and nothing else, so
-  // a WebGPU request cannot be honoured here — carrying it would be a config
-  // field the runtime is guaranteed to ignore.
+  // Generated from packagedRuntimeFields rather than listed, so a new setting reaches this boot. Theme colours
+  // become a parseThemeOverrides call. Every vendor gives only a GL context, so renderBackend is dropped.
   const runtime = opts.runtime ?? DEFAULT_RUNTIME_CONFIG;
   const { renderBackend: _webgpuNotHere, ...packaged } =
     packagedRuntimeFields(withAudioLoadTypes(forTargetModules(runtime, moduleChoiceMap), cook.audioLoadTypes, cook.audioEncoded), undefined, 'minigame');
@@ -669,22 +580,16 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   const debugArg = debugChannel ? `, debugChannel: ${JSON.stringify(debugChannel)}` : '';
   const hotUpdate = await packagedHotUpdate(opts.root, opts.hotUpdate);
   const hotUpdateArg = hotUpdate ? `, hotUpdate: ${JSON.stringify(hotUpdate)}` : '';
-  // esengine/minigame installs no platform until a host is named, so boot() names
-  // one: a built-in points at a shipped module, a project vendor at a file beside
-  // its own platform. Unjoined, the package builds and throws on the device.
+  // esengine/minigame installs no platform until boot() names one; without it the package builds and throws on
+  // the device.
   const platformProfileModule = profile.runtimeProfileHost
     ? runtimeHostEntry(opts.hostsDir, profile.runtimeProfileHost)
     : profile.runtimeProfileModule;
   const installsPlatform = !!platformProfileModule;
-  // A mini-game does not read game.config.json — its configuration IS this
-  // generated call — so the project modules' artifact names ride it here. The
-  // factories arrive separately (game.js require()s the glue); this is what tells
-  // the runtime where each binary sits in the package.
+  // A mini-game reads no game.config.json, so the boot call tells the runtime where each project module's binary sits.
   const projectDeclarations = sideModuleDeclarations(projectModules, profile.id);
 
-  // The compiled twins, staged as a package file and named in the boot call —
-  // the target AOT exists for (docs/REARCH_AOT.md §1.1: iOS mini-games have no
-  // JIT). A PATH, because WXWebAssembly cannot compile bytes.
+  // Compiled systems are staged as a file and passed by path: WXWebAssembly cannot compile bytes.
   const built = await buildCompiledSystems(opts.root, {
     mode: opts.aotMode ?? 'release', compileAll: opts.compileAllSystems, cc: resolveEmcc(opts.emcc),
   });
@@ -698,9 +603,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   }
   const aot = await stageCompiledSystems(absOut, built);
   const aotArg = aot ? `, aot: ${JSON.stringify(aot)}` : '';
-  // What this project installs on a lean entry — the same answer the web export
-  // gets, from the same evidence, so a subsystem cannot be installed on one
-  // target and silently missing on the other.
+  // Same evidence as the web export, so a subsystem cannot be installed on one target and missing on another.
   const usedSubsystems = cook.subsystemUsage;
   // The engine's job workers, for the kinds the content reaches, where this host starts workers from the package.
   const workerKinds = profile.workers ? miniGameWorkerKinds(usedSubsystems.keys(), cook.includedPaths) : [];
@@ -717,21 +620,16 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     choices: moduleChoiceMap,
     debugChannel: !!debugChannel,
   });
-  // A package missing half a scene, with nothing saying which half, is worse than
-  // one that refuses to be made.
   errors.push(...plan.refused.map(engineModuleRefusalMessage));
-  // Only when the SDK build actually produced one: a tree without it (an older
-  // dist, a test fixture) must fall back to the whole entry rather than alias
-  // `esengine` to a file that is not there.
+  // A dist without the lean entry (older build, test fixture) falls back to the whole entry.
   const leanEntry = profile.sdkLeanEntryFile
     && existsSync(path.join(opts.sdkDir, profile.sdkLeanEntryFile))
     ? profile.sdkLeanEntryFile : null;
   const lean = !!leanEntry && plan.lean;
   const installs = lean ? plan.subpaths : [];
 
-  // The project can read its host at module scope. Defer its evaluation until
-  // the vendor adapter is installed. esbuild keeps this literal import in the
-  // single CommonJS bundle. A repeat boot shares the project and its adapter.
+  // The project can read its host at module scope, so it is imported only after the vendor adapter is installed.
+  // esbuild keeps this literal import in the single CJS bundle; a repeat boot shares the project.
   const projectScript = scriptsAbs && existsSync(scriptsAbs) ? JSON.stringify(scriptsAbs) : null;
   const entrySrc =
     installs.map((m) => `import ${JSON.stringify(m)};\n`).join('') +
@@ -751,7 +649,6 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     `  return ${profile.runtimeInit}({ projectPlugin, engineFactory, engineWasmPath: ${JSON.stringify(engineWasmPath)}${sideModuleArgs}, sideModuleFactories, sceneNames: ${JSON.stringify(scenes.map((s) => s.name))}${sceneFileArg}, firstScene: ${JSON.stringify(sceneName)}${opts.ident === true && !opts.bootScript && !(opts.engineGlx === true && profile.emscriptenGLX === true) ? `, ident: true${opts.identMs !== undefined ? `, identMs: ${opts.identMs}` : ''}` : ''}${opts.loadingText ? `, loadingText: ${JSON.stringify(opts.loadingText)}` : ''}${runtimeArgs}${projectDeclarations.length > 0 ? `, sideModules: ${JSON.stringify(projectDeclarations)}` : ''}${aotArg}${debugArg}${hotUpdateArg} });\n` +
     `}\n`;
   progress({ phase: 'Bundling game' });
-  /** What each subsystem costs in the bundle — empty if esbuild wrote no metafile. */
   let bundleModules: ModuleBytes[] = [];
   let gameMetafile: Metafile | undefined;
   try {
@@ -761,8 +658,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       bundle: true,
       format: 'cjs',
       platform: 'browser',
-      // Real-device WeChat rejects es2020 syntax (`??`, `?.`) even though the
-      // devtools accepts it; es2017 down-levels those while keeping async/await.
+      // Real-device WeChat rejects es2020 syntax (`??`, `?.`) that devtools accepts.
       target: profile.esTarget,
       alias: esengineAlias(opts.sdkDir, lean ? leanEntry! : profile.sdkEntryFile),
       // A mini-game draws through WebGL only, so its shaders go without their WGSL twins.
@@ -778,9 +674,8 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       outfile: path.join(absOut, runtimeLayout.bundlePath),
       logLevel: 'silent',
       write: true,
-      // Once the engine binary can leave the main package, this bundle is the
-      // largest file in it — and the vendor's brotli path does not take `.js`.
-      // esbuild already knows which subsystem each surviving byte came from.
+      // The bundle is the main package's largest file once the engine binary moves out, and brotli does not
+      // take `.js`; the metafile says which subsystem each byte came from.
       metafile: true,
     });
     errors.push(...explainBundleErrors(res.errors));
@@ -792,8 +687,8 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     errors.push(...(e.errors ? explainBundleErrors(e.errors) : [String(e.message ?? err)]));
   }
 
-  // Use the actual bundle to see dependencies the source scan does not walk. The lite pair keeps the planned filenames.
-  // Linear-to-display conversion and tone mapping run in the full engine's output pass.
+  // The lite engine is chosen from the actual bundle, which sees dependencies the source scan does not. Linear output
+  // and tone mapping need the full engine's output pass.
   const needsOutputPass = runtime.colorSpace === 'linear' || runtime.outputTransform !== 'none';
   const liteEngine = glx || needsOutputPass ? null : enginePairIn([`${wasmBase}-lite`], [engineGlueFile]);
   const useLite = liteEngine && gameMetafile && liteEngineAnswer({
@@ -807,7 +702,6 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   if (engineWarning) warnings.push(engineWarning);
   if (useLite) progress({ phase: 'Choosing engine', detail: 'lite (no particles, post-processing or tilemaps in use)' });
 
-  // 4b. Share context discovery and validation with Play, using the vendor's syntax floor.
   const openData = await buildOpenDataContext(opts.root, {
     packagesDir: opts.packagesDir,
     export: { outDir: absOut, target: profile.esTarget, minify: minifiesScripts(opts) },
@@ -816,24 +710,17 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   errors.push(...openData.errors);
   warnings.push(...openData.warnings);
 
-  // 5. Entry + config (vendor-specific emission).
   warnings.push(...cooked.strays);
-  // The engine's 分包, if the binary went into one, joins the cook's lazy groups
-  // here: the root entry each vendor demands and the host config's declaration
-  // are written once, for every subpackage, whatever put it there.
   const subPackages = [...cooked.subPackages, ...runtimeLayout.subpackages];
   await pruneEngineSubpackages(absOut, profile, runtimeLayout, subPackages);
   // Rematerialize the owned runtime directory before writing entries for its binary subpackages.
   const wasmOut = path.join(absOut, 'wasm');
   await rm(wasmOut, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   await mkdir(wasmOut, { recursive: true });
-  // A vendor that wants an entry in every subpackage root refuses the package
-  // without one, naming the missing file rather than the rule. These roots hold
-  // assets the runtime reads by path, so the entry has nothing to do but exist.
+  // A vendor that wants an entry in every subpackage root refuses the package without one.
   if (profile.subpackageEntry) {
     for (const sp of subPackages) {
-      // A cook group's root exists because its assets landed there; the engine's
-      // is made by the staging below, which has not run yet.
+      // The engine's root is made by the staging below, which has not run yet.
       await mkdir(path.join(absOut, sp.root), { recursive: true });
       const carriesBundle = sp.name === runtimeLayout.engineSubpackage && runtimeLayout.bundlePath !== GAME_BUNDLE_FILE;
       await writeFile(
@@ -863,8 +750,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     orientation: opts.orientation ?? 'portrait',
     subPackages,
     includeSuffixes: packIncludeSuffixes(cookEntries, profile.nativeSuffixes),
-    // Only a bundle that was actually written counts: an entry that failed to
-    // build must not leave the config pointing at a directory with no index.js.
+    // A failed build must not leave the config pointing at a directory with no index.js.
     hasOpenData: openData.outputPath !== null && errors.length === 0,
     openDataRoot: OPEN_DATA_DIR,
     debugChannel: !!debugChannel,
@@ -874,12 +760,8 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     await writeFile(path.join(absOut, file), content);
   }
 
-  // 6. Stage the validated runtime files at the paths advertised to the host.
-  /** Filled by the brotli branch below; the report has no other way to know. */
   const packedFrom: Record<string, number> = {};
   progress({ phase: 'Copying runtime' });
-  // Engine artifacts only — the project's own come from `.esengine/modules/`,
-  // not from the engine runtime dir, and are staged below.
   const { transform } = await loadEsbuild();
   for (const f of runtimeLayout.files) {
     const srcDir = f.src === engine.glue || f.src === engine.binary ? engine.dir : opts.wasmDir;
@@ -891,13 +773,11 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     const dest = path.join(absOut, f.staged);
     await mkdir(path.dirname(dest), { recursive: true });
     if (f.src.endsWith('.js')) {
-      // Emscripten glue can carry es2020 syntax (`?.`, `??`) that real-device
-      // WeChat rejects — down-level it like the game bundle.
+      // Emscripten glue can carry es2020 syntax that real-device WeChat rejects.
       const out = await transform(await readFile(src, 'utf8'), { target: profile.esTarget, loader: 'js' });
       await writeFile(dest, out.code);
     } else if (f.brotli) {
-      // Quality 11: it runs once per build, and the bytes it saves are spent
-      // against a main-package limit for the life of the package.
+      // Maximum quality: it runs once per build, and the bytes count against the main-package limit.
       const raw = await readFile(src);
       const packed = await brotliPack(raw, {
         params: {
@@ -915,8 +795,6 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       await cp(src, dest);
     }
   }
-  // The project's own modules land in the same wasm/ dir, with the same glue
-  // down-level applied — game.js require()s them by the same path.
   warnings.push(...await stageProjectModules(projectModules, wasmOut, profile.id,
     async (code) => (await transform(code, { target: profile.esTarget, loader: 'js' })).code));
 
@@ -933,9 +811,6 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     ...(packageFile ? { packageFile } : {}),
     included: cook.included.length, warnings, errors, inclusion: cook.inclusion,
     bundleModules,
-    // The size report weighs the main package against a cap the subpackages are
-    // NOT on, and it cannot tell a subpackage root from any other directory. The
-    // export that made them names them.
     subPackageRoots: subPackages.map((sp) => sp.root),
     ...(Object.keys(packedFrom).length > 0 ? { packedFrom } : {}),
     ...(spineRuntimes ? { spineRuntimes } : {}),

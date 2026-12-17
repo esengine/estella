@@ -1,30 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What the finished build actually weighs.
+ * @file    sizeReport.ts
+ * @brief   What the finished build weighs, measured from the output directory.
  *
- *        Measures the OUTPUT DIRECTORY rather than adding up what the cook
- *        thought it wrote. Every target then gets a real number for free — the
- *        engine runtime, the bundled scripts, the host page and the assets are
- *        all just files on disk by the time this runs, so web, desktop, WeChat, a
- *        project's own mini-game vendor and a native content payload are one code
- *        path and cannot drift into per-target accounting.
- *
- *        Where the bytes SIT is the part that matters, and the build already
- *        knows: the AddressableManifest's `bundleMode` per group is the single
- *        authored truth for delivery (`local` = in the main package, `lazy` = a
- *        subpackage fetched on demand, `remote` = a CDN download that is not in
- *        the package at all). This reads that same manifest, so the report agrees
- *        with what the runtime will do by construction, and 30MB of hot-updatable
- *        art is correctly reported as costing the package nothing. Anything on
- *        disk the manifest does not claim — wasm, glue, bundles, index.html — is
- *        part of what a player downloads before playing, so it counts as initial.
- *        Mini-game upload budgets follow the actual package layout. The
- *        exporter declares the subpackage roots and whether it separates the
- *        CDN files from the upload directory.
- *
- *        Pure Node (fs). The arithmetic is separated from the walking so the
- *        tests can check the accounting without a build on disk.
+ * Measuring files on disk keeps every target on one code path. Delivery comes from
+ * the AddressableManifest's per-group `bundleMode` (`local` = main package, `lazy` =
+ * subpackage, `remote` = CDN, not in the package); files it does not claim count as initial.
  */
 import { readFile, stat, readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -40,39 +22,26 @@ import {
   type SizeComparison, type SizeSettings,
 } from './sizeHistory';
 
-/** Where a file sits in the delivery model — see the file header. */
 export type SizeBucket = 'initial' | 'lazy' | 'remote';
 
-/**
- * What a file IS, for the "who is eating my package" breakdown.
- *
- * Coarse on purpose: the answer a developer acts on is "textures are 60% of
- * this", and a finer taxonomy (which texture format, which script) is the
- * `largest` list's job.
- */
+/** Coarse on purpose: "textures are 60%" is what a developer acts on; `largest` names the files. */
 export type SizeKind = 'engine' | 'scripts' | 'texture' | 'audio' | 'video' | 'font' | 'scene' | 'data' | 'other';
 
-/** Why a file is in the build: what let it in, and what it came in through. */
 export interface SizeAttribution {
   reason: InclusionReason;
-  /**
-   * From the file's own logical path back to the seed that let it in — the
-   * answer to "why is this in my package". One entry when it IS the seed.
-   */
+  /** From the file's own logical path back to the seed that let it in; one entry when it is the seed. */
   chain: string[];
 }
 
-/** One file in the finished build. */
 export interface BuildSizeEntry {
-  /** Path relative to the measured root, in POSIX form (the shipped shape). */
+  /** Relative to the measured root, in POSIX form. */
   path: string;
   bytes: number;
   bucket: SizeBucket;
   kind: SizeKind;
   /** Absent for a file the cook did not stage (the engine runtime, the host page). */
   why?: SizeAttribution;
-  /** What it weighed before the export packed it. Only set for a file the export
-   *  compressed itself — `bytes` is always what ships. */
+  /** Set only for a file the export compressed itself; `bytes` is always what ships. */
   sourceBytes?: number;
 }
 
@@ -82,58 +51,44 @@ export interface KindTotal {
   count: number;
 }
 
-/** A package limit and the largest files charged to it when it is exceeded. */
 export interface BuildSizeVerdict extends SizeVerdict {
+  /** The largest files charged to the limit, set when it is exceeded. */
   largestFiles?: BuildSizeEntry[];
 }
 
-/** The measurement, as the export result carries it and the build dialog draws it. */
 export interface BuildSizeReport {
   /** Bytes a player downloads before the game is playable. */
   initialBytes: number;
-  /** Bytes in subpackages, fetched when the game asks for that group. */
   lazyBytes: number;
-  /** Bytes staged for a CDN — hot-updatable content, not in the package. */
+  /** Staged for a CDN; not in the package. */
   remoteBytes: number;
-  /** `initial` + `lazy`: what the package weighs. Excludes `remote`. */
+  /** `initial` + `lazy`; excludes `remote`. */
   packageBytes: number;
   /** Total on disk, including the CDN staging area. */
   totalBytes: number;
   fileCount: number;
-  /** The single uploaded file, when the target has one (an ad network's
-   *  index.html/zip, an .apk). Absent for targets that ship a directory. */
+  /** The single uploaded file (an ad network's index.html/zip, an .apk); absent for directory targets. */
   deliverableBytes?: number;
-  /** That file's name, so the UI can say what was weighed. */
   deliverableName?: string;
-  /** The heaviest subpackage (`subpackages/<name>`), when the build has any. */
   largestSubpackage?: { root: string; bytes: number };
   /** Largest first, capped at {@link LARGEST_FILES}. */
   largest: BuildSizeEntry[];
-  /** Package composition (initial + lazy), largest kind first. Excludes remote:
-   *  the question this answers is what fills the PACKAGE. */
+  /** Package composition (initial + lazy), largest kind first; excludes remote. */
   byKind: KindTotal[];
-  /** Every limit in force, judged. Empty when the target declares none and the
-   *  project set no budget. */
+  /** Empty when the target declares no limit and the project set no budget. */
   verdicts: BuildSizeVerdict[];
-  /** This build against the last one of the same platform; absent for the first. */
+  /** Against the last build of the same platform; absent for the first. */
   since?: SizeComparison;
-  /** What the export's own compression bought, when it compressed anything. A
-   *  limit is judged on packed bytes, so `bytes` everywhere else is the packed
-   *  number and this is the only place the other one appears. */
+  /** Limits are judged on packed bytes, so this is the only place the unpacked size appears. */
   packing?: { fromBytes: number; toBytes: number; fileCount: number };
-  /** The start screen inside the host page, which is on screen before anything
-   *  else loads. Absent for a target whose host draws its own. */
+  /** The start screen in the host page; absent for a target whose host draws its own. */
   splashBytes?: number;
 }
 
-/** How many files the report names individually. Enough to find the offender,
- *  short enough to read at a glance. */
 export const LARGEST_FILES = 12;
 const LARGEST_BUDGET_FILES = 4;
 
-/** Build artifacts that are not shipped content and must not be counted: the
- *  intermediate flat manifest is deleted by the export, and sourcemaps are a
- *  development aid the host never downloads. */
+/** The export deletes the intermediate flat manifest, and the host never downloads sourcemaps. */
 const NOT_SHIPPED = new Set(['assets.manifest.json']);
 const isSourceMap = (rel: string): boolean => rel.endsWith('.map');
 
@@ -151,29 +106,20 @@ const EXT_KIND: Readonly<Record<string, SizeKind>> = {
 };
 
 /**
- * What kind of thing a shipped file is.
- *
  * The wasm directory is engine whatever it holds: its JS is emscripten glue, not
- * game code, and reporting it as "scripts" would make every project look like it
- * shipped a megabyte of gameplay logic. Scenes are called out from the rest of
- * the JSON because "my scenes are huge" is a different fix than "my data is".
+ * game code. Scenes are split from other JSON because they need a different fix.
  */
 export function kindOf(rel: string): SizeKind {
   const p = rel.toLowerCase();
   if (p === 'wasm' || p.startsWith('wasm/') || p.includes('/wasm/')) return 'engine';
   if (p.startsWith('scenes/') || p.endsWith('.esscene')) return 'scene';
   let ext = path.extname(p);
-  // A mini-game packer that refuses an extension takes the file restaged as
-  // `<name>.<ext>.bin` (miniGameExportProfile `binRestageExts`) — so a WeChat
-  // package's textures arrive here as `.ktx2.bin`. They are still textures, and
-  // a composition chart that filed them under "data" would send a developer
-  // hunting through their JSON for megabytes that are in their art.
+  // Mini-game packers that refuse an extension get `<name>.<ext>.bin`
+  // (miniGameExportProfile `binRestageExts`); a `.ktx2.bin` is still a texture.
   if (ext === '.bin') {
     const inner = path.extname(p.slice(0, -'.bin'.length));
     if (inner) ext = inner;
   }
-  // Same shape one layer out: a host whose loader takes `.wasm.br` is shipped the
-  // compressed binary, and it is still whatever it was before compression.
   if (ext === '.br') {
     const inner = path.extname(p.slice(0, -'.br'.length));
     if (inner) ext = inner;
@@ -220,11 +166,7 @@ export function logicalIndexFrom(manifest: unknown): Map<string, string> {
   return indexManifestFiles(manifest).logical;
 }
 
-/**
- * The chain from a logical path back to the seed that let it in. Stops at the
- * first repeat: a reference cycle is a graph a project can have, and a report
- * that hangs on one is worse than a chain that ends early.
- */
+/** Stops at the first repeat, since a project can have reference cycles. */
 export function inclusionChain(logical: string, inclusion: Record<string, Inclusion>): SizeAttribution | undefined {
   const first = inclusion[logical];
   if (!first) return undefined;
@@ -238,16 +180,13 @@ export function inclusionChain(logical: string, inclusion: Record<string, Inclus
     if (!next) break;
     step = next;
   }
-  // The REASON is the seed's, not this asset's: "a dependency" says nothing on
-  // its own, and what a reader wants is the scene (or the rule) at the end.
+  // The reason is the seed's: "a dependency" says nothing on its own.
   return { reason: step.reason, chain };
 }
 
-/** Whether @p rel is one of @p roots or sits inside one of them. */
 const isUnder = (rel: string, roots: readonly string[]): boolean =>
     roots.some((root) => rel === root || rel.startsWith(`${root}/`));
 
-/** What the report counts, per shipped file. Pure — the tests drive it. */
 export function entriesOf(
   files: readonly { path: string; bytes: number }[],
   opts: {
@@ -275,10 +214,6 @@ export function entriesOf(
   return entries;
 }
 
-/**
- * Turn measured files into the report. Pure — the tests drive it with a list of
- * paths and sizes, no build required.
- */
 export function summarizeBuildFiles(
   files: readonly { path: string; bytes: number }[],
   opts: {
@@ -288,7 +223,7 @@ export function summarizeBuildFiles(
     deliverableName?: string;
     /** Shipped path → logical path ({@link logicalIndexFrom}). */
     logical?: Map<string, string>;
-    /** Why each asset is in the build, by logical path (the cook's answer). */
+    /** The cook's inclusion map, by logical path. */
     inclusion?: Record<string, Inclusion>;
   } = {},
 ): BuildSizeReport {
@@ -299,8 +234,7 @@ function subpackageOf(file: string, subpackageByFile?: ReadonlyMap<string, strin
   return subpackageByFile?.get(file) ?? file.split('/').slice(0, 2).join('/');
 }
 
-/** The report over entries already counted — what {@link measureBuild} keeps, so the
- *  history record and the report are the same measurement. */
+/** Takes counted entries so {@link measureBuild}'s history record and report are one measurement. */
 export function summarizeEntries(
   entries: readonly BuildSizeEntry[],
   opts: {
@@ -325,7 +259,6 @@ export function summarizeEntries(
         const root = subpackageOf(file.path, opts.subpackageByFile);
         bySubpackage.set(root, (bySubpackage.get(root) ?? 0) + file.bytes);
       } else initialBytes += file.bytes;
-      // Composition answers "what fills the package", so CDN content is out.
       const total = kinds.get(kind) ?? { kind, bytes: 0, count: 0 };
       total.bytes += file.bytes;
       total.count++;
@@ -349,8 +282,7 @@ export function summarizeEntries(
     report.deliverableBytes = opts.deliverableBytes;
     if (opts.deliverableName) report.deliverableName = opts.deliverableName;
   }
-  // Summed from the entries rather than passed in: a file the export packed and
-  // then did not ship must not be counted as a saving.
+  // Summed from the entries so a file packed but not shipped is not counted as a saving.
   const packed = entries.filter((e) => e.sourceBytes !== undefined);
   if (packed.length > 0) {
     report.packing = {
@@ -364,12 +296,8 @@ export function summarizeEntries(
 }
 
 /**
- * Judge the report against each limit in force.
- *
- * A `deliverable` limit on a build that produced no single upload file is
- * SKIPPED rather than judged against zero: an Android export that stopped at the
- * content payload has not yet made the thing the limit applies to, and reporting
- * it as comfortably under would be a lie of the most reassuring kind.
+ * A `deliverable` limit on a build with no upload file is skipped rather than
+ * judged against zero, which would falsely report it as under the limit.
  */
 function judge(
   report: BuildSizeReport, budgets: readonly SizeBudget[], files: readonly BuildSizeEntry[],
@@ -394,7 +322,6 @@ function judge(
   return verdicts;
 }
 
-/** Every file under `root`, with its size, relative to `root`. */
 export async function collectBuildFiles(root: string): Promise<{ path: string; bytes: number }[]> {
   const out: { path: string; bytes: number }[] = [];
   const walk = async (dir: string, prefix: string): Promise<void> => {
@@ -402,7 +329,7 @@ export async function collectBuildFiles(root: string): Promise<{ path: string; b
     try {
       items = await readdir(dir, { withFileTypes: true });
     } catch {
-      return;  // vanished mid-walk / unreadable — a size report never fails a build
+      return;  // A size report never fails a build.
     }
     for (const item of items) {
       const rel = prefix ? `${prefix}/${item.name}` : item.name;
@@ -420,69 +347,47 @@ export async function collectBuildFiles(root: string): Promise<{ path: string; b
 }
 
 /**
- * Measure a finished build.
- *
- * `root` is what shipped — the payload dir, which for the desktop target is the
- * web build nested under `app/` rather than the Electron shell around it, since
- * the shell is the same weight for every game and tells a developer nothing.
+ * `root` is the payload dir; for desktop that is the web build under `app/`, not
+ * the Electron shell, which weighs the same for every game.
  */
 export async function measureBuild(opts: {
   root: string;
   platform: ExportPlatform;
-  /** Limits the vendor / ad-network profile driving this export declares. */
+  /** Limits the vendor / ad-network profile declares. */
   profileBudgets?: readonly SizeBudget[];
   /** `packaging.sizeBudget[platform]`, in bytes. */
   projectMaxBytes?: number;
   /**
-   * Absolute path to the single uploaded file, when the target makes one.
-   *
-   * Weighed on its own; it does NOT exclude itself from the directory totals.
-   * One that repackages loose files is already in {@link packages}, and the
-   * playable's `index.html` IS the build — excluding it emptied the report.
+   * Absolute path to the single uploaded file. Weighed on its own and not excluded
+   * from the directory totals: a repackaging is already in {@link packages}, and the
+   * playable's `index.html` is the build itself.
    */
   deliverable?: string;
   /**
-   * Absolute paths to packages written INSIDE `root` — the .apk, the .aab, the
-   * playable's .zip, a desktop app DIRECTORY.
-   *
-   * Each is a repackaging of content that also sits beside it as loose files, so
-   * counting both would double every byte and report a build at twice its
-   * weight. They are measured on their own (as the deliverable) and left out of
-   * the directory totals.
-   *
-   * This is the ONLY thing that excludes a file, so a caller that writes a new
-   * kind of package has to name it here — which is the question being asked
-   * ("does this repackage what is already there?"), rather than a proxy for it.
+   * Absolute paths to packages written inside `root` (.apk, .aab, the playable's
+   * .zip, a desktop app directory). They repackage loose files beside them, so they
+   * are left out of the totals. This is the only exclusion: a new package kind must be named here.
    */
   packages?: readonly string[];
   /**
-   * Relative directories declared as subpackages in the mini-game output.
-   * An empty array means all upload files belong to the main package; omission
-   * uses the asset manifest's delivery groups. The exporter owns these roots.
+   * Subpackage directories in the mini-game output. An empty array puts every file
+   * in the main package; omission uses the asset manifest's delivery groups.
    */
   subPackageRoots?: readonly string[];
-  /** WeChat will move its CDN tree to a separate output after measuring it. */
+  /** WeChat moves its CDN tree to a separate output after measuring it. */
   separateCdn?: boolean;
   /**
-   * A single-file target's file, and what it is made of — each span under the
-   * path those bytes would carry loose. The file is replaced by its spans, so
-   * it composes like every other target instead of weighing in as one nameless
-   * `other`. Supplied by the assembly, which is where the bytes are joined.
+   * A single-file target's file and its spans, each under the path those bytes would
+   * carry loose; the file is replaced by its spans so it composes like other targets.
    */
   inlineOf?: { file: string; parts: readonly { path: string; bytes: number }[] };
-  /** The cook's `inclusion` map — why each asset is in the build. */
   inclusion?: Record<string, Inclusion>;
   /**
    * Compare against this platform's last build and leave the record for the next.
-   * `projectRoot` is the PROJECT, not the output: the history outlives one build
-   * and a shipped package must not carry it.
+   * `projectRoot` is the project, not the output, so a shipped package never carries the history.
    */
   history?: { projectRoot: string; settings: SizeSettings };
-  /**
-   * Project-relative staged path → what that file weighed before this export
-   * packed it. Only the export knows both numbers, and the report is the only
-   * place anyone looks for them afterwards.
-   */
+  /** Project-relative staged path → what that file weighed before this export packed it. */
   packedFrom?: Readonly<Record<string, number>>;
   splashBytes?: number;
 }): Promise<BuildSizeReport> {
@@ -492,9 +397,7 @@ export async function measureBuild(opts: {
     // path-sandbox: not a boundary — classifying which built files a report counts.
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) excluded.push(normalizeRel(rel));
   }
-  // By prefix, because a package is not always a file: a desktop build's package
-  // is the assembled app DIRECTORY, and excluding only its own name would leave
-  // every byte inside it counted a second time.
+  // By prefix: a desktop build's package is the assembled app directory.
   const files = (await collectBuildFiles(opts.root))
     .filter((f) => !isUnder(normalizeRel(f.path), excluded))
     .flatMap((f) => (opts.inlineOf && normalizeRel(f.path) === normalizeRel(opts.inlineOf.file)
@@ -503,24 +406,20 @@ export async function measureBuild(opts: {
   let manifest: unknown = null;
   try {
     manifest = JSON.parse(await readFile(path.join(opts.root, 'asset-manifest.json'), 'utf8'));
-  } catch { /* no addressable manifest → everything is initial (see bucketIndexFrom) */ }
+  } catch { /* No addressable manifest: everything is initial. */ }
 
   let deliverableBytes: number | undefined;
   if (opts.deliverable) {
     try {
       const info = await stat(opts.deliverable);
-      // A directory's own stat size is a few dozen bytes of bookkeeping, so a
-      // desktop app measured that way reports as weightless — and passes every
-      // limit. What ships is what is inside it.
+      // A directory's own stat size is bookkeeping; what ships is what is inside it.
       deliverableBytes = info.isDirectory()
         ? (await collectBuildFiles(opts.deliverable)).reduce((n, f) => n + f.bytes, 0)
         : info.size;
-    } catch { /* not produced (no template installed) — the limit is then skipped */ }
+    } catch { /* Not produced (no template installed); the limit is then skipped. */ }
   }
 
   const { buckets, logical } = indexManifestFiles(manifest);
-  // A mini-game's declared roots describe the physical upload. An empty list
-  // is still a layout: all retained files ship in the main package.
   const subpackageByFile = new Map<string, string>();
   if (opts.subPackageRoots !== undefined) {
     buckets.clear();
@@ -560,8 +459,7 @@ export async function measureBuild(opts: {
     const record = recordOf(report, opts.platform, opts.history.settings, entries);
     const previous = await readSizeRecord(opts.history.projectRoot, opts.platform);
     if (previous) report.since = compareSizes(previous, record);
-    // Written after the comparison, so a failed write leaves the last good record
-    // rather than a half-written one this build would then compare against.
+    // Written after the comparison, so a failed write leaves the last good record.
     await writeSizeRecord(opts.history.projectRoot, opts.platform, record);
   }
   return report;

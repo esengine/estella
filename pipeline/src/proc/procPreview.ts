@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  procPreview.ts — what a rules graph editor shows of a graph as it stands: one node's output (or the whole
- *        graph's) drawn from above, with what each node made. Pure and DOM-free, so the editor runs it in a worker and a
- *        test runs it in place; the land comes in as its baked heights (a {@link ProcLandField}), not as a file to read.
+ * @file    procPreview.ts
+ * @brief   A rules graph editor's preview: one node's output (or the whole graph's) drawn from above, with a report.
+ *
+ * DOM-free, so the editor runs it in a worker; the land arrives as baked heights, not a file to read.
  */
 import { ProcCache, runProc, type ProcProbe } from './procEval';
 import { renderProcItems } from './procView';
 import { ProcBuildError, validateProcSource } from './procSource';
 
-/** A land's baked heights, as a worker is handed them once: `n` by `n` world heights, row by row from the least z. */
+/** `n` by `n` world heights, row by row from the least z. */
 export interface ProcLandField {
-    /** Names this bake (the land's path and its source), so a cache knows when the ground changed. */
+    /** Identifies the bake, so a cache knows when the ground changed. */
     key: string;
     n: number;
     size: [number, number];
@@ -19,7 +20,7 @@ export interface ProcLandField {
     heights: Float32Array;
 }
 
-/** The ground's height in world units at a place in world units, read from @p field (bilinear, held at the edge). */
+/** Bilinear, clamped at the edge; world units in and out. */
 export function sampleLandField(field: ProcLandField): (x: number, z: number) => number {
     const { n, heights } = field;
     const [sx, sz] = field.size, [cx, cz] = field.center;
@@ -35,11 +36,11 @@ export function sampleLandField(field: ProcLandField): (x: number, z: number) =>
 }
 
 export interface ProcPreviewRequest {
-    /** The graph as the editor holds it, saved or not. */
+    /** As the editor holds it, saved or not. */
     source: unknown;
-    /** The node to draw (a top-level id, or a node inside a component); null draws the whole output. */
+    /** Null draws the whole output. */
     probe: ProcProbe | null;
-    /** Pixels along the longer side of the picture. */
+    /** Pixels along the longer side. */
     size: number;
 }
 
@@ -47,17 +48,13 @@ export type ProcPreviewAnswer =
     | {
         ok: true; width: number; height: number; rgba: Uint8Array; plots: number; parts: number; ms: number;
         warnings: string[]; counts: Record<string, { plots: number; parts: number }>;
-        /** A probe inside a component: how many plots ran it (the picture is the first). */
+        /** A probe inside a component: how many plots ran it (the picture shows the first). */
         probeUses?: number;
-        /** How many top-level nodes ran, and how many were kept from the last run. */
         cache?: { ran: number; reused: number };
     }
     | { ok: false; error: string; node: string | null; fault?: string };
 
-/**
- * Runs @p request against @p land (when the graph names one) through @p cache, and draws what it asked for. A graph that
- * does not run answers why, and which node; a fault under the graph is thrown, so it reaches a log whole.
- */
+/** A graph that does not run answers why and which node; a fault beneath the graph is thrown, so it reaches a log whole. */
 export function previewProcSource(request: ProcPreviewRequest, land: ProcLandField | null, cache: ProcCache): ProcPreviewAnswer {
     let source;
     try {
@@ -79,8 +76,7 @@ export function previewProcSource(request: ProcPreviewRequest, land: ProcLandFie
         result = runProc(source, { ground, groundKey: land ? `${land.key}|${unit}` : '' }, { probe: request.probe, cache });
     } catch (e) {
         if (!(e instanceof ProcBuildError)) throw e;
-        // A mistake in the graph (a sum, a size, a missing component) is the author's to read. A fault under the graph (a
-        // TypeError and its kin) comes along with its stack, for a log.
+        // A graph mistake is the author's to read; a fault beneath it (a TypeError) keeps its stack for a log.
         let root: unknown = e;
         while (root instanceof Error && root.cause) root = root.cause;
         const fault = root instanceof Error && !(root instanceof ProcBuildError) && root.name !== 'Error' ? root.stack ?? String(root) : undefined;

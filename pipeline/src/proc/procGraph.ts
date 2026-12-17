@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  procGraph.ts — a rules graph as a node editor changes it: wires, nodes, order.
+ * @file    procGraph.ts
+ * @brief   Pure edits a node editor makes to a rules graph: wires, nodes, order.
  *
- *        A source written by hand leaves most inputs out (a node works on the one before it). A canvas draws wires, so
- *        before one is shown every node is given an id and every left-out input is written out; after that a wire is
- *        a field and nothing depends on where a node sits in the list. A node whose wire was taken off has `input: null`
- *        (nothing feeds it, which the run refuses) rather than no input at all (which would mean the node before it).
- *        Wiring a node into one written before it reorders the list so every node still comes after what it reads, and
- *        a wire that would close a loop is refused. Everything here is pure: each call answers a new list.
+ * Before a canvas shows a graph, every node gets an id and every left-out input is written out, so a wire is a field. An
+ * unwired input is `null` (nothing feeds it), not absent (the node before it). Wiring keeps every node after what it reads,
+ * and a wire that closes a loop is refused.
  */
 import { PROC_OPS, ProcBuildError, type ProcNode } from './procSource';
 
 const isSource = (op: string): boolean => Boolean(PROC_OPS[op]?.source);
 const isMany = (op: string): boolean => Boolean(PROC_OPS[op]?.many);
 
-/** The ids a node reads, in order (a node wired to nothing reads none). */
+/** The ids a node reads, in order. */
 export function procInputsOf(node: ProcNode): string[] {
     if (isMany(node.op)) return (node.inputs ?? []).filter((x): x is string => typeof x === 'string');
     return typeof node.input === 'string' ? [node.input] : [];
@@ -27,10 +25,7 @@ export function freshProcId(nodes: readonly ProcNode[], op: string): string {
     for (let k = 1; ; k++) if (!taken.has(`${op}${k}`)) return `${op}${k}`;
 }
 
-/**
- * Every node with an id and every input written out: what a canvas can draw. In a component the first node's left-out
- * input is the component's own plot, "in".
- */
+/** Every node with an id and every input written out. In a component the first node's left-out input is its plot, "in". */
 export function explicitProc(nodes: readonly ProcNode[], inComponent = false): ProcNode[] {
     const out: ProcNode[] = [];
     for (const raw of nodes) {
@@ -46,10 +41,7 @@ export function explicitProc(nodes: readonly ProcNode[], inComponent = false): P
     return out;
 }
 
-/**
- * The same nodes in an order where each comes after every node it reads, as close to the order given as that allows.
- * Throws when the wires make a loop.
- */
+/** Each node after every node it reads, otherwise as close to the given order as possible. Throws on a loop. */
 export function sortProc(nodes: readonly ProcNode[], outside: ReadonlySet<string> = new Set(['in'])): ProcNode[] {
     const byId = new Map(nodes.map((n) => [n.id!, n]));
     const done = new Set<string>(), visiting = new Set<string>(), out: ProcNode[] = [];
@@ -71,8 +63,8 @@ export function sortProc(nodes: readonly ProcNode[], outside: ReadonlySet<string
 }
 
 /**
- * Wires @p from into @p to: its single input, or slot @p slot of a node that takes several (a slot past the last adds
- * one). Answers the reordered list; throws when the wire would close a loop or the node takes no input.
+ * Wires @p from into @p to's single input, or slot @p slot of a many-input node (past the last adds one). Throws when the
+ * wire would close a loop or the node takes no input.
  */
 export function connectProc(nodes: readonly ProcNode[], from: string, to: string, slot = 0): ProcNode[] {
     if (from === to) throw new ProcBuildError('a node cannot read itself', to);
@@ -90,7 +82,7 @@ export function connectProc(nodes: readonly ProcNode[], from: string, to: string
     return sortProc(next);
 }
 
-/** Takes the wire off input @p slot of @p to (a many-input node loses that slot; a single input is left `null`). */
+/** A many-input node loses that slot; a single input is left `null`. */
 export function disconnectProc(nodes: readonly ProcNode[], to: string, slot = 0): ProcNode[] {
     return nodes.map((n) => {
         if (n.id !== to) return n;
@@ -99,7 +91,7 @@ export function disconnectProc(nodes: readonly ProcNode[], to: string, slot = 0)
     });
 }
 
-/** Removes @p id; every wire out of it is taken off what it fed. */
+/** Removes @p id and every wire out of it. */
 export function removeProcNode(nodes: readonly ProcNode[], id: string): ProcNode[] {
     return nodes.filter((n) => n.id !== id).map((n) => {
         if (isMany(n.op) && (n.inputs ?? []).includes(id)) return { ...n, inputs: n.inputs!.filter((x) => x !== id) };
@@ -108,7 +100,7 @@ export function removeProcNode(nodes: readonly ProcNode[], id: string): ProcNode
     });
 }
 
-/** The fields a new node of @p op starts with: enough to run, so it shows something as soon as it is wired. */
+/** Enough for a new node to run and show something as soon as it is wired. */
 export const PROC_NODE_DEFAULTS: Record<string, Record<string, unknown>> = {
     rect: { at: [0, 0], size: [100, 100] },
     plots: { items: [{ at: [0, 0], size: [20, 20] }] },
@@ -140,7 +132,7 @@ export const PROC_NODE_DEFAULTS: Record<string, Record<string, unknown>> = {
     output: { inputs: [] },
 };
 
-/** A new node of @p op at (@p x, @p y), unwired: what the add menu puts down. */
+/** An unwired new node of @p op at (@p x, @p y). */
 export function addProcNode(nodes: readonly ProcNode[], op: string, x: number, y: number): { nodes: ProcNode[]; id: string } {
     if (!PROC_OPS[op]) throw new ProcBuildError(`there is no op "${op}"`);
     const id = freshProcId(nodes, op);
@@ -149,19 +141,18 @@ export function addProcNode(nodes: readonly ProcNode[], op: string, x: number, y
     return { nodes: [...nodes, node], id };
 }
 
-/** Nodes taken out of a graph to be put back elsewhere: what a copy holds. */
+/** What Copy puts on the clipboard. */
 export interface ProcClip { kind: 'estella-proc-nodes'; nodes: ProcNode[] }
 
-/** The nodes @p ids, as they are, in the order the graph has them: what Copy puts on the clipboard. */
+/** The nodes @p ids in graph order. */
 export function copyProcNodes(nodes: readonly ProcNode[], ids: readonly string[]): ProcClip {
     const want = new Set(ids);
     return { kind: 'estella-proc-nodes', nodes: JSON.parse(JSON.stringify(nodes.filter((n) => n.id && want.has(n.id)))) as ProcNode[] };
 }
 
 /**
- * Puts the nodes of @p clip into @p nodes, moved by (@p dx, @p dy). Each gets an id of its own; a wire between two of them
- * follows them, a wire to a node outside the clip stays where that node is in this graph and is taken off (`null`) where it
- * is not. Answers the new list and the new nodes' ids, in the clip's order.
+ * Pastes @p clip moved by (@p dx, @p dy) with fresh ids. Wires inside the clip follow; a wire to an outside node stays if
+ * that node exists here and becomes `null` otherwise. The ids come back in the clip's order.
  */
 export function pasteProcNodes(nodes: readonly ProcNode[], clip: ProcClip, dx = 40, dy = 40): { nodes: ProcNode[]; ids: string[] } {
     const out = [...nodes];
@@ -183,10 +174,9 @@ export function pasteProcNodes(nodes: readonly ProcNode[], clip: ProcClip, dx = 
 }
 
 /**
- * Moves the nodes @p ids into a new component @p name and puts one `use` node in their place: an HDA made from part of a
- * graph. The selection must read from one node outside it (the plot each use is given, "in" inside) and feed at most one
- * node's output out (or the last of them is the component's output). A component runs once per plot in that plot's own
- * frame, so a selection that makes plots of its own (a source) or ends the graph (output) cannot be one.
+ * Moves @p ids into a new component @p name behind one `use` node. The selection must read from one outside node ("in"
+ * inside) and feed at most one node out. A component runs per plot in that plot's frame, so it cannot hold a source or
+ * the output.
  */
 export function extractProcComponent(nodes: readonly ProcNode[], ids: readonly string[], name: string):
 { nodes: ProcNode[]; component: { params: Record<string, number>; nodes: ProcNode[]; output: string }; use: string } {

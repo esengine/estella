@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelJob.ts — one bake of a model source for a host that must not wait on it: asked for as plain data,
- *        answered as plain data, so it can run on a thread of its own.
+ * @file  modelJob.ts
+ * @brief One bake of a model source as plain data in and out, so it can run on a thread of its own.
  *
- *        Node only: the texels of a normalBake are spread over the cores, as `bake-model` spreads them.
+ * Node only: a normalBake's texels are spread over the cores, as `bake-model` spreads them.
  */
 import { ModelBuildError, validateModelSource } from './modelSource';
 import { needsPreparing, prepareModeling } from './booleans';

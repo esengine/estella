@@ -1,22 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  faceMeshMap.ts — where on the template each point of a detected face mesh is.
+ * @file  faceMeshMap.ts
+ * @brief Maps each of MediaPipe Face Landmarker's 468 points to a barycentric triangle on the hm08 template.
  *
- *        A face-landmark detector (MediaPipe Face Landmarker) answers a picture with 468 points, each the same place on
- *        any face: the corner of an eye, a point along a lip, a point on the edge of the jaw. This says which place on
- *        the hm08 template each one is, as a triangle of template vertices and how much of each.
- *
- *        It was made by asking the detector itself: the template was drawn from in front, the detector run on the
- *        drawing, and each point read back as the triangle of skin under it. So a point here is where the detector puts
- *        that point, and not where a table of anatomy would. Made again the same way if the detector is changed.
- *        A point seen through the gap between the lips, on the inside of the mouth, was put on the lip in front of it.
+ * Built by running the detector on a front render of the template and reading back the skin under each point, so it
+ * matches the detector rather than anatomy; regenerate it the same way if the detector changes. Points seen through
+ * parted lips were moved onto the lip in front.
  */
 
-/** One row per mesh point, in the detector's order: three template vertices, then the share of each. */
-/** The points of a detected mesh that run round the edge of the face, in order: over the brow, down one side, under the chin, up the other. */
+/** The mesh points round the face edge, in order: over the brow, down one side, under the chin, up the other. */
 export const FACE_MESH_EDGE: readonly number[] = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 
+/** One row per mesh point, in the detector's order: three template vertices, then the share of each. */
 export const FACE_MESH_MAP: readonly (readonly [number, number, number, number, number, number])[] = [
     [455, 466, 7222, 0.3031, 0.5048, 0.1921],
     [307, 7067, 302, 0.1504, 0.3307, 0.5189],
@@ -488,5 +484,5 @@ export const FACE_MESH_MAP: readonly (readonly [number, number, number, number, 
     [6924, 6937, 6923, 0.3597, 0.1317, 0.5086],
 ];
 
-/** How many points of a detected mesh are places on the skin: a detector gives ten more after these, for the two irises. */
+/** Mesh points on the skin; the detector adds ten iris points after these. */
 export const FACE_MESH_POINTS = FACE_MESH_MAP.length;

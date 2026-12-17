@@ -1,17 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Environment import: a panorama source in the project produces the
- *        `.esenv` a light can actually reference.
+ * @file    importEnvironmentFile.ts
+ * @brief   A panorama source (`.hdr`, `.exr` or `.escube`) in the project produces the `.esenv` a light references.
  *
- * The same shape as the model import — the engine loads no panorama format, so a
- * file that is only copied in leaves the user with something nothing can light
- * with. The convolutions happen here, once, rather than at every load.
- *
- * Several kinds of source, one import: a Radiance `.hdr`, an OpenEXR `.exr`, and a `.escube`
- * that names six images or one low-dynamic-range panorama picture (see `environmentCube`).
- * All are the `panorama` asset type, so they share the import settings
- * (`IMPORTER_SCHEMAS.panorama`), the Re-import door and the products.
+ * All three are the `panorama` asset type and share `IMPORTER_SCHEMAS.panorama` and the products.
  */
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -37,11 +30,8 @@ import {
 export type HostImageDecoder = (bytes: Uint8Array) => Promise<{ width: number; height: number; rgba: Uint8Array } | null>;
 
 /**
- * Import `absSource` (already inside the project) into `destDir`, writing the
- * prefiltered atlas and the `.esenv` that names it.
- *
- * A source that cannot be read writes nothing, so the last good products stay as they
- * were: everything is decoded and validated before the first file is touched.
+ * Everything is decoded and validated before the first write, so a source that cannot be
+ * read leaves the last good products in place.
  */
 export async function importEnvironmentFile(location: SourceFileLocation, overrides?: EnvironmentImportOptions,
                                             decodeExtra?: HostImageDecoder): Promise<SourceImportResult> {
@@ -65,7 +55,6 @@ export async function importEnvironmentFile(location: SourceFileLocation, overri
   return { products, warnings: result.warnings, report: result.report };
 }
 
-/** An OpenEXR panorama: read in linear light, warnings and all. */
 function importExr(absSource: string, stem: string, options: EnvironmentImportOptions): ImportedEnvironment {
   const { panorama, warnings } = decodeExr(new Uint8Array(readFileSync(absSource)));
   const imported = importEnvironmentFromPanorama(panorama, stem, options);
@@ -108,7 +97,6 @@ async function decodeFace(abs: string, file: string, face: CubeFaceName,
   }
 }
 
-/** A `.escube`'s six images, resampled into a panorama and imported as one. */
 async function importCube(root: string, absSource: string, stem: string,
                           options: EnvironmentImportOptions, decodeExtra?: HostImageDecoder): Promise<ImportedEnvironment> {
   let source: CubeSourceDocument;
@@ -118,7 +106,6 @@ async function importCube(root: string, absSource: string, stem: string,
     if (e instanceof CubeImportError) throw e;
     throw new CubeImportError(`${path.basename(absSource)} is not valid JSON (${(e as Error).message})`);
   }
-  // One lat-long picture instead of six faces: a low-dynamic-range source, said so.
   if (source.panorama) {
     let image;
     try {
@@ -140,8 +127,7 @@ async function importCube(root: string, absSource: string, stem: string,
   return importEnvironmentFromPanorama(cubeFacesToPanorama(faces, source.colorSpace ?? 'srgb'), stem, options);
 }
 
-/** The `.meta` settings that decide how finely this source is baked: the fields of
- *  `IMPORTER_SCHEMAS.panorama`, read the same for either kind of source. */
+/** The `IMPORTER_SCHEMAS.panorama` fields of the source's `.meta`. */
 function panoramaOptions(absSource: string): EnvironmentImportOptions {
   try {
     const meta = JSON.parse(readFileSync(`${absSource}.meta`, 'utf8')) as

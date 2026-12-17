@@ -2,12 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    rigClip.ts
- * @brief   A 2D rig's animation as a model writes one: turns in degrees and moves in pixels away from the rig's own pose, keyed in seconds.
+ * @brief   A 2D rig's animation as a model writes one: turns in degrees and moves in pixels from the rig's pose, keyed in seconds.
  *
- * @details What it writes is an ordinary `.estimeline`: one property track per bone, named by the bone's path below the rig's root,
- *          writing that bone's Transform. A TimelinePlayer or an Animator state plays it, the timeline editor opens it, and a rig save
- *          that renames a bone rewrites it like any other clip. The pose a picture shows is sampled with the engine's own curve sampler
- *          from the very keys written, so the picture and the game cannot disagree about a frame.
+ * Writes an ordinary `.estimeline`, one Transform track per bone named by its path below the rig's root. Pictures sample
+ * the written keys with the engine's own curve sampler, so a picture and the game cannot disagree about a frame.
  */
 import { InterpType, sampleKeyframes, type Keyframe } from 'esengine';
 import { rigBonePaths, rigBoneWorlds, type RigSource } from 'esengine/rig2d';
@@ -27,29 +25,29 @@ export interface RigBoneMotion {
   /** [t, s] or [t, sx, sy], 1 being the rig's size. */
   scale?: RigKey[];
   /**
-   * [t, x, y]: where this bone's TIP is to be, in character pixels (y up, the feet at 0, 0). This bone and its parent are turned to
-   * reach it, as a leg reaches the ground; neither may have `turn` keys of its own. A foot on the floor is a shin reaching for it.
+   * [t, x, y]: where this bone's tip is to be, in character pixels (y up, feet at 0, 0). This bone and its parent are turned
+   * to reach it; neither may have `turn` keys of its own.
    */
   reach?: RigKey[];
-  /** Which way the joint between the two bends: -1 (default) the lower bone turns clockwise from the upper, a knee of a character facing right; 1 an elbow. */
+  /** -1 (default): the lower bone turns clockwise from the upper, a right-facing knee; 1: an elbow. */
   bend?: number;
   /**
-   * With `reach`: this bone's child (a foot under a shin) keeps the angle it has in the rig's pose whatever the leg does, so a foot
-   * stays flat on the ground; the child's own `turn` keys are added on top, to roll onto the toe or lift the toe at a heel strike.
+   * With `reach`: this bone's child (a foot under a shin) keeps its rig-pose angle whatever the leg does, so it stays flat;
+   * the child's own `turn` keys add on top.
    */
   flat?: boolean;
-  /** Moves as another bone does, `shift` seconds later (round the loop): the far leg as the near one half a cycle on. Keys written here as well replace that kind. */
+  /** Moves as another bone does, `shift` seconds later round the loop. Keys written here replace that channel. */
   like?: { bone: string; shift?: number };
-  /** How this bone's keys run into the next where a key does not say. */
+  /** Default ease for this bone's keys. */
   ease?: RigEase;
 }
 
 export interface RigClipSpec {
   /** Seconds. */
   duration: number;
-  /** Plays round and round; true by default. */
+  /** True by default. */
   loop?: boolean;
-  /** How keys run into the next where neither key nor bone says; smooth by default. */
+  /** Default ease where neither key nor bone says; smooth by default. */
   ease?: RigEase;
   /** By bone name. Bones not named keep the rig's pose. */
   bones: Record<string, RigBoneMotion>;
@@ -63,7 +61,6 @@ interface TimelineChannel { property: string; keyframes: TimelineKey[] }
 interface TimelineTrack { type: 'property'; name: string; childPath: string; component: 'Transform'; channels: TimelineChannel[] }
 export interface RigTimeline { version: string; type: 'timeline'; duration: number; wrapMode: 'loop' | 'once'; tracks: TimelineTrack[] }
 
-/** What each motion channel writes, and how many numbers a key of it carries. */
 const CHANNELS = {
   turn: { width: 1 },
   move: { width: 2 },
@@ -71,7 +68,7 @@ const CHANNELS = {
   reach: { width: 2 },
 } as const;
 
-/** Every way a clip cannot be written for this rig, as sentences. */
+/** Every reason a clip cannot be written for this rig, as sentences. */
 export function checkRigClip(clip: RigClipSpec, rig: RigSource): string[] {
   const out: string[] = [];
   if (!clip || typeof clip !== 'object') return ['the clip is not an object'];
@@ -120,7 +117,7 @@ export function checkRigClip(clip: RigClipSpec, rig: RigSource): string[] {
   return out;
 }
 
-/** A value of a key list at `t`, straight between keys and held past the ends: where a shifted copy has to start and end. */
+/** A key list's value at `t`, linear between keys and held past the ends. */
 function keyAt(keys: RigKey[], t: number): number[] {
   const nums = keys.map((k) => k.filter((v) => typeof v === 'number') as number[]);
   if (t <= nums[0]![0]!) return nums[0]!.slice(1);
@@ -131,20 +128,18 @@ function keyAt(keys: RigKey[], t: number): number[] {
   return nums[nums.length - 1]!.slice(1);
 }
 
-/** Keys moved `shift` later. In a loop what runs past the end comes round to the start, with a key made at 0 and at the end so it still closes. */
+/** Keys moved `shift` later. In a loop, what runs past the end wraps to the start, with keys added at 0 and the end so it closes. */
 function shiftKeys(keys: RigKey[], shift: number, duration: number, loop: boolean): RigKey[] {
   const r = (v: number): number => Math.round(v * 10000) / 10000;
   if (!loop) return keys.map((k) => [r((k[0] as number) + shift), ...k.slice(1)] as RigKey).filter((k) => (k[0] as number) >= 0 && (k[0] as number) <= duration + 1e-9);
   const hasBoth = Math.abs((keys[0]![0] as number)) < 1e-9 && Math.abs((keys[keys.length - 1]![0] as number) - duration) < 1e-9;
   const body = hasBoth ? keys.slice(0, -1) : keys;
   const moved = body.map((k) => [r((((k[0] as number) + shift) % duration + duration) % duration), ...k.slice(1)] as RigKey).sort((a, b) => (a[0] as number) - (b[0] as number));
-  // The value at the seam, from the source at the time that lands on 0.
   const seam = keyAt(keys, ((-shift % duration) + duration) % duration);
   const out = moved.filter((k) => (k[0] as number) > 1e-9);
   return [[0, ...seam.map((v) => r(v))], ...out, [r(duration), ...seam.map((v) => r(v))]];
 }
 
-/** Writes out every `like` as the keys it stands for. */
 function expandLikes(clip: RigClipSpec): RigClipSpec {
   if (!clip?.bones || !Object.values(clip.bones).some((m) => m?.like)) return clip;
   const out: RigClipSpec = { ...clip, bones: {} };
@@ -166,7 +161,7 @@ function expandLikes(clip: RigClipSpec): RigClipSpec {
   return out;
 }
 
-/** Tangents that pass smoothly through each key, as a hand would draw the curve; a loop's ends meet with the same slope. */
+/** Smooth tangents through each key; a loop's ends meet with the same slope. */
 function smoothTangents(times: number[], values: number[], duration: number, loop: boolean): number[] {
   const n = times.length, out = new Array<number>(n).fill(0);
   if (n < 2) return out;
@@ -179,8 +174,8 @@ function smoothTangents(times: number[], values: number[], duration: number, loo
 }
 
 /**
- * Turns `reach` into the turns that do it. Each key is solved on the pose the rest of the clip gives at its time (the hips where
- * they have moved to), with the two bones' lengths as rigged; a target past their reach is reached for as far as they go, and said.
+ * Turns `reach` into turns. Each key is solved on the pose the rest of the clip gives at its time; a target out of reach
+ * is reached for as far as the bones go, with a note.
  */
 function solveReaches(clip: RigClipSpec, rig: RigSource, notes: string[]): RigClipSpec {
   const reaching = Object.entries(clip.bones).filter(([, m]) => m.reach);
@@ -202,7 +197,6 @@ function solveReaches(clip: RigClipSpec, rig: RigSource, notes: string[]): RigCl
       const t = key[0] as number, ease = key.find((v) => typeof v === 'string');
       const tx = (key[1] as number) * upp, ty = (key[2] as number) * upp;
       const worlds = poseWorlds(rig, sampleRigPose(rig, base, t));
-      // The parent's joint, and the turn of what it hangs from.
       const g: Affine = parent.parent >= 0 ? worlds[parent.parent]! : [1, 0, 0, 1, 0, 0];
       const px = g[0] * parent.x + g[2] * parent.y + g[4], py = g[1] * parent.x + g[3] * parent.y + g[5];
       const above = Math.atan2(g[1], g[0]);
@@ -218,7 +212,7 @@ function solveReaches(clip: RigClipSpec, rig: RigSource, notes: string[]): RigCl
       turnsUp.push([t, Math.round(upDeg * 100) / 100, ...(ease ? [ease] : [])]);
       turnsLow.push([t, Math.round(lowDeg * 100) / 100, ...(ease ? [ease] : [])]);
       if (child >= 0) {
-        // Its own turn keys, as the rest of the clip has them at this time, on top of the angle it has in the rig's pose.
+        // The child's own turn keys at this time, on top of its rig-pose angle.
         const extra = sampleRigPose(rig, base, t).rotation[child]! - rig.bones[child]!.rotation;
         const local = bindWorld[child]!.rotation + extra - lowTurn;
         turnsChild.push([t, Math.round(wrap(local - rig.bones[child]!.rotation) / DEG * 100) / 100, ...(ease ? [ease] : [])]);
@@ -233,7 +227,7 @@ function solveReaches(clip: RigClipSpec, rig: RigSource, notes: string[]): RigCl
   return out;
 }
 
-/** The `.estimeline` a clip is, for this rig. Throws on one {@link checkRigClip} refuses. */
+/** The `.estimeline` for a clip on this rig. Throws where {@link checkRigClip} refuses. */
 export function buildRigClip(given: RigClipSpec, rig: RigSource): { timeline: RigTimeline; notes: string[] } {
   const spec = expandLikes(given);
   const problems = checkRigClip(spec, rig);
@@ -274,7 +268,7 @@ export function buildRigClip(given: RigClipSpec, rig: RigSource): { timeline: Ri
     }
     if (channels.length) tracks.push({ type: 'property', name: boneName, childPath: paths[i]!, component: 'Transform', channels });
   }
-  // One note per bone and motion is enough: move writes two channels.
+  // Deduplicated: move writes two channels and would note twice.
   return { timeline: { version: TIMELINE_VERSION, type: 'timeline', duration: clip.duration, wrapMode: loop ? 'loop' : 'once', tracks }, notes: [...new Set([...reachNotes, ...notes])] };
 }
 
@@ -283,7 +277,7 @@ const round = (v: number, places = 2): number => {
   return Math.round(v * k) / k;
 };
 
-/** A timeline read back as the clip that would write it, for the rig it moves. Tracks on other things are counted, not read. */
+/** A timeline read back as the clip that would write it. Tracks on other things are counted, not read. */
 export function describeRigClip(timeline: { duration: number; wrapMode?: string | number; tracks?: unknown[] }, rig: RigSource): { clip: RigClipSpec; skipped: number } {
   const paths = rigBonePaths(rig.bones), upp = rig.unitsPerPixel;
   const bones: Record<string, RigBoneMotion> = {};
@@ -339,7 +333,7 @@ export const invertAffine = (m: Affine): Affine => {
   return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
 };
 
-/** A local pose: what the clip says each bone holds, by bone index. */
+/** Per-bone local values, by bone index. */
 export interface RigLocalPose { x: number[]; y: number[]; rotation: number[]; sx: number[]; sy: number[] }
 
 export function bindPose(rig: RigSource): RigLocalPose {
@@ -349,7 +343,7 @@ export function bindPose(rig: RigSource): RigLocalPose {
   };
 }
 
-/** Each bone in rig space, composed as a scene composes Transforms: parent, then position, turn and scale. */
+/** Each bone in rig space, composed as a scene composes Transforms. */
 export function poseWorlds(rig: RigSource, pose: RigLocalPose): Affine[] {
   const out: Affine[] = [];
   rig.bones.forEach((b, i) => {
@@ -360,7 +354,7 @@ export function poseWorlds(rig: RigSource, pose: RigLocalPose): Affine[] {
   return out;
 }
 
-/** The pose at `time`, sampled from the timeline's keys by the engine's own sampler. */
+/** The pose at `time`, by the engine's own sampler. */
 export function sampleRigPose(rig: RigSource, timeline: RigTimeline, time: number): RigLocalPose {
   const pose = bindPose(rig), paths = rigBonePaths(rig.bones);
   for (const track of timeline.tracks) {
@@ -379,9 +373,8 @@ export function sampleRigPose(rig: RigSource, timeline: RigTimeline, time: numbe
 }
 
 /**
- * Every joint bent `degrees`, one way and the next joint down the other, roots left as they are: what shows a joint that tears or a
- * weight that bleeds. Alternating keeps each limb near where it hangs; bent all one way, the turns add up along a chain and the figure
- * curls into a ball that hides what it is meant to show.
+ * Every non-root joint bent `degrees`, alternating direction down each chain: shows tearing joints and bleeding weights.
+ * Bent all one way, the turns add up and the figure curls into a ball that hides them.
  */
 export function bentPose(rig: RigSource, degrees: number): RigLocalPose {
   const pose = bindPose(rig), depth: number[] = [];
@@ -392,7 +385,7 @@ export function bentPose(rig: RigSource, degrees: number): RigLocalPose {
   return pose;
 }
 
-/** The rig's own pose as affines: what a vertex is skinned away from. */
+/** The rig's bind pose as affines. */
 export function bindWorlds(rig: RigSource): Affine[] {
   return rigBoneWorlds(rig.bones).map((w) => {
     const c = Math.cos(w.rotation), s = Math.sin(w.rotation);
@@ -400,7 +393,7 @@ export function bindWorlds(rig: RigSource): Affine[] {
   });
 }
 
-/** Every part's vertices posed, flat [x, y, ...] in rig space, by the sum the skinning shader does. */
+/** Every part's posed vertices, flat [x, y, ...] in rig space, by the skinning shader's sum. */
 export function skinRig(rig: RigSource, worlds: readonly Affine[]): Float32Array[] {
   const skin = bindWorlds(rig).map((bind, i) => multiply(worlds[i]!, invertAffine(bind)));
   return rig.parts.map((part) => {
@@ -422,7 +415,6 @@ export function skinRig(rig: RigSource, worlds: readonly Affine[]): Float32Array
   });
 }
 
-/** Where a bone's tip is, in rig space. */
 export function boneTip(rig: RigSource, worlds: readonly Affine[], bone: number): [number, number] {
   const m = worlds[bone]!, l = rig.bones[bone]!.length;
   return [m[0] * l + m[4], m[1] * l + m[5]];

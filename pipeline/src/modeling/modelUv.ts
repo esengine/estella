@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelUv.ts — how each face takes a texture: the `uv` step, and the corner UVs
- *        the bake asks for. A face's corners are worked out together, because a seam
- *        can only be stepped over by looking at the corners next to each other.
+ * @file  modelUv.ts
+ * @brief How each face takes a texture: the `uv` step, and the corner UVs the bake asks for.
+ *
+ * A face's corners are worked out together, because a seam can only be stepped over by looking at neighbouring corners.
  */
 import {
     boundsOf, dot, faceNormal, isAxisName, axisVector, selectFaces, sub,

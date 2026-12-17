@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  treeLayout.ts — where things lie in a tree's picture, and the dice a tree is grown by.
+ * @file  treeLayout.ts
+ * @brief Where things lie in a tree's picture, and the dice a tree is grown by.
  *
- *        One picture serves a whole tree: its bark in a band right across the top, a band of solid white under that, and under
- *        them the square its leaf cards show. The bark goes right across because it is laid along a stem again and again, each time
- *        the picture's whole width, and so has to meet itself from one side of the picture to the other. Whatever grows a tree and whatever draws its picture read the same places from here.
+ * One picture serves a whole tree: bark in a band across the top (laid along a stem again and again, so it must meet itself
+ * side to side), solid white under it, and under them the square its leaf cards show.
  */
 
 /**

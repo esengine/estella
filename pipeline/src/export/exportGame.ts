@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Game export (REARCH_EDITOR_REALM Phase S / REARCH_EXPORT). Produces a
- *        self-contained build of the open project, parameterized by platform:
+ * @file  exportGame.ts
+ * @brief Game export: a self-contained build of the project for each platform.
  *
- *          web     → a static-servable web build (cooked assets + manifest, the
- *                    esbuild'd game host, the SDK + wasm runtime, index.html).
- *
- *        The web payload is identical across targets and boots the SAME runtime
- *        the editor's play realm uses (gameHost → initPlayRealmRuntime), so the
- *        shipped game is what was played (play == ship).
- *
- *        Pure Node (esbuild + fs) — IPC wiring is in main.ts.
+ * The web payload is shared by the web, desktop and native targets and boots the same runtime the editor's Play uses,
+ * so the shipped game is what was played. Mini-games and playables have their own exporters, dispatched from here.
  */
 import { minifiesScripts } from './scriptMinify';
 import type { BuildOptions, Plugin } from 'esbuild';
@@ -98,9 +92,7 @@ import { MODULES, NATIVE_MODULE_REGISTRY } from '../../../tools/nativeScriptModu
 
 export type { ExportPlatform };
 
-/** What to say about a CDN a shipping Android build cannot reach: Android refuses
- *  plain http from an app that has not asked for it, and only a development
- *  build asks. */
+/** Android refuses plain http from an app that has not asked for it, and only a development build asks. */
 export function cleartextWarning(platform: string, shipping: boolean, remoteRoot?: string): string | null {
   if (platform !== 'android' || !shipping || !remoteRoot?.startsWith('http://')) return null;
   return `The CDN ${remoteRoot} is plain http://, which Android refuses in a shipping build: `
@@ -108,38 +100,28 @@ export function cleartextWarning(platform: string, shipping: boolean, remoteRoot
 }
 
 /**
- * `app.config.json` — what the native packagers need to build an *application*
- * around the content, as opposed to what the runtime needs to play it.
- *
- * Everything here is a property the OS owns: an installed app has one identity,
- * one version, and one orientation, none of which the engine can change from
- * inside. `cli native --package` turns this into an AndroidManifest; the Xcode
- * project turns it into Info.plist keys.
+ * `app.config.json`: what the native packagers need to build an application around the content. Every field is a
+ * property the OS owns and the engine cannot change from inside; it becomes AndroidManifest and Info.plist keys.
  */
 export interface NativeAppConfig {
-  /** Reverse-DNS: the Android manifest package / the iOS bundle identifier. */
+  /** Reverse-DNS: the Android manifest package and the iOS bundle identifier. */
   id: string;
-  /** Plain `http://` is allowed (Android's usesCleartextTraffic): a development
-   *  build reaches a LAN server, and a shipping one is held to https. */
+  /** Android's usesCleartextTraffic: a development build reaches a LAN server; a shipping one is held to https. */
   allowHttp?: boolean;
-  /** The name under the launcher icon. */
   name: string;
   /** Version as a store displays it (`versionName` / `CFBundleShortVersionString`). */
   version: string;
   /** Android's integer build ordinal (`versionCode`). */
   versionCode: number;
-  /** The orientation the app locks to. A phone cannot be rotated by the engine,
-   *  so this is the only place it can be expressed. */
   orientation: ScreenOrientation;
 }
 
-/** A switchable scene the export ships: SceneManager name + project-relative path. */
 export type ExportScene = ProjectSceneEntry;
 
 /**
  * The boot scene is always first and is included even if excluded. Other scenes
  * under `scenesDir` follow the project content policy and `excludeScenes`.
- * Resolve names before exclusions so toggling a scene's shipping status keeps other names stable.
+ * Names resolve before exclusions, so toggling a scene's shipping status keeps other names stable.
  */
 export async function discoverProjectScenes(
   root: string, entryScene: string, scenesDir?: string, excludeScenes?: string[], previewScene?: string,
@@ -171,15 +153,13 @@ export async function discoverProjectScenes(
   return [first!, ...rest];
 }
 
-/** The build's own record of which chunks each entry reaches (sdk/rolldown.config.js). */
+/** The SDK build's record of which chunks each entry reaches (sdk/rolldown.config.js). */
 const CHUNK_MANIFEST = 'chunks.json';
 const MODEL_BAKE_WORKER_FILE = 'model-bake.js';
 
 /**
- * The files a browser package needs out of sdk/dist: the entries ITS import map
- * names, plus the chunks the SDK build says those reach. Derived from the map,
- * never enumerated: a listed set went stale the first time an entry was added,
- * and a web package shipped a WeChat SDK's chunks.
+ * The files a browser package needs out of sdk/dist: the entries its import map names plus the chunks those reach.
+ * Derived, never enumerated: a listed set goes stale when an entry is added.
  */
 function browserPayload(sdkDist: string, entries: readonly string[]): Set<string> {
   const manifest = path.join(sdkDist, CHUNK_MANIFEST);
@@ -196,11 +176,7 @@ function browserPayload(sdkDist: string, entries: readonly string[]): Set<string
   return want;
 }
 
-/**
- * Whether a file under sdk/dist belongs in a browser package built with
- * `sourceMaps` on or off — the maps a package carries are one decision and not
- * one per producer. Declarations never ship: nothing at runtime reads a `.d.ts`.
- */
+/** Whether a file under sdk/dist belongs in a browser package. Declarations never ship. */
 export function shipsToBrowser(
   sourceMaps: boolean,
   sdkDist?: string,
@@ -215,19 +191,14 @@ export function shipsToBrowser(
     if (!want || !root) return true;
     const rel = path.relative(root, src).split(path.sep).join('/');
     if (rel === '') return true;
-    // A directory passes when something wanted is inside it; `cp` prunes the
-    // whole tree otherwise.
+    // A directory passes when something wanted is inside it; `cp` prunes the whole tree otherwise.
     if (statSync(src, { throwIfNoEntry: false })?.isDirectory()) return [...want].some((f) => f.startsWith(`${rel}/`));
     if (rel === CHUNK_MANIFEST) return false;
     return want.has(rel.replace(/\.map$/, ''));
   };
 }
 
-/**
- * Strip the `sourceMappingURL` line from every script under `dir`. A package
- * built without maps still carries scripts that name one, and the browser asks
- * for it the moment anyone opens devtools on the shipped game.
- */
+/** A package built without maps must not name one: the browser asks for it as soon as devtools opens. */
 async function dropSourceMapRefs(dir: string): Promise<void> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
@@ -256,67 +227,52 @@ export interface ExportGameResult {
   outDir: string;
   /** The physical remote tree to upload under remote/ on the CDN. */
   remoteDir?: string;
-  /** Count of assets included (reachable from the entry scene). */
+  /** Count of assets reachable from the entry scene. */
   included: number;
-  /** @internal Why each asset is in the build, by logical path. Consumed by the
-   *  size report and dropped: a project's whole asset graph has no business
-   *  crossing to the editor on every build. */
+  /** @internal Why each asset is in the build. The size report consumes and drops it, so the asset graph never crosses to the editor. */
   inclusion?: Record<string, Inclusion>;
-  /** @internal Subpackage roots the export staged, for the size report to keep
-   *  off the main package's cap. Consumed here and dropped. */
+  /** @internal Subpackage roots, for the size report to keep off the main package's cap. Consumed and dropped. */
   subPackageRoots?: string[];
-  /** @internal Staged path → what it weighed before the export packed it.
-   *  Consumed by the size report and dropped. */
+  /** @internal Staged path to its size before the export packed it. Consumed by the size report and dropped. */
   packedFrom?: Record<string, number>;
   warnings: string[];
   errors: string[];
-  /** Each Spine runtime, whether this package carries it, and why — detected from
-   *  a skeleton, included or excluded in Project Settings, or unused. */
+  /** Each Spine runtime, whether this package carries it, and why. */
   spineRuntimes?: readonly SpineRuntimeDecision[];
-  /** A native target's bundle id, as the installed app is known to the OS. */
+  /** A native target's bundle id. */
   appId?: string;
-  /** A development build's debug channel: `host:port` of each address it dials,
-   *  best first, filled by the editor that listens on them. */
+  /** A development build's debug channel: `host:port` of each address it dials, best first. */
   debugHosts?: string[];
-  /** Android: the generated Gradle project, for the editor to reveal. Absent
-   *  unless the export asked for a project (and a template was installed). */
+  /** Android: the generated Gradle project, when the export asked for one and a template was installed. */
   androidProject?: string;
-  /** iOS: the generated `.xcodeproj`, for the editor to open. Absent when no iOS
-   *  runtime template is installed (the export still carries its content). */
+  /** iOS: the generated `.xcodeproj`. Absent when no iOS runtime template is installed. */
   xcodeProject?: string;
-  /** Android: the signed APK. Absent when no Android runtime template is
-   *  installed (the export still carries its content). */
+  /** Android: the signed APK. Absent when no Android runtime template is installed. */
   apkFile?: string;
-  /** Android: the signed App Bundle, when the project asked for one. Play takes
-   *  this; it is not installable. */
+  /** Android: the signed App Bundle for Play, when the project asked for one; it is not installable. */
   aabFile?: string;
-  /** Desktop: the assembled apps, one per desktop OS a runtime template is
-   *  installed for. Empty when none is (the export still carries its content). */
+  /** Desktop: one assembled app per desktop OS a runtime template is installed for. */
   appBundles?: { os: DesktopOs; dir: string }[];
-  /** Desktop, Steam channel: the checklist naming this build's depot ids, launch
-   *  string and cloud paths — the settings only the partner backend holds. */
+  /** Steam channel: depot ids, launch string and cloud paths, the settings only the partner backend holds. */
   steamChecklist?: string;
-  /** Playable, zip-delivery networks: the archive written beside the HTML — the file
-   *  the network takes an upload of. */
+  /** Playable, zip-delivery networks: the archive the network takes an upload of. */
   zipFile?: string;
   /** A mini-game vendor's single-file package (a quick game's signed `.rpk`). */
   packageFile?: string;
-  /** Playable: what the single file is made of. See ExportPlayableResult. */
+  /** Playable: see ExportPlayableResult. */
   inlineParts?: { path: string; bytes: number }[];
-  /** Playable: index.html on its own, which is `size` of the upload unless a zip was written. */
+  /** Playable: index.html on its own, the upload's size unless a zip was written. */
   htmlBytes?: number;
   playableCheck?: PlayableCheckReport;
   /** The start screen written into the host page, logo included. */
   splashBytes?: number;
-  /** What the package weighs, and how it fared against the limits in force.
-   *  Absent when the export failed, or when measuring itself did. */
+  /** Absent when the export failed, or measuring did. */
   size?: BuildSizeReport;
 }
 
 /**
- * The bare `esengine/*` specifiers a bundle left for the import map to resolve.
- * The game host and a project's own scripts may each reach a subsystem no scene
- * mentions — a game that opens a socket in code, or builds a tilemap by hand.
+ * The bare `esengine/*` specifiers a bundle left for the import map. Scripts may reach a subsystem no scene mentions,
+ * such as a socket opened in code or a tilemap built by hand.
  */
 function externalEngineImports(metafile: { outputs: Record<string, { imports?: { path: string; external?: boolean }[] }> } | undefined): string[] {
   if (!metafile) return [];
@@ -329,8 +285,7 @@ function externalEngineImports(metafile: { outputs: Record<string, { imports?: {
   return [...found];
 }
 
-/** What a LAN preview may connect to: as much as the editor's Play, where the game's own server was reachable without
- *  being listed. A shipping export lists only the project's `web.connect`. */
+/** A LAN preview may connect as freely as the editor's Play; a shipping export lists only the project's `web.connect`. */
 const PREVIEW_CONNECT = ['http:', 'https:', 'ws:', 'wss:'];
 
 export const splashScriptCspHash = (): string => `sha256-${createHash('sha256').update(splashScript()).digest('base64')}`;
@@ -341,9 +296,7 @@ function indexHtml(
   serverUrl?: string, rotateHint = false, rotateHintText?: string,
 ): string {
   const server = serverUrl ? serverUrlOf(serverUrl) : undefined;
-  // The addresses of the editor a development build dials are the ones beyond
-  // 'self' the page may connect to; a build without a channel lists none.
-  // Beside them, the origins the project says its game connects to (a server of its own).
+  // Beyond 'self': the editor a development build dials, and the origins the project says its game connects to.
   const editor = debugChannel ? [debugChannel.url, ...(debugChannel.urls ?? [])].map((u) => new URL(u).origin) : [];
   const connect = [...new Set([...editor, ...cspConnectSources(webConnect),
     ...(server ? [cspConnectSource(`${new URL(server).protocol}//${new URL(server).host}`)] : [])])]
@@ -356,11 +309,8 @@ function indexHtml(
   // incompatible with the standalone page's same-origin resource restriction.
   const channelPolicy = webChannel === 'poki' || webChannel === 'crazygames' || webChannel === 'youtube'
     ? `default-src 'self' data: blob: https:; script-src 'self' 'unsafe-eval' blob: https: ${inlineScripts}; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https:${connect}; frame-src https:; media-src 'self' data: blob: https:; worker-src 'self' blob:;`
-    // media-src: a long clip streams through an <audio> element over a blob: URL of its
-    // compressed bytes (WebAudioBackend), and `default-src 'self'` alone refuses that
-    // source — the music of every exported web game past 30 s stayed silent.
-    // font-src: a font the page's CSS embeds as a data: URL (a game's own @font-face, or one a browser adds) is refused by
-    // `default-src 'self'` and logged as an error on every load.
+    // media-src: a long clip streams through an <audio> element over a blob: URL, which `default-src 'self'` refuses.
+    // font-src: a data: URL @font-face is refused by `default-src 'self'` too.
     : `default-src 'self'; script-src 'self' 'unsafe-eval' blob: ${inlineScripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:${connect}; worker-src 'self' blob:;`;
   return `<!doctype html>
 <html lang="en" data-web-channel="${webChannel === 'poki' ? 'poki' : webChannel === 'crazygames' ? 'crazygames' : webChannel === 'youtube' ? 'youtube' : 'standalone'}">
@@ -393,19 +343,15 @@ function indexHtml(
 `;
 }
 
-/** Image types a start screen can inline, by extension. A format the page cannot
- *  decode is a broken image over the whole first screen, so the list is closed. */
+/** Closed list: a format the page cannot decode is a broken image over the whole first screen. */
 const SPLASH_MIME: Readonly<Record<string, string>> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.svg': 'image/svg+xml', '.gif': 'image/gif',
 };
 
 /**
- * The start screen the page will carry, with the logo INLINED.
- *
- * Inlined rather than staged: an image that needs its own request arrives in the
- * same window the engine does, so a logo meant to cover the wait would appear
- * only once there was nothing left to cover.
+ * The start screen the page carries, with the logo inlined: a logo that needs its own request arrives with the
+ * engine, when there is nothing left to cover.
  */
 async function splashLook(
   root: string, splash: ProjectPackaging['splash'], warnings: string[],
@@ -425,19 +371,17 @@ async function splashLook(
   }
   const bytes = await readFile(file);
   look.logo = `data:${mime};base64,${bytes.toString('base64')}`;
-  // Said out loud because the page swallows it: inlined, the logo IS index.html,
-  // so a size report files it as page rather than art. Base64 is the cost —
-  // a third more than the file on disk.
+  // Said out loud because a size report files an inlined logo as page, not art, at a third more than on disk.
   warnings.push(`The start screen's logo ${splash.logo} is inlined into the page:`
     + ` ${bytes.length} bytes of image, ${look.logo.length} in the page.`);
   return look;
 }
 
-/** A filesystem-safe slug for the app id / package name. */
-/** Bind every `esengine` import to what the host already evaluated: a native
- *  build has no module loader, and a second copy would put a game's tokens in
- *  a rival registry. Each specifier is LOOKED UP in tools/nativeScriptModules.js,
- *  never pattern-matched — a subpath must never be able to mean the bare name. */
+/**
+ * Binds every `esengine` import to what the native host already evaluated: there is no module loader, and a second
+ * copy would put a game's tokens in a rival registry. Each specifier is looked up in tools/nativeScriptModules.js,
+ * never pattern-matched, so a subpath can never mean the bare name.
+ */
 function esengineGlobalPlugin(): Plugin {
   return {
     name: 'esengine-global',
@@ -458,8 +402,7 @@ function esengineGlobalPlugin(): Plugin {
         return { path: args.path, namespace: 'esengine-global' };
       });
       build.onLoad({ filter: /.*/, namespace: 'esengine-global' }, (args) => ({
-        // The bare specifier is the core global; a subpath is its own namespace
-        // from that same running graph, so a resource token has one author.
+        // A subpath is its own namespace from the same running graph, so a resource token has one author.
         contents: MODULES[args.path]?.disposition === 'native-subpath'
           ? `module.exports = globalThis.${NATIVE_MODULE_REGISTRY}[${JSON.stringify(args.path)}];`
           : 'module.exports = globalThis.ESEngine;',
@@ -480,133 +423,103 @@ export interface ExportGameOptions {
   entryScene: string;
   /** A scene to boot in the device preview, preserving the shipping scene names. */
   previewScene?: string;
-  /** Project-relative scenes dir (manifest layout); default the entry's dir.
-   *  Every `.esscene` under it ships as a switchable scene. */
+  /** Project-relative scenes dir, default the entry's dir. Every `.esscene` under it ships as a switchable scene. */
   scenesDir?: string;
-  /** A playable inlines its entry scene alone unless this says `all`: then every scene of the scenes folder, as the web export carries. */
+  /** A playable inlines its entry scene alone unless this says `all`. */
   playableScenes?: 'entry' | 'all';
-  /** Scenes excluded from the build (`packaging.excludeScenes`); the entry
-   *  scene always ships. */
+  /** The entry scene always ships. */
   excludeScenes?: string[];
-  /** Where every runtime host is (runtimeHosts.ts): `pipeline/src/runtime`, or the
-   *  tree an editor prebuilt from it, since a packaged app ships no sources. */
+  /** `pipeline/src/runtime`, or the tree an editor prebuilt from it, since a packaged app ships no sources. */
   hostsDir: string;
-  /** The official `estella-plugin-*` packages the editor ships (`plugins/`);
-   *  a project's scripts resolve them from here. */
+  /** The official `estella-plugin-*` packages the editor ships; a project's scripts resolve them from here. */
   packagesDir: string;
-  /** Project-relative startup entry (e.g. src/main.ts) → bundled to scripts.mjs. */
+  /** Project-relative startup entry (e.g. src/main.ts), bundled to scripts.mjs. */
   scriptsEntry?: string;
-  /** Browser distribution channel; standalone leaves the original Web policy intact. */
+  /** Browser distribution channel; absent keeps the standalone page policy. */
   webChannel?: 'poki' | 'crazygames' | 'youtube';
-  /** Origins the web page's policy lets the game connect to (project: packaging.platforms.web.connect). */
+  /** Origins the web page's policy lets the game connect to. */
   webConnect?: string[];
   /**
    * Web and desktop: the game server's address (project: server.url, or --server-url), written into the page as
    * `<meta name="estella-server">` for `serverAddress` to read, its origin added to the page's connect policy.
    */
   serverUrl?: string;
-  /** Web: carry the plain-JavaScript engine for browsers without WebAssembly. Absent ⇒ false. */
+  /** Web: carry the plain-JavaScript engine for browsers without WebAssembly. */
   webEngineJs?: boolean;
   webRotateHint?: boolean;
   /**
-   * Web: bundle the SDK, the host and the project scripts into one tree-shaken, code-split graph (one shared SDK) instead
-   * of copying the SDK's chunks beside the page for an import map to resolve. Absent ⇒ true; false keeps the copied tree.
+   * Web: bundle SDK, host and project scripts into one tree-shaken, code-split graph instead of copying the SDK's
+   * chunks for an import map. Absent means true.
    */
   bundleEngine?: boolean;
   leaderboardEncryptionKey?: string;
   sdkDistDir: string;
-  /** The engine runtime to copy. */
   wasmDir: string;
-  /** Optional diagnostic for the mini-game WASM file selected for packaging. */
   miniGameEngineWarning?: (engineBinary: string) => string | null;
   outDir: string;
-  /** WeChat only. The directory that receives the remote/ tree, outside the game package. */
+  /** WeChat only: the directory that receives the remote/ tree, outside the game package. */
   cdnOutDir?: string;
   /**
-   * Content-addressed asset filenames (<hash><ext>) — dedup + immutable/CDN caching.
-   * Default ON for web / desktop / native; the mini-game route keeps logical paths,
-   * where there is no CDN cache to earn an immutable name and the vendor's packer
-   * whitelists by suffix. Explicit `false`/`true` overrides either.
+   * Content-addressed asset filenames. Default on for web, desktop and native; the mini-game route keeps logical
+   * paths, as it has no CDN cache to earn an immutable name and the vendor's packer whitelists by suffix.
    */
   contentAddressed?: boolean;
-  /** Encode raster textures to GPU-compressed KTX2 at cook time. Default off
-   *  (lossy + encode-time cost — opt in per project). */
+  /** Encode raster textures to KTX2 at cook time. Default off: lossy and slow to encode. */
   compressTextures?: boolean;
   compressAudio?: boolean;
-  /** Pack `<name>.atlas/` folder PNGs into atlas pages at cook time. Default off. */
   atlasTextures?: boolean;
   /** A playable's PNGs as WebP at this encoding. Default off: they ship as PNG. */
   webpImages?: WebpImages;
-  /** Compress the engine binary to `.wasm.br`, where the target's loader takes
-   *  one. Default off; ignored by targets that cannot load it. */
+  /** Compress the engine binary to `.wasm.br` where the target's loader takes one. Default off. */
   compressWasm?: boolean;
-  /** Put the engine core and its optional binaries into separate subpackages.
-   *  Default off; ignored by targets without subpackages. */
+  /** Put the engine core and its optional binaries into separate subpackages where the target has them. Default off. */
   engineSubpackage?: boolean;
   title?: string;
   platform?: ExportPlatform;
-  /** The ad network a playable targets (`packaging.platforms.playable.network`),
-   *  resolved by the caller since a project can define its own. Absent ⇒ generic. */
+  /** Resolved by the caller, since a project can define its own network. Absent means generic. */
   playableAdProfile?: PlayableAdProfile;
   playableReady?: PlayableReady;
 
-  /** What the project says about its engine modules (`ProjectFeatures.modules`).
-   *  Absent ⇒ every module is `auto`, which is what detection alone gives. */
+  /** Absent: every module is `auto`. */
   features?: ProjectFeatures;
-  /** Per-target overrides laid over those; one target's limits are not another's. */
   modulesByPlatform?: ProjectPackaging['modulesByPlatform'];
-  /** Desktop product/display name (Project Settings); default the project title. */
+  /** Default: the project title. */
   desktopProductName?: string;
   /**
-   * The id the game is registered under on THIS export's mini-game vendor
-   * console (Project Settings → Packaging). One option, not one per vendor: a
-   * WeChat appid in a Douyin package is refused at upload, and naming it
-   * `wechatAppid` is how the Douyin export came to send one.
+   * The id on this export's mini-game vendor console. One option, not one per vendor: a WeChat appid in a Douyin
+   * package is refused at upload.
    */
   miniGameAppid?: string;
-  /** The build ordinal a mini-game host compares packages by. Absent ⇒ 1. */
+  /** The build ordinal a mini-game host compares packages by. Absent means 1. */
   miniGameVersionCode?: number;
-  /** The project's key for a mini-game vendor that takes a signed file (a quick
-   *  game's `.rpk`). Absent ⇒ signed with the public debug key. */
+  /** For a vendor that takes a signed file (a quick game's `.rpk`). Absent: the public debug key. */
   miniGameReleaseKey?: RpkSigningKey;
-  /** Reverse-DNS application id for a native target (format.ts resolveAppId).
-   *  Written into app.config.json, where the packagers read it. */
+  /** Reverse-DNS application id for a native target, written into app.config.json. */
   appId?: string;
-  /** The app's version, as a store shows it (ProjectManifest.version). */
   appVersion?: string;
-  /** Android's build ordinal. Absent ⇒ 1. */
+  /** Absent means 1. */
   androidVersionCode?: number;
   /** Android: also write the Google Play upload format (.aab) beside the .apk. */
   androidAppBundle?: boolean;
-  /** Android: also carry the emulator's x86_64 libraries. Absent ⇒ phone ABIs only. */
+  /** Android: also carry the emulator's x86_64 libraries. */
   androidEmulatorAbi?: boolean;
-  /** Android: deflate the .apk's native libraries (extracted at install). Absent ⇒ true. */
+  /** Android: deflate the .apk's native libraries (extracted at install). Absent means true. */
   androidCompressNativeLibs?: boolean;
-  /** Android: the graphics API the host draws through (AndroidPackaging.graphics). Absent or 'auto' ⇒ the host chooses. */
+  /** Absent or 'auto': the host chooses. */
   androidGraphics?: 'auto' | 'gles' | 'vulkan';
-  /** A project-supplied mini-game export profile (`.esengine/platforms/<id>.mjs`),
-   *  for a platform the editor does not ship. Present ⇒ the mini-game pipeline
-   *  runs with it, whatever `platform` says. Loaded by the main process, which is
-   *  where its emit hooks can be called. */
-  miniGameProfile?: MiniGameExportProfile;
-  /** Project-wide screen orientation (format.ts resolveOrientation) — consumed by
-   *  EVERY target: WeChat game.json, the web/playable rotate hint, the desktop
-   *  window's aspect. Default landscape (the engine's 1920×1080 Canvas aspect). */
-  orientation?: ScreenOrientation;
-  /** Per-phase progress (build log). */
-  onProgress?: OnExportProgress;
   /**
-   * Where emcc is, for the step that compiles the systems a project marked
-   * `@compiled` (docs/REARCH_AOT.md). Absent ⇒ found from the environment or
-   * the repo's own submodule; a project that promised nothing never needs one.
+   * A project-supplied mini-game profile (`.esengine/platforms/<id>.mjs`). When present the mini-game pipeline runs
+   * with it, whatever `platform` says. Loaded by the main process, where its emit hooks can be called.
    */
+  miniGameProfile?: MiniGameExportProfile;
+  /** Read by every target. Default landscape, the engine's 1920×1080 Canvas aspect. */
+  orientation?: ScreenOrientation;
+  onProgress?: OnExportProgress;
+  /** Where emcc is, for `@compiled` systems. Absent: found from the environment or the repo's submodule. */
   emcc?: string | null;
   /**
-   * Whether this export compiles what the project marked `@compiled`.
-   *
-   * Default `release`: it compiles, and a promise the subset cannot keep fails
-   * the build. `dev` skips the step, which is how one project is packaged twice
-   * for the differential that proves the two frames agree (REARCH_AOT.md §8.2).
+   * Default `release`: `@compiled` systems compile, and a promise the subset cannot keep fails the build. `dev`
+   * skips the step, so one project can be packaged both ways to prove the two frames agree.
    */
   aotMode?: BuildMode;
   /** Compile every system the subset takes, not only `@compiled` ones (default on). */
@@ -614,72 +527,52 @@ export interface ExportGameOptions {
   minify?: boolean;
   minifyScripts?: boolean;
   sourcemap?: boolean;
-  /** Where the editor listens for this development build; with `minify`, the
-   *  export fails (see `packagedDebugChannel`). */
+  /** Where the editor listens for this development build; with `minify` the export fails. */
   debugChannel?: DebugChannelConfig | null;
-  /**
-   * The project's runtime settings, derived ONCE from the manifest
-   * (`runtimeConfigOf`) rather than re-listed per target. Every packaged build
-   * writes the same slice of it (`packagedRuntimeFields`), which is what stopped
-   * the 2.5D depth mask from reaching the play realm and no shipped build.
-   * Absent ⇒ a project that declared nothing.
-   */
+  /** Every packaged build writes the same slice of these (`packagedRuntimeFields`). */
   runtime?: RuntimeProjectConfig;
-  /** Hot-update delivery baked into game.config.json: the CDN root `remote`-group
-   *  assets resolve against + the storage key an applied update persists under.
-   *  The addressable `asset-manifest.json` this export always emits enables it. */
+  /** Baked into game.config.json: the CDN root `remote`-group assets resolve against, and the update storage key. */
   hotUpdate?: { remoteRoot?: string; persistUpdateKey?: string };
-  /** The export profile this build was made with, recorded in its size history. */
+  /** Recorded in the build's size history. */
   profile?: string;
-  /** WeChat: ship the EmscriptenGLX engine (`packaging.platforms.wechat.emscriptenGLX`). */
+  /** WeChat: ship the EmscriptenGLX engine. */
   miniGameGlx?: boolean;
-  /** Web: pack small local assets into a few files (default on; see assetPacks). */
+  /** Web: pack small local assets into a few files (default on). */
   packAssets?: boolean;
   /** Signing key files the project names, checked against its repository. */
   secretFiles?: readonly string[];
-  /** iOS: where the prebuilt engine + app shell live, so the export can wrap
-   *  itself in an Xcode project. Omitted (or null) exports content only. */
+  /** iOS: the prebuilt engine and app shell for the Xcode project. Absent exports content only. */
   iosSources?: IosProjectSources | null;
-  /** Android: the installed runtime template the package is assembled from —
-   *  which carries every architecture it will ship. Omitted (or null) exports
-   *  content only. */
+  /** Android: the installed runtime template, carrying every architecture it ships. Absent exports content only. */
   androidTemplate?: string | null;
-  /** Desktop: every installed runtime template, resolved by the caller — one app
-   *  is assembled per entry. Not filtered to the building machine's OS: assembly
-   *  is pure Node, and a Steam upload wants all of them. Empty exports content
-   *  only. */
+  /**
+   * Desktop: one app is assembled per installed template. Not filtered to the building machine's OS: assembly is
+   * pure Node, and a Steam upload wants all of them.
+   */
   desktopTemplates?: { os: DesktopOs; dir: string }[];
-  /** Desktop: where this build goes (`packaging.platforms.desktop.channel`).
-   *  Absent ⇒ standalone, which writes the app and nothing else. */
+  /** Absent: standalone, which writes the app and nothing else. */
   desktopChannel?: DesktopPackaging['channel'];
-  /** Desktop, Steam channel: what only the partner backend can tell you. */
   steam?: SteamPackaging;
   /**
-   * What an Android export produces. 'package' assembles the APK (and the App
-   * Bundle beside it when asked); 'project' writes an Android Studio project the
-   * game is built from instead — the same trade the iOS export has always made,
-   * and the only route for a game that has to add an SDK of its own.
+   * 'package' assembles the APK (and the App Bundle when asked); 'project' writes an Android Studio project instead,
+   * the only route for a game that adds an SDK of its own.
    */
   androidOutput?: 'package' | 'project';
-  /** Android: the release identity a shipping build (`minify`) is signed with.
-   *  A development build, or a shipping one without it, uses the development key,
-   *  which installs on a device and is refused by every store. Read only when a
-   *  shipping build needs it, so a development build asks for no passphrase. */
+  /**
+   * The release identity a shipping build (`minify`) is signed with; otherwise the development key, which stores
+   * refuse. Read only when needed, so a development build asks for no passphrase.
+   */
   androidKey?: SigningKey | (() => SigningKey);
-  /** The app's launcher icon (project-relative). Omitted ⇒ the template's default. */
+  /** Project-relative. Absent: the template's default. */
   appIcon?: string;
-  /** `packaging.sizeBudget[platform]` — the project's own package-size ceiling in
-   *  bytes, replacing whatever limit the target declares. See sizeBudget.ts. */
+  /** The project's own package-size ceiling, replacing whatever limit the target declares. */
   sizeBudgetBytes?: number;
-  /** How the page's start screen should look; see SplashPackaging. */
   splash?: ProjectPackaging['splash'];
 }
 
 /**
- * Export the open project for `platform` (default web). Every target's package is
- * WEIGHED here, the one point they all pass through: measuring inside each early-
- * returning pipeline would be accountings that drift, and a platform a project
- * defines for itself would have none. See sizeReport.ts for what is counted.
+ * Exports the project for `platform` (default web). Every package is weighed here, the one point all targets pass
+ * through, so the accounting cannot drift between pipelines and project-defined platforms get one too.
  */
 export async function exportGame(opts: ExportGameOptions): Promise<ExportGameResult> {
   if (opts.cdnOutDir) await cdnDestination(opts, opts.cdnOutDir);
@@ -738,11 +631,7 @@ async function moveRemoteAssets(packageDir: string, target: string): Promise<voi
   await rm(source, { recursive: true, maxRetries: 10, retryDelay: 50 });
 }
 
-/**
- * Signing keys a commit of the project would publish: inside it, and either
- * tracked or not ignored. A project that is not a git checkout says nothing,
- * since there is no repository to leak into.
- */
+/** Signing keys a commit of the project would publish: inside it, and tracked or not ignored. */
 export function committableSecrets(root: string, files: readonly string[]): string[] {
   const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
   if (files.length === 0 || git('rev-parse', '--is-inside-work-tree').stdout.trim() !== 'true') return [];
@@ -761,42 +650,26 @@ export function committableSecrets(root: string, files: readonly string[]): stri
 }
 
 /**
- * The size limits an ad network's profile imposes, in the shape every target
- * states one.
- *
- * The playable profile predates this vocabulary and spells its cap
- * `maxBytes` + `limitNote`; a project's own network profile
- * (`.esengine/platforms/<id>.mjs`) is written against those names, so they stay
- * as the network's contract and are translated here — one conversion, rather
- * than a second shape for the rest of the editor to know about.
+ * An ad network's cap as a `SizeBudget`. Project network profiles are written against `maxBytes` + `limitNote`, so
+ * those names stay the network's contract and are translated here.
  */
 function playableBudgets(profile: PlayableAdProfile | undefined): readonly SizeBudget[] {
-  // The SAME fallback the playable pipeline picks when no network was chosen
-  // (the strictest cap we know of), taken from the one place it is declared —
-  // resolving it separately here is how the reported limit and the enforced one
-  // drift apart.
+  // The same fallback the playable pipeline picks, so the reported limit and the enforced one cannot drift apart.
   const resolved = profile ?? genericPlayableProfile;
   return [{ scope: 'deliverable', maxBytes: resolved.maxBytes, note: resolved.limitNote }];
 }
 
 /**
- * Weigh what the export produced, and judge it against the limits in force.
- *
- * Measures the PAYLOAD. A failed export is not measured: half a package has no
- * meaningful size, and a number next to an error reads as if the build were fine.
+ * Weighs the payload against the limits in force. A failed export is not measured: a number next to an error reads
+ * as if the build were fine.
  */
 async function attachSizeReport(result: ExportGameResult, opts: ExportGameOptions): Promise<ExportGameResult> {
   if (!result.ok) return result;
-  // Packages written inside the output dir: each repackages content that is also
-  // there loose, and the one a store/network takes is the deliverable the limit
-  // applies to. The playable ships its single file as index.html unless a zip
-  // was written for a zip-delivery network.
+  // Packages repackage content that is also there loose; the one a store or network takes is what the limit applies to.
   const desktopApps = result.appBundles ?? [];
   const packages = [result.apkFile, result.aabFile, result.zipFile, result.packageFile, ...desktopApps.map((a) => a.dir)]
     .filter((p): p is string => !!p);
-  // Desktop makes one package per OS; the limit is judged on the one this machine
-  // could run, falling back to the first, because a per-OS budget would be a
-  // different setting and none of the three is "the" upload.
+  // Desktop makes one package per OS; the limit is judged on the one this machine could run, else the first.
   const desktopApp = desktopApps.find((a) => a.os === desktopTemplateFor(process.platform))
     ?? desktopApps[0];
   const deliverable = result.platform === 'playable'
@@ -817,9 +690,7 @@ async function attachSizeReport(result: ExportGameResult, opts: ExportGameOption
       splashBytes: result.splashBytes,
       inclusion: result.inclusion,
       packedFrom: result.packedFrom,
-      // The project, not the build: what this target weighed last time lives with
-      // the project, and the settings ride along so a compression change is not
-      // read as content that grew.
+      // History lives with the project; the settings ride along so a compression change is not read as growth.
       history: {
         projectRoot: opts.root,
         settings: sizeSettingsOf({
@@ -832,19 +703,14 @@ async function attachSizeReport(result: ExportGameResult, opts: ExportGameOption
     });
     return { ...result, size, inclusion: undefined };
   } catch {
-    return { ...result, inclusion: undefined };  // measuring is reporting, never a reason to fail a build
+    return { ...result, inclusion: undefined };  // Measuring is reporting, never a reason to fail a build.
   }
 }
 
 async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult> {
   const platform = opts.platform ?? 'web';
   const title = opts.title ?? 'Game';
-  // One orientation for every target; default landscape (the engine's 1920×1080 Canvas
-  // aspect) so a caller that omits it still ships consistently. The IPC handler resolves
-  // it from the manifest (explicit setting, else the design resolution's aspect).
   const orientation: ScreenOrientation = opts.orientation ?? 'landscape';
-  // One derivation of the project's settings, forwarded whole. Every target used
-  // to take them as loose fields and each one had to remember the same list.
   const runtime = opts.runtime ?? DEFAULT_RUNTIME_CONFIG;
   const progress = opts.onProgress ?? (() => {});
   const debugChannel = packagedDebugChannel(opts);
@@ -862,10 +728,6 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     );
   };
 
-  // A platform the editor does not ship: the project supplied an export profile
-  // (.esengine/platforms/<id>.mjs, loaded by the main process since it carries
-  // functions). It rides the same vendor-neutral mini-game pipeline WeChat does
-  // — that pipeline taking a profile is exactly what makes this possible.
   if (opts.miniGameProfile) {
     await requireUnstreamedScenes('a mini-game package', scenes);
     return await exportMiniGame(opts.miniGameProfile, {
@@ -911,9 +773,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     });
   }
 
-  // WeChat has no import maps + a different module/asset model → its own pipeline.
-  // A table, not a branch per vendor: adding one is a profile object, which is
-  // the promise miniGameExportProfile makes and a `platform === …` chain drops.
+  // Mini-games have no import maps and their own module and asset model, so they take their own pipeline.
   const builtinMiniGame = BUILTIN_MINIGAME_PROFILES[platform];
   if (builtinMiniGame) {
     await requireUnstreamedScenes(`the ${builtinMiniGame.id} package`, scenes);
@@ -960,7 +820,6 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     });
   }
 
-  // Playable ads are a single inlined HTML (SINGLE_FILE glue + base64 assets).
   if (platform === 'playable') {
     const playableScenes: typeof scenes = opts.playableScenes === 'all' ? scenes : [scenes[0]];
     await requireUnstreamedScenes('a playable ad (one inlined file)', playableScenes);
@@ -997,9 +856,8 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     });
   }
 
-  // Everything past here is the web / desktop / native pipeline. An id that is
-  // none of those and brought no profile is a typo or an unloaded project
-  // platform, and packaging it as a web game would hand back the wrong package.
+  // Past here is the web, desktop and native pipeline. Any other id without a profile is a typo or an unloaded
+  // project platform, and packaging it as a web game would hand back the wrong package.
   if (!(BUILTIN_PLATFORMS as readonly string[]).includes(platform)) {
     throw new Error(
       `"${platform}" is not a platform this export knows: the built-ins are ${BUILTIN_PLATFORMS.join(', ')},`
@@ -1007,52 +865,35 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     );
   }
 
-  // path.resolve, not isAbsolute-or-join: on Windows `/Users/me/out` IS absolute
-  // and yet names no DRIVE, so it survived that branch unchanged — and then each
-  // consumer anchored it somewhere else. Node's fs took the current drive's root;
-  // esbuild took its own working directory. The cook, the SDK tree and the html
-  // landed in one place and `game.js` + `scripts.mjs` in another, and because
-  // neither half FAILED the export reported ok with no errors: a package whose
-  // index.html loads a script that is not in it. resolve() yields one
-  // fully-qualified path for every consumer, anchors a relative one at the
-  // project (which is what `dist-game` has always meant), and leaves a properly
-  // drive-qualified absolute path alone.
+  // path.resolve, not isAbsolute-or-join: on Windows `/Users/me/out` is absolute but names no drive, and fs and
+  // esbuild each anchored it somewhere else, splitting the package silently. resolve() gives every consumer one
+  // fully-qualified path and anchors a relative one at the project.
   const absOut = path.resolve(opts.root, opts.outDir);
-  // Every target writes its payload at the top level, desktop included: it is a
-  // native target, so what it writes is content.
   const payloadDir = absOut;
-  // The native app carries the runtime in its binary (engine core + SDK bundle),
-  // so its export is CONTENT: cooked assets, manifests, scenes, config — no host
-  // page, no SDK/wasm tree, and project scripts as a plain script the host evals.
-  // iOS and Android write the SAME payload — what differs is the toolchain that
-  // wraps it — so this asks what KIND of target it is, not which one.
+  // A native app carries the runtime in its binary, so its export is content only: no host page, no SDK/wasm tree,
+  // and project scripts as a plain script the host evals. iOS and Android write the same payload.
   const nativeContent = isNativePlatform(platform);
   const warnings: string[] = [];
   const errors: string[] = [];
-  /** iOS: set once the project is written around the content (see below). */
   let xcodeProject: string | undefined;
   let appId: string | undefined;
   let androidProject: string | undefined;
   let apkFile: string | undefined;
   let spineRuntimes: readonly SpineRuntimeDecision[] | undefined;
   let aabFile: string | undefined;
-  /** Desktop: one assembled app per desktop OS a template is installed for. */
   let appBundles: { os: DesktopOs; dir: string }[] = [];
-  /** Desktop, Steam channel: the per-build checklist written beside the scripts. */
   let steamChecklist: string | undefined;
   await mkdir(payloadDir, { recursive: true });
   const previousAssets = await exportedAssetFiles(payloadDir);
-  // One answer for the whole package: the bundles esbuild writes here and the
-  // SDK tree copied in beside them.
+  // One answer for the whole package: the bundles esbuild writes and the SDK tree copied beside them.
   const sourceMaps = opts.sourcemap ?? false;
   if (!sourceMaps) {
     for (const name of ['game.js.map', 'scripts.js.map', 'scripts.mjs.map']) {
       await rm(path.join(payloadDir, name), { force: true });
     }
   }
-  // The scripts are bundled before the systems are compiled, so a build that may
-  // compile appends the module-state accessors whatever it ends up compiling.
-  // The trig rewrite is every build's: a game computes alike in every package.
+  // Scripts bundle before systems compile, so a build that may compile appends the module-state accessors whatever
+  // it ends up compiling. The trig rewrite is every build's, so a game computes alike in every package.
   const sharesModuleState = compileTargetFor(platform) !== null && (opts.aotMode ?? 'release') !== 'dev';
   const stateful = [projectSourcesPlugin(opts.root, { moduleState: sharesModuleState })];
   const common: BuildOptions = {
@@ -1066,23 +907,16 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     sourcemap: sourceMaps,
     write: true,
     logLevel: 'silent',
-    // A package installs the subpaths its own scripts import, and esbuild
-    // already knows which bare specifiers it left external.
+    // Says which bare specifiers were left external: a package installs the subpaths its scripts import.
     metafile: true,
   };
 
-  // 1. Cook reachable assets + manifest, from EVERY shippable scene as a root
-  //    (the scene files themselves are staged too).
   progress({ phase: 'Cooking assets' });
-  // Video ships as MPEG-1 `.esv` for every target whose only decoder is the
-  // pl_mpeg path — a device (native) and WeChat both play video through it, so
-  // both need the cook. Browser/Chromium targets (web, desktop) decode the source
-  // container directly and keep it. Without this a device shows a blank frame: it
-  // cannot decode an .mp4.
+  // Native and WeChat play video only through the pl_mpeg path, so they need MPEG-1 `.esv`; browser targets
+  // decode the source container directly.
   const transcodeVideo = isNativePlatform(platform) || platform === 'wechat';
-  // Optional native modules the PROJECT supplies (.esengine/modules/<id>/), resolved
-  // for this target before anything is staged — their ids ride game.config.json, so
-  // the runtime can acquire them exactly like the engine's own.
+  // Project-supplied modules (.esengine/modules/<id>/): their ids ride game.config.json, so the runtime acquires
+  // them like the engine's own.
   const projectModules = await loadProjectModules(opts.root, platform);
   const { index: assetIndex } = await scanAssetDatabase(opts.root, { write: false, adopt: false });
   const cook = await cookAssets(opts.root, { assetIndex, entryScenes: scenes.map((s) => s.path), outDir: payloadDir, contentAddressed: opts.contentAddressed ?? true, compressTextures: opts.compressTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, transcodeVideo, platform, modelRecipes: platform === 'web', textureDecoderBytes: textureDecoderBytes(opts.wasmDir),
@@ -1090,15 +924,13 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     // A web game fetches each file as it is needed, so a texture streamed small need not be downloaded whole until it grows.
     streamTails: platform === 'web' });
   warnings.push(...cook.warnings);
-  // An asset the game reaches and the cook could not produce is a hole, not a
-  // note: the scene still references it and the runtime 404s at boot.
+  // An error, not a warning: the scene still references the asset and the runtime 404s at boot.
   for (const f of cook.failed) errors.push(`asset not packaged — ${f}`);
   warnings.push(...subsystemGapWarnings(platform, cook.subsystemUsage));
   progress({ phase: 'Cooking assets', detail: `${cook.included.length} reachable` });
 
-  // What the cook physically staged, read before the flat manifest is dropped
-  // below: the side-module scan asks it what the package carries, and a texture
-  // compressed to KTX2 or a video transcoded to .esv is only nameable here.
+  // Read before the flat manifest is dropped: a texture compressed to KTX2 or a video transcoded to .esv is only
+  // nameable here, and the side-module scan needs them.
   let cookEntries: CookManifest['entries'] = [];
   try {
     cookEntries = (JSON.parse(
@@ -1112,18 +944,12 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   const bundleEngine = platform === 'web' && opts.bundleEngine !== false
     && process.env.ESTELLA_WEB_BUNDLE_ENGINE !== '0'
     && existsSync(path.join(opts.sdkDistDir, FULL_ENTRY_FILE));
-  /** What the host must import, or null when this build has no project code. */
+  /** Null when this build has no project code. */
   let scriptsFile: string | null = null;
-  /** The `esengine/*` specifiers the bundles above left for the import map. */
   const scriptImports = new Set<string>();
 
-  // Also emit the AddressableManifest (v2.0) beside the flat one — the SAME
-  // model every target now shares, so `loadGroup` / remote-group / hot-update
-  // work on web + desktop too (not just mini-games). Additive: the eager boot
-  // still reads the flat manifest; this powers on-demand + hot-update delivery.
   const hotUpdate = await packagedHotUpdate(opts.root, opts.hotUpdate);
-  // A web build pays a request per asset. An updatable one keeps its files: an
-  // update downloads assets one by one (Assets.applyUpdate refuses packed ones).
+  // A web build pays a request per asset. An updatable one keeps its files: Assets.applyUpdate refuses packed ones.
   if (platform === 'web' && !hotUpdate && opts.packAssets !== false) {
     const packed = await packAssets(payloadDir);
     if (packed.assets > 0) {
@@ -1132,9 +958,8 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   }
   await writeFile(path.join(payloadDir, 'asset-manifest.json'), await buildAddressableManifest(payloadDir));
   if (cook.failed.length === 0) await pruneExportedAssets(payloadDir, opts.root, previousAssets);
-  // A scene that declared itself streamed is cut here, once its assets are staged
-  // and its references are in the form the runtime resolves. The entry scene it
-  // leaves behind is the PERSISTENT world; the places arrive by residency.
+  // A streamed scene is cut once its assets are staged and its references resolvable. The entry scene left behind
+  // is the persistent world; the places arrive by residency.
   progress({ phase: 'Cutting worlds' });
   const world = await cookWorlds(opts.root, payloadDir, scenes, { sdkDir: opts.sdkDistDir, packagesDir: opts.packagesDir, assetIndex });
   warnings.push(...world.warnings);
@@ -1142,40 +967,29 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     progress({ phase: 'Cutting worlds', detail: `${far.scene}: far proxies for ${far.cells} cell(s), `
       + `${far.trianglesBefore} -> ${far.trianglesAfter} triangles` });
   }
-  // The flat manifest is a build-time intermediate: the addressable one above is
-  // derived from it, and every runtime now reads only that. Dropping it keeps one
-  // asset model in the package — the mini-game export has always done this.
+  // The flat manifest is a build-time intermediate; every runtime reads only the addressable one.
   await rm(path.join(payloadDir, 'assets.manifest.json'), { force: true });
 
-  // What this package's content pulls in, decided once for every target: the
-  // web's side modules and, on Android, which Spine release libraries ship. The
-  // project's per-module choices (Spine per runtime) are applied here, so a
-  // runtime only code reaches can be included and one detection over-collected
-  // excluded — and an exclusion the content contradicts fails the export.
+  // Decided once for every target: the web's side modules and Android's Spine libraries, with the project's
+  // per-module choices applied. An exclusion the content contradicts fails the export.
   const choices = moduleChoices(opts.features, opts.modulesByPlatform?.[platform]);
   const sidePlan = await planSideModules({
     physicsUsage: cook.physicsUsage, cookEntries,
     stagedDir: payloadDir,
-    // One path for old and new: moduleChoices reads `physics.enabled` as an
-    // include, so the legacy flag arrives here as the choice it always meant.
     forced: forcedSideModules(choices),
     physics3dBackend: opts.features?.physics?.backend3d,
     choices,
   });
   for (const r of sidePlan.spine.refused) errors.push(spineRefusalMessage(r));
   spineRuntimes = sidePlan.spine.decisions;
-  /** The Spine runtimes a native package carries, with the skeletons each reads:
-   *  Android packs one library per entry; the other targets carry every release. */
+  /** The Spine runtimes a native package carries, with the skeletons each reads; Android packs one library per entry. */
   const nativeSpine = new Map(sidePlan.spine.versions.map((v) => [v, sidePlan.skeletons.get(v) ?? []]));
   const sideModuleIds = !nativeContent && existsSync(opts.wasmDir) ? sidePlan.ids : [];
-  /** The subpaths this package installs, and whether a lean entry can carry it.
-   *  Set on the browser path once the project's own imports are known. */
+  /** Set on the browser path once the project's own imports are known. */
   let plan: EngineInstallPlan = { lean: false, subpaths: [], refused: [] };
   try {
     const { build } = await loadEsbuild();
-    // 2. Project bundle (defineComponent/defineSystem). ESM with `esengine`
-    //    external on the web; on native an IIFE the host evals. Before the host,
-    //    because what it imports is evidence for the plan below.
+    // Project scripts bundle before the host: what they import is evidence for the install plan.
     const scriptsAbs = opts.scriptsEntry ? path.join(opts.root, opts.scriptsEntry) : null;
     if (scriptsAbs && existsSync(scriptsAbs)) {
       scriptsFile = nativeContent ? 'scripts.js' : 'scripts.mjs';
@@ -1191,9 +1005,6 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       errors.push(...explainBundleErrors(proj.errors));
       for (const spec of externalEngineImports(proj.metafile)) scriptImports.add(spec);
     }
-    // 3. Game host — esengine EXTERNAL (resolved by the index.html import map),
-    //    so the shipped game shares one SDK with the project bundle and runs
-    //    custom systems (same shape as the play realm).
     if (!nativeContent) {
       const usedSubsystems = cook.subsystemUsage;
       // A script can add an Animator to a world no scene mentioned, and the name is exported from `esengine` itself.
@@ -1206,20 +1017,15 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
         choices,
         debugChannel: !!debugChannel,
       });
-      // A package missing half a scene, with nothing saying which half, is worse
-      // than one that refuses to be made.
       errors.push(...plan.refused.map(engineModuleRefusalMessage));
       progress({ phase: 'Bundling game host' });
-      // An entry that IMPORTS what this package installs, then the host. Staging
-      // a subpath only lets the page resolve it; a subsystem is installed by
-      // something importing it, and on a lean entry nothing else does.
+      // A subsystem is installed by something importing it, and on a lean entry nothing else does.
       const hostEntry = runtimeHostEntry(opts.hostsDir, 'gameHost');
       const hostContents = plan.subpaths.map((m) => `import ${JSON.stringify(m)};\n`).join('')
         + `import ${JSON.stringify(hostEntry)};\n`;
       const define = { ...common.define, __ESTELLA_LAN_PREVIEW__: opts.developmentPreview ? 'true' : 'false' };
       if (bundleEngine) {
-        // One graph: the host and the scripts import the SDK from the same chunks, so there is one instance of it (what
-        // the import map gave the copied tree), and what neither of them reaches is not shipped.
+        // One graph: host and scripts share one SDK instance, and what neither reaches is not shipped.
         const entryId = 'estella:game-entry';
         const leanEntry = plan.lean && existsSync(path.join(opts.sdkDistDir, LEAN_ENTRY_FILE));
         await rm(path.join(payloadDir, 'chunks'), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -1271,19 +1077,16 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     return { ok: false, platform, outDir: absOut, included: cook.included.length, warnings, errors };
   }
 
-  /** The desktop apps this export will assemble that this machine cannot make a
-   *  compiled module for. Empty means every one of them is this machine. */
+  /** The desktop OSes this export assembles that this machine cannot compile a module for. */
   function foreignDesktopOses(templates: { os: DesktopOs }[] | undefined): DesktopOs[] {
     const here = desktopTemplateFor(process.platform);
     return (templates ?? []).map((t) => t.os).filter((os) => os !== here);
   }
 
-  // 3b. Compiled systems. Which machine they are built for is `compileTargetFor`,
-  //     because the build dialog looks for the same compiler this does, before
-  //     an export starts.
+  // The target comes from `compileTargetFor`, which the build dialog also asks before an export starts.
   let contentSystems: BuildCompiledResult | undefined;
   let androidAot: PackagedGameConfig['aot'];
-  /** iOS: the C the Xcode project compiles into the app, and the config naming it. */
+  /** iOS: the C the Xcode project compiles into the app. */
   let linkedSystems: { files: Record<string, string>; flags: readonly string[] } | undefined;
   let linkedAot: PackagedGameConfig['aot'];
   /** Android: each packaged ABI's build of the compiled systems, for lib/<abi>/ of the package. */
@@ -1291,8 +1094,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   const aotTarget = compileTargetFor(platform);
   const threadedWeb = platform === 'web' && runtime.threadedRendering === true;
   const foreignOs = aotTarget === 'native' && platform === 'desktop' ? foreignDesktopOses(opts.desktopTemplates) : [];
-  // An Android package is cross-compiled, once per ABI it carries; with no template
-  // there are no ABIs and nothing to package them into.
+  // Cross-compiled once per ABI the template carries; with no template there is nothing to package them into.
   const androidCompilers = platform === 'android' && opts.androidTemplate
     ? androidAotCompilers(packageAbis(opts.androidTemplate, { emulator: opts.androidEmulatorAbi === true }))
     : null;
@@ -1301,16 +1103,13 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       + 'built for 64-bit ABIs, whose address width the engine handshake checks.');
   }
   if (aotTarget !== null && foreignOs.length > 0) {
-    // A compiled system is machine code for ONE machine, and this assembles an
-    // app per installed template. Half a package with AOT is worse than a
-    // uniform one, so nothing is compiled and the build says why.
+    // A package compiled for only some of its apps is worse than a uniform one, so nothing is compiled.
     warnings.push('Compiled systems were left out: this build also assembles '
       + `${foreignOs.join(' and ')}, and a compiled system is machine code for one machine. `
       + `Export on the machine you are targeting, or install only its runtime template.`);
   } else if (aotTarget !== null) {
-    // An export is not the editor's preview: here a `@compiled` marker is a
-    // promise someone is collecting on, so a promise the subset cannot keep
-    // fails the build rather than quietly falling back to the interpreter.
+    // Unlike the editor's preview, a `@compiled` promise the subset cannot keep fails the build rather than
+    // falling back to the interpreter.
     const built = await buildCompiledSystems(opts.root, {
       mode: opts.aotMode ?? 'release',
       compileAll: opts.compileAllSystems,
@@ -1331,13 +1130,11 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     warnings.push(...built.warnings ?? []);
     if (platform === 'android' && built.modules && built.manifest) {
       progress({ phase: 'Compiling systems', detail: `${built.manifest.systems.length} system(s) for ${Object.keys(built.modules).join(', ')}` });
-      // Not content: each ABI's library goes in lib/<abi>/, where the system linker
-      // finds it by its bare name for the ABI the phone installed.
+      // Not content: each ABI's library goes in lib/<abi>/, where the system linker finds it by its bare name.
       androidAotLibs = Object.fromEntries(Object.entries(built.modules).map(([abi, file]) => [abi, [file]]));
       androidAot = { module: ANDROID_AOT_LIBRARY, manifest: built.manifest };
     } else if (aotTarget === 'linked' && built.sources && built.manifest) {
-      // Only with a project to compile them into: a config naming the linked
-      // module in an app that has none would refuse it at every launch.
+      // Only with a project to compile them into: an app without the linked module would refuse it at every launch.
       if (opts.iosSources) {
         progress({ phase: 'Compiling systems', detail: `${built.manifest.systems.length} system(s), compiled by Xcode` });
         linkedSystems = built.sources;
@@ -1351,14 +1148,10 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   const contentAot = await stageCompiledSystems(payloadDir, contentSystems);
   const aot = androidAot ?? linkedAot ?? contentAot;
 
-  // 4. SDK (import-map target) + wasm runtime. A missing tree fails the export
-  //    rather than degrading it. What ships is derived from THIS package's
-  //    import map: a game with no tilemap ships no tilemap.
+  // What ships is derived from this package's import map; a missing tree fails the export rather than degrading it.
   let engineMap = FULL_IMPORT_MAP;
   if (!nativeContent) {
-    // Only when the SDK build actually produced one: a tree without it (an older
-    // dist, a test fixture) falls back to the whole entry rather than pointing
-    // `esengine` at a file that is not there.
+    // A dist without the lean entry (older build, test fixture) falls back to the whole entry.
     const hasLean = existsSync(path.join(opts.sdkDistDir, LEAN_ENTRY_FILE));
     engineMap = plan.lean && hasLean
       ? engineImportMap(LEAN_ENTRY_FILE, plan.subpaths)
@@ -1366,7 +1159,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
 
     progress({ phase: 'Copying SDK + runtime' });
     if (bundleEngine) {
-      // The SDK is inside game.js and the chunks beside it; a tree left by an earlier export would only be dead weight.
+      // The SDK is inside game.js and its chunks; a tree left by an earlier export is dead weight.
       engineMap = NO_IMPORT_MAP;
       await rm(path.join(payloadDir, 'sdk'), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     } else if (existsSync(opts.sdkDistDir)) {
@@ -1392,28 +1185,20 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       await cp(opts.wasmDir, wasmOut, {
         recursive: true, filter: src => ships(src) && (threadedWeb || !path.basename(src).startsWith('esengine-threaded.')),
       });
-      // The plain-JavaScript engine is the web page's answer to a browser with no
-      // WebAssembly; any other package has an engine of its own kind, or none.
+      // The plain-JavaScript engine is only for a web page in a browser without WebAssembly.
       if (platform !== 'web' || opts.webEngineJs !== true) {
         await rm(path.join(wasmOut, ENGINE_JS_FILE), { force: true });
       }
     } else errors.push(`wasm runtime dir not found: ${opts.wasmDir}`);
   }
 
-  // The project's own modules go beside the engine's, so every transport finds
-  // all of them in the one place it already looks. Outside the branch above
-  // because a native target must still be TOLD its modules cannot ship there —
-  // it stages nothing and says so.
+  // Outside the branch above because a native target must still be told its modules cannot ship there.
   warnings.push(...await stageProjectModules(projectModules, path.join(payloadDir, 'wasm'), platform));
 
-  // 5. Host page + entry-scene config. Only where a BROWSER boots the game: a
-  //    native target has no page, and saying it wrote one is a progress line that
-  //    reports work nothing did.
   let splashBytes: number | undefined;
   if (!nativeContent) {
     progress({ phase: 'Writing host page' });
-    // A development preview is the project's own page, opened in a browser to debug and reloaded on every save: it carries
-    // no start screen at all, as nothing the project did not make belongs on it. A shipped page carries the one it was given.
+    // A development preview is reloaded on every save and carries no start screen; a shipped page carries its own.
     const authored = await splashLook(opts.root, opts.splash, warnings);
     const script = opts.developmentPreview ? undefined : await readBootScript(opts.root, opts.splash?.script);
     const boot = script === undefined ? undefined : webBootScript(script);
@@ -1449,8 +1234,6 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     });
     modelBakes = { recipes: cook.modelBakes, worker: MODEL_BAKE_WORKER_FILE };
   }
-  // Typed against the SDK's contract, so a field the runtimes read can never be
-  // spelled differently here — the two sides share one declaration.
   const gameConfig: PackagedGameConfig = {
     entryScene, scenes,
     ...(platform === 'web' && opts.webChannel ? { webChannel: opts.webChannel } : {}),
@@ -1474,18 +1257,10 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
   };
   await writeFile(path.join(payloadDir, 'game.config.json'), JSON.stringify(gameConfig, null, 2) + '\n');
 
-  // A native target also needs the app's IDENTITY, and it is deliberately not in
-  // game.config.json: the runtime never reads it. Orientation, the bundle id and
-  // the version are OS-level properties of the installed application — the engine
-  // can letterbox but cannot rotate a phone — so they are declared for whoever
-  // assembles the app (`cli native --package`, and the Xcode project), the same
-  // way the mini-game export writes the vendor's game.json beside the content.
+  // The app's identity is deliberately not in game.config.json: the runtime never reads it.
   if (nativeContent) {
     const appConfig: NativeAppConfig = {
       id: opts.appId ?? 'com.estella.game',
-      // The desktop override predates this path as electron-builder's
-      // productName; it means the same thing a bundle's CFBundleName does, so it
-      // keeps working and now names the .app itself.
       name: (platform === 'desktop' && opts.desktopProductName) || title,
       version: opts.appVersion ?? '1.0',
       versionCode: opts.androidVersionCode ?? 1,
@@ -1497,9 +1272,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     const http = cleartextWarning(platform, !!opts.minify, hotUpdate?.remoteRoot);
     if (http) warnings.push(http);
 
-    // One icon for both targets, read once. A path that no longer exists is a
-    // warning rather than a failed export: the package is still correct, it just
-    // carries the default mark.
+    // A missing icon file is a warning: the package is still correct, with the default mark.
     let icon: Buffer | undefined;
     if (opts.appIcon) {
       const file = path.join(opts.root, opts.appIcon);
@@ -1507,10 +1280,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       else warnings.push(`The app icon ${opts.appIcon} does not exist — packaged with Estella's default.`);
     }
 
-    // Both mobile targets finish the job here, out of the installed runtime
-    // template: assembling an app is copying files and writing two formats, so it
-    // belongs in the export rather than behind a command the user has to find. An
-    // install with no template still exports its content, and says so.
+    // Apps are assembled here from the installed runtime template; without one the content still exports, and says so.
     if (platform === 'ios') {
       progress({ phase: 'Writing Xcode project' });
       const sources = opts.iosSources ?? null;
@@ -1527,9 +1297,8 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     }
 
     if (platform === 'desktop') {
-      // One app per installed template, whichever OS is doing the building: the
-      // assembler is pure Node, so a Steam upload can carry every OS from one
-      // machine (docs/REARCH_STEAM.md §6.3).
+      // One app per installed template, whatever OS builds: the assembler is pure Node, so a Steam upload can carry
+      // every OS from one machine.
       const templates = opts.desktopTemplates ?? [];
       let steamLibrary = false;
       if (templates.length === 0) {
@@ -1549,8 +1318,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
         });
         appBundles.push({ os, dir: built.dir });
         steamLibrary ||= built.steamLibrary !== null;
-        // Silence is the failure mode: with no library the game runs, every unlock
-        // reaches nobody, and nothing reports it until a player does.
+        // Without the library the game runs and every unlock silently reaches nobody.
         if (opts.desktopChannel === 'steam' && !built.steamLibrary) {
           warnings.push(`The ${os} build carries no Steam library, so it reaches no store: `
             + 'achievements are recorded locally and nothing else. Point Project Settings → '
@@ -1565,15 +1333,12 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
             + 'guessed id would name someone else\'s game.');
         } else {
           progress({ phase: 'Writing the Steam build scripts' });
-          // A depot for each app that was actually assembled. Naming an OS whose
-          // app is not there uploads an empty depot and reports success.
+          // Only assembled apps get a depot: an OS whose app is absent would upload an empty depot and report success.
           const emitted = await emitSteamBuild({
             outDir: absOut,
             appId,
             appName: appConfig.name,
             description: opts.steam?.description,
-            // The checklist is where a build says what the backend must be told AND
-            // what this package can actually reach.
             achievements: opts.runtime?.achievements,
             steamLibrary,
             depots: appBundles.map(({ os }) => ({
@@ -1588,11 +1353,9 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
     if (platform === 'android') {
       const template = opts.androidTemplate ?? null;
       const wantsProject = opts.androidOutput === 'project';
-      // PhysX is the host's optional library: in this package only when the project
-      // picked it, beside the compiled systems in lib/<abi>/ (the host dlopens it).
+      // Optional host libraries (PhysX when picked, one per Spine release the skeletons use) go beside the compiled
+      // systems in lib/<abi>/, where the host dlopens them.
       let extraLibs = androidAotLibs;
-      // The Spine releases this package's skeletons were exported from, one library
-      // each, and no others: a release no skeleton uses is not downloaded (#115).
       if (template && nativeSpine.size > 0) {
         const spine = androidSpineLibs(template, packageAbis(template, { emulator: opts.androidEmulatorAbi === true }),
           nativeSpine.keys());

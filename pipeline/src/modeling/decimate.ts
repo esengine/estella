@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  decimate.ts — the `decimate` step: fewer triangles over the same surface.
+ * @file  decimate.ts
+ * @brief The `decimate` step: fewer triangles over the same surface.
  *
- *        The collapse is meshoptimizer's quadric-error simplifier, as a mesh import's LOD
- *        levels use. What is here is what it is told about a vertex and what the result is
- *        made of: surviving vertices keep their places, so every triangle out is three
- *        corners of the mesh that went in, and takes its paint, tag and shading from the
- *        faces those corners were on. It needs MeshoptSimplifier.ready; prepareModeling
- *        waits for that.
+ * meshoptimizer's quadric-error simplifier does the collapse. Surviving vertices keep their places, so every triangle out
+ * is three corners of the input and takes paint, tag and shading from the faces those corners were on. It needs
+ * MeshoptSimplifier.ready, which prepareModeling waits for.
  */
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { triangulateFace } from './triangulate';

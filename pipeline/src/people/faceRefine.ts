@@ -1,57 +1,49 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  faceRefine.ts — a face moved past what its sliders can say, to where pictures have it.
+ * @file  faceRefine.ts
+ * @brief Moves template vertices past what sliders reach, toward the pictures, as thin-plate-smoothed offsets (personShape.ts).
  *
- *        Sliders put a face's features about where a picture has them and leave the face a slider face: the turn of a
- *        cheek, the line of a jaw, the shape between two marked points are the template's still. This moves the
- *        template's own vertices the rest of the way. Each marked point asks its vertex to fall where the picture has
- *        it, each point along the face's outline asks the same of whichever vertex is the outline there, and everything
- *        between follows as a thin plate bends: smoothly, with no crease at a point that was pulled.
- *
- *        A picture says nothing of depth along its own line of sight, and what it does not say stays as it was. The
- *        result is offsets for a person's shape (personShape.ts), which is what makes it this person's and not a slider's.
+ * Landmarks, mesh points and outline points each pull a vertex toward the picture; the rest bends smoothly, with no crease
+ * at a pulled point. Depth along each picture's line of sight is left as it was.
  */
 import { FACE_LANDMARKS, FACE_LANDMARK_TRUST, fitFace, pictureRows, type FaceCamera, type FaceView } from './faceFit';
 import { FACE_MESH_MAP } from './faceMeshMap';
 import type { MakeHumanData } from './makehumanData';
 
 export interface RefineView extends FaceView {
-    /** Points along the edge of the face in this picture, in pixels: the far cheek, the jaw, the chin. Not the hair, not an ear. */
+    /** Face edge points in pixels (far cheek, jaw, chin), not hair or ears. */
     outline?: readonly (readonly [number, number])[];
-    /**
-     * A detected face mesh for this picture, in pixels, in the detector's order (faceMeshMap.ts): hundreds of points where
-     * `landmarks` are tens, each asking the place on the skin it is to be seen there. Points past the mesh's own are ignored.
-     */
+    /** A detected face mesh in pixels, in detector order (faceMeshMap.ts); points beyond the map are ignored. */
     mesh?: readonly (readonly [number, number])[];
-    /** How much this picture counts beside the others. Default 1; a small or doubtful one less. */
+    /** Relative weight among the pictures. Default 1. */
     weight?: number;
 }
 
 export interface RefineOptions {
     /** The template vertices that may move: the head's skin. */
     region: readonly number[];
-    /** The template vertices that can be the face's outline: its front skin, without the scalp and the ears. */
+    /** The template vertices that can be the face's outline: front skin without scalp and ears. */
     outline?: readonly number[];
-    /** How much the surface resists bending: more follows the marks less and stays smoother. Default 1. */
+    /** Bending resistance: higher follows the marks less and stays smoother. Default 1. */
     stiffness?: number;
-    /** Times the cameras and the outline are found again on the moved face. Default 4. */
+    /** Rounds of re-fitting cameras and outline on the moved face. Default 4. */
     rounds?: number;
-    /** Both sides move alike. Default true. */
+    /** Mirror the offsets across x. Default true. */
     symmetric?: boolean;
 }
 
 export interface RefineResult {
     offsets: { indices: number[]; deltas: number[] };
     cameras: FaceCamera[];
-    /** How far the marked points were from the picture's, root mean square in millimetres, for each view: before, and after. */
+    /** Per-view RMS landmark error in millimetres, before and after. */
     before: number[];
     after: number[];
 }
 
 const RAD = Math.PI / 180;
 
-/** A place on the skin, as template vertices and the share of each, asked to be seen at `target`. */
+/** A barycentric place on the skin that should project to `target`. */
 interface Ask { vertices: readonly number[]; shares: readonly number[]; rows: number[]; target: [number, number]; weight: number }
 
 export function refineFace(data: MakeHumanData, positions: Float32Array, views: readonly RefineView[], options: RefineOptions): RefineResult {
@@ -64,7 +56,6 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
     const inRegion = new Uint8Array(count);
     for (const v of options.region) { if (!(v >= 0 && v < count)) throw new Error(`the template has no vertex ${v}`); inRegion[v] = 1; }
 
-    // Who is next to whom on the skin.
     const near: number[][] = Array.from({ length: count }, () => []);
     for (const face of base.faces) {
         if (face.group !== 'body') continue;
@@ -74,7 +65,7 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
             if (!near[b]!.includes(a)) near[b]!.push(a);
         }
     }
-    // One unknown per vertex, or per pair across the middle: found on the template as it is made, which is even.
+    // One unknown per vertex, or per mirrored pair; pairs are found on the unshaped template, which is symmetric.
     const slot = new Int32Array(count).fill(-1), sign = new Float64Array(count).fill(1);
     let unknowns = 0;
     if (symmetric) {
@@ -117,7 +108,7 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
     for (let round = 0; round < rounds; round++) {
         const shape = current();
         if (round > 0) cameras = camerasOf(shape);
-        // What each picture asks, as a vertex and where it should be seen, in metres in that picture's plane.
+        // Constraints per picture, in metres in that picture's plane.
         const asks: Ask[] = [];
         views.forEach((view, i) => {
             const c = cameras[i]!, rows = pictureRows(c.yaw * RAD, c.pitch * RAD, c.roll * RAD), weight = view.weight ?? 1;
@@ -127,7 +118,7 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
             ];
             const askAt = (vertices: readonly number[], shares: readonly number[], q: readonly [number, number], w: number): void => {
                 if (vertices.some((v) => !inRegion[v])) return;
-                // Measured from the place before any round moved it: each round solves for the whole move, not for a step added to the last.
+                // Measured from the unmoved position: each round solves for the whole move, not an increment.
                 let x0 = 0, y0 = 0, z0 = 0;
                 vertices.forEach((v, k) => { x0 += positions[v * 3]! * shares[k]!; y0 += positions[v * 3 + 1]! * shares[k]!; z0 += positions[v * 3 + 2]! * shares[k]!; });
                 asks.push({ vertices, shares, rows, weight: w * weight, target: [
@@ -137,7 +128,7 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
             };
             const ask = (v: number, q: readonly [number, number], w: number): void => askAt([v], [1], q, w);
             if (view.mesh) {
-                // The way the camera looks, in the body's own space: a place turned away from it is one the detector guessed at.
+                // The camera direction in body space; places facing away were guessed by the detector.
                 const toward = [rows[1]! * -rows[5]! - rows[2]! * -rows[4]!, rows[2]! * -rows[3]! - rows[0]! * -rows[5]!, rows[0]! * -rows[4]! - rows[1]! * -rows[3]!];
                 FACE_MESH_MAP.forEach((place, i) => {
                     const q = view.mesh![i];
@@ -148,8 +139,8 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
                     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
                     const facing = (nx * toward[0]! + ny * toward[1]! + nz * toward[2]!) / (Math.hypot(nx, ny, nz) || 1);
                     const seenWell = Math.min(1, Math.max(0, facing / 0.35));
-                    // Turned from the camera to the side, a place is one the detector guessed at. Turned from it downward or upward
-                    // (under the chin, over the brow) it is at an edge the picture shows plainly, and the detector puts it there well.
+                    // Turned sideways the detector guesses; turned up or down (under the chin, over the brow) it sits on a clear edge
+                    // and is trusted more.
                     const across = nx * rows[0]! + ny * rows[1]! + nz * rows[2]!, down = nx * rows[3]! + ny * rows[4]! + nz * rows[5]!;
                     const plain = Math.abs(down) > Math.abs(across) ? Math.max(seenWell, 0.7) : seenWell;
                     askAt([place[0], place[1], place[2]], [place[3], place[4], place[5]], q, 0.5 * (0.15 + 0.85 * plain));
@@ -157,7 +148,7 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
             }
             for (const [name, q] of Object.entries(view.landmarks)) ask(FACE_LANDMARKS[name]!, q, FACE_LANDMARK_TRUST[name] ?? 1);
             if (view.outline && view.outline.length > 0 && options.outline && options.outline.length > 0) {
-                // The outline is whichever vertex stands furthest out from the middle of the face, the way each marked point lies.
+                // Each outline point pulls the outline vertex furthest from the face centre in its direction.
                 const drawn = options.outline.map((v) => seen(v));
                 let cx = 0, cy = 0;
                 for (const p of drawn) { cx += p[0]; cy += p[1]; }
@@ -171,13 +162,13 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
                         if (off > Math.PI) off = 2 * Math.PI - off;
                         if (off < 0.05 && (best < 0 || reach[k]! > reach[best]!)) best = k;
                     }
-                    // A point far from any outline is not this face's edge: hair over a cheek, a collar.
+                    // A point far from the outline is not the face's edge (hair over a cheek, a collar).
                     if (best >= 0 && Math.hypot(drawn[best]![0] - q[0], drawn[best]![1] - q[1]) / c.scale < 0.02) ask(options.outline[best]!, q, 0.7);
                 }
             }
         });
 
-        // Least squares: the asks, a plate's resistance to bending, and a little against moving at all. Solved by conjugate gradients.
+        // Least squares over constraints, thin-plate bending and a small move penalty, solved by conjugate gradients.
         const spread = (u: Float64Array): void => {
             for (const v of options.region) {
                 const k = slot[v]! * 3;
@@ -206,7 +197,7 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
                 const sx = a.rows[0]! * mx + a.rows[1]! * my + a.rows[2]! * mz, sy = a.rows[3]! * mx + a.rows[4]! * my + a.rows[5]! * mz;
                 a.vertices.forEach((v, i) => { for (let k = 0; k < 3; k++) g[v * 3 + k] = g[v * 3 + k]! + w * a.shares[i]! * (a.rows[k]! * sx + a.rows[3 + k]! * sy); });
             }
-            // How far each vertex is from the middle of its neighbours, and that again: a plate, not a membrane.
+            // Laplacian applied twice: a plate, not a membrane.
             for (const v of options.region) {
                 const ring = near[v]!;
                 for (let k = 0; k < 3; k++) {
@@ -222,8 +213,8 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
                     g[v * 3 + k] = g[v * 3 + k]! + lambda * (bend[v * 3 + k]! - sum);
                 }
             }
-            // And a little as a sheet that pulls flat. A plate alone carries a slope on for ever where nothing is asked, and the
-            // inside of the mouth hangs off the lips with nothing asked of it: it would swing out through the face.
+            // A small membrane term: a plate alone extends slopes indefinitely, and the unconstrained mouth interior would
+            // swing out through the face.
             for (const v of options.region) {
                 for (const j of near[v]!) {
                     if (!inRegion[j]) continue;
@@ -261,8 +252,7 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
         moved.set(d);
     }
 
-    // What rides in the skin goes with it, each as the one thing it is: an eye moves with its lids and stays a ball, teeth with the
-    // mouth and stay teeth. Each takes the mean of what the skin nearest its points did.
+    // Eye, teeth and tongue helpers move rigidly, by the mean offset of the skin nearest their vertices.
     const skin = options.region.filter((v) => moved[v * 3] !== 0 || moved[v * 3 + 1] !== 0 || moved[v * 3 + 2] !== 0);
     const indices: number[] = [], deltas: number[] = [];
     for (const v of skin) { indices.push(v); deltas.push(moved[v * 3]!, moved[v * 3 + 1]!, moved[v * 3 + 2]!); }

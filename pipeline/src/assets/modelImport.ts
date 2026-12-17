@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What a model becomes, and how its products go together — the half of
- *        the import that has nothing to do with the format it arrived in.
+ * @file  modelImport.ts
+ * @brief The format-independent half of model import: products built from a {@link ModelImportResult}.
  *
- *        A reader (glTF, FBX) produces a {@link ModelImportResult}; everything
- *        below that — the `.esmesh` bytes, the `.esmaterial` documents, the
- *        `.estimeline` tracks and the `.esprefab` that assembles them — is
- *        written here, once. A second format that wrote its own would be a
- *        second set of rules for what a model IS in this engine.
+ * Readers (glTF, FBX) produce the result; the `.esmesh`, `.esmaterial`, `.estimeline` and `.esprefab` products are
+ * all built here so every format follows one set of rules.
  */
 import { buildSkinnedMesh, type SkinBuildOptions } from '../../../sdk/src/asset/skinChunks';
 import {
@@ -30,10 +27,8 @@ export interface ImportedMesh {
     data: MeshData;
     vertexCount: number;
     triangleCount: number;
-    /** The primitive's baseColor, absent when it names no material. */
     material?: ImportedMaterial;
-    /** Source node indices of the joints its `Joints` channel indexes, in order.
-     *  Absent for geometry nothing skins. */
+    /** Source node indices of the joints its `Joints` channel indexes, in order; absent when unskinned. */
     skinJoints?: number[];
     /** The weight each morph target starts at, where the source states them. */
     morphWeights?: number[];
@@ -53,23 +48,20 @@ export interface GeneratedLod {
 export interface ImportedImageRef {
     /** Product name (no directory) when written, else the source's own uri. */
     file: string;
-    /** True for a uri the source points at — an existing file is referenced, never copied. */
+    /** True for a uri the source points at: an existing file is referenced, never copied. */
     external: boolean;
-    /** Import settings the source's sampler asks for, in the engine's own words.
-     *  Absent where the source names no sampler (its defaults are the engine's). */
+    /** Import settings from the source's sampler; absent where it names none. */
     settings?: {
         filterMode?: 'nearest' | 'linear'; wrapMode?: 'repeat' | 'clamp' | 'mirror'; sRGB?: boolean; mipCoverage?: number;
     };
 }
 
 /**
- * A material, split by what can carry it: baseColor is `texture(uv) *
- * vertexColor * tint`, which a MeshRenderer's own fields say, and the shading around
- * it becomes an `.esmaterial` (@ref materialProducts). What neither can express
- * is reported, not dropped.
+ * A material, split by what can carry it: baseColor (`texture(uv) * vertexColor * tint`) goes on the MeshRenderer,
+ * the shading around it becomes an `.esmaterial` (@ref materialProducts). What neither can express is reported.
  */
 export interface ImportedMaterial {
-    /** The source's own material index — what its product is named after. */
+    /** The source's material index; the product is named after it. */
     index: number;
     name: string;
     /** The tint multiplied into the vertex colors. */
@@ -82,22 +74,19 @@ export interface ImportedMaterial {
     normalTexture?: ImportedImageRef;
     /** Tangent-space X/Y scale, applied before renormalizing the sampled normal. */
     normalScale?: number;
-    /** Light the surface makes, unaffected by the scene's lights. */
     emissive?: [number, number, number];
     emissiveTexture?: ImportedImageRef;
     /** Ambient occlusion in the map's red channel, scaled by @ref occlusionStrength. */
     occlusionTexture?: ImportedImageRef;
-    /** Hair's strand-direction and highlight-shift maps, which glTF has no slot for: a material states them in its extras (`flow_map`, `shift_map`, paths from the model). */
+    /** Hair strand-direction and highlight-shift maps, from the material's extras (`flow_map`, `shift_map`). */
     flowTexture?: ImportedImageRef;
     shiftTexture?: ImportedImageRef;
     /** How far in from the cutoff a hair card's edge fades (`extras.suggested_tipSoftness`). */
     tipSoftness?: number;
     occlusionStrength?: number;
-    /** Where every map is read: the UV scaled, turned (radians) and moved — glTF's KHR_texture_transform, the Model shader's
-     *  Tiling, Offset and Rotation — in the ENGINE's uv (V up), not the source's. Absent when the maps are read where the
-     *  mesh's UVs say. */
+    /** KHR_texture_transform as the Model shader's Tiling, Offset and Rotation (radians), in the engine's uv (V up).
+     *  Absent for identity. */
     uvTransform?: { tiling: [number, number]; offset: [number, number]; rotation: number };
-    /** How metal and how rough the surface is, as constants. */
     metallic?: number;
     roughness?: number;
     /** glTF's packing: roughness in green, metal in blue, multiplying the factors. */
@@ -106,16 +95,12 @@ export interface ImportedMaterial {
     specularGlossiness?: { specular: [number, number, number]; glossiness: number };
     specularGlossinessTexture?: ImportedImageRef;
     /**
-     * Metalness, roughness and occlusion as the source wrote them: a separate image each, the value in its red channel (roughness
-     * inverted when the source gave glossiness). Image preparation packs them into the one map above, glTF's way, and removes this.
+     * Separate metalness, roughness (or glossiness) and occlusion images, each read from red. Image preparation packs
+     * them into `metallicRoughnessTexture` and removes this.
      */
     separateMaps?: {
         metalness?: ImportedImageRef; roughness?: ImportedImageRef; roughnessIsGlossiness?: boolean; occlusion?: ImportedImageRef;
     };
-    /**
-     * What the surface has beyond a metal/rough pair, one field per glTF extension that says it — the values are
-     * the extension's own factors, absent where the source says nothing (the engine's defaults are glTF's).
-     */
     /** KHR_materials_clearcoat: a smooth lacquer over the surface. */
     clearcoat?: number;
     clearcoatRoughness?: number;
@@ -139,19 +124,15 @@ export interface ImportedMaterial {
     iridescence?: number;
     iridescenceIor?: number;
     iridescenceThickness?: number;
-    /** A fragment below this alpha is discarded. */
     alphaCutoff?: number;
-    /** Drawn without blending, and taking part in depth. */
     opaque: boolean;
-    /** Back faces are not drawn. */
     cullBackfaces: boolean;
 }
 
 /** A material product: the shading a MeshRenderer's own fields cannot say. */
 export interface ImportedMaterialAsset {
-    /** `<stem>_m<material index>` — stable across re-imports, so overrides keep matching. */
+    /** `<stem>_m<material index>`: stable across re-imports, so overrides keep matching. */
     name: string;
-    /** The `.esmaterial` document. */
     data: MaterialAssetData;
     /** Every image it references, so the caller can carry the sampler settings over. */
     images: ImportedImageRef[];
@@ -165,21 +146,18 @@ export const IMPORTED_MATERIAL_IMAGE_SLOTS = [
 
 /** An image the source carries inline, to be written beside the meshes. */
 export interface ImportedTexture {
-    /** `<stem>_<image index>.<ext>` — named for the source, since an inline image has no name. */
+    /** `<stem>_<image index>.<ext>`: an inline image has no name of its own. */
     name: string;
     bytes: Uint8Array;
 }
 
-/**
- * A node of the source's own hierarchy: where its geometry sits, and what hangs
- * off it. Without this every primitive of a model lands on the origin.
- */
+/** A node of the source's hierarchy. */
 export interface ImportedNode {
-    /** The node's own index in the source, so a re-import addresses the same entity. */
+    /** The node's index in the source, so a re-import addresses the same entity. */
     index: number;
     name: string;
     translation: [number, number, number];
-    /** Quaternion in (x, y, z, w) order — the same components a Transform holds. */
+    /** Quaternion in (x, y, z, w) order. */
     rotation: [number, number, number, number];
     scale: [number, number, number];
     /** Indices into @ref ModelImportResult.meshes; one node can draw several primitives. */
@@ -195,13 +173,13 @@ export interface ImportedNode {
     billboard?: 0 | 1;
     physics?: { bodyType: 0 | 1 | 2; mass: number; isSensor: boolean;
         parts: CompoundColliderPart3D[]; triangleMesh?: number; settings?: Record<string, unknown> };
-    /** This node is the root of a spring chain: the bones below it are the strand. Lengths are the model's metres. */
+    /** This node roots a spring chain; the bones below it are simulated. Lengths are in model metres. */
     springBone?: ImportedSpringBone;
-    /** Colliders this node hosts, each an entity of its own below it so one bone can carry several. */
+    /** Each becomes its own entity below the node, so one bone can carry several. */
     springColliders?: ImportedSpringCollider[];
 }
 
-/** What a source states about a spring chain; a field it leaves out keeps the component's default (or the name rule's, for a chain found by name). */
+/** A spring chain as the source states it; omitted fields keep the component's (or the name rule's) default. */
 export interface ImportedSpringBone {
     stiffness?: number;
     drag?: number;
@@ -212,7 +190,7 @@ export interface ImportedSpringBone {
     colliders?: string[];
 }
 
-/** A sphere (`shape` 0) or capsule (1) placed relative to its host node: `offset` and `rotation` (x, y, z, w) put its centre and its Y axis. */
+/** A sphere (`shape` 0) or capsule (1); `offset` and `rotation` (x, y, z, w) place its centre and Y axis on the host. */
 export interface ImportedSpringCollider {
     shape: 0 | 1;
     radius: number;
@@ -221,10 +199,7 @@ export interface ImportedSpringCollider {
     rotation?: [number, number, number, number];
 }
 
-/**
- * A light as a source states it. Intensity is carried over as it is, with no
- * conversion: the engine's is a multiplier with no photometric unit.
- */
+/** A light as a source states it. Intensity is unconverted: the engine's has no photometric unit. */
 export interface ImportedLight {
     type: 'point' | 'directional' | 'spot';
     color: [number, number, number];
@@ -249,16 +224,14 @@ export interface ImportedCamera {
 
 /** One of the source's animations as the `.estimeline` document it will be written to. */
 export interface ImportedAnimation {
-    /** `<stem>_<animation name>` — named for the file it will be written to. */
+    /** `<stem>_<animation name>`. */
     name: string;
     document: Record<string, unknown>;
 }
 
 /**
- * What a source's specular map means. `color` is what the name says — a tint on the
- * highlight, which the engine's metal/rough model has no slot for. `orm` is the
- * packing Falcor-era scenes (Bistro, Sun Temple) store there: occlusion in red,
- * roughness in green, metalness in blue.
+ * What a source's specular map means: `color` is a highlight tint (no slot in metal/rough); `orm` is the Falcor-era
+ * packing (Bistro, Sun Temple) of occlusion, roughness and metalness in red, green and blue.
  */
 export type SpecularMapReading = 'color' | 'orm';
 
@@ -267,24 +240,21 @@ export interface ModelImportResult {
     meshes: ImportedMesh[];
     /** Images extracted from the file itself; external ones stay where they are. */
     textures: ImportedTexture[];
-    /** Every uri the source points OUT to (buffers and images), in file order.
-     *  Bringing a model into a project means bringing these with it. */
+    /** Every external uri (buffers and images) in file order; these travel with the model into a project. */
     externalFiles: string[];
     /** The scene's node roots. Empty for a file with no nodes, whose meshes then sit flat. */
     nodes: ImportedNode[];
     /** The file's animations, each addressing nodes by their path under the prefab. */
     animations: ImportedAnimation[];
-    /** What was skipped and why — a silent drop is how half a model goes missing. */
+    /** What was skipped and why. */
     warnings: string[];
 }
 
 export type Trs = Pick<ImportedNode, 'translation' | 'rotation' | 'scale'>;
 
 /**
- * Make sibling names unique. An animation channel addresses its node by the path
- * of names from the root, so two siblings called "Arm" would leave a track
- * driving whichever the walk reached first — the wrong half of the model. Both
- * formats allow the duplicate, so the import settles it and the products agree.
+ * Make sibling names unique: tracks address nodes by name path, so two siblings called "Arm" would make a track
+ * drive whichever the walk reached first.
  */
 export function disambiguateNodes(nodes: ImportedNode[]): void {
     const used = new Set<string>();
@@ -296,9 +266,8 @@ export function disambiguateNodes(nodes: ImportedNode[]): void {
 }
 
 /**
- * Each node's path of names from the prefab root, matching what
- * {@link assembleModelPrefab} builds: a lone root node IS the prefab root (empty
- * path), while several roots hang under a holder and so carry their own name.
+ * Each node's name path from the prefab root, matching {@link assembleModelPrefab}: a lone root node is the prefab
+ * root (empty path); several roots hang under a holder and carry their own names.
  */
 export function nodeChildPaths(nodes: ImportedNode[]): Map<number, string> {
     const paths = new Map<number, string>();
@@ -316,7 +285,6 @@ export function nodeChildPaths(nodes: ImportedNode[]): Map<number, string> {
     return paths;
 }
 
-/** A node's own name, for the track label. */
 export function nodeNameFor(nodes: ImportedNode[], index: number): string {
     for (const node of nodes) {
         if (node.index === index) return node.name;
@@ -336,15 +304,12 @@ export interface OutKeyframe {
 export const ANIMATED_PATHS: Record<string, { property: string; channels: string[] }> = {
     translation: { property: 'position', channels: ['position.x', 'position.y', 'position.z'] },
     scale: { property: 'scale', channels: ['scale.x', 'scale.y', 'scale.z'] },
-    // A rotation is stored as (x, y, z, w) — the components, in that order.
     rotation: { property: 'rotation', channels: ['rotation.x', 'rotation.y', 'rotation.z', 'rotation.w'] },
 };
 
 /**
- * A quaternion and its negation are the same rotation, and interpolating the
- * four numbers takes the LONG way round whenever consecutive keyframes point
- * apart. Flipping the sign here means the products already describe the short
- * arc, so nothing downstream has to decide it per frame.
+ * Flips keyframe signs so consecutive quaternions lie in one hemisphere: interpolating q and -q componentwise would
+ * take the long way round.
  */
 export function alignQuaternionSigns(frames: OutKeyframe[][]): void {
     if (frames.length !== 4) return;
@@ -362,10 +327,8 @@ export function alignQuaternionSigns(frames: OutKeyframe[][]): void {
 }
 
 /**
- * One sampler's keyframes, split into one list per component. CUBICSPLINE stores
- * each key as `[inTangent, value, outTangent]`, and its tangents are already per
- * second — the units the evaluator multiplies by the segment length — so the
- * three land in the three fields a keyframe has with no conversion.
+ * One sampler's keyframes, one list per component. CUBICSPLINE stores `[inTangent, value, outTangent]` per key with
+ * tangents already per second, the unit the evaluator uses, so they need no conversion.
  */
 export function samplerKeyframes(times: ArrayLike<number>, values: ArrayLike<number>,
                                  comps: number, interpolation: string): OutKeyframe[][] {
@@ -388,22 +351,16 @@ export function samplerKeyframes(times: ArrayLike<number>, values: ArrayLike<num
 
 /** One animated node: the entity a track addresses, and the channels driving it. */
 export interface AnimatedNode {
-    /** The node's own name — the track's label. */
+    /** The track's label. */
     node: string;
-    /** The entity the track writes, under the prefab root. */
     childPath: string;
-    /** The component whose fields the channels below name. */
     component: string;
     channels: Map<string, OutKeyframe[]>;
 }
 
 /**
- * An animation as an `.estimeline` document. Channels are grouped per target
- * entity AND component, since a track drives one component on one entity and the
- * runtime reads and writes that component once per track — a node whose shape
- * and placement both move is two tracks.
- *
- * @param byNode childPath → the node's channels, in the order tracks are written.
+ * An animation as an `.estimeline` document, one track per entity and component (a track drives one component on
+ * one entity, so a node whose shape and placement both move is two tracks).
  */
 export function timelineDocument(duration: number,
                                  byNode: Map<string, AnimatedNode>): Record<string, unknown> {
@@ -411,7 +368,7 @@ export function timelineDocument(duration: number,
         version: TIMELINE_FORMAT_VERSION,
         type: 'timeline',
         duration,
-        // Neither format says anything about looping, and the import does not guess.
+        // Neither format states looping; the import does not guess.
         wrapMode: 'once',
         tracks: [...byNode.values()].map((entry) => ({
             type: 'property', name: entry.node, childPath: entry.childPath,
@@ -422,10 +379,8 @@ export function timelineDocument(duration: number,
 }
 
 /**
- * Start a clip at its first key. An animation exported from a timeline that begins on frame 1 has every channel's first
- * key a frame in, and the stretch before it holds that key: played in a loop it stands still for a frame each lap, and
- * a character moved by it stops and starts. Nothing is stated before the first key, so nothing is lost by beginning there.
- * Returns the seconds taken off the front.
+ * Start a clip at its first key and return the seconds removed. A clip exported from frame 1 otherwise holds still
+ * for a frame each loop, and a character moved by it stutters.
  */
 export function trimClipLeadIn(document: Record<string, unknown>): number {
     const tracks = (document.tracks ?? []) as { channels?: { keyframes?: { time: number }[] }[]; events?: { time: number }[] }[];
@@ -448,8 +403,7 @@ export function trimClipLeadIn(document: Record<string, unknown>): number {
     return first;
 }
 
-/** A source's animation name is whatever the tool wrote (spaces, dots, a slash),
- *  and it becomes a file name here. */
+/** The source's animation name (spaces, slashes...) made safe for a file name. */
 export function animationProductName(stem: string, name: string): string {
     return `${stem}_${name.replace(/[^\w.-]+/g, '_')}`;
 }
@@ -460,10 +414,8 @@ export function animationProductName(stem: string, name: string): string {
 const LAYOUT_GRID = 256;
 
 /**
- * How a mesh's TexCoord1 triangles sit in their square: the share of it they
- * cover, and how many layers deep they lie on themselves (1 = none overlap).
- * Counted on one grid for both, so a sliver that misses every cell centre
- * weighs on neither. Zero coverage without the channel.
+ * How a mesh's TexCoord1 triangles fill the unit square: the share covered, and how many layers deep they overlap
+ * (1 = none). Both are counted on one grid, so a sliver that misses every cell centre counts for neither.
  */
 export function lightmapUVLayout(data: ImportedMesh['data']): { coverage: number; overlap: number } {
     const channel = data.channels.find((c) => c.semantic === MeshChannel.TexCoord1);
@@ -497,10 +449,8 @@ export function lightmapUVLayout(data: ImportedMesh['data']): { coverage: number
 }
 
 /**
- * Gives every mesh a bake can be read on a lightmap UV set, and says who it
- * skipped. Mutates in place: the caller holds the products it is about to write.
- * Skinned is skipped because bones move it and a bake cannot follow; one that
- * already carries a usable layout keeps it, since its art may be painted against it.
+ * Gives every bakeable mesh a lightmap UV set in place, and says which it skipped. Skinned meshes are skipped (a bake
+ * cannot follow bones); a mesh with a usable layout keeps it, since art may be painted against it.
  */
 export function applyLightmapUV(meshes: ImportedMesh[]): string[] {
     const warnings: string[] = [];
@@ -546,7 +496,7 @@ const LOD_SIZES = GENERATED_LOD_SIZES;
 const LOD_MIN_SAVING = 0.15;
 /** The collapse may move the surface this far, relative to the mesh's extent. */
 const LOD_ERROR = [0.01, 0.03, 0.08];
-/** What each level may do to the surface: the near one keeps its borders; the far ones, seen small, may collapse across them and shed specks. */
+/** The near level keeps its borders; far levels, seen small, may collapse across them and shed specks. */
 const LOD_FLAGS: SimplifierFlag[][] = [['LockBorder'], ['Prune', 'Permissive'], ['Prune', 'Permissive']];
 
 export interface LodOptions {
@@ -556,14 +506,14 @@ export interface LodOptions {
     minTriangles: number;
 }
 
-/** The file a mesh's level `n` is written to, by product name (no extension). */
+/** Product name (no extension) of a mesh's level `n`. */
 export function lodName(mesh: Pick<ImportedMesh, 'name'>, level: number): string {
     return `${mesh.name}_lod${level}`;
 }
 
 /**
- * Cuts a model to at most `maxTriangles` in all, every mesh by the same share, and says what it did. Mutates in place,
- * before anything else is derived from the meshes. Skinned meshes are cut too; morphing ones are left as they are.
+ * Cuts a model to at most `maxTriangles` in all, every mesh by the same share, and says what it did. Mutates in place.
+ * Skinned meshes are cut too; morphing ones are left alone.
  */
 export async function capTriangles(meshes: ImportedMesh[], maxTriangles: number): Promise<string[]> {
     const warnings: string[] = [];
@@ -590,7 +540,7 @@ export async function capTriangles(meshes: ImportedMesh[], maxTriangles: number)
 
 /**
  * Gives every mesh that can take one a cluster hierarchy (@ref withClusters), and says which dense meshes could not.
- * Mutates in place. A mesh too small to be worth cutting is left as it is and not mentioned.
+ * Mutates in place; small meshes are skipped silently.
  */
 export async function clusterMeshes(meshes: ImportedMesh[]): Promise<string[]> {
     const warnings: string[] = [];
@@ -609,8 +559,8 @@ export async function clusterMeshes(meshes: ImportedMesh[]): Promise<string[]> {
 export const LOD_MIN_TRIANGLES = 256;
 
 /**
- * Level `level` (0 the first cheaper one) of `data` as an import makes it, collapsed from the original: null where the mesh cannot be
- * simplified or the collapse would not shed enough of `above` triangles to be worth a swap.
+ * Level `level` (0 = first cheaper one) collapsed from the original `data`; null when the mesh cannot be simplified
+ * or the result would not shed enough of `above`'s triangles to be worth a swap.
  */
 export async function generatedLodLevel(data: MeshData, level: number, above: number): Promise<{ data: MeshData; triangles: number } | null> {
     const made = await simplifyMesh(data, { ratio: LOD_RATIOS[level]!, maxError: LOD_ERROR[level]!, flags: LOD_FLAGS[level]! });
@@ -619,9 +569,8 @@ export async function generatedLodLevel(data: MeshData, level: number, above: nu
 }
 
 /**
- * Makes the cheaper stand-ins a `LODGroup` swaps in, and says what it left alone.
- * Mutates in place, after any unwrap: a level is a collapse of the mesh as it will
- * be written, lightmap UV included. Skinned and morphing meshes keep one level.
+ * Makes the levels a `LODGroup` swaps in, and says what it left alone. Mutates in place, after any unwrap, so levels
+ * include the lightmap UV. Skinned and morphing meshes keep one level.
  */
 export async function generateLods(meshes: ImportedMesh[], options: LodOptions): Promise<string[]> {
     const warnings: string[] = [];
@@ -629,7 +578,7 @@ export async function generateLods(meshes: ImportedMesh[], options: LodOptions):
     if (levels === 0) return warnings;
     for (const mesh of meshes) {
         if (mesh.triangleCount < options.minTriangles) continue;
-        // Drawn through its clusters, which are its levels: a stand-in would be the same surface a second time.
+        // A clustered mesh's clusters are its levels.
         if (mesh.data.clusters) continue;
         if (!canSimplify(mesh.data)) {
             if (mesh.skinJoints?.length || mesh.data.morph) {
@@ -640,7 +589,7 @@ export async function generateLods(meshes: ImportedMesh[], options: LodOptions):
         const out: GeneratedLod[] = [];
         let above = mesh.triangleCount;
         for (let level = 0; level < levels; level++) {
-            // Collapse from the ORIGINAL each time: stacking collapses compounds their error.
+            // Collapse from the original each time: stacking collapses compounds their error.
             const made = await generatedLodLevel(mesh.data, level, above);
             if (!made) break;
             out.push({ data: made.data, triangleCount: made.triangles, size: LOD_SIZES[level]! });
@@ -652,9 +601,9 @@ export async function generateLods(meshes: ImportedMesh[], options: LodOptions):
 }
 
 /**
- * Builds every skinned mesh's GPU form (skinChunks.ts): the influence limit, chunks of at most `maxBonesPerChunk` bones
- * for a skin one draw cannot pose whole, and a byte per joint index and weight. Mutates in place, last before writing:
- * a chunk is a run of the triangles in the order they will be written. Says what it did where a person would want to know.
+ * Builds every skinned mesh's GPU form (skinChunks.ts): influence limit, chunks of at most `maxBonesPerChunk` bones,
+ * and byte joint indices and weights. Mutates in place, last before writing: a chunk is a run of triangles in
+ * written order.
  */
 export function buildSkins(meshes: ImportedMesh[], options: SkinBuildOptions): string[] {
     const notes: string[] = [];
@@ -674,19 +623,17 @@ export function buildSkins(meshes: ImportedMesh[], options: SkinBuildOptions): s
     return notes;
 }
 
-/** The bytes to write for a generated level. */
 export function encodeGeneratedLod(lod: GeneratedLod): Uint8Array {
     return encodeMesh(lod.data);
 }
 
-/** The bytes to write for an imported mesh. */
 export function encodeImportedMesh(mesh: ImportedMesh): Uint8Array {
     return encodeMesh(mesh.data);
 }
 
 /** How a product is spelled where a component refers to it. */
 export interface ProductRefs {
-    /** Prepended to every product name, e.g. `assets/models/` — the project-relative dir. */
+    /** Project-relative directory prepended to every product name, e.g. `assets/models/`. */
     prefix?: string;
     /** Canonical geometry product stems. Nodes, materials, skin bindings and animation paths keep their own identity. */
     meshNames?: ReadonlyMap<ImportedMesh, string>;
@@ -694,9 +641,9 @@ export interface ProductRefs {
     productName?: (name: string) => string;
     /** An external image uri (relative to the source) → the ref a component carries. */
     external?: (uri: string) => string;
-    /** Give a skin, hair or eye material the engine's character shader instead of the Model shader (see {@link characterShading}). */
+    /** Give skin, hair and eye materials the character shaders instead of the Model shader ({@link characterShading}). */
     characters?: boolean;
-    /** Turn the bones a model names as hair chains, and the empties it names as colliders, into SpringBone and SpringBoneCollider (see {@link springBoneComponents}). */
+    /** Turn hair-chain bones and collider empties found by name into spring components ({@link springBoneComponents}). */
     springBones?: boolean;
 }
 
@@ -705,11 +652,9 @@ export interface PrefabAssembly {
     refs?: ProductRefs;
     /** The source's hierarchy; without it every mesh sits at the origin. */
     nodes?: ImportedNode[];
-    /** Uniform scale on the root: a model is authored in metres, a world unit is
-     *  a design pixel. */
+    /** Uniform scale on the root, from model metres to world units. */
     scale?: number;
-    /** The clip the root's player points at — the products say what they have,
-     *  and it is left stopped because what to play is the scene's decision. */
+    /** The clip the root's player points at; left stopped, since what plays is the scene's decision. */
     timeline?: string;
 }
 
@@ -725,10 +670,8 @@ function imageRef(image: ImportedImageRef, refs: ProductRefs): string {
 }
 
 /**
- * How a MATERIAL spells the same reference. It resolves a relative ref against
- * its own directory, and every product lands beside it, so a product is its bare
- * name; a file already in the project takes a logical path instead — the one
- * other spelling that resolver passes through (as `rewriteMaterialRefs` writes).
+ * How a material spells the same reference. It resolves relative refs against its own directory, where every product
+ * lands, so a product is its bare name; an existing project file takes a logical path (as `rewriteMaterialRefs` writes).
  */
 function materialImageRef(image: ImportedImageRef, refs: ProductRefs): string {
     const dir = refs.prefix ?? '';
@@ -741,8 +684,7 @@ function materialImageRef(image: ImportedImageRef, refs: ProductRefs): string {
 }
 
 /**
- * The Model shader's parameter each layer field becomes. A colour is a `{r, g, b, a}` object and a number is itself,
- * so one table carries them all and a field the source did not state is simply not written.
+ * The Model shader parameter each layer field becomes. Unstated fields are not written.
  */
 const MATERIAL_LAYER_PROPERTIES: readonly [keyof ImportedMaterial, string][] = [
     ['clearcoat', 'u_clearcoat'], ['clearcoatRoughness', 'u_clearcoatRoughness'],
@@ -756,10 +698,8 @@ const MATERIAL_LAYER_PROPERTIES: readonly [keyof ImportedMaterial, string][] = [
 ];
 
 /**
- * Whether this material says anything a MeshRenderer's own fields cannot: shading is
- * per-material constants and samplers, and the component has neither. A metal-
- * roughness pair the engine's defaults already are needs nothing written — but
- * glTF defaults both factors to 1, so most materials do.
+ * Whether this material says anything a MeshRenderer's own fields cannot. Metal/rough at the engine defaults needs
+ * nothing, but glTF defaults both factors to 1, so most materials do.
  */
 function needsMaterial(material: ImportedMaterial | undefined): material is ImportedMaterial {
     return !!material && !!(material.unlit || material.normalTexture || material.emissive || material.emissiveTexture
@@ -779,9 +719,8 @@ const CHARACTER_TOKENS: readonly [CharacterShading, readonly string[]][] = [
 ];
 
 /**
- * What a material is, read from its name and its colour texture's file name, split into words (`T_C004_BodySkin` is c, body, skin):
- * a word has to BE `eye` or `hair`, so `Eyelashes` and `Headband` are neither. A name is a convention and not a fact, which is why
- * the import asks for this by setting and never assumes it.
+ * A material's character shading from the words of its name and colour texture name (`T_C004_BodySkin` is c, body,
+ * skin). Whole words only, so `Eyelashes` and `Headband` are neither. Names are a convention, so this is opt-in.
  */
 export function characterShading(material: ImportedMaterial): CharacterShading | undefined {
     const file = material.baseColorTexture?.file ?? '';
@@ -794,11 +733,9 @@ export function characterShading(material: ImportedMaterial): CharacterShading |
 }
 
 /**
- * Put the triangles of every hair mesh in the order a blended draw wants them: the ones nearest the middle of the hair first, the outermost
- * last. A hair model is a shell of cards around a head, and seen from outside a card nearer the middle is behind one further out, from
- * whichever side the camera looks, so one fixed order is the back-to-front order for all of them. Draws go through the index buffer in
- * order, which is what makes this an ordering at all. It is an approximation and says so: a ponytail that leaves the shell is not ordered
- * by it. Only meshes whose material {@link characterShading} calls hair; the levels of detail are ordered too.
+ * Sorts hair triangles innermost first. Hair is a shell of cards, so from outside, inner cards are behind outer ones
+ * from any side: one fixed index order is back-to-front for blending. An approximation (a ponytail leaving the shell
+ * is not ordered). Applies to meshes {@link characterShading} calls hair, LODs included.
  */
 export function orderHairTriangles(meshes: ImportedMesh[]): void {
     for (const mesh of meshes) {
@@ -821,7 +758,6 @@ function positionsOf(data: MeshData): Float32Array | undefined {
     return out;
 }
 
-/** The middle of the mesh's bounding box. */
 function hairCentre(data: MeshData): [number, number, number] | undefined {
     const [lx, ly, lz] = data.aabbMin, [hx, hy, hz] = data.aabbMax;
     return [(lx + hx) / 2, (ly + hy) / 2, (lz + hz) / 2];
@@ -852,24 +788,21 @@ function hasProduct(material: ImportedMaterial, refs: ProductRefs): boolean {
 }
 
 /**
- * How much of the Hair shader's strand highlight the lamps draw for a glTF's specular factor. The factor scales a Fresnel reflectance of 0.04,
- * which `u_specular` carries into the reflection of the environment; the engine's strand highlight is an authored lobe with a peak of about
- * half the light, so under a lamp it is far too bright unless it is turned down on its own. Measured against Blender's Principled at roughness
- * 0.43 and a specular level of 0.3 (tools/render-align in the star-neighbors game).
+ * Hair shader gains matching Blender's Principled (measured at roughness 0.43, specular 0.3). The strand lobe peaks at
+ * about half the light, far brighter than a glTF's F0 = 0.04 x specular under a lamp, so it is turned down on its own.
  */
 const HAIR_LOBE_GAIN = 0.1;
 const HAIR_ENV_GAIN = 0.65;
 const HAIR_SHADOW_DENSITY = 400;
 
 /**
- * What the character shaders read, from what the source says: the maps they share, and the cutout hair needs. What a glTF does not say it
- * does not have: it carries no subsurface scattering and no second strand highlight, so those are written as off (they stay on the shader
- * for a hand-made material), and the import shades like the Principled shader the model was authored against.
+ * Character shader parameters from the source. A glTF states no subsurface scattering or second strand highlight, so
+ * those are written as off and the result shades like the Principled shader it was authored against.
  */
 function characterProperties(shading: CharacterShading, material: ImportedMaterial, properties: Record<string, unknown>,
                              bind: (name: string, image?: ImportedImageRef) => void): void {
-    // Skin and hair read the glTF packing (occlusion, roughness, metalness) as their `u_ormMap`; their roughness is a SCALE on it,
-    // so a factor of 0 (what an FBX without one writes) would be a mirror, and is left out.
+    // Skin and hair read the glTF packing as `u_ormMap` with roughness as a scale on it, so a factor of 0 (an FBX
+    // without one) would be a mirror and is left out.
     const rough = material.roughness !== undefined && material.roughness > 0 ? material.roughness : undefined;
     for (const key of ['u_metallic', 'u_roughness', 'u_metallicRoughnessMap', 'u_occlusionMap', 'u_occlusionStrength']) delete properties[key];
     if (shading !== 'eye') {
@@ -881,28 +814,24 @@ function characterProperties(shading: CharacterShading, material: ImportedMateri
         properties.u_blurRed = 0; properties.u_blurGreen = 0;
     }
     if (shading === 'hair') {
-        // A little of the shader's own strand character is kept (a per-strand shift of the highlight and a tinted second lobe, at a third of their
-        // strength): without it the cards read as plates, not locks of hair.
+        // Some highlight shift and a tinted second lobe are kept, or the cards read as plates.
         properties.u_translucency = 0; properties.u_shiftAmount = 0.3; properties.u_rootDark = 0;
         properties.u_secondaryTint = { r: 0.12, g: 0.07, b: 0.04, a: 1 };
-        // The Hair shader has no use for the packed roughness (a strand's width is its own), so the factor is the whole answer.
+        // The Hair shader ignores the packed roughness, so the factor is the whole answer.
         if (rough !== undefined) properties.u_roughness = rough;
-        // Principled reflects F0 = 0.04 x the factor; the Hair shader's F0 is 0.046, so u_specular is the ratio, and its reflection of the environment at
-        // this roughness comes out about half as bright again as Blender's, which HAIR_ENV_GAIN takes back.
+        // Principled's F0 is 0.04 x the factor, the Hair shader's 0.046; HAIR_ENV_GAIN takes back its brighter
+        // environment reflection.
         properties.u_specular = ((material.specular ?? 1) * 0.04 / 0.046) * HAIR_ENV_GAIN;
         properties.u_lobeGain = HAIR_LOBE_GAIN;
-        // The Principled shader's diffuse, which goes dark where a card turns from the light (the strand's own diffuse keeps it lit edge-on and flattens the locks), and
-        // a density of hair for the light to pass through, with the cascade the frame fits to it: what Blender gets from tracing the layers.
+        // Principled diffuse (strand diffuse stays lit edge-on and flattens the locks) plus a hair shadow density,
+        // standing in for Blender's traced layers.
         properties.u_strandDiffuse = 0; properties.u_hairShadow = HAIR_SHADOW_DENSITY;
-        // A card the source gave an anisotropy (KHR_materials_anisotropy, which Blender exports from its Principled anisotropy) keeps the
-        // highlight it was authored with: Principled's GGX stretched along the strand, the specular factor as F0 = 0.04 x it. The strand lobes
-        // above are what a card without one gets.
+        // A card with KHR_materials_anisotropy keeps its authored stretched-GGX highlight instead of the strand lobes.
         if (material.anisotropy !== undefined && material.anisotropy > 0) {
             properties.u_anisotropy = material.anisotropy;
             properties.u_specular = material.specular ?? 1;
         }
-        // Cards cut from one strand texture read as combed plates; drawing them as a few locks, each a little lighter or darker with its own break in the highlight
-        // and a shadowed seam, gives the layers the depth Blender gets from hundreds of overlapping cards.
+        // Clumping into a few locks of varied tone and highlight gives cards cut from one texture some depth.
         properties.u_clumpCount = 7; properties.u_clumpTone = 0.4; properties.u_clumpShift = 0.5; properties.u_clumpGap = 0.55;
         properties.u_alphaCutoff = material.alphaCutoff ?? 0.5;
         bind('u_flowMap', material.flowTexture);
@@ -911,10 +840,8 @@ function characterProperties(shading: CharacterShading, material: ImportedMateri
     } else delete properties.u_alphaCutoff;
     if (shading === 'eye') {
         delete properties.u_normalMap;
-        // What a glTF says of an eye is a painted texture and a roughness: the Principled shader it was authored against. So the Eye shader's
-        // own additions are written as off (a tinted white, light wrapping past the terminator in a warm colour, which turned a painted iris
-        // red, and lids darkening it), and both its glossy layers take the source's roughness instead of a near-mirror cornea. An eye given
-        // a depth map and an iris normal map by hand gets them back by setting these.
+        // A glTF eye is a painted texture and a roughness: the Eye shader's extras (sclera tint and wrap, which
+        // turned painted irises red, lid shadow) are off, and both glossy layers take the source roughness.
         properties.u_scleraColor = { r: 1, g: 1, b: 1, a: 1 };
         properties.u_scleraWrap = 0;
         properties.u_lidShadow = 0;
@@ -925,22 +852,13 @@ function characterProperties(shading: CharacterShading, material: ImportedMateri
     }
 }
 
-/** `<stem>_m<source material index>` — the product a material becomes. */
 function materialName(stem: string, material: ImportedMaterial): string {
     return `${stem}_m${material.index}`;
 }
 
 /**
- * The `.esmaterial` documents an import writes, one per source material that
- * needs one. The render state is written out because a material REPLACES the
- * draw's own — a model told to occlude itself would start blending the moment
- * it gained a material.
- */
-/**
- * Every image the materials reference, with the import settings its references ask
- * for, merged: two materials sharing a texture (a cutout's leaves and a blended
- * wing on one atlas) each add their keys, the first to name a key keeping it.
- * Keyed by the ref's `file` as the reader spelled it.
+ * Every image the materials reference, keyed by the ref's `file`, with its references' import settings merged: the
+ * first reference to name a key keeps it.
  */
 export function importedImageSettings(meshes: ImportedMesh[]):
     Map<string, { external: boolean; settings: NonNullable<ImportedImageRef['settings']> }> {
@@ -957,6 +875,10 @@ export function importedImageSettings(meshes: ImportedMesh[]):
     return out;
 }
 
+/**
+ * One `.esmaterial` per source material that needs one. Render state is always written because a material replaces
+ * the draw's own: an opaque model would start blending the moment it gained a material.
+ */
 export function materialProducts(meshes: ImportedMesh[], stem: string,
                                  refs: ProductRefs = {}): ImportedMaterialAsset[] {
     const out: ImportedMaterialAsset[] = [];
@@ -979,8 +901,7 @@ export function materialProducts(meshes: ImportedMesh[], stem: string,
             });
             continue;
         }
-        // A name-based character preset cannot express specular/glossiness. Keep
-        // that authored BRDF on the general Model shader instead of losing it.
+        // Character shaders cannot express specular/glossiness; such a material stays on the Model shader.
         const shading = refs.characters && !material.specularGlossiness ? characterShading(material) : undefined;
 
         const images: ImportedImageRef[] = [];
@@ -1000,8 +921,7 @@ export function materialProducts(meshes: ImportedMesh[], stem: string,
             properties.u_specularColor = { r, g, b, a: 1 };
             properties.u_glossiness = material.specularGlossiness.glossiness;
         }
-        // Written even at the engine's own defaults: glTF's are 1 and 1, so a
-        // product that left them out would read as a surface it is not.
+        // Written even at the engine defaults, which differ from glTF's 1 and 1.
         if (material.metallic !== undefined) properties.u_metallic = material.metallic;
         if (material.roughness !== undefined) properties.u_roughness = material.roughness;
         if (material.emissive) {
@@ -1064,20 +984,15 @@ function meshComponent(mesh: ImportedMesh, stem: string, refs: ProductRefs): Com
         ? imageRef(mesh.material.baseColorTexture, refs) : null;
     const hasNormals = mesh.data.channels.some(c => c.semantic === MeshChannel.Normal);
     const color = mesh.material?.baseColor;
-    // Shading moves WHOLE to the material when there is one: a material shader
-    // reads its own samplers, so a normal map left on the component would be a
-    // map nothing samples.
+    // With a material, all shading moves to it: its shader reads its own samplers, not the component's.
     const material = mesh.material && hasProduct(mesh.material, refs)
         ? productRef(`${materialName(stem, mesh.material)}.esmaterial`, refs) : null;
-    // A normal map needs normals to perturb; without them the engine draws the
-    // unlit variant and the map would be a reference to nothing.
+    // Without normals the engine draws the unlit variant, which samples no normal map.
     const normalMap = !material && hasNormals && mesh.material?.normalTexture
         ? imageRef(mesh.material.normalTexture, refs) : null;
     return { type: 'MeshRenderer', data: {
         mesh: productRef(`${refs.meshNames?.get(mesh) ?? mesh.name}.esmesh`, refs),
-        // Geometry that carries normals was authored to be shaded, so the product
-        // says so. Written rather than assumed: `lit` is a field a user can turn
-        // off, and an import that left it out would be one the engine had to guess.
+        // Geometry with normals was authored to be shaded; `lit` is written explicitly since a user can turn it off.
         ...(mesh.material?.unlit ? { lit: false } : hasNormals ? { lit: true } : {}),
         ...(texture ? { texture } : {}),
         ...(normalMap ? { normalMap } : {}),
@@ -1090,9 +1005,8 @@ function meshComponent(mesh: ImportedMesh, stem: string, refs: ProductRefs): Com
 }
 
 /**
- * The joints that deform this mesh, named by the prefab entity each source node
- * became — the same `n<index>` ids {@link assembleModelPrefab} emits, so a
- * re-import keeps pointing at the same entities.
+ * The mesh's joints as the `n<index>` entity ids {@link assembleModelPrefab} emits, so a re-import keeps pointing at
+ * the same entities.
  */
 function skinComponent(mesh: ImportedMesh): ComponentData[] {
     if (!mesh.skinJoints) return [];
@@ -1100,9 +1014,8 @@ function skinComponent(mesh: ImportedMesh): ComponentData[] {
 }
 
 /**
- * The shape this mesh starts in. Written whenever it HAS shapes, even at rest:
- * the component is what a clip and the inspector address, and a mesh whose
- * weights arrive only once something moves them is one an author cannot open.
+ * The mesh's starting morph weights, written whenever it has targets, even at rest: clips and the inspector address
+ * the component.
  */
 function morphComponent(mesh: ImportedMesh): ComponentData[] {
     const targets = mesh.data.morph?.names.length ?? 0;
@@ -1132,9 +1045,8 @@ const UNBOUNDED_LIGHT_RANGE = 4096;
 const LIGHT_TYPE = { point: 0, directional: 1, spot: 3 } as const;
 
 /**
- * A KHR_lights_punctual light. A point or spot one is in candela and falls off as the inverse square of the distance, so
- * it is an inverse-square Light at candela over pi (a Light's intensity is what reaches a surface over pi, the unit a
- * directional one's is in); its range is in metres, so it is scaled with the model.
+ * A KHR_lights_punctual light. Point and spot candela become an inverse-square Light at candela / pi (a Light's
+ * intensity is irradiance over pi); range is in metres, so it scales with the model.
  */
 function lightComponent(light: ImportedLight, scale = 1): ComponentData {
     const [r, g, b] = light.color;
@@ -1167,7 +1079,7 @@ function entity(id: string, name: string, parent: string | null,
     return { prefabEntityId: id, name, parent, children: [], visible: true, components };
 }
 
-/** The spring data a source stated for this node: a SpringBone on it, and an entity below it for each collider it hosts. Lengths are the model's metres times the import scale. */
+/** The node's stated SpringBone, plus a child entity per collider it hosts. Lengths are model metres times the import scale. */
 function addExplicitSpringBones(node: ImportedNode, self: PrefabEntityData, entities: PrefabEntityData[], scale: number): void {
     (node.springColliders ?? []).forEach((c, i) => {
         const id = `${self.prefabEntityId}_sbc${i}`;
@@ -1194,12 +1106,12 @@ function addExplicitSpringBones(node: ImportedNode, self: PrefabEntityData, enti
     } });
 }
 
-/** A hair chain's root bone: `Hair_<region>_<chain>_00`, the joint the body or the animation drives and the chain hangs from. */
+/** A hair chain's root bone, `Hair_<region>_<chain>_00`: the driven joint the chain hangs from. */
 const HAIR_CHAIN_ROOT = /^Hair_([A-Za-z]+(?:_[A-Za-z]+)*)_(\d{2})_00$/;
-/** A collider an artist left in the model: `SBC_Sphere_<name>_r<cm>` or `SBC_Capsule_<name>_r<cm>_h<cm>`; the node's own transform places it, a capsule runs along its local +Y. */
+/** `SBC_Sphere_<name>_r<cm>` or `SBC_Capsule_<name>_r<cm>_h<cm>`, placed by the node; a capsule runs along local +Y. */
 const SPRING_COLLIDER = /^SBC_(Sphere|Capsule)_(.+?)_r(\d+)(?:_h(\d+))?$/;
 
-/** How loose each kind of strand hangs. A fringe is held close, a ponytail swings; the numbers are the starting point an artist adjusts in Details, not a claim about hair. */
+/** Starting looseness per strand kind (a fringe held close, a ponytail swinging), for an artist to adjust. */
 const HAIR_FEEL: Record<string, { stiffness: number; drag: number }> = {
     Ponytail: { stiffness: 0.06, drag: 0.35 },
     Temple: { stiffness: 0.12, drag: 0.4 },
@@ -1209,9 +1121,9 @@ const HAIR_FEEL: Record<string, { stiffness: number; drag: number }> = {
 };
 
 /**
- * Builds hair motion from names: a `Hair_<region>_<chain>_00` bone with a child is a SpringBone, an `SBC_` node a SpringBoneCollider,
- * and every chain is kept out of every collider the model has. Sizes are the model's metres times the import scale; gravity is Earth's.
- * Returns the counts it made.
+ * Builds hair motion from names: a `Hair_..._00` bone with a child becomes a SpringBone, an `SBC_` node a
+ * SpringBoneCollider, and every chain avoids every collider. Sizes are model metres times the import scale.
+ * Returns the counts made.
  */
 export function springBoneComponents(entities: PrefabEntityData[], scale = 1): { chains: number; colliders: number } {
     const has = (e: PrefabEntityData, type: string): boolean => e.components.some(c => c.type === type);
@@ -1251,10 +1163,8 @@ export function springBoneComponents(entities: PrefabEntityData[], scale = 1): {
 }
 
 /**
- * The import's assembly: where each piece of geometry sits, and which image and
- * tint it is drawn with. The products are separate files and nothing else
- * records how they go together, so without this a model arrives as a pile of
- * parts to be re-connected by hand.
+ * The prefab that assembles the products: where each mesh sits and what it is drawn with. Nothing else records how
+ * the separate files go together.
  */
 export function assembleModelPrefab(name: string, meshes: ImportedMesh[],
                                     options: PrefabAssembly = {}): PrefabData {
@@ -1265,8 +1175,7 @@ export function assembleModelPrefab(name: string, meshes: ImportedMesh[],
     const emitNode = (node: ImportedNode, parent: string | null, rootScale?: number): string => {
         const id = `n${node.index}`;
         const drawn = node.meshes.map(i => meshes[i]).filter((m): m is ImportedMesh => !!m);
-        // One primitive rides the node itself; several cannot, since a MeshRenderer
-        // draws one mesh — they become its children, at its own origin.
+        // A MeshRenderer draws one mesh: a single primitive rides the node, several become children at its origin.
         const own = drawn.length === 1 && drawn[0]
             ? [meshComponent(drawn[0], name, refs), ...lodComponent(drawn[0], refs), ...skinComponent(drawn[0]),
                ...morphComponent(drawn[0])] : [];
@@ -1314,13 +1223,11 @@ export function assembleModelPrefab(name: string, meshes: ImportedMesh[],
     if (nodes.length === 1 && nodes[0]) {
         emitNode(nodes[0], null, options.scale);
     } else if (nodes.length > 1) {
-        // Several roots are one model all the same, so they get a holder to be
-        // placed by — and it is where the import's own scale belongs.
+        // Several roots get a holder, which also carries the import scale.
         const root = entity('root', name, null, [transformComponent(undefined, options.scale)]);
         entities.push(root);
         for (const node of nodes) root.children.push(emitNode(node, 'root'));
     } else {
-        // No node tree: the meshes are all there is to place.
         const root = entity('root', name, null, [transformComponent(undefined, options.scale)]);
         entities.push(root);
         meshes.forEach((mesh, i) => {
@@ -1332,8 +1239,7 @@ export function assembleModelPrefab(name: string, meshes: ImportedMesh[],
         });
     }
     if (refs.springBones) springBoneComponents(entities, options.scale ?? 1);
-    // The player rides the root, which is the entity a clip's childPaths are
-    // resolved from — the same root the tracks were addressed against.
+    // The player rides the root, which clip childPaths resolve from.
     if (options.timeline && entities[0]) {
         entities[0].components.push({ type: 'TimelinePlayer', data: {
             timeline: options.timeline, playing: false,

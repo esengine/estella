@@ -2,37 +2,32 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    soundConform.ts
- * @brief   A recording made ready for a game: cut to the part wanted, given fades, brought to one loudness, and made to
- *          loop without a seam.
+ * @brief   A recording made ready for a game: cut, faded, brought to one loudness, and made to loop without a seam.
  *
- * Music and ambience are matched by how loud they sound (integrated loudness, ITU-R BS.1770, in LUFS) so one track does
- * not jump out over the next; an effect is matched by its peak, since a short bang has no loudness worth integrating.
- * Raising a quiet recording to its loudness can push its peaks past full scale; a look-ahead limiter takes them back
- * under the ceiling, and the report says by how much it had to.
- *
- * Pure: samples in, samples and a list of what was done out. Every step it took is named, so a credits line can say what
- * was changed in someone else's work.
+ * Music and ambience are matched by integrated loudness (ITU-R BS.1770, LUFS); an effect by its peak, since a short bang
+ * has no loudness worth integrating. A look-ahead limiter catches peaks the gain pushes over. Every step is named, so a
+ * credits line can say what was changed in someone else's work.
  */
 
-/** What a recording is: samples per channel at a rate. */
+/** Samples per channel at a rate. */
 export interface Recording {
     rate: number;
     channels: Float32Array[];
 }
 
-/** What kind of sound it is, which decides what it is brought to by default. */
+/** Decides the default level target. */
 export type ConformKind = 'music' | 'ambience' | 'effect';
 
 export interface ConformOptions {
     kind: ConformKind;
-    /** Seconds into the recording the kept part starts and ends. */
+    /** Seconds into the recording. */
     start?: number;
     end?: number;
     /** Take the silence off its front and back (quieter than `silenceDb`). Default true. */
     trimSilence?: boolean;
-    /** How quiet counts as silence, dB below full scale. Default -60. */
+    /** dBFS. Default -60. */
     silenceDb?: number;
-    /** Seconds of fade at the front and the back. */
+    /** Seconds. */
     fadeIn?: number;
     fadeOut?: number;
     /** Integrated loudness to bring it to, LUFS. Default -16 for music and ambience; an effect is matched by its peak. */
@@ -41,11 +36,10 @@ export interface ConformOptions {
     peak?: number;
     /** Seconds of its end blended into its start, so it goes round without a seam. 0 = not a loop. */
     loopCrossfade?: number;
-    /** Mixed down to one channel. */
     mono?: boolean;
 }
 
-/** One step taken, in words a credits line can carry. */
+/** One step taken, worded for a credits line. */
 export interface ConformStep {
     step: string;
     detail: string;
@@ -53,14 +47,13 @@ export interface ConformStep {
 
 export interface ConformResult extends Recording {
     steps: ConformStep[];
-    /** Loudness and peak before and after. */
     before: SoundLevels;
     after: SoundLevels;
     /** The most the limiter turned a peak down, dB (0 when it did nothing). */
     limitedDb: number;
     /**
-     * For a loop: the step where it goes round (last sample to first) over the mean step between neighbouring samples.
-     * 1 is as smooth as anywhere else in it; a click is above about 4.
+     * For a loop: the last-to-first sample step over the mean neighbouring step. 1 is as smooth as anywhere else; a click
+     * is above about 4.
      */
     seamJump?: number;
 }
@@ -69,7 +62,7 @@ export interface SoundLevels {
     seconds: number;
     /** Integrated loudness, LUFS; -Infinity for silence. */
     lufs: number;
-    /** Peak, dB below full scale. */
+    /** dBFS. */
     peakDb: number;
 }
 
@@ -81,12 +74,12 @@ const db = (level: number): number => (level > 0 ? 20 * Math.log10(level) : -Inf
 const fromDb = (decibels: number): number => Math.pow(10, decibels / 20);
 const round = (v: number, places = 1): number => (Number.isFinite(v) ? Math.round(v * 10 ** places) / 10 ** places : v);
 
-/** Coefficients of one biquad, normalised (a0 = 1). */
+/** Normalised (a0 = 1). */
 interface Biquad { b0: number; b1: number; b2: number; a1: number; a2: number }
 
 /**
- * The two stages of the K-weighting BS.1770 measures through, designed for @p rate: a high shelf of about +4 dB above
- * 1.5 kHz (the head) and a high-pass near 38 Hz. At 48 kHz these are the standard's own coefficients.
+ * BS.1770 K-weighting for @p rate: a high shelf of about +4 dB above 1.5 kHz and a high-pass near 38 Hz. At 48 kHz these
+ * are the standard's own coefficients.
  */
 function kWeighting(rate: number): [Biquad, Biquad] {
     const shelf = (() => {
@@ -117,9 +110,8 @@ function filter(samples: Float32Array, c: Biquad): Float32Array {
 }
 
 /**
- * Integrated loudness, LUFS (ITU-R BS.1770-4): K-weighted, in 400 ms blocks overlapping by three quarters, gated at
- * -70 LUFS and then 10 LU under the mean of what passed. Left and right weigh alike. A recording shorter than one block
- * is measured as one block of what it has.
+ * Integrated loudness, LUFS (ITU-R BS.1770-4): 400 ms blocks overlapping by three quarters, gated at -70 LUFS and then
+ * 10 LU under the mean. A recording shorter than one block is measured as one block of what it has.
  */
 export function integratedLoudness(sound: Recording): number {
     const [shelf, highpass] = kWeighting(sound.rate);
@@ -162,7 +154,6 @@ export function soundLevels(sound: Recording): SoundLevels {
     };
 }
 
-/** Frames @p from to @p to of every channel. */
 const cut = (sound: Recording, from: number, to: number): Recording => ({
     rate: sound.rate, channels: sound.channels.map((c) => c.slice(from, to)),
 });
@@ -184,7 +175,7 @@ function limit(channels: Float32Array[], rate: number, ceiling: number): number 
     if (deepest >= 1) return 1;
     const ahead = Math.max(1, Math.round(0.005 * rate));
     const release = 1 - Math.exp(-1 / (0.06 * rate));
-    // The least each frame must be turned to by anything within the look-ahead after it, falling linearly toward it.
+    // Each frame's gain is the least any peak in its look-ahead needs, ramped linearly toward it.
     const gain = new Float32Array(frames).fill(1);
     for (let i = 0; i < frames; i++) {
         if (need[i]! >= 1) continue;
@@ -202,7 +193,7 @@ function limit(channels: Float32Array[], rate: number, ceiling: number): number 
     return deepest;
 }
 
-/** Make @p input ready for a game by @p options. Throws when what is asked leaves nothing. */
+/** Throws when what is asked leaves nothing. */
 export function conformSound(input: Recording, options: ConformOptions): ConformResult {
     const steps: ConformStep[] = [];
     const before = soundLevels(input);
@@ -234,7 +225,7 @@ export function conformSound(input: Recording, options: ConformOptions): Conform
         let last = length - 1;
         while (last > first && !loud(last)) last--;
         if (first >= length) throw new Error(`the recording is silent (nothing louder than ${options.silenceDb ?? -60} dB)`);
-        // A few milliseconds kept either side, so a soft attack is not cut into.
+        // A margin either side, so a soft attack is not cut into.
         const margin = Math.round(0.005 * rate);
         const from = Math.max(0, first - margin), to = Math.min(length, last + 1 + margin);
         if (from > 0 || to < length) {
@@ -244,7 +235,6 @@ export function conformSound(input: Recording, options: ConformOptions): Conform
         }
     }
 
-    // Level: music and ambience by how loud they sound, an effect by its peak.
     const isEffect = options.kind === 'effect' && options.loudness === undefined;
     const ceilingDb = options.peak ?? (isEffect ? -3 : -1);
     const ceiling = fromDb(ceilingDb);
@@ -275,8 +265,8 @@ export function conformSound(input: Recording, options: ConformOptions): Conform
     if (loop > 0) {
         const n = Math.round(loop * rate);
         if (n * 2 > length()) throw new Error(`a ${loop} s crossfade needs a recording at least twice as long; this one is ${round(length() / rate, 2)} s`);
-        // The end laid over the start: what leads into the first frame on the way round is the frame just before the
-        // tail, so the join is the recording's own continuation. Equal power, so the blend does not dip.
+        // The tail is laid over the start, so the frame before the tail leads into the first frame:
+        // the join is the recording's own continuation. Equal power, so the blend does not dip.
         const kept = length() - n;
         sound = {
             rate,
@@ -319,7 +309,7 @@ export function conformSound(input: Recording, options: ConformOptions): Conform
     return { ...sound, steps, before, after: soundLevels(sound), limitedDb, ...(seamJump !== undefined ? { seamJump } : {}) };
 }
 
-/** What a credits line says was changed: the steps, in the order taken. */
+/** The steps in the order taken, for a credits line. */
 export function describeChanges(steps: readonly ConformStep[]): string {
     if (steps.length === 0) return 'used as it is';
     const text = steps.map((s) => s.detail).join('; ');

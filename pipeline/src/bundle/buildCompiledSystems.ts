@@ -1,24 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  AOT step: a project's systems, as machine code.
+ * @file    buildCompiledSystems.ts
+ * @brief   AOT step: compiles a project's systems to machine code from the C `@estella/compiler` emits.
  *
- * The rest of `buildScripts` hands the realm JavaScript. This hands it a module
- * of machine code for every system the subset takes (unless the project turned
- * `packaging.compileAllSystems` off), built from the C `@estella/compiler` emits.
- * A system marked `@compiled` is one the author PROMISED would compile.
- *
- * Web and minigame modules import the engine's WebAssembly memory. Native hosts
- * load the same generated C as a shared library with a system declaration table.
- *
- * Never throws. An unmarked system that will not compile stays interpreted; a
- * marked one that will not IS a failure, because that is what the marker means.
- *
- * The mode decides whether it runs at all. `dev` never compiles, because the
- * editor's preview always interprets: a machine with no emsdk builds and runs
- * every project. `release` and `ship` do compile, and there a promise the subset
- * cannot keep is an error rather than a quiet fallback — which is the difference
- * the marker exists to make.
+ * A system marked `@compiled` is a promise: in `release` and `ship` one that will not compile is an error, while
+ * an unmarked one stays interpreted. `dev` never compiles, so a machine with no emsdk still runs every project.
  */
 import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -32,82 +19,55 @@ import type { runSystemCompiler } from './emccPath';
 
 /** What the runtime needs in order to call one compiled system. */
 export interface CompiledSystemInfo {
-  /** The system's declared name, as the schedule knows it. */
   name: string;
-  /** The exported wasm symbol. */
   symbol: string;
   /** One entry per declared Query: its components, in the order it names them. */
   queries: { comp: string; mut: boolean }[][];
   /**
-   * One per declared Res/ResMut, in declaration order. `mut` is what makes the
-   * runtime write a mirrored resource back after the call; `fields` is present
-   * for a resource the PROJECT declared, because its layout is not something
-   * the engine knows — it was derived from the declaration.
+   * One per declared Res/ResMut, in declaration order. `mut` makes the runtime write a mirrored resource back after
+   * the call; `fields` is present for a project-declared resource, whose layout the engine does not know.
    */
   resources: { name: string; mut: boolean; fields?: string[] }[];
-  /** Event readers and writers, with the payload layout each one uses. */
   readers: { slot: number; event: string; fields: string[] }[];
   writers: { slot: number; event: string; fields: string[] }[];
-  /**
-   * Whether the body appends a command record. A road that cannot flush one to
-   * the world the interpreter would have flushed it to leaves the system to the
-   * interpreter, so this is what that decision is made on.
-   */
+  /** Whether the body appends a command record; a host that cannot flush it to the right world interprets the system. */
   commands: boolean;
 }
 
 export interface CompiledSystemsManifest {
-  /**
-   * What this module baked in, so a loader can say WHICH one moved: the engine
-   * it was built against, and the project's own component shapes. The fixes
-   * differ — rebuild the module, or rebuild the project — so the numbers do too.
-   */
+  /** Separate digests so a loader can say which moved, the engine or the project's shapes; the fixes differ. */
   engineAbi: string;
   projectShapes: string;
   /** Digest of the system call layouts embedded in the module. A body-only edit can retain it. */
   moduleContract: string;
   systems: CompiledSystemInfo[];
-  /** String literals the module stores and compares, which the runtime registers
-   *  before it runs any system. Absent when the module holds none. */
+  /** String literals the module stores and compares, registered before any system runs. */
   strings?: string[];
-  /** The deferred calls the module records, by channel, for the runtime to make. */
+  /** Deferred calls the module records, by channel, for the runtime to make. */
   calls?: Record<string, CallSite>;
 }
 
-/**
- * Which build this is. Not a verbosity setting: it decides whether a `@compiled`
- * marker is a promise anyone is collecting on.
- */
+/** Decides whether a `@compiled` marker is enforced, not how much is logged. */
 export type BuildMode = 'dev' | 'release' | 'ship';
 
-/** Whether this build attempts to compile systems without an explicit marker. */
 export function compilesUnmarkedSystems(mode: BuildMode = 'release', compileAll = true): boolean {
   return mode !== 'dev' && compileAll;
 }
 
 /**
- * Which machine the systems are compiled FOR.
- *
- * `wasm` imports the engine's memory; `native` is a library a host loads into
- * its own process, where an address is a pointer and not an offset into one
- * block. The same C either way — the header picks the typedef.
+ * Which machine the systems are compiled for. `wasm` imports the engine's memory; `native` is a library loaded
+ * into the host's process, where an address is a pointer; `linked` is C sources the app compiles itself (iOS).
+ * The same C either way: the header picks the typedef.
  */
-/** `linked`: C sources for a host that compiles them into the app itself (iOS),
- *  so the export needs no compiler and links nothing. */
 export type CompileTarget = 'wasm' | 'native' | 'linked';
 
-/** Everything that differs between the two, in one place rather than in ifs. */
 interface TargetPlan {
-  /** `sizeof(es_addr_t)` there. It rides the handshake, so an artifact built
-   *  for one host is refused by the other rather than reading half a pointer. */
+  /** `sizeof(es_addr_t)`. It rides the handshake, so an artifact built for one host is refused by the other. */
   readonly addressBytes: 4 | 8;
-  /** What the module is called in the cache. */
   readonly module: string;
-  /** Link flags, plus whatever names the exports on this target. */
   linkFlags(symbols: readonly string[]): string[];
-  /** Whether the declaration table is compiled in. It is the DATA half: a wasm
-   *  module must not carry it, since its data section would land at an address
-   *  the engine already owns, and a library in the host's process is who does. */
+  /** Whether the declaration table (data) is compiled in. A wasm module must not carry it: its data section
+   *  would land at an address the engine already owns. */
   readonly compilesDecls: boolean;
   /** What to say when this machine has no compiler for it. */
   readonly missing: string;
@@ -121,11 +81,9 @@ const TARGETS: Record<CompileTarget, TargetPlan> = {
     addressBytes: 4,
     module: AOT_WASM,
     linkFlags: (symbols) => [
-      // No entry point and no JS glue, so the module's only import is the memory
-      // it is given. An empty import section is a property of this command line
-      // as much as of the C.
+      // No entry point and no JS glue, so the module's only import is the memory it is given.
       ...WASM_LINK_FLAGS,
-      // Its stack's limits, which the loader sets to a block of the engine's heap (sdk moduleStack.ts).
+      // The loader sets the stack limits to a block of the engine's heap (sdk moduleStack.ts).
       `-sEXPORTED_FUNCTIONS=${[...new Set([...symbols, 'emscripten_stack_set_limits'])].map((s) => `_${s}`).join(',')}`,
     ],
     compilesDecls: false,
@@ -157,20 +115,16 @@ export interface BuildCompiledResult {
   modules?: Record<string, string>;
   manifest: CompiledSystemsManifest | null;
   errors: string[];
-  /** Systems the subset refused that were NOT promised — information, not failure. */
+  /** Systems the subset refused that were not promised: information, not failure. */
   notes: string[];
-  /** What the person should hear: systems that could have compiled ran interpreted, and why. */
+  /** Systems that could have compiled but ran interpreted, and why. */
   warnings?: string[];
-  /**
-   * `linked` only: the C the app compiles itself, by file name, and the flags
-   * every one of them must be compiled with (CFLAGS is contract, not advice).
-   */
+  /** `linked` only: the C the app compiles itself, by file name, and the flags each must be compiled with. */
   sources?: { files: Record<string, string>; flags: readonly string[] };
 }
 
 
 
-/** Every `.ts` under `src/`, which is the unit a project's program is. */
 /** The project's sources the compiler reads: `.ts` under `src/`. */
 export function compiledSources(root: string): string[] {
   const out: string[] = [];
@@ -186,67 +140,50 @@ export function compiledSources(root: string): string[] {
   return out;
 }
 
-/** A marker anywhere in a file. Text, not a parse: this only decides whether the
- *  expensive answer is worth computing. */
+/** A text search, not a parse: it only decides whether the expensive answer is worth computing. */
 const anyPromise = (files: string[]): boolean =>
   files.some((f) => readFileSync(f, 'utf8').includes('@compiled'));
 
 /**
- * Whether this project promises any compilation at all.
- *
- * The cheap half of what {@link buildCompiledSystems} answers, exported because
- * the editor's platform catalog must say a target needs emcc BEFORE an export
- * spawns one. Both read this, so they cannot disagree about what was promised.
+ * Whether this project marks any system `@compiled`. The platform catalog reads it to say a target needs emcc
+ * before an export runs.
  */
 export function promisesCompilation(root: string): boolean {
   return anyPromise(compiledSources(root));
 }
 
 /**
- * Compile the project's `@compiled` systems to `<root>/.esengine/cache/aot/`.
- *
- * The compiler is the caller's to supply, because finding it is the toolchain's
- * job and not this module's; without one a project that promised nothing still
- * builds, and one that promised something says so.
+ * Compile the project's systems to `<root>/.esengine/cache/aot/`. Never throws. The caller supplies the compiler;
+ * without one, a project that marked nothing still builds and one that did fails.
  */
 export async function buildCompiledSystems(
   root: string,
   opts: {
-    /** dev never compiles; release and ship require what the markers promised. */
     mode: BuildMode;
     /**
-     * Also compile every system the subset takes that nobody marked (the default; the project's
-     * `packaging.compileAllSystems`). One that does not lower stays interpreted, and a missing compiler is
-     * a note rather than a failure, because nothing was promised for it.
+     * Also compile unmarked systems (default; `packaging.compileAllSystems`). One that does not lower stays
+     * interpreted, and a missing compiler is a warning rather than a failure.
      */
     compileAll?: boolean;
-    /** Which machine this build is for. Absent ⇒ wasm, the road every
-     *  browser and mini-game host takes. */
+    /** Default wasm, for browsers and mini-game hosts. */
     target?: CompileTarget;
     /** Also link the Web systems for the shared heap alongside the ordinary fallback. */
     includeSharedMemory?: boolean;
-    /** Absolute path to the compiler FOR that target — emcc for wasm, the
-     *  host's own cc for native — or null when this machine has none. */
+    /** Absolute path to the compiler for that target (emcc for wasm, the host's cc for native), or null. */
     cc: string | null;
-    /** Optional process runner for hosts that supply their own toolchain environment. */
     run?: typeof runSystemCompiler;
     /**
-     * Native only: the machines to build the one C for, each with its own
-     * compiler and flags — a cross-compiled package carries one module per ABI.
-     * Replaces `cc` and the host's link flags; an empty list means no compiler
-     * here, said with `missing`.
+     * Native only: one module per ABI, each with its own compiler and flags. Replaces `cc` and the host's link
+     * flags; an empty list means no compiler here, reported with `missing`.
      */
     outputs?: ReadonlyArray<{ id: string; cc: string; flags: readonly string[]; module: string }>;
-    /** What to say when `outputs` is empty. */
     missing?: string;
   },
 ): Promise<BuildCompiledResult> {
   const target = opts.target ?? 'wasm';
   const plan = TARGETS[target];
   if (opts.mode === 'dev') {
-    // Nothing is compiled and nothing is checked, so a marker costs a dev build
-    // nothing at all — not a toolchain, not a second of build time, not a
-    // failure on a machine that has neither.
+    // Nothing is compiled or checked, so a marker costs a dev build no toolchain and no time.
     return { ok: true, modulePath: null, manifest: null, errors: [], notes: [] };
   }
   const files = compiledSources(root);
@@ -269,8 +206,6 @@ export async function buildCompiledSystems(
 
   const broken = brokenPromises(lowered);
   if (broken.length > 0) {
-    // The marker's whole point: a refusal against a promised system is an error
-    // with a line, not a silent fall back to the interpreter.
     return {
       ok: false,
       modulePath: null,
@@ -327,7 +262,6 @@ export async function buildCompiledSystems(
   if (plan.compilesDecls) generated['systems_decl.c'] = c.decls;
 
   if (target === 'linked') {
-    // Nothing to link here: the app's own build compiles these with its host.
     const manifest: CompiledSystemsManifest = {
       engineAbi: c.handshake.engineAbi,
       projectShapes: c.handshake.projectShapes,
@@ -342,8 +276,7 @@ export async function buildCompiledSystems(
     };
   }
 
-  // One C, as many machines as were asked for: the host's own by default, or one
-  // module per output (a cross-compiled package's ABIs), each in its own folder.
+  // Each output (a cross-compiled ABI) links into its own folder.
   const jobs: CompiledLinkJob[] = opts.outputs
     ? opts.outputs.map(o => ({ ...o, directory: o.id }))
     : [{ id: plan.module, cc: opts.cc!, flags: plan.linkFlags(c.symbols), module: plan.module }];
@@ -358,9 +291,6 @@ export async function buildCompiledSystems(
     engineAbi: c.handshake.engineAbi,
     projectShapes: c.handshake.projectShapes,
     moduleContract: c.handshake.moduleContract,
-    // The one mapping from plans to declarations, shared with whatever else
-    // installs a module it just compiled — this was a second copy of the C
-    // table the artifact carries.
     systems: moduleDeclarations(lowered.module, inlined),
     ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
     ...(c.calls.length > 0 ? { calls: Object.fromEntries(c.calls.map((s) => [s.name, s])) } : {}),

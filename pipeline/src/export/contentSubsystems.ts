@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Read subsystem usage from project sources for the editor.
+ * @file    contentSubsystems.ts
+ * @brief   Reads subsystem usage from project sources for the editor.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';

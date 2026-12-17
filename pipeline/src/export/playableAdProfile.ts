@@ -1,18 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Per-network playable-ad profile.
+ * @file    playableAdProfile.ts
+ * @brief   Per-network playable-ad profiles: size caps, injected markup and the CTA bridge.
  *
- * The export pipeline (exportPlayable.ts) is shared by every ad network: cook →
- * inline assets/scenes/engine → bundle the host → one self-contained index.html.
- * What differs per network is small and it is all DATA plus two emit hooks: the
- * size the network accepts, what goes in `<head>`, and which API the player's
- * click-through calls.
- *
- * Adding a network = one profile, not a branch in the pipeline. The built-ins
- * below are written against the same contract a project's own profile uses
- * (`.esengine/platforms/<id>.mjs` with `kind: 'playable'`), so "the editor
- * supports this network" is never a privileged path.
+ * The built-ins use the same contract as a project's own profile
+ * (`.esengine/platforms/<id>.mjs` with `kind: 'playable'`), so a network is never a pipeline branch.
  */
 import type { ScreenOrientation } from './orientationHtml';
 
@@ -30,13 +23,8 @@ export interface PlayableAdContext {
 export interface PlayableAdProfile {
     /** Network identity — persisted in `packaging.platforms.playable.network`. */
     readonly id: string;
-    /** Shown wherever the network is chosen. */
     readonly label: string;
-    /**
-     * Bytes the network accepts for the delivered file. Playables are size-capped
-     * and every network caps differently, so the export's size warning reads this
-     * rather than a constant.
-     */
+    /** Bytes the network accepts for the delivered file; the export's size warning reads this. */
     readonly maxBytes: number;
     /** Optional uncompressed HTML limit in addition to the uploaded archive limit. */
     readonly maxHtmlBytes?: number;
@@ -44,13 +32,11 @@ export interface PlayableAdProfile {
      *  check it against the network's current docs rather than trusting us. */
     readonly limitNote: string;
     /**
-     * What the network actually takes an upload of. `'zip'` also writes
-     * `playable.zip` beside the HTML — Google accepts only an archive — and is what
-     * the size limit is then measured against, since that is the file being sent.
-     * Default `'single-html'`.
+     * What the network takes an upload of. `'zip'` also writes an archive beside the
+     * HTML, and the size limit is then measured against the archive. Default `'single-html'`.
      */
     readonly delivery?: 'single-html' | 'zip';
-    /** Portable archive filename; defaults to playable.zip. */
+    /** Defaults to playable.zip. */
     readonly zipFileName?: string;
     /** Exact host SDK scripts allowed by this network’s published integration. */
     readonly allowedExternalScripts?: readonly string[];
@@ -58,28 +44,23 @@ export interface PlayableAdProfile {
     readonly requiredSdk?: { url: string; placement: 'head' | 'body-before-game' };
     /** Required config.json orientation key; values are 0, 1 or 2. */
     readonly configOrientationField?: string;
-    /** Anything else the developer must know before uploading. Reported as a
-     *  warning, because an export that looks finished but isn't is worse. */
+    /** Anything else the developer must know before uploading; reported as a warning. */
     readonly deliveryNote?: string;
-    /** Markup for `<head>`: an orientation meta tag, the network's own SDK script. */
     emitHead?(ctx: PlayableAdContext): string;
-    /** Host SDK markup placed in body before all game scripts. */
+    /** Placed in body before all game scripts. */
     emitBody?(ctx: PlayableAdContext): string;
-    /** Additional root files included in a ZIP, such as network config.json. */
+    /** Additional root files in the ZIP, such as a network config.json. */
     emitZipFiles?(ctx: PlayableAdContext): { name: string; content: string }[];
     /**
      * An inline script installing `globalThis.__ESTELLA_PLAYABLE__`, whose `cta()`
-     * calls this network's click-through API. The game side of that seam is the
-     * SDK's `playableCta()`, which every network shares.
+     * calls this network's click-through API; the game calls it through the SDK's `playableCta()`.
      */
     emitBridge?(ctx: PlayableAdContext): string;
 }
 
 /**
- * No network named. The page stays exactly what a plain single-file HTML5 build
- * is — no injected markup, no bridge (so `playableCta()` is a no-op) — and the
- * size warning uses the strictest cap we know of, because an unnamed target could
- * be any of them.
+ * No network named: no injected markup and no bridge (`playableCta()` is a no-op),
+ * and the size warning uses the strictest cap, since the target could be any network.
  */
 export const genericPlayableProfile: PlayableAdProfile = {
     id: 'generic',
@@ -89,10 +70,8 @@ export const genericPlayableProfile: PlayableAdProfile = {
 };
 
 /**
- * Meta (Facebook / Instagram) playable ads, single-file format. Meta forbids any
- * HTTP request — hence nothing in `<head>` — and requires the click-through to
- * call its own function. 5MB is Meta's own "Maximum file size: 5MB" for a playable
- * HTML5 file; the widely repeated 2MB appears nowhere in the spec.
+ * Meta forbids any HTTP request, hence nothing in `<head>`. Its spec caps a
+ * playable HTML5 file at 5MB; the widely repeated 2MB appears nowhere in it.
  * @see https://www.facebook.com/business/help/412951382532338
  */
 export const metaPlayableProfile: PlayableAdProfile = {
@@ -106,10 +85,8 @@ export const metaPlayableProfile: PlayableAdProfile = {
 };
 
 /**
- * Google App campaigns. Two things are unlike every other network: the store exit
- * goes through Google's own hosted script — which the docs require as a LITERAL
- * `<script>` in `<head>`, not one added by JS — and the upload is a ZIP, which this
- * export does not produce, so it says so rather than looking finished.
+ * Google requires its hosted exit script as a literal `<script>` in `<head>`, not
+ * one added by JS, and the orientation meta tag alongside it.
  * @see https://support.google.com/google-ads/answer/9981650
  */
 export const googlePlayableProfile: PlayableAdProfile = {
@@ -120,7 +97,6 @@ export const googlePlayableProfile: PlayableAdProfile = {
     maxBytes: 5 * 1024 * 1024,
     limitNote: 'Google accepts a .ZIP up to 5MB',
     delivery: 'zip',
-    // The orientation meta tag is required alongside the exit API.
     emitHead: (ctx) => '<script src="https://tpc.googlesyndication.com/pagead/gadgets/html5/api/exitapi.js"></script>\n'
         + `    <meta name="ad.orientation" content="${ctx.orientation}">`,
     emitBridge: () => 'window.__ESTELLA_PLAYABLE__={cta:function(){'
@@ -129,8 +105,7 @@ export const googlePlayableProfile: PlayableAdProfile = {
 };
 
 /**
- * Host-injected MRAID handles store clicks and advert viewability.
- * The runtime waits for readiness and visibility before running gameplay.
+ * The runtime waits for MRAID readiness and viewability before running gameplay.
  * @see https://docs.unity.com/en-us/grow/acquire/creatives/playable/specifications
  */
 const mraidBridge = (): string => `(function(){
@@ -175,8 +150,7 @@ export const unityPlayableProfile: PlayableAdProfile = {
     emitBridge: mraidBridge,
 };
 
-/** AppLovin additionally forbids EXTERNAL resources, which a single-file playable
- *  satisfies by construction — every asset here is already inlined.
+/** AppLovin forbids external resources; a single-file playable already inlines every asset.
  *  @see https://support.applovin.com/en/growth/promoting-your-apps/welcome-to-applovin/creative-specs-and-guidelines */
 export const applovinPlayableProfile: PlayableAdProfile = {
     id: 'applovin',
@@ -242,8 +216,7 @@ export const panglePlayableProfile: PlayableAdProfile = {
     emitZipFiles: () => [{ name: 'config.json', content: JSON.stringify({ playable_orientation: 0 }) }],
 };
 
-/** The networks the editor ships, by id. A network absent here is not unsupported:
- *  a project defines its own with the same contract (`kind: 'playable'`). */
+/** A network absent here is not unsupported: a project defines its own (`kind: 'playable'`). */
 export const BUILTIN_PLAYABLE_PROFILES: readonly PlayableAdProfile[] = [
     genericPlayableProfile,
     metaPlayableProfile,
@@ -260,7 +233,6 @@ export function builtinPlayableProfile(id: string | undefined): PlayableAdProfil
     return BUILTIN_PLAYABLE_PROFILES.find((p) => p.id === id) ?? null;
 }
 
-/** What a profile contributes to the page, resolved once so the assembler stays flat. */
 export function playableAdInjection(
     profile: PlayableAdProfile,
     ctx: PlayableAdContext,

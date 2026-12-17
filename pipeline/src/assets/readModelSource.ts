@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Which reader a model source gets — the one place a format is named.
- *
- * Both import doors (the editor's and the CLI's) go through here, so adding a
- * format is adding a reader rather than a branch in every caller.
+ * @file  readModelSource.ts
+ * @brief Picks the reader for a model source; the editor and CLI imports both go through here.
  */
 import type { ModelImportResult, SpecularMapReading } from './modelImport';
 
 /** Source formats a project can import. The engine loads none of them. */
 export const MODEL_EXTENSIONS = ['.gltf', '.glb', '.fbx'];
 
-/** The extension of `file`, lowercased, or `''`. */
 function extensionOf(file: string): string {
     const dot = file.lastIndexOf('.');
     return dot < 0 ? '' : file.slice(dot).toLowerCase();
@@ -37,12 +34,7 @@ export interface ModelSourceOptions {
     specularMap?: SpecularMapReading;
 }
 
-/**
- * Reads a model source into the products a project can reference.
- *
- * @param bytes The file, whichever of {@link MODEL_EXTENSIONS} it is.
- * @param stem  Base name for the products.
- */
+/** Reads a model source (any of {@link MODEL_EXTENSIONS}) into the products a project can reference. */
 export async function readModelSource(bytes: Uint8Array, stem: string,
                                       options: ModelSourceOptions = {}): Promise<ModelImportResult> {
     let result: ModelImportResult;

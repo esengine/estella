@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  serverCli.ts — the CLI's side of `export --platform server`: read the project, export its server.
- *        The web export that goes into `web/` is the ordinary one, run by the CLI as itself.
+ * @file    serverCli.ts
+ * @brief   The CLI's side of `export --platform server`: reads the project and exports its server.
+ *
+ * The web export that goes into `web/` is the ordinary one, which the CLI runs itself.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

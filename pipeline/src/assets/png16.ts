@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  png16.ts — a grey PNG of 16 bits a sample, read, shrunk and written at that depth.
+ * @file    png16.ts
+ * @brief   Reads, shrinks and writes 16-bit grey PNGs (heightmaps) at full depth.
  *
- * A heightmap is one. The cook's own image path decodes to 8 bits a channel, which is 256 steps of ground where the file
- * holds 65536; a size cap on a heightmap goes through here instead.
+ * The cook's image path decodes to 8 bits, 256 steps where a heightmap holds 65536.
  */
 import { deflateSync, inflateSync, crc32 } from 'node:zlib';
 
@@ -78,7 +78,6 @@ function chunk(type: string, body: Buffer): Buffer {
   return Buffer.concat([head, body, tail]);
 }
 
-/** A grey PNG of 16 bits a sample. */
 export function encodeGrey16(image: Grey16): Uint8Array {
   const { width, height, data } = image;
   const ihdr = Buffer.alloc(13);

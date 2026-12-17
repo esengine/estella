@@ -4,59 +4,46 @@
  * @file    clusterLod.ts
  * @brief   Cut a dense static mesh into a hierarchy of triangle clusters a view can pick from piece by piece.
  *
- *          The mesh is split into clusters of at most {@link CLUSTER_MAX_TRIANGLES} triangles. Neighbouring clusters are
- *          grouped, each group is simplified to half its triangles with the vertices it shares with other groups held
- *          still, and the result is split into clusters again: the next level. A cluster carries two bounds, its own
- *          and its group's, each a sphere and an error in mesh units. A view draws a cluster when its own error is small
- *          enough on screen and its group's is not. Every cluster of a group shares the group's bounds, so a group is
- *          swapped for its simplified form as a whole, and the held vertices make the swap meet its neighbours exactly.
+ *          Neighbouring clusters are grouped, each group is halved with its shared border held still, and the result is
+ *          split again as the next level. Every cluster of a group shares the group's bounds, so a group swaps for its
+ *          simplified form as a whole, and the held border makes the swap meet its neighbours exactly.
  */
 import { MeshoptClusterizer, MeshoptSimplifier } from 'meshoptimizer';
 import type { MeshData } from 'esengine';
 import { canSimplify, simplifierStreams } from './meshSimplify';
 
-/** Triangles one cluster holds at most. */
 export const CLUSTER_MAX_TRIANGLES = 128;
-/** Vertices one cluster names at most: what the clusterizer is asked for, above what 128 triangles of a closed surface need. */
+/** Above what 128 triangles of a closed surface need. */
 const CLUSTER_MAX_VERTICES = 192;
 /** A group that keeps more than this share of its triangles was not simplified: its clusters stay as they are. */
 const STUCK_SHARE = 0.85;
 /**
- * Pairing rounds a level's clusters are grouped by: four make groups of up to sixteen. A small group has a long border for
- * its area, and the border is held still, so the simplifier spends its whole error on a thin interior: measured on a
- * 1.4M-triangle generated model, groups of four needed 0.3 of the radius to reach the size groups of sixteen reach at 0.01.
+ * Four pairing rounds make groups of up to sixteen. A small group's held border is long for its area: on a 1.4M-triangle
+ * model, groups of four needed 0.3 of the radius in error to reach the size groups of sixteen reach at 0.01.
  */
 const PAIRING_ROUNDS = 4;
-/** Clusters a group gathers at most after the pairing rounds and the lone clusters taken in. */
+/** Includes the lone clusters merged in after the pairing rounds. */
 const GROUP_MAX_CLUSTERS = 24;
 /**
- * What a full swing of an attribute costs, as a share of its group's radius. The simplifier adds attribute error to the
- * distance it reports, so an attribute must be in the mesh's units: in a UV's own units a seam on a model a few
- * centimetres across reads as an error of metres, and a far view keeps a level it cannot see the difference of.
- *
- * Small, because fine shading is the normal map's to carry, as a generated model's is: measured on a 1.4M-triangle one
- * with its own maps, 0.05 drew 3% of the triangles near with 3.5% of its pixels off the source by more than a tenth,
- * and a few hundred far. A share of 2 brought those pixels to 0.3% for twice the triangles near and ten times far, and
- * left a smooth mesh drawn whole at a few pixels a triangle. A mesh lit by its vertex normals alone loses grooves
- * shallower than a pixel at this share.
+ * A full attribute swing's cost as a share of the group's radius; the simplifier adds attribute error to distance, so it
+ * must be in mesh units. Small because fine shading is the normal map's job: on a 1.4M-triangle model 0.05 kept 3% of
+ * the triangles near with 3.5% of pixels off by over a tenth, while 2 cut that to 0.3% for 2x triangles near, 10x far.
  */
 const ATTRIBUTE_SHARE = 0.05;
-/** Floats one cluster's bounds occupy in {@link ClusterLod.bounds}: its own sphere and error, then its group's. */
+/** Its own sphere and error, then its group's. */
 export const CLUSTER_BOUNDS_FLOATS = 10;
 
 /**
- * A mesh as clusters at every level of detail.
- *
- * Level 0 comes first and is the source mesh's own triangles, reordered: `indices.subarray(0, leafIndexCount)` draws the
- * mesh as it was. The rest are the simplified levels, which name the same vertices: a collapse keeps whole vertices.
+ * A mesh as clusters at every level of detail. `indices.subarray(0, leafIndexCount)` is level 0, the source triangles
+ * reordered; the simplified levels after it name the same vertices, since a collapse keeps whole vertices.
  */
 export interface ClusterLod {
     indices: Uint32Array;
-    /** Two per cluster: the first index of its run in `indices`, and how many indices the run has. */
+    /** Two per cluster: first index and index count in `indices`. */
     ranges: Uint32Array;
     /**
-     * {@link CLUSTER_BOUNDS_FLOATS} per cluster: centre xyz, radius and error of the cluster, then of the group that
-     * replaces it. A cluster nothing replaces has `Infinity` for its group's error.
+     * Per cluster: centre xyz, radius and error of the cluster, then of the group that replaces it. A cluster nothing
+     * replaces has `Infinity` for its group's error.
      */
     bounds: Float32Array;
     clusterCount: number;
@@ -73,7 +60,7 @@ interface Cluster {
     parent: Sphere | null;
 }
 
-/** The centre of the points' box and the farthest point from it: not the smallest sphere, and always one that holds them. */
+/** Box centre and farthest point: not the smallest sphere, but always a holding one. */
 function sphereOfVertices(indices: Uint32Array, positions: Float32Array): Sphere {
     let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (const i of indices) {
@@ -92,8 +79,7 @@ function sphereOfVertices(indices: Uint32Array, positions: Float32Array): Sphere
 }
 
 /**
- * A sphere holding every one of `spheres`, with the largest of their errors. Holding them is what keeps a group's error on
- * screen at or above its clusters' from any eye: it is nearer and its error is no smaller.
+ * Holding every sphere with the largest error keeps a group's on-screen error at or above its clusters' from any eye.
  */
 function sphereOfSpheres(spheres: Sphere[]): Sphere {
     let x = 0, y = 0, z = 0, error = 0;
@@ -104,7 +90,7 @@ function sphereOfSpheres(spheres: Sphere[]): Sphere {
     return { x, y, z, radius, error };
 }
 
-/** `indices` as clusters. The streams may be a group's own compact copy: `toSource` then names each vertex in the mesh. */
+/** @param toSource Maps a group's compact vertex back to the mesh's, when the streams are such a copy. */
 function split(indices: Uint32Array, positions: Float32Array, toSource: Uint32Array | null): Uint32Array[] {
     const built = MeshoptClusterizer.buildMeshlets(indices, positions, 3, CLUSTER_MAX_VERTICES, CLUSTER_MAX_TRIANGLES, 0);
     const out: Uint32Array[] = [];
@@ -121,8 +107,7 @@ function split(indices: Uint32Array, positions: Float32Array, toSource: Uint32Ar
 }
 
 /**
- * How many edges each pair of clusters shares, by position: two clusters either side of a UV seam are neighbours.
- * Only a cluster's outline is entered, an edge two of its own triangles share being no one else's.
+ * Edges each pair of clusters shares, by welded position, so clusters either side of a UV seam are neighbours.
  */
 function sharedEdges(clusters: Cluster[], ids: number[], weld: Uint32Array, vertexCount: number): Map<number, number>[] {
     const owner = new Map<number, number>();
@@ -151,7 +136,7 @@ function sharedEdges(clusters: Cluster[], ids: number[], weld: Uint32Array, vert
     return adjacency;
 }
 
-/** One pairing round: the heaviest edges first, each node joined to one neighbour at most. Returns the merged nodes and their edges. */
+/** Heaviest edges first; each node joins one neighbour at most. */
 function pair(members: number[][], adjacency: Map<number, number>[]): { members: number[][]; adjacency: Map<number, number>[] } {
     const edges: [number, number, number][] = [];
     adjacency.forEach((near, a) => { for (const [b, w] of near) if (a < b) edges.push([w, a, b]); });
@@ -180,9 +165,8 @@ function pair(members: number[][], adjacency: Map<number, number>[]): { members:
 }
 
 /**
- * The level's clusters as groups of neighbours: the pairing rounds make groups of up to sixteen, and a cluster left alone
- * joins the neighbouring group it shares the most with. A cluster simplified alone has its whole outline held and gives
- * up almost nothing, so as few as possible are left that way.
+ * A cluster left alone after pairing joins the neighbouring group it shares most with: simplified alone, its whole
+ * outline is held and it gives up almost nothing.
  */
 function partition(clusters: Cluster[], ids: number[], weld: Uint32Array, vertexCount: number): number[][] {
     let graph = { members: ids.map((_, node) => [node]), adjacency: sharedEdges(clusters, ids, weld, vertexCount) };
@@ -204,16 +188,13 @@ function partition(clusters: Cluster[], ids: number[], weld: Uint32Array, vertex
 }
 
 /**
- * Whether a mesh is worth cutting into clusters: static (bones and morph deltas are addressed by vertex, and a level
- * that drops vertices would have to carry its own), and more than a few clusters' worth of triangles.
+ * Static meshes only (bones and morphs are addressed by vertex, which a level drops), and more than a few clusters' worth.
  */
 export function canClusterMesh(data: MeshData): boolean {
     return canSimplify(data) && data.indices.length / 3 > CLUSTER_MAX_TRIANGLES * 4;
 }
 
-/**
- * `data` as a cluster hierarchy, or null where it cannot be one (@ref canClusterMesh).
- */
+/** Null where {@link canClusterMesh} refuses. */
 export async function buildClusterLod(data: MeshData): Promise<ClusterLod | null> {
     if (!canClusterMesh(data)) return null;
     await Promise.all([MeshoptClusterizer.ready, MeshoptSimplifier.ready]);
@@ -228,7 +209,7 @@ export async function buildClusterLod(data: MeshData): Promise<ClusterLod | null
     let leafIndexCount = 0;
     for (const c of clusters) leafIndexCount += c.indices.length;
 
-    // Positions a cluster that stopped simplifying still draws with: every later level meets it there, so they never move again.
+    // Positions of clusters that stopped simplifying; later levels meet them there, so they stay locked.
     const frozen = new Uint8Array(vertexCount);
     const groupOf = new Int32Array(vertexCount);
     const shared = new Uint8Array(vertexCount);
@@ -254,8 +235,8 @@ export async function buildClusterLod(data: MeshData): Promise<ClusterLod | null
             let count = 0;
             for (const id of group) count += clusters[id]!.indices.length;
 
-            // The group's own compact streams: the simplifier is handed every vertex it is given on each call, and a
-            // dense mesh's whole vertex array per group is a bake that never ends.
+            // Compact per-group streams: the simplifier walks every vertex it is given, and the whole mesh per group
+            // never finishes on a dense mesh.
             const toSource: number[] = [];
             const merged = new Uint32Array(count);
             let at = 0;
@@ -280,8 +261,8 @@ export async function buildClusterLod(data: MeshData): Promise<ClusterLod | null
             const groupWeights = weights.map(w => w * scale);
             let [kept, error] = MeshoptSimplifier.simplifyWithAttributes(merged, groupPositions, 3, groupAttributes,
                 attributeStride, groupWeights, lock, target, 3e38, ['ErrorAbsolute']);
-            // A group cut into UV islands holds every island's edge as a seam and stops shrinking: a generated model's
-            // unwrap does that nearly everywhere. Once more, free to collapse across a seam; the held border is held still.
+            // A group cut into UV islands holds every seam and stops shrinking; retry free to collapse across seams,
+            // the group border still locked.
             if (kept.length === 0 || kept.length > count * STUCK_SHARE) {
                 [kept, error] = MeshoptSimplifier.simplifyWithAttributes(merged, groupPositions, 3, groupAttributes,
                     attributeStride, groupWeights, lock, target, 3e38, ['ErrorAbsolute', 'Permissive']);
@@ -291,9 +272,8 @@ export async function buildClusterLod(data: MeshData): Promise<ClusterLod | null
                 continue;
             }
 
-            // The larger of what the group's clusters show and what this collapse moved, not their sum: summed over a dozen
-            // levels the bound kept twice the triangles at every distance on a generated model, and a level's own error
-            // never falls below its children's, which is all that keeps one level drawn everywhere.
+            // Max, not sum: summed over a dozen levels the bound kept twice the triangles, and max already keeps a
+            // level's error at or above its children's, which is all the selection needs.
             bounds.error = Math.max(bounds.error, error);
             for (const id of group) clusters[id]!.parent = bounds;
             const source = Uint32Array.from(toSource);
@@ -327,8 +307,8 @@ export async function buildClusterLod(data: MeshData): Promise<ClusterLod | null
 }
 
 /**
- * `data` with its hierarchy, as an `.esmesh` carries one: the mesh's own triangles in cluster order, the levels above
- * them beside it. Null where it cannot be cut (@ref canClusterMesh).
+ * `data` as an `.esmesh` carries a hierarchy: its own triangles in cluster order, the coarser levels beside them.
+ * Null where {@link canClusterMesh} refuses.
  */
 export async function withClusters(data: MeshData): Promise<MeshData | null> {
     const lod = await buildClusterLod(data);
@@ -342,8 +322,8 @@ export async function withClusters(data: MeshData): Promise<MeshData | null> {
 
 /**
  * The clusters a view draws: those whose own error is at most `threshold` on screen while their group's is above it.
- * `onScreen` turns a sphere and an error in mesh units into the view's measure; it must not shrink when the sphere
- * grows to hold the old one or the error grows, which a size over distance-to-the-sphere's-surface does not.
+ * `onScreen` must not shrink when the sphere grows to hold the old one or the error grows, as error over distance to
+ * the sphere's surface does not.
  */
 export function selectClusters(lod: ClusterLod, threshold: number,
     onScreen: (x: number, y: number, z: number, radius: number, error: number) => number): number[] {

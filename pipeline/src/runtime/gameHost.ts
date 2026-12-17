@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  gameHost.ts — the exported game's runtime host.
- *        Bundled by exportGame (esbuild, esengine inlined) into a
- *        self-contained game.js. Boots the SAME shipping runtime the editor's
- *        play realm uses (createWebApp → initPlayRealmRuntime), but loads the
- *        scene + asset manifest from the COOKED files next to index.html — so the
- *        shipped game is what the editor played (play == ship).
+ * @file    gameHost.ts
+ * @brief   The exported game's runtime host, bundled by exportGame into a self-contained game.js.
  *
- *        Builtin scenes run as-is; project custom-script bundles are a follow-up
- *        (shared with the play realm's import-map work).
+ * Boots the same shipping runtime the editor's play realm uses, but loads the scene and asset
+ * manifest from the cooked files next to index.html, so the shipped game is what the editor played.
  */
 import {
   createWebApp, setEditorMode, setPlayMode, Assets, Ads, extendPlatform, getPlatform,
@@ -29,23 +25,19 @@ import { canvasSurfaceSize, watchCanvasSurface } from './canvasSurface';
 declare const __ESTELLA_LAN_PREVIEW__: boolean;
 
 /**
- * A component this host only READS, by the name the registry knows it by.
- * Importing it would put its subsystem in every package the host is in, which
- * is all of them — and this is a probe the verifier calls, not something the
- * game needs to run.
+ * The registry's entry for a component this host only reads, or null where the subsystem is not
+ * shipped. Looked up by name: importing it would put its subsystem in every package, for a probe
+ * the verifier calls rather than something the game needs.
  */
-/** The registry's entry for a name, or null where the subsystem is not shipped. */
 function optionalDef(name: string): never | null {
   return (getComponentRegistry().get(name) as never | undefined) ?? null;
 }
 
-/** How many entities carry a component the package may not ship at all. */
 function countOfIn(app: { world: { getEntitiesWithComponents(c: never[]): readonly unknown[] } }, name: string): number {
   const def = optionalDef(name);
   return def === null ? 0 : app.world.getEntitiesWithComponents([def]).length;
 }
 
-/** Entities carrying a component the package may not ship at all. */
 function optionalEntities(app: { world: { getEntitiesWithComponents(c: never[]): readonly number[] } },
                           name: string): readonly number[] {
   const def = optionalDef(name);
@@ -72,10 +64,9 @@ import { initializeCrazyGames, type CrazyGamesSdk } from './crazyGamesProfile';
 import { initializeYouTube, type YouTubeSdk } from './youtubeProfile';
 
 /**
- * Fetch the engine binary through a stream we can count, and hand the SAME
- * stream to the compiler — emscripten fetches it itself otherwise and nothing
- * sees the bytes. Re-wrapping the body keeps `instantiateStreaming`: reading it
- * to an ArrayBuffer first would buy the bar at the cost of what it measures.
+ * Fetch the engine binary through a counted stream and hand that same stream to the compiler, so
+ * the splash sees the bytes. Re-wrapping the body keeps `instantiateStreaming`; buffering it first
+ * would slow down the very download the bar measures.
  */
 async function loadEngineWasm(url: string, imports: WebAssembly.Imports, splash: Splash | null, engineBytes?: number) {
   const res = await fetch(url);
@@ -91,13 +82,10 @@ async function loadEngineWasm(url: string, imports: WebAssembly.Imports, splash:
 
 async function boot(startup: GameStartup): Promise<void> {
   const canvas = document.getElementById('canvas') as HTMLCanvasElement;
-  // Null on a page without one, and every call below is then a no-op: a start
-  // screen is something a boot shows, never something a boot depends on.
+  // Null on a page without one: a boot shows a start screen but never depends on it.
   const splash = attachSplash();
-  // Render-verification hook: with ?headless the cooked build keeps its drawing
-  // buffer + exposes a framebuffer readback, so a driver can prove the SHIPPED
-  // runtime actually rendered the cooked scene (the editor host can't — it uses a
-  // different asset path).
+  // With ?headless the build keeps its drawing buffer and exposes a readback, so a
+  // driver can prove the shipped runtime rendered the cooked scene.
   const headless = new URLSearchParams(location.search).has('headless');
   let workerResize: ((w: number, h: number) => void) | null = null;
   let surfaceWidth = 1, surfaceHeight = 1;
@@ -145,9 +133,8 @@ async function boot(startup: GameStartup): Promise<void> {
   if (cfg.debugChannel) startDebugChannel(cfg.debugChannel);
   await youtube?.waitActive();
 
-  // The project's own components and systems. The config SAYS whether this build
-  // has any, so a load failure is a failure rather than a build that turned out
-  // not to have scripts — catching the difference boots an empty world.
+  // The config says whether this build has project scripts, so a load failure is
+  // fatal; swallowing it would boot an empty world.
   if (cfg.scripts) {
     const url = new URL(`./${cfg.scripts}`, import.meta.url).href;
     try {
@@ -164,20 +151,16 @@ async function boot(startup: GameStartup): Promise<void> {
     }
   }
   splash?.reach('scripts');
-  // Before anything acquires: the project's own modules were staged into wasm/
-  // beside the engine's, and this is what makes their ids resolvable.
+  // Before anything acquires: makes the project's side modules staged in wasm/ resolvable.
   registerPackagedSideModules(cfg);
-  // The addressable manifest is the asset index — the same one the WeChat and
-  // native runtimes read. It resolves every ref spelling to its staged path and
-  // carries the atlas metadata the catalog needs, so there is one asset model
-  // across every packaged realm rather than a flat map here and a manifest there.
+  // The same asset index the WeChat and native runtimes read, so every packaged
+  // realm shares one asset model.
   const index = indexPackagedManifest(
     (await (await fetch('./asset-manifest.json')).json()) as AddressableManifest,
   );
   splash?.reach('manifest');
-  // A named scene from the query boots instead of the entry, so a conformance
-  // harness can drive a fixture scene in the real package rather than needing a
-  // project of its own. Unknown names are refused rather than silently ignored.
+  // ?scene=<name> boots that scene instead of the entry, so a conformance harness can
+  // drive a fixture in the real package. Unknown names are refused.
   const wanted = new URLSearchParams(location.search).get('scene');
   await youtube?.waitActive();
   const selection = await loadPackagedScenes(cfg, index, '__play', wanted);
@@ -185,17 +168,16 @@ async function boot(startup: GameStartup): Promise<void> {
 
   splash?.reach('scene');
   const wasmBase = new URL('./wasm/', import.meta.url).href; // relative → mount-path agnostic
-  // A host with no WebAssembly (an old WebView, a locked-down runtime) gets the
-  // same engine built as plain JavaScript, when the build carries it; `?engine=js`
-  // asks for it anywhere, which is how it is tested in a browser that has wasm.
+  // A host with no WebAssembly gets the engine built as plain JavaScript when the
+  // build carries it; `?engine=js` forces it, for testing in a browser with wasm.
   const engineAsJs = (typeof WebAssembly === 'undefined'
     || new URLSearchParams(location.search).get('engine') === 'js') && cfg.engineJs === true;
   if (typeof WebAssembly === 'undefined' && !engineAsJs) {
     throw new Error('This browser has no WebAssembly, and this build carries no JavaScript engine '
       + '(Project Settings → Web → "Run without WebAssembly", packaging.platforms.web.engineJs).');
   }
-  // A headset takes a WebGL layer from the page's own context: VR keeps drawing on this thread, with WebGL2.
-  // Headless too: it pins WebGL2, which is what a headset takes, and is how VR is checked and measured without one.
+  // A headset takes a WebGL layer from the page's own context, so VR draws on this
+  // thread with WebGL2. Headless pins WebGL2 too, which is how VR is checked without one.
   const vr = cfg.vr === true && !engineAsJs;
   if (vr && cfg.threadedRendering === true) console.info('[estella] VR: drawing on the page thread (a headset cannot take a threaded renderer).');
   const threaded = cfg.threadedRendering === true && !vr && !engineAsJs && !headless
@@ -208,20 +190,16 @@ async function boot(startup: GameStartup): Promise<void> {
     default: (options?: Record<string, unknown>) => Promise<ESEngineModule>;
   };
   if (engineAsJs) console.info('[estella] engine: JavaScript build (no WebAssembly)');
-  // The device has to exist before the module reads it, and the fallback IS the
-  // contract. `?headless` pins WebGL2: a driver reads the frame back through the
-  // GL context, which is what the capture hook below has. The JavaScript engine is
-  // built without WebGPU: a host with no wasm has no WebGPU either. `?headless&webgpu`
-  // is the measuring driver's way past the pin: it times the WebGPU path and gives up
-  // the frame capture.
+  // The device must exist before the module reads it. `?headless` pins WebGL2 because
+  // capture reads the frame through the GL context; `?headless&webgpu` times WebGPU and
+  // gives up capture. The JavaScript engine has no WebGPU build.
   if (vr && cfg.renderBackend === 'webgpu') console.info('[estella] VR: drawing with WebGL2 (a headset cannot take WebGPU in this browser yet).');
   const measuresWebGPU = headless && new URLSearchParams(location.search).has('webgpu');
   const wantsWebGPU = (headless ? measuresWebGPU : cfg.renderBackend === 'webgpu') && !vr && !engineAsJs;
   const gpu = await acquireWebGPUDevice(wantsWebGPU && !threaded ? 'webgpu' : 'webgl2',
     (m) => console.error(m));
   if (wantsWebGPU && !threaded && !gpu.device) console.warn(`[estella] WebGPU unavailable (${gpu.reason}) — using WebGL2.`);
-  // A shader is written in GLSL; drawing through WebGPU, the ones with no WGSL of their own are given it as they compile. Loaded
-  // here, where the device is WebGPU, so a game that draws through WebGL never fetches it.
+  // The GLSL-to-WGSL translator, loaded only when drawing through WebGPU.
   if (gpu.device) {
     const device = gpu.device as { destroy(): void };
     startup.onFailure(() => device.destroy());
@@ -262,7 +240,6 @@ async function boot(startup: GameStartup): Promise<void> {
 
   const app = startup.createApp(() => createWebApp(module, {
     renderSurface,
-    // Everything the config says an App must be BUILT with (see packagedAppOptions).
     ...packagedAppOptions(cfg),
     getViewportSize: () => ({ width: surfaceWidth, height: surfaceHeight }),
     wasmBaseUrl: wasmBase.replace(/\/$/, ''), // SDK appends "/<file>" — no trailing slash
@@ -285,22 +262,17 @@ async function boot(startup: GameStartup): Promise<void> {
   setEditorMode(false);
   setPlayMode(true);
 
-  // Set once the hook below exists: what says the boot is done.
   let markBooted: (() => void) | null = null;
   if (headless) {
     let statsOn = false;
-    // A paused game still draws menus and runs the Last schedule. A driver
-    // measuring queue completion needs exclusive control of those draws too.
-    // StepFrames drives ticks directly, including the renderer, and cancels
-    // the automatic frame before returning control to this parked source.
+    // A frame source that never fires: a paused game still draws menus, and a driver
+    // measuring queue completion needs those draws too. stepFrames ticks directly.
     const parked = { request: () => 0, cancel: () => {} };
     let manualFrames = false;
     const PREWARM_WORDS = 15;
     const PREPARE_WORDS = 11;
 
-    /** Eleven words back from the production readying: whether a claim may be
-     *  recorded at all, four counts, and the stamp with the generation that
-     *  witnessed it. No key set — that is the oracle's job, not production's. */
+    /** The production readying's result words. No key set: that is the oracle's job. */
     const readPrepare = (heap: Uint32Array, ptr: number): Record<string, number> => {
       const o = heap.subarray(ptr >> 2, (ptr >> 2) + PREPARE_WORDS);
       return {
@@ -311,9 +283,8 @@ async function boot(startup: GameStartup): Promise<void> {
         deviceGeneration: o[9] + o[10] * 0x100000000,
       };
     };
-    /** Thirteen words out: five counts, the stock key SET, the readiness stamp
-     *  (digest over BOTH program paths plus the epoch it was taken under), and
-     *  the device generation that guards it — never part of the claim itself. */
+    /** The oracle's result words. The digest covers both program paths; the device generation
+     *  guards the stamp and is never part of the claim itself. */
     const readPrewarm = (heap: Uint32Array, ptr: number): Record<string, number> => {
       const o = heap.subarray(ptr >> 2, (ptr >> 2) + PREWARM_WORDS);
       return {
@@ -327,11 +298,8 @@ async function boot(startup: GameStartup): Promise<void> {
     };
 
     /**
-     * Ready the shader programs a resident cell's meshes will be asked for,
-     * drawing none of them. Attached only where the engine answers it.
-     *
-     * Turning the camera would ready them too, and would bring every other
-     * first-sight effect with it — which is the isolation this exists to keep.
+     * Ready the shader programs a resident cell's meshes will ask for, drawing none of them.
+     * Turning the camera would ready them too, but with every other first-sight effect mixed in.
      */
     const prewarmMeshVariants = (cell: string): Record<string, number> => {
       const rows = (worldResidencyReport(app).cellRows ?? {})[cell];
@@ -348,8 +316,7 @@ async function boot(startup: GameStartup): Promise<void> {
       const outPtr = m._malloc(PREWARM_WORDS * 4);
       try {
         m.HEAPU32.set(entities, entityPtr >> 2);
-        // Around the call ALONE: reading the counts back is this probe's cost,
-        // not the readiness cost the experiment is about.
+        // Times the call alone: reading the counts back is the probe's cost, not readiness.
         const began = performance.now();
         m.engine_prewarmMeshVariants(app.world.getCppRegistry(), entityPtr, entities.length,
                                      outPtr);
@@ -362,17 +329,15 @@ async function boot(startup: GameStartup): Promise<void> {
     };
 
     /**
-     * The production path: readiness from the cell's DOCUMENT and the assets its
-     * preparation decoded, no entity consulted. Whether those facts SUFFICE is a
-     * claim about the two derivations agreeing, not about this call succeeding.
+     * The production path: readiness from the cell's document and the assets its preparation
+     * decoded, no entity consulted. Comparing it with prewarmMeshVariants checks that suffices.
      */
     const prepareMeshPrograms = async (cell: string): Promise<Record<string, number>> => {
       const path = worldCellDocumentPath(app, cell);
       if (path === undefined) throw new Error(`[estella] no cooked cell "${cell}"`);
       const doc = (await (await fetch(`./${path}`)).json()) as SceneData;
       const assets = app.getResource(Assets);
-      // The same channel preparation loads through, so the handles are the ones
-      // it already acquired rather than a second decode.
+      // Preparation's own channel, so these are its handles rather than a second decode.
       const resolved = await assets.preloadSceneAssets(doc);
       assets.resolveSceneAssetPaths(doc, resolved);
       const rows: number[] = [];
@@ -408,44 +373,35 @@ async function boot(startup: GameStartup): Promise<void> {
 
     const cooked: Record<string, unknown> = {
       /**
-       * False until the first scene is in and the boot has finished (its shader warm-up too, when the build has one). The hook is
-       * published before that, so a driver can watch the boot; a driver that measures a scene waits for this first, or it measures
-       * a world with nothing in it. Stepping in a tight loop without yielding to the page keeps the boot from finishing at all.
+       * False until the first scene is in and the boot (and any shader warm-up) has finished. A
+       * driver that measures waits for this; stepping in a tight loop without yielding keeps the
+       * boot from ever finishing.
        */
       booted: false,
-      /** How many programs are still compiling in the background: what a draw skips while it waits (gpuDraws), until this is 0. */
+      /** Programs still compiling in the background; draws that need them are skipped until 0. */
       pendingShaders: () => pendingShaders(app),
       capture(): { width: number; height: number; rgba: Uint8Array } {
         const w = canvas.width, h = canvas.height;
         const rgba = new Uint8Array(w * h * 4);
-        // `?headless` pins WebGL2 above, so this is the context that drew; with `&webgpu` there is none.
         if (!gl) throw new Error('capture reads a WebGL2 frame; this page draws through WebGPU');
         gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
         return { width: w, height: h, rgba };
       },
-      /**
-       * How many of this build's systems run as compiled code. Zero in an
-       * interpreted package, which is what tells the two apart from outside —
-       * the frames they produce are meant to be identical.
-       */
+      /** Systems running as compiled code; zero in an interpreted package, whose frames look identical. */
       compiledSystems(): number {
         return app.compiledSystemCount;
       },
       /**
-       * Which systems this package is running compiled, and how many twin calls
-       * have happened. Installed and dispatched are separate questions, and a
-       * driver comparing positions can answer neither — the closure a twin
-       * replaced moves the entity to the same place.
+       * Which systems run compiled, and how many twin calls happened. Positions cannot tell: the
+       * closure a twin replaced moves the entity to the same place.
        */
       compiled(): { installed: readonly string[]; calls: number } {
         return app.compiledSystems;
       },
 
       /**
-       * Where things are, for a driver that has to play rather than just look.
-       * Capture answers "did it draw"; walking a route needs "am I there yet",
-       * and guessing that from frame counts breaks on the first enemy in the
-       * way. Named entities only, and only the names asked for.
+       * World positions of the named entities, for a driver that has to play rather than look:
+       * walking a route needs "am I there yet", which frame counts cannot answer.
        */
       probe(names: string[] = [], groundReach = 0): {
         scene: string | null;
@@ -460,12 +416,10 @@ async function boot(startup: GameStartup): Promise<void> {
         for (const name of names) {
           const entity = app.world.findEntityByName(name);
           if (entity === null || !app.world.has(entity, Transform)) continue;
-          // World, not local: a driver asks where something IS, and for anything
-          // parented (every UI node) the local offset answers a different question.
+          // World, not local: for anything parented (every UI node) the local offset
+          // answers a different question.
           const t = app.world.get(entity, Transform);
           const p = t.worldPosition ?? t.position;
-          // z as well: a 3D driver asking where something is cannot be answered
-          // by the plane, and a character walking a ramp moves in all three.
           at[name] = { x: p.x, y: p.y, z: p.z ?? 0 };
           if (ground) {
             const hit = ground.raycast({ x: p.x, y: p.y + groundReach, z: p.z ?? 0 }, { x: 0, y: -2 * groundReach, z: 0 });
@@ -473,9 +427,7 @@ async function boot(startup: GameStartup): Promise<void> {
           }
           const text = optionalRead(app, entity, 'Text');
           if (typeof text?.content === 'string') at[name].text = text.content;
-          // A node's own size, for a claim about a value the game COMPUTED rather
-          // than about where it ended up — a spectrum bar barely moves while its
-          // height carries the whole answer.
+          // A node's size can carry the value the game computed (a spectrum bar's height).
           if (app.world.has(entity, UINode)) {
             const node = app.world.get(entity, UINode);
             at[name].w = node.width?.value;
@@ -483,15 +435,13 @@ async function boot(startup: GameStartup): Promise<void> {
           }
         }
         const scenes = app.hasResource(SceneManager) ? app.getResource(SceneManager) : null;
-        // A scene arrives entity by entity, and a driver polling from outside
-        // the frame loop can land in the middle of that. Half a world reads as
-        // "the thing I was walking to is gone", which is a lie with a cost.
+        // A scene arrives entity by entity; `transitioning` tells a polling driver
+        // that a missing name may only be not loaded yet.
         return { scene: scenes?.getActive() ?? null, transitioning: scenes?.isTransitioning() ?? false, at };
       },
       /**
-       * Who the world still holds, asked once by a driver that lost sight of its
-       * goal. `probe` can only report a name it did not find, and "despawned",
-       * "renamed" and "alive but with no Transform" are three different bugs.
+       * Who the world still holds, for a driver that lost sight of its goal: `probe` cannot tell
+       * despawned from renamed from alive without a Transform.
        */
       census(limit = 24): {
         entities: number;
@@ -509,10 +459,8 @@ async function boot(startup: GameStartup): Promise<void> {
         return { entities: app.world.getAllEntities().length, named, alive };
       },
       /**
-       * What an autonomous character is doing, and on whose terms. Read-only and
-       * off the same components the game runs on: a driver that could set the
-       * state would be answering its own question, so a chase still has to be
-       * caused by walking into what the enemy can see.
+       * What an autonomous character is doing. Read-only on purpose: a driver that could set the
+       * state would answer its own question, so a chase still has to be caused by play.
        */
       ai(enemyName: string): {
         found: boolean;
@@ -537,9 +485,8 @@ async function boot(startup: GameStartup): Promise<void> {
         const enemy = app.world.findEntityByName(enemyName);
         const hunter = enemy === null ? null : optionalRead(app, enemy, 'Hunter');
         if (enemy === null || hunter === null) return blank;
-        // The composed placement is stale until something asks: a reading taken
-        // between frames would otherwise report where the enemy was, beside a
-        // distance computed from where it is.
+        // Composed placement is stale until asked; between frames it would disagree
+        // with the distance below.
         app.world.ensureTransformsComposed();
 
         const sight = optionalRead(app, enemy, 'Perception');
@@ -556,17 +503,16 @@ async function boot(startup: GameStartup): Promise<void> {
           animator: app.world.has(enemy, Animator)
             ? app.world.get(enemy, Animator).currentState : '',
           visible: sight?.visible ?? false,
-          // The ground plane, which is what the hunter itself decides on — and
-          // zero when nothing is seen, since the fields it would be read from
-          // are stale rather than empty.
+          // On the ground plane, as the hunter decides; zero when nothing is seen,
+          // since the target fields are then stale.
           distance: sight?.visible && p
             ? Math.hypot(sight.targetX - p.x, sight.targetZ - (p.z ?? 0)) : 0,
           hasTarget: agent?.hasTarget ?? false,
           target: agent ? { x: agent.targetX, y: agent.targetY, z: agent.targetZ } : null,
           askedVelocity: body ? { x: body.velocity.x, z: body.velocity.z } : null,
           realVelocity: body ? { x: body.realVelocity.x, z: body.realVelocity.z } : null,
-          // What the ATTACK is asking for, as the rate it covers — the request the
-          // steering velocity above has already been overwritten with or cleared.
+          // The attack's root-motion rate, which has already overwritten or cleared
+          // the steering velocity above.
           lunge: root?.active && root.deltaTime > 0
             ? { x: root.deltaPosition.x / root.deltaTime, z: root.deltaPosition.z / root.deltaTime }
             : null,
@@ -576,10 +522,8 @@ async function boot(startup: GameStartup): Promise<void> {
         };
       },
       /**
-       * What a swing IS and what it has done to whom: the live attack instance
-       * and every named target's health. Off the same components the game runs
-       * on, and read-only — a driver that could deal damage would be answering
-       * its own question, so damage still has to come from the keyboard.
+       * The live attack instance and every named target's health. Read-only, so damage still has
+       * to come from the keyboard.
        */
       combat(attackerName: string, targetNames: string[] = []): {
         attack: { id: number; hitCount: number; state: string } | null;
@@ -606,10 +550,8 @@ async function boot(startup: GameStartup): Promise<void> {
         };
       },
       /**
-       * How many particles a named emitter is running. The far END of a chain
-       * that starts in a clip: nothing else can say a moment the animation
-       * declared reached the effect a project chose to answer it with, since a
-       * position cannot and a unit test stops at the event being posted.
+       * Live particle count per named emitter: the far end of a clip-event-to-effect chain, which
+       * a unit test stops short of.
        */
       particles(names: string[] = []): Record<string, number> {
         const out: Record<string, number> = {};
@@ -623,10 +565,8 @@ async function boot(startup: GameStartup): Promise<void> {
         return out;
       },
       /**
-       * What a third-person character IS: where it stands, what the physics step
-       * gave it, what its animator was told. Read-only, off the same components
-       * the game runs on — pixels cannot say whether a ramp was climbed, and a
-       * unit test answers about the request rather than the result.
+       * A third-person character's position, physics result and animator inputs: pixels cannot
+       * say whether a ramp was climbed, and a unit test sees the request rather than the result.
        */
       gameplay(playerName: string, cameraName?: string): {
         found: boolean;
@@ -685,22 +625,16 @@ async function boot(startup: GameStartup): Promise<void> {
                  animator, camera, cameraDistance };
       },
       /**
-       * Advance the world by `frames` steps of exactly `dt`, wall clock ignored.
-       *
-       * What a driver measures between two probes is otherwise a function of
-       * when the runner got scheduled — and two launches of ONE package disagree
-       * by more than a compiled system reading the wrong field does.
+       * Advance the world by `frames` steps of exactly `dt`, wall clock ignored; otherwise two
+       * launches of one package disagree by more than a real bug would.
        */
       async step(frames = 1, dt = 1 / 60): Promise<void> {
         await app.stepFrames(frames, dt);
       },
       /**
-       * Hand the clock to the driver. `step` alone is not enough: it pauses the
-       * loop only while it runs, so between two calls the world still advances by
-       * whatever wall time the round trip took — which is the runner's load, not
-       * the game's. For a capture or benchmark pass manualFrames to take
-       * over the browser's frame source until unpaused. Otherwise paused UI
-       * continues to redraw as it does for a player.
+       * Hand the clock to the driver: `step` alone lets the world advance by the round trip's wall
+       * time between calls. `manualFrames` also takes over the browser's frame source until
+       * unpaused; without it, paused UI keeps redrawing as it does for a player.
        */
       setPaused(paused: boolean, options?: { manualFrames?: boolean }): void {
         app.setPaused(paused);
@@ -710,60 +644,48 @@ async function boot(startup: GameStartup): Promise<void> {
           app.setFrameSource(manual ? parked : null);
         }
       },
-      /**
-       * What the GAME says about its own run. The rest of this seam reports the
-       * engine's side of a frame, and a checkpoint or a victory lives only in
-       * the game's own state. A copy: this observes a run, it never drives one.
-       */
+      /** A copy of the game's own Playthrough facts (checkpoints, victory), which only the game holds. */
       facts(): Record<string, string | number | boolean> {
         if (!app.hasResource(Playthrough)) return {};
         return { ...app.getResource(Playthrough).facts };
       },
       /**
-       * A way from one named entity to another, over the same navigation grid
-       * the game's own enemies walk. A driver that steers straight at its goal
-       * is a driver that walks into the first wall between them; asking the
-       * game means the route stays right when the level is re-authored.
+       * A path between two named entities over the game's own navigation grid, so a driver does
+       * not steer into walls and the route survives re-authoring.
        */
       pathBetween(fromName: string, toName: string): Array<{ x: number; y: number; z?: number }> | null {
-        // Through the App's own by-name door: `Nav` is a RESOURCE, and the
-        // component registry optionalDef reads has never held one — asked there
-        // it answered null, and every path this host was asked for was no path.
+        // `Nav` is a resource, not a component: optionalDef's registry never holds it.
         const nav = app.getResourceByName('Nav') as
           { findWorldPath(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): Array<{ x: number; y: number; z?: number }> | null } | undefined;
         if (!nav) return null;
         const ends = [fromName, toName].map((name) => {
           const entity = app.world.findEntityByName(name);
           if (entity === null || !app.world.has(entity, Transform)) return null;
-          // All three: a 3D mesh is walked on x and z, and a grid ignores what it does not read.
           const p = app.world.get(entity, Transform).position;
           return { x: p.x, y: p.y, z: p.z };
         });
         if (!ends[0] || !ends[1]) return null;
         return nav.findWorldPath(ends[0], ends[1]);
       },
-      /** Turns the engine's profiler off again, which render(), gpu() and costs() engage: a frame timed after it costs what a player's does. */
+      /** Turns off the profiler that render(), gpu() and costs() engage, so a frame costs what a player's does. */
       quiet(): void {
         module.engine_setCpuProfiling?.(false);
       },
-      /** The change audit (World.setChangeAudit): on, every frame counts component writes made without a change stamp. */
+      /** While on, every frame counts component writes made without a change stamp. */
       changeAudit(enabled: boolean): void {
         app.world.setChangeAudit(enabled);
       },
-      /** Component writes found without a change stamp since the audit was turned on. */
       changeAuditTotal(): number {
         return app.world.changeAuditTotal();
       },
-      /**
-       * What the last frame's renderer counted — the work a picture cannot show.
-       * A field of props drawn at three levels and one drawn at one look alike
-       * from outside; the counts are the difference. Engaging the profiler is
-       * what fills them, so a package that is only played pays nothing.
-       */
       /** What the last frame drew: draw calls, GPU draws, triangles, meshes and what culling left out. */
       drawn(): Record<string, number> {
         return { ...Renderer.getStats() };
       },
+      /**
+       * The last frame's renderer counters: work a picture cannot show. Engaging the profiler is
+       * what fills them, so a package that is only played pays nothing.
+       */
       render(): Record<string, number> {
         module.engine_setCpuProfiling?.(true);
         try {
@@ -773,12 +695,12 @@ async function boot(startup: GameStartup): Promise<void> {
         }
       },
       /**
-       * What the GPU spent on the last frames it has an answer for: `graph`, and `pass/<name>` for each render-graph pass.
-       * The device answers a few frames late, so a value is the newest finished frame's, not the one just drawn. Engaging
-       * the profiler is what turns the per-pass timers on.
+       * GPU time as `graph` and `pass/<name>` per render-graph pass. The device answers a few
+       * frames late, so a value is the newest finished frame's. Engaging the profiler turns the
+       * per-pass timers on.
        */
       gpu(detail = false): Record<string, number> {
-        // Per-shader segments of the scene pass: read by the engine each frame while the profiler is on.
+        // Per-shader segments of the scene pass, read by the engine each profiled frame.
         (module as unknown as { esGpuDetail?: boolean }).esGpuDetail = detail;
         module.engine_setCpuProfiling?.(true);
         try {
@@ -788,10 +710,8 @@ async function boot(startup: GameStartup): Promise<void> {
         }
       },
       /**
-       * The capability decisions the SHIPPING renderer committed to, asked of
-       * the frame that drew rather than of the editor's account of what a build
-       * would do. Those are two code paths, and an explanation that is right
-       * about one nothing takes explains nothing.
+       * The capability decisions the shipping renderer committed to, asked of the frame that drew
+       * rather than of the editor's account of what a build would do.
        */
       renderFacts(): Record<string, unknown> {
         const post = app.hasResource(PostProcess) ? app.getResource(PostProcess) : null;
@@ -803,16 +723,13 @@ async function boot(startup: GameStartup): Promise<void> {
         };
       },
       /**
-       * The per-entity decisions a frame made about one named thing: which LOD
-       * the view chose, whether the light cap kept it, what the shadow atlas
-       * granted. Read through the same Renderer API the editor's panels use, so
-       * a divergence here is the shipping path and not a second implementation.
+       * A frame's LOD, light-cap and shadow-atlas decisions for one named entity, through the same
+       * Renderer API the editor's panels use.
        */
       decisions(name: string, view?: number): Record<string, unknown> | null {
         const entity = app.world.findEntityByName(name);
         if (entity === null) return null;
-        // A LOD level belongs to a VIEW, not to the entity: asked with view 0 the
-        // renderer has no record and answers null, which reads as "no LOD here".
+        // A LOD level belongs to a view: view 0 has no record and answers null.
         const camera = view ?? [...app.world.getEntitiesWithComponents([Camera])][0] ?? 0;
         return {
           entity,
@@ -822,11 +739,7 @@ async function boot(startup: GameStartup): Promise<void> {
           shadow: Renderer.shadowStatus(entity),
         };
       },
-      /**
-       * The project's own configuration, as the SHIPPING runtime holds it: what
-       * the package carries beside what the runtime ended up with. A manifest
-       * proving itself proves only that the packager wrote what it wrote.
-       */
+      /** What the package carries beside what the shipping runtime ended up with. */
       configFacts(busNames: string[] = []): Record<string, unknown> {
         const audio = app.hasResource(Audio) ? app.getResource(Audio) : null;
         const names = new Set([...busNames, ...(cfg.audioConfig?.buses ?? []).map((b) => b.name)]);
@@ -840,12 +753,7 @@ async function boot(startup: GameStartup): Promise<void> {
           } : null,
         };
       },
-      /**
-       * Resize one named thing, so a LOD decision can be driven WITHOUT moving the
-       * camera. Distance and projected size change together when a driver walks,
-       * and a selector that used distance would pass a test that only ever walked.
-       */
-      /** Put a named entity's transform where a probe says (position, then rotation as x, y, z, w): a camera walked through a scene by a driver. */
+      /** Put a named entity's transform where a probe says (rotation as x, y, z, w): a camera walked by a driver. */
       setPose(name: string, position: readonly number[], rotation: readonly number[]): boolean {
         const entity = app.world.findEntityByName(name);
         if (entity === null || !app.world.has(entity, Transform)) return false;
@@ -855,6 +763,10 @@ async function boot(startup: GameStartup): Promise<void> {
         });
         return true;
       },
+      /**
+       * Resize one named entity, so a LOD decision is driven without moving the camera: walking
+       * changes distance and projected size together and would hide a distance-based selector.
+       */
       setScale(name: string, s: number): boolean {
         const entity = app.world.findEntityByName(name);
         if (entity === null || !app.world.has(entity, Transform)) return false;
@@ -864,11 +776,8 @@ async function boot(startup: GameStartup): Promise<void> {
         return true;
       },
       /**
-       * Take the GPU away, and read what the renderer says about itself after.
-       *
-       * Deliberately narrow: whether recovery is CORRECT is the renderer's own
-       * device-loss corpus to judge. What this exists for is the question only
-       * residency can answer — what an old readiness claim is worth afterwards.
+       * The renderer's device generation and program epoch. Narrow on purpose: recovery
+       * correctness is the renderer's own tests' job; this asks what an old readiness claim is worth.
        */
       device(): Record<string, number | boolean> {
         const m = module as unknown as {
@@ -898,31 +807,25 @@ async function boot(startup: GameStartup): Promise<void> {
           { loseContext(): void; restoreContext(): void } | null;
         if (!ext) return false;
         ext.loseContext();
-        // Standing in for the browser, which hands a context back on its own.
-        // The ENGINE's recovery is not driven here: AssetPlugin does that, and a
-        // harness that drove it would be testing its own driver.
+        // Stands in for the browser handing the context back. The engine's recovery
+        // is AssetPlugin's; driving it here would test the harness.
         setTimeout(() => ext.restoreContext(), 50);
         return true;
       },
 
-      /** The render-program claim a cell is holding, if any. Through the report,
-       *  because residency has one author and this is not it. */
+      /** The render-program claim a cell holds, read through the residency report. */
       readiness(cell: string): Record<string, number> | null {
         const claim = worldResidencyReport(app).renderClaims?.[cell];
         return claim ? { ...claim } : null;
       },
 
       /**
-       * What residency did, and what the subsystems still hold.
-       *
-       * The counts are the whole point: a far cell that is not DRAWN and one
-       * that does not EXIST look identical from a camera. Read-only — nothing
-       * here loads a cell, so residency still has to have been caused by walking.
+       * What residency did and what the subsystems still hold: a far cell not drawn and one that
+       * does not exist look identical from a camera. Read-only; nothing here loads a cell.
        */
       streaming(): Record<string, unknown> {
         const report = worldResidencyReport(app);
-        // By NAME: the 3D world is a side module, and importing its resource
-        // here would pull the whole thing into a game that may not use physics.
+        // By name: importing the 3D physics side module would ship it to every game.
         const physics = app.getResourceByName('Physics3DRuntime') as {
           bodies: Map<number, unknown>;
           characters: Map<number, unknown>;
@@ -936,13 +839,11 @@ async function boot(startup: GameStartup): Promise<void> {
         }
         return {
           ...report,
-          // Whether the 3D world is even up, so a zero body count cannot be read
-          // as "the cell brought none" when it means "physics never loaded".
+          // Tells "the cell brought no bodies" from "physics never loaded".
           physicsUp: physics !== undefined,
           physicsBodies: physics?.bodies.size ?? 0,
           physicsCharacters: physics?.characters.size ?? 0,
-          // Rows physics still keeps for entities the world no longer has. A
-          // teardown that forgot one shows up here and nowhere else.
+          // Physics rows for entities the world no longer has: a leaky teardown shows only here.
           stalePhysics,
           navAgents: countOfIn(app, 'NavAgent'),
           hunters: countOfIn(app, 'Hunter'),
@@ -950,11 +851,8 @@ async function boot(startup: GameStartup): Promise<void> {
         };
       },
       /**
-       * What the LAST frame cost, by system.
-       *
-       * The other half of a cell's arrival: the load runs between frames and
-       * shows on no system timer, while registering what it spawned happens
-       * inside systems on the frames after. Engaging the stats fills this.
+       * What the last frame cost, by system. A cell's load runs between frames on no system timer;
+       * registering what it spawned shows here on the frames after.
        */
       costs(): {
         on: boolean;
@@ -962,9 +860,8 @@ async function boot(startup: GameStartup): Promise<void> {
         scopes: Array<{ name: string; ms: number; system: string; remainder: string }>;
         native: Record<string, number>;
       } {
-        // Engaged once, BOTH halves. Re-enabling swaps the maps the frame just
-        // filled; and the C++ scopes are behind their own switch, so engaging
-        // only the JS side shows a renderer that costs nothing inside itself.
+        // Engaged once, both halves: re-enabling swaps the maps the frame just filled,
+        // and without the C++ switch the renderer shows no cost inside itself.
         if (!statsOn) {
           app.enableStats();
           (app.wasmModule as { engine_setCpuProfiling?: (on: boolean) => void } | null)
@@ -979,12 +876,8 @@ async function boot(startup: GameStartup): Promise<void> {
             ?.engine_getCpuScopes?.();
           if (raw) native = JSON.parse(raw) as Record<string, number>;
         } catch { /* a frame with no scopes reports none */ }
-        // EVERY system, not the dearest few: what a caller wants to know about
-        // an arrival frame is how much of it the breakdown explains, and a
-        // truncated list can only ever be a lower bound on its own total.
-        //
-        // Systems are mutually exclusive and scopes nest INSIDE them, so the two
-        // lists are never added together — that is how a breakdown reaches 130%.
+        // Every system, not the dearest few, so the caller can see how much of the frame
+        // is explained. Scopes nest inside systems: never add the two lists together.
         return {
           on: true,
           systems: [...costs.systems]
@@ -996,9 +889,8 @@ async function boot(startup: GameStartup): Promise<void> {
           native,
         };
       },
-      /** Drive a hot update against a served (CDN) manifest: fetch + diff + apply.
-       *  Rebinding the visuals is the game's job (via Assets.onInvalidate); a
-       *  driver settles frames after this before re-capturing. */
+      /** Drive a hot update against a served manifest. Rebinding visuals is the game's job (Assets.onInvalidate),
+       *  so a driver settles frames before re-capturing. */
       async applyRemoteUpdate(manifestUrl: string, remoteRoot?: string) {
         const assets = app.getResource(Assets);
         const plan = await assets.checkForUpdate({ manifestUrl, remoteRoot });
@@ -1026,9 +918,8 @@ async function boot(startup: GameStartup): Promise<void> {
         return m?.renderer_getPendingProgramLabels?.() ?? '';
       },
     };
-    // Each behind its OWN export. They are different ABIs now: readying a
-    // prepared cell ships, and deriving the same from live entities is the
-    // oracle that judges it and exists only in a probe build.
+    // Each behind its own export: preparing a cell ships, while the live-entity
+    // oracle that judges it exists only in a probe build.
     const has = (name: string): boolean =>
       typeof (module as unknown as Record<string, unknown>)[name] === 'function';
     if (has('engine_prepareMeshPrograms')) cooked.prepareMeshPrograms = prepareMeshPrograms;
@@ -1038,11 +929,8 @@ async function boot(startup: GameStartup): Promise<void> {
     markBooted = () => { cooked.booted = true; };
     app.signal.addEventListener('abort', () => { if (probe.__estellaCooked === cooked) delete probe.__estellaCooked; }, { once: true });
   }
-  // physics.wasm sits next to esengine.wasm; the runtime loads it when a scene
-  // uses physics, or when the project declared physics on for bodies it spawns
-  // from script (packagedRuntimeInit carries that flag).
-  // Cross-origin images taint a canvas, so a cooked build decodes through
-  // fetch+blob rather than the platform's Image path.
+  // Cross-origin images taint a canvas, so a cooked build decodes through fetch
+  // rather than the platform's Image path.
   const packaged = createPackagedAssetSource(index, {
     backend: new HttpBackend({ baseUrl: '' }),
     decodePixels: (path, _flip, maxEdge) => fetchDecodePixels(path, maxEdge),
@@ -1066,27 +954,22 @@ async function boot(startup: GameStartup): Promise<void> {
     app,
     module,
     source,
-    // The compiled twins this build produced, if any. The path, not the bytes:
-    // reading it is the platform seam's job, and on a mini-game only the seam
-    // knows how (docs/REARCH_AOT.md §9).
+    // The path, not the bytes: on a mini-game only the platform seam knows how to read it.
     manifest: index.model,
     catalog: index.catalog,
     remoteRoot: cfg.hotUpdate?.remoteRoot,
     persistUpdateKey: cfg.hotUpdate?.persistUpdateKey,
     ...selection,
     aspectRatio: surfaceWidth / surfaceHeight,
-    // Everything the config APPLIES to a live app: physics, the mixer, the theme.
     ...packagedRuntimeInit(cfg),
   });
   poki?.loaded();
   crazyGames?.loaded();
   splash?.reach('assets');
-  // With the shaders compiled in the background, the first scene is drawn out of sight until they are ready (the splash is still up), so the
-  // game opens on a complete picture; without this it opens at once and fills in.
-  // The stage list has no stage for the warm-up, and it can be most of a boot: say so rather than sit on "Ready".
+  // The first scene may draw behind the splash until background shaders are ready.
+  // That warm-up has no stage of its own and can be most of a boot, so it reports busy.
   await startPackagedRendering(app, cfg, 'game', { onProgress: () => splash?.busy() });
-  // Before run(), not after: run() may hand control to the emscripten loop and
-  // never return, and the fade is what the first frames should arrive through.
+  // Before run(): it may hand control to the emscripten loop and never return.
   splash?.reach('ready');
   splash?.done();
   markBooted?.();

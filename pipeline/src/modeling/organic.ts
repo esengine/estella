@@ -1,19 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  organic.ts — a body from its parts: the `organic` step.
+ * @file  organic.ts
+ * @brief The `organic` step: a body from its parts.
  *
- *        Living shapes are what steps on polygons cannot say: a shoulder has no edges
- *        to select. So this describes volumes instead, the way a person sketching a
- *        creature does, as a torso, limbs running from a joint to a joint, a skull. Each
- *        part melts into those before it by `blend`, or carves into them, and the skin
- *        is found afterwards. Nothing needs its topology thought about, and moving a
- *        shoulder is one number, which is what makes this something an agent can steer.
- *
- *        The volume is a signed distance field; the skin is Naive Surface Nets over a
- *        grid of it, with each vertex then settled onto the true surface. The result
- *        is one more shell of quads, so every later step can act on it. Its faces are
- *        marked smooth, and each carries the tag and colour of the part nearest it.
+ * A shoulder has no edges to select, so this describes volumes (a torso, limbs from joint to joint, a skull), each melting
+ * into those before it by `blend` or carving into them. The volume is a signed distance field; the skin is Naive Surface
+ * Nets over a grid of it, each vertex settled onto the true surface: one more shell of smooth quads, each face tagged and
+ * coloured by the part nearest it.
  */
 import { refine } from './displace';
 import { add, type Face, type PolyMesh, type Vec3 } from './polyMesh';
@@ -625,7 +619,6 @@ function settleOnto(field: Eval, q: Vec3, size: number): Vec3 {
 export function organic(mesh: PolyMesh, params: OrganicParams): PolyMesh {
     if (!params.parts?.length) throw new Error('`parts` names nothing to build');
     // A body of stones (and what is cut out of them) is what broke, not what grew: its skin keeps its edges, as a rock form's does.
-    // A hoodoo joined by hand from stones was a soft lump of clay with its beds rounded away.
     if (params.sharp === undefined && params.parts.some((p) => p.shape === 'rock') && params.parts.every((p) => p.shape === 'rock' || p.subtract)) {
         params = { ...params, sharp: true };
     }

@@ -2,16 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    cookWorld.ts
- * @brief   Writing a cut world to a package.
+ * @brief   Writes a cut world to a package.
  *
- * @details The cut itself is `cutWorld`, which the editor's play realm also goes
- *          through; what is here is the half only a build does — reading prefab
- *          roots off disk, and putting the documents where the manifest says.
- *
- *          Runs over the COOKED payload rather than the project: by then every
- *          asset reference is in the form the runtime resolves, so a cell is the
- *          same bytes the whole scene would have been, minus the places that are
- *          somewhere else.
+ * The cut is `cutWorld`, shared with the editor's play realm; this is the build-only half. Runs over the cooked payload,
+ * where asset references are already in runtime form.
  */
 
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -41,7 +35,7 @@ export interface CookedWorld {
 export interface CookWorldsResult {
     worlds: CookedWorld[];
     warnings: string[];
-    /** Per world that asked for far proxies, what baking them did. */
+    /** Per world that asked for far proxies. */
     farProxies: Array<{ scene: string } & FarProxyCookResult>;
 }
 
@@ -100,11 +94,8 @@ export async function streamedScenes(
 }
 
 /**
- * Cut every staged scene that declares itself streamed.
- *
- * Throws on a partition error. A hard reference across a residency boundary is
- * not a warning: shipping it produces a handle that dangles the first time a
- * player walks away, which is the failure this whole stage exists to prevent.
+ * Cut every staged scene that declares itself streamed. Throws on a partition error: a hard reference across a residency
+ * boundary would dangle the first time a player walks away.
  */
 export async function cookWorlds(
     root: string, payloadDir: string, scenes: ReadonlyArray<{ name: string; path: string }>,
@@ -178,8 +169,7 @@ export async function cookWorlds(
         await writeFile(
             path.join(payloadDir, manifestPath), JSON.stringify(cut.manifest, null, 2) + '\n',
         );
-        // The staged scene becomes the PERSISTENT world. What a package boots is
-        // then the thing residency never removes, and the places arrive later.
+        // The staged scene becomes the persistent world, which residency never removes.
         await writeFile(staged, JSON.stringify(cut.persistent) + '\n');
         worlds.push({ scene: scene.name, manifest: manifestPath });
     }

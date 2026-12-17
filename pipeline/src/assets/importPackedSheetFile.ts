@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  A packed sprite sheet in a project, taken apart into `<sheet>.atlas/`: one image per sprite and one clip per run.
+ * @file    importPackedSheetFile.ts
+ * @brief   Writes a packed sprite sheet's sprites and clips into `<sheet>.atlas/` in a project.
  *
- * The folder's name is the one a build packs by, so what came in as a page ships as a page again, packed and cut by the build.
- * Importing again writes the same files: an image keeps its id and settings, a clip keeps what was set on it.
+ * The build packs by that folder name, so the sheet ships as a page again. Reimporting keeps each image's id and settings
+ * and each clip's edits.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, open, readFile } from 'node:fs/promises';
@@ -20,7 +21,6 @@ import type { SourceProducts } from './sourceImportTypes';
 /** How much of a file says whether it is a sheet: `frames` opens it and the first sprite follows. */
 const HEAD_BYTES = 4096;
 
-/** Whether a file is a packed sheet's description, by its name and its opening. */
 export async function isPackedSheetFile(absSource: string): Promise<boolean> {
     if (!PACKED_SHEET_EXTENSIONS.some(ext => absSource.toLowerCase().endsWith(ext))) return false;
     let file;

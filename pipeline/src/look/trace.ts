@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  trace.ts — shapes read out of a picture as lines of points.
+ * @file    trace.ts
+ * @brief   Shapes read out of a picture as lines of points: grown regions' outlines and the strongest edges.
  *
- *        An eye reading coordinates off a grid is out by a centimetre, which a face shows. So a part of a picture is
- *        grown from a place inside it, by colour, and its outline comes back as points; or the strongest edges come back as
- *        lines, for folds and strands. Nothing here says whether what it found is right: the caller looks at it on the picture.
- *        Pure: pixels in, points out.
+ * Reading coordinates off a grid by eye is too coarse for a face. Nothing here judges what it found; the caller looks at it
+ * on the picture.
  */
 import type { RgbaImage } from './pictures';
 
@@ -16,7 +15,7 @@ const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055)
 const labF = (t: number): number => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
 const LINEAR = Float64Array.from({ length: 256 }, (_, i) => toLinear(i / 255));
 
-/** The picture in CIE Lab, softened by a pixel: a video frame's compression would otherwise break every region into specks. */
+/** CIE Lab, softened by a pixel: a video frame's compression would otherwise break every region into specks. */
 function labOf(image: RgbaImage): Float32Array {
     const { width, height, rgba } = image;
     const out = new Float32Array(width * height * 3);
@@ -52,7 +51,7 @@ function widen(mask: Uint8Array, width: number, height: number, radius: number, 
                 let hit = grow ? 0 : 1;
                 for (let d = -radius; d <= radius; d++) {
                     const [qx, qy] = horizontal ? [x + d, y] : [x, y + d];
-                    // Off the picture counts as more of what is there: a part cut by the edge of a crop is not eaten from it.
+                    // Off the picture counts as more of the same, so a part cut by the crop edge is not eaten.
                     const v = qx < 0 || qy < 0 || qx >= width || qy >= height ? (grow ? 0 : 1) : from[qy * width + qx]!;
                     if (grow ? v : !v) { hit = grow ? 1 : 0; break; }
                 }
@@ -65,15 +64,15 @@ function widen(mask: Uint8Array, width: number, height: number, radius: number, 
 }
 
 export interface GrowOptions {
-    /** How far a colour may be from the seed's and still be the same thing, as a difference in Lab. Default 14: about what shading across one cloth comes to. */
+    /** Lab distance from the seed's colour still counted as the same thing. Default 14: about the shading across one cloth. */
     tolerance?: number;
     /** Pixels of fuzz taken off the outline, closing small gaps and dropping thin spurs. Default 2. */
     smooth?: number;
-    /** Places known to be outside, which stop it where a colour alone would run on. */
+    /** Points known to be outside, which stop growth where colour alone would run on. */
     not?: readonly PixelPoint[];
 }
 
-/** What is connected to the seeds and looks like one of them, with its holes filled: a face is one thing with an eye in it. */
+/** What is connected to the seeds and looks like one of them, holes filled: a face is one thing with an eye in it. */
 export function growRegion(image: RgbaImage, seeds: readonly PixelPoint[], options: GrowOptions = {}): Uint8Array {
     const { width, height } = image;
     if (seeds.length === 0) throw new Error('give at least one place inside what to trace');
@@ -103,7 +102,6 @@ export function growRegion(image: RgbaImage, seeds: readonly PixelPoint[], optio
         let best = Infinity;
         for (const t of targets) best = Math.min(best, distance(at, t));
         if (best > limit) return false;
-        // Nearer something known to be outside than anything known to be in: not part of it.
         for (const a of avoid) if (distance(at, a) < best) return false;
         return true;
     };
@@ -127,12 +125,12 @@ export function growRegion(image: RgbaImage, seeds: readonly PixelPoint[], optio
     };
     const starts = seeds.map(([x, y]) => Math.round(y) * width + Math.round(x)).map((i) => Math.min(i, width * height - 1));
     const grown = flood(fits, starts);
-    // Closed, then opened: gaps go first, so a thin place is not cut through by the second.
+    // Closed, then opened: gaps go first, so the opening does not cut through a thin place.
     const tidy = widen(widen(widen(grown, width, height, smooth, true), width, height, smooth * 2, false), width, height, smooth, true);
-    // Only what is still joined to a seed; a seed the tidying ate holds its own place.
+    // A seed the tidying ate holds its own place.
     for (const s of starts) tidy[s] = 1;
     const kept = flood((i) => tidy[i] === 1, starts);
-    // The holes: whatever the outside cannot reach.
+    // Holes are whatever the outside cannot reach.
     const border: number[] = [];
     for (let x = 0; x < width; x++) { if (!kept[x]) border.push(x); if (!kept[(height - 1) * width + x]) border.push((height - 1) * width + x); }
     for (let y = 0; y < height; y++) { if (!kept[y * width]) border.push(y * width); if (!kept[y * width + width - 1]) border.push(y * width + width - 1); }
@@ -144,9 +142,9 @@ export function growRegion(image: RgbaImage, seeds: readonly PixelPoint[], optio
 
 const CLOCKWISE: readonly PixelPoint[] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
-/** The outer edge of the largest piece of a mask, as a walk round its border pixels, clockwise on screen. */
+/** The outer border of a mask's largest piece, walked clockwise on screen. */
 export function outlineOfMask(mask: Uint8Array, width: number, height: number): PixelPoint[] {
-    // The largest piece, then its top-left pixel: the first of it a scan meets, whose neighbours above and to the left are not in it.
+    // Start at the largest piece's first scanned pixel, which has no neighbour above or left in it.
     const label = new Int32Array(width * height).fill(-1);
     let best = -1, bestSize = 0, bestStart = -1, next = 0;
     for (let i = 0; i < mask.length; i++) {
@@ -173,7 +171,6 @@ export function outlineOfMask(mask: Uint8Array, width: number, height: number): 
     const start: PixelPoint = [bestStart % width, Math.floor(bestStart / width)];
     const out: PixelPoint[] = [start];
     let [x, y] = start;
-    // Came from the left: nothing is there, as this is the first of it in its row.
     let from = 4;
     const firstFrom = from;
     for (let guard = 0; guard < mask.length * 4; guard++) {
@@ -183,14 +180,14 @@ export function outlineOfMask(mask: Uint8Array, width: number, height: number): 
             const [dx, dy] = CLOCKWISE[dir]!;
             if (!isIn(x + dx, y + dy)) continue;
             x += dx; y += dy;
-            // Looking back the way it came, less one, so as to hug the outside.
+            // Back the way it came, less one, to hug the outside.
             from = (dir + 4) % 8;
             moved = true;
             break;
         }
         if (!moved) break;
         if (x === start[0] && y === start[1]) {
-            // Home, and about to leave the way it left the first time: the walk is closed. A thin neck is passed twice, so home alone is not enough.
+            // Closed when home and leaving as it first left: a thin neck passes home twice.
             let first = -1;
             for (let turn = 1; turn <= 8; turn++) {
                 const dir = (from + turn) % 8;
@@ -210,7 +207,7 @@ export function outlineOfMask(mask: Uint8Array, width: number, height: number): 
     return out;
 }
 
-/** Fewer points along much the same line: none of those dropped was further than @p tolerance from it. */
+/** Drops points no further than @p tolerance from the simplified line. */
 export function simplifyLine(points: readonly PixelPoint[], tolerance: number, closed = false): PixelPoint[] {
     if (points.length < 3) return [...points];
     const keep = new Uint8Array(points.length);
@@ -233,7 +230,7 @@ export function simplifyLine(points: readonly PixelPoint[], tolerance: number, c
         }
     };
     if (closed) {
-        // A closed line has no ends: the two points furthest apart serve.
+        // A closed line has no ends; the two points furthest apart serve.
         let split = 0, widest = -1;
         for (let i = 0; i < points.length; i++) {
             const d = Math.hypot(points[i]![0] - points[0]![0], points[i]![1] - points[0]![1]);
@@ -252,22 +249,22 @@ export function simplifyLine(points: readonly PixelPoint[], tolerance: number, c
 }
 
 export interface EdgeLineOptions {
-    /** The share of the picture's pixels that may be edge, strongest first. Default 0.04. */
+    /** Share of pixels kept as edge, strongest first. Default 0.04. */
     share?: number;
-    /** Lines shorter than this many pixels are left out. Default 24. */
+    /** Minimum line length, pixels. Default 24. */
     minLength?: number;
-    /** How far a line may be simplified from what was found, in pixels. Default 1.5. */
+    /** Simplification tolerance, pixels. Default 1.5. */
     simplify?: number;
-    /** At most this many lines come back, longest first. Default 24. */
+    /** Longest first. Default 24. */
     most?: number;
 }
 
-/** The strongest edges of a picture as lines, one pixel wide and joined up, longest first: folds, strands, the edge of a sleeve. */
+/** The strongest edges as joined one-pixel lines, longest first: folds, strands, the edge of a sleeve. */
 export function traceEdgeLines(image: RgbaImage, options: EdgeLineOptions = {}): PixelPoint[][] {
     const { width, height } = image;
     const lab = labOf(image);
     const light = new Float32Array(width * height);
-    // Softened further: what a fold is, is broader than what a video's blocks are.
+    // Softened further: a fold is broader than a video's compression blocks.
     for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
             let [sum, n] = [0, 0];
@@ -291,7 +288,7 @@ export function traceEdgeLines(image: RgbaImage, options: EdgeLineOptions = {}):
             strength[at] = Math.hypot(gx[at]!, gy[at]!);
         }
     }
-    // Only the crest of each edge: one pixel wide, so it can be followed.
+    // Only each edge's crest, one pixel wide, so it can be followed.
     const crest = new Float32Array(width * height);
     for (let y = 1; y < height - 1; y++) {
         for (let x = 1; x < width - 1; x++) {
@@ -316,7 +313,7 @@ export function traceEdgeLines(image: RgbaImage, options: EdgeLineOptions = {}):
             let bestScore = -Infinity, bx = 0, by = 0;
             for (const [ax, ay] of CLOCKWISE) {
                 if (!isEdge(x + ax, y + ay)) continue;
-                // Straight on, by preference: a crossing should not turn a line round a corner.
+                // Prefer straight on, so a crossing does not turn a line round a corner.
                 const score = (dx * ax + dy * ay) / Math.hypot(ax, ay);
                 if (score > bestScore) { bestScore = score; bx = ax; by = ay; }
             }
@@ -334,7 +331,7 @@ export function traceEdgeLines(image: RgbaImage, options: EdgeLineOptions = {}):
         if (used[i]) continue;
         const [x, y] = [i % width, Math.floor(i / width)];
         used[i] = 1;
-        // Along the edge: square to which way the light changes.
+        // Along the edge: perpendicular to the gradient.
         const s = strength[i]! || 1;
         const [ex, ey] = [-gy[i]! / s, gx[i]! / s];
         const ahead = follow(x, y, ex, ey), behind = follow(x, y, -ex, -ey);
@@ -350,7 +347,7 @@ export function traceEdgeLines(image: RgbaImage, options: EdgeLineOptions = {}):
 
 export interface PatchColor { hex: string; linear: [number, number, number] }
 
-/** The colour of a small round patch of a picture, averaged in light rather than in the numbers that encode it. */
+/** A round patch's colour, averaged in linear light rather than encoded values. */
 export function colorOfPatch(image: RgbaImage, x: number, y: number, radius: number): PatchColor {
     const { width, height, rgba } = image;
     let [r, g, b, n] = [0, 0, 0, 0];
@@ -367,7 +364,6 @@ export function colorOfPatch(image: RgbaImage, x: number, y: number, radius: num
     return { hex: `#${linear.map((c) => encode(c).toString(16).padStart(2, '0')).join('')}`, linear: [Number(linear[0].toFixed(4)), Number(linear[1].toFixed(4)), Number(linear[2].toFixed(4))] };
 }
 
-/** A line drawn on a picture in place. */
 export function drawLine(image: RgbaImage, points: readonly PixelPoint[], color: readonly [number, number, number], closed = false): void {
     const { width, height, rgba } = image;
     const put = (x: number, y: number): void => {
@@ -385,7 +381,6 @@ export function drawLine(image: RgbaImage, points: readonly PixelPoint[], color:
     }
 }
 
-/** The mask of what differs between two pictures of one size. */
 export function differenceMask(a: RgbaImage, b: RgbaImage, least = 6): Uint8Array {
     const out = new Uint8Array(a.width * a.height);
     for (let i = 0; i < out.length; i++) {
@@ -395,7 +390,7 @@ export function differenceMask(a: RgbaImage, b: RgbaImage, least = 6): Uint8Arra
     return out;
 }
 
-/** A picture with the border of a mask drawn on it, whatever the two sizes. */
+/** Draws a mask's border on a picture, whatever the two sizes. */
 export function maskEdgeOver(under: RgbaImage, mask: Uint8Array, maskWidth: number, maskHeight: number, color: readonly [number, number, number]): RgbaImage {
     const { width, height } = under;
     const rgba = Uint8Array.from(under.rgba);

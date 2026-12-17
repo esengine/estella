@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** @file  triangulate.ts — a polygon as triangles, for the bake and for a boolean's input. */
+/**
+ * @file  triangulate.ts
+ * @brief A polygon as triangles, for the bake and for a boolean's input.
+ */
 import { cross, dot, faceNormal, normalize, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 
 /** Ear clipping in the face's own plane: n-gons here can be concave (a prism's floor plan). */

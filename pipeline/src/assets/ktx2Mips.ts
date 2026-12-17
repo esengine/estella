@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file KTX2 mip layout for the texture cook. Rebuilding a UASTC chain or extracting a
- * streaming preview from UASTC or ETC1S keeps the selected mip payloads byte for byte.
+ * @file    ktx2Mips.ts
+ * @brief   KTX2 mip layout for the texture cook; selected mip payloads are copied byte for byte.
  */
 import { resampleImagePixels } from '../../../sdk/src/platform/imagePixels';
 
@@ -14,7 +14,7 @@ export const KHR_DF_MODEL_UASTC = 166;
 const KHR_DF_TRANSFER_SRGB = 2;
 const SCHEME_NONE = 0;
 const SCHEME_BASIS_LZ = 1;
-/** UASTC is 4x4 blocks of 16 bytes: the plain layout aligns levels to them. */
+/** Without supercompression, levels align to UASTC's 16-byte blocks. */
 const UASTC_BLOCK_BYTES = 16;
 
 export interface Ktx2Level { offset: number; length: number; uncompressed: number }
@@ -25,7 +25,7 @@ export interface Ktx2Layout {
     /** One 2D texture, with no array layers, volume slices or cube faces. */
     is2D: boolean;
     scheme: number;
-    /** The data format descriptor's colour model; UASTC is 166. */
+    /** The data format descriptor's colour model; -1 without one. */
     colorModel: number;
     srgb: boolean;
     dfd: { offset: number; length: number };
@@ -35,7 +35,7 @@ export interface Ktx2Layout {
     levels: Ktx2Level[];
 }
 
-/** The layout of a KTX2, or null when the bytes are not one. */
+/** Null when the bytes are not a KTX2. */
 export function readKtx2Layout(bytes: Uint8Array): Ktx2Layout | null {
     if (bytes.byteLength < HEADER_BYTES || IDENTIFIER.some((b, i) => bytes[i] !== b)) return null;
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -70,7 +70,7 @@ export function readKtx2Layout(bytes: Uint8Array): Ktx2Layout | null {
     };
 }
 
-/** Whether the cook can give this file a chain: one UASTC level, bigger than 1x1. */
+/** One UASTC level, bigger than 1x1. */
 export function wantsMipChain(layout: Ktx2Layout | null): layout is Ktx2Layout {
     return layout !== null && layout.is2D && layout.levels.length === 1 && layout.colorModel === KHR_DF_MODEL_UASTC
         && layout.sgdLength === 0 && Math.max(layout.width, layout.height) > 1;
@@ -95,10 +95,9 @@ export function alphaCoverage(rgba: Uint8Array, cutoff: number, scale = 1): numb
 }
 
 /**
- * Scale @p rgba's alpha in place so the share of texels at or above @p cutoff is
- * @p coverage. Averaging moves the share either way — a sparse cutout (a railing) thins away, a dense fine one (hair) closes into a
- * sheet — so the scale goes either way too: the smallest that reaches the share, by bisection. A level already at the share is left
- * alone; for a fully opaque image the smallest scale reaching 100% is the cutoff itself, which would pull every alpha down onto it.
+ * Scales alpha in place so the share at or above @p cutoff is @p coverage. Averaging moves the share either way (a
+ * railing thins, hair closes), so the scale is bisected either way. A level already at the share is left alone, or a
+ * fully opaque image would be pulled down onto the cutoff.
  */
 export function preserveAlphaCoverage(rgba: Uint8Array, cutoff: number, coverage: number): void {
     const now = alphaCoverage(rgba, cutoff);
@@ -112,10 +111,7 @@ export function preserveAlphaCoverage(rgba: Uint8Array, cutoff: number, coverage
     for (let i = 3; i < rgba.length; i += 4) rgba[i] = Math.min(255, Math.round(rgba[i]! * scale));
 }
 
-/**
- * The next level down. Each pixel averages its footprint over the full source extent.
- * Colour stored as sRGB is averaged in linear light. Alpha is averaged as stored.
- */
+/** sRGB colour is averaged in linear light; alpha as stored. */
 export function halveRgba(rgba: Uint8Array, width: number, height: number, srgb: boolean): {
     rgba: Uint8Array; width: number; height: number;
 } {
@@ -145,9 +141,8 @@ export function halveRgba(rgba: Uint8Array, width: number, height: number, srgb:
 }
 
 /**
- * `base`'s level 0 over every level of `below` (encoded from the half-size
- * image, so its level 0 is the base's level 1), as one KTX2 with `base`'s
- * header and descriptors. Throws when the two cannot be one file.
+ * `base`'s single level over every level of `below`, which was encoded from the half-size
+ * image, as one KTX2 with `base`'s header and descriptors.
  */
 export function spliceMipChain(base: Uint8Array, below: Uint8Array): Uint8Array {
     const top = readKtx2Layout(base);
@@ -205,9 +200,8 @@ export function stackStrips(strips: Uint8Array[]): Uint8Array {
 }
 
 /**
- * One UASTC KTX2 of every level the parts hold, in order: each part's first level
- * must be half the size of the previous part's last. The first part's header and
- * descriptors are the result's.
+ * Each part's first level must be half the previous part's last; the first part's header
+ * and descriptors are kept.
  */
 export function joinMipLevels(parts: Uint8Array[]): Uint8Array {
     const layouts = parts.map((p) => readKtx2Layout(p));
@@ -231,7 +225,7 @@ export function joinMipLevels(parts: Uint8Array[]): Uint8Array {
     return writeMipLevels(base, top, top.width, top.height, sources);
 }
 
-/** Copy the largest stored mip that fits maxEdge, plus every level below it. */
+/** The largest stored mip that fits maxEdge and every level below it. */
 export function extractMipTail(bytes: Uint8Array, layout: Ktx2Layout, maxEdge: number) {
     const uastc = layout.colorModel === KHR_DF_MODEL_UASTC && layout.sgdLength === 0;
     const basisLz = layout.colorModel === KHR_DF_MODEL_ETC1S && layout.scheme === SCHEME_BASIS_LZ;
@@ -281,7 +275,7 @@ function writeMipLevels(base: Uint8Array, top: Ktx2Layout, width: number, height
     cursor += top.kvd.length;
     const sgdAt = globalData ? Math.ceil(cursor / 8) * 8 : 0;
     if (globalData) cursor = sgdAt + globalData.byteLength;
-    // Smallest level first, as the format lays them out.
+    // The format stores the smallest level first.
     const placed = new Array<number>(count);
     for (let i = count - 1; i >= 0; i--) {
         cursor = round(cursor);

@@ -1,27 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  serverConfig.ts — what a project says about its game server.
+ * @file  serverConfig.ts
+ * @brief The project's `server` block, which `estella export --platform server` packages to deploy.
  *
- * A game with a server names it in `project.esproject`:
- *
- *   "server": {
- *     "entry": "server/main.ts",
- *     "path": "/sector",
- *     "port": 8090,
- *     "args": ["--port", "{port}", "--host", "{host}", "--data", "{data}/sector.json"],
- *     "health": "/healthz",
- *     "url": "wss://sector.example.com/sector"
- *   }
- *
- * `estella export --platform server` bundles the entry into one file Node runs, and writes the files that
- * run it on a machine of its own: the page and the server behind one address, the server reached at
- * `path`. `args` is how the deployed server is started; `{port}`, `{host}`, `{data}` and `{wasm}` are filled in
- * by whatever starts it (the listening port, the address it listens on, the folder its saves go in, and the
- * engine build, for a server that runs the engine). `url` is where the game dials its server when the page is not
- * served from the same address (a page on GitHub Pages, a desktop app): the web and desktop exports write it into
- * the page, and `serverAddress` reads it there. Without it the page dials `path` on its own host.
- * Node-free, like the rest of the format: the editor's renderer reads it.
+ * Example: `"server": { "entry": "server/main.ts", "path": "/sector", "port": 8090,
+ * "args": ["--port", "{port}", "--data", "{data}/sector.json"], "health": "/healthz" }`. Node-free.
  */
 
 export interface ProjectServer {
@@ -31,11 +15,12 @@ export interface ProjectServer {
   path: string;
   /** The port the server listens on behind the proxy. Default 8080. */
   port: number;
-  /** Arguments the deployed server is started with, `{port}`, `{host}`, `{data}` and `{wasm}` filled in. */
+  /** Start arguments; whatever starts the server fills in `{port}`, `{host}`, `{data}` (save folder) and `{wasm}` (engine build). */
   args: string[];
   /** An HTTP path that answers 200 while the server is well, for a container's health check. */
   health?: string;
-  /** The server's full WebSocket address, for a page served from somewhere else: `wss://sector.example.com/sector`. */
+  /** Full WebSocket address for a page served elsewhere (GitHub Pages, desktop app); written into web and desktop exports
+   *  and read by `serverAddress`. Absent ⇒ the page dials `path` on its own host. */
   url?: string;
 }
 
@@ -59,15 +44,12 @@ export function parseProjectServer(raw: unknown): ProjectServer | undefined {
   const out: ProjectServer = { entry, path, port, args };
   if (typeof o.health === 'string' && URL_PATH.test(o.health)) out.health = o.health;
   if (typeof o.url === 'string') {
-    try { out.url = serverUrlOf(o.url); } catch { /* dropped, like any other setting that is not one */ }
+    try { out.url = serverUrlOf(o.url); } catch { /* an invalid url is dropped */ }
   }
   return out;
 }
 
-/**
- * A server address as a page may carry it: `ws://` or `wss://`, a host, a path, and nothing else. Throws, naming it,
- * for anything else: the address goes into the page's policy and its markup, so only what this accepts gets there.
- */
+/** A server address as a page may carry it: `ws://` or `wss://`, a host and a path. Throws otherwise, since it goes into the page's CSP and markup. */
 export function serverUrlOf(text: string): string {
   let url: URL;
   try { url = new URL(text.trim()); } catch { throw new Error(`server url "${text}" is not an address such as wss://play.example.com/play`); }

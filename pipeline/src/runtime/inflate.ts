@@ -1,37 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  inflate.ts — raw DEFLATE, for the payloads a single-file build inlines.
+ * @file    inflate.ts
+ * @brief   Raw DEFLATE decoder for the payloads a single-file build inlines.
  *
- *        A playable ad is one HTML file under a hard byte cap, so its engine
- *        arrives as text: base64 costs +33% over the binary, and the binary
- *        itself is a 1.5MB wasm that deflates to 29% of that. Compressing before
- *        encoding is worth more than any denser encoding could be.
- *
- *        The browser has `DecompressionStream`, and this does not use it. It
- *        landed in Safari 16.4, and a playable that white-screens on the older
- *        WebViews still in an ad network's traffic is worse than one that is
- *        larger — the impression is paid for either way. A fallback path would
- *        be a second decoder that only some devices ever run, which is the shape
- *        every "it works on the machine that tested it" bug comes in. So there
- *        is one path, it runs everywhere, and every device exercises the code
- *        the tests exercise.
- *
- *        RAW deflate (no zlib or gzip wrapper): the producer is
- *        `deflateRawSync`, the size is known from the manifest, and the checksum
- *        a wrapper carries would only re-answer what `WebAssembly.instantiate`
- *        answers immediately after.
- *
- *        Structure follows zlib's `puff.c` — the canonical-Huffman decode walks
- *        code lengths a bit at a time rather than building a lookup table.
- *        Measured on the engine's own wasm, that is fast enough to not be worth
- *        the bigger decoder (see inflate.test.ts, which holds the rate).
+ * Not `DecompressionStream`: it arrived in Safari 16.4, and older WebViews in ad traffic would white-screen. One decoder
+ * that runs everywhere beats a fallback only some devices exercise. Raw (no wrapper): the size is known and
+ * `WebAssembly.instantiate` checks the bytes anyway. Follows zlib's `puff.c`; inflate.test.ts holds the decode rate.
  */
 
 /** Longest Huffman code DEFLATE permits. */
 const MAX_BITS = 15;
 
-/** RFC 1951 §3.2.5 — length codes 257..285. */
+/** Deflate (RFC 1951, section 3.2.5) length codes 257..285. */
 const LENGTH_BASE = [
   3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59,
   67, 83, 99, 115, 131, 163, 195, 227, 258,
@@ -40,7 +21,7 @@ const LENGTH_EXTRA = [
   0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
   4, 4, 4, 4, 5, 5, 5, 5, 0,
 ];
-/** RFC 1951 §3.2.5 — distance codes 0..29. */
+/** Deflate (RFC 1951, section 3.2.5) distance codes 0..29. */
 const DIST_BASE = [
   1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
   1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
@@ -49,13 +30,10 @@ const DIST_EXTRA = [
   0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8,
   9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
 ];
-/** RFC 1951 §3.2.7 — the order code lengths are themselves written in. */
+/** Deflate (RFC 1951, section 3.2.7): the order code lengths are themselves written in. */
 const CLEN_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
-/**
- * A canonical Huffman table as counts-per-length plus symbols in canonical
- * order — the two arrays the length-walking decode needs, and nothing else.
- */
+/** A canonical Huffman table: counts per length plus symbols in canonical order. */
 interface Huffman {
   counts: Int32Array;
   symbols: Int32Array;
@@ -72,7 +50,7 @@ function buildHuffman(lengths: Uint8Array, n: number): Huffman {
   return { counts, symbols };
 }
 
-/** The fixed tables of RFC 1951 §3.2.6, built once. */
+/** Deflate's fixed Huffman tables (RFC 1951, section 3.2.6), built once. */
 function fixedTables(): { lit: Huffman; dist: Huffman } {
   const litLengths = new Uint8Array(288);
   litLengths.fill(8, 0, 144);
@@ -85,13 +63,8 @@ function fixedTables(): { lit: Huffman; dist: Huffman } {
 let FIXED: { lit: Huffman; dist: Huffman } | null = null;
 
 /**
- * Decompress raw DEFLATE.
- *
- * @param src           the deflated bytes
- * @param expectedSize  the original length, which the caller knows: the output
- *                      is allocated once at the right size rather than grown,
- *                      and a stream that does not fill it exactly is corrupt
- *                      and says so here rather than at some later use.
+ * @param expectedSize The original length: the output is allocated once, and a stream that does not fill it exactly
+ *   throws here as corrupt rather than at some later use.
  */
 export function inflateRaw(src: Uint8Array, expectedSize: number): Uint8Array {
   const out = new Uint8Array(expectedSize);
@@ -112,8 +85,8 @@ export function inflateRaw(src: Uint8Array, expectedSize: number): Uint8Array {
     return v;
   };
 
-  // Walk code lengths shortest-first, comparing against the canonical first code
-  // of each length — no table, so nothing to build per block.
+  // Walks code lengths shortest-first against each length's first canonical code:
+  // no lookup table to build per block.
   const decode = (h: Huffman): number => {
     let code = 0;
     let first = 0;
@@ -196,9 +169,8 @@ export function inflateRaw(src: Uint8Array, expectedSize: number): Uint8Array {
           const d = DIST_BASE[di] + need(DIST_EXTRA[di]);
           if (d > outPos) throw new Error('inflate: distance before start of output');
           if (outPos + len > expectedSize) throw new Error('inflate: output longer than expected');
-          // Byte at a time on purpose: DEFLATE allows the match to overlap what
-          // it is still writing (a run is coded as distance 1), so a block copy
-          // would read bytes that do not exist yet.
+          // Byte at a time on purpose: a match may overlap what it is still writing
+          // (a run is distance 1), so a block copy would read bytes not yet written.
           let from = outPos - d;
           for (let k = 0; k < len; k++) out[outPos++] = out[from++];
         }

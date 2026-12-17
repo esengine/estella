@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  displace.ts — the `displace` step: small detail pushed out of the surface along its normal.
+ * @file  displace.ts
+ * @brief The `displace` step: small detail pushed out of the surface along its normal.
  *
- *        A pattern is a function of where a point is, not of a UV, so it runs across a
- *        model with no seams and survives any edit further up. It can only show where
- *        there are vertices to move, so the step first splits what it acts on until the
- *        pattern's finest feature has triangles to land on. That count is what a
- *        `decimate` and a `normalBake` afterwards exist to pay back.
+ * A pattern is a function of position, not of a UV, so it has no seams and survives any edit further up. It can only show
+ * where there are vertices to move, so the step first splits what it acts on until the finest feature has triangles to land
+ * on; a later `decimate` and `normalBake` pay that count back.
  */
 import { boundsOf, compact, dot, faceArea, faceNormal, normalize, selectFaces, type Face, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
 import { hash3 } from './hash';

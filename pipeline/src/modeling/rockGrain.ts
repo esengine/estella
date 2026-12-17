@@ -4,11 +4,9 @@
  * @file    rockGrain.ts
  * @brief   The picture a rock is given with it: the grain of its stone, grey and repeating, laid over it from three sides.
  *
- * @details A rock's mesh holds its cuts and its chips and no more: stood beside, a face of it is a smooth grey. What stone has
- *          there is grain, and grain is the same all over, so it is one small picture repeated (a material's `detail`), which
- *          needs no uv and has no seam. This draws that picture for a kind of stone: speckle where it is crystalline, hairline
- *          cracks where it is brittle, laminations where it is bedded, which run level on every upright face because the
- *          picture's rows are the world's height there. Its middle grey changes nothing, so the rock keeps its paint.
+ * Grain is the same all over, so it is one small repeating picture (a material's `detail`) with no uv and no seam: speckle where
+ * the stone is crystalline, hairline cracks where brittle, laminations where bedded, level on every upright face because the
+ * picture's rows are the world's height there. Its middle grey changes nothing, so the rock keeps its paint.
  */
 import { OUTCROP_HABITS, type OutcropForm } from './outcrop';
 import { ROCK_HABITS, ROCK_KINDS, type RockKind } from './rock';

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  humanoid.ts — the `humanoid` step: a whole person, standing, seen from every side.
+ * @file  humanoid.ts
+ * @brief The `humanoid` step: a whole person, standing, seen from every side.
  *
- *        A person made of a few numbers: proportions are measured off a table of a body's cross-sections, so
- *        moving a shoulder is one number, and the skeleton comes from the same table and so fits. It stands in an A-pose
- *        with the arms clear of the waist, facing +z, feet on y = 0: a shape to wear clothes and be posed by bones, and
- *        never one to be drawn in a pose.
+ * Proportions and the skeleton come from one table of a body's cross-sections, so moving a shoulder is one number and the
+ * bones fit. It stands in an A-pose, arms clear of the waist, facing +z, feet on y = 0: a shape to clothe and pose by bones.
  */
 import { organic, type OrganicPart } from './organic';
 import type { PolyMesh, Vec3 } from './polyMesh';
@@ -81,7 +80,6 @@ export function humanoidParts(p: HumanoidParams = {}): OrganicPart[] {
     }
     parts.push({ shape: 'chain', tag: 'hand', mirror: 'x', blend: 0.008 * k, points: [[...f.thumb.base, 0.0125 * k], [...f.thumb.mid, 0.0095 * k], [...f.thumb.tip, 0.0075 * k]] });
 
-    // Legs.
     const leg = (y: number, x: number, z: number, across: number, front: number, back: number): { at: Vec3; across: number; front: number; back: number } => ({ at: sx(x, y, z), across: across * k * limbs, front: front * k * limbs, back: back * k * limbs });
     parts.push({
         shape: 'limb', tag: 'leg', mirror: 'x', blend: 0.022 * k, curve: 5, side: [1, 0, 0], power: 2.15,

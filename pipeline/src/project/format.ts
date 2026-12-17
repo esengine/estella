@@ -1,21 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Project format — pure types + layout resolution.
+ * @file  format.ts
+ * @brief Project format: `project.esproject` types, parsing and layout resolution.
  *
- * Shared by the Electron main process (which reads/writes the files) and the
- * renderer (ProjectStore). Deliberately free of node/electron imports so both
- * builds can consume it. See RC12 §E7.
- *
- * A project is a directory containing:
- *   project.esproject        — committed identity/config (this manifest)
- *   .esengine/workspace.json — editor-local, transient state (gitignored)
- *   assets/scenes/*.esscene, assets/textures/* (+ .meta), src/  — by convention
- *
- * The committed manifest is the established `project.esproject` (which the build
- * tooling already uses as the project marker); this consolidates the editor onto
- * it, adding a manifest formatVersion + migration and moving editor-local state
- * into workspace.json.
+ * Free of node/electron imports so both the editor's main process and its renderer can use it.
+ * Editor-local state lives in `.esengine/workspace.json` (gitignored), never in the manifest.
  */
 
 import { IDENT_MAX_MS, IDENT_MIN_MS, SPLASH_FADE_MAX_MS } from '../../../sdk/src/runtime/ident';
@@ -37,17 +27,15 @@ export const WORKSPACE_FILE = 'workspace.json';
 
 /**
  * Nameable render sorting layers. 32 because y-sort is a 32-bit mask over layer
- * indices (DrawList::setYSortMask) — a layer past 31 could be named but never
- * y-sorted. The renderer itself takes any i32 as a `layer`; this bounds only the
- * NAMED slots, and an unnamed project keeps a free-number `layer` field.
+ * indices (DrawList::setYSortMask). The renderer takes any i32 `layer`; this
+ * bounds only the named slots.
  */
 export const SORTING_LAYER_COUNT = 32;
 
 /**
- * The stored form of a sorting-layer list: the settings control always hands back
- * a full-width list, most of it empty, but a slot's meaning is its INDEX, so only
- * trailing empties are droppable — an empty slot between two named ones is a real
- * z-order gap and must survive. An all-empty list stores as nothing at all.
+ * The stored form of a sorting-layer list. A slot's meaning is its index, so only
+ * trailing empties are dropped; an empty slot between named ones is a real z-order
+ * gap. An all-empty list stores as nothing.
  */
 export function trimSortingLayers(names: readonly string[]): string[] {
   const out = names.slice(0, SORTING_LAYER_COUNT).map((n) => (typeof n === 'string' ? n : ''));
@@ -75,17 +63,12 @@ export interface DesignResolution {
 }
 
 /**
- * A screen the project cares about testing on, shown in the viewport/Game
- * target-screen dropdown alongside the built-in devices.
- *
- * Which handsets a team ships to is a property of the PROJECT, not of the
- * editor: a built-in list can only ever be a guess, and a guess that cannot be
- * corrected means everyone tests on approximately the wrong screen. Dimensions
- * are stored portrait (w ≤ h) like the built-ins, so the orientation toggle
- * means the same thing for both.
+ * A project-defined test screen, offered in the target-screen dropdown beside the
+ * built-in devices. Dimensions are stored portrait (w ≤ h) like the built-ins, so
+ * the orientation toggle means the same for both.
  */
 export interface ScreenPreset {
-  /** Stable id — what the editor's device selection persists. */
+  /** Stable id that the editor's device selection persists. */
   id: string;
   label: string;
   width: number;
@@ -95,12 +78,11 @@ export interface ScreenPreset {
 }
 
 /**
- * A saved environment look: the asset an Ambient light names and how it is shown.
- * Applying one writes these fields to a light the author picked, after showing which
- * of them change; the preset never reaches into the scene by itself.
+ * A saved environment look for an Ambient light. Applying one writes these fields
+ * to a light the author picked; the preset never changes the scene by itself.
  */
 export interface EnvironmentPreset {
-  /** What the author calls it, and what identifies it among the project's presets. */
+  /** Unique among the project's presets. */
   name: string;
   /** The `.esenv`, by project path or `@uuid:`. */
   environment: string;
@@ -111,11 +93,9 @@ export interface EnvironmentPreset {
 }
 
 /**
- * Script entry points. Splitting declaration from
- * startup is what lets the editor extract a component schema WITHOUT executing
- * project startup: schema extraction imports ONLY `register`, the play-realm
- * bundle is built from `main`. Both default (see {@link DEFAULT_SCRIPTS}) so most
- * projects need no entry here.
+ * Script entry points. Schema extraction imports only `register`, so the editor
+ * reads component schemas without running project startup; the play bundle is
+ * built from `main`. Both default (see {@link DEFAULT_SCRIPTS}).
  */
 export interface ProjectScripts {
   /** Pure declaration module — `defineComponent`/`defineTag` only, no startup. */
@@ -125,35 +105,28 @@ export interface ProjectScripts {
 }
 
 /**
- * Engine features (subsystems) the project enables. Declaring physics here installs it in the play realm /
- * exported game even with no bodies in the static scene (a project spawning RigidBodies at runtime).
- * Absence ⇒ off; physics also auto-installs when a scene uses physics components.
- */
-/**
  * What a project says about one engine module, against what the build detects.
- * `auto` is almost always right; the other two are for what detection cannot
- * see — a module reached only from code, and one a build must not carry.
+ * `include` covers a module reached only from code; `exclude` one a build must
+ * not carry.
  */
 export type ModuleChoice = 'auto' | 'include' | 'exclude';
 
 /**
- * The `features.modules` key for one Spine runtime: `esengine/spine@3.8`. Spine
- * is the one module with several runtimes, and which ones a package carries is
- * the question that sizes it — a mini-game or an Android package pays for each.
- * `auto` carries a runtime when a shipped skeleton was exported from it;
- * `include` carries it for skeletons only code loads; `exclude` drops it, and an
- * export whose content needs it fails (see resolveSpineRuntimes).
+ * The `features.modules` key for one Spine runtime: `esengine/spine@3.8`. `auto`
+ * carries a runtime when a shipped skeleton was exported from it; `include` for
+ * skeletons only code loads; `exclude` drops it, and an export whose content needs
+ * it fails (see resolveSpineRuntimes).
  */
 export function spineChoiceKey(version: string): string {
   return `esengine/spine@${version}`;
 }
 
+/** Engine features (subsystems) the project enables. */
 export interface ProjectFeatures {
   /**
-   * Per-module override, keyed by the `esengine/` subpath that installs it — the
-   * same names the export stages. `include` is the older `physics.enabled`
-   * generalised; `exclude` refuses one, and an export whose content uses it
-   * anyway fails rather than shipping half a scene.
+   * Per-module override, keyed by the `esengine/` subpath that installs it. An
+   * export whose content uses an excluded module fails rather than shipping half
+   * a scene.
    */
   modules?: Record<string, ModuleChoice>;
   physics?: {
@@ -164,13 +137,13 @@ export interface ProjectFeatures {
     collisionLayers?: string[];
     /** The solver behind 3D physics: Jolt (default) or PhysX. */
     backend3d?: 'jolt' | 'physx';
-    /** The 3D world (Project Settings → Physics → 3D): units per metre, gravity, solver. Only what differs from
-     *  the engine's own values is written; the fixed step and the collision matrix are the ones above, shared with 2D. */
+    /** The 3D world: units per metre, gravity, solver. Only values that differ from the engine's are written;
+     *  the fixed step and collision matrix are shared with 2D. */
     world3d?: Partial<Physics3DWorldConfig>;
     /** Per-layer collision masks (the collision matrix): masks[i] bit j set ⇒
      *  layer i collides with layer j. 16 entries; absent ⇒ all-collide. */
     collisionLayerMasks?: number[];
-    /** World solver tuning (Project Settings → Physics); absent ⇒ engine defaults. */
+    /** World solver tuning; absent ⇒ engine defaults. */
     fixedTimestep?: number;
     subStepCount?: number;
     contactHertz?: number;
@@ -187,23 +160,18 @@ export interface ProjectFeatures {
     /** Indices of sorting layers that resolve by real depth instead of painter's
      *  order — the 2.5D opt-in. A layer listed in both keeps y-sorting. */
     depthLayers?: number[];
-    /** Render color space. 'linear' = linear-light pipeline (sRGB decode on
-     *  sample, linear blending, OETF at the final blit). Fixed at engine boot —
-     *  shaders compile against it. Absent ⇒ 'gamma'. */
+    /** 'linear' = linear-light pipeline (sRGB decode on sample, linear blending,
+     *  OETF at the final blit). Fixed at engine boot, since shaders compile against
+     *  it. Absent ⇒ 'gamma'. */
     colorSpace?: 'linear';
-    /** The curve the frame applies on its way to the display, once and last.
-     *  'aces' and 'neutral' engage the capture on their own, so it applies with an empty effect
-     *  stack. Absent ⇒ none, which is the exact round trip flat content wants. */
+    /** The curve the frame applies last, on its way to the display. It engages the
+     *  capture by itself, so it applies with an empty effect stack. Absent ⇒ none. */
     outputTransform?: 'aces' | 'neutral';
-    /** Multisampling for the scene target: 1 turns it off, 4 is the default and
-     *  what a browser gives its own drawing buffer. Clamped by what the device
-     *  supports. A low-end target turns this down; nothing else should. */
+    /** Scene-target multisampling: 1 is off, absent ⇒ 4. Clamped by what the device supports. */
     msaa?: 1 | 2 | 4 | 8;
     quality?: ProjectQuality;
-    /** GPU backend a shipped build asks for. 'webgpu' takes it where the machine
-     *  serves one and falls back to WebGL2 where it does not, so a project can
-     *  opt in without giving up the browsers that have neither. Absent ⇒ WebGL2,
-     *  which is also what a mini-game and a playable always get. */
+    /** 'webgpu' uses WebGPU where the machine serves it and falls back to WebGL2.
+     *  Absent ⇒ WebGL2, which mini-games and playables always get. */
     backend?: 'webgpu';
     /** Run drawing on a dedicated CPU thread on native and isolated web hosts. */
     threadedRendering?: boolean;
@@ -211,62 +179,46 @@ export interface ProjectFeatures {
     vr?: boolean;
     /** Schedule independent GPU work on a separate compute queue when supported. */
     asyncCompute?: boolean;
-    /** How the MAIN camera fits the design resolution, INDEPENDENT of any UI Canvas
-     *  (the runtime's ScreenScaling). Absent/'none' ⇒ the camera keeps its raw
-     *  orthoSize (Canvas fit when present) — the zero-regression default. */
+    /** How the main camera fits the design resolution, independent of any UI Canvas
+     *  (the runtime's ScreenScaling). Absent/'none' ⇒ the camera keeps its raw orthoSize. */
     cameraScaleMode?: CameraScaleMode;
     /** Match-mode blend 0..1 (0 = fit width, 1 = fit height); cameraScaleMode='match' only. */
     cameraMatch?: number;
     /** Whether the scene renders at its own resolution and is then scaled to the
-     *  surface. Independent of cameraScaleMode — it takes the camera's world
-     *  height whatever produced it. Absent/'surface' ⇒ straight to the surface,
-     *  the zero-regression default. See {@link renderResolutionValue}. */
+     *  surface; takes the camera's world height whatever produced it. Absent ⇒
+     *  'surface'. See {@link renderResolutionValue}. */
     renderResolution?: RenderResolutionMode;
-    /** Skinned meshes: bones per draw (per platform), the influence limit, weight precision (skinning.ts). */
     skinning?: SkinningConfig;
   };
-  /** Project mixer state (bus volumes / custom buses / effects / duck rules). */
+  /** Mixer state: bus volumes, custom buses, effects, duck rules. */
   audio?: AudioProjectConfig;
-  /**
-   * Runtime tuning: the scene transition, how far one frame may advance the simulation, how long an asset may take, and the budgets of the
-   * texture, audio and device-loss caches. Holds only what differs from the engine's own values (see `RUNTIME_BUILD_DEFAULTS`); absence is the default.
-   */
+  /** Runtime tuning; holds only what differs from `RUNTIME_BUILD_DEFAULTS`. */
   runtime?: RuntimeBuildConfig;
   ui?: {
-    /** Built-in widget theme. Only 'light' persists; dark (the default) is
-     *  expressed by absence — like rendering.colorSpace. */
+    /** Built-in widget theme; dark (the default) is absence. */
     theme?: 'light';
-    /** Partial re-skin over the base theme: color role → #rrggbbaa hex. Only
-     *  known roles with valid hex persist; absence means "inherit the base". */
+    /** Partial re-skin over the base theme: color role → #rrggbb[aa]. Unknown roles
+     *  and invalid hex are dropped. */
     colors?: Record<string, string>;
   };
 }
 
 export type ScreenOrientation = 'portrait' | 'landscape';
 
-/** Project camera fit — how the main camera scales the design resolution (a superset of
- *  the engine's CanvasScaleMode names, plus 'none' = off). See {@link cameraScaleModeValue}. */
+/** The engine's CanvasScaleMode names plus 'none' (off). See {@link cameraScaleModeValue}. */
 export type CameraScaleMode = 'none' | 'fixed-width' | 'fixed-height' | 'expand' | 'shrink' | 'match';
 
-/** How the scene's own render resolution is chosen (the engine's RenderResolution
- *  names). 'integer' also presents unfiltered, because the engine reads
- *  whole-multiple-ness off the rect. See {@link renderResolutionValue}. */
+/** The engine's RenderResolution names. 'integer' also presents unfiltered, because
+ *  the engine reads whole-multiple-ness off the rect. See {@link renderResolutionValue}. */
 export type RenderResolutionMode = 'surface' | 'design' | 'integer';
 
-/** Per-platform packaging config (the platform-specific Project Settings pages).
- *  Orientation is NOT here — it is one project-wide {@link ProjectPackaging.orientation}
- *  consumed by every target (a landscape build is landscape everywhere). */
-/** What a mini-game vendor needs and nothing else can supply: the id the game
- *  was registered under on THAT vendor's console. One shape, because every
- *  vendor asks the same question and a package built for one is rejected by the
- *  other. */
+/** The id the game was registered under on a mini-game vendor's console. */
 export interface MiniGamePackaging { appid?: string; }
 export interface WeChatPackaging extends MiniGamePackaging {
   /**
-   * Render through WeChat's EmscriptenGLX: the engine's GL calls run inside the
-   * wasm and reach the host in batches. The package ships the GLX engine (about
-   * 310 KB more); a host without GLX (base library < 3.8.12, or iOS outside
-   * 高性能+) renders through WebGL2 as before.
+   * Render through WeChat's EmscriptenGLX: GL calls run inside the wasm and reach
+   * the host in batches. Adds about 310 KB; a host without GLX (base library
+   * < 3.8.12, or iOS outside 高性能+) renders through WebGL2.
    */
   emscriptenGLX?: boolean;
 }
@@ -282,87 +234,62 @@ export interface DesktopPackaging {
   appId?: string;
   productName?: string;
   /**
-   * Where this build goes. A CHANNEL, not a platform: Steam defines no runtime and
-   * no asset format, only a depot layout, a set of services and an upload — so it
-   * rides the desktop target the way an ad network rides the playable one
-   * (docs/REARCH_STEAM.md §1). Absent ⇒ standalone: just the app.
+   * A channel, not a platform: Steam defines no runtime or asset format, only a
+   * depot layout, services and an upload, so it rides the desktop target.
+   * Absent ⇒ standalone.
    */
   channel?: 'standalone' | 'steam';
   steam?: SteamPackaging;
 }
 
-/** What only Valve can tell you, kept so a build can write its own scripts. */
+/** Steamworks ids and paths a build needs to write its own depot scripts. */
 export interface SteamPackaging {
-  /** The application id from the partner backend. Without it nothing is emitted:
-   *  a depot script with a guessed appid uploads to someone else's game or, more
-   *  likely, to nothing at all. */
+  /** Partner-backend application id. Without it no depot script is emitted: a
+   *  guessed appid would upload to someone else's game. */
   appId?: number;
-  /** Depot ids per OS. Valve assigns these; absent ⇒ `appId + 1`, …, which the
-   *  generated checklist tells you to check rather than trust. */
+  /** Depot ids per OS; absent ⇒ `appId + 1`, …, which the generated checklist
+   *  asks you to confirm. */
   depots?: Partial<Record<'macos' | 'windows' | 'linux', number>>;
   /** Build description shown in the backend's build list. */
   description?: string;
   /**
-   * A Steamworks SDK on THIS machine — the package takes its redistributable from
-   * `redistributable_bin/<os>/`.
-   *
-   * The engine carries none: redistribution is licensed to partners and one
-   * template is shared by every game (docs/REARCH_STEAM.md §5.2).
+   * A Steamworks SDK on this machine; the package takes its redistributable from
+   * `redistributable_bin/<os>/`. The engine carries none, since redistribution is
+   * licensed to partners.
    */
   sdkPath?: string;
 }
 
-/** Android's slice of the app identity. `appId` is the manifest package — the
- *  identity a store keeps forever; `versionCode` is the integer Play orders builds
- *  by, which has no counterpart on any other target. */
+/** Android's slice of the app identity. `versionCode` is the integer Play orders builds by. */
 export interface AndroidPackaging {
   appId?: string;
   versionCode?: number;
   /**
-   * What the export produces: the installable package, or an Android Studio
-   * project the game is built from.
-   *
-   * A package is the shorter path and needs nothing installed; a project is the
-   * only one that can carry an SDK, a permission or an Activity of the game's own
-   * — the same choice the iOS export makes for you, made explicit here because
-   * Android can do both.
+   * The installable package, or an Android Studio project. Only a project can
+   * carry an SDK, a permission or an Activity of the game's own.
    */
   output?: 'package' | 'project';
-  /**
-   * Also write the Google Play upload format (`.aab`) beside the `.apk`.
-   *
-   * Off by default because the two are for different moments: the APK is what
-   * installs on a device you are holding, the bundle is what a store takes and
-   * cannot be installed at all. Producing both on every iteration would double the
-   * output for the one that is not being used.
-   */
+  /** Also write the Google Play upload format (`.aab`) beside the `.apk`. Off by
+   *  default: the bundle cannot be installed on a device. */
   appBundle?: boolean;
-  /**
-   * Also carry the emulator's x86_64 libraries in the package.
-   *
-   * Off by default: they are about half of an empty package and no player's phone can
-   * run them. Turn it on for a build you will install in an emulator.
-   */
+  /** Also carry the emulator's x86_64 libraries. Off by default: they are about half
+   *  of an empty package and no phone runs them. */
   emulatorAbi?: boolean;
   /**
    * Deflate the native libraries inside the .apk (default true): 54 MB of engine
-   * becomes ~19 MB to download, and Android unpacks it once at install. False
-   * stores them and lets the OS map them from the package — half the installed
-   * size, nearly three times the download. The .aab always stores; Google Play
-   * compresses what it delivers.
+   * becomes ~19 MB to download. False stores them for the OS to map: half the
+   * installed size, nearly three times the download. The .aab always stores.
    */
   compressNativeLibs?: boolean;
   /**
-   * The graphics API the game draws through on a phone. 'auto' (the default) is OpenGL ES below Android 12 and Vulkan
-   * (Dawn) from 12 on: the Vulkan drivers of phones that shipped before 12 build the frame's commands on the game's own
-   * thread, and a light game that holds 60 fps through GLES misses it there. 'gles' or 'vulkan' sets it for every
-   * phone. A developer can still try either on a device with `adb shell setprop debug.estella.graphics gles|webgpu`.
+   * 'auto' (the default) is OpenGL ES below Android 12 and Vulkan (Dawn) from 12 on: pre-12 Vulkan drivers build the
+   * frame's commands on the game's thread and miss 60 fps that GLES holds. Override on a device with
+   * `adb shell setprop debug.estella.graphics gles|webgpu`.
    */
   graphics?: 'auto' | 'gles' | 'vulkan';
   /**
-   * The release identity a shipping build is signed with: two PEM paths, relative
-   * to the project or absolute. Keep the files out of the project's repository;
-   * a passphrase never lives here (the editor's keychain, or
+   * Two PEM paths, project-relative or absolute, for a shipping build's signature.
+   * The passphrase never lives here (the editor's keychain, or
    * ESTELLA_ANDROID_KEY_PASSPHRASE for the command line).
    */
   releaseKey?: { privateKey: string; certificate: string };
@@ -370,21 +297,15 @@ export interface AndroidPackaging {
 /** iOS's slice: the bundle identifier Xcode signs against. */
 export interface IosPackaging { appId?: string; }
 
-/** Playable's slice: which ad network the single-file package targets. The id names
- *  a profile — one the editor ships, or one the project defines in
- *  `.esengine/platforms/<id>.mjs` with `kind: 'playable'` — which decides the size
- *  cap, the `<head>` markup, and the API `playableCta()` calls. Absent ⇒ generic
- *  (no network API, strictest cap). */
 export type PlayableReady = 'start' | 'after-ident';
+/** `network` names an ad-network profile, built in or defined in
+ *  `.esengine/platforms/<id>.mjs` with `kind: 'playable'`: the size cap, the
+ *  `<head>` markup and the API `playableCta()` calls. Absent ⇒ generic (strictest cap). */
 export interface PlayablePackaging { network?: string; ready?: PlayableReady; }
 
-/** A packaging target — defined in `./platforms`, where the built-in vocabulary
- *  lives, and re-exported here because the manifest is what persists it. */
 export type { ExportPlatform } from './platforms';
 
-/** Persisted Package Project settings —
- *  committed with the project so the build dialog restores the last target/config
- *  and the export reads per-platform config. */
+/** Persisted Package Project settings; the build dialog restores them and the export reads them. */
 export interface ProjectPackaging {
   platform?: ExportPlatform;
   config?: 'development' | 'shipping';
@@ -395,16 +316,11 @@ export interface ProjectPackaging {
   /** A development build dials the editor so the frame debugger can capture it. */
   frameDebugger?: boolean;
   openFolder?: boolean;
-  /** Screen orientation for EVERY export target (WeChat game.json deviceOrientation,
-   *  the web/playable rotate-to-fit hint, the desktop window's aspect). Absent ⇒
-   *  derived from the design resolution's aspect (see {@link resolveOrientation}) —
-   *  so a landscape design ships landscape with zero config. */
+  /** Screen orientation for every export target. Absent ⇒ derived from the design
+   *  resolution's aspect (see {@link resolveOrientation}). */
   orientation?: ScreenOrientation;
-  /*
-   * What the build compresses. Each is one box in the Build dialog, off unless ticked: nothing is compressed that the
-   * person did not choose, and no size budget turns one on. The per-asset numbers (a texture's format and Max Size, a
-   * clip's bitrate) live in the asset's Import Settings; these say whether the build applies them at all.
-   */
+  // Compression switches are off unless ticked; no size budget turns one on. Per-asset numbers live in each
+  // asset's Import Settings; these say whether the build applies them.
   /** Apply each texture's Import Settings: its GPU format (KTX2) where the target ships one, and its Max Size. */
   compressTextures?: boolean;
   /** WAV to MP3, at each clip's authored bitrate. */
@@ -414,73 +330,38 @@ export interface ProjectPackaging {
   /** A playable's PNGs as WebP: lossless, or lossy at quality 90 or 80. Absent ships them as PNG. Font pages and
    *  nearest-filtered art are always lossless, as a lossy encoding would change what they draw. */
   webpImages?: WebpImages;
-  /**
-   * Compress the engine binary to `.wasm.br` where the host can load one — the
-   * POLICY half of `profile.wasmBrotli`, ignored by hosts that cannot. Off by
-   * default: it costs build time, and only pays where a main-package limit is.
-   */
+  /** Compress the engine binary to `.wasm.br` where the host can load one. Off by
+   *  default: it costs build time and only pays under a main-package limit. */
   compressWasm?: boolean;
-  /**
-   * Split engine binaries into subpackages: the core loads at startup, and each
-   * built-in side module loads when first acquired. Off by default.
-   */
+  /** Split engine binaries into subpackages: the core loads at startup, each built-in
+   *  side module when first acquired. */
   engineSubpackage?: boolean;
-  /** Project-relative scene paths NOT shipped as switchable scenes (dev/test
-   *  scenes). Everything else under the scenes dir exports; the startup scene
-   *  always ships regardless. */
+  /** Project-relative scenes not shipped as switchable scenes. The startup scene always ships. */
   excludeScenes?: string[];
-  /** Per-platform output-dir overrides (else the per-platform default). */
   outDir?: Partial<Record<ExportPlatform, string>>;
-  /**
-   * Per-platform package-size ceiling, in BYTES — what the build is judged
-   * against instead of the limit the target declares for itself.
-   *
-   * Two teams need this for opposite reasons: one ships well under WeChat's 4MB
-   * and wants to be told before it creeps up, the other targets a host whose cap
-   * we do not know. Both are more authoritative about their own build than a
-   * built-in number is. Absent ⇒ the target's own limit, if it has one (see
-   * `sizeBudget.ts`).
-   */
+  /** Per-platform package-size ceiling in bytes, judged instead of the target's own
+   *  limit. Absent ⇒ the target's limit, if any (see `sizeBudget.ts`). */
   sizeBudget?: Partial<Record<ExportPlatform, number>>;
-  /**
-   * Per-target module overrides, laid over `features.modules`. One target's
-   * limits are not another's — a playable ad has a size cap a web build does
-   * not, and refusing 3D physics there should not refuse it everywhere.
-   */
+  /** Per-target module overrides, laid over `features.modules`. */
   modulesByPlatform?: Partial<Record<ExportPlatform, Record<string, ModuleChoice>>>;
   /**
-   * The application identifier (reverse-DNS) every installable target needs: the
-   * Android manifest package, the iOS bundle id, the Electron appId. One project
-   * ships as one application, so it is declared once here; a target that genuinely
-   * differs overrides it below, the way a texture's Import Settings have a default
-   * and per-platform overrides.
-   *
-   * Absent ⇒ derived from the project name (see {@link resolveAppId}), so a build
-   * always has one — but a shipped app should say its own.
+   * Reverse-DNS application id for every installable target (Android package, iOS
+   * bundle id, Electron appId); a target's own `appId` overrides it. Absent ⇒
+   * derived from the project name (see {@link resolveAppId}).
    */
   appId?: string;
   /**
-   * The app's launcher icon: a project-relative square PNG, ideally 1024×1024.
-   *
-   * ONE image for every installable target — Android takes it as the launcher
-   * mipmap, iOS as the asset catalog Xcode derives every size from. Nothing
-   * resizes it: both platforms scale, and a per-density set would be five files to
-   * keep in sync for a picture that is the same picture. Absent ⇒ Estella's own
-   * mark, so a packaged game never ships with the platform's placeholder.
+   * Launcher icon for every installable target: a project-relative square PNG,
+   * ideally 1024×1024. Nothing resizes it; both platforms scale. Absent ⇒ Estella's
+   * own mark.
    */
   icon?: string;
-  /**
-   * The achievements this game has, by id.
-   *
-   * Platform-NEUTRAL rather than under a store, because every store has this same
-   * list under a different name. Declaring them lets the runtime refuse an unlock
-   * a store would accept and silently drop.
-   */
+  /** Achievement ids, store-neutral. Declaring them lets the runtime refuse an unlock
+   *  a store would silently drop. */
   achievements?: string[];
   /** The start screen the page shows before the engine has arrived. */
   splash?: SplashPackaging;
-  /** Per-platform packaging config: each target's slice of the app identity, plus
-   *  whatever only it has (a WeChat appid, an Android versionCode). */
+  /** Each target's slice of the app identity, plus what only it has. */
   platforms?: {
     web?: {
       channel?: 'standalone' | 'poki' | 'crazygames' | 'youtube';
@@ -488,11 +369,8 @@ export interface ProjectPackaging {
       /** Origins the page may open connections to (a game server): `wss://play.example.com`, or a bare `wss:`.
        *  The page's Content-Security-Policy allows only its own origin otherwise. */
       connect?: string[];
-      /**
-       * Carry the engine built as plain JavaScript beside the wasm one (default false),
-       * for a browser with no WebAssembly. It is fetched only there, but it is ~4 MB
-       * in every package, so a project that needs it turns it on.
-       */
+      /** Carry a plain-JavaScript engine for browsers without WebAssembly (default false).
+       *  Fetched only there, but adds ~4 MB to every package. */
       engineJs?: boolean;
       rotateHint?: boolean;
       /** What the rotate overlay says; absent ⇒ the engine's English line. */
@@ -508,15 +386,13 @@ export interface ProjectPackaging {
     ios?: IosPackaging;
     playable?: PlayablePackaging;
   };
-  /** Named exports of one target each (a test and a production WeChat build),
-   *  picked in the Build dialog or with `estella export --profile <name>`. */
+  /** Named exports of one target each, picked in the Build dialog or with
+   *  `estella export --profile <name>`. */
   profiles?: Record<string, ExportProfile>;
-  /** The profile the Build dialog last packaged with; empty when it used the
-   *  project's own settings. */
+  /** The profile the Build dialog last packaged with; empty for the project's own settings. */
   profile?: string;
-  /** The CDN root remote asset groups and hot updates are served from; empty
-   *  means same-origin. Replaces `.esengine/asset-groups.json`'s active profile,
-   *  still read for a project that has not set this. */
+  /** CDN root for remote asset groups and hot updates; empty means same-origin.
+   *  When unset, `.esengine/asset-groups.json`'s active profile is read. */
   remoteRoot?: string;
 }
 
@@ -530,35 +406,21 @@ export const EXPORT_PROFILE_FIELDS = [
   'compressWasm', 'engineSubpackage', 'excludeScenes', 'remoteRoot',
 ] as const satisfies readonly (keyof ProjectPackaging)[];
 
-/**
- * One named export of one target. Written in the shape of `packaging` itself, so
- * a profile reads as the settings it changes and nothing else; a setting it leaves
- * out is the project's.
- */
+/** One named export of one target, in the shape of `packaging`; a setting it leaves out is the project's. */
 export interface ExportProfile extends Pick<ProjectPackaging, typeof EXPORT_PROFILE_FIELDS[number]> {
   platform: ExportPlatform;
   /** Only the profile's own target's slice is kept. */
   platforms?: ProjectPackaging['platforms'];
 }
 
-/**
- * What the exported page shows while the engine is still arriving.
- *
- * The screen itself is not optional — a blank page during a 1.7MB download is
- * the failure this exists to prevent — so these only say what it LOOKS like.
- */
+/** How the start screen looks while the engine downloads; the screen itself always shows. */
 export interface SplashPackaging {
-    /** Project-relative image, inlined into the page so it needs no request of
-     *  its own: a logo that arrives after the engine has nothing left to cover. */
+    /** Project-relative image, inlined into the page so it needs no request of its own. */
     logo?: string;
-    /** CSS colour behind it. Absent ⇒ the page's own background, so the fade
-     *  lands on the colour the canvas clears to instead of flashing white. */
+    /** CSS colour behind it. Absent ⇒ the page's own background. */
     background?: string;
-    /**
-     * Shortest time the screen stays up, in ms. A boot that finishes in 120ms
-     * otherwise shows a bar that appears and vanishes, which reads as a glitch
-     * rather than as loading. 0 ⇒ fade the moment the first frame is ready.
-     */
+    /** Shortest time the screen stays up, in ms (0..10000), so a fast boot does not
+     *  flash a bar. 0 ⇒ fade as soon as the first frame is ready. */
     minMs?: number;
     ident?: boolean;
     /** How long the engine intro plays, in ms; absent ⇒ the engine's own length. */
@@ -575,16 +437,14 @@ export interface SplashPackaging {
 
 /** Committed project identity + config (`project.esproject`). */
 export interface ProjectManifest {
-  /** Manifest schema version (migration-aware; rejects newer than supported). */
+  /** Manifest schema version; a newer one than supported is rejected. */
   formatVersion: string;
   name: string;
-  /** The project's own version (semver-ish), informational. */
+  /** The project's own version, informational. */
   version?: string;
-  /** Engine build the project targets (ties to E1's build id). */
   engineBuildId?: string;
-  /** Entry scene, project-relative. The editor opens this unless workspace overrides. */
+  /** Entry scene, project-relative. The editor opens this unless the workspace overrides. */
   defaultScene?: string;
-  /** Design resolution for the viewport / camera. */
   designResolution?: DesignResolution;
   /** Extra screens the target-screen dropdown offers, beside the built-in devices. */
   screenPresets?: ScreenPreset[];
@@ -595,33 +455,28 @@ export interface ProjectManifest {
   /** Per-path overrides of {@link DEFAULT_LAYOUT}. */
   layout?: Partial<ProjectLayout>;
   /**
-   * Folders, relative to the project root and `/` separated, that are not the game's content: art sources, documents, tools. The asset database does
-   * not scan, adopt or watch what is under them, so the editor does not write a `.meta` beside every file there.
+   * Project-relative, `/`-separated folders that are not game content (art sources, documents, tools). The asset
+   * database does not scan, adopt or watch them, so no `.meta` files are written there.
    */
   assetExclude?: string[];
-  /** Declaration/startup entry points (defaults in {@link DEFAULT_SCRIPTS}). */
   scripts?: ProjectScripts;
-  /** Optional third-party tools the project switches on (Luban for Excel tables). Off unless named here. */
+  /** Optional third-party tools (Luban for Excel tables); off unless named here. */
   tools?: ProjectTools;
-  /** The game's own server, which `export --platform server` packages to deploy; see {@link ProjectServer}. */
+  /** The game's own server, which `export --platform server` packages. */
   server?: ProjectServer;
   /** One-line summary, shown when the project is used as a New-project template. */
   description?: string;
   /** Short category label for the template gallery (e.g. "2D", "Physics"). */
   tag?: string;
-  /** Engine features (subsystems) the project enables; see {@link ProjectFeatures}. */
   features?: ProjectFeatures;
-  /** Persisted Package Project settings; see {@link ProjectPackaging}. */
   packaging?: ProjectPackaging;
-  /** What must go on holding about this game; see {@link AcceptanceCriterion}. */
   acceptance?: AcceptanceCriterion[];
 }
 
 /**
- * One claim about the game that should keep holding, in the same shape a turn
- * declares its own (electron/agent/acceptance.ts) — one vocabulary, two owners.
- * A person put these here, so no turn can add, weaken or retract one, and they
- * can only ever FAIL a turn: leaving them holding is not having succeeded.
+ * One claim about the game that should keep holding, in the shape an agent turn
+ * declares its own (electron/agent/acceptance.ts). A person wrote these, so no turn
+ * can add, weaken or retract one; they can only fail a turn.
  */
 export interface AcceptanceCriterion {
   /** What is claimed, in the words the user would use. */
@@ -636,23 +491,19 @@ export interface AcceptanceCriterion {
 export interface TemplateEntry {
   name: string;
   dir: string;
-  /** Which gallery group the template belongs to: a bundled blank-slate
-   *  starter, or one of the sample projects. */
   kind: 'starter' | 'example';
   description?: string;
   tag?: string;
   thumbnail?: string;
-  /** Present on a sample whose files are downloaded when it is picked: only its
-   *  manifest is on this machine. `bytes` is the archive's size when known. */
+  /** Set on a sample downloaded when picked; only its manifest is local. `bytes` is the archive size when known. */
   remote?: { name: string; bytes?: number };
 }
 
-// Per-machine / derived state that must never travel when a project directory
-// is copied as a template: the editor restages `.esengine` (typings, caches,
-// workspace) on open, and the rest is tooling output.
+// Per-machine or derived state never copied with a template: the editor restages `.esengine` on open, and the
+// rest is tooling output.
 const TEMPLATE_TRANSIENT = new Set([WORKSPACE_DIR, 'node_modules', 'dist', '.DS_Store', 'Thumbs.db']);
 
-/** True if a template-relative path is transient state (excluded from template copies). */
+/** True if a template-relative path is excluded from template copies. */
 export function isTransientProjectPath(rel: string): boolean {
   return rel.split(/[\\/]/).some((seg) => TEMPLATE_TRANSIENT.has(seg));
 }
@@ -671,27 +522,19 @@ export interface WorkspaceState {
   panelLayout?: unknown;
   /** Editor mode the session was in (`scene` / `ui` / `tilemap` / `world` / …). */
   activeWorkspace?: string;
-  /** Asset editors that were open, by document id and file. The dock layout says
-   *  a panel existed; only this says WHICH file it was showing. */
+  /** Open asset editors; the dock layout alone does not say which file a panel showed. */
   openDocuments?: Array<{ kind: string; path: string }>;
   activeDocument?: { kind: string; path: string };
-  /** The AUTHORED id of the selected entity. Never a runtime handle: those are
-   *  minted per session and index-reused, so a restored one names whatever
-   *  happens to occupy the slot. */
+  /** The authored id of the selected entity, never a runtime handle (those are
+   *  per-session and index-reused). */
   selectedEntity?: number;
   /** Editor camera centre and the world half-height it saw. */
   viewportCamera?: { x: number; y: number; z: number; orthoSize: number };
   contentBrowserPath?: string;
   timelinePlayhead?: number;
-  /**
-   * The World workspace's own view state — where the author was looking, never
-   * what the world was doing. Residency, prefetch counters and delivery latency
-   * belong to a play session and are gone with it; a restored `Resident` would
-   * be a stopped game's last frame presented as the state of the world.
-   */
+  /** The World workspace's view state only; play-session residency and counters are never stored. */
   world?: {
-    /** Expanded rows, by AUTHORED identity (`persistent`, `cell:0,0`) — an index
-     *  into a list would expand a different row once the list is sorted again. */
+    /** Expanded rows by authored identity (`persistent`, `cell:0,0`), not list index. */
     outlinerExpanded?: string[];
     selectedCell?: { x: number; z: number };
     /** Cells loaded into the editor for `lastOpenedScene`. */
@@ -704,10 +547,9 @@ export interface OpenedProject {
   root: string;
   manifest: ProjectManifest;
   workspace: WorkspaceState;
-  /** Staging that failed while adopting the project (e.g. the `.esengine/sdk`
-   *  types mirror couldn't find the SDK dist). The project still opens — but
-   *  the renderer must say so LOUDLY: a silently skipped mirror is exactly how
-   *  "cannot find module 'esengine'" shipped without a trace (issue #49). */
+  /** Staging that failed while adopting the project (e.g. the `.esengine/sdk` types
+   *  mirror found no SDK dist). The project still opens, but the renderer must show
+   *  it: a silently skipped mirror surfaces later as "cannot find module 'esengine'". */
   stagingError?: string;
   /** Keys of `project.esproject` this format never reads (see {@link ignoredManifestKeys}). */
   ignoredKeys?: IgnoredManifestKey[];
@@ -731,9 +573,9 @@ function keysRead(target: object, parse: (o: object) => void): Set<string> {
 }
 
 /**
- * Top-level keys of a project file that {@link parseManifest} never reads, which
- * would otherwise drop a misplaced or misspelt setting silently. Taken from the
- * parser's own reads, so a newly added setting can never be reported.
+ * Top-level keys of a project file that {@link parseManifest} never reads (a
+ * misplaced or misspelt setting). Taken from the parser's own reads, so a newly
+ * added setting is never reported.
  */
 export function ignoredManifestKeys(raw: unknown): IgnoredManifestKey[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
@@ -758,8 +600,7 @@ export interface RecentEntry {
   /** engineBuildId or version from the manifest, for the build badge. */
   build?: string;
   thumbnail?: string;
-  /** The document this project was last open on, from its workspace state — so
-   *  a card can say what continuing it means before anyone clicks. */
+  /** The document this project was last open on, from its workspace state. */
   lastScene?: string;
 }
 
@@ -768,7 +609,6 @@ const versionNum = (v: string): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-/** Keep device and export defaults unresolved while a quality setting lives in the project file. */
 /** The quality choices a project makes per delivery target. */
 export interface TargetQuality {
   /** The level a phone or tablet runs when the project names none. */
@@ -783,9 +623,8 @@ export interface ProjectQuality extends QualityConfig {
 }
 
 /**
- * What each target runs when the project says nothing, shown as the defaults of the per-target rows in Project Settings. A phone in a browser or a
- * native app runs medium; a mini-game host keeps its full picture (its water already runs the low profile). Background compilation is on in a
- * browser, where KHR_parallel_shader_compile hides a link, and off where the host links synchronously anyway.
+ * Per-target defaults when the project says nothing. A mini-game keeps its full picture (its water already runs the
+ * low profile). Background compilation is on only in a browser, where KHR_parallel_shader_compile hides a link.
  */
 export const TARGET_QUALITY_DEFAULTS: Readonly<Record<DeliveryTarget, Required<TargetQuality>>> = {
   web: { handheldMode: 'medium', asyncShaderCompile: true },
@@ -794,10 +633,7 @@ export const TARGET_QUALITY_DEFAULTS: Readonly<Record<DeliveryTarget, Required<T
   native: { handheldMode: 'medium', asyncShaderCompile: false },
 };
 
-/**
- * One target's quality choices: its own, else the project-wide value an older project wrote, else the target's default. With no target, the
- * project-wide answer alone, for a caller that ships nowhere.
- */
+/** One target's quality choices: its own, else the project-wide value, else the target's default. */
 export function targetQualityOf(quality: ProjectQuality | undefined, target: DeliveryTarget | undefined): TargetQuality {
   const own = target ? quality?.targets?.[target] : undefined;
   const fallback: TargetQuality = target ? TARGET_QUALITY_DEFAULTS[target] : {};
@@ -855,8 +691,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
     manifest.designResolution = { width: dr.width, height: dr.height };
   }
   if (Array.isArray(o.screenPresets)) {
-    // Hand-edited manifests are normal, so a malformed entry is dropped rather
-    // than failing the load — a bad preset must not cost you the project.
+    // Manifests are hand-edited, so a malformed entry is dropped rather than failing the load.
     const presets = (o.screenPresets as unknown[]).flatMap((raw) => {
       const p = raw as Partial<ScreenPreset> | null;
       if (!p || typeof p.id !== 'string' || typeof p.label !== 'string') return [];
@@ -870,8 +705,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
     if (presets.length > 0) manifest.screenPresets = presets;
   }
   if (Array.isArray(o.environmentPresets)) {
-    // Dropped rather than failing the load, like the screens above, and a repeated
-    // name keeps its first entry: a name that means two looks applies neither reliably.
+    // A repeated name keeps its first entry.
     const seen = new Set<string>();
     const presets = (o.environmentPresets as unknown[]).flatMap((raw) => {
       const p = raw as Partial<EnvironmentPreset> | null;
@@ -892,7 +726,6 @@ export function parseManifest(raw: unknown): ProjectManifest {
     manifest.layout = o.layout as Partial<ProjectLayout>;
   }
   if (Array.isArray(o.assetExclude)) {
-    // Exclusions name folders directly inside the project. Drop empty and invalid entries.
     const folders = (o.assetExclude as unknown[])
       .filter((f): f is string => typeof f === 'string' && !f.split(/[/\\]/).includes('..'))
       .map(projectRelativePath)
@@ -900,9 +733,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
     if (folders.length > 0) manifest.assetExclude = folders;
   }
   if (Array.isArray(o.acceptance)) {
-    // Dropped rather than failing the load, like the presets above: a
-    // hand-edited claim must not cost anyone their project. A claim that
-    // settles nothing must never survive as one that silently holds.
+    // A claim with neither probe nor manual note settles nothing, so it is dropped rather than kept as holding.
     const criteria = (o.acceptance as unknown[]).flatMap((raw): AcceptanceCriterion[] => {
       const c = raw as Partial<AcceptanceCriterion> | null;
       if (!c || typeof c.says !== 'string' || c.says.trim() === '') return [];
@@ -931,8 +762,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
     if (f.modules && typeof f.modules === 'object') {
       const modules: Record<string, ModuleChoice> = {};
       for (const [id, v] of Object.entries(f.modules as Record<string, unknown>)) {
-        // `auto` is the default, so recording it would be a second way to spell
-        // "nothing here" that every reader would then have to handle.
+        // `auto` is absence, so it is never recorded.
         if (v === 'include' || v === 'exclude') modules[id] = v;
       }
       if (Object.keys(modules).length > 0) features.modules = modules;
@@ -993,16 +823,12 @@ export function parseManifest(raw: unknown): ProjectManifest {
             typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < SORTING_LAYER_COUNT,
         );
       }
-      // Only 'linear' persists; 'gamma' (the default) is expressed by absence.
+      // Defaults ('gamma', no transform, 4x MSAA, WebGL2, no camera fit, 'surface') persist as absence.
       if (r.colorSpace === 'linear') rendering.colorSpace = 'linear';
-      // Same shape: only the curve persists, no transform is absence.
       if (r.outputTransform === 'aces' || r.outputTransform === 'neutral') rendering.outputTransform = r.outputTransform;
-      // Only a NON-default count persists; 4 is absence, like the fields above.
       if (r.msaa === 1 || r.msaa === 2 || r.msaa === 8) rendering.msaa = r.msaa;
       if (r.quality) rendering.quality = parseProjectQuality(r.quality);
-      // Same shape: only the opt-in persists, WebGL2 is absence.
       if (r.backend === 'webgpu') rendering.backend = 'webgpu';
-      // Camera fit — 'none' (off) is the default, expressed by absence.
       if (r.cameraScaleMode === 'fixed-width' || r.cameraScaleMode === 'fixed-height' ||
           r.cameraScaleMode === 'expand' || r.cameraScaleMode === 'shrink' || r.cameraScaleMode === 'match') {
         rendering.cameraScaleMode = r.cameraScaleMode;
@@ -1010,7 +836,6 @@ export function parseManifest(raw: unknown): ProjectManifest {
       if (typeof r.cameraMatch === 'number' && Number.isFinite(r.cameraMatch)) {
         rendering.cameraMatch = Math.min(1, Math.max(0, r.cameraMatch));
       }
-      // Same shape again: only the opt-in persists, 'surface' is absence.
       if (r.renderResolution === 'design' || r.renderResolution === 'integer') {
         rendering.renderResolution = r.renderResolution;
       }
@@ -1022,8 +847,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
     }
     if (f.audio && typeof f.audio === 'object') {
       const audio = parseAudioProjectConfig(f.audio);
-      // A voice cap is a policy on its own: keeping this to `buses` dropped a
-      // project that asked for one and shipped the default instead, silently.
+      // A voice cap alone is a policy worth keeping, even with no buses.
       if (audio.buses || audio.maxVoices !== undefined) features.audio = audio;
     }
     if (f.runtime && typeof f.runtime === 'object') {
@@ -1049,11 +873,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
   if (o.packaging && typeof o.packaging === 'object') {
     const p = o.packaging as Record<string, unknown>;
     const pkg: ProjectPackaging = {};
-    // Any non-empty id: built-ins plus whatever platforms the project defines.
-    // (The old enumeration silently dropped unknown ids, so packaging for them
-    // never persisted and the dialog reopened on web.) `normalizePlatform` is the
-    // one migration point: an id an older editor wrote — 'native', when the two
-    // mobile targets were one row — becomes the id this editor spells.
+    // Any non-empty id, including platforms the project defines; `normalizePlatform` maps retired ids.
     if (typeof p.platform === 'string' && p.platform !== '') pkg.platform = normalizePlatform(p.platform);
     if (p.config === 'development' || p.config === 'shipping') pkg.config = p.config;
     if (typeof p.appId === 'string' && p.appId !== '') pkg.appId = p.appId;
@@ -1064,17 +884,13 @@ export function parseManifest(raw: unknown): ProjectManifest {
     if (typeof p.openFolder === 'boolean') pkg.openFolder = p.openFolder;
     if (typeof p.compressWasm === 'boolean') pkg.compressWasm = p.compressWasm;
     if (typeof p.engineSubpackage === 'boolean') pkg.engineSubpackage = p.engineSubpackage;
-    // An older project's `assetCompression: 'auto'` is not read as a choice: it was the default the dialog wrote for
-    // everyone, and compression now happens only where a box was ticked.
+    // A legacy `assetCompression: 'auto'` is deliberately ignored: compression happens only where a box is ticked.
     if (typeof p.compressTextures === 'boolean') pkg.compressTextures = p.compressTextures;
     if (typeof p.compressAudio === 'boolean') pkg.compressAudio = p.compressAudio;
     if (typeof p.atlasTextures === 'boolean') pkg.atlasTextures = p.atlasTextures;
     if ((WEBP_IMAGES as readonly unknown[]).includes(p.webpImages)) pkg.webpImages = p.webpImages as WebpImages;
     if (typeof p.icon === 'string' && p.icon !== '') pkg.icon = p.icon;
-    // Project-wide orientation. `orientation` is authoritative; a project written by
-    // an older editor carried it per-platform (packaging.platforms.{wechat|playable}
-    // .orientation) — hoist the first legacy value found (below) as a migration, then
-    // it re-persists at the top level on the next write.
+    // `orientation` wins; otherwise the first legacy per-platform value (wechat, then playable) is hoisted below.
     let orientation: ScreenOrientation | undefined =
       p.orientation === 'portrait' || p.orientation === 'landscape' ? p.orientation : undefined;
     if (Array.isArray(p.excludeScenes)) {
@@ -1085,18 +901,13 @@ export function parseManifest(raw: unknown): ProjectManifest {
     if (p.outDir && typeof p.outDir === 'object') {
       const od = p.outDir as Record<string, unknown>;
       const out: NonNullable<ProjectPackaging['outDir']> = {};
-      // Per-platform output dirs, keyed by whatever platform ids this project has
-      // used — built-in or its own. A renamed built-in keeps its directory: the
-      // key migrates, the value the developer chose does not.
+      // A renamed built-in id keeps its directory: the key migrates, the value does not.
       for (const [k, v] of Object.entries(od)) {
         if (typeof v === 'string' && v !== '') out[normalizePlatform(k)] = v;
       }
       if (Object.keys(out).length > 0) pkg.outDir = out;
     }
-    // Per-platform size ceilings, keyed the same way the output dirs are. A
-    // non-positive or unreadable value is DROPPED rather than carried as zero:
-    // the field's absence means "judge this target by its own limit", and a 0
-    // that survived would mean every build is infinitely over budget.
+    // A non-positive value is dropped, not kept as 0: absence means the target's own limit, and 0 would fail every build.
     if (p.sizeBudget && typeof p.sizeBudget === 'object') {
       const sb = p.sizeBudget as Record<string, unknown>;
       const budgets: NonNullable<ProjectPackaging['sizeBudget']> = {};
@@ -1117,8 +928,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
       }
       if (Object.keys(byPlatform).length > 0) pkg.modulesByPlatform = byPlatform;
     }
-    // Deduplicated and trimmed: a store keys achievements by this string, so a
-    // stray blank or a repeat is a row that can never match one.
+    // Stores key achievements by this exact string, so blanks and repeats are dropped.
     if (Array.isArray(p.achievements)) {
       const ids = [...new Set(p.achievements
         .filter((id): id is string => typeof id === 'string')
@@ -1131,9 +941,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
       const splash: SplashPackaging = {};
       if (typeof sp.logo === 'string' && sp.logo.trim()) splash.logo = sp.logo.trim();
       if (typeof sp.background === 'string' && sp.background.trim()) splash.background = sp.background.trim();
-      // A negative hold is not a hold, and a very long one is a game nobody
-      // reaches; both are dropped rather than clamped, so the page keeps its own
-      // default instead of obeying a number that was never meant.
+      // Out-of-range holds are dropped, not clamped, so the page keeps its own default.
       if (typeof sp.minMs === 'number' && sp.minMs >= 0 && sp.minMs <= 10_000) {
         splash.minMs = Math.round(sp.minMs);
       }
@@ -1182,7 +990,6 @@ export function parseManifest(raw: unknown): ProjectManifest {
         const w: WeChatPackaging = {};
         if (typeof wx.appid === 'string') w.appid = wx.appid;
         if (typeof wx.emscriptenGLX === 'boolean') w.emscriptenGLX = wx.emscriptenGLX;
-        // Legacy per-platform orientation → the project-wide field (WeChat first).
         if (!orientation && (wx.orientation === 'portrait' || wx.orientation === 'landscape')) orientation = wx.orientation;
         if (Object.keys(w).length > 0) platforms.wechat = w;
       }
@@ -1212,8 +1019,7 @@ export function parseManifest(raw: unknown): ProjectManifest {
         const st = dt.steam as Record<string, unknown> | undefined;
         if (st && typeof st === 'object') {
           const steam: SteamPackaging = {};
-          // A non-integer or non-positive appid is not a typo to carry forward:
-          // every script written from it would name a game that is not this one.
+          // An invalid appid is dropped: every script written from it would name another game.
           if (typeof st.appId === 'number' && Number.isInteger(st.appId) && st.appId > 0) {
             steam.appId = st.appId;
           }
@@ -1258,8 +1064,6 @@ export function parseManifest(raw: unknown): ProjectManifest {
       }
       const pa = pl.playable as Record<string, unknown> | undefined;
       if (pa && typeof pa === 'object') {
-        // A legacy playable.orientation migrates to the project-wide field; `network`
-        // is what the block carries today.
         if (!orientation && (pa.orientation === 'portrait' || pa.orientation === 'landscape')) {
           orientation = pa.orientation;
         }
@@ -1280,9 +1084,8 @@ export function parseManifest(raw: unknown): ProjectManifest {
   return manifest;
 }
 
-/** Profiles are read by the packaging parser itself, then cut to what a profile
- *  may set: one parser, so a profile field cannot be read differently from the
- *  project setting it overrides. A profile with no target is dropped. */
+/** Profiles go through the packaging parser, then are cut to what a profile may set,
+ *  so a field reads the same as the setting it overrides. A profile with no target is dropped. */
 function parseExportProfiles(raw: unknown): Record<string, ExportProfile> | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const profiles: Record<string, ExportProfile> = {};
@@ -1320,18 +1123,15 @@ export function orientationFromDesignResolution(dr?: DesignResolution): ScreenOr
   return width >= height ? 'landscape' : 'portrait';
 }
 
-/** Effective screen orientation for every export target: the explicit project
- *  setting when set, else derived from the design resolution's aspect. One value,
- *  read by WeChat/playable/web/desktop alike — the single source of truth. */
+/** Screen orientation for every export target: the project setting, else the design resolution's aspect. */
 export function resolveOrientation(manifest: Pick<ProjectManifest, 'packaging' | 'designResolution'>): ScreenOrientation {
   return manifest.packaging?.orientation ?? orientationFromDesignResolution(manifest.designResolution);
 }
 
 /**
- * A reverse-DNS application id derived from the project name — the last-resort
- * default, so a build always has one to sign. Non-alphanumerics collapse to a
- * single dot-safe segment, and a leading digit is prefixed (a Java package
- * segment cannot start with one, which is what Android checks).
+ * A reverse-DNS application id derived from the project name, so a build always
+ * has one. Non-alphanumerics are dropped, and a leading digit is prefixed (a Java
+ * package segment cannot start with one).
  */
 export function appIdFromName(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '')
@@ -1339,12 +1139,7 @@ export function appIdFromName(name: string): string {
   return `com.estella.${/^\d/.test(slug) ? `a${slug}` : slug}`;
 }
 
-/**
- * The application id a target ships under: the platform's own override, else the
- * project-wide one, else derived from the project name. One rule, so the editor's
- * settings page, the exporter and the packagers cannot disagree about a project's
- * identity.
- */
+/** The application id a target ships under: its own override, else the project-wide one, else from the name. */
 export function resolveAppId(
   manifest: Pick<ProjectManifest, 'name' | 'packaging'>,
   platform: 'android' | 'ios' | 'desktop',
@@ -1356,10 +1151,8 @@ export function resolveAppId(
   return override || manifest.packaging?.appId || appIdFromName(manifest.name);
 }
 
-/** cameraScaleMode → the engine's CanvasScaleMode value the runtime consumes
- *  (FixedWidth=0, FixedHeight=1, Expand=2, Shrink=3, Match=4), or -1 (SCREEN_FIT_OFF)
- *  for 'none'/absent — the camera keeps its raw orthoSize. Single-sourced here so the
- *  editor, the export config writers, and the play realm all map identically. */
+/** cameraScaleMode → the engine's CanvasScaleMode value, or -1 (SCREEN_FIT_OFF) for
+ *  'none'/absent. The editor, export config writers and play realm all map through here. */
 export function cameraScaleModeValue(m: CameraScaleMode | undefined): number {
   switch (m) {
     case 'fixed-width': return 0;
@@ -1371,8 +1164,7 @@ export function cameraScaleModeValue(m: CameraScaleMode | undefined): number {
   }
 }
 
-/** The engine's RenderResolution, mirrored the way cameraScaleModeValue mirrors
- *  CanvasScaleMode: a number, so this module stays free of the runtime. */
+/** The engine's RenderResolution as a number, so this module stays free of the runtime. */
 export function renderResolutionValue(m: RenderResolutionMode | undefined): number {
   switch (m) {
     case 'design': return 1;
@@ -1381,8 +1173,7 @@ export function renderResolutionValue(m: RenderResolutionMode | undefined): numb
   }
 }
 
-/** The runtime screen-fit config (createWebApp `screenFit` / ScreenScaling) for a
- *  project: its design resolution + the mapped camera fit. `scaleMode` -1 ⇒ off. */
+/** The runtime screen-fit config (createWebApp `screenFit`). `scaleMode` -1 ⇒ off. */
 export function resolveScreenFit(manifest: Pick<ProjectManifest, 'designResolution' | 'features'>): {
   designWidth: number; designHeight: number; scaleMode: number; matchWidthOrHeight: number;
   renderPolicy: number;
@@ -1397,13 +1188,11 @@ export function resolveScreenFit(manifest: Pick<ProjectManifest, 'designResoluti
   };
 }
 
-/** Default script entries — the convention most projects follow without config. */
 export const DEFAULT_SCRIPTS: Required<ProjectScripts> = {
   register: 'src/components.ts',
   main: 'src/main.ts',
 };
 
-/** Effective script entries = defaults overlaid with the manifest's overrides. */
 export function resolveScripts(manifest: Pick<ProjectManifest, 'scripts'>): Required<ProjectScripts> {
   return { ...DEFAULT_SCRIPTS, ...(manifest.scripts ?? {}) };
 }

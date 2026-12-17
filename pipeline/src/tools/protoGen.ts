@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  protoGen.ts — TypeScript from a protobuf descriptor set.
+ * @file    protoGen.ts
+ * @brief   TypeScript interfaces and codecs from a protobuf descriptor set, against protoRuntime.ts.
  *
- * `protoc` parses the .proto files (that is its job, and the part that must agree with every other protobuf
- * tool); this turns what it parsed into plain interfaces and a codec per message, written against the
- * small runtime beside them (protoRuntime.ts). Nothing here reads a .proto file itself.
- *
- * What is supported is proto3: scalars, enums, nested messages, `repeated`, `optional`, `oneof` and `map`.
- * proto2 (required, groups, extensions, defaults) is refused by name instead of generated wrongly.
+ * `protoc` does the parsing, so it agrees with every other protobuf tool. proto3 only; proto2 features (required, groups,
+ * extensions, defaults) are refused by name instead of generated wrongly.
  */
 import path from 'node:path';
 
@@ -46,7 +43,7 @@ class Wire {
 
 const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 
-/** Walk the fields of one message: `visit(fieldNumber, wireType, reader)` must consume the value or return false. */
+/** `visit` must consume the value or return false. */
 function fields(buf: Uint8Array, visit: (field: number, wireType: number, r: Wire) => boolean | void): void {
     const r = new Wire(buf);
     while (!r.done) {
@@ -152,7 +149,7 @@ function readMessage(buf: Uint8Array): MessageInfo {
     return m;
 }
 
-/** The files in a `FileDescriptorSet` (what `protoc --descriptor_set_out --include_imports` writes), imports first. */
+/** The files of a `FileDescriptorSet` (`protoc --descriptor_set_out --include_imports`), imports first. */
 export function readDescriptorSet(buf: Uint8Array): FileInfo[] {
     const files: FileInfo[] = [];
     fields(buf, (n, wt, r) => {
@@ -207,10 +204,7 @@ interface Named { file: string; ts: string; kind: 'message' | 'enum'; info: Mess
 
 export interface GeneratedFile { path: string; content: string }
 
-/**
- * One TypeScript file per .proto (same relative path, `.ts`), plus `_runtime.ts`. The imports a descriptor set carries
- * along (google/protobuf/timestamp.proto and the like) are generated too, because project files refer to them.
- */
+/** One `.ts` per .proto at the same relative path, plus `_runtime.ts`. Imported well-known types are generated too. */
 export function generateTypeScript(files: FileInfo[], runtimeText: string): GeneratedFile[] {
     const registry = new Map<string, Named>();
     const register = (file: FileInfo, prefix: string, scope: string, m: MessageInfo | EnumInfo, kind: 'message' | 'enum'): void => {
@@ -446,8 +440,8 @@ const TYPE_NAMES: Record<number, string> = {
 };
 
 /**
- * A text naming a message's fields and, behind them, every message and enum it reaches, so two builds
- * can tell whether they agree on the shape of what is sent. `fullName` is `package.Outer.Inner`.
+ * A text of a message's fields and every message and enum it reaches, so two builds can tell whether they agree on the
+ * wire shape. `fullName` is `package.Outer.Inner`.
  */
 function shapeOf(fullName: string, registry: Map<string, Named>): string {
     const seen = new Set<string>();

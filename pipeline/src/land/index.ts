@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The land kernel: a piece of country written as steps, baked to heights, layer weights and maps, and looked at.
+ * @file  index.ts
+ * @brief The land kernel: `.esland` sources baked to heights, layer weights and maps, and views of the result.
  */
 export {
     applyLandEdits, describeLandOps, LAND_OPS, LAND_SOURCE_EXT, LandBuildError, landInWorldUnits, validateLandSource,

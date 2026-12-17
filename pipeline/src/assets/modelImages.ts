@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelImages.ts — what a model's images need before a project takes them:
- *        DDS turned into PNG, and maps whose pixels contradict their slot called out.
+ * @file  modelImages.ts
+ * @brief Converts a model's DDS images to PNG and flags maps whose pixels contradict their slot.
  *
- * Runs once over a reader's result, so every source format and both import doors
- * get the same treatment. Only pixels this side can read are checked (DDS, PNG);
- * a KTX2 goes through as it is.
+ * Runs over every reader's result. Only DDS and PNG pixels are checked; KTX2 passes through.
  */
 import { PNG } from 'pngjs';
 import { posix } from 'node:path';
@@ -17,9 +15,10 @@ import { IMPORTED_MATERIAL_IMAGE_SLOTS, type ImportedImageRef, type ImportedMate
 
 type ImageSlot = typeof IMPORTED_MATERIAL_IMAGE_SLOTS[number];
 
-/** Slots whose texels are numbers, not colour: sampled through sRGB decode they bend. */
-// Specular/glossiness shares the Model shader's packed-map unit. Its RGB is
-// decoded explicitly there, while alpha stays linear.
+/**
+ * Slots whose texels are numbers, not colour, so they must not be sRGB-decoded. Specular/glossiness shares the
+ * packed-map unit: the Model shader decodes its RGB explicitly and keeps alpha linear.
+ */
 const DATA_SLOTS = new Set<ImageSlot>(['normalTexture', 'occlusionTexture', 'metallicRoughnessTexture', 'specularGlossinessTexture', 'flowTexture', 'shiftTexture']);
 
 interface Pixels { width: number; height: number; rgba: Uint8Array }
@@ -60,7 +59,6 @@ function readPng(bytes: Uint8Array): Pixels | null {
     }
 }
 
-/** The one colour every texel has, or null. */
 function constantColor(p: Pixels): number[] | null {
     const d = p.rgba;
     for (let i = 4; i < d.length; i += 4) {
@@ -70,10 +68,9 @@ function constantColor(p: Pixels): number[] | null {
 }
 
 /**
- * A cut-out's colour carried into its clear texels: each texel's colour is pulled toward that of the solid texels nearest it, as far as it is
- * clear (push-pull over a pyramid of alpha-weighted colour). What a painter leaves under alpha 0 is usually whatever was behind the strokes,
- * a skin tone under eyelashes, white under a leaf; a mip averages it in with the strands, and seen from a distance the card drew a veil of
- * that colour over what it covers (the render lab's probe eye came out pink). A texel that is solid keeps its colour exactly.
+ * Pulls each clear texel's colour toward the nearest solid texels, as far as it is clear (push-pull over an
+ * alpha-weighted pyramid). Colour left under alpha 0 (skin under eyelashes, white under a leaf) otherwise bleeds into
+ * the mips as a veil seen from a distance. Solid texels keep their colour exactly.
  */
 export function bleedCutoutColor(p: Pixels, options?: { clearOnly?: boolean }): Uint8Array {
     // `clearOnly`: only texels with alpha 0 take the neighbourhood's colour. A
@@ -138,8 +135,7 @@ function redIsZero(p: Pixels): boolean {
 }
 
 /**
- * Converts the result's DDS images to PNG and checks the images it can read,
- * editing `result` in place.
+ * Converts the result's DDS images to PNG and checks the images it can read, editing `result` in place.
  *
  * @param read Resolves the external filesystem paths produced by the model reader.
  */
@@ -298,8 +294,8 @@ export function prepareModelImages(result: ModelImportResult,
                     + ` ${pixels.width}x${pixels.height} — a material constant would say the same`);
             }
         }
-        // A cutout's mips keep the share of texels its cut keeps (mipCoverage: see preserveAlphaCoverage), so cut at the same cutoff on
-        // every level it neither thins away nor closes into a sheet when it is seen small.
+        // mipCoverage keeps each mip's cut coverage equal to the base level's, so a distant cutout neither thins away
+        // nor closes into a sheet.
         const base = material.baseColorTexture;
         if (base && material.alphaCutoff !== undefined && material.alphaCutoff > 0) {
             material.baseColorTexture = { ...base, settings: { ...base.settings, mipCoverage: material.alphaCutoff } };

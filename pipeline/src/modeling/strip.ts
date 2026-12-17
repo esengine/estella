@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  strip.ts — the `strip` step: a band of one thickness, none, carried along a path.
+ * @file  strip.ts
+ * @brief The `strip` step: a band of no thickness carried along a path, with a picture laid along it.
  *
- *        A leaf, a blade of grass, a ribbon, a banner, a strap. A `loft` makes these as thin solids, six faces round
- *        where two would do, and with no place for a picture: its texture comes from a projection. A strip is the
- *        surface itself, with a picture laid along it from end to end, so a leaf drawn once (its veins, its torn edge
- *        cut out by its alpha) is the leaf on every strip that reads it.
- *
- *        It is open, so a model of strips draws both sides, and a model that wants its other steps closed should keep
- *        its strips to themselves.
+ * A leaf, a blade of grass, a ribbon, a strap. Unlike a `loft`'s thin solid, a strip is the surface itself with a picture from
+ * end to end, so a leaf drawn once is the leaf on every strip that reads it. It is open, so a model of strips draws both
+ * sides; a model that wants its other steps closed should keep its strips to themselves.
  */
 import { append, type Placed } from './modelOps';
 import { curveThrough } from './surfaces';

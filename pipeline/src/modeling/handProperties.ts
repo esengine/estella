@@ -2,13 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    handProperties.ts
- * @brief   What a person set on a model's material by hand, kept when the model is baked again.
+ * @brief   Keeps what a person set on a model's material by hand when the model is baked again.
  *
- * @details A bake writes the material beside the mesh whole. A property it does not write (a fade near the camera, a tint, a
- *          stronger normal map) can only have been set by hand, and a bake that rewrote the file without it took that away
- *          without a word every time the model changed. Kept while the shader is the same one, or one that takes all of its
- *          properties (Ground Blend of Model's): another shader may not have it.
- *          What the bake does write it decides; to change one of those for good, change the model's source.
+ * A property the bake does not write (a fade near the camera, a tint, a stronger normal map) can only have been set by
+ * hand. It is kept while the shader is the same one or one that takes all of its properties; another shader may not
+ * have it. What the bake does write it decides: to change that for good, change the model's source.
  */
 
 /** Shaders that take every property of another: Ground Blend is Model and Tree Ground is Tree with a fade added, so a model given a fade keeps what was set on it. */

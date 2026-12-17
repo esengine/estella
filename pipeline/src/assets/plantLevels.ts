@@ -2,20 +2,18 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    plantLevels.ts
- * @brief   The cheaper meshes of a world's plant that names none: made as a model import makes its levels, in Play and in a build alike.
+ * @brief   Generated levels of detail for world-rule plant parts that name no `lod1Mesh`, the same in Play and a build.
  *
- * @details A plant of a world's rules is drawn by the thousand, and one whose part names no `lod1Mesh` was drawn whole at every distance:
- *          a boulder of twenty thousand triangles six hundred metres off covers a few pixels. The editor lends `makePlantLevels` to Play,
- *          where the rules are read as written; a build bakes the same levels beside the package's other files and names them on the part
- *          (`builtLevels`), so a game draws in its package what it drew in Play.
+ * @details The editor lends `makePlantLevels` to Play; a build bakes the same levels beside the mesh and names them on the
+ *          part (`builtLevels`), so the package draws what Play drew.
  */
 import { encodeMesh, decodeMesh, meshTriangleCount, type MeshData } from 'esengine';
 import { PLANT_LEVELS, type PlantLevel, type PlantLevelMaker } from '../../../sdk/src/foliage/plantLevels';
 import { generatedLodLevel, LOD_MIN_TRIANGLES } from './modelImport';
 
 /**
- * The levels `PLANT_LEVELS` of `data` an import would make, each collapsed from the original and kept only where it sheds enough of the one
- * before it: none where it cannot be simplified (skinned, morphing), is drawn by its clusters or is too small to be worth it.
+ * The `PLANT_LEVELS` an import would make, each kept only where it sheds enough of the one before. None for a mesh that
+ * cannot be simplified, is drawn by its clusters or is too small.
  */
 export const makePlantLevels: PlantLevelMaker = async (data: MeshData) => {
     let above = meshTriangleCount(data);
@@ -30,15 +28,14 @@ export const makePlantLevels: PlantLevelMaker = async (data: MeshData) => {
     return levels;
 };
 
-/** Where a build writes level `level` (0 the first an import makes) of the mesh at package path `mesh`: beside it, named for it. */
+/** `level` 0 is the first generated level; the file sits beside `mesh`. */
 export function plantLevelPath(mesh: string, level: number): string {
     return `${mesh.replace(/\.esmesh$/i, '')}.level${level + 1}.esmesh`;
 }
 
 /**
- * Bakes the levels of every part of a world's plants that names no cheaper mesh, and names them on the part: `rules` is the staged
- * document, with its refs already package paths. `readMesh` reads a mesh the rules name (null where it cannot); `write` puts level
- * `level` of `mesh` in the package as an asset of its own. `made` shares the levels of one mesh between the rules files of one build. Says what it left alone.
+ * Bakes levels for every plant part without a cheaper mesh and names them on the part. `rules` is the staged document,
+ * refs already package paths. `made` shares one mesh's levels across a build's rules files.
  */
 export async function bakePlantLevels(
     rules: unknown,

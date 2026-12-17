@@ -4,9 +4,8 @@
  * @file    lightmapBake.ts
  * @brief   A scene's surfaces and lights become the atlas a `MeshLightmap` reads.
  *
- * The same shape as the environment import: the computation lives here and the
- * caller only writes files. What arrives is already placed — the editor holds
- * the world the transforms come from, and this holds the meshes they name.
+ * The computation lives here and the caller only writes files; surfaces arrive
+ * already placed by the editor.
  */
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -26,9 +25,8 @@ export { bakeTextureFingerprint } from './lightmapMaterials';
 import { bakeSceneReflections, bakeSky, irradianceSky, type BakeEnvironment,
          type ReflectionBakeResult } from './reflectionBake';
 
-// What a collector needs to describe a surface, re-exported so the CLI reaches
-// them through the one module it loads. composeTRS especially: a second
-// implementation would put the two doors a rounding error apart.
+// Re-exported so the CLI reaches them through one module. A second composeTRS
+// would put the CLI and editor bakes a rounding error apart.
 export { bakeHoldsStill, bakeFingerprint, bakeLightOf, composeTRS, BAKE_DEFAULTS,
          sceneAmbientLights, sceneEnvironment,
          type BakeMobility, type BakeInputs } from 'esengine';
@@ -38,48 +36,38 @@ export interface SceneBakeSurface {
     /** Absolute path of the `.esmesh` this object draws, or '' when
      *  {@link builtinRef} names the geometry instead. */
     meshFile: string;
-    /** `builtin:<id>` for stock geometry, which is built from code and has no
-     *  file to read a UV set out of. */
+    /** `builtin:<id>` for stock geometry, which is built from code. */
     builtinRef?: string;
-    /** How it is named where a warning has to be readable. */
     label: string;
     /** Column-major 4x4 world transform. */
     transform: number[];
-    /**
-     * The surface's base colour factor — for an imported model this IS the
-     * material's `baseColorFactor`, which the import writes onto the component.
-     */
+    /** For an imported model, the material's `baseColorFactor`. */
     baseColor?: [number, number, number];
-    /** Absolute path of the base colour texture, whose average completes the
-     *  albedo. A bounce off a red wall has to arrive red, and the colour is in
-     *  the texture as often as it is in the factor. */
+    /** Absolute path of the base colour texture; its average times the factor
+     *  is the albedo, since either may carry the colour. */
     baseColorTexture?: string;
-    /** False where the simulation moves this object — see `bakeHoldsStill`. It
-     *  takes a probe volume's light instead of an atlas patch, because a bake
-     *  writes light into a place and this one will not be there. Absent = yes. */
+    /** False where the simulation moves this object (see `bakeHoldsStill`): it
+     *  is lit by probe volumes instead of an atlas patch. Absent = true. */
     holdsStill?: boolean;
-    /** True where the renderer is `lit`: the frame adds the lamps to it, so its
-     *  patch holds only the indirect light. */
+    /** True where the renderer is `lit`: the frame adds the lamps, so its patch
+     *  holds only indirect light. */
     realtimeDirect?: boolean;
-    /** The renderer draws both faces (`cullBackfaces` off). */
     twoSided?: boolean;
-    /** Absolute path of the `.esmaterial` it draws with, whose alpha cutoff says
-     *  how much of it a ray finds there. */
+    /** Absolute path of its `.esmaterial`, whose alpha cutoff sets how much of
+     *  it a ray hits. */
     material?: string;
 }
 
 /** One box of probes to solve, as the editor's world describes it. */
 export interface SceneProbeVolume {
-    /** How it is named where a warning has to be readable. */
     label: string;
-    /** The entity's world position; the box is axis-aligned around it. */
+    /** The box is axis-aligned around this world position. */
     center: [number, number, number];
     halfExtents: [number, number, number];
-    /** World units between probes the author asked for. */
+    /** World units between probes. */
     spacing: number;
 }
 
-/** A solved grid, as an `.esprobes` file holds it (lightmap/probeFile in the SDK). */
 export type { ProbeVolumeDocument };
 
 export interface SceneBakeInput {
@@ -88,16 +76,13 @@ export interface SceneBakeInput {
     /** Project namespace for parent material UUIDs and authored paths. */
     materialProject?: { root: string; assets?: readonly { uuid: string; path: string }[] };
     probeVolumes?: SceneProbeVolume[];
-    /** Where reflections are captured from, in the order their atlas columns are
-     *  numbered — column 0 being the sky, a probe's is its index plus one. */
+    /** Atlas column 0 is the sky; a probe's column is its index plus one. */
     reflectionProbes?: SceneReflectionProbe[];
-    /** The environment the scene is lit by: what a captured ray that escapes
-     *  brings back, and the format the reflection atlas adopts. */
+    /** What an escaping ray brings back, and the format the reflection atlas adopts. */
     environment?: BakeEnvironment | null;
     options?: BakeOptions;
 }
 
-/** One reflection probe, as the editor's world describes it. */
 export interface SceneReflectionProbe {
     entity: number;
     label: string;
@@ -105,18 +90,15 @@ export interface SceneReflectionProbe {
 }
 
 /**
- * Probes one volume may carry: past this a volume's file is hundreds of kilobytes and its bake minutes. The answer is a coarser spacing or a smaller box, and only
- * the author can choose between them — so one that does not fit is REFUSED and
- * named, not quietly thinned.
+ * Probes one volume may carry. Only the author can choose between a coarser
+ * spacing and a smaller box, so a volume past this is refused and named, not
+ * quietly thinned.
  */
 export const MAX_PROBES_PER_VOLUME = 4096;
 
 /**
- * Probes along one axis, for a half-extent and a spacing.
- *
- * Probes sit on the CORNERS (see `probeAt`), so a span of exactly one spacing is
- * two probes, and a box thinner than half a spacing is one — a constant along
- * that axis, which is what a flat volume means.
+ * Probes along one axis. Probes sit on the corners, so a span of one spacing is
+ * two probes and a box thinner than half a spacing is one.
  */
 export function probeCountFor(half: number, spacing: number): number {
     if (!(half > 0) || !(spacing > 0)) return 1;
@@ -125,30 +107,28 @@ export function probeCountFor(half: number, spacing: number): number {
 
 export interface SceneBakeResult {
     atlasBytes: Uint8Array;
-    /** Atlas rectangle per surface, in the order they were given — `null` for one
-     *  that was skipped, so a caller can line results up with what it sent. */
+    /** Atlas rectangle per input surface, in input order; `null` for a skipped one. */
     scaleOffset: Array<[number, number, number, number] | null>;
-    /** Texels the bake actually solved. Zero means nothing was lit. */
+    /** Texels the bake solved. Zero means nothing was lit. */
     lumels: number;
     size: number;
-    /** The `.esprobes` document per requested volume, in order — `null` for one
-     *  that was refused, so a caller can line results up with what it sent. */
+    /** One document per requested volume, in input order; `null` for a refused one. */
     probes: Array<ProbeVolumeDocument | null>;
-    /** The scene's reflections as one atlas, or null when it declared no probe. */
+    /** Null when the scene declared no reflection probe. */
     reflection: ReflectionBakeResult | null;
     warnings: string[];
 }
 
 /**
- * An `.esprobes` grid as its file's bytes: version 2, binary, half floats (see lightmap/probeFile in the SDK). ONE
- * writer, so the two bake doors produce the same bytes and a rebake that solved the same grid rewrites nothing.
+ * An `.esprobes` grid as its file's bytes. The one writer, so the CLI and editor
+ * bakes produce the same bytes and an unchanged rebake rewrites nothing.
  */
 export function probeDocumentBytes(doc: ProbeVolumeDocument): Uint8Array {
     return encodeProbeFile(doc);
 }
 
-/** Stock geometry as the runtime draws it: the template carries its lightmap UV set, so the bake
- *  lays charts out by the very set the frame samples the atlas through. */
+/** Stock geometry from the runtime's template, so the bake lays charts out by the
+ *  same lightmap UV set the frame samples. */
 function builtinGeometry(ref: string, cache: Map<string, MeshData | null>): MeshData | null {
     if (!cache.has(ref)) {
         const template = builtinMeshTemplate(ref);
@@ -180,24 +160,19 @@ export async function claimLightmapImage(absFile: string, size: number): Promise
     await writeFile(metaFile, JSON.stringify(meta, null, 2) + '\n');
 }
 
-/** sRGB to linear per byte value. A texture stores what a screen shows, and an
- *  average taken before this is decoded is brighter than the surface is. */
+/** sRGB to linear per byte value; averaging before decoding overstates brightness. */
 export const TO_LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
     const c = v / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 });
 
-/** A texture as a bake reads it: its mean colour in linear light, and the share
- *  of it a cutout keeps. */
+/** Mean linear colour of the kept texels, and the share a cutout keeps. */
 export interface TextureStats {
     mean: [number, number, number];
     coverage: number;
 }
 
-/**
- * The texels past `cutoff` (all of them without one), averaged — the holes of a
- * cutout are not a colour the surface has — and how many of them there are.
- */
+/** Averages only texels at or above `cutoff`, since a cutout's holes are not its colour. */
 export function statsOf(file: string, cutoff: number): TextureStats | null {
     const png = PNG.sync.read(readFileSync(file));
     let r = 0, g = 0, b = 0, kept = 0;
@@ -219,11 +194,8 @@ export function statsOf(file: string, cutoff: number): TextureStats | null {
 const statsKey = (file: string, cutoff: number): string => `${file}|${cutoff}`;
 
 /**
- * What fraction of each channel this surface reflects.
- *
- * The factor and the texture BOTH carry it — a shader multiplies them, and a
- * bounce that used only one would drop the colour whenever the other held it.
- * A surface with neither reflects a neutral grey, which is a guess, so it says so.
+ * Factor times texture mean, as the shader multiplies them. A surface with
+ * neither falls back to neutral grey and warns, since that is a guess.
  */
 function albedoOf(s: SceneBakeSurface, { file, cutoff }: BakeSurfaceTexture, cache: Map<string, TextureStats | null>,
                   warnings: string[]): { albedo?: [number, number, number]; coverage: number } {
@@ -252,11 +224,9 @@ function albedoOf(s: SceneBakeSurface, { file, cutoff }: BakeSurfaceTexture, cac
 }
 
 /**
- * Bakes what the caller placed, skipping what cannot receive light and saying so.
- *
- * A mesh with no second UV set is the case an author has to hear about: the bake
- * cannot invent one here (that would split vertices the scene already references)
- * and silently lighting everything else would look like the bake simply missed it.
+ * Bakes what the caller placed, skipping what cannot receive light and warning.
+ * A mesh without a second UV set is not unwrapped here, because that would split
+ * vertices the scene already references.
  */
 export function bakeSceneLightmap(input: SceneBakeInput): SceneBakeResult {
     const steps = sceneBakeSteps(input);
@@ -269,11 +239,11 @@ export function bakeSceneLightmap(input: SceneBakeInput): SceneBakeResult {
     }
 }
 
-/** What runs each pass of {@link bakeSceneLightmapParallel} over every lumel. */
+/** Runs each pass of {@link bakeSceneLightmapParallel} over every lumel. */
 export interface BakeExecutor {
     run(step: BakeStep): Promise<void>;
-    /** {@link statsOf} for many textures at once, through `toLinear`; `undefined`
-     *  leaves a file to statsOf, which says why it could not be read. */
+    /** {@link statsOf} for many textures at once; `undefined` leaves a file to
+     *  statsOf, which reports why it could not be read. */
     textureStats?(files: readonly string[], cutoffs: readonly number[], toLinear: Float64Array):
         Promise<Array<TextureStats | null | undefined>>;
 }
@@ -304,9 +274,9 @@ export async function bakeSceneLightmapParallel(input: SceneBakeInput,
 }
 
 /**
- * A light following the environment's sun given that sun — turned with the
- * environment, scaled by the ambient light as the panorama is — and the sky without
- * it, as the frame does. A follower with no sun is left out, and said to be.
+ * Gives a light that follows the environment's sun that sun, rotated with the
+ * environment and scaled by ambient like the panorama, and swaps the sky for its
+ * sunless irradiance, as the frame does. A follower with no sun is dropped with a warning.
  */
 export function resolveEnvironmentSun(lights: readonly BakeLight[],
                                       environment: BakeEnvironment | null | undefined,
@@ -337,9 +307,8 @@ export function resolveEnvironmentSun(lights: readonly BakeLight[],
 }
 
 /**
- * @param averages One decode per texture however many objects share it: a bake
- *        reads these once and a scene reuses the same few across most of its
- *        surfaces. A driver may fill it ahead.
+ * @param averages Texture stats by file and cutoff, decoded once however many
+ *        surfaces share them. A driver may fill it ahead.
  */
 function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, TextureStats | null>(),
                          textureOf = surfaceTextureReader(input.materialProject)): Generator<BakeStep, SceneBakeResult, void> {
@@ -350,9 +319,6 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
     const occluders: BakeSurface[] = [];
     const slot: number[] = [];
     let moving = 0;
-    // Stock geometry is rebuilt from code every run, so its lightmap UVs are
-    // DERIVED here rather than being an asset: unwrapping an imported mesh
-    // rewrites a file the scene already references, and this rewrites nothing.
     const builtins = new Map<string, MeshData | null>();
 
     for (let i = 0; i < input.surfaces.length; i++) {
@@ -387,8 +353,6 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
                         realtimeDirect: s.realtimeDirect, twoSided: s.twoSided });
     }
 
-    // The volumes, turned from what an author asked for into the grids a solve
-    // takes. Refused ones keep their place, so a caller lines results up by index.
     const requested = input.probeVolumes ?? [];
     const grids: ProbeGrid[] = [];
     const gridSlot: number[] = [];
@@ -397,9 +361,9 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
         const counts = v.halfExtents.map((h) => probeCountFor(h, v.spacing)) as
             [number, number, number];
         const total = counts[0] * counts[1] * counts[2];
-        // A sparse grid solves the finest spacing only near geometry: the cap is on what the open air would cost at
-        // the coarsest brick, eight times fewer probes a level, and the runtime's atlas still turns away what it
-        // cannot hold (that volume is then read per object).
+        // A sparse grid solves the finest spacing only near geometry, so the cap
+        // grows eightfold per level. The runtime atlas still turns away a volume
+        // it cannot hold, which is then read per object.
         const levels = Math.max(1, Math.floor(input.options?.probeLevels ?? 1));
         const cap = MAX_PROBES_PER_VOLUME * 8 ** (levels - 1);
         if (total > cap) {
@@ -422,8 +386,8 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
             + ' only real-time light. Add a LightProbeVolume covering where they go.');
     }
     const probes: Array<ProbeVolumeDocument | null> = requested.map(() => null);
-    // Captured in the light field the surfaces end up in, so a mirror and the
-    // wall it mirrors agree; the sky is the environment's where there is one.
+    // Reflections are captured in the same light field the surfaces are baked
+    // in, so a mirror and the wall it mirrors agree.
     const ambient = input.options?.ambient ?? [0, 0, 0];
     const reflectionProbes = input.reflectionProbes ?? [];
     const reflectionOptions = {
@@ -448,8 +412,7 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
 
     if (surfaces.length === 0) {
         warnings.push('nothing in this scene can receive baked light');
-        // The volumes are still solved: a scene whose only light is ambient has
-        // nothing to bake into an atlas and still has somewhere to stand.
+        // Probe volumes are still solved for a scene with no lightmapped surface.
         const empty = yield* bakeLightmapSteps([], lights,
                                                { ...input.options, probeGrids: grids, occluders, ...reflectionOptions });
         gridSlot.forEach((at, k) => {

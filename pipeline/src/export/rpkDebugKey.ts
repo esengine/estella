@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The key every debug quick-game package is signed with.
+ * @file    rpkDebugKey.ts
+ * @brief   The key every debug quick-game package is signed with.
  *
- * Public on purpose, like the vendor CLI's own debug key: a debug package only
- * has to install on a developer's device (vivo's debugger took this one). A
- * release package is signed with the project's own key, which a vendor binds to
- * the package name for good.
+ * Public on purpose, like the vendor CLI's own debug key: a debug package only installs on a developer's device.
+ * A release package is signed with the project's own key.
  */
 import type { RpkSigningKey } from './rpk';
 

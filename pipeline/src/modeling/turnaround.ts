@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** Horizontal rings traced on two aligned orthographic drawings. Unlike a loft,
- * a shifting centre never tilts the section away from the measured scanline. */
+/**
+ * @file  turnaround.ts
+ * @brief Horizontal rings traced on two aligned orthographic drawings. Unlike a loft, a shifting centre never tilts the
+ *        section away from the measured scanline.
+ */
 import { append, MAX_FACES, type Placed } from './modelOps';
 import type { PolyMesh, Vec3 } from './polyMesh';
 

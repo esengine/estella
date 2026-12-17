@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelProducts.ts — what a bake leaves for whoever writes its files, as plain numbers and bytes.
+ * @file  modelProducts.ts
+ * @brief What a bake leaves for whoever writes its files, as plain numbers and bytes.
  *
- *        A baked model holds its polygons, and a dense one is millions of small arrays: nothing to hand from one
- *        thread to another. What a writer needs of it is far less (the mesh as the bytes of its file, the maps, the
- *        joints' names and places), and that crosses a thread in one copy.
+ * A dense baked model is millions of small arrays; what a writer needs (mesh bytes, maps, joints) crosses a thread in one copy.
  */
 import { encodeMesh } from '../../../sdk/src/asset/meshFormat';
 import type { HairMaps } from './hair';

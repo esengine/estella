@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelViews.ts — a contact sheet of a model, drawn on the CPU.
+ * @file  modelViews.ts
+ * @brief A contact sheet of a model, drawn on the CPU.
  *
- *        Each view is drawn twice: shaded with its hard edges, and as a bare
- *        silhouette under it. The silhouette is not decoration. Faults in a blockout
- *        (a limb too thin, a gap, a wrong proportion) have survived every lit view
- *        and shown at once in outline, because shading gives the eye something else
- *        to read.
- *
- *        Orthographic and at one scale across all panels, so sizes compare between
- *        them. On the CPU rather than through the engine so what it shows depends on
- *        the mesh alone: no scene, camera, lights or GPU, and a test can read it.
- *        What the model looks like in the game is what `screenshot` is for.
+ * Each view is drawn shaded with its hard edges and again as a bare silhouette: blockout faults (a limb too thin, a gap)
+ * survive lit views and show at once in outline. Orthographic at one scale so sizes compare; on the CPU so it depends on the
+ * mesh alone and a test can read it. What the model looks like in the game is what `screenshot` is for.
  */
 import type { BakedModel } from './modelBake';
 import { treeLeafPicture } from './tree';

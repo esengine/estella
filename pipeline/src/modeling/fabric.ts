@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** A fitted section, intermediate folds and an arbitrary hem, all editable in space. */
+/**
+ * @file  fabric.ts
+ * @brief A fitted section, intermediate folds and an arbitrary hem, all editable in space.
+ */
 import { append, MAX_FACES, type Placed } from './modelOps';
 import { add, cross, length, normalize, scale, sub, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 

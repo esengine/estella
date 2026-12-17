@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Aseprite's layer blending, on 8-bit non-premultiplied RGBA.
+ * @file    asepriteBlend.ts
+ * @brief   Aseprite's layer blend modes on 8-bit straight-alpha RGBA.
  *
- *        Every mode the format can store is here rather than a subset with a
- *        warning attached, because a composite that is silently NOT what the
- *        artist drew is the one failure a pixel-art import must not have. The
- *        arithmetic is the editor's own — integer, with its rounding — so a
- *        frame composited here matches the one Aseprite shows, byte for byte.
+ * Every stored mode is implemented with the editor's own integer rounding, so a
+ * composite matches what Aseprite shows byte for byte.
  */
 import { AsepriteBlend } from './asepriteFile';
 
@@ -81,7 +79,6 @@ function setSat(c: number[], s: number): number[] {
     return c.map((v) => (range > 0 ? ((v - min) * s) / range : 0));
 }
 
-/** The blended colour of one mode, before the alpha compositing every mode shares. */
 function blendChannels(mode: AsepriteBlend, b: number[], s: number[]): number[] {
     switch (mode) {
         case AsepriteBlend.Multiply: return b.map((v, i) => mul8(v, s[i]!));

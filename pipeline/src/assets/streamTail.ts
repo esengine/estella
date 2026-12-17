@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  streamTail.ts — the small copy of a 3D texture a streamed build ships beside it.
+ * @file  streamTail.ts
+ * @brief The small copy of a 3D texture a streamed build ships beside it.
  *
- * Texture streaming starts a mesh's texture small and grows it to what its views need. A build that ships the file alone still makes
- * the game download it whole before the first, small upload; this writes a copy no larger than {@link STREAM_TAIL_EDGE} on a side
- * next to it, in the same format, and the runtime fetches that one first. The full file is fetched only once a view needs more than
- * the copy holds, and a texture nothing comes close to is never fetched whole at all.
- *
- * KTX2 previews reuse the shipped Basis mip levels when available. Other previews are built from the shipped pixels, halved
- * in linear light for a colour texture and directly for data, then written in the same format.
+ * The runtime fetches the copy (at most {@link STREAM_TAIL_EDGE} a side, same format) first and the full file only once a
+ * view needs more. KTX2 copies reuse the shipped Basis mips; others are halved in linear light for colour, directly for data.
  */
 import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
@@ -103,8 +99,8 @@ function unpack(packed: Uint8Array): StreamTail | null {
 }
 
 /**
- * {@link makeStreamTail}, kept under the project's cook cache: decoding and halving every texture of a project was the dearest
- * part of exporting it again with nothing changed. "Needs no copy" is kept too, since finding that out takes the decode.
+ * {@link makeStreamTail}, kept under the project's cook cache: decoding and halving every texture is the dearest part of
+ * re-exporting an unchanged project. "Needs no copy" is kept too, since finding that out takes the decode.
  */
 export async function cachedStreamTail(root: string, data: Uint8Array, ext: string, srgb: boolean): Promise<StreamTail | null> {
   // Only a KTX2 is written by the codec, so only its copy changes with the codec.

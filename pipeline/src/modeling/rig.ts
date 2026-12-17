@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  rig.ts — a model that moves: joints, the weights found for them, and clips.
+ * @file  rig.ts
+ * @brief A model that moves: joints, the weights found for them, and clips.
  *
- *        A caller states where the joints are and how a clip turns them. Weights are
- *        found, measured along the surface from each bone: two legs side by side are
- *        close through the air and far apart over the skin, and only the second is
- *        whether one should drag the other.
+ * Weights are measured along the surface from each bone: two legs side by side are close through the air and far apart over
+ * the skin, and only the second says whether one should drag the other.
  */
 import { ANIMATOR_FORMAT_VERSION, PREFAB_FORMAT_VERSION, TIMELINE_FORMAT_VERSION } from 'esengine';
 import { MAX_RIG_JOINTS, resolveJoints, jointPositions, jointFrames, poseAt, rotateBy, sample, type Quat, type RigJointSource, type AnimationTrack, type AnimationSource, type RigJoint, type PoseSolve, type PreviewGround, type RigGoal, type ControllerIk } from '../../../sdk/src/image/figureSkeleton';
@@ -14,10 +13,10 @@ import { add, boundsOf, cross, dot, length, normalize, scale, selectFaces, sub, 
 
 const SAMPLE_RATE = 30;
 
-/** Sets how much one joint moves some of the surface, where the weights found are wrong. Later ones win. */
 export { MAX_RIG_JOINTS, resolveJoints, jointPositions, jointFrames };
 export type { RigJointSource, AnimationTrack, AnimationSource, RigJoint, PoseSolve, PreviewGround, RigGoal, ControllerIk };
 
+/** Sets how much one joint moves some of the surface, where the weights found are wrong. Later ones win. */
 export interface WeightAdjust {
     joint: string;
     /** 0 frees the surface of this joint, 1 binds it wholly. */
@@ -28,7 +27,6 @@ export interface WeightAdjust {
     near?: { at: Vec3; radius: number };
 }
 
-/** An entity in the rig that bends nothing: what an IK constraint reaches for or looks at, moved by a game. */
 export interface RigSource {
     /** Hanging parts, as chains that swing. */
     drape?: DrapeSource[];
@@ -40,6 +38,7 @@ export interface RigSource {
     /** Pieces with these tags are the body, and the rest take their weights from it. Set by `humanoid`. */
     worn?: readonly string[];
     adjust?: readonly WeightAdjust[];
+    /** Entities in the rig that bend nothing: what an IK constraint reaches for or looks at, moved by a game. */
     goals?: readonly RigGoal[];
 }
 
@@ -258,12 +257,9 @@ export function computeWeights(mesh: PolyMesh, joints: readonly RigJoint[]): Ski
         }
         return { ends, samples };
     });
-    // A bone that runs through the air beside a piece - a root standing on the ground between the feet, its bone up to the
-    // hips between the legs - is nearer the inside of each leg than the leg's own bones are, and would hold that side still
-    // while the leg swings. A sample of a bone is inside a piece when the piece is round it: most rays out from it meet the
-    // piece, as they do from a shin in a boot open at both ends, and from a root beside the boot only those toward it do. It
-    // seeds only the pieces it is inside of, where a piece has any bone or tip inside it; a piece none is inside of (a sole,
-    // a buckle, an eye) is given the weights of the skin it lies on, below.
+    // A bone running through the air beside a piece (a root between the feet, its bone up between the legs) is nearer the inside
+    // of each leg than the leg's own bones. So a bone sample seeds only pieces that enclose it (most rays from it meet the piece);
+    // a piece enclosing no bone or tip (a sole, a buckle, an eye) takes the weights of the skin it lies on, below.
     const inside = new Uint8Array(shells);
     const within = seeds.map(({ samples }) => samples.map((sample) => {
         const hold = new Uint8Array(shells);
@@ -367,7 +363,6 @@ export function computeWeights(mesh: PolyMesh, joints: readonly RigJoint[]): Ski
     return { joints: outJoints, weights: outWeights, dominant };
 }
 
-/** @p skin with @p adjusts applied, the rest of each touched vertex rescaled to still sum to one. */
 /**
  * A hanging part, as bones: a skirt, a cape, a coat's tail. A ring of chains from its top edge to its hem, shared out by the way
  * round it. Every vertex blends between the two chains either side and the two bones above and below, so the part swings as one sheet.
@@ -549,6 +544,7 @@ export function tailRig(mesh: PolyMesh, joints: readonly RigJoint[], skin: SkinW
     return { joints: out, skin: { ...skin, dominant }, springs };
 }
 
+/** @p skin with @p adjusts applied, the rest of each touched vertex rescaled to still sum to one. */
 export function adjustWeights(mesh: PolyMesh, joints: readonly RigJoint[], skin: SkinWeights, adjusts: readonly WeightAdjust[]): SkinWeights {
     if (adjusts.length === 0) return skin;
     const outJoints = skin.joints.slice();
@@ -1002,12 +998,12 @@ export function timelineOf(animation: AnimationSource, joints: readonly RigJoint
     return { version: TIMELINE_FORMAT_VERSION, type: 'timeline', duration: animation.duration, wrapMode: loop ? 'loop' : 'once', tracks: [...tracks, ...shaped] };
 }
 
+const SWAY_COLLIDER = 'hairCollider';
+
 /**
  * The prefab that draws and moves it: the mesh on the root, the joints below it as
  * entities named so a clip's paths find them, and a player for the first clip.
  */
-const SWAY_COLLIDER = 'hairCollider';
-
 export function prefabOf(name: string, meshPath: string, joints: readonly RigJoint[], cullBackfaces: boolean, firstClip: string | null, controller: string | null = null, extra: { goals?: readonly RigGoal[]; shapes?: number; normalMap?: string; texture?: string; material?: string; opaque?: boolean; attach?: readonly { joint: string; prefab: string }[]; springs?: readonly RigSpring[]; colliders?: readonly RigCollider[]; sway?: { chainRoots: readonly number[]; stiffness?: number; drag?: number; collider?: { at: Vec3; radius: number } } } = {}): Record<string, unknown> {
     const idOf = (i: number): string => `j${i}`;
     const goals = extra.goals ?? [];

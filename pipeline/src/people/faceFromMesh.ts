@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  faceFromMesh.ts — a person's face from pictures, with nothing marked by hand.
+ * @file  faceFromMesh.ts
+ * @brief Fits a person's face to detected landmark meshes (tools/face-landmarks.mjs): sliders, then skin offsets (faceRefine.ts).
  *
- *        A face-landmark detector (tools/face-landmarks.mjs) answers each picture with a mesh of points. This takes
- *        those and gives the two things a person's shape keeps for a face: the sliders that bring the template near
- *        it, and the offsets that move the skin the rest of the way (faceRefine.ts).
- *
- *        One picture fixes a face only as that picture sees it: how deep a face seen from in front is, or how wide a
- *        profile is, is left as the template has it. Two pictures turned differently fix both.
+ * One picture fixes only what it sees (a front view leaves depth, a profile leaves width as the template has it); two
+ * pictures at different turns fix both.
  */
 import type { MakeHumanData } from './makehumanData';
 import { shapePositions, type PersonShape } from './personShape';
@@ -21,16 +18,14 @@ export interface FacePicture {
     /** The detected mesh, in this picture's pixels, y down, in the detector's order. */
     mesh: readonly (readonly [number, number])[];
     /**
-     * About how far the face is turned, in degrees, positive with the nose toward the picture's right. Found if not given. Give it
-     * for a profile (90 or -90): past 60 a picture is taken as one, and only the line down the middle of its face is used.
+     * Approximate turn in degrees, positive with the nose toward the picture's right; estimated if absent. Give ±90 for a
+     * profile: past 60 only the midline of the face is used.
      */
     yaw?: number;
-    /** How much this picture counts beside the others. Default 1; a small or blurred one less. */
+    /** Relative weight among the pictures. Default 1; less for a small or blurred one. */
     weight?: number;
-    /**
-     * The picture's own pixels, four bytes each, rows from the top. With them a profile is read off the picture itself: the edge
-     * of the face against a plain background, which is truer than a detector's points on a face it sees half of.
-     */
+    /** RGBA pixels, rows from the top. With them a profile is read from the face's edge against a plain background, which is
+     *  more accurate than the detector's points on a half-seen face. */
     rgba?: Uint8Array;
     width?: number;
     height?: number;
@@ -56,16 +51,16 @@ export interface FaceFromMesh {
     offsets: { indices: number[]; deltas: number[] };
     /** How each picture was found to see the face. */
     cameras: FaceCamera[];
-    /** How far the face's named points are from each picture's, root mean square in millimetres: with the sliders alone, and at the end. */
+    /** Per-picture RMS landmark error in millimetres: after the sliders alone, and after refinement. */
     sliders: number[];
     refined: number[];
 }
 
-// A detector's points along the jaw, the cheek and the brow slide along an edge with the turn of the head: they are a place
-// in the picture, not on the face. The mesh as a whole still asks for them; as named points they would mislead the cameras.
+// Jaw, cheek and brow points slide along the silhouette as the head turns: places in the picture, not on the face. The
+// mesh still uses them, but as named points they would mislead the camera fit.
 const SLIDES = /^(jaw|cheek|brow|forehead|chinFront)/;
 
-// Past this turn a picture is a profile: half the face is hidden, and a detector draws that half where a face usually has it.
+// Past this turn a picture is a profile: the detector invents the hidden half of the face.
 const PROFILE_TURN = 60;
 
 /** The points down the middle of a face that a profile shows as its outline: brow, nose, lips, chin. */
@@ -85,15 +80,13 @@ export function namedFromMesh(mesh: readonly (readonly [number, number])[]): Rec
 }
 
 /**
- * The face of @p shape fitted to @p pictures. The shape is everything but the face, chosen first: sex, age and origin
- * change a face more than any slider. Any `offsets` it has are not carried: they belong to the face it had.
+ * The face of @p shape fitted to @p pictures. Choose the rest of the shape first: sex, age and origin change a face more
+ * than any slider. Existing `offsets` are dropped, since they belong to the old face.
  */
 export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: readonly FacePicture[], options: FaceFromMeshOptions): FaceFromMesh {
     if (pictures.length === 0) throw new Error('fitting a face needs at least one picture');
     const rounds = options.rounds ?? 5;
     if (!(rounds >= 1)) throw new Error(`rounds ${rounds} must be 1 or more`);
-    // A profile gives the line down the middle of the face and no more: the rest of its mesh is the detector's guess at a face
-    // it cannot see, and fitting to it flattens the nose and pushes the mouth out.
     // The head's skin as triangles, for reading its own profile.
     const inHead = new Set(options.region), headTriangles: number[] = [];
     for (const face of data.base().faces) {
@@ -102,16 +95,18 @@ export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: 
     }
     const views = pictures.map((picture) => {
         if (Math.abs(picture.yaw ?? 0) <= PROFILE_TURN) return { landmarks: namedFromMesh(picture.mesh), mesh: picture.mesh, yaw: picture.yaw, weight: picture.weight };
+        // A profile contributes only the midline: the rest of its mesh is the detector's guess, and fitting to it flattens
+        // the nose and pushes the mouth out.
         const facing = picture.yaw! < 0 ? -1 : 1;
         const held = { yaw: facing * 90, holdYaw: true, weight: picture.weight };
         if (picture.rgba && picture.width && picture.height) {
-            // The detector's mesh still says where the head is: the box is that, and room before the face for the background.
+            // The mesh bounds the head; the box adds room before the face for background.
             let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
             for (const q of picture.mesh.slice(0, FACE_MESH_POINTS)) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
             const w = x1 - x0, h = y1 - y0;
             const box = facing < 0 ? [x0 - w * 0.5, y0 - h * 0.1, x1, y1 + h * 0.3] : [x0, y0 - h * 0.1, x1 + w * 0.5, y1 + h * 0.3];
             try {
-                // The skin's colour here: the middle value of the picture under the mesh's points, most of which lie on a cheek.
+                // Skin colour: the median under the mesh points, most of which lie on a cheek.
                 const tones: number[][] = [[], [], []];
                 for (const q of picture.mesh.slice(0, FACE_MESH_POINTS)) {
                     const px = Math.round(q[0]), py = Math.round(q[1]);
@@ -120,10 +115,9 @@ export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: 
                 }
                 const skin = tones.map((values) => values.sort((a, b) => a - b)[values.length >> 1] ?? 0);
                 const read = profileLine(picture.rgba, picture.width, picture.height, box, facing, skin);
-                // A nose and a chin fix the camera; fewer, and the detector's points stand in.
-                // The same reading is made of the head's own profile, so the tip of the nose, the dips above and under it and the
-                // end of the chin are the same four places on the picture and on the head: laid one on the other, they say how
-                // large the head is in the picture and where. A vertex named for a chin is not where an edge says a chin ends.
+                // Nose and chin fix the camera (else the detector's points stand in). The head's own profile is read the same
+                // way, so nose tip, nasion, subnasale and chin match on both and give the head's scale and offset; a named
+                // vertex is not where an edge says a chin ends.
                 const marks = read.landmarks;
                 if (marks.nasion && marks.subnasale && marks.chinBottom) {
                     const cameraOn = (positions: Float32Array): FaceCamera => {
@@ -143,11 +137,10 @@ export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: 
                         const scale = dot / size;
                         return { scale, yaw: facing * 90, pitch: 0, roll: 0, offset: [qx - scale * mx, qy - scale * my], error: 0 };
                     };
-                    // No point of it is held to a vertex: the vertex named for a nose's tip is near where an edge says the tip is, not
-                    // at it, and held to it the nose is dragged. The line is what the skin is asked to follow.
+                    // No point is pinned to a vertex (that would drag the nose); the skin follows the line instead.
                     return { landmarks: {}, outline: read.line.filter((_, k) => k % 2 === 0), ...held, cameraOn };
                 }
-            } catch { /* no plain background to read an edge against: the detector's points, below */ }
+            } catch { /* no plain background: fall back to the detector's points */ }
         }
         return { landmarks: profileFromMesh(picture.mesh), ...held };
     });
@@ -155,7 +148,7 @@ export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: 
     const details: Record<string, number> = { ...shape.details };
     for (let round = 0; round < rounds; round++) {
         const fit = fitFace(data, shapePositions(data, { ...plain, details }), views, { regularize: options.regularize ?? 6e-4, groups: FACE_GROUPS });
-        // A step short of the whole: what a slider does to a face changes as the others move.
+        // Damped step: each slider's effect changes as the others move.
         for (const [name, by] of Object.entries(fit.details)) details[name] = Math.max(-1, Math.min(1, (details[name] ?? 0) + by * 0.8));
     }
     const out = refineFace(data, shapePositions(data, { ...plain, details }), views, { region: options.region, outline: options.outline, stiffness: options.stiffness });

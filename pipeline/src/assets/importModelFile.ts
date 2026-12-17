@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Importing one model file into a project: the meshes, the images it carries, the materials, the clips and the prefab that
- *        assembles them.
+ * @file  importModelFile.ts
+ * @brief Imports one model file into a project: meshes, images, materials, clips and the assembling prefab.
  *
- * The editor imports a model dropped into the project, and the Cocos importer imports the models a Cocos project uses; both ask for the
- * same thing, so the writing is here and each caller says only where the source is, where the products go and what to do just before
- * a file is written (the editor journals it for undo).
+ * Shared by the editor and the Cocos importer; a caller supplies only the source, the destination and a hook run
+ * before each write (the editor journals it for undo).
  */
 import { rebindStrayVertices } from './strayJoints';
 import { extractRootMotion } from './rootMotionExtract';
@@ -284,21 +283,16 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
         },
     );
 
-    // Before any product is made from the skin: a vertex left on a joint nothing moves would be a sliver in every one.
+    // Order matters: the triangle cap feeds every later step; the lightmap unwrap splits vertices, so clusters and
+    // LODs come after it; skin chunks come last because a chunk is a run of triangles in written order.
     warnings.push(...rebindStrayVertices(meshes, nodes, animations.map((a) => a.document)));
-    // First of all: the unwrap, the levels and every product below are made from what the budget leaves.
     warnings.push(...await capTriangles(meshes, maxTriangles));
-    // Before anything is written, because it splits vertices: every product below is built from the mesh data this leaves behind.
     if (lightmapUV) warnings.push(...applyLightmapUV(meshes));
-    // After the unwrap too: a hierarchy's indices name the vertices as they will be written. Before the levels, which a
-    // mesh drawn through its clusters has no use for.
     if (clusterLod) warnings.push(...await clusterMeshes(meshes));
-    // After it, because a level is a collapse of the mesh as it will be written.
     warnings.push(...await generateLods(meshes, { levels: lodLevels, minTriangles: lodMinTriangles }));
     if (characters) orderHairTriangles(meshes);
-    // Last of the geometry: a chunk is a run of the triangles in the order they are written. Every platform's bone budget;
-    // an export for a platform with a smaller one splits again (cookAssets).
-    // Standalone imports also work without a project manifest.
+    // Every platform's bone budget; an export for a smaller one splits again (cookAssets). A standalone import has no
+    // project manifest.
     const features = (await readManifest(projectRoot).catch(() => undefined))?.features;
     const skinning = features?.rendering?.skinning;
     warnings.push(...buildSkins(meshes, {
@@ -311,14 +305,14 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
     const { absDir, products, sourceUuid } = writer;
     if (!sourceUuid && isInsideRoot(root, absSource)) throw new Error(`Missing model source identity for ${projectRef(absSource)}`);
 
-    // What each image's sampler asked for, by product name — applied when its `.meta` is first minted and never after: the file's settings are the user's.
+    // Applied only when an image's `.meta` is first minted; after that the settings are the user's.
     const imageSettings = new Map<string, Record<string, unknown>>(
         [...importedImageSettings(meshes)].map(([file, { settings }]) => [file, { ...settings }]));
 
     const unitsPerMeter = features?.physics?.world3d?.unitsPerMeter ?? 100;
     const gi = await modelGIProducts(opts, writer, unitsPerMeter / Math.max(scale, 1e-6), dynamicGI, opts.onProduct);
-    // A file already in the project is left where it lies; one from outside comes WITH the model, at the same relative path. That is what
-    // keeps the copied .gltf pointing at its own .bin, so re-importing it still works.
+    // A dependency from outside the project is copied at the same relative path, so the copied .gltf still finds its
+    // .bin on reimport.
     const externalRefs = new Map<string, string>();
     const registered = new Map<string, string>();
     const external = (uri: string): string => externalRefs.get(uri) ?? uri;
@@ -339,8 +333,7 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
             externalRefs.set(uri, rel);
             continue;
         }
-        // A uri that reaches outside the model's own folder cannot keep its shape in the project: it lands beside the model, and the
-        // source's link to it stays broken — said out loud rather than silently rewritten.
+        // A uri outside the model's folder lands beside the model; the source's link stays broken and is reported, not rewritten.
         const { name, relative } = modelDependencyName(absDir, file);
         if (!relative) warnings.push(`${uri} came from outside the model's folder; the copy is beside it`);
         const rel = destDir ? `${destDir}/${name}` : name;
@@ -362,9 +355,8 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
         externalRefs.set(uri, rel);
     }
 
-    // A texture the model names whose file is not there is left off the material, and said: a reference that resolves to nothing fails to
-    // load every time the model is used, and the material is no better for it (a model exported from a tool that kept its own paths names a
-    // `.psd` the project never had).
+    // A missing texture file is dropped from the material with a warning: a dangling reference would fail to load on
+    // every use (e.g. a `.psd` path kept by the authoring tool).
     const lost = new Set(externalFiles.filter(uri => !externalRefs.has(uri)));
     if (lost.size > 0) {
         for (const mesh of meshes) {
@@ -401,10 +393,8 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
     for (const mesh of meshes) {
         const bytes = encodeImportedMesh(mesh);
         const levels = (mesh.lods ?? []).map(encodeGeneratedLod);
-        // Exporters can repeat a mesh definition for every placed grid cell. Distinct
-        // paths give identical geometry distinct GPU handles and prevent instancing.
-        // Compare the complete encoded geometry (UVs, skin/morph data and every LOD),
-        // not its name, bounds or vertex count. Per-instance bindings stay on the node.
+        // Exporters can repeat a mesh per grid cell; sharing identical encoded geometry (every LOD included) keeps
+        // instancing possible. Per-instance bindings stay on the node.
         const hash = createHash('sha256');
         for (const part of [bytes, ...levels]) {
             const length = Buffer.allocUnsafe(4);
@@ -420,9 +410,8 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
         const name = previous ?? mesh.name;
         geometryProducts.set(signature, name);
         meshNames.set(mesh, name);
-        // Keep old standalone references and UUIDs working when reimporting a model
-        // first imported before sharing was supported. New imports write only the
-        // canonical product; the prefab always references it, including its LODs.
+        // A duplicate is still written when its own product already exists, so existing references and UUIDs keep
+        // working; the prefab always references the canonical product.
         if (previous === undefined || await names.owns(`${mesh.name}.esmesh`)) {
             const file = mesh.name + '.esmesh';
             await write(file, bytes, `${mesh.vertexCount} vertices, ${mesh.triangleCount} triangles`, name => gi.bind(name, mesh));
@@ -459,9 +448,8 @@ export async function importModelFile(opts: ImportModelOptions): Promise<Importe
         const prefab = assembleModelPrefab(stem, meshes, { refs, nodes, scale, timeline: firstClip });
         prefabRef = await write(`${stem}.esprefab`, `${JSON.stringify(prefab, null, 2)}\n`,
             `${prefab.entities.length} entit${prefab.entities.length === 1 ? 'y' : 'ies'}`);
-        // A model is authored in metres; what it measures in this project depends on the project's units per metre (Project Settings →
-        // Physics → 3D: 100 unless set, 1 in a metre project). Under 8 cm in real terms, it is almost always a model whose Scale does not
-        // match the project — said, not guessed at: the scale is the user's, and this is where they find out they have one.
+        // Under 8 cm at the project's units per metre almost always means a Scale that does not match the project.
+        // Warn rather than correct: the scale is the user's.
         const extent = Math.max(...meshes.flatMap((m) => m.data.aabbMax.map((v, i) => v - (m.data.aabbMin[i] ?? 0))));
         const metres = (extent * scale) / unitsPerMeter;
         if (metres < 0.08 && scale !== unitsPerMeter) {

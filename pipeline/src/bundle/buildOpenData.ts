@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The project's open data context for Play and mini-game export.
+ * @file    buildOpenData.ts
+ * @brief   The project's open data context for Play and mini-game export.
  *
- * The context runs in its own host runtime, so the bundle cannot depend on
- * `esengine`. Play evaluates it against a stand-in host, while exporters keep
- * the syntax floor and script format the device expects.
- *
- * Pure Node (esbuild + fs/path), no Electron imports.
+ * The context runs in its own host runtime, so the bundle cannot depend on `esengine`.
  */
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -31,10 +28,8 @@ export interface BuildOpenDataResult {
 }
 
 /**
- * Bundle the context into the Play cache or beside the exported game.
- *
- * A project with no context directory is `ok` with a null path — most games have
- * none, and that is not a failure. Never throws.
+ * Bundle the context into the Play cache or beside the exported game. Never throws.
+ * A project with no context directory is `ok` with a null path.
  */
 export async function buildOpenDataContext(root: string, opts: {
   packagesDir: string;

@@ -1,27 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What a build target can render — and what it cannot.
+ * @file  targetSupport.ts
+ * @brief Engine subsystems, the content that uses them, and which a build target cannot render.
  *
- * The editor authors every subsystem the engine has; a target does not necessarily
- * compile all of them, and this is where that is declared.
- *
- * The native app has no gap left: the flags `native/CMakeLists.txt` sets bring in the
- * whole engine source list, and the three optional runtimes that ship as emscripten
- * side modules on the web (Box2D, the Spine runtime, the video decoder) are compiled
- * into the host binary instead — a device has no dynamic-linking story to have. The
- * table stays because that can change: turn a flag off, or add a subsystem that only
- * one platform can host, and the entry belongs here so the export can name it rather
- * than writing a package that is quietly missing half a scene.
- *
- * Without this, an export writes a package that is quietly missing half a
- * scene. This is the one declaration of that gap, so the export can name it
- * instead. `pipeline/tests/target-support.test.ts` reads the native CMakeLists
- * and fails when the two drift: flipping a flag there is what deletes an entry
- * here.
- *
- * Deliberately free of node imports — the electron export and the renderer's
- * build dialog both read it.
+ * The export names a gap instead of writing a package quietly missing half a scene. The native app
+ * currently has none; `pipeline/tests/target-support.test.ts` reads `native/CMakeLists.txt` and fails
+ * when the two drift. Free of node imports so the export and the build dialog both read it.
  */
 import { NATIVE_PLATFORMS, type ExportPlatform } from './platforms';
 import { someAuthoredComponent } from '../../../sdk/src/scene/authoredComponents';
@@ -32,20 +17,15 @@ export type Subsystem =
     | 'text' | 'tilemap' | 'terrain' | 'foliage' | 'groom' | 'worldgen' | 'water' | 'spline' | 'voxel' | 'rig2d' | 'importedScene' | 'skeletalAnimation' | 'characterShaders' | 'timeline' | 'fxBasic' | 'fxAtmosphere' | 'fxLighting' | 'fxAgx' | 'particles' | 'postprocess' | 'physics' | 'physics3d'
     | 'spine' | 'dragonbones' | 'video' | 'ai' | 'logic' | 'replication' | 'gameplay' | 'textureRecipe';
 
-/**
- * The authored vocabulary that puts a subsystem in use: a scene or prefab
- * carrying one of these components needs it at runtime. Scanning the serialized
- * content is what makes the warning specific — a project that never authors a
- * tilemap hears nothing about tilemaps.
- */
+/** The components that put a subsystem in use: a scene or prefab carrying one needs it at runtime. */
 export const SUBSYSTEM_COMPONENTS: Readonly<Record<Subsystem, readonly string[]>> = {
     text: ['Text', 'BitmapText'],
-    // No component: a package reaches it by shipping a texture that is a recipe (an .esimage), which the walk of what ships sees.
+    // No component: a shipped .esimage texture recipe puts it in use.
     textureRecipe: [],
     tilemap: ['Tilemap', 'TilemapLayer'],
     terrain: ['Terrain', 'GroundSkirt'],
     timeline: ['TimelinePlayer'],
-    // Effects are named by the volume that carries them, not by a component: see {@link POST_PROCESS_EFFECT_GROUP}.
+    // Effects are named inside a PostProcessVolume: see {@link POST_PROCESS_EFFECT_GROUP}.
     fxBasic: [],
     fxAtmosphere: ['Weather', 'TimeOfDay'],
     fxLighting: [],
@@ -59,7 +39,7 @@ export const SUBSYSTEM_COMPONENTS: Readonly<Record<Subsystem, readonly string[]>
     rig2d: ['Bone2D', 'IK2D', 'BoneConstraint2D'],
     importedScene: ['NodeVisibility', 'ParticleModelUnits'],
     skeletalAnimation: ['Animator', 'AnimatorRootMotion', 'GripPose', 'GripSurface', 'GripProfile', 'GripHolder'],
-    // Hair, Skin and Eye are shaders, not components: a character's materials are what name them (see SHADER_SUBSYSTEM).
+    // Hair, Skin and Eye are shaders, named by materials (see SHADER_SUBSYSTEM).
     characterShaders: [],
     particles: ['ParticleEmitter', 'ParticleForceField', 'ParticleCollider', 'EffectLifetime'],
     postprocess: ['PostProcessVolume'],
@@ -88,8 +68,8 @@ export const SUBSYSTEM_COMPONENTS: Readonly<Record<Subsystem, readonly string[]>
 };
 
 /**
- * Which group carries the shaders of each built-in post-process effect. A `PostProcessVolume` names its effects by `type`, so this
- * is the evidence a scene gives; an effect a script adds by code is reached by importing the group's subpath.
+ * Which group carries the shaders of each built-in post-process effect, keyed by the effect `type` a `PostProcessVolume` names.
+ * An effect added from code is reached by importing the group's subpath.
  */
 export const POST_PROCESS_EFFECT_GROUP: Readonly<Record<string, Subsystem>> = {
     blur: 'fxBasic', bloom: 'fxBasic', vignette: 'fxBasic', grayscale: 'fxBasic', colorGrade: 'fxBasic', highlightCompression: 'fxBasic',
@@ -105,15 +85,15 @@ export const POST_PROCESS_EFFECT_GROUP: Readonly<Record<string, Subsystem>> = {
 };
 
 /**
- * Which module carries each built-in shader that is not the core's. A material names its shader by `shader: 'builtin:<id>'`, so a project that authors one
- * uses the module that ships it — with no component in a scene to say so (a Water material on a plain mesh, a character's Hair).
+ * Which module carries each non-core built-in shader. A material naming `shader: 'builtin:<id>'` uses that module even with
+ * no component to say so (a Water material on a plain mesh).
  */
 export const SHADER_SUBSYSTEM: Readonly<Record<string, Subsystem>> = {
     'builtin:water': 'water', 'builtin:underwater': 'water', 'builtin:waterfall': 'water', 'builtin:terrain': 'terrain', 'builtin:terrain-layers': 'terrain', 'builtin:foliage': 'foliage', 'builtin:strands': 'groom', 'builtin:voxel-ground': 'voxel',
     'builtin:hair': 'characterShaders', 'builtin:skin': 'characterShaders', 'builtin:eye': 'characterShaders',
 };
 
-/** Human name, for a message someone packaging a game has to act on. */
+/** Human name, for packaging messages. */
 export const SUBSYSTEM_LABEL: Readonly<Record<Subsystem, string>> = {
     text: 'Text',
     textureRecipe: 'Texture recipes (pictures drawn on the device)',
@@ -148,10 +128,9 @@ export const SUBSYSTEM_LABEL: Readonly<Record<Subsystem, string>> = {
 };
 
 /**
- * What a package on a LEAN entry does to get this subsystem back: import the
- * named specifier, nothing (`base`), or take the whole entry (`whole-entry` —
- * no subpath installs it yet). Beside the components that put each subsystem in
- * use, so adding one cannot leave the packaging question unanswered.
+ * What a package on a lean entry does to get this subsystem: import the named
+ * specifier, nothing (`base`), or take the whole entry (`whole-entry`, when no
+ * subpath installs it).
  */
 export const SUBSYSTEM_INSTALL: Readonly<Record<Subsystem, string>> = {
     text: 'base',
@@ -204,17 +183,10 @@ export interface SubsystemGap {
     why: string;
 }
 
-/** What the native app cannot render — currently nothing. ONE list: iOS and Android
- *  compile the same `native/CMakeLists.txt`, so a flag flipped there opens or closes
- *  the gap on both. `pipeline/tests/target-support.test.ts` reads that file and fails
- *  when the two disagree. */
+/** What the native app cannot render. One list: every native target compiles the same `native/CMakeLists.txt`. */
 const NATIVE_GAPS: readonly SubsystemGap[] = [];
 
-/**
- * Per-target gaps. A platform absent from this table has none *known*: only the
- * native targets' feature set has been audited against the engine's, since they
- * are the ones that compile a subset.
- */
+/** Per-target gaps. Only the native targets, which compile a subset, have been audited. */
 const GAPS: Partial<Record<ExportPlatform, readonly SubsystemGap[]>> = Object.fromEntries(
     NATIVE_PLATFORMS.map((platform) => [platform, NATIVE_GAPS]),
 );
@@ -230,9 +202,8 @@ const COMPONENT_SUBSYSTEM: ReadonlyMap<string, Subsystem> = new Map(
 );
 
 /**
- * The `esengine/` module a component belongs to, or null for one the base engine
- * always carries. What the Add Component menu asks before offering a component a
- * project has refused — the same table the export refuses a build by.
+ * The `esengine/` module a component belongs to, or null for the base engine. The
+ * Add Component menu and the export both decide by it.
  */
 export function moduleOfComponent(name: string): string | null {
     const subsystem = COMPONENT_SUBSYSTEM.get(canonicalComponentType(name));
@@ -289,14 +260,12 @@ const MAX_NAMED_FILES = 3;
 
 /**
  * One warning per subsystem this target cannot render but the shipped content
- * uses, naming where it came from. `usage` maps a subsystem to the files that
- * authored it (project-relative).
+ * uses. `usage` maps a subsystem to the project-relative files that author it.
  */
 export function subsystemGapWarnings(
     platform: ExportPlatform,
     usage: ReadonlyMap<Subsystem, readonly string[]>,
-    /** The gaps to report; defaults to this platform's declared ones. Overridable so
-     *  the reporting can be exercised while no target actually has a gap. */
+    /** Overridable so the reporting can be tested while no target has a gap. */
     gaps: readonly SubsystemGap[] = targetGaps(platform),
 ): string[] {
     const warnings: string[] = [];

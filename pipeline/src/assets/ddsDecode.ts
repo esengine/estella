@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  ddsDecode.ts — a DDS image as RGBA8, so a model that ships DDS textures
- *        imports with images the rest of the pipeline takes.
+ * @file    ddsDecode.ts
+ * @brief   Level 0 of a DDS image as RGBA8, for models that ship DDS textures.
  *
- * Covers the block formats DCC exports and older engines write (BC1–BC5, as the
- * legacy FourCCs and as DX10 DXGI codes) and 32-bit uncompressed; level 0 only,
- * since the cook builds its own mip chain. BC5 is a two-channel normal map, so
- * its Z is rebuilt. BC6H/BC7 are refused by name rather than decoded wrong.
+ * BC1-BC5 (legacy FourCC or DX10) and 32-bit uncompressed; the cook builds its own mips.
+ * BC6H/BC7 are refused by name rather than decoded wrong.
  */
 
 export interface DecodedDds { width: number; height: number; rgba: Uint8Array; format: string }
@@ -35,7 +33,7 @@ function rgb565(c: number): [number, number, number] {
     return [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)];
 }
 
-/** The colour half of a BC1/BC2/BC3 block: four colours indexed per texel. */
+/** The colour half of a BC1/BC2/BC3 block. */
 function colorBlock(v: DataView, at: number, out: Uint8Array, x0: number, y0: number, w: number, h: number, bc1: boolean): void {
     const c0 = v.getUint16(at, true), c1 = v.getUint16(at + 2, true);
     const a = rgb565(c0), b = rgb565(c1);
@@ -56,7 +54,7 @@ function colorBlock(v: DataView, at: number, out: Uint8Array, x0: number, y0: nu
     }
 }
 
-/** A BC4 channel block (BC3's alpha, BC5's two channels): eight values interpolated from two. */
+/** A BC4 channel block, also BC3's alpha and each of BC5's two channels. */
 function channelBlock(v: DataView, at: number): Uint8Array {
     const a0 = v.getUint8(at), a1 = v.getUint8(at + 1);
     const values = [a0, a1];
@@ -98,7 +96,7 @@ function decodeBlocks(format: string, v: DataView, start: number, w: number, h: 
                 const r = channelBlock(v, at);
                 for (let i = 0; i < 16; i++) { put(i, 0, r[i]); put(i, 1, r[i]); put(i, 2, r[i]); put(i, 3, 255); }
             } else {
-                // BC5: a tangent-space normal's X and Y; Z is what makes it unit length.
+                // BC5 holds a tangent-space normal's X and Y; Z is rebuilt to unit length.
                 const r = channelBlock(v, at), g = channelBlock(v, at + 8);
                 for (let i = 0; i < 16; i++) {
                     const nx = r[i] / 127.5 - 1, ny = g[i] / 127.5 - 1;
@@ -111,7 +109,7 @@ function decodeBlocks(format: string, v: DataView, start: number, w: number, h: 
     return out;
 }
 
-/** Level 0 of a DDS as RGBA8, rows top to bottom as the file stores them. */
+/** Rows top to bottom as the file stores them. */
 export function decodeDds(bytes: Uint8Array): DecodedDds {
     if (!isDds(bytes)) throw new Error('not a DDS file');
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

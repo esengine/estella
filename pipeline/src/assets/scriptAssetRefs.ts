@@ -4,28 +4,16 @@
  * @file    scriptAssetRefs.ts
  * @brief   The assets a project's scripts name, so a package carries them.
  *
- * Reachability starts at the scenes, and a scene cannot reference what only code
- * names: `assets.loadTexture('assets/ui/coin.png')`, an `insert(Sprite, { texture: … })`
- * at run time. Culled, such an asset works in the editor, which serves the whole
- * project, and 404s only on a device. The scripts are read here for the string
- * literals they hold, the way a bundler finds a static `import()`:
- *
- *  - a literal that IS a shippable asset's path (or an `@uuid:` ref) ships it;
- *  - a template literal with a static head ending in `/`
- *    (`` `assets/sfx/${name}.wav` ``) ships the folder it names, the way a
- *    bundler's context module does — and says so, since a folder is a guess at
- *    which of its files the code will ask for.
- *
- * Text, not a parse: a path in a comment ships too, which costs a file; a path
- * the scan missed costs a broken build. Anything else — a path assembled from
- * pieces, a name from data — still needs `alwaysInclude` in asset-groups.json.
+ * Scenes cannot reference what only code names, and such an asset culled from a package 404s only on a device. A literal
+ * that is an asset's path or `@uuid:` ref ships it; a template head ending in `/` ships that folder. Text, not a parse:
+ * a path in a comment costs a file, a missed path a broken build. Assembled paths still need `alwaysInclude`.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const SCRIPT_EXT = /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/i;
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build']);
-/** Quoted strings and template heads; deliberately loose (see the file comment). */
+/** Quoted strings and template heads; deliberately loose. */
 const LITERAL = /'([^'\\\n]{3,})'|"([^"\\\n]{3,})"|`([^`\\$]*)(\$\{)?/g;
 const UUID_REF = /^@uuid:([0-9a-f-]{36})$/i;
 

@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    rigPicture.ts
- * @brief   Pictures of a 2D rig for whoever cannot watch it move: the pose with its bones, who owns each part, a bend test, and a clip as frames.
+ * @brief   Pictures of a 2D rig for whoever cannot watch it move: pose and bones, part ownership, a bend test, a clip as frames.
  *
- * @details Drawn on the CPU from the same skinning the shader does, triangle by triangle with the rig's picture, so a fault in the
- *          picture is a fault in the rig and not in a renderer. Text is not drawn here: each sheet says where its labels go and the
- *          caller writes them with whatever draws text where it runs.
- *
- *          A clip is shown the way an animator checks one: the frames side by side at one scale, then all of them over each other
- *          with the paths the hands and feet take and the ground under them, which is where a sliding foot or a pop shows.
+ * Drawn on the CPU with the shader's own skinning, so a fault in the picture is a fault in the rig, not a renderer. Text is
+ * not drawn here: each sheet lists its labels for the caller to draw.
  */
 import type { RigSource } from 'esengine/rig2d';
 import { bentPose, bindPose, boneTip, poseWorlds, sampleRigPose, skinRig, type Affine, type RigLocalPose, type RigTimeline } from './rigClip';
@@ -18,7 +14,7 @@ export interface RigBitmap { width: number; height: number; rgba: Uint8Array }
 export interface RigLabel { x: number; y: number; text: string; color: string; size: number }
 export interface RigSheet extends RigBitmap { labels: RigLabel[] }
 
-/** Distinct and readable on the grey ground: a bone's colour is its index into this, round again past the end. */
+/** A bone's colour is its index into this, wrapping. */
 const PALETTE = [
   [230, 80, 70], [70, 160, 235], [250, 190, 50], [90, 200, 110], [200, 100, 220], [60, 210, 200],
   [245, 130, 40], [150, 120, 240], [235, 100, 160], [170, 210, 70], [120, 160, 190], [220, 160, 120],
@@ -46,11 +42,11 @@ function blend(target: RigBitmap, x: number, y: number, r: number, g: number, b:
   target.rgba[at + 2] = target.rgba[at + 2]! + (b - target.rgba[at + 2]!) * k;
 }
 
-/** How rig space lands on a panel: x right, y up, scaled and moved. */
+/** Rig space to a panel: x right, y up, scaled and moved. */
 interface Frame { scale: number; ox: number; oy: number; px: number; py: number; w: number; h: number }
 const toScreen = (f: Frame, x: number, y: number): [number, number] => [f.px + f.ox + x * f.scale, f.py + f.oy - y * f.scale];
 
-/** A box holding every point, as [minX, minY, maxX, maxY] in rig space. */
+/** [minX, minY, maxX, maxY] in rig space. */
 type Bounds = [number, number, number, number];
 function grow(b: Bounds, x: number, y: number): void {
   if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
@@ -88,12 +84,12 @@ function drawParts(target: RigBitmap, rig: RigSource, tex: RigBitmap, skinned: F
         const w0 = ((x1 - cx) * (y2 - cy) - (x2 - cx) * (y1 - cy)) / area;
         const w1 = ((x2 - cx) * (y0 - cy) - (x0 - cx) * (y2 - cy)) / area;
         const w2 = 1 - w0 - w1;
-        // A hair of slack, so two triangles sharing an edge leave no crack between them.
+        // Slack, so triangles sharing an edge leave no crack.
         if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
         const u = part.rect.x + part.vertices[i0 * 2]! * w0 + part.vertices[i1 * 2]! * w1 + part.vertices[i2 * 2]! * w2;
         const v = part.rect.y + part.vertices[i0 * 2 + 1]! * w0 + part.vertices[i1 * 2 + 1]! * w1 + part.vertices[i2 * 2 + 1]! * w2;
         const tx = Math.min(tex.width - 1, Math.max(0, Math.floor(u))), ty = Math.min(tex.height - 1, Math.max(0, Math.floor(v)));
-        // Only what the part's own box holds: a grid cell's corner can reach a neighbour's paint.
+        // Clipped to the part's own box: a grid cell's corner can reach a neighbour's paint.
         if (tx < part.rect.x || ty < part.rect.y || tx >= part.rect.x + part.rect.w || ty >= part.rect.y + part.rect.h) continue;
         const at = (ty * tex.width + tx) * 4, a = tex.rgba[at + 3]! / 255;
         if (a <= 0) continue;
@@ -134,7 +130,7 @@ function drawBones(target: RigBitmap, rig: RigSource, worlds: readonly Affine[],
   });
 }
 
-/** The ground the character stands on (rig y 0) and where its origin is. */
+/** The ground line (rig y 0) and the origin. */
 function drawGround(target: RigBitmap, f: Frame): void {
   const [, gy] = toScreen(f, 0, 0), [ox] = toScreen(f, 0, 0);
   for (let x = Math.floor(f.px); x < f.px + f.w; x += 6) line(target, x, gy, Math.min(x + 3, f.px + f.w - 1), gy, [150, 150, 160], 1, 0.7);
@@ -156,13 +152,11 @@ const posed = (rig: RigSource, pose: RigLocalPose): { skinned: Float32Array[]; w
   return { worlds, skinned: skinRig(rig, worlds) };
 };
 
-/** A label in the top strip of a panel. */
 const title = (f: Frame, text: string): RigLabel => ({ x: f.px + 6, y: f.py + 13, text, color: '#d8d8de', size: 12 });
 
 /**
- * The rig as built: its pose with the bones over it, each part coloured by the bones it follows, and every joint bent 30 degrees,
- * alternating down each chain, then the other way: where a joint that opens, a weight that pulls the wrong part along or a part on the
- * wrong bone shows.
+ * The rig's pose with bones, each part coloured by the bones it follows, and every joint bent both ways (alternating down
+ * each chain): shows a joint that opens, a weight that pulls the wrong part, or a part on the wrong bone.
  */
 export function rigSheet(rig: RigSource, tex: RigBitmap, size = 300, bend = 30): RigSheet {
   const poses = [posed(rig, bindPose(rig)), posed(rig, bentPose(rig, bend)), posed(rig, bentPose(rig, -bend))];
@@ -181,7 +175,7 @@ export function rigSheet(rig: RigSource, tex: RigBitmap, size = 300, bend = 30):
     const m = poses[0]!.worlds[i]!, [x, y] = toScreen(frames[0]!, m[4], m[5]);
     labels.push({ x: x + 5, y: y - 4, text: b.name, color: hex(boneColor(i)), size: 10 });
   });
-  // A key under the panels: the colour of each bone, as the weight panel uses them.
+  // A key of bone colours under the panels.
   rig.bones.forEach((b, i) => {
     labels.push({ x: 8 + (i % 6) * (out.width / 6), y: size + 16 + Math.floor(i / 6) * 16, text: `■ ${b.name}`, color: hex(boneColor(i)), size: 11 });
   });
@@ -190,18 +184,18 @@ export function rigSheet(rig: RigSource, tex: RigBitmap, size = 300, bend = 30):
 
 export interface RigClipFrame {
   time: number;
-  /** The lowest point drawn, 0 being the ground; and which part it is on. */
+  /** The lowest point drawn, 0 being the ground. */
   low: number;
   lowPart?: string;
   tips: Record<string, [number, number]>;
 }
 
-/** A point on the edge of what a part draws, held as where it sits between three vertices, so it follows the skin as they do. */
+/** A point on a part's drawn edge, held barycentrically between three vertices so it follows the skin. */
 interface EdgePoint { part: number; a: number; b: number; c: number; wa: number; wb: number; wc: number }
 
 /**
- * Points round the outline of every part's drawing, a couple of pixels apart. The mesh is a grid of cells reaching past the drawing,
- * so its vertices say where the cells are, not where the boot ends: the lowest vertex sat a cell under the sole.
+ * Points round the outline of every part's drawing, a couple of pixels apart. The mesh grid reaches past the drawing, so
+ * its vertices do not mark where the drawing ends.
  */
 export function rigEdgePoints(rig: RigSource, tex: RigBitmap, threshold = 8): EdgePoint[] {
   const out: EdgePoint[] = [];
@@ -213,7 +207,7 @@ export function rigEdgePoints(rig: RigSource, tex: RigBitmap, threshold = 8): Ed
     for (const y of steps(h)) for (const x of steps(w)) {
       const px = rx + x, py = ry + y;
       if (!drawn(px, py) || (drawn(px - 1, py) && drawn(px + 1, py) && drawn(px, py - 1) && drawn(px, py + 1))) continue;
-      // On the pixel's outer edge, toward what is empty, which is where the drawing ends.
+      // On the pixel's outer edge, toward the empty side.
       const cx = x + 0.5 + (!drawn(px - 1, py) ? -0.49 : !drawn(px + 1, py) ? 0.49 : 0);
       const cy = y + 0.5 + (!drawn(px, py + 1) ? 0.49 : !drawn(px, py - 1) ? -0.49 : 0);
       for (let t = 0; t < part.triangles.length; t += 3) {
@@ -235,23 +229,22 @@ export function rigEdgePoints(rig: RigSource, tex: RigBitmap, threshold = 8): Ed
 export interface RigClipMeasure {
   frames: RigClipFrame[];
   /**
-   * By traced bone, while its tip is down on its lowest (within 3 px), measured over the longest such stretch: `speed`, px per second
-   * sideways (negative is backward), `wobble`, px it strays from moving at that one speed, and `share`, the part of the clip it is down.
-   * A foot planted in an idle has speed 0; in a walk played in place it moves back at the speed the game moves the character, steadily,
-   * so wobble near 0 is what a planted foot looks like either way.
+   * By traced bone, over the longest stretch its tip is down (within 3 px of lowest): `speed` px/s sideways, `wobble` px
+   * strayed from that speed, `share` of the clip down. In an in-place walk a planted foot moves back steadily, so wobble
+   * near 0 marks a planted foot either way.
    */
   planted: Record<string, { speed: number; wobble: number; share: number }>;
-  /** The most any bone's turn differs between the first frame and the clip's end, in degrees: a loop that does not close pops. */
+  /** Degrees: the most any bone's turn differs between the first frame and the end. A loop that does not close pops. */
   loopGap: number;
 }
 
-/** Times the clip is shown at: `count` even steps from 0, its end left out when it loops, as that frame is its first again. */
+/** `count` even steps from 0; a loop leaves out its end, which is its first frame again. */
 export function clipTimes(duration: number, count: number, loop: boolean): number[] {
   const n = Math.max(2, Math.min(24, Math.round(count)));
   return Array.from({ length: n }, (_, i) => (loop ? (duration * i) / n : (duration * i) / (n - 1)));
 }
 
-/** The leaf bones: hands, feet, the head's top, what a trace follows when none is named. */
+/** What a trace follows when none is named. */
 export const leafBones = (rig: RigSource): number[] => rig.bones.flatMap((_, i) => (rig.bones.some((b) => b.parent === i) ? [] : [i]));
 
 export function measureClip(rig: RigSource, timeline: RigTimeline, times: readonly number[], traced: readonly number[], tex?: RigBitmap): RigClipMeasure {
@@ -270,7 +263,7 @@ export function measureClip(rig: RigSource, timeline: RigTimeline, times: readon
     for (const b of traced) { const [x, y] = boneTip(rig, p.worlds, b); tips[rig.bones[b]!.name] = [r1(x / upp), r1(y / upp)]; }
     return { time: Math.round(time * 1000) / 1000, low: r1(low / upp), ...(lowPart ? { lowPart } : {}), tips };
   });
-  // Measured on a fine step of its own, not on the frames shown: eight frames are too few to tell a slide from a step.
+  // A fine step of its own: the frames shown are too few to tell a slide from a step.
   const loop = timeline.wrapMode === 'loop', n = 60;
   const fine = Array.from({ length: n }, (_, k) => {
     const time = loop ? (timeline.duration * k) / n : (timeline.duration * k) / (n - 1);
@@ -280,7 +273,7 @@ export function measureClip(rig: RigSource, timeline: RigTimeline, times: readon
   const planted: RigClipMeasure['planted'] = {};
   traced.forEach((b, j) => {
     const ys = fine.map((f) => f.tips[j]![1]), floor = Math.min(...ys), down = ys.map((y) => y - floor <= 3);
-    // The longest run of samples down, round the end of a loop and back to its start.
+    // The longest run down, wrapping round a loop.
     let best: number[] = [];
     for (let start = 0; start < n; start++) {
       if (!down[start] || (loop ? down[(start - 1 + n) % n] && down.some((d) => !d) : start > 0 && down[start - 1])) continue;
@@ -305,13 +298,12 @@ export function measureClip(rig: RigSource, timeline: RigTimeline, times: readon
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 
 /**
- * A clip as frames at one scale, in rows of up to six, and under them all the frames laid over each other, faint to strong in time
- * order, with the path each traced bone's tip takes and the ground line: what shows a foot that slides, a pop, or a motion with no weight.
+ * A clip as frames at one scale, then all frames overlaid faint to strong with each traced tip's path and the ground line:
+ * where a sliding foot, a pop, or a weightless motion shows.
  */
 export function clipSheet(rig: RigSource, tex: RigBitmap, timeline: RigTimeline, times: readonly number[], traced: readonly number[], cell = 170): RigSheet {
   const poses = times.map((t) => posed(rig, sampleRigPose(rig, timeline, t)));
   const bounds = boundsOf(rig, poses);
-  // Wider frames wrap sooner, so a sheet stays readable at any size.
   const perRow = Math.min(times.length, Math.max(2, Math.floor(1100 / cell))), rows = Math.ceil(times.length / perRow);
   const onionH = Math.round(cell * 2.2), width = cell * perRow;
   const out = canvas(width, cell * rows + onionH), labels: RigLabel[] = [];

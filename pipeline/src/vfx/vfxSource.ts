@@ -4,14 +4,9 @@
  * @file    vfxSource.ts
  * @brief   A visual effect as a model writes one: layers of particles, a light that flickers or flashes, in metres and seconds.
  *
- * @details What a scene uses is a prefab: a root with one child per layer carrying a ParticleEmitter, and a child with a Light.
- *          A game places or spawns it like any prefab, and the Details panel edits each emitter as ever. This is the other side:
- *          a description in words a VFX artist uses (life, speed, a colour over life as stops, additive or alpha), each checked
- *          before anything is written, where a field write would take a gradient of the wrong shape and fail only when the game
- *          ran. Reading a prefab back gives the description again, so a model changes one layer and writes the effect whole.
- *
- *          A light that flickers or flashes has no component of its own: its intensity is keyed on a timeline the root plays,
- *          so the same clip the Sequencer opens is what moves it.
+ * The description builds a prefab (a root, one ParticleEmitter child per layer, a Light child) and is checked before
+ * anything is written, where a raw field write would fail only at run time. A prefab reads back to the description. A
+ * flicker or pulse is the Light's own; a one-shot fade is keyed on a timeline clip the root plays.
  */
 
 import { VFX_SHEETS } from './vfxTextures';
@@ -28,14 +23,14 @@ const BLEND_NAMES = Object.fromEntries(Object.entries(BLENDS).map(([k, v]) => [v
 const EASINGS: Record<string, number> = { linear: 0, in: 1, out: 2, inOut: 3 };
 const EASING_NAMES = Object.fromEntries(Object.entries(EASINGS).map(([k, v]) => [v, k])) as Record<number, string>;
 
-/** Two numbers, a low and a high a value is picked between; one number is both. */
+/** A value picked between low and high; one number is both. */
 export type Range = number | [number, number];
-/** A colour as "#rrggbb" or "#rrggbbaa". */
+/** "#rrggbb" or "#rrggbbaa". */
 export type Hex = string;
 
 export interface VfxLayer {
   name: string;
-  /** Where it sits in the effect, metres. */
+  /** Metres. */
   at?: [number, number, number];
   /** Degrees about x, y and z: a cone or hemisphere opens along the layer's +y, so [90, 0, 0] points it along +z. */
   turn?: [number, number, number];
@@ -55,24 +50,23 @@ export interface VfxLayer {
   orbit?: number | [number, number, number];
   /** Metres a second straight away from the layer's centre, or toward it when negative: a ring that keeps widening, a vortex drawing in. */
   radial?: number;
-  /** Particles a second while it emits. */
+  /** Particles a second. */
   rate?: number;
-  /** [[seconds, count], ...] from when it starts: a burst is how a one-shot emits. */
+  /** [[seconds, count], ...] from when it starts: how a one-shot emits. */
   bursts?: [number, number][];
   /** Seconds it emits for; a loop repeats this. */
   duration?: number;
   loop?: boolean;
-  /** Seconds before it starts. */
+  /** Seconds. */
   delay?: number;
-  /** The most alive at once. */
   max?: number;
-  /** Seconds a particle lives. */
+  /** Seconds. */
   life: Range;
-  /** Metres a second it leaves at. */
+  /** Metres a second. */
   speed?: Range;
   /** Metres per second squared; a number is straight up (negative falls). */
   gravity?: number | [number, number, number];
-  /** How fast it slows, per second. */
+  /** Per second. */
   drag?: number;
   noise?: { strength: number; frequency?: number; scroll?: number; octaves?: number };
   /** Metres across when born and when it dies: [start, end], each a number or [low, high]; one number keeps it that size. */
@@ -80,8 +74,9 @@ export interface VfxLayer {
   sizeEase?: keyof typeof EASINGS;
   /** One colour, or [[t, "#rrggbbaa"], ...] over its life, t 0 to 1. Alpha 00 at both ends fades it in and out. */
   color: Hex | [number, Hex][];
-  /** Degrees it is turned when born, and degrees a second it spins. */
+  /** Degrees when born. */
   rotation?: Range;
+  /** Degrees a second. */
   spin?: Range;
   /** One the tool draws (glow, soft, smoke, spark, flame, ring) or a picture's project path. */
   texture?: string;
@@ -109,9 +104,9 @@ export interface VfxLight {
   intensity: number;
   /** Metres it reaches. */
   radius: number;
-  /** Flickers like a flame below its intensity: `amount` 0..1 of it, `speed` changes a second. The engine runs it, in the editor too. */
+  /** Flickers below its intensity: `amount` 0..1 of it, `speed` changes a second. The engine runs it, in the editor too. */
   flicker?: { amount: number; speed?: number; seed?: number };
-  /** Swells and dims smoothly below its intensity: `depth` 0..1 of it, `rate` swells a second. The engine runs it, in the editor too. */
+  /** Swells and dims below its intensity: `depth` 0..1 of it, `rate` swells a second. */
   pulse?: { depth: number; rate?: number };
   /** One-shot: falls from its intensity to 0 over this many seconds after `delay`. */
   fade?: number;
@@ -125,11 +120,11 @@ export interface VfxSpec {
   light?: VfxLight;
 }
 
-/** One entity of the prefab: what the desktop side writes, with textures named by what it must look up. */
+/** One prefab entity as the desktop side writes it. */
 export interface VfxEntity {
   name: string;
   components: { type: string; data: Record<string, unknown> }[];
-  /** The texture this entity's emitter names, as written: a built-in's name or a project path. */
+  /** As written: a built-in's name or a project path, still to be looked up. */
   texture?: string;
 }
 
@@ -138,27 +133,25 @@ export interface VfxBuild {
   children: VfxEntity[];
   /** Built-in textures the layers use, to be drawn once into the project. */
   textures: VfxTexture[];
-  /** The light's clip, when it flickers or fades. */
+  /** The light's clip, when it fades. */
   lightClip: Record<string, unknown> | null;
-  /** How long a one-shot lasts until its last particle and its light are gone, seconds; null for a loop. */
+  /** Seconds until a one-shot's last particle and light are gone; null for a loop. */
   lasts: number | null;
-  /** How far from the effect's origin anything reaches, metres. */
+  /** Metres from the origin anything reaches. */
   reach: number;
   notes: string[];
 }
 
-/** How a layer's quads are oriented: the engine's ParticleRenderMode. */
+/** The engine's ParticleRenderMode. */
 export const RENDERS = { billboard: 0, stretched: 1, horizontal: 2, vertical: 3 } as const;
 
-/** Orbital velocity as the engine takes it, degrees a second about the layer's own x, y and z. A bare number is about the shape's
- *  own axis: a circle lies in its x-y plane, so its axis is z; a cone, sphere or hemisphere opens along y. */
+/** A bare-number orbit is about the shape's own axis: z for a circle (it lies in x-y), y for the rest. */
 function orbitOf(l: VfxLayer): { x: number; y: number; z: number } {
   if (l.orbit === undefined) return { x: 0, y: 0, z: 0 };
   if (Array.isArray(l.orbit)) return { x: l.orbit[0], y: l.orbit[1], z: l.orbit[2] };
   return l.shape === 'circle' ? { x: 0, y: 0, z: l.orbit } : { x: 0, y: l.orbit, z: 0 };
 }
 
-/** The other way: a number when it turns about the shape's own axis alone. */
 function orbitRead(d: Record<string, any>): VfxLayer['orbit'] {
   const o = d.orbitalVelocity as { x?: number; y?: number; z?: number } | undefined;
   const x = o?.x ?? 0, y = o?.y ?? 0, z = o?.z ?? 0;
@@ -246,14 +239,14 @@ export function checkVfx(spec: VfxSpec): string[] {
   return out;
 }
 
-/** The description with every shorthand written out: a single size is the same at both ends of life. */
+/** Writes out the size shorthand: a single size is the same at both ends of life. */
 export function normalizeVfx(spec: VfxSpec): VfxSpec {
   if (!spec?.layers?.some((l) => isNum(l?.size))) return spec;
   return { ...spec, layers: spec.layers.map((l) => (isNum(l.size) ? { ...l, size: [l.size, l.size] as [Range, Range] } : l)) };
 }
 const sizes = (l: VfxLayer): [Range, Range] => (isNum(l.size) ? [l.size, l.size] : l.size);
 
-/** Degrees about x, then y, then z, as a quaternion: the order the Details panel applies them in. */
+/** Degrees applied about x, then y, then z: the Details panel's order. */
 function quat(turn: [number, number, number] | undefined): { w: number; x: number; y: number; z: number } {
   const [x, y, z] = (turn ?? [0, 0, 0]).map((d) => (d * DEG) / 2);
   const cx = Math.cos(x!), sx = Math.sin(x!), cy = Math.cos(y!), sy = Math.sin(y!), cz = Math.cos(z!), sz = Math.sin(z!);
@@ -274,7 +267,7 @@ function euler(q: { w: number; x: number; y: number; z: number } | undefined): [
   return [ex, ey, ez].map((v) => Math.round((v / DEG) * 100) / 100) as [number, number, number];
 }
 
-/** How far a layer's particles get from where they are born, metres: the effect's size, for framing and for the answer. */
+/** How far a layer's particles get from the effect's origin, metres. */
 function layerReach(l: VfxLayer): number {
   const life = hi(l.life), speed = l.speed === undefined ? 0 : Math.abs(hi(l.speed));
   const g = l.gravity === undefined ? 0 : isNum(l.gravity) ? Math.abs(l.gravity) : Math.hypot(...l.gravity);
@@ -288,10 +281,7 @@ function layerReach(l: VfxLayer): number {
   return at + from + Math.max(0, l.radial ?? 0) * life + travel + Math.min(fall, travel + fall) + size + (l.noise?.strength ?? 0) * 0.01;
 }
 
-/**
- * Where most of a layer's particles are, metres: a middle speed for a middle life, slowed by drag, with the end size. What a
- * view frames on: framed on the farthest spark, a fire is a dot.
- */
+/** Where most of a layer's particles are, metres. A view frames on this: framed on the farthest spark, a fire is a dot. */
 function layerBody(l: VfxLayer): { up: number; out: number } {
   const life = (lo(l.life) + hi(l.life)) / 2, speed = l.speed === undefined ? 0 : (Math.abs(lo(l.speed)) + Math.abs(hi(l.speed))) / 2;
   const drag = l.drag ?? 0, travel = (drag > 0 ? (speed * (1 - Math.exp(-drag * life))) / drag : speed * life) * 0.6;
@@ -304,19 +294,19 @@ function layerBody(l: VfxLayer): { up: number; out: number } {
   return { up: Math.max(0, at[1] + (opens ? travel : 0) + rise + size), out: Math.hypot(at[0], at[2]) + from + widens + (opens ? travel * 0.4 : travel) + size };
 }
 
-/** The box a view should hold: how high and how wide most of the effect is, metres. */
+/** How high and wide most of the effect is, metres: the box a view should hold. */
 export function vfxFrame(spec: VfxSpec): { height: number; width: number } {
   const bodies = spec.layers.map(layerBody);
   return { height: Math.max(0.3, ...bodies.map((b) => b.up)), width: Math.max(0.3, ...bodies.map((b) => b.out * 2)) };
 }
 
-/** A one-shot light's fall from 1 to 0, multiplied by its intensity. A flicker or a pulse is the Light's own, run by the engine. */
+/** A one-shot light's fall from 1 to 0, to be multiplied by its intensity. */
 function fadeKeys(L: VfxLight & { fade: number }): { keys: [number, number][]; duration: number } {
   const d = L.delay ?? 0;
   return { keys: [[0, d > 0 ? 0 : 1], ...(d > 0 ? [[d, 1] as [number, number]] : []), [d + L.fade * 0.15, 0.55], [d + L.fade, 0]], duration: d + L.fade };
 }
 
-/** The prefab a description makes, in world units, with what else has to be written beside it. Throws on one {@link checkVfx} refuses. */
+/** The prefab a description makes, in world units, with what must be written beside it. Throws where {@link checkVfx} refuses. */
 export function buildVfx(spec: VfxSpec): VfxBuild {
   const problems = checkVfx(spec);
   if (problems.length) throw new Error(problems.join('; '));
@@ -333,14 +323,13 @@ export function buildVfx(spec: VfxSpec): VfxBuild {
     const sheet = l.texture ? VFX_SHEETS[l.texture as VfxTexture] : undefined;
     const book = l.flipbook ?? (sheet ? { columns: sheet.columns, rows: sheet.rows, loop: sheet.loop, fps: sheet.fps ?? Math.round(((sheet.columns * sheet.rows) / ((lo(l.life) + hi(l.life)) / 2)) * 100) / 100 } : undefined);
     const burstTotal = (l.bursts ?? []).reduce((n, b) => n + b[1], 0);
-    // Enough for all a layer can have alive at once, with a little room, unless it is said.
     const max = l.max ?? Math.max(8, Math.ceil(rate * lifeMax * 1.2 + burstTotal));
     if (l.max !== undefined && rate * lifeMax > l.max) notes.push(`layer "${l.name}": ${rate} a second living up to ${lifeMax} s is ${Math.ceil(rate * lifeMax)} at once, over its max of ${l.max}: some are never born`);
     const data: Record<string, unknown> = {
       rate, duration: l.duration ?? (loop ? 5 : Math.max(0.05, ...(l.bursts ?? [[0, 0]]).map((b) => b[0] + 0.05))), looping: loop,
       startDelay: l.delay ?? 0, playOnStart: true, maxParticles: max, gpuSimulation: l.gpu ?? false,
       lifetimeMin: lo(l.life), lifetimeMax: hi(l.life),
-      // The engine's shapeAngle is the cone's whole opening; the description's `angle` is half of it, from the axis to the side.
+      // shapeAngle is the cone's whole opening; `angle` is the half-angle.
       shape: SHAPES[l.shape ?? 'cone'], shapeRadius: (l.radius ?? 0) * k, shapeAngle: (l.angle ?? 15) * 2,
       ...(l.box ? { shapeSize: vec(l.box) } : {}),
       speedMin: lo(l.speed ?? 0) * k, speedMax: hi(l.speed ?? 0) * k,
@@ -410,12 +399,12 @@ export function buildVfx(spec: VfxSpec): VfxBuild {
   );
   const reach = Math.max(...spec.layers.map(layerReach), L ? Math.hypot(...(L.at ?? [0, 0, 0])) : 0);
   const lastsRounded = lasts === null ? null : Math.round(lasts * 100) / 100;
-  // A one-shot removes itself once its last particle and its light are gone: a game that spawns one at every hit leaves nothing behind.
+  // A one-shot removes itself when done, so spawning one per hit leaves nothing behind.
   if (lastsRounded !== null) root.components.push({ type: 'EffectLifetime', data: { seconds: Math.round((lastsRounded + 0.1) * 100) / 100 } });
   return { root, children, textures: [...textures], lightClip, lasts: lastsRounded, reach: Math.round(reach * 100) / 100, notes };
 }
 
-/** A prefab entity as stored: what {@link describeVfx} reads. */
+/** A prefab entity as stored. */
 export interface StoredEntity { name: string; parent: string | null; components: { type: string; data: Record<string, unknown> }[] }
 
 const r2 = (v: number): number => Math.round(v * 1000) / 1000;
@@ -425,9 +414,8 @@ const range = (a: unknown, b: unknown, k = 1): Range => {
 };
 
 /**
- * The description a prefab is, as {@link buildVfx} reads one. `textureName` turns a texture ref back into what was written (a
- * built-in's name or a project path). A layer edited by hand keeps what the description can say; the rest of its emitter is
- * reported in `other` so nothing is silently dropped by writing it back.
+ * Reads a prefab back into the description {@link buildVfx} takes. `textureName` turns a texture ref back into what was
+ * written. Emitter fields the description cannot say are listed in `other`, so writing back drops nothing silently.
  */
 export function describeVfx(entities: readonly StoredEntity[], unit = 1, textureName: (ref: string) => string | undefined = () => undefined): { spec: VfxSpec; other: string[] } {
   const k = unit, other: string[] = [];
@@ -505,13 +493,13 @@ export function describeVfx(entities: readonly StoredEntity[], unit = 1, texture
   return { spec: { ...(unit !== 1 ? { unit } : {}), layers, ...(light ? { light } : {}) }, other };
 }
 
-/** Folds the light clip back into the description: whether it flickers or fades, and its full intensity. */
+/** Folds a light clip back into the description: a flicker or a fade, and the full intensity. */
 export function describeLightClip(light: VfxLight, clip: { duration?: number; wrapMode?: string; tracks?: unknown[] } | null): VfxLight {
   const keys = (clip?.tracks as { channels?: { property: string; keyframes: { time: number; value: number }[] }[] }[] | undefined)?.[0]?.channels?.find((c) => c.property === 'intensity')?.keyframes;
   if (!keys?.length) return light;
   const peak = Math.max(...keys.map((k) => k.value));
   if (clip?.wrapMode === 'loop') {
-    // The light's own intensity is what the flicker is round: the keys are random either side of it, so their middle is not.
+    // Flicker keys are random either side of the light's own intensity, so their middle is not it.
     const min = Math.min(...keys.map((k) => k.value)), base = light.intensity || (peak + min) / 2;
     return { ...light, flicker: { amount: r2(Math.max(peak - base, base - min) / (base || 1)), speed: Math.round((keys.length - 1) / (clip.duration || 2)) } };
   }

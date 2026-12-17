@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  bootScript.ts — a project's own start screen: its script, run before the
- *        engine with one variable, `boot`.
+ * @file    bootScript.ts
+ * @brief   A project's own start screen: its script, run before the engine with one variable, `boot`.
  *
  *        boot.onProgress(fn)  0..1, never backwards
  *        boot.onDone(fn)      the game's first frame is up
@@ -18,8 +18,7 @@ import { BOOT_SINK_GLOBAL, BOOT_STAGES, BOOT_TOTAL } from '../../../sdk/src/runt
 import { glContextAttributes } from '../../../sdk/src/runtime/packagedRuntime';
 import { BOOT_PROGRESS_EVENT, FIRST_FRAME_EVENT } from './splash';
 
-/** The project's script, or undefined when it has none. A script that does not
- *  parse fails the export: inlined, it would take the whole entry with it. */
+/** The project's script, or undefined. A script that does not parse fails the export: inlined, it would break the entry. */
 export async function readBootScript(root: string, file: string | undefined): Promise<string | undefined> {
   if (!file) return undefined;
   let source: string;
@@ -56,10 +55,8 @@ ${run(source, 'api')}
 const FETCH_SHARE = BOOT_STAGES.find((s) => s.id === 'engine')!.weight / BOOT_TOTAL;
 
 /**
- * The screen canvas and `present`. The entry takes the host's first canvas, which
- * is the display, so a canvas the script makes is an offscreen one and the display
- * is still free for the engine's WebGL2 context, asked for with the engine's own
- * attributes. Every GL object made here is gone by `done`.
+ * The screen canvas and `present`. The host's first canvas is the display, so this one is offscreen and the
+ * display stays free for the engine's WebGL2 context. Every GL object made here is released by `done`.
  */
 function presentSource(host: string): string {
   return `
@@ -119,9 +116,8 @@ release = function () {
 }
 
 /**
- * For a mini-game entry: the sink the runtime reports to, and the script, run
- * from the entry's first line. Leaves `__boot` in scope. `host` is null where the
- * engine must make the display's context itself, and there is no `present`.
+ * For a mini-game entry: the sink the runtime reports to, and the script, run from the entry's first line.
+ * Leaves `__boot` in scope. `host` is null where the engine makes the display's context itself (no `present`).
  */
 export function miniGameBootScript(source: string, host: string | null): string {
   return `var __boot = (function (global) {

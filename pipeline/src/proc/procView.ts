@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  procView.ts — a rules graph's parts seen from above: a plan, coloured as they will be, lighter the higher they
- *        stand, so a layout can be read without a scene. +x is right and +z (south) is down, with grid lines a round
- *        number of the source's units apart and the darker pair through 0.
+ * @file    procView.ts
+ * @brief   A rules graph's parts as a plan from above, coloured as they will be and lighter the higher they stand.
+ *
+ * +x is right and +z (south) is down; grid lines are a round number of source units apart, the darker pair through 0.
  */
 import { qRotate, type Item, type Part, type Plot, type ProcResult } from './procEval';
 
@@ -11,7 +12,7 @@ export interface ProcPlan { width: number; height: number; rgba: Uint8Array; gri
 
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 
-/** The corners of a part's footprint from above, as a convex outline. */
+/** A part's footprint from above, as a convex outline. */
 function footprint(p: Part): [number, number][] {
     const pts: [number, number][] = [];
     for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) {
@@ -26,15 +27,11 @@ function footprint(p: Part): [number, number][] {
     return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
 
-/**
- * Draws the parts of @p result from above. `region` (centre and size, the source's units) looks at part of it; by default
- * the whole of what stands. `size` is pixels along the longer side.
- */
+/** `region` (centre and size, source units) defaults to everything that stands; `size` is pixels along the longer side. */
 export function renderProcPlan(result: ProcResult, options: { size?: number; region?: { at: [number, number]; size: [number, number] } | null } = {}): ProcPlan {
     return renderProcItems(result.groups.flatMap((g) => g.parts), options);
 }
 
-/** The corners of a plot on the ground. */
 function plotCorners(p: Plot): [number, number][] {
     const c = Math.cos(p.yaw * Math.PI / 180), s = Math.sin(p.yaw * Math.PI / 180);
     return [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([a, b]) => {
@@ -43,10 +40,7 @@ function plotCorners(p: Plot): [number, number][] {
     });
 }
 
-/**
- * Draws plots and parts from above: parts filled as {@link renderProcPlan} does, plots as outlines over them (blue), so a
- * node that only cuts ground shows what it cut. What an editor previews of one node.
- */
+/** Parts filled as {@link renderProcPlan} does, plots as blue outlines over them, so a node that only cuts ground shows its cuts. */
 export function renderProcItems(items: readonly Item[], options: { size?: number; region?: { at: [number, number]; size: [number, number] } | null } = {}): ProcPlan {
     const parts = items.filter((it): it is Part => it.kind === 'part');
     const plots = items.filter((it): it is Plot => it.kind === 'plot');
@@ -68,7 +62,7 @@ export function renderProcItems(items: readonly Item[], options: { size?: number
     const rgba = new Uint8Array(width * height * 4);
     for (let i = 0; i < width * height; i++) { rgba[i * 4] = 236; rgba[i * 4 + 1] = 232; rgba[i * 4 + 2] = 222; rgba[i * 4 + 3] = 255; }
 
-    // grid: a round number of units, about eight lines across
+    // About eight grid lines across, a round number of units apart.
     const raw = region.size[0] / 8, mag = 10 ** Math.floor(Math.log10(raw));
     const grid = [1, 2, 5, 10].map((m) => m * mag).find((g) => g >= raw) ?? raw;
     const line = (px: number, horizontal: boolean, dark: boolean): void => {
@@ -83,7 +77,7 @@ export function renderProcItems(items: readonly Item[], options: { size?: number
     for (let g = Math.ceil(x0 / grid) * grid; g <= x0 + region.size[0]; g += grid) line(Math.round((g - x0) * scale), false, Math.abs(g) < grid / 2);
     for (let g = Math.ceil(z0 / grid) * grid; g <= z0 + region.size[1]; g += grid) line(Math.round((g - z0) * scale), true, Math.abs(g) < grid / 2);
 
-    // lower parts first, so what stands higher covers them; the higher a top, the lighter
+    // Lower parts first, so higher ones cover them.
     const tops = parts.map((p) => p.y + p.sy / 2);
     const lo = Math.min(...tops, 0), hi = Math.max(...tops, 1);
     const order = parts.map((_, i) => i).sort((a, b) => tops[a]! - tops[b]!);
@@ -109,12 +103,12 @@ export function renderProcItems(items: readonly Item[], options: { size?: number
                     const f = edge && to - from > 3 ? 0.7 : 1;
                     rgba[i] = col[0]! * f; rgba[i + 1] = col[1]! * f; rgba[i + 2] = col[2]! * f;
                 }
-                // a part too thin to fill a pixel still shows as one
+                // A part too thin to fill a pixel still shows as one.
                 if (to < from && from < width) { const i = (y * width + from) * 4; rgba[i] = col[0]!; rgba[i + 1] = col[1]!; rgba[i + 2] = col[2]!; }
             }
         }
     }
-    // plots last, as outlines, so what a cutting node made reads over what stands
+    // Plots last, so a cutting node's output reads over what stands.
     const dot = (x: number, y: number): void => {
         if (x < 0 || y < 0 || x >= width || y >= height) return;
         const i = (y * width + x) * 4;

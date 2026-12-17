@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** A stylised head, drawn around the bridge of the nose. The eyelids, eye paint,
- * lashes and lips follow the same curved facial surface as the controls change. */
+/**
+ * @file  portrait.ts
+ * @brief A stylised head, drawn around the bridge of the nose. The eyelids, eye paint, lashes and lips follow the same
+ *        curved facial surface as the controls change.
+ */
 import { MAX_FACES } from './modelOps';
 import { add, faceArea, faceNormal, normalize, scale, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 import { clamp01 } from '../../../sdk/src/math/scalar';

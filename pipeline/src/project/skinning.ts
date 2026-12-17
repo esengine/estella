@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  skinning.ts — the project's skinning settings (Project Settings > Rendering > Skinning).
+ * @file  skinning.ts
+ * @brief The project's skinning settings: bone budgets, influence limit, weight precision and the skin cache.
  *
- *        How many bones one draw of a skinned mesh may carry, for every platform and per platform; how many joints
- *        one vertex may be moved by; and whether skin weights keep 16 bits. A model's own import settings override the
- *        last two; the export takes the bone budget of the platform it builds for.
+ * A model's import settings override the influence limit and weight precision.
  */
 import { MESH_MAX_BONES } from '../../../sdk/src/asset/meshFormat';
 import { MIN_BONES_PER_CHUNK, SKIN_INFLUENCES } from '../../../sdk/src/asset/skinChunks';
@@ -17,10 +16,7 @@ export { isDefaultSkinCache };
 export interface SkinningConfig {
     /** Bones one draw of a skinned mesh may carry, for every platform: at most 256 (16KB of matrices, WebGL2's block). */
     maxBonesPerSection?: number;
-    /**
-     * The same budget for a platform, or for a group of them: `mobile` is Android, iOS and the mini-game hosts, `desktop`
-     * the desktop app; a platform's own id outranks its group.
-     */
+    /** The budget per platform id or group (`mobile`, `desktop`); a platform's own id outranks its group. */
     platformMaxBones?: Record<string, number>;
     /** Joints one vertex may be moved by, 1..4; 0 or absent keeps every one the mesh has (up to four). */
     boneInfluenceLimit?: number;
@@ -34,7 +30,7 @@ export interface SkinningConfig {
     skinCacheMaxMegabytes?: number;
 }
 
-/** The platforms the `mobile` group covers: what runs on a phone's GPU. */
+/** The platforms the `mobile` group covers. */
 const MOBILE: ReadonlySet<string> = new Set(['android', 'ios', 'wechat', 'douyin', 'kuaishou', 'bilibili', 'quickgame', 'alipay', 'huawei', 'playable']);
 
 const clampBones = (n: unknown): number | undefined =>

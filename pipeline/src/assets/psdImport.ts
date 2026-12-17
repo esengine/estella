@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What a `.psd` becomes: one PNG per layer and the prefab that puts them
- *        back where the artist had them.
- *
- *        PSD is a closed format with thirty years of features behind it, so the
- *        parsing is ag-psd's and what happens here is only the translation — the
- *        same division the FBX import draws. The products are ordinary project
- *        files: nothing downstream learns what a PSD is.
+ * @file    psdImport.ts
+ * @brief   Turns a `.psd` (parsed by ag-psd) into one PNG per layer and a prefab that reassembles them.
  */
 import { createHash } from 'node:crypto';
 import { PNG } from 'pngjs';
@@ -19,10 +14,8 @@ import {
 } from 'esengine';
 
 /**
- * ag-psd reaches for a canvas to hand back layer pixels; `useImageData` makes that
- * a plain `{data,width,height}`, so an allocator is all it needs — no canvas
- * library, in a pipeline with no DOM. `createCanvas` stays a thrower rather than a
- * stub, so a path that truly wants one is loud instead of quietly empty.
+ * With `useImageData` ag-psd only needs an allocator, not a canvas library.
+ * `createCanvas` throws rather than stubs, so a path that truly wants one is loud.
  */
 initializeCanvas(
     () => { throw new Error('the PSD import decodes to image data and has no canvas'); },
@@ -32,7 +25,6 @@ initializeCanvas(
     }) as unknown as ImageData,
 );
 
-/** One layer's pixels, named for the file they will be written to. */
 export interface PsdLayerImage {
     /** `<stem>_<layer>` plus `.png`, unique within the import. */
     file: string;
@@ -42,7 +34,6 @@ export interface PsdLayerImage {
 export interface PsdImportResult {
     /** Every layer image to write, bottom of the stack first. */
     images: PsdLayerImage[];
-    /** The assembly — where each image sits and in what order it draws. */
     prefab: PrefabData;
     /** What the document says that the products cannot carry. Never dropped. */
     warnings: string[];
@@ -56,17 +47,13 @@ function entity(id: string, name: string, parent: string | null,
 }
 
 /**
- * Read `bytes` and produce what a project can hold.
- *
- * `stem` names the products and the prefab. `refPrefix` is what a texture ref has
- * to be prefixed with to resolve from the project root — the images are written
- * beside the prefab, so it is the destination folder.
+ * `stem` names the products and the prefab. `refPrefix` resolves a texture ref from
+ * the project root: the destination folder, since images sit beside the prefab.
  */
 export function importPsd(bytes: Uint8Array, stem: string, refPrefix = '', context: PsdLayerContext = {}): PsdImportResult {
     const psd = readPsd(bytes, {
         useImageData: true,
-        // The flattened composite and the thumbnail are pictures of the result;
-        // what this import wants is the parts. Skipping them is most of the read.
+        // Skipping the flattened composite and thumbnail is most of the read.
         skipCompositeImageData: true,
         skipThumbnail: true,
     });
@@ -80,9 +67,8 @@ export function importPsd(bytes: Uint8Array, stem: string, refPrefix = '', conte
                         [{ type: 'Transform', data: { position: { x: 0, y: 0, z: 0 } } }], true);
     entities.push(root);
 
-    // Sprite.order is a signed byte, so a stack taller than that cannot be
-    // expressed and the top layers would all pin to the same value — said out
-    // loud, because the picture would be subtly wrong rather than obviously so.
+    // Sprite.order is a signed byte: a taller stack pins its top layers to one value,
+    // which is subtly wrong, so it is warned about.
     if (leaves > 128) {
         warnings.push(`${leaves} layers: only the lowest 128 keep a distinct draw order `
             + '(Sprite.order is -128..127) — merge layers in Photoshop, or split the document');
@@ -93,9 +79,8 @@ export function importPsd(bytes: Uint8Array, stem: string, refPrefix = '', conte
         const { entityId: id, parent } = record;
         const name = layer.name ?? id;
         const holder = byId.get(parent)!;
-        // A group's own rectangle is its contents' union and moves when they do,
-        // so it carries no offset of its own — its children are already placed in
-        // document space. An identity Transform keeps that true.
+        // A group's rectangle is its contents' union; children are already placed in
+        // document space, so the group gets an identity Transform.
         if (layer.children !== undefined) {
             holder.children.push(id);
             const group = entity(id, name, parent,
@@ -107,9 +92,8 @@ export function importPsd(bytes: Uint8Array, stem: string, refPrefix = '', conte
         }
 
         if (!image) {
-            // An adjustment or effect layer has no pixels of its own. It is not a
-            // failure and not a sprite; naming it is how the artist learns which
-            // part of the document did not come across.
+            // An adjustment or effect layer has no pixels; the warning tells the artist
+            // which part of the document did not come across.
             warnings.push(`"${name}" has no pixels of its own (an adjustment, effect or empty layer) — not imported`);
             continue;
         }
@@ -125,9 +109,8 @@ export function importPsd(bytes: Uint8Array, stem: string, refPrefix = '', conte
         Buffer.from(data.data.buffer, data.data.byteOffset, data.data.byteLength).copy(png.data);
         images.push({ file, bytes: new Uint8Array(PNG.sync.write(png)) });
 
-        // PSD measures from the top-left with Y down; the engine's Y is up and a
-        // sprite is placed by its centre. So the document's centre becomes the
-        // prefab's origin and the layer's own centre is offset from it.
+        // PSD is top-left with Y down; the engine is Y up and places sprites by centre.
+        // The document's centre becomes the prefab origin.
         holder.children.push(id);
         entities.push(entity(id, name, parent, [
             { type: 'Transform', data: { position: {
@@ -138,10 +121,8 @@ export function importPsd(bytes: Uint8Array, stem: string, refPrefix = '', conte
             { type: 'Sprite', data: {
                 texture: `${refPrefix}${file}`,
                 size: { x: w, y: h },
-                // Opacity is the layer's, and a Sprite spends it in the tint's alpha.
                 color: { r: 1, g: 1, b: 1, a: layer.opacity ?? 1 },
-                // The one field that makes a stack a stack. Bottom-to-top is the
-                // order the file stores layers in, so the index IS the answer.
+                // The file stores layers bottom-to-top, so the index is the draw order.
                 order: Math.min(127, depth),
             } },
         ], layer.hidden !== true));
@@ -154,7 +135,6 @@ export function importPsd(bytes: Uint8Array, stem: string, refPrefix = '', conte
     };
 }
 
-/** The extensions this import claims. */
 export const PSD_EXTENSIONS = ['.psd', '.psb'];
 
 export function isPsdSource(file: string): boolean {

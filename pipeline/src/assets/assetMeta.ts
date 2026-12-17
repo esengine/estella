@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The ONE `.meta` minter. Every path that turns a plain file into a
- *        registered asset — the import door, the create door, and the scan's
- *        orphan-adoption pass — mints through here, so the uuid/version/type/
- *        importer shape can never diverge between doors.
+ * @file  assetMeta.ts
+ * @brief The one `.meta` minter: import, create and orphan adoption all mint here, so the shape cannot diverge.
  *
- *        The file→type vocabulary is single-sourced in `tools/assetMetaTable.js`,
- *        shared verbatim with the CLI `tools/asset-meta.js`, so the two mint
- *        doors can never disagree on a file's `.meta` type.
+ * The file→type table lives in `tools/assetMetaTable.js`, shared with the CLI `tools/asset-meta.js`.
  */
 import { writeFile, open } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -28,7 +24,6 @@ export function metaTypeFor(file: string): string | null {
   return metaTypeForExt(file);
 }
 
-/** The first @p bytes of a file as text, or '' if it can't be read. */
 async function readHead(absFile: string, bytes: number): Promise<string> {
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
@@ -44,12 +39,9 @@ async function readHead(absFile: string, bytes: number): Promise<string> {
 }
 
 /**
- * The meta `type` for a file ON DISK — the door every minter should use. The
- * name answers for almost everything; for the extensions it cannot type
- * ({@link needsContentType}) the file's own header does. Spine's JSON skeleton
- * is the case: it is a plain `.json`, so a name-only door left it unregistered
- * and its component slot had nothing to offer — which is the whole of "my Spine
- * 2.1 skeleton cannot be assigned".
+ * The meta `type` for a file on disk, which every minter should use. For extensions the name cannot type
+ * ({@link needsContentType}) the file's header does: a Spine JSON skeleton is a plain `.json`, and a name-only
+ * check leaves it unregistered and unassignable.
  */
 export async function metaTypeForFile(absFile: string): Promise<string | null> {
   const byName = metaTypeForExt(absFile);
@@ -57,9 +49,8 @@ export async function metaTypeForFile(absFile: string): Promise<string | null> {
   return metaTypeForContent(absFile, await readHead(absFile, CONTENT_SNIFF_BYTES));
 }
 
-/** A fresh `.meta` document for an asset of `type`. `importer` overrides the
- *  type's defaults — what an importing SOURCE asked for (a glTF sampler's filter
- *  and wrap), which is only ever the initial value; the file owns it after that. */
+/** `importer` overrides the type's defaults with what an importing source asked for (a glTF sampler's filter and
+ *  wrap). It is only the initial value; the file owns it after that. */
 export function mintMeta(type: string, importer?: Record<string, unknown>): Record<string, unknown> {
   return {
     uuid: randomUUID(), version: META_VERSION, type,
@@ -68,9 +59,9 @@ export function mintMeta(type: string, importer?: Record<string, unknown>): Reco
 }
 
 /**
- * What a colour lookup table's image needs, or null for any other image: a strip of N slices of N by N, so N squared wide and N high
- * (1024 by 32 for 32, the size the LUT effects read). It is data and not a picture: compressing it, mipping it or decoding it as
- * sRGB colour changes what it answers, and nothing about the image says so. A stranger's 1024 by 32 sprite strip is the price of knowing.
+ * The importer a colour lookup table's image needs (a strip N squared wide and N high, 1024 by 32 for the LUT effects),
+ * or null. It is data: compressing, mipping or decoding it as sRGB changes what it answers. A sprite strip of the same
+ * size is misread too, which is the price of detecting it by size.
  */
 export async function lutStripImporter(absFile: string): Promise<Record<string, unknown> | null> {
   if (!absFile.toLowerCase().endsWith('.png')) return null;
@@ -102,11 +93,7 @@ export async function wideImageImporter(absFile: string): Promise<Record<string,
   }
 }
 
-/**
- * Adopt an orphan: mint `<absFile>.meta` iff the file has none and it resolves
- * to a known asset type. Returns what happened, so callers can count adoptions /
- * skip unknowns without re-deriving the checks.
- */
+/** Mints `<absFile>.meta` iff the file has none and resolves to a known asset type. */
 export async function adoptOrphan(absFile: string,
                                   importer?: Record<string, unknown>): Promise<'adopted' | 'has-meta' | 'unknown-type'> {
   if (existsSync(absFile + META_EXT)) return 'has-meta';
@@ -114,8 +101,7 @@ export async function adoptOrphan(absFile: string,
   if (!type) return 'unknown-type';
   // What the file's own shape says comes first, and what an importing source asked for over it.
   if (type === 'texture') importer = { ...(await lutStripImporter(absFile) ?? await wideImageImporter(absFile) ?? {}), ...importer };
-  // Exclusive: the file's creator may have written its sidecar since the check, and
-  // the uuid it handed out is the one refs point at.
+  // Exclusive: the file's creator may have written its sidecar since the check, and refs point at that uuid.
   try {
     await writeFile(absFile + META_EXT, JSON.stringify(mintMeta(type, importer), null, 2) + '\n',
                     { encoding: 'utf8', flag: 'wx' });
@@ -147,10 +133,8 @@ export async function importSourceOf(absFile: string): Promise<string | null> {
 }
 
 /**
- * Says in `<absProduct>.meta` which asset an import made it from: `source`, that asset's uuid, so a model's
- * sub-assets stay under the model. The Content Browser
- * folds a product under its source by it, and a re-import that rewrites the product keeps it. Written only where it
- * changes, so a re-import of an unchanged model touches no `.meta`.
+ * Records the source asset's uuid as `source` in `<absProduct>.meta`; the Content Browser folds a product under its
+ * source by it. Written only where it changes, so re-importing an unchanged model touches no `.meta`.
  */
 export async function recordImportSource(absProduct: string, sourceUuid: string): Promise<void> {
   let meta: Record<string, unknown> | null;

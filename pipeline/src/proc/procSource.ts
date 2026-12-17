@@ -1,22 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  procSource.ts — a place laid out by rules: what a `.esproc` holds.
+ * @file    procSource.ts
+ * @brief   A place laid out by rules: what a `.esproc` holds.
  *
- *        A town drawn block by block is a thousand numbers nobody can change at once; a script that draws it is code nobody
- *        can look into. A rules graph is the middle: nodes, each one operation (cut a plot into a grid, keep the plots a
- *        test passes, stand a box on each plot, lift what is left to its top), wired output to input. Change one number
- *        upstream and everything downstream is laid out again. Plots are the plan (rectangles on the ground, with their
- *        own numbers and tags); parts are what stands (shapes with a size, a colour and a turn). A node that works on plots
- *        passes parts through untouched, so a chain can build a hall from the ground up: a terrace, the plot lifted to its
- *        top and drawn in, the body, lifted again, the eaves.
- *
- *        Lengths are the source's own units (metres when `unit` is 100 in a scene of 100 units to the metre); the scene's
- *        units are reached by multiplying by `unit` when the graph is put in a scene. Angles are degrees, turning +x toward
- *        -z about the upright axis (the turn a yaw quaternion makes). +z is south.
+ * Nodes, each one operation, wired output to input. Plots are the plan (rectangles on the ground with numbers and tags);
+ * parts are what stands. Lengths are the source's own units, times `unit` in the scene. Angles are degrees, turning +x
+ * toward -z about the upright axis; +z is south.
  */
 
-/** The file a rules graph is saved as. */
 export const PROC_SOURCE_EXT = '.esproc';
 
 /** A number, or a sum worked out per plot: `"=w * 0.4"`, `"=if(row > 3, 12, 6)"`. */
@@ -25,11 +17,11 @@ export type Num = number | string;
 export type MeshName = 'cube' | 'cylinder' | 'cone' | 'sphere' | 'capsule';
 export const MESH_NAMES: readonly MeshName[] = ['cube', 'cylinder', 'cone', 'sphere', 'capsule'];
 
-/** Every node: its id, its operation, what feeds it, and where it sits in an editor. */
 export interface ProcNodeBase {
     id?: string;
     op: string;
-    /** The node whose output this one works on; left out, the node before it (in a component, first, its plot "in"); null, nothing (an editor's unwired node, which does not run). */
+    /** The node whose output this one works on. Left out: the node before it (first in a component: its plot "in").
+     *  Null: an editor's unwired node, which does not run. */
     input?: string | null;
     /** Several inputs, for `merge` and `output`. */
     inputs?: string[];
@@ -37,10 +29,9 @@ export interface ProcNodeBase {
     where?: Num;
     /** Only plots carrying this tag are worked on. */
     tag?: string;
-    /** Where the node is drawn in a graph editor. */
+    /** Canvas position in a graph editor. */
     x?: number;
     y?: number;
-    /** A note for whoever reads the graph. */
     note?: string;
     [field: string]: unknown;
 }
@@ -65,19 +56,18 @@ export interface ProcSource {
     /** Seed for every rand() in the graph. */
     seed?: number;
     /**
-     * What each `surface` a part names is drawn with: a material (its normal and roughness), the texture in its base slot,
-     * and how many of the source's units one repeat of the texture covers. A part's own colour still tints it, so one grey
-     * tile texture serves a grey roof and a green-glazed one.
+     * What each `surface` a part names is drawn with. A part's own colour still tints it, so one grey tile texture serves
+     * a grey roof and a green-glazed one.
      */
     surfaces?: Record<string, ProcSurface>;
     /**
-     * The plants a `plant` node stands, by name: a model and its cheaper ones (model_write's `tree` step at detail 2, 1 and 0),
-     * drawn shared and each choosing its detail by how far off it is, as a land's plants are. `near` and `reach` are lengths.
+     * The plants a `plant` node stands, by name: a model and its cheaper levels, drawn shared and choosing detail by
+     * distance as a land's plants do.
      */
     plants?: Record<string, ProcPlant>;
     /**
-     * The models a `model` node stands, by name: a mesh made elsewhere (model_write) with its material and texture, each one its
-     * own entity in the scene. For the few large things a place is built round (a floating island, a crag, a wreck), not a crowd.
+     * The models a `model` node stands, by name, each its own entity in the scene: for the few large things a place is
+     * built round (a crag, a wreck), not a crowd.
      */
     models?: Record<string, ProcModel>;
     /** Names every sum may read: numbers, or lists of numbers (a colour [r, g, b], 0..1). */
@@ -87,16 +77,14 @@ export interface ProcSource {
     note?: string;
 }
 
-/** How a surface is drawn: project paths (or @uuid refs) to its material and texture, and its repeat in the source's units. */
+/** Project paths (or @uuid refs) to a material and texture; `tile` is one texture repeat in the source's units. */
 export interface ProcSurface { material?: string; texture?: string; tile?: number }
 
-/** A model a graph stands: its mesh, and the material and texture it is drawn with; it casts shadows unless told not to. */
 export interface ProcModel { mesh: string; material?: string; texture?: string; shadows?: boolean }
 
-/** A plant a graph stands: its mesh, its cheaper meshes nearest first, the material and texture they share, whole to `near` and drawn to `reach`. */
+/** `lods` are cheaper meshes nearest first; whole to `near` and drawn to `reach`, both lengths. */
 export interface ProcPlant { mesh: string; lods?: string[]; far?: string; farTexture?: string; farMaterial?: string; material?: string; texture?: string; near?: number; reach?: number; shadows?: boolean }
 
-/** A source that cannot be built: what is wrong and where. */
 export class ProcBuildError extends Error {
     constructor(message: string, readonly node: string | null = null, readonly op: string | null = null, options?: { cause?: unknown }) {
         super(message, options);
@@ -105,19 +93,18 @@ export class ProcBuildError extends Error {
 }
 
 interface OpSpec {
-    /** What it does, one line: the tool text is built from these. */
+    /** One line; the tool text is built from these. */
     help: string;
     /** Fields it reads besides the common ones; anything else is an error. */
     fields: readonly string[];
-    /** It takes no input (a source of plots). */
+    /** Takes no input (a source of plots). */
     source?: boolean;
-    /** It takes `inputs` instead of `input`. */
+    /** Takes `inputs` instead of `input`. */
     many?: boolean;
 }
 
 const COMMON = ['id', 'op', 'input', 'inputs', 'where', 'tag', 'x', 'y', 'note'];
 
-/** Every operation, what it reads, and one line on what it does. */
 export const PROC_OPS: Record<string, OpSpec> = {
     rect: { source: true, fields: ['at', 'size', 'yaw', 'set', 'tags'], help: 'rect(at [x, z], size [w, d], yaw?, set?, tags?): one plot' },
     plots: { source: true, fields: ['items'], help: 'plots(items [{ at, size, yaw?, set?, tags? }]): plots listed by hand' },
@@ -149,7 +136,6 @@ export const PROC_OPS: Record<string, OpSpec> = {
     output: { many: true, fields: [], help: 'output(inputs [...]): the parts the graph is; each input becomes its own group in the scene' },
 };
 
-/** One line per operation, for the tool text. */
 export const PROC_OPS_TEXT = Object.entries(PROC_OPS).map(([, s]) => s.help).join('; ');
 
 const isParam = (v: unknown): boolean => typeof v === 'number' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'number'));

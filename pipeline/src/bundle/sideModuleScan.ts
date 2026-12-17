@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  sideModuleScan.ts — which optional modules the content a package ships
- *        can ask for. Every rule here is the export-time half of a runtime
- *        gate, and calls the runtime's own predicate where one exists.
+ * @file    sideModuleScan.ts
+ * @brief   Which optional wasm modules the content a package ships can ask for.
+ *
+ * Each rule is the export-time half of a runtime gate and calls the runtime's own predicate where one exists.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +19,7 @@ import {
 export type { SpineVersion };
 export { SIDE_MODULES, spineModuleId };
 
-/** The module that reads a KTX2 — named once, because two things ask about it. */
+/** The module that reads a KTX2. */
 const BASIS = 'basis';
 
 /** Build targets for the require()-based side modules in build/wasm/wechat. */
@@ -48,22 +49,15 @@ export interface CookEntryLike {
 }
 
 export interface SideModuleScanInput {
-  /** Solver usage collected from the documents the cook staged. */
   physicsUsage: PhysicsUsage;
-  /** Entries the cook staged, naming what the package physically carries. */
   cookEntries: readonly CookEntryLike[];
   /** Absolute dir `cookEntries[].path` resolve against. */
   stagedDir: string;
-  /**
-   * Module ids the project forced in (`features.modules` → `include`), from
-   * `forcedSideModules`. A module only a script reaches leaves no trace for this
-   * scan either, so the project's word is the evidence.
-   */
+  /** Module ids the project forced in, from `forcedSideModules`: a module only a script reaches leaves no trace here. */
   forced?: readonly string[];
-  /** The project's 3D backend: which module answers for the 3D world. Absent ⇒ Jolt. */
+  /** Absent means Jolt. */
   physics3dBackend?: Physics3DBackend;
-  /** What the project said per module, from `moduleChoices` — read here for the
-   *  Spine runtimes (`esengine/spine@<version>`, see resolveSpineRuntimes). */
+  /** From `moduleChoices`; read here for the Spine runtimes (`esengine/spine@<version>`). */
   choices?: Readonly<Record<string, ModuleChoice>>;
 }
 
@@ -71,30 +65,24 @@ export interface SideModuleScanInput {
 export interface SpineRuntimeDecision {
   version: SpineVersion;
   ships: boolean;
-  /** `detected`: a shipped skeleton was exported from it. `included`/`excluded`:
-   *  the project said so. `unused`: nothing needs it and nothing asked. */
+  /** `detected`: a shipped skeleton was exported from it. `included`/`excluded`: the project said so.
+   *  `unused`: nothing needs it and nothing asked. */
   why: 'detected' | 'included' | 'excluded' | 'unused';
-  /** The shipped skeletons exported from it (authored paths). */
+  /** Authored paths. */
   skeletons: readonly string[];
 }
 
-/** The Spine runtimes a package carries, decided once for every target. */
 export interface SpineRuntimePlan {
   versions: readonly SpineVersion[];
   decisions: readonly SpineRuntimeDecision[];
-  /** Runtimes the project excluded that shipped skeletons need: the export fails,
-   *  since the alternative is a package whose skeletons silently do not play. */
+  /** Runtimes the project excluded that shipped skeletons need; the export fails rather than ship silent skeletons. */
   refused: ReadonlyArray<{ version: SpineVersion; skeletons: readonly string[] }>;
 }
 
 /**
- * Which Spine runtimes a package carries: the ones its skeletons were exported
- * from, plus what the project included, minus what it excluded. Every target
- * asks this one function — web and playable side modules, a mini-game's
- * per-version wasm, Android's per-release libraries — so a runtime cannot ship on
- * one and be missing on another. Detection reads the skeleton files themselves;
- * `include` is for skeletons only code loads (a path built at run time, content
- * fetched later), `exclude` for one detection collected that never plays.
+ * Which Spine runtimes a package carries: those its skeletons were exported from, plus what the project
+ * included, minus what it excluded. Every target asks this one function, so a runtime cannot ship on one and be
+ * missing on another. `include` is for skeletons only code loads.
  */
 export function resolveSpineRuntimes(
   skeletons: ReadonlyMap<string, readonly string[]>,
@@ -119,7 +107,6 @@ export function resolveSpineRuntimes(
   return { versions: decisions.filter((d) => d.ships).map((d) => d.version), decisions, refused };
 }
 
-/** A refused runtime, said the way the other module refusals are. */
 export function spineRefusalMessage(r: { version: string; skeletons: readonly string[] }): string {
   const named = r.skeletons.slice(0, 3).join(', ') + (r.skeletons.length > 3 ? `, and ${r.skeletons.length - 3} more` : '');
   return `${spineChoiceKey(r.version)} is excluded in Project Settings, and this build ships `
@@ -127,7 +114,6 @@ export function spineRefusalMessage(r: { version: string; skeletons: readonly st
     + `(${named}). Set it to Auto or Include, or export those skeletons from a runtime the package carries.`;
 }
 
-/** What a package carries, with the Spine part spelled out. */
 export interface SideModulePlan {
   ids: Set<SideModuleId>;
   spine: SpineRuntimePlan;
@@ -195,30 +181,21 @@ function tryRead3xVersion(data: Uint8Array): SpineVersion | null {
 }
 
 /**
- * The union of optional modules any shipped document can ask for. A dynamically
- * switched scene and a prefab spawned from script both have to find their module
- * present, so this is a union over everything the package carries, not over the
- * entry scene.
+ * The union of optional modules any shipped document can ask for, not just the entry scene's: a scene switched
+ * to later and a prefab spawned from script must find their modules too.
  */
 export async function scanSideModuleIds(input: SideModuleScanInput): Promise<Set<SideModuleId>> {
   return (await planSideModules(input)).ids;
 }
 
-/** {@link scanSideModuleIds}, with the Spine decision and its evidence: what an
- *  export reports, and refuses on. */
+/** {@link scanSideModuleIds}, with the Spine decision and its evidence for the export to report and refuse on. */
 export async function planSideModules(input: SideModuleScanInput): Promise<SideModulePlan> {
   const ids = new Set<SideModuleId>();
 
-  // The project's own declaration counts as a use: a game that spawns bodies from
-  // script has none in any document, and shipping the flag without the binary
-  // fails at the first spawn instead of at build time.
   for (const id of input.forced ?? []) ids.add(id as SideModuleId);
   if (input.physicsUsage.physics2d) ids.add('physics');
-  // Never implied by the 2D flag — that declares the solver 2D scenes use, and
-  // this is a different module.
   if (input.physicsUsage.physics3d) ids.add('physics3d');
-  // The 3D world is one module whichever solver runs it; the project's backend
-  // picks the artifact, so a PhysX project never carries Jolt and the reverse.
+  // The backend picks the artifact, so a PhysX project never carries Jolt and the reverse.
   if (ids.delete('physics3d')) ids.add(physics3dModuleId(input.physics3dBackend));
 
   for (const e of input.cookEntries) {
@@ -236,26 +213,22 @@ export async function planSideModules(input: SideModuleScanInput): Promise<SideM
 }
 
 /**
- * The Spine runtime one skeleton file was exported from, read from its bytes —
- * null for an atlas, an unreadable file, or a version no runtime reads. `named`
- * is the path whose extension says which format it is (a cooked copy may carry
- * a `.bin` suffix). Shared with the settings page, so it attributes skeletons
- * to runtimes exactly as the export does.
+ * The Spine runtime one skeleton file was exported from, read from its bytes; null for an atlas, an unreadable
+ * file, or an unknown version. `named` is the path whose extension gives the format (a cooked copy may end in
+ * `.bin`). The settings page reads it too, so both attribute skeletons alike.
  */
 export async function spineSkeletonVersion(file: string, named: string = file): Promise<SpineVersion | null> {
   const ext = path.extname(named).toLowerCase();
   try {
     if (ext === '.skel') return detectSpineVersion(new Uint8Array(await readFile(file)));
     if (ext === '.json') return detectSpineVersionJson(await readFile(file, 'utf8'));
-  } catch { /* unreadable — cookAssets already warned */ }
+  } catch { /* unreadable; cookAssets already warned */ }
   return null;
 }
 
 /**
- * Each staged skeleton by the Spine runtime it was exported for, read from the
- * file itself (paths are the authored ones). The web carries a side module per
- * version; a native host links ONE runtime, so this is also what an export holds
- * a native template against.
+ * Each staged skeleton (authored path) by the Spine runtime it was exported for. A native host links one runtime,
+ * so an export also checks a native template against this.
  */
 export async function scanSpineSkeletons(
   cookEntries: readonly CookEntryLike[], stagedDir: string,
@@ -273,9 +246,8 @@ export async function scanSpineSkeletons(
 }
 
 /**
- * A `cp` filter over the engine's wasm dir keeping only the side modules in
- * `needed`. Anything that is not a known side-module artifact ships untouched:
- * the only files this can prove unnecessary are the ones the scan answered for.
+ * A `cp` filter over the engine's wasm dir keeping only the side modules in `needed`. Anything that is not a
+ * known side-module artifact ships untouched.
  */
 export function shipsSideModule(needed: readonly string[]): (src: string) => boolean {
   const keep = new Set(needed);
@@ -295,9 +267,8 @@ export function shipsSideModule(needed: readonly string[]): (src: string) => boo
 }
 
 /**
- * The artifact base names `ids` resolve to. An id with no entry in the engine's
- * table is reported rather than skipped: a module the scan asks for and the
- * package does not carry is a 404 the moment the content needs it.
+ * The artifact base names `ids` resolve to. An unknown id is reported rather than skipped: a missing module is a
+ * 404 the moment the content needs it.
  */
 export function sideModuleFiles(
   ids: Iterable<SideModuleId>,
@@ -313,10 +284,8 @@ export function sideModuleFiles(
 }
 
 /**
- * What a package pays to READ a KTX2 here: the transcoder's bytes, or undefined
- * where the wasm dir has none to weigh. The cook asks whether the art it is
- * about to encode could ever be worth that much — compressing cannot save more
- * than the art weighs, and one KTX2 obliges the package to carry this.
+ * The transcoder's bytes a package carries once it ships any KTX2, or undefined when the wasm dir has none. The
+ * cook compares it with what compressing the art could save.
  */
 export function textureDecoderBytes(wasmDir: string): number | undefined {
   const descriptor = SIDE_MODULES[BASIS as keyof typeof SIDE_MODULES];

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  cookCache.ts — an encode the cook already did, read back instead of redone.
+ * @file  cookCache.ts
+ * @brief An encode the cook already did, read back instead of redone.
  *
- * Texture encoding is the cook's dearest step (seconds per large texture), and
- * its output depends only on the source bytes, the settings and the encoder.
- * So the output is kept under `.esengine/cache/cook/`, named by a hash of those,
- * and a later export of unchanged art costs a file read.
+ * An encode depends only on the source bytes, the settings and the encoder, so its output is kept under
+ * `.esengine/cache/cook/`, named by a hash of those.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -46,11 +45,7 @@ export async function cookCacheHitAt(file: string): Promise<Uint8Array | null> {
     return existsSync(file) ? await readFile(file) : null;
 }
 
-/**
- * The bytes `produce` makes for the inputs @p file was named by, from the cache
- * when an earlier cook made them. A cache that cannot be written is only slower,
- * never wrong.
- */
+/** A cache that cannot be written is only slower, never wrong. */
 export async function cookCachedAt(
     file: string, produce: () => Promise<Uint8Array>,
 ): Promise<{ bytes: Uint8Array; hit: boolean }> {

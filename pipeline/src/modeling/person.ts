@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  person.ts — the `person` step: a real person's body from the MakeHuman template, standing in an A-pose.
+ * @file  person.ts
+ * @brief The `person` step: a real person's body from the MakeHuman template, standing in an A-pose.
  *
- *        The body is a few numbers (sex, age, build, origin, and the face's sliders), on a mesh every person shares.
- *        It carries the tags a humanoid's skin does, so clothes are made from its surface and hair grows from its
- *        scalp the same way, and its bones have the names a humanoid's have, so a clip made for one moves the other.
- *        The data is MakeHuman's own, read where it is installed.
+ * A few numbers (sex, age, build, origin, face sliders) on a mesh every person shares. It carries a humanoid's tags and bone
+ * names, so clothes, hair and clips made for one fit the other. The data is MakeHuman's own, read where it is installed.
  */
 import { MakeHumanData, findMakeHumanData } from '../people/makehumanData';
 import { personJoints, shapePositions, type PersonShape } from '../people/personShape';

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  faceModel.ts — the face-landmark detector's model file on this machine: where it is kept, and fetched when it is not.
+ * @file  faceModel.ts
+ * @brief Locates or fetches the MediaPipe Face Landmarker model file on this machine.
  *
- *        The detector is MediaPipe's Face Landmarker (the @mediapipe/tasks-vision package). Its model is neither in that
- *        package nor in this repository. tools/face-landmarks.mjs keeps the same file in the same place by the same digest.
+ * The model ships in neither @mediapipe/tasks-vision nor this repository. tools/face-landmarks.mjs uses the same path and digest.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 export const FACE_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 export const FACE_MODEL_SHA256 = '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff';
 
-/** Where the model file is kept on this machine when nothing names another place. */
+/** The default cache path of the model file. */
 export function faceModelCache(): string {
     const base = process.platform === 'win32' ? process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
         : process.platform === 'darwin' ? join(homedir(), 'Library', 'Caches')

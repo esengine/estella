@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  soundFontLibrary.ts — the SoundFonts a person can be asked to fetch, and the one place on a machine they are kept.
+ * @file    soundFontLibrary.ts
+ * @brief   The SoundFonts a person can be asked to fetch, and the one machine-wide store they are kept in.
  *
- * The engine ships no recordings of instruments: a bank of them is tens of megabytes, and whose they are is the
- * project's to answer for. So a piece that wants a real piano has had to wait for someone to find a SoundFont and
- * put it in the project. This is the short list of ones that were read here, with what each holds, whose it is and
- * under what terms, pinned to one exact file: its address at a commit, its size and its SHA-256. A file that is not
- * that file is refused, so a moved or altered address costs a failed download and never another bank.
- *
- * Nothing here downloads unasked. {@link soundFontLibraryStatus} touches no network and says what fetching would
- * bring, which is what is put in front of the person; {@link fetchSoundFont} is called once they have said yes.
- *
- * A fetched bank is kept outside every project, once for the machine. A project takes out of it the instruments it
- * plays, as recordings (soundFont.ts), and holds those and no more.
+ * The engine ships no instrument recordings (too large, and licensing is the project's call). Each listed bank is pinned
+ * to an address at a commit, a size and a SHA-256, so a changed address costs a failed download, never another bank.
+ * Nothing downloads unasked; a project lifts the instruments it plays out of the store.
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -22,22 +15,20 @@ import { estellaDataDir } from '../../../build-tools/utils/nativeTemplate.js';
 import { saveVerified } from '../fs/verifiedDownload';
 
 export interface LibraryFont {
-    /** What it is asked for by. */
     id: string;
     name: string;
     version: string;
     author: string;
     licence: string;
-    /** The page a person reads about it on, which is what a credit names. */
+    /** The page a credit names. */
     source: string;
-    /** The file itself, at an address that cannot come to mean another file. */
+    /** An address that cannot come to mean another file. */
     url: string;
     file: string;
     bytes: number;
     sha256: string;
-    /** What is in it, for whoever is choosing. */
     holds: string;
-    /** What its own licence says a game's author should know. */
+    /** What its licence says a game's author should know. */
     caution?: string;
 }
 
@@ -58,9 +49,8 @@ export const SOUNDFONT_LIBRARY: readonly LibraryFont[] = [
     },
 ];
 
-/** A folder or address that holds the files by name, in place of where each is pinned. For tests and a machine with no network. */
+/** A folder or URL holding the files by name, replacing the pinned addresses (tests, offline machines). */
 export const SOUNDFONTS_BASE_ENV = 'ESTELLA_SOUNDFONTS_BASE';
-/** Where fetched SoundFonts are kept. */
 export const SOUNDFONTS_STORE_ENV = 'ESTELLA_SOUNDFONTS_DIR';
 const MARKER = '.estella-soundfont.json';
 
@@ -78,7 +68,7 @@ export function libraryFont(id: string, library: readonly LibraryFont[] = SOUNDF
 
 const dirOf = (font: LibraryFont, store: string): string => path.join(store, font.id, font.version);
 
-/** Where @p id is on this machine, or null: there, whole, and the file this engine pins. Looks only at the disk. */
+/** The path of @p id when present, whole and the pinned file; null otherwise. Looks only at the disk. */
 export function soundFontFile(id: string, options: Where = {}): string | null {
     const font = libraryFont(id, options.library);
     const dir = dirOf(font, options.store ?? soundFontStoreDir());
@@ -101,13 +91,13 @@ export interface LibraryFontStatus {
     megabytes: number;
     holds: string;
     caution?: string;
-    /** Whether it is on this machine already, so that nothing need be fetched. */
+    /** Already on this machine. */
     here: boolean;
 }
 
 const megabytes = (bytes: number): number => Math.round(bytes / 1e5) / 10;
 
-/** Every SoundFont of the library, and whether each is here. Touches no network. */
+/** Touches no network. */
 export function soundFontLibraryStatus(options: Where = {}): LibraryFontStatus[] {
     return (options.library ?? SOUNDFONT_LIBRARY).map((f) => ({
         font: f.id, name: f.name, version: f.version, author: f.author, licence: f.licence, source: f.source, megabytes: megabytes(f.bytes), holds: f.holds,
@@ -133,10 +123,7 @@ async function open(font: LibraryFont, env: NodeJS.ProcessEnv, fetchImpl: typeof
     return { ok: true, stream: res.body as unknown as AsyncIterable<Uint8Array> };
 }
 
-/**
- * Fetch @p id, checked against its pin, into the store. One that is here already is answered without a fetch. Never
- * throws for a failed download: that is a message.
- */
+/** Fetches @p id into the store, checked against its pin; one already here is not fetched. A failed download is a message, not a throw. */
 export async function fetchSoundFont(id: string, options: Where & {
     env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; onProgress?: (p: { font: string; received: number; total: number }) => void;
 } = {}): Promise<FetchSoundFontResult> {

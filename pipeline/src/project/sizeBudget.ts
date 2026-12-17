@@ -1,50 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What a packaging target's size limit is, and what it measures.
+ * @file  sizeBudget.ts
+ * @brief Packaging targets' size limits: how much, what they count, and where the number comes from.
  *
- *        A shipped game is refused by a store, a mini-game host or an ad network
- *        for being too big far more often than for being wrong, and every target
- *        counts differently: WeChat caps the MAIN package and, separately, the
- *        sum of every subpackage; an ad network caps the one FILE it takes an
- *        upload of. So a limit is not a number — it is a number, WHAT it counts,
- *        and WHERE it comes from, and all three travel together.
- *
- *        This vocabulary was already here, but it lived on one branch: the
- *        playable export carried `maxBytes` + `limitNote` per ad network and
- *        wrote its own warning sentence, while WeChat's 4MB main package — the
- *        harder limit, on the platform this engine targets first — had nothing.
- *        The shape that worked for one network is the shape every target gets.
- *
- *        A budget is DATA, so it rides the same profile a vendor/network already
- *        supplies (`MiniGameExportProfile`, `PlayableAdProfile`): adding a target
- *        with a limit of its own stays one profile object, not a branch. Nothing
- *        here reads the filesystem or React — the export measures, the build
- *        dialog renders, and the tests check the arithmetic, all off this file.
- *
- *        Deliberately absent: a made-up limit for targets that have none. The web
- *        and the desktop shell impose no cap, so they get an empty list and the
- *        project may declare its own budget — an invented "recommended" ceiling
- *        would be a number a developer then designs around, sourced from us.
+ * Profiles (`MiniGameExportProfile`, `PlayableAdProfile`) carry their own budgets as data. Targets
+ * with no cap (web, desktop) get none rather than an invented one; the project may declare its own.
  */
 import type { ExportPlatform } from './platforms';
 
-/**
- * What a limit counts. The distinction is the whole point: 30MB of art behind a
- * lazy subpackage breaks a WeChat main-package limit not at all, and breaks an
- * ad network's single-file limit completely.
- */
+/** What a limit counts: art behind a lazy subpackage misses a main-package limit but hits a single-file one. */
 export type BudgetScope =
-    /** Bytes needed before the game can be played at all: the host page, the
-     *  engine runtime, the scripts, and the assets in `local` groups. What a
-     *  mini-game calls the main package. */
+    /** Bytes needed before play: host page, engine, scripts and `local` asset groups (a mini-game's main package). */
     | 'initial'
-    /** Every byte inside the package — `initial` plus lazily-loaded subpackages.
-     *  Excludes `remote` groups, which are downloaded from a CDN and are not part
-     *  of what the host stores. */
+    /** Every byte inside the package, `initial` plus subpackages; excludes CDN-served `remote` groups. */
     | 'total'
-    /** The single file that gets uploaded: an ad network's index.html or archive,
-     *  a store's .apk. */
+    /** The single uploaded file: an ad network's index.html or archive, a store's .apk. */
     | 'deliverable'
     /** The largest one subpackage, for a host that caps each on its own. */
     | 'eachSubpackage';
@@ -53,27 +24,15 @@ export type BudgetScope =
 export interface SizeBudget {
     readonly scope: BudgetScope;
     readonly maxBytes: number;
-    /**
-     * Where the number comes from, quoted verbatim wherever the limit is
-     * reported — so a developer checks it against the platform's current docs
-     * rather than trusting us. Left in the platform's own words (English) on
-     * purpose: it cites an external rule, and a translation is a paraphrase of
-     * someone else's contract.
-     */
+    /** Where the number comes from, quoted verbatim wherever the limit is reported,
+     *  in the platform's own words so it can be checked against its docs. */
     readonly note: string;
 }
 
-/** Bytes per binary megabyte — the unit every platform states its cap in. */
+/** Binary megabyte, the unit platforms state caps in. */
 const MB = 1024 * 1024;
 
-/**
- * The limits a built-in target imposes, before any profile or project override.
- *
- * Only limits we can cite. `wechat` is here rather than on the WeChat profile
- * because it is the platform's rule, not the export's — a project-authored
- * mini-game profile for another vendor declares its own (see
- * {@link resolveSizeBudgets}).
- */
+/** The citable limits a built-in target imposes, before any profile or project override. */
 export function builtinSizeBudgets(platform: ExportPlatform): readonly SizeBudget[] {
     if (platform === 'wechat') return WECHAT_BUDGETS;
     if (platform === 'douyin') return DOUYIN_BUDGETS;
@@ -86,9 +45,8 @@ export function builtinSizeBudgets(platform: ExportPlatform): readonly SizeBudge
 }
 
 /**
- * Douyin's total is lower than WeChat's: a package that fits WeChat can be 10MB
- * over here. It is the DEFAULT — 「开通虚拟支付后的小游戏不超过30M」, which only
- * the account knows, so 30MB is `packaging.sizeBudget.douyin`'s to say.
+ * 20MB is the default; 「开通虚拟支付后的小游戏不超过30M」 depends on the account,
+ * so 30MB is `packaging.sizeBudget.douyin`'s to say.
  * https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/basic-function/subpackages/introduction
  */
 const DOUYIN_BUDGETS: readonly SizeBudget[] = [
@@ -152,10 +110,9 @@ const HUAWEI_BUDGETS: readonly SizeBudget[] = [
 const NO_BUDGETS: readonly SizeBudget[] = [];
 
 /**
- * WeChat counts PACKED BYTES, not the download: `miniprogram-ci`'s packer sums each
- * file's raw length (plus its path, which this measurement omits) and gzips only the
- * finished upload, while the platform ZSTDs the package on the way down. So brotli on
- * a .wasm buys main-package room and shipping compressible assets does not.
+ * WeChat counts packed bytes, not the download: `miniprogram-ci` sums each file's raw
+ * length (plus its path, which this measurement omits) and compresses only the upload.
+ * So brotli on a .wasm buys main-package room; compressible assets do not.
  */
 const WECHAT_BUDGETS: readonly SizeBudget[] = [
     { scope: 'initial', maxBytes: 4 * MB, note: "WeChat caps a mini-game's main package at 4MB of packed bytes" },
@@ -163,15 +120,9 @@ const WECHAT_BUDGETS: readonly SizeBudget[] = [
 ];
 
 /**
- * The limits in force for one export, from the three places one can come from.
- *
- * Precedence is deliberate. A PROFILE limit replaces the built-in for the same
- * scope, because a vendor/network profile is more specific than the platform
- * default (a playable's cap is the chosen network's, not "playables in
- * general"). A PROJECT budget replaces both, because a team that ships under a
- * stricter self-imposed ceiling — or that knows their host raised the cap — is
- * the authority on their own build, and an engine that argued with them would
- * just be wrong on a schedule.
+ * The limits in force for one export. A profile limit replaces the built-in for the
+ * same scope (it is more specific); a project budget replaces both, since the team
+ * is the authority on its own build.
  */
 export function resolveSizeBudgets(
     platform: ExportPlatform,
@@ -189,11 +140,8 @@ export function resolveSizeBudgets(
 
     const override = opts?.projectMaxBytes;
     if (override != null && override > 0) {
-        // Replaces the PRIMARY limit — the first one, which is the scope this
-        // target is actually judged on (`initial` for a package, `deliverable`
-        // for an upload). A project that sets a budget for a target with no
-        // built-in limit gets `initial`: the bytes before play is the only
-        // measure that means the same thing on every target.
+        // Replaces the primary (first) limit, the scope this target is judged on. With no
+        // built-in limit it becomes `initial`, the one measure that means the same on every target.
         const primary = budgets[0]?.scope ?? 'initial';
         const at = budgets.findIndex((b) => b.scope === primary);
         const declared: SizeBudget = { scope: primary, maxBytes: override, note: PROJECT_BUDGET_NOTE };
@@ -203,8 +151,7 @@ export function resolveSizeBudgets(
     return budgets;
 }
 
-/** Marks a limit as the project's own, so the UI attributes it rather than
- *  quoting a platform rule that did not say this. */
+/** Marks a limit as the project's own, so the UI does not attribute it to a platform rule. */
 export const PROJECT_BUDGET_NOTE = 'project budget';
 
 /** How one measurement came out against one limit. */
@@ -212,31 +159,21 @@ export interface SizeVerdict {
     readonly budget: SizeBudget;
     /** Bytes measured for {@link SizeBudget.scope}. */
     readonly measuredBytes: number;
-    /** Measured over the limit — 1 is exactly at it. Drives the meter, and is
-     *  what "close to the limit" is judged on. */
+    /** Measured over the limit; 1 is exactly at it. */
     readonly ratio: number;
     readonly status: 'ok' | 'near' | 'over';
 }
 
-/** Fraction of a limit at which a build is called `near` — close enough that the
- *  next art pass breaks it, far enough that saying so is not noise. */
+/** Fraction of a limit at which a build is called `near`. */
 export const NEAR_LIMIT_RATIO = 0.9;
 
-/** Judge one measurement against one limit. */
 export function evaluateSizeBudget(measuredBytes: number, budget: SizeBudget): SizeVerdict {
     const ratio = budget.maxBytes > 0 ? measuredBytes / budget.maxBytes : 0;
     const status = ratio > 1 ? 'over' : ratio >= NEAR_LIMIT_RATIO ? 'near' : 'ok';
     return { budget, measuredBytes, ratio, status };
 }
 
-/**
- * Human byte size — ONE spelling for the whole editor.
- *
- * Three copies of this used to exist (the content browser, the inspector, and
- * the build dialog's MB-only variant), so the same file could be "1.4 MB" in one
- * panel and "1.4 MB" in another only by coincidence. Binary units, because every
- * limit this file carries is stated in them.
- */
+/** Human byte size, the one spelling for the whole editor. Binary units, as platform limits use. */
 export function formatBytes(n: number): string {
     if (!Number.isFinite(n) || n < 0) return '—';
     if (n < 1024) return `${Math.round(n)} B`;

@@ -21,7 +21,6 @@ export interface TextureCookContext {
   readonly preserved: ReadonlySet<string>;
 }
 
-/** Textures a component reads as numbers while their Use is Colour, by path. */
 export async function numberTextures(root: string, entries: readonly AssetEntry[]): Promise<Set<string>> {
   const byUuid = new Map(entries.map((e) => [e.uuid, e]));
   const byPath = new Map(entries.map((e) => [e.path, e]));
@@ -38,10 +37,7 @@ export async function numberTextures(root: string, entries: readonly AssetEntry[
   return new Set(findings.map((f) => f.texture).filter((p) => byPath.get(p)?.type === 'texture'));
 }
 
-/**
- * Images a document reads sample by sample, by uuid. `documents` are the uuids whose reads count: the reachable ones in an
- * export, every one in the editor.
- */
+/** `documents` are the uuids whose reads count: the reachable ones in an export, every one in the editor. */
 export function preservedTextures(
   entries: readonly AssetEntry[], deps: AssetIndex['deps'], externalTilesetsByMap: AssetIndex['tiledExternalTilesetsByMap'],
   documents: readonly string[] = entries.map((e) => e.uuid),
@@ -57,7 +53,6 @@ export function preservedTextures(
   return preserved;
 }
 
-/** Both facts for every texture of a project, as the editor previews them. */
 export async function textureCookContext(root: string, index: AssetIndex): Promise<TextureCookContext> {
   return {
     numbers: await numberTextures(root, index.entries),
@@ -65,7 +60,6 @@ export async function textureCookContext(root: string, index: AssetIndex): Promi
   };
 }
 
-/** One texture's cook inputs as the project shapes them: its importer with Use made Data where it is read as numbers, and whether it is kept whole. */
 export function textureCookFacts(context: TextureCookContext, entry: Pick<AssetEntry, 'uuid' | 'path' | 'importer'>): {
   importer: Record<string, unknown> | undefined; preserveSamples: boolean;
 } {

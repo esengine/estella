@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  playableLoader.ts — inflate the game bundle, then run it.
+ * @file    playableLoader.ts
+ * @brief   Inflates the deflated game bundle (`__GAME_BUNDLE__`) and runs it.
  *
- * The engine's glue and its wasm travel deflated; the game's own bundle is the
- * largest span in the page and travelled as source, which on a 5MB cap is the
- * difference between fitting and not. It arrives as `__GAME_BUNDLE__` and runs
- * from the same blob script the engine module already needs, so a page that can
- * boot a playable at all can boot this one — no eval, nothing new to allow.
+ * Deflating the page's largest span matters under a 5 MB cap. It runs as a blob script like the engine module, so no eval
+ * and nothing new for the page to allow.
  */
 import { inflateRaw } from './inflate';
 

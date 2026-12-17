@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Which images an atlas may pack without their empty borders.
+ * @file    atlasTrim.ts
+ * @brief   Decides which images an atlas may pack without their empty borders.
  *
- * A frame of a character is often drawn on a canvas far larger than the character, so that every frame of it lines up; packed
- * whole, most of a page is nothing. The packer can cut an image to what is drawn in it (atlasPacker `trim`) and the runtime puts
- * it back where it stood (`Sprite.imageOffset` / `imageScale`, set from the manifest's `trim`), but only a `Sprite` that draws
- * the whole image does: anything else that draws the image (a UI image, a nine-slice, a tile, a particle, a sheet cut into
- * cells, a material) addresses the image by its UVs alone and would stretch what is left over its whole box.
- *
- * So an image is cut only where every use of it in what ships is known to be one of two: the `texture` of a `Sprite` that draws
- * all of it once, or a frame of a sprite animation that is the whole image. A use that is not recognised keeps it whole, and so
- * does an image nothing shipped names (one a script loads by its label or path), a nine-sliced one, and one whose
- * import settings say `"trim": false`.
+ * Only a `Sprite` that draws the whole image restores a cut one (`imageOffset` / `imageScale`); every other user addresses it
+ * by UVs and would stretch it. So an image is cut only when every shipped use is a whole-image Sprite texture or whole-image
+ * animation frame; an unrecognised use, an unnamed image, a nine-sliced one or `"trim": false` keeps it whole.
  */
 import path from 'node:path';
 

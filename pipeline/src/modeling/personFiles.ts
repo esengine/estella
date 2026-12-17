@@ -1,18 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  personFiles.ts — a person as the files a project holds: from a build and, where there are any, pictures of a face.
+ * @file  personFiles.ts
+ * @brief A person as the files a project holds, from a build and optionally pictures of a face.
  *
- *        A person is not one mesh under one material. Skin scatters light, an eye is a ball behind a clear dome, teeth sit in
- *        the dark: each is drawn by its own shader (sdk character shaders), so each is a mesh of its own. This makes them
- *        all from one description and says how they go together: the body with its skin's pictures, the eyes, the mouth,
- *        the lashes, the materials that draw them, and a prefab that stands them in one place.
- *
- *        With pictures, the face is fitted to them first (people/faceFromMesh.ts) and the skin's colour is taken from them
- *        (people/faceProject.ts). A picture comes as its pixels and the mesh a face-landmark detector found in it: finding
- *        that mesh needs a browser, and is the caller's to do (tools/face-landmarks.mjs, or the editor).
- *
- *        Node only, as the bake it runs is.
+ * Skin, eyes and teeth each need their own shader, so each is a mesh of its own; this makes them all from one description,
+ * with their materials and a prefab that stands them together. With pictures, the face is fitted to them and the skin's
+ * colour taken from them; each picture comes with the face-landmark mesh the caller found in it, which needs a browser
+ * (tools/face-landmarks.mjs, or the editor). Node only, as the bake it runs is.
  */
 import { PREFAB_FORMAT_VERSION } from 'esengine';
 import { PNG } from 'pngjs';

@@ -4,34 +4,20 @@
  * @file    meshSdf.ts
  * @brief   A mesh's signed distance field, baked at import: what the dynamic GI traces rays against.
  *
- * @details The field is a regular grid over the mesh's bounds (padded by a few cells) holding the signed distance, in the mesh's
- *          own units, from each cell's centre to the surface: negative inside. See docs/GI_LUMEN_DESIGN.md, 3.1.
- *
- *          Three steps, none of them clever, all of them exact where it matters:
- *            1. every triangle writes the exact point-triangle distance into the cells within a narrow band of it, keeping the
- *               smallest, and the sign of the face it is closest to;
- *            2. the cells the band missed take their distance from a two-direction sweep over their neighbours (a chamfer: the
- *               true distance to within a few percent, which is plenty for a ray that only needs to know how far it may step);
- *            3. the sign of those cells is found a connected region at a time: one the grid's border reaches is outside, and one it
- *               does not reach is what the banded cells round it are, the backs of faces (a solid's middle) or their fronts (the
- *               air of a closed room). The band's own sign (from the face normal) is what keeps a wall thinner than a cell
- *               negative at its centre.
- *
- *          What is thinner than the grid is then grown by `inflate` cells (default half a cell) so that it still blocks a ray: a
- *          10 cm wall in a 40 cm cell is a wall to a trace, not a gap. Only that: grown all round, a crate half a metre from a wall
- *          closes the gap a ray should see through, and every room of meshes reads darker than it is. A part is thin where no cell
- *          centre lies a quarter of a cell inside it (see `growThin`).
+ * @details A padded grid over the mesh's bounds of signed distances in mesh units, negative inside. See docs/GI_LUMEN_DESIGN.md.
+ *          Triangles write exact distances and face-normal signs into a narrow band; the rest take the distance to a neighbour's
+ *          nearest surface point; far signs come a connected region at a time. Only parts thinner than the grid are inflated,
+ *          so a 10 cm wall in a 40 cm cell still blocks a ray while a gap between a crate and a wall stays open.
  */
 import { MeshChannel, MeshChannelType, type MeshData } from 'esengine';
 
 export interface MeshSdfOptions {
-    /** The grid's target cell size in mesh units; raised when the longest side would need more than `maxDim` cells. */
+    /** Target cell size in mesh units; raised when the longest side would need more than `maxDim` cells. */
     cellSize: number;
-    /** The most cells along the longest side. */
     maxDim?: number;
-    /** Cells of padding round the bounds, so a ray just outside still reads a distance. */
+    /** Cells of padding, so a ray just outside the bounds still reads a distance. */
     pad?: number;
-    /** How far the surface is grown, in cells. */
+    /** How far thin parts are grown, in cells. */
     inflate?: number;
 }
 
@@ -40,11 +26,11 @@ export type { MeshSdf } from '../../../sdk/src/gi/meshSdfFormat';
 export { encodeMeshSdf, decodeMeshSdf, sampleMeshSdf, toHalf, fromHalf } from '../../../sdk/src/gi/meshSdfFormat';
 
 const BAND = 3;
-/** What a straight distance is at least of a chamfered one: see `chamfer`. */
+/** A straight distance is at least this share of a chamfered one. */
 const CHAMFER_FLOOR = 0.886;
 const INF = 1e30;
 
-/** The positions of a mesh as a flat float array, or null where it has no float position channel. */
+/** Null where the mesh has no float position channel. */
 export function meshPositions(data: MeshData): Float32Array | null {
     const channel = data.channels.find((c) => c.semantic === MeshChannel.Position && c.components >= 3 && c.type === MeshChannelType.Float32);
     if (!channel) return null;
@@ -56,7 +42,7 @@ export function meshPositions(data: MeshData): Float32Array | null {
     return out;
 }
 
-/** The point on triangle (a, b, c) nearest to p (Ericson, Real-Time Collision Detection 5.1.5), written into `out`. */
+/** Ericson, Real-Time Collision Detection 5.1.5. */
 function closestOnTriangle(p: number[], a: number[], b: number[], c: number[], out: number[]): void {
     const abx = b[0]! - a[0]!, aby = b[1]! - a[1]!, abz = b[2]! - a[2]!;
     const acx = c[0]! - a[0]!, acy = c[1]! - a[1]!, acz = c[2]! - a[2]!;
@@ -89,14 +75,13 @@ function closestOnTriangle(p: number[], a: number[], b: number[], c: number[], o
     set(a[0]! + abx * v + acx * w, a[1]! + aby * v + acy * w, a[2]! + abz * v + acz * w);
 }
 
-/** Bakes the field of one mesh, or null for a mesh with no triangles to measure. */
+/** Null for a mesh with no triangles. */
 export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | null {
     const positions = meshPositions(data);
     if (!positions || data.indices.length < 3) return null;
     const maxDim = options.maxDim ?? 64, pad = options.pad ?? 2, inflateCells = options.inflate ?? 0.5;
     const extent = [0, 1, 2].map((k) => data.aabbMax[k]! - data.aabbMin[k]!);
     const longest = Math.max(...extent, 1e-6);
-    // The cell cannot be so small that the longest side needs more than maxDim cells (padding included).
     const cell = Math.max(options.cellSize, longest / Math.max(maxDim - 2 * pad, 1));
     const dims = extent.map((e) => Math.max(Math.ceil(e / cell), 1) + 2 * pad) as [number, number, number];
     const origin = [0, 1, 2].map((k) => data.aabbMin[k]! - pad * cell) as [number, number, number];
@@ -130,7 +115,7 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
                     dist[i] = d;
                     near[i] = 1;
                     nearest[i * 3] = q[0]!; nearest[i * 3 + 1] = q[1]!; nearest[i * 3 + 2] = q[2]!;
-                    // Which side of the face the cell is on; a cell on the surface itself keeps the last known side.
+                    // A cell on the surface itself keeps the last known side.
                     const side = dx * fx + dy * fy + dz * fz;
                     if (Math.abs(side) > 1e-6 * cell) sign[i] = side > 0 ? 1 : -1;
                 }
@@ -138,13 +123,12 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
         }
     }
 
-    // Cells the band missed take the surface point of a neighbour and their own straight distance to it, in two sweeps, twice: a sum of
-    // steps from cell to cell is up to 12.8% longer than the straight way, and a trace that steps what the field says goes through a sheet.
+    // Straight distance to a neighbour's surface point, not a chamfer sum: that is up to 12.8% long, and a trace stepping it
+    // goes through a sheet.
     spread(dist, nearest, near, dims, origin, cell);
 
-    // Far cells, a region of them at a time. One the grid's border reaches is outside. One it does not reach is what the banded cells round
-    // it say, whose sign is their face's: the middle of a solid has the backs of faces round it, the air of a closed room their fronts.
-    // (Taken as inside for being unreached, a room modelled as one mesh was solid from three cells off its walls, and no ray lit it.)
+    // A far region the border reaches is outside; an enclosed one takes the majority sign of the band round it, so the air
+    // of a closed room (faces' fronts) stays outside while a solid's middle (faces' backs) is inside.
     const outside = new Uint8Array(total);
     const region = new Int32Array(total).fill(-1);
     const stack: number[] = [];
@@ -182,14 +166,11 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
 }
 
 /**
- * Takes back the inside that no surface bounds, in place, and returns the cells it left inside. Behind a face with nothing behind it (a
- * sheet, a wall with no back) the band is inside three cells deep and the cells past it are outside: neighbours of opposite sign, each
- * most of a cell from any surface. The inside one becomes outside, and so on until a cell is within a cell of the face: the sheet stays
- * a cell thick, for `growThin` to grow. A closed body is untouched: its sign turns only where a surface is.
+ * Flips to outside, in place, the band behind a backless face (a sheet), from where it meets outside cells until within a
+ * cell of the face; returns the cells left inside, for `growThin`. A closed body is untouched: its sign turns only at a surface.
  */
 function peelUnbounded(field: Float32Array, dims: readonly [number, number, number], cell: number): Uint8Array {
     const [nx, ny, nz] = dims, total = nx * ny * nz, clear = 0.9 * cell;
-    // The cells left inside where the peeling stopped: what is one cell thick, however deep in it the cell happens to lie.
     const sheet = new Uint8Array(total), peeled = new Uint8Array(total);
     const queue: number[] = [];
     for (let i = 0; i < total; i++) if (field[i]! > clear) queue.push(i);
@@ -208,7 +189,7 @@ function peelUnbounded(field: Float32Array, dims: readonly [number, number, numb
     return sheet;
 }
 
-/** Gives each cell `fixed` does not hold the surface point of whichever neighbour's is nearest to it, and its straight distance to that. */
+/** Each unfixed cell takes the nearest of its neighbours' surface points and its straight distance to it. */
 function spread(dist: Float32Array, nearest: Float32Array, fixed: Uint8Array, dims: readonly [number, number, number], origin: readonly number[], cell: number): void {
     const [nx, ny, nz] = dims, total = nx * ny * nz;
     const known = Uint8Array.from(fixed);
@@ -234,8 +215,7 @@ function spread(dist: Float32Array, nearest: Float32Array, fixed: Uint8Array, di
 }
 
 /**
- * Fills the cells of `values` that `fixed` does not hold with the least a neighbour holds plus the way to it: two sweeps, twice. A way
- * made of such steps is up to 12.8% longer than the straight one; `scale` CHAMFER_FLOOR makes each count for less, so the sum is never over.
+ * Chamfer distance over unfixed cells. Its sums run up to 12.8% long; `scale` = CHAMFER_FLOOR keeps them from overestimating.
  */
 function chamfer(values: Float32Array, fixed: Uint8Array, dims: readonly [number, number, number], cell: number, scale = 1): void {
     const [nx, ny, nz] = dims, total = nx * ny * nz;
@@ -267,9 +247,8 @@ function chamfer(values: Float32Array, fixed: Uint8Array, dims: readonly [number
 }
 
 /**
- * Grows by `inflate` the parts of a signed field thinner than its grid, in place: the cells `sheet` names, and whatever is left out
- * when the body is worn down a quarter of a cell and grown back (what had no cell centre that deep: a sheet under half a cell thick
- * never has one, one a cell and a half thick always has). The field becomes the nearer of the body and those parts grown.
+ * Grows by `inflate`, in place, the parts thinner than the grid: the `sheet` cells, and what wearing the body down a quarter
+ * cell and growing it back loses. The field becomes the nearer of the body and those grown parts.
  */
 function growThin(field: Float32Array, dims: readonly [number, number, number], cell: number, inflate: number, sheet: Uint8Array): void {
     const total = field.length, worn = 0.25 * cell;

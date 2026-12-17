@@ -1,30 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  runtimeConfig.ts — what a RUNTIME has to be told about the project, once.
+ * @file  runtimeConfig.ts
+ * @brief What a runtime is told about the project, derived once from the parsed manifest.
  *
- * A project setting is never one fact in one file. "This layer resolves by depth"
- * is a manifest field, a parse branch, something the edit viewport applies, a
- * field in the play payload, and a field a shipped build is written with. Each of
- * those used to be spelled out by hand at its own site, and a setting is only as
- * real as its least-remembered site: the 2.5D depth mask reached the play realm
- * and NEITHER the editor nor any exported build, because the export re-derives
- * the settings from the manifest in the main process and simply never mentioned
- * it. It looked right in Play and shipped wrong — the worst shape a bug can take.
- *
- * So the derivation happens once, as a pure function over a parsed manifest, and
- * both processes call it: the renderer to build the play payload, the main
- * process to build an export (it cannot import ProjectStore — that lives in the
- * window — but it can import this).
- *
- * The values are EFFECTIVE ones, defaults folded in, because "what will the game
- * run with" is the question every caller is asking. Each consumer still decides
- * what to omit from its own wire format (absence = default is how the manifest,
- * the play payload and game.config.json all express a default).
- *
- * Adding a setting means adding it here. `tools/check-project-settings.mjs`
- * fails the build when a field in this shape is not carried by every consumer —
- * or is not listed there as a declared, reasoned gap.
+ * Both the play payload (renderer) and an export (main process) derive from here, so Play and
+ * a shipped build cannot disagree. Values are effective, defaults folded in; each consumer omits
+ * defaults from its own wire format. Adding a setting means adding it here:
+ * `tools/check-project-settings.mjs` fails when a field is not carried by every consumer.
  */
 import { DEFAULT_PHYSICS3D_WORLD, parseRuntimeBuildConfig } from 'esengine';
 import type {
@@ -46,63 +29,44 @@ export interface RuntimeScreenFit {
   renderPolicy: number;
 }
 
-/**
- * Every project setting a runtime is told about, with defaults applied.
- *
- * One shape for the play realm and for a shipped build, because the whole point
- * is that Play is a rehearsal of shipping: a field only one of them carries is a
- * field that makes the rehearsal lie.
- */
+/** Every project setting a runtime is told about, with defaults applied; one shape for Play and a shipped build. */
 export interface RuntimeProjectConfig {
-  /** The achievement ids the project declares — the set the runtime refuses an
-   *  unlock outside of. Empty ⇒ nothing is checked. */
+  /** Declared achievement ids; the runtime refuses an unlock outside them. Empty ⇒ unchecked. */
   achievements: string[];
-  /** The Steam application id, when the desktop build ships to Steam. 0 ⇒ it does
-   *  not, and no runtime tries to bring a client up. */
+  /** The Steam app id when the desktop build ships to Steam; 0 ⇒ no client is started. */
   steamAppId: number;
-  /** Install physics even when the static scene shows no bodies (runtime-spawned): the 2D physics module set to Include. */
+  /** The 2D physics module is set to Include, so a world is made even with no bodies in the scene. */
   physicsEnabled: boolean;
-  /** The same for the 3D world: the 3D physics module set to Include. */
+  /** The same for 3D physics. */
   physics3dEnabled: boolean;
-  /** World solver + collision matrix (Project Settings → Physics). */
   physicsConfig: Physics2DPluginConfig;
-  /** The 3D physics backend; 'jolt' is the default. */
   physics3dBackend: 'jolt' | 'physx';
-  /** The 3D world: scene units per metre and gravity, defaults folded in. */
   physics3dWorld: Physics3DWorldConfig;
-  /** Mixer state: bus volumes, custom buses, effects, duck rules. */
   audioConfig: AudioProjectConfig;
-  /** Runtime tuning the project declared — only what differs from the engine's own values, so `{}` is the default. */
+  /** Only what differs from the engine's values, so `{}` is the default. */
   runtime: RuntimeBuildConfig;
-  /** Built-in widget theme; 'dark' is the default. */
   uiTheme: 'dark' | 'light';
   /** Theme colour overrides (role → #rrggbbaa), possibly empty. */
   uiThemeColors: Record<string, string>;
   /** Bitmask of sorting layers (0..31) that y-sort within the layer. */
   ySortLayers: number;
-  /** Bitmask of sorting layers (0..31) that resolve by depth — the 2.5D opt-in. */
+  /** Bitmask of sorting layers (0..31) that resolve by depth. */
   depthLayers: number;
-  /** Render colour space; 'gamma' is the default. Boot-fixed (shaders compile against it). */
+  /** Boot-fixed: shaders compile against it. */
   colorSpace: 'gamma' | 'linear';
-  /** The curve on the way to the display; 'none' is the default. */
   outputTransform: 'none' | 'aces' | 'neutral';
-  /** Scene-target multisampling the project asks for; 4 is the default. The
-   *  device clamps it — this is the policy half, never the capability. */
+  /** Requested scene-target samples; the device clamps it. */
   msaaSamples: number;
-  /** The compute skin cache (Project Settings > Rendering > Skinning). */
   skinCache: SkinCacheConfig;
-  /** The quality block; what differs by delivery target is resolved per package (`targetQualityOf`). */
+  /** Per-target parts are resolved per package (`targetQualityOf`). */
   quality: ProjectQuality;
-  /** Whether the project names a level, `off` among them. One that names none takes the device's default (see `defaultQualityMode`). */
+  /** Whether the project names a level, `off` among them; otherwise the device's default applies (`defaultQualityMode`). */
   qualityModeNamed: boolean;
-  /** GPU backend the build asks for; 'webgl2' is the default. Boot-fixed, and a
-   *  request for 'webgpu' still falls back where the machine has none. */
+  /** Boot-fixed; 'webgpu' still falls back where the machine has none. */
   renderBackend: 'webgl2' | 'webgpu';
   threadedRendering?: boolean;
-  /** Offer immersive VR on the web (features.rendering.vr). */
   vr?: boolean;
   asyncCompute?: boolean;
-  /** Main-camera fit of the design resolution; `scaleMode < 0` = off. */
   screenFit: RuntimeScreenFit;
 }
 
@@ -131,13 +95,9 @@ export function normalizeCollisionLayerMasks(masks?: number[]): number[] {
 }
 
 /**
- * The physics world config a runtime installs, defaults folded in. The solver
- * defaults mirror the engine's own fallbacks, so Project Settings shows the
- * effective values rather than blanks.
- *
- * The collision matrix rides along ONLY when it actually restricts a pair: an
- * all-collide matrix would otherwise override each single-layer collider's own
- * maskBits for nothing.
+ * The 2D physics world config, with defaults mirroring the engine's fallbacks. The
+ * collision matrix is included only when it restricts a pair: an all-collide matrix
+ * would override each collider's own maskBits for nothing.
  */
 function physicsConfigOf(features: ProjectManifest['features']): Physics2DPluginConfig {
   const p = features?.physics;
@@ -157,8 +117,8 @@ function physicsConfigOf(features: ProjectManifest['features']): Physics2DPlugin
 }
 
 /**
- * Whether a package makes each physics world in every scene: its module row set to Include, which is also what ships the
- * module. One setting answers both, so a build never carries a world it cannot make or makes one it did not ship.
+ * Whether a package makes each physics world in every scene: its module set to Include, the same setting that ships
+ * the module, so a build never makes a world it did not ship.
  */
 export function physicsWorldsOf(choices: Readonly<Record<string, ModuleChoice>>): Pick<RuntimeProjectConfig, 'physicsEnabled' | 'physics3dEnabled'> {
   return {
@@ -172,10 +132,7 @@ export function forTargetModules(rc: RuntimeProjectConfig, choices: Readonly<Rec
   return { ...rc, ...physicsWorldsOf(choices) };
 }
 
-/**
- * The project's effective runtime settings. Takes the parsed manifest shape both
- * processes have — the editor's live project state satisfies it structurally.
- */
+/** The project's effective runtime settings; the editor's live project state satisfies the input structurally. */
 export function runtimeConfigOf(
   manifest: Pick<ProjectManifest, 'designResolution' | 'features' | 'packaging'>,
 ): RuntimeProjectConfig {
@@ -183,9 +140,7 @@ export function runtimeConfigOf(
   const quality = parseProjectQuality(f?.rendering?.quality);
   return {
     achievements: manifest.packaging?.achievements ?? [],
-    // Only when the channel is actually Steam: an app id left behind by a project
-    // that has since gone back to a standalone build must not make the runtime
-    // hunt for a client.
+    // Only on the Steam channel: a leftover app id on a standalone build must not start a client.
     steamAppId: manifest.packaging?.platforms?.desktop?.channel === 'steam'
       ? (manifest.packaging?.platforms?.desktop?.steam?.appId ?? 0) : 0,
     ...physicsWorldsOf(moduleChoices(f)),
@@ -223,7 +178,6 @@ export function withAudioLoadTypes(
 ): RuntimeProjectConfig {
   const [types, trims] = [Object.keys(loadTypes ?? {}).length > 0, Object.keys(encoded ?? {}).length > 0];
   if (!types && !trims) return rc;
-  // What the cook did to each clip it re-encoded rides beside how each is loaded: both are the cook's to know.
   return { ...rc, audioConfig: { ...rc.audioConfig, ...(types ? { loadTypes: { ...loadTypes } } : {}), ...(trims ? { encoded: { ...encoded } } : {}) } };
 }
 
@@ -237,12 +191,9 @@ export type PackagedRuntimeFields = Pick<
 >;
 
 /**
- * The shipped-build slice of the config. A target-specific default is written
- * into the package when it differs from the shared runtime's default.
- *
- * Every packaged target goes through this one function rather than restating the
- * list, which is what makes "the export forgot a setting" impossible to write
- * rather than merely unlikely.
+ * The shipped-build slice of the config, used by every packaged target. Defaults are
+ * omitted; a target-specific default is written when it differs from the shared
+ * runtime's default.
  */
 export function packagedRuntimeFields(
   rc: RuntimeProjectConfig, platform?: ExportPlatform,
@@ -272,16 +223,10 @@ export function packagedRuntimeFields(
     ...(rc.vr && (platform === undefined || platform === 'web') ? { vr: true } : {}),
     ...(rc.asyncCompute ? { asyncCompute: true } : {}),
     ...(rc.renderBackend === 'webgpu' ? { renderBackend: rc.renderBackend } : {}),
-    // ALWAYS, even with the fit off (`scaleMode < 0`): it carries the design
-    // resolution, which is what a desktop window opens at. One representation, or
-    // the window grows a second one that drifts.
+    // Always, even with the fit off: it carries the design resolution a desktop window opens at.
     screenFit: rc.screenFit,
     ...(rc.uiTheme === 'light' ? { uiTheme: rc.uiTheme } : {}),
     ...(Object.keys(rc.uiThemeColors).length > 0 ? { uiThemeColors: rc.uiThemeColors } : {}),
-    // Physics and the mixer ride along only when the project actually declared
-    // something: a build whose settings are all defaults keeps the config it has
-    // always had, byte for byte, and the runtime falls back to the same values
-    // this would have spelled out.
     ...(rc.physicsEnabled ? { physicsEnabled: true } : {}),
     ...(rc.physics3dEnabled ? { physics3dEnabled: true } : {}),
     ...(isDefaultPhysics(rc.physicsConfig) ? {} : { physicsConfig: rc.physicsConfig }),
@@ -312,7 +257,6 @@ export function qualityShips(quality: QualityConfig): boolean {
     || quality.prewarmShaders === true || quality.renderOnDemand === true || quality.waitForGpu === true;
 }
 
-/** Whether the world config is exactly what a runtime would default to anyway. */
 function isDefaultPhysics3dWorld(world: Physics3DWorldConfig): boolean {
   return JSON.stringify(world) === JSON.stringify(DEFAULT_PHYSICS3D_WORLD);
 }
@@ -321,7 +265,7 @@ function isDefaultPhysics(config: Physics2DPluginConfig): boolean {
   return JSON.stringify(config) === JSON.stringify(DEFAULT_PHYSICS_CONFIG);
 }
 
-/** What the cook does to a project's assets, as three flags it takes. */
+/** What the cook does to a project's assets. */
 export interface CookOptions {
   compressTextures: boolean;
   compressAudio: boolean;
@@ -330,11 +274,7 @@ export interface CookOptions {
   webpImages?: WebpImages;
 }
 
-/**
- * What a project's packaging asks the build to compress, each off unless set. One derivation for the same reason
- * {@link runtimeConfigOf} is one: the Build dialog derived these itself and the headless export passed none of them,
- * so an automated package differed from the one a person makes.
- */
+/** What a project's packaging asks the build to compress, each off unless set; shared by the Build dialog and headless export. */
 export function cookOptionsOf(manifest: Pick<ProjectManifest, 'packaging'>): CookOptions {
   const p = manifest.packaging;
   return {
@@ -348,17 +288,10 @@ export function cookPlatformOf(manifest: Pick<ProjectManifest, 'packaging'>): st
   return manifest.packaging?.platform;
 }
 
-/**
- * The packaging POLICY a headless export must carry, beyond the cook's.
- *
- * Third derivation of this shape and the third time for one reason: the Build
- * dialog reads these settings and the command line did not, so an automated
- * package silently differed from the one a person makes.
- */
+/** The packaging policy beyond the cook's, shared by the Build dialog and headless export. */
 export interface PackagingOptions {
-  /** What the project says about its engine modules; see ProjectFeatures.modules. */
+  /** Carries the project's engine-module choices (ProjectFeatures.modules). */
   features: ProjectFeatures | undefined;
-  /** Per-target overrides laid over those. */
   modulesByPlatform: ProjectPackaging['modulesByPlatform'];
   compressWasm: boolean;
   engineSubpackage: boolean;
@@ -368,23 +301,19 @@ export interface PackagingOptions {
   /** Compile every system the AOT subset takes, or only the `@compiled` ones. */
   compileAllSystems: boolean;
   appIcon: string | undefined;
-  /** How the page's start screen should look; see SplashPackaging. */
   splash: ProjectPackaging['splash'];
 }
 
 export function packagingOptionsOf(manifest: Pick<ProjectManifest, 'packaging' | 'features'>): PackagingOptions {
   const p = manifest.packaging;
   return {
-    // What the project says about its engine modules rides with the packaging
-    // options because every caller already spreads those — a second place to
-    // remember is a place one caller forgets.
+    // Module choices ride here because every caller already spreads these options.
     features: manifest.features,
     modulesByPlatform: p?.modulesByPlatform,
     compressWasm: p?.compressWasm ?? false,
     engineSubpackage: p?.engineSubpackage ?? false,
     excludeScenes: p?.excludeScenes ?? [],
-    // A shipping build carries no maps unless the project asked; `config` is the
-    // word the dialog uses for the same choice.
+    // A shipping build carries no maps unless the project asked.
     sourcemap: p?.sourceMaps ?? (p?.config === 'development'),
     minifyScripts: p?.minifyScripts ?? true,
     compileAllSystems: p?.compileAllSystems ?? true,
@@ -393,8 +322,6 @@ export function packagingOptionsOf(manifest: Pick<ProjectManifest, 'packaging' |
   };
 }
 
-/** The effective settings of a project with nothing declared — every default. */
 export const DEFAULT_RUNTIME_CONFIG: RuntimeProjectConfig = runtimeConfigOf({});
 
-/** The physics world an undeclared project runs, for "is this worth shipping". */
 const DEFAULT_PHYSICS_CONFIG: Physics2DPluginConfig = DEFAULT_RUNTIME_CONFIG.physicsConfig;

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  surfaces.ts — `lathe` and `loft`: curved solids from a handful of numbers.
+ * @file  surfaces.ts
+ * @brief `lathe` and `loft`: curved solids from a handful of numbers.
  *
- *        A lathe turns a half-outline round an axis: a vase, a glass, a column. A loft
- *        joins cross-sections along a path: a pipe, a handle, a bottle, a hull. `curve`
- *        rounds what is given through its own points, so an agent states the few that
- *        matter and the surface between them follows.
+ * A lathe turns a half-outline round an axis (a vase, a column); a loft joins cross-sections along a path (a pipe, a hull).
+ * `curve` rounds through the given points, so an agent states the few that matter and the surface between follows.
  */
 import { append, type Placed } from './modelOps';
 import { add, cross, dot, length, normalize, scale, sub, type PolyMesh, type Vec3 } from './polyMesh';

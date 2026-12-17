@@ -2,19 +2,15 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    farProxy.ts
- * @brief   Writing each cell of a cut world its far proxy, simplified, beside the cell.
- *
- * @details The SDK assembles the proxy documents. This writes the assembled
- *          documents and meshes after the world cooker validates the manifest.
+ * @brief   Writes each cell's simplified far proxy beside it, once the world cooker has validated the manifest.
  */
 
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { encodeMesh, type AssembledFarProxy } from 'esengine';
 
-/** What baking a world's far proxies did, for the build's report. */
+/** For the build's report. */
 export interface FarProxyCookResult {
-    /** Cells that got a proxy. */
     cells: number;
     surfaces: number;
     trianglesBefore: number;

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  eyeMaps.ts — the two pictures the Eye shader builds an iris from: where the cornea's dome is, and which way it faces.
+ * @file  eyeMaps.ts
+ * @brief The Eye shader's cornea height and normal maps, from which it refracts the view onto the iris.
  *
- *        An eye seen from in front fills its picture, the pupil at the middle (as the person step maps one). The dome is a
- *        cap over the iris, a little wider than it, standing highest at the middle. The shader bends the view through it,
- *        which is what makes an iris sit behind its cornea and move as the eye turns.
+ * The eye fills the picture with the pupil centred; the dome is a cap slightly wider than the iris.
  */
 
 export interface EyeMaps {

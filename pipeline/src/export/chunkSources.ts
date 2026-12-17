@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What an SDK chunk is made of, read off the source map beside it.
+ * @file    chunkSources.ts
+ * @brief   What an SDK chunk is made of, read off the source map beside it.
  *
- * A bundler groups modules into a chunk by what reaches them, not by what they
- * do, so a chunk's name is one of its modules and says nothing about the other
- * forty: `shared/physics.js` is the whole physics directory, and deleting spine
- * once renamed a 47KB chunk without changing a byte of it. A size report built
- * on chunk names therefore reads as an answer while being a coincidence.
+ * A chunk's name is one of its modules and says nothing about the others, so a size report cannot go by names.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -55,11 +52,8 @@ function segments(mappings: string): Array<[line: number, column: number, source
 }
 
 /**
- * Bytes of `chunk` that came from each original source, keyed by the path the
- * map names resolved against the chunk. A span runs to the next mapping on its
- * line, which is how a minified file — one long line — divides up at all.
- *
- * Undefined when there is no map: a dist built without them is still a dist.
+ * Bytes of `chunk` from each original source, keyed by the map's path resolved against the chunk. A span runs to
+ * the next mapping on its line, which is how a one-line minified file divides up. Undefined when there is no map.
  */
 export function sourceBytesOf(chunk: string): Map<string, number> | undefined {
   if (!existsSync(`${chunk}.map`)) return undefined;

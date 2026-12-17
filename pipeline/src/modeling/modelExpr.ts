@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelExpr.ts — the sums a model source may hold in place of a number.
+ * @file  modelExpr.ts
+ * @brief The sums a model source may hold in place of a number.
  *
- *        A value written `"=length * 0.4"` is worked out when the model is built. It is arithmetic and nothing more: no
- *        assignment, no branching, no way to loop. What it adds to plain numbers is vectors (a point is `[x, y, z]`,
- *        and points add and scale) and the few makers a shape keeps asking for: a point round an axis, a line that
- *        bends, a part of a line.
- *
- *        Angles are degrees everywhere, as they are in every step.
+ * Arithmetic only (no assignment, branching or loops), plus vectors and the few makers a shape keeps asking for: a point
+ * round an axis, a line that bends, a part of a line. Angles are degrees, as in every step.
  */
 import { hash3 } from './hash';
 import { cross } from '../../../sdk/src/math/tuple3';

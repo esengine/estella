@@ -1,22 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The quick-game package (`.rpk`): a zip with an APK-v2-style signing
- *        block ("RPK Sig Block 42") inserted before its central directory.
+ * @file    rpk.ts
+ * @brief   The quick-game package (`.rpk`): a zip with an APK-v2-style signing block before its central directory.
  *
- * The format is the 快游戏联盟's (vivo / OPPO / Xiaomi / Honor share it), written
- * here from the vendor CLI's own signer (@quick-game/cli, lib/bundle.js) and the
- * hapjs runtime's verifier (SignatureVerifier / FileListSignatureVerifier), so a
- * package needs neither the CLI nor its dependencies to be built. The byte layout
- * is checked against an independent verifier in rpk.test.ts.
+ * The format (shared by vivo, OPPO, Xiaomi, Honor) follows the vendor CLI's signer (@quick-game/cli, lib/bundle.js)
+ * and the hapjs verifier, so no CLI is needed. rpk.test.ts checks the bytes against an independent verifier.
  */
 import { createHash, createPublicKey, sign } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 
 export interface RpkEntry {
-  /** Package-relative path, `/`-separated. ASCII only: the runtime keys the file
-   *  list by a CRC of the name's UTF-8 bytes and the vendor CLI by its low bytes,
-   *  and the two agree only for ASCII. */
+  /** Package-relative, `/`-separated, ASCII only: the runtime hashes the name's UTF-8 bytes and the vendor CLI
+   *  its low bytes, which agree only for ASCII. */
   readonly name: string;
   readonly data: Uint8Array;
 }
@@ -27,10 +23,8 @@ export interface RpkSigningKey {
 }
 
 /**
- * The order the vendor CLI writes entries in: the entry script first, then the
- * other scripts, then `manifest.json`, then the icon, then everything else. The
- * engine starts running script as soon as it has streamed the manifest, so what
- * it needs must already be in front of it.
+ * The vendor CLI's entry order: entry script, other scripts, `manifest.json`, icon, everything else. The runtime
+ * starts running script once it has streamed the manifest.
  */
 export function orderRpkEntries<T extends { name: string }>(entries: readonly T[], iconPath: string): T[] {
   const rank = (n: string): number => (n === 'main.js' || n === 'game.js') ? 0
@@ -58,8 +52,7 @@ export function crc32(bytes: Uint8Array): number {
 const DOS_TIME = 0;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 
-/** A plain zip: DEFLATE entries, sizes in the local headers (no data descriptor),
- *  no directory entries, first local header at offset 0 — what the signer needs. */
+/** The plain zip the signer needs: DEFLATE entries, sizes in local headers, no directory entries, first header at 0. */
 export function writeZip(entries: readonly RpkEntry[]): Buffer {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
@@ -129,10 +122,8 @@ function pemToDer(pem: string): Buffer {
 }
 
 /**
- * Insert the signing block into `zip`, whose entries are `entries` in the same
- * order. Each of the three zip sections is digested whole (no 1MB chunking — the
- * runtime's block 0x01000101 uses one chunk per section), and the end record's
- * central-directory offset is moved past the inserted block.
+ * Insert the signing block into `zip`, whose entries are `entries` in order. Each zip section is digested whole
+ * (block 0x01000101 uses one chunk per section), and the central-directory offset moves past the block.
  */
 export function signRpk(zip: Buffer, entries: readonly RpkEntry[], key: RpkSigningKey): Buffer {
   let eocd = -1;
@@ -181,16 +172,14 @@ export function signRpk(zip: Buffer, entries: readonly RpkEntry[], key: RpkSigni
   return Buffer.concat([sections[0], block, sections[1], end]);
 }
 
-/** Zip and sign a package whose files are `entries`. */
 export function packRpk(entries: readonly RpkEntry[], iconPath: string, key: RpkSigningKey): Buffer {
   const ordered = orderRpkEntries(entries, iconPath);
   return signRpk(writeZip(ordered), ordered, key);
 }
 
 /**
- * A project's release key, read from the two PEM paths its packaging names.
- * Null when it names none; a named file that is missing is an error, because a
- * package silently signed with the debug key instead is one a store refuses.
+ * A project's release key from its two PEM paths, or null when it names none. A missing named file is an error
+ * rather than a fallback to the debug key a store refuses.
  */
 export async function readReleaseKey(
   root: string,

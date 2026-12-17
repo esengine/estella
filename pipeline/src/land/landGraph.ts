@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  landGraph.ts — a land's steps read and changed as a graph: what a node editor does to a `.esland`.
+ * @file  landGraph.ts
+ * @brief Graph edits on a `.esland`'s steps, for a node editor.
  *
- * The file stays a list run in order. A graph edit works on a source with every id, wire and salt written out, and leaves
- * the steps ordered so each names only steps before it; `output` says which of them the land is.
+ * The file stays an ordered list. Graph edits work on a source with every id, input and salt explicit, and keep the steps
+ * ordered so each reads only earlier ones; `output` names the final step.
  */
 import type { LandSource, LandStep, Point2 } from './landSource';
 
@@ -20,8 +21,8 @@ function freshId(taken: ReadonlySet<string>, op: string): string {
 }
 
 /**
- * The source with an id and a salt on every step, every input written (the step before where it named none, null where it
- * starts a way) and `output` named: it bakes to the same ground, and goes on doing so as steps are moved about.
+ * The source with every id, salt, input and `output` made explicit. It bakes to the same ground, and keeps doing so as
+ * steps are reordered.
  */
 export function explicitLand(source: LandSource): LandSource {
     const taken = new Set(source.steps.flatMap((s) => (s.id ? [s.id] : [])));
@@ -53,7 +54,7 @@ export function landUpstream(steps: readonly LandStep[], id: string): Set<string
     return seen;
 }
 
-/** The steps in an order the bake can run: each after what it reads, otherwise as they were. Throws where they make a ring. */
+/** A stable topological order of the steps. Throws on a cycle. */
 export function orderLand(steps: readonly LandStep[]): LandStep[] {
     const byId = new Map(steps.map((s) => [s.id!, s]));
     const out: LandStep[] = [], done = new Set<string>(), open = new Set<string>();
@@ -74,19 +75,16 @@ export function orderLand(steps: readonly LandStep[]): LandStep[] {
 const rewired = (source: LandSource, steps: readonly LandStep[], output = landOutputOf(source)): LandSource =>
     ({ ...source, steps: orderLand(steps), ...(output ? { output } : {}) });
 
-/**
- * Wires step `from` into step `to`: its ground, or with `port` 1 what a `combine` takes in. Wiring into `to` null makes
- * `from` what the land is.
- */
+/** Wires step `from` into `to`'s input, or with `port` 1 a `combine`'s `with`. `to` null makes `from` the output. */
 export function connectLand(source: LandSource, from: string, to: string | null, port = 0): LandSource {
     if (to === null) return { ...source, output: from };
     if (landUpstream(source.steps, from).has(to)) throw new Error('that wire would make the steps read each other in a ring');
     const steps = source.steps.map((s) => (s.id !== to ? s : port === 1 && s.op === 'combine' ? { ...s, with: from } : { ...s, input: from }));
-    // What the land ends as, wired into something, hands the end on to it.
+    // Wiring the output step onward moves the output to `to`.
     return rewired(source, steps, landOutputOf(source) === from ? to : landOutputOf(source));
 }
 
-/** Takes the wire out of step `to`'s `port`: its ground becomes flat ground of its own, or a combine takes nothing in. */
+/** Unwires step `to`'s `port`: its input becomes flat ground, or a combine loses its `with`. */
 export function disconnectLand(source: LandSource, to: string, port = 0): LandSource {
     const steps = source.steps.map((s) => {
         if (s.id !== to) return s;
@@ -96,10 +94,10 @@ export function disconnectLand(source: LandSource, to: string, port = 0): LandSo
     return rewired(source, steps);
 }
 
-/** A step as it is written before it has a place in a graph. */
+/** A step's fields before it gets an id, input and salt. */
 export type NewLandStep = LandStep extends infer S ? (S extends unknown ? Omit<S, 'id' | 'input' | 'salt'> : never) : never;
 
-/** Adds a step wired to nothing: flat ground of its own until it is. */
+/** Adds an unwired step, starting from flat ground. */
 export function addLandStep(source: LandSource, fields: NewLandStep): { source: LandSource; id: string } {
     const id = freshId(new Set(source.steps.map((s) => s.id!)), fields.op);
     const salt = Math.max(0, ...source.steps.map((s) => (s.salt ?? 0) + 1));
@@ -107,7 +105,7 @@ export function addLandStep(source: LandSource, fields: NewLandStep): { source: 
     return { source: rewired(source, [...source.steps, step]), id };
 }
 
-/** Removes a step; what read it reads what it read, so a chain closes over the gap. */
+/** Removes a step; its readers are rewired to its input, so a chain closes over the gap. */
 export function removeLandStep(source: LandSource, id: string): LandSource {
     const gone = source.steps.find((s) => s.id === id);
     if (!gone || source.steps.length === 1) return source;
@@ -122,10 +120,7 @@ export function removeLandStep(source: LandSource, id: string): LandSource {
     return rewired(source, steps, output === id ? (instead ?? steps[steps.length - 1]!.id!) : output);
 }
 
-/**
- * The source a preview of step `id` bakes: that step and what it reads, at `resolution`, with nothing laid or stood on the
- * ground.
- */
+/** The source for previewing step `id`: it and its upstream at `resolution`, without layers, maps, tints, stands or plants. */
 export function landPreviewSource(source: LandSource, id: string, resolution: number): LandSource {
     const need = landUpstream(source.steps, id);
     const steps = orderLand(source.steps.filter((s) => need.has(s.id!)));
@@ -133,15 +128,14 @@ export function landPreviewSource(source: LandSource, id: string, resolution: nu
     return { ...ground, resolution, steps, output: id };
 }
 
-/** Copies of the steps `ids` name, in the list's order: what a clipboard holds. */
+/** Deep copies of the steps `ids` name, in list order, for a clipboard. */
 export function copyLandSteps(source: LandSource, ids: readonly string[]): LandStep[] {
     return source.steps.filter((s) => ids.includes(s.id!)).map((s) => JSON.parse(JSON.stringify(s)) as LandStep);
 }
 
 /**
- * The source with `clip` put into it again under new ids, `dx` and `dy` from where they were. A wire between two of them joins
- * the copies; one from outside stays on the step it came from, where the source has it. A copy keeps its salt, so it makes the
- * ground its original makes.
+ * Pastes `clip` under new ids, offset by `dx`, `dy`. Wires between pasted steps join the copies; wires from outside stay on
+ * their original step if it exists. Copies keep their salt, so they make the same ground as the originals.
  */
 export function pasteLandSteps(source: LandSource, clip: readonly LandStep[], dx: number, dy: number): { source: LandSource; ids: string[] } {
     const taken = new Set(source.steps.map((s) => s.id!));

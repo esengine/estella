@@ -10,7 +10,7 @@ import { clamp } from '../../../sdk/src/math/scalar';
 export interface TerrainSplat { width: number; height: number; pixels: Uint8Array }
 
 export interface SplitTerrainOptions {
-    /** Project-relative directory the tiles are written under, and the stem their names start with. */
+    /** Project-relative directory and file-name stem for the tiles. */
     dir: string;
     name: string;
     /** Samples along a tile's side, edges shared: a power of two plus one. */
@@ -24,7 +24,7 @@ export interface TerrainImageOut { width: number; height: number; rgba: Uint8Arr
 export interface SplitTerrain {
     document: TerrainTilesDocument;
     documentPath: string;
-    /** Project-relative path → the image to write there as a PNG, exactly (no colour conversion). */
+    /** Project-relative path to the image written there as a PNG, with no colour conversion. */
     images: Map<string, TerrainImageOut>;
 }
 
@@ -73,10 +73,7 @@ function splatPng(s: TerrainSplat, width: number, height: number, u0: number, v0
     return { width, height, rgba: out };
 }
 
-/**
- * Cuts `field` (and its splatmaps) into tiles of `tileSamples` a side and an overview. A field whose sides are not a whole number of
- * tiles is resampled up to the next size that is, so the ground keeps its shape and its edges.
- */
+/** A field whose sides are not a whole number of tiles is resampled up to the next size that is, keeping shape and edges. */
 export function splitTerrain(field: Heightfield, splat: TerrainSplat | null, splat2: TerrainSplat | null, options: SplitTerrainOptions): SplitTerrain {
     const t = options.tileSamples ?? 513, n = t - 1;
     if (!Number.isInteger(t) || t < 3) throw new Error('tileSamples must be a whole number of at least 3');

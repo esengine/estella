@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  makehumanData.ts — reads a MakeHuman data folder: the hm08 base mesh, its targets, a rig and its weights.
+ * @file  makehumanData.ts
+ * @brief Reads a MakeHuman data folder (CC0): the hm08 base mesh, its targets, a rig and its weights.
  *
- *        The base mesh, the targets and the weights were released as CC0 in September 2020, and each file says so in
- *        its head. The folder is the one MakeHuman and MPFB both ship (`3dobjs`, `targets`, `rigs`), read where it is
- *        and never copied: the engine carries the reader, and a project names the folder.
- *
- *        MakeHuman works in decimetres, y up, the person facing +z with their left at +x. Everything read here comes
- *        out in metres, the same way round.
+ * The folder is read in place, never copied. MakeHuman uses decimetres, y up, facing +z with the person's left at +x;
+ * everything here comes out in metres, same axes.
  */
 import { makeHumanCache } from './makehumanFetch';
 import { nodeBuiltin } from './nodeBuiltin';
 
-/** MakeHuman's unit is a decimetre. */
+/** MakeHuman's unit (a decimetre) in metres. */
 export const MAKEHUMAN_UNIT = 0.1;
 
 export interface BaseFace {
@@ -96,12 +93,12 @@ export function parseTarget(text: string): Target {
 
 /** A slider: one target, or two that pull opposite ways. -1 is all of `negative`, 1 all of `positive`. */
 export interface Modifier {
-    /** `nose/nose-hump-decr-incr`, or `eyes/l-eye-scale-decr-incr`: the folder, then the name the data gives the pair. */
+    /** Group then pair name: `nose/nose-hump-decr-incr`, `eyes/l-eye-scale-decr-incr`. */
     name: string;
     group: string;
     negative?: string;
     positive?: string;
-    /** Which side of the body it is on; a `left` modifier has a `right` twin of the same name with `r-` for `l-`. */
+    /** A `left` modifier has a `right` twin with `r-` for `l-`. */
     side?: 'left' | 'right';
 }
 
@@ -123,8 +120,8 @@ export function parseModifiers(catalogue: Record<string, { categories: Catalogue
                     const negative = o[`negative-${sideKey}`];
                     const positive = o[`positive-${sideKey}`];
                     if (!negative && !positive) continue;
-                    // The slider has the category's name, which says both ends and is the only name that is one slider's:
-                    // `nose-trans-in-out` and `nose-trans-down-up` share everything before their ends.
+                    // Named by the category, the only name unique to one slider: `nose-trans-in-out` and
+                    // `nose-trans-down-up` share everything before their ends.
                     const prefix = side === 'left' ? 'l-' : side === 'right' ? 'r-' : '';
                     out.push({
                         name: `${group}/${prefix}${category.name}`, group,
@@ -149,7 +146,7 @@ export function parseModifiers(catalogue: Record<string, { categories: Catalogue
 export interface RigBone {
     name: string;
     parent: string;
-    /** Where each end is found on the shaped mesh: a joint cube's middle, or the mean of some vertices. */
+    /** Each end on the shaped mesh: a joint cube's centre, or the mean of some vertices. */
     head: BoneEnd;
     tail: BoneEnd;
     roll: number;
@@ -192,7 +189,7 @@ export function parseWeights(json: { weights: Record<string, [number, number][]>
     return new Map(Object.entries(json.weights));
 }
 
-/** A MakeHuman data folder on disk. Targets are read as they are asked for, and kept. */
+/** A MakeHuman data folder on disk; targets load lazily and are cached. */
 export class MakeHumanData {
     private targets = new Map<string, Target | null>();
     private baseMesh: BaseMesh | null = null;
@@ -238,15 +235,14 @@ export class MakeHumanData {
 }
 
 /**
- * Where MakeHuman's data is on this machine: the folder a project names, the one fetched into the cache, or the one MPFB
- * installed in Blender.
- * Null when there is none, which is for the caller to say.
+ * Where MakeHuman's data is on this machine: the folder a project names, ESTELLA_MAKEHUMAN_DATA, the fetched cache, or
+ * MPFB's folder in Blender. Null when there is none.
  */
 export function findMakeHumanData(named?: string): string | null {
     const candidates: string[] = [];
     if (named) candidates.push(named);
     if (process.env.ESTELLA_MAKEHUMAN_DATA) candidates.push(process.env.ESTELLA_MAKEHUMAN_DATA);
-    // What was fetched for this machine (makehumanFetch.ts) before what another program happens to have installed.
+    // The pinned fetched copy wins over whatever version Blender has installed.
     candidates.push(makeHumanCache());
     const blender = process.env.APPDATA ? nodeBuiltin('node:path').join(process.env.APPDATA, 'Blender Foundation', 'Blender') : null;
     if (blender && nodeBuiltin('node:fs').existsSync(blender)) {

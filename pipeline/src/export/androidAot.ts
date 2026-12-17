@@ -2,37 +2,27 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    androidAot.ts
- * @brief   Compiled systems for an Android package: the NDK's clang, once per ABI
- *          the package carries.
+ * @brief   Compiled systems for an Android package: the NDK's clang, once per ABI the package carries.
  *
- * The same C the desktop builds, and the same 64-bit handshake: a phone's
- * interpreter is the QuickJS the desktop host embeds, and a compiled system takes
- * its frame from ~10 us/entity to tens of ns there. What differs is only WHERE the
- * machine code comes from (a cross-compiler, not the host's cc) and where it is
- * put: `lib/<abi>/` of the APK, as a `lib*.so`, which the system linker finds by
- * its bare name for whichever ABI the phone installed. So the package config
- * names the library bare, and each ABI directory holds its own build of it.
- *
- * A 32-bit ABI is left out: the handshake carries the address width, and a module
- * built with 8-byte addresses is refused by a 4-byte host — that ABI's systems
- * stay interpreted rather than read half a pointer.
+ * The same C and 64-bit handshake as the desktop. Each build goes to `lib/<abi>/` as a `lib*.so` the system linker
+ * finds by bare name, so the package config names it bare. 32-bit ABIs are left out: the handshake carries the
+ * address width, so their systems stay interpreted.
  */
 import { existsSync } from 'node:fs';
 import { androidSdk, requireNdk, ndkTool } from '../../../build-tools/utils/android.js';
 
-/** The library a packaged Android game's compiled systems are, in every `lib/<abi>/`. */
+/** The compiled-systems library in every `lib/<abi>/`. */
 export const ANDROID_AOT_LIBRARY = 'libestella_systems.so';
 
 /** The lowest Android the package installs on (the manifest's minSdk); the code is built for it. */
 const ANDROID_API = 29;
 
-/** ABIs a compiled module is built for, and the clang target of each. 64-bit only, see the file comment. */
+/** ABI -> clang target. 64-bit only. */
 const ANDROID_AOT_TRIPLES: Readonly<Record<string, string>> = {
     'arm64-v8a': 'aarch64-linux-android',
     'x86_64': 'x86_64-linux-android',
 };
 
-/** One compiler invocation: the NDK's clang, aimed at one ABI. */
 export interface AndroidAotCompiler {
     abi: string;
     cc: string;
@@ -61,8 +51,7 @@ export function androidAotCompilers(abis: readonly string[]): {
     return {
         compilers: wanted.map((abi) => ({
             abi, cc: clang,
-            // A position-independent shared object the system linker loads; the
-            // exports are the module's own ES_EXPORT names.
+            // The exports are the module's own ES_EXPORT names.
             flags: [`--target=${ANDROID_AOT_TRIPLES[abi]}${ANDROID_API}`, '-shared', '-fPIC'],
         })),
         skipped, missing: null,

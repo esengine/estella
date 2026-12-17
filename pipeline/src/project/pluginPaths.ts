@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  paths.ts — where a project keeps its plugins, spelled ONCE.
- *
- * Both processes need it and neither can own it: main resolves it against the OS
- * separator to read the folder, while the renderer matches watcher paths (always
- * posix) against it. Two literals would drift the day one of them changed.
+ * @file  pluginPaths.ts
+ * @brief Where a project keeps its editor plugins, shared by the main process and the renderer.
  */
 
-/** Project-relative plugin folder, posix — the form watcher paths come in. */
+/** Project-relative plugin folder, posix (the form watcher paths come in). */
 export const PROJECT_PLUGIN_REL = '.esengine/plugins';
 
 /** Folder (under the plugin dir) the editor writes plugin API typings into. */

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  skinTexels.ts — which texels of a skin's picture the body uses, and the rest filled from them.
+ * @file  skinTexels.ts
+ * @brief Marks the skin texture's used texels and dilates colour into the rest.
  *
- *        A picture is read between its texels and from smaller copies of itself, so a texel no face uses is read all the
- *        same wherever it lies beside one that is used: at every seam of the mapping, and round the hole the mouth leaves in
- *        it. Left the page's colour, it shows on the body as a pale line along the seam.
+ * Filtering and mips read unused texels next to UV seams; left blank, they show as pale seam lines.
  */
 import type { BaseMesh } from './makehumanData';
 
@@ -35,9 +34,8 @@ export function usedTexels(base: BaseMesh, size: number): Uint8Array {
 }
 
 /**
- * Fills the texels @p used does not mark from the used ones beside them, in place, @p reach texels outward: each takes the
- * mean of its filled neighbours. Default reach is a sixty-fourth of the side, which a picture can be halved five times over
- * before a seam reads past it.
+ * Dilates in place @p reach texels outward from @p used: each unused texel takes the mean of its filled neighbours.
+ * Default reach is a sixty-fourth of the side, enough for five mip halvings.
  */
 export function padTexels(rgba: Uint8Array, used: Uint8Array, size: number, reach = Math.ceil(size / 64)): void {
     const filled = Uint8Array.from(used);

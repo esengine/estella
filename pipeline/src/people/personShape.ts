@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  personShape.ts — a person from the MakeHuman template: who they are as a few numbers, and the mesh and bones
- *        those numbers give.
+ * @file  personShape.ts
+ * @brief A person as a few numbers on the shared MakeHuman template, and the mesh, bones and weights they give.
  *
- *        The template is one mesh every person shares, so a face fitted to a photograph, a body made heavier and a
- *        clip made for another person all meet on the same vertices and the same bones. A shape is the base mesh plus
- *        targets, each by a weight: the macro ones (sex, age, build, origin) are mixed the way MakeHuman mixes them,
- *        and the rest are sliders named in the data.
+ * Every person shares the template's vertices and bones, so fitted faces, body changes and clips all interoperate. Macro
+ * targets (sex, age, build, origin) mix as MakeHuman mixes them; the rest are named sliders.
  */
 import type { BaseMesh, MakeHumanData, Modifier, RigBone } from './makehumanData';
 import { clamp01 } from '../../../sdk/src/math/scalar';
@@ -24,44 +22,40 @@ export interface PersonShape {
     proportions?: number;
     cup?: number;
     firmness?: number;
-    /** How much of each; they are made to sum to one. Default equal parts. */
+    /** Normalized to sum to one. Default equal parts. */
     origin?: { african?: number; asian?: number; caucasian?: number };
     /** Sliders by name, -1..1: `nose/nose-hump-decr-incr`, `eyes/l-eye-scale-decr-incr`. A name with no side sets both. */
     details?: Readonly<Record<string, number>>;
     /**
-     * Brush strokes on the shaped body, in order, for what no slider says: the turn of a lid, the corner of a mouth. Places are
-     * in metres on the body as the sliders leave it, standing on y 0. They move the template's own vertices and add none, so
-     * the texture, the bones and the next person all still fit.
+     * Brush strokes in order, for what no slider covers. Places are metres on the slider-shaped body standing on y 0. They
+     * move template vertices and add none, so texture and bones still fit.
      */
     strokes?: readonly PersonStroke[];
-    /**
-     * This person's own shape past what the sliders say: template vertices and how far each is moved, three numbers each, in metres.
-     * What a fit to a picture leaves (faceRefine.ts), applied after the sliders and before any stroke.
-     */
+    /** Per-vertex offsets in metres (xyz each), e.g. from faceRefine.ts; applied after the sliders and before strokes. */
     offsets?: { indices: readonly number[]; deltas: readonly number[] };
 }
 
 export interface PersonStroke {
-    /** `move` carries the surface by `by`; `inflate` swells it along its own outward way by `amount`, or hollows it; `smooth` evens it. */
+    /** `move` shifts the surface by `by`; `inflate` swells (or hollows) it along its normal by `amount`; `smooth` evens it. */
     brush: 'move' | 'inflate' | 'smooth';
     at: readonly [number, number, number];
     radius: number;
     by?: readonly [number, number, number];
     amount?: number;
-    /** `smooth`: how many times over. Default 3. */
+    /** `smooth` passes. Default 3. */
     passes?: number;
-    /** Also on the other side of the body, reflected. Default true away from the middle; a stroke on the middle is one stroke. */
+    /** Also apply mirrored across x. Default true, except for strokes on the midline. */
     mirror?: boolean;
 }
 
 
-/** MakeHuman's age slider for an age in years: 1 at 0, 25 at a half, 90 at 1. */
+/** MakeHuman's age slider for an age in years: age 1 → 0, 25 → 0.5, 90 → 1. */
 export function ageSlider(years: number): number {
     if (!(years >= 1 && years <= 90)) throw new Error(`age ${years} must be 1..90 years`);
     return years <= 25 ? (years - 1) / 48 : 0.5 + (years - 25) / 130;
 }
 
-/** A slider split three ways about its middle. */
+/** Splits a 0..1 slider into low / mid / high weights about 0.5. */
 function threeWay(x: number, low: string, mid: string, high: string): [string, number][] {
     const max = Math.max(0, x * 2 - 1);
     const min = Math.max(0, 1 - x * 2);
@@ -129,7 +123,7 @@ export function detailTargets(modifiers: readonly Modifier[], details: Readonly<
     for (const [name, value] of Object.entries(details)) {
         const one = byName.get(name);
         if (one) { apply(one, value, name); continue; }
-        // A name with no side is both sides: `eyes/eye-scale-decr-incr` for the `l-` and the `r-` of it.
+        // A sideless name sets both `l-` and `r-` sliders.
         const slash = name.indexOf('/');
         const left = byName.get(`${name.slice(0, slash + 1)}l-${name.slice(slash + 1)}`);
         const right = byName.get(`${name.slice(0, slash + 1)}r-${name.slice(slash + 1)}`);
@@ -148,13 +142,13 @@ export function shapePositions(data: MakeHumanData, shape: PersonShape = {}): Fl
     for (const [name, weight] of mixed) {
         const target = data.target(name);
         if (!target) {
-            // The average of every axis is the base mesh itself, and some mixes of breast have no file.
+            // Some targets legitimately have no file (axis averages are the base mesh, some breast mixes); others must exist.
             if (name.startsWith('macrodetails/universal-') || /^macrodetails\/[a-z]+-(fe)?male-[a-z]+$/.test(name)) throw new Error(`the MakeHuman data has no target "${name}"`);
             continue;
         }
         addTarget(out, target.indices, target.deltas, weight);
     }
-    // MakeHuman stands a person about their middle; an engine stands them on the ground.
+    // MakeHuman centres a person vertically; the engine stands them on the ground.
     const ground = base.groups.get('joint-ground');
     if (ground && ground.length > 0) {
         let y = 0;
@@ -176,7 +170,7 @@ export function shapePositions(data: MakeHumanData, shape: PersonShape = {}): Fl
 
 const fade = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-/** Which vertices each vertex shares a face with: the skin and what rides in it, eyes and teeth, each among their own. */
+/** Face-sharing neighbours per vertex, excluding joint cubes; skin, eyes and teeth each connect only among themselves. */
 const neighboursOf = new WeakMap<BaseMesh, Uint32Array[]>();
 function neighbours(base: BaseMesh): Uint32Array[] {
     let made = neighboursOf.get(base);
@@ -214,7 +208,7 @@ function outwardAt(base: BaseMesh, positions: Float32Array): Float32Array {
     return n;
 }
 
-/** Works @p strokes into @p positions, each on what the ones before it left. */
+/** Applies @p strokes to @p positions in place, in order. */
 export function applyStrokes(base: BaseMesh, positions: Float32Array, strokes: readonly PersonStroke[]): void {
     const count = positions.length / 3;
     strokes.forEach((stroke, index) => {
@@ -278,7 +272,7 @@ export interface PersonJoint {
     roll: number;
 }
 
-/** The bones for a shape: each end is found on the shaped mesh, so a taller person has longer bones. */
+/** The bones for a shape, their ends placed on the shaped mesh so they scale with the body. */
 export function personJoints(base: BaseMesh, positions: Float32Array, bones: readonly RigBone[]): PersonJoint[] {
     const mean = (vertices: readonly number[]): [number, number, number] => {
         const sum: [number, number, number] = [0, 0, 0];
@@ -293,7 +287,7 @@ export function personJoints(base: BaseMesh, positions: Float32Array, bones: rea
     return bones.map((b) => ({ name: b.name, parent: b.parent, head: end(b.name, b.head), tail: end(b.name, b.tail), roll: b.roll }));
 }
 
-/** The parts of the template that are a person, and not the helpers clothes are fitted to or the cubes joints sit in. */
+/** Template groups drawn as the person (group → part), excluding clothes-fitting helpers and joint cubes. */
 export const PERSON_PARTS: Readonly<Record<string, string>> = {
     'body': 'skin',
     'helper-l-eye': 'eye', 'helper-r-eye': 'eye',
@@ -303,18 +297,18 @@ export const PERSON_PARTS: Readonly<Record<string, string>> = {
 };
 
 export interface PersonMesh {
-    /** Three per vertex. A template vertex on a seam of the texture is here once for each side of it. */
+    /** Three per vertex; a template vertex on a UV seam appears once per side. */
     positions: Float32Array;
     normals: Float32Array;
     uvs: Float32Array;
-    /** The template vertex each vertex here is. */
+    /** The template vertex of each vertex. */
     source: Uint32Array;
     indices: Uint32Array;
     /** Runs of `indices`, one per part, in the order of {@link PERSON_PARTS}' values. */
     parts: { name: string; first: number; count: number }[];
 }
 
-/** The mesh that is drawn, for the positions @p positions gives the template. */
+/** The drawable mesh for template positions @p positions. */
 export function personMesh(base: BaseMesh, positions: Float32Array): PersonMesh {
     const names = [...new Set(Object.values(PERSON_PARTS))];
     const byPart = new Map<string, number[]>(names.map((n) => [n, []]));
@@ -322,7 +316,7 @@ export function personMesh(base: BaseMesh, positions: Float32Array): PersonMesh 
     const source: number[] = [];
     const uvs: number[] = [];
     const corner = (v: number, uv: number): number => {
-        // Two corners are one vertex only when they are the same place on the body and on the texture.
+        // Corners merge only when both the template vertex and the UV match.
         const key = v * 65536 + (uv + 1);
         let at = index.get(key);
         if (at === undefined) {
@@ -333,7 +327,7 @@ export function personMesh(base: BaseMesh, positions: Float32Array): PersonMesh 
         }
         return at;
     };
-    // Smooth across seams: a normal belongs to the place on the body, whatever the texture does there.
+    // Normals are per template vertex, so they stay smooth across UV seams.
     const smooth = new Float64Array(positions.length);
     for (const face of base.faces) {
         const part = PERSON_PARTS[face.group];
@@ -341,7 +335,7 @@ export function personMesh(base: BaseMesh, positions: Float32Array): PersonMesh 
         const loop = face.v.map((v, i) => corner(v, face.uv.length ? face.uv[i]! : -1));
         const out = byPart.get(part)!;
         for (let i = 1; i + 1 < loop.length; i++) out.push(loop[0]!, loop[i]!, loop[i + 1]!);
-        // Newell's normal, its length twice the area, so a large face counts for more.
+        // Newell's normal: its length is twice the area, so larger faces weigh more.
         let nx = 0, ny = 0, nz = 0;
         for (let i = 0; i < face.v.length; i++) {
             const a = face.v[i]! * 3, b = face.v[(i + 1) % face.v.length]! * 3;
@@ -369,14 +363,14 @@ export function personMesh(base: BaseMesh, positions: Float32Array): PersonMesh 
     return { positions: outPositions, normals, uvs: new Float32Array(uvs), source: new Uint32Array(source), indices: new Uint32Array(indices), parts };
 }
 
-/** The four bones that move each template vertex most, their weights summing to one. Bones are indexed as @p bones lists them. */
+/** The four heaviest bones per template vertex, weights normalized to one; bone indices follow @p bones. */
 export function personSkin(vertexCount: number, bones: readonly { name: string }[], weights: ReadonlyMap<string, readonly (readonly [number, number])[]>): { joints: Uint16Array; weights: Float32Array } {
     const joints = new Uint16Array(vertexCount * 4);
     const out = new Float32Array(vertexCount * 4);
     bones.forEach((bone, b) => {
         for (const [v, w] of weights.get(bone.name) ?? []) {
             if (v >= vertexCount || !(w > 0)) continue;
-            // Keep the four largest: the slot holding the least gives way.
+            // Keep the four largest by replacing the smallest slot.
             let least = 0;
             for (let k = 1; k < 4; k++) if (out[v * 4 + k]! < out[v * 4 + least]!) least = k;
             if (w > out[v * 4 + least]!) { out[v * 4 + least] = w; joints[v * 4 + least] = b; }

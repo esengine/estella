@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Emscripten discovery and the process runner for Web and native system compilers.
+ * @file    emccPath.ts
+ * @brief   Emscripten discovery and the process runner for Web and native system compilers.
  */
 import { existsSync } from 'node:fs';
 import { emccPath } from '../../../build-tools/utils/emscripten.js';
@@ -24,17 +25,13 @@ export function runSystemCompiler(
 export { runSystemCompiler as runEmcc };
 
 /**
- * An absolute path to emcc, or null where this machine has none.
- *
- * `override` wins when given — the caller may know about a toolchain this has no
- * way to find, and passing an explicit path must never be second-guessed.
+ * An absolute path to emcc, or null where this machine has none. An explicit
+ * `override` is never second-guessed: the caller may know a toolchain this cannot find.
  */
 export function resolveEmcc(override?: string | null): string | null {
     if (override) return existsSync(override) ? override : null;
     const env = process.env['EMCC'];
     if (env && existsSync(env)) return env;
-    // The one discovery, not a second policy: this looked only at EMSDK and the
-    // `tools/emsdk` submodule, so a machine whose emsdk lives anywhere else was
-    // told it had no compiler while the SDK suite compiled on it all day.
+    // The shared discovery, so this finds every emsdk the SDK suite finds.
     return emccPath();
 }

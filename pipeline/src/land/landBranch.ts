@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  landBranch.ts — a land shaped along more than one way: what a step's ground is, kept for a later step to start from, and
- *        two grounds made one.
+ * @file  landBranch.ts
+ * @brief A step's ground state, kept for later steps to branch from, and combining two grounds.
  *
- * A step runs over the ground the one before it left, or over the ground the step its `input` names left (none: flat ground at
- * 0, a way of its own). Everything a step may change travels with the ground, so a later step reads the branch it is on.
+ * Everything a step may change travels with the heights, so a later step reads the branch it is on.
  */
 
-/** What a step leaves behind: the heights and everything that was laid with them. */
+/** What a step leaves behind: the heights and the fields laid with them. */
 export interface LandState {
     h: Float32Array;
     riverD: Float32Array | null;
@@ -19,23 +18,22 @@ export interface LandState {
     snow: Float32Array | null;
 }
 
-/** How two grounds are made one: the higher, the lower, one laid on the other, or a share of each. */
 export type CombineMode = 'max' | 'min' | 'add' | 'blend';
 export const COMBINE_MODES: readonly CombineMode[] = ['max', 'min', 'add', 'blend'];
 
-/** A copy of `s` that nothing done to `s` afterwards reaches. */
+/** A deep copy of `s`. */
 export function copyState(s: LandState): LandState {
     const copy = (v: Float32Array | null): Float32Array | null => (v ? Float32Array.from(v) : null);
     return { h: Float32Array.from(s.h), riverD: copy(s.riverD), roadD: copy(s.roadD), lakeD: copy(s.lakeD), coastD: copy(s.coastD), shaped: copy(s.shaped), snow: copy(s.snow) };
 }
 
 /**
- * Takes `other` into `into` by `mode`, at each sample as much as `share` says (0 none, 1 wholly). What was laid follows the
- * ground it came with: the water and roads of both are there, and what erosion and snow did goes with whichever ground shows.
+ * Merges `other` into `into` by `mode`, weighted per sample by `share` (0 to 1). Distance fields of both are kept (minimum);
+ * erosion and snow follow whichever ground shows.
  */
 export function combineInto(into: LandState, other: LandState, mode: CombineMode, share: (k: number) => number): void {
     const n = into.h.length;
-    // How much of the other's ground is the ground that results, at each sample.
+    // Per sample, how much of the result is `other`'s ground.
     const taken = new Float32Array(n);
     for (let k = 0; k < n; k++) {
         const m = share(k);
@@ -57,7 +55,7 @@ export function combineInto(into: LandState, other: LandState, mode: CombineMode
         const mine = into[key] ?? new Float32Array(n), theirs = other[key];
         for (let k = 0; k < n; k++) {
             const b = theirs ? theirs[k]! : 0;
-            // Laid on: what was done to both grounds is there in the sum.
+            // With `add`, both grounds' erosion sums (snow takes the max).
             mine[k] = mode === 'add' ? (key === 'snow' ? Math.max(mine[k]!, b * share(k)) : mine[k]! + b * share(k)) : mine[k]! + (b - mine[k]!) * taken[k]!;
         }
         into[key] = mine;

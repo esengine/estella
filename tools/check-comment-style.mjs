@@ -35,6 +35,7 @@ const SKIP = /(^|\/)(node_modules|dist|build|third_party|\.git)\/|\.generated\.|
 const CLEAN = [
     'sdk/src/',
     'src/esengine/',
+    'pipeline/src/',
 ];
 
 const MAX_INLINE_LINES = 3;

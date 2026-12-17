@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Texture-atlas packer for the asset cook. Pure and deterministic: the
- *        same inputs produce byte-identical pages, so atlas packing composes
- *        with content-addressed staging. Shelf packing over height-sorted
- *        input; images that overflow one page spill onto the next.
+ * @file    atlasPacker.ts
+ * @brief   Shelf-packs cook textures into atlas pages, spilling onto further pages.
  *
- * The pack core is dependency-free (raw RGBA in, raw RGBA out); PNG decode/
- * encode live in thin wrappers so the algorithm stays unit-testable without
- * pixel fixtures.
+ * Deterministic: the same inputs produce byte-identical pages, which
+ * content-addressed staging relies on.
  */
 import { PNG } from 'pngjs';
 import { ShelfPacker } from '../../../sdk/src/util/shelfPack';
@@ -31,7 +28,7 @@ export interface AtlasInputImage extends RgbaImage {
 
 export interface AtlasPlacement {
     key: string;
-    /** Pixel rect inside the page, y from the page TOP (image space). */
+    /** Y from the page top. */
     x: number;
     y: number;
     width: number;
@@ -77,7 +74,7 @@ export interface AtlasPage {
     width: number;
     height: number;
     placements: AtlasPlacement[];
-    /** Composed RGBA8 page pixels (row 0 = top). */
+    /** Row 0 is the top. */
     rgba: Uint8Array;
 }
 
@@ -88,11 +85,7 @@ export interface PackOptions {
     padding?: number;
 }
 
-/**
- * Shelf-pack `sorted` into one width×height page; null when anything overflows.
- * All-or-nothing: the caller grows the page and asks again. Placement is
- * util/shelfPack, the packer the runtime glyph atlas fills too.
- */
+/** All-or-nothing: null when anything overflows, and the caller grows the page and asks again. */
 function tryPackPage(
     sorted: AtlasInputImage[],
     rects: Map<string, Rect>,
@@ -130,12 +123,9 @@ function composePage(images: Map<string, AtlasInputImage>, placements: AtlasPlac
 }
 
 /**
- * Pack images into as few pages as possible. Pages are square powers of two:
- * the smallest that fits everything remaining, capped at maxSize; when even a
- * maxSize page cannot hold all remaining images it takes as many as fit (in
- * order) and the rest spill onto the next page. Input order does not matter —
- * images are sorted (height desc, then key) for deterministic, well-packed
- * output.
+ * Pages are square powers of two: the smallest that fits everything remaining,
+ * capped at maxSize, past which the rest spill onto the next page. Input order
+ * does not matter; images are sorted by height then key.
  */
 export function packAtlas(images: AtlasInputImage[], options: PackOptions = {}): AtlasPage[] {
     const maxSize = options.maxSize ?? 2048;
@@ -155,7 +145,6 @@ export function packAtlas(images: AtlasInputImage[], options: PackOptions = {}):
 
     const pages: AtlasPage[] = [];
     while (remaining.length > 0) {
-        // Grow a square page until everything remaining fits (or we hit the cap).
         let size = nextPowerOf2(Math.max(
             high(remaining[0]) + padding * 2,
             Math.max(...remaining.map(wide)) + padding * 2,
@@ -171,8 +160,6 @@ export function packAtlas(images: AtlasInputImage[], options: PackOptions = {}):
             remaining = [];
             break;
         }
-        // Even maxSize can't hold everything: fill one maxSize page greedily
-        // (prefix of the sorted order that fits), spill the rest.
         const taken: AtlasInputImage[] = [];
         const spill: AtlasInputImage[] = [];
         for (const img of remaining) {
@@ -186,31 +173,16 @@ export function packAtlas(images: AtlasInputImage[], options: PackOptions = {}):
     return pages;
 }
 
-/** Decode a PNG into the packer's input shape. */
 export function decodePngImage(key: string, png: Uint8Array): AtlasInputImage {
     const decoded = PNG.sync.read(Buffer.from(png));
     return { key, width: decoded.width, height: decoded.height, rgba: new Uint8Array(decoded.data) };
 }
 
-/** Encode a composed page back to PNG bytes. */
 export function encodePagePng(page: AtlasPage): Uint8Array {
     return encodeRgbaPng(page.width, page.height, page.rgba);
 }
 
-/**
- * Box-filter downscale so max(width, height) ≤ `maxDim`. Returns the input
- * unchanged when already within the cap. Averages in premultiplied-alpha space
- * (color weighted by coverage) so transparent pixels don't bleed dark fringes
- * into the shrunk result. Pure + deterministic — composes with content-addressed
- * staging exactly like the packer.
- */
-/**
- * The size a Max Size cap gives an image, without decoding it.
- *
- * Block alignment is judged on the ENCODED size, so predicting what a build does
- * to a texture needs this number rather than the source's — from the same
- * arithmetic the resize uses, or the prediction is right until a rounding case.
- */
+/** Box-filter downscale so max(width, height) ≤ `maxDim`; the input itself when already within the cap. */
 export function downscaleRgba(img: AtlasInputImage, maxDim: number): AtlasInputImage {
     const longest = Math.max(img.width, img.height);
     if (!(maxDim > 0) || longest <= maxDim) return img;
@@ -223,7 +195,6 @@ export function downscaleRgba(img: AtlasInputImage, maxDim: number): AtlasInputI
             const sx0 = Math.floor((x * img.width) / nw);
             const sx1 = Math.max(sx0 + 1, Math.floor(((x + 1) * img.width) / nw));
             let r = 0, g = 0, b = 0, a = 0, n = 0;
-            // the colour with no weight: what a footprint that is clear all through is averaged by
             let r0 = 0, g0 = 0, b0 = 0;
             for (let sy = sy0; sy < sy1; sy++) {
                 for (let sx = sx0; sx < sx1; sx++) {
@@ -235,8 +206,8 @@ export function downscaleRgba(img: AtlasInputImage, maxDim: number): AtlasInputI
                 }
             }
             const o = (y * nw + x) * 4;
-            // Weighted by coverage, so a clear texel does not dull the ones it is averaged with; and where all of them are clear, the plain mean rather than black,
-            // since a texture that holds numbers in its colour under a clear alpha (a weight map) has them there.
+            // Weighted by coverage so clear texels do not dull their neighbours. An all-clear footprint takes the
+            // plain mean rather than black: a weight map holds numbers in its colour under a clear alpha.
             out[o] = Math.round(a > 0 ? r / a : r0 / n);
             out[o + 1] = Math.round(a > 0 ? g / a : g0 / n);
             out[o + 2] = Math.round(a > 0 ? b / a : b0 / n);

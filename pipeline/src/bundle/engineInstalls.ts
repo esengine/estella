@@ -1,32 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Which engine modules a package installs — the one answer both exports use.
+ * @file    engineInstalls.ts
+ * @brief   Which engine modules a package installs; the one answer the web and mini-game exports share.
  *
- * A lean entry carries no optional subsystem; a package gets each one back by
- * importing its subpath. What a project needs is evidence, collected from four
- * places because a subsystem leaves its trace in whichever of them fits it:
- * a component in a scene, an asset extension, a wasm side module, or an import
- * the game's own scripts wrote.
- *
- * The mini-game export and the web export ask the same question and must not
- * answer it differently — a subsystem installed on one target and silently
- * missing on the other is the packaging bug that only a boot reveals.
- *
- * Node-free: the web export calls it mid-bundle and the mini-game export before
- * one, and neither wants a second copy of this table.
+ * A lean entry carries no optional subsystem; a package gets each back by importing its subpath. The evidence is
+ * a component in a scene, an asset extension, a wasm side module, or an import in the game's scripts.
  */
 import { SUBSYSTEM_INSTALL, type Subsystem } from '../project/targetSupport';
 import type { ModuleChoice, ProjectFeatures } from '../project/format';
 import { ESENGINE_SUBPATHS } from './engineSubpaths';
 
-/** A subsystem a document names by ASSET rather than by component: nothing in a
- *  scene says "script graph", the `.esgraph` it references does. */
+/** Subsystems a scene names by asset rather than by component, such as the `.esgraph` of a script graph. */
 const ASSET_SUBPATH: Readonly<Record<string, string>> = {
     '.esgraph': 'esengine/logic',
-    // A picture's source that ships is a texture drawn on the device (sdk asset/textureRecipe.ts).
+    // A shipped picture source is drawn into a texture on the device (sdk asset/textureRecipe.ts).
     '.esimage': 'esengine/image',
-    // A clip named by its source is made where it loads, as a texture named by its recipe is drawn.
+    // A sound source is synthesized where it loads.
     '.essound': 'esengine/sound',
     '.esmusic': 'esengine/sound',
     '.esanimator': 'esengine/skeletal-animation',
@@ -36,8 +26,7 @@ const ASSET_SUBPATH: Readonly<Record<string, string>> = {
     '.esbt': 'esengine/ai',
 };
 
-/** …and the ones whose evidence is the wasm they pull in. Spine is keyed by
- *  prefix because its module id carries the runtime version. */
+/** Subsystems whose evidence is the wasm side module they pull in. Spine is matched by prefix in engineInstalls. */
 const SIDE_MODULE_SUBPATH: Readonly<Record<string, string>> = {
     physics: 'esengine/physics',
     physics3d: 'esengine/physics3d',
@@ -45,11 +34,8 @@ const SIDE_MODULE_SUBPATH: Readonly<Record<string, string>> = {
 };
 
 /**
- * Side-module ids a project FORCED in, from the same table the evidence reads.
- *
- * A module reached only from a script leaves no trace for the wasm scan either,
- * so `include` has to reach it: shipping the JS without the binary fails at the
- * first spawn rather than at build time.
+ * Side-module ids a project forced in. A module reached only from a script leaves no trace for the wasm scan, and
+ * shipping its JS without the binary fails at the first spawn.
  */
 export function forcedSideModules(
     choices: Readonly<Record<string, ModuleChoice>>,
@@ -60,19 +46,16 @@ export function forcedSideModules(
 }
 
 /**
- * What a project SAYS, against what the build detects. Keyed by the subpath the
- * module is installed from, and absorbing the older `features.physics.enabled`,
- * which was this for one module: a way to name what only a script reaches.
+ * What a project says it wants, keyed by subpath, with `features.physics.enabled` read as an `include` of
+ * `esengine/physics`.
  */
 export function moduleChoices(
     features: ProjectFeatures | undefined,
-    /** Per-target overrides, laid over the project's own — one target's limits
-     *  are not another's. Omit for the project-wide answer. */
+    /** Per-target overrides laid over the project's own. Omit for the project-wide answer. */
     perPlatform?: Readonly<Record<string, ModuleChoice>>,
 ): Readonly<Record<string, ModuleChoice>> {
     const out: Record<string, ModuleChoice> = { ...(features?.modules ?? {}) };
-    // The old field, and only where the new one is silent: a project that says
-    // both means the one it was last edited with.
+    // Only where `modules` is silent: a project that sets both means the one it was last edited with.
     if (features?.physics?.enabled && out['esengine/physics'] === undefined) {
         out['esengine/physics'] = 'include';
     }
@@ -81,7 +64,6 @@ export function moduleChoices(
 
 /** A module the project refused that its own content uses. */
 export interface ExcludedInUse {
-    /** The subpath specifier, as `features.modules` names it. */
     specifier: string;
     /** What said the project uses it, for a message someone can act on. */
     evidence: string;
@@ -91,32 +73,28 @@ export function engineModuleRefusalMessage({ specifier, evidence }: ExcludedInUs
     return `${specifier} is excluded in Project Settings, and this build uses it — ${evidence}. Set it to Auto or Include, or remove the use.`;
 }
 
-/** What a project's content and code say it needs. Each field is one kind of
- *  evidence; an export passes the ones it can see. */
+/** What a project's content and code say it needs; an export passes the kinds of evidence it can see. */
 export interface EngineInstallEvidence {
     /** Subsystems the cooked scenes and prefabs put in use. */
     subsystems?: Iterable<Subsystem>;
     /** Project-relative paths the cook included, read for their extensions. */
     assetPaths?: Iterable<string>;
-    /** Side-module ids the wasm scan found. */
     sideModuleIds?: Iterable<string>;
     /** Bare `esengine/*` specifiers the game's own bundles import. */
     scriptImports?: Iterable<string>;
-    /** What the project said, from {@link moduleChoices}. */
+    /** From {@link moduleChoices}. */
     choices?: Readonly<Record<string, ModuleChoice>>;
     /** A development build that names an editor to connect to. */
     debugChannel?: boolean;
 }
 
-/** What a package installs, and whether a lean entry can carry it. */
 export interface EngineInstallPlan {
     /** True when every subsystem in use has a subpath that installs it. */
     lean: boolean;
-    /** The subpaths to import, sorted. Empty when nothing optional is in use. */
+    /** Sorted. */
     subpaths: readonly string[];
-    /** Modules the project excluded that its content uses anyway. An export with
-     *  any of these must fail: the alternative is a package missing half a scene
-     *  and nothing saying which half. */
+    /** Modules the project excluded that its content uses anyway. An export with any of these must fail rather
+     *  than ship a package missing part of a scene. */
     refused: readonly ExcludedInUse[];
 }
 
@@ -126,25 +104,17 @@ function extensionOf(p: string): string {
     return dot > slash ? p.slice(dot).toLowerCase() : '';
 }
 
-/**
- * The module this asset's extension installs, or null.
- *
- * Exported for the settings page, which attributes the same evidence to the same
- * files: a page that kept its own copy of this table would go on calling a
- * module unused after the build started carrying it.
- */
+/** The module this asset's extension installs, or null. The settings page reads it so both attribute alike. */
 export function moduleForAsset(path: string): string | null {
     return ASSET_SUBPATH[extensionOf(path)] ?? null;
 }
 
 /**
- * The engine modules this package installs. `lean` is false when something in
- * use has no subpath to install it (video today): that project takes the whole
- * entry, which carries everything, so the subpath list stops mattering.
+ * The engine modules this package installs. `lean` is false when something in use has no subpath (video): that
+ * project takes the whole entry, and the subpath list stops mattering.
  */
 export function engineInstalls(evidence: EngineInstallEvidence): EngineInstallPlan {
-    /** Subpath → the first thing that said this project uses it. Kept so a
-     *  refusal can name what it is arguing with, rather than the module. */
+    // Subpath -> the first evidence of use, so a refusal can name it.
     const why = new Map<string, string>();
     const saw = (subpath: string, evidenceOf: string): void => {
         if (!why.has(subpath)) why.set(subpath, evidenceOf);
@@ -161,14 +131,12 @@ export function engineInstalls(evidence: EngineInstallEvidence): EngineInstallPl
         if (subpath) saw(subpath, p);
     }
     for (const id of evidence.sideModuleIds ?? []) {
-        // Spine's module id names the runtime version it was built for.
+        // Spine's module id carries its runtime version.
         const subpath = id.startsWith('spine:') ? 'esengine/spine' : SIDE_MODULE_SUBPATH[id];
         if (subpath) saw(subpath, `the "${id}" side module`);
     }
     for (const specifier of evidence.scriptImports ?? []) {
-        // A script may import a subpath no content mentions — the game opens a
-        // socket itself, or builds a tilemap in code. Its word is evidence too,
-        // and only the ones the SDK publishes are ours to stage.
+        // A script may import a subpath no content mentions, such as a tilemap built in code.
         if (specifier in ESENGINE_SUBPATHS) saw(specifier, `a project script imports "${specifier}"`);
     }
 
@@ -181,9 +149,8 @@ export function engineInstalls(evidence: EngineInstallEvidence): EngineInstallPl
         if (choices[specifier] === 'exclude') refused.push({ specifier, evidence: evidenceOf });
         else subpaths.add(specifier);
     }
-    // `include` is for what no evidence can reach — a module a script loads by a
-    // name no bundler resolves. Only for a subpath the SDK publishes, so a typo
-    // is not a module nobody can stage.
+    // `include` is for what no evidence reaches, such as a module loaded by a name no bundler resolves.
+    // Only published subpaths count, so a typo stages nothing.
     for (const [specifier, choice] of Object.entries(choices)) {
         if (choice === 'include' && specifier in ESENGINE_SUBPATHS) subpaths.add(specifier);
     }

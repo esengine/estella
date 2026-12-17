@@ -1,29 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Turning a bundler's message into one someone can act on.
+ * @file    bundleDiagnostics.ts
+ * @brief   Turns a bundler's message into one someone can act on.
  *
- *        A project's scripts are bundled with esbuild, and npm packages come
- *        along — which works, until one of them reaches for a Node built-in.
- *        What comes back then is:
- *
- *          Could not resolve "crypto"
- *
- *        Every word of that is true and none of it helps. It does not say that
- *        the game runs in a browser or a mini-game host where there is no
- *        `crypto` to resolve, it does not say which file asked for it (usually
- *        not one the developer wrote), and it does not say what to do instead.
- *        A developer who has just run `npm install` reads it as "the engine
- *        cannot handle npm packages", which is the wrong conclusion.
- *
- *        The built-in list comes from Node itself rather than a copy kept here:
- *        a hand-maintained list is one that is wrong the first time Node adds a
- *        module, and being wrong here means silently NOT explaining the error
- *        the developer is actually looking at.
- *
- *        Pure — the message in, a better message out — so the four bundling
- *        paths (web/desktop, mini-game, playable, and the editor's Play realm)
- *        can share it and the tests need no bundler.
+ * esbuild's `Could not resolve "crypto"` does not say the game has no Node, which file asked, or what to use
+ * instead. The built-in list comes from Node itself so a new built-in is never left unexplained.
  */
 import { builtinModules } from 'node:module';
 
@@ -35,7 +17,6 @@ export interface BundleMessage {
 
 const BUILTINS = new Set(builtinModules);
 
-/** `Could not resolve "x"` — esbuild's wording for a specifier it could not find. */
 const UNRESOLVED = /^Could not resolve "([^"]+)"/;
 
 /** Whether a specifier names a Node built-in, in either spelling. */
@@ -46,11 +27,8 @@ export function isNodeBuiltin(specifier: string): boolean {
 }
 
 /**
- * esbuild's message, plus what to do about it — when there is something to say.
- *
- * Anything unrecognized passes through untouched. A wrong guess appended to a
- * real compile error costs more than the explanation is worth, so this only
- * speaks about the one case it can identify with certainty.
+ * esbuild's message, plus what to do about it. Anything unrecognized passes through untouched: a wrong guess
+ * appended to a real compile error costs more than the explanation is worth.
  */
 export function explainBundleError(message: BundleMessage): string {
     const match = UNRESOLVED.exec(message.text);
@@ -58,9 +36,7 @@ export function explainBundleError(message: BundleMessage): string {
     if (!specifier || !isNodeBuiltin(specifier)) return message.text;
 
     const from = message.location?.file;
-    // Where it came from decides the advice. Something under node_modules means a
-    // dependency reached for it and the developer's own code is fine — the fix is
-    // a different package or entry point, not a different import.
+    // Under node_modules, a dependency reached for it: the fix is a different package or entry point.
     const viaDependency = !!from && /(^|[\\/])node_modules[\\/]/.test(from);
 
     const where = from ? ` (imported by ${from})` : '';
@@ -76,7 +52,6 @@ export function explainBundleError(message: BundleMessage): string {
     return `${message.text}${where}. ${why} ${how}`;
 }
 
-/** Map a batch of esbuild messages, explaining the ones that can be explained. */
 export function explainBundleErrors(messages: readonly BundleMessage[]): string[] {
     return messages.map(explainBundleError);
 }

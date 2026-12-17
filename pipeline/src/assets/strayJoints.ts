@@ -4,14 +4,9 @@
  * @file    strayJoints.ts
  * @brief   Vertices left bound to a joint nothing moves, given the binding of the vertices beside them.
  *
- * @details Some exporters add a joint beside the skeleton that no clip animates (one names it `neutral_bone`) and leave
- *          a few vertices bound wholly to it. In the bind pose nothing shows; once the character moves, those vertices
- *          stay where the joint is while the triangles they belong to go with the body, and each becomes a sliver
- *          drawn across the screen. A model whose clips animate the rest of its skin and never that joint is such a
- *          case: its vertices are bound the way the vertices sharing a triangle with them are.
  *
- *          Only a few: a joint that holds much of the mesh is a part of the model that simply does not move in these
- *          clips (a prop, a weapon at rest), and is left as it is.
+ * Some exporters add an unanimated joint beside the skeleton (e.g. `neutral_bone`) holding a few vertices; once the
+ * character moves those vertices stay behind and draw slivers across the screen.
  */
 
 import { MeshChannel, MeshChannelType } from 'esengine';
@@ -22,7 +17,6 @@ const STRAY_SHARE = 0.01;
 
 interface Track { childPath?: string }
 
-/** Every node's name by its source index. */
 function namesByIndex(nodes: readonly ImportedNode[], out = new Map<number, string>()): Map<number, string> {
     for (const node of nodes) {
         out.set(node.index, node.name);
@@ -31,7 +25,6 @@ function namesByIndex(nodes: readonly ImportedNode[], out = new Map<number, stri
     return out;
 }
 
-/** Which nodes have children, by source index. */
 function parents(nodes: readonly ImportedNode[], out = new Set<number>()): Set<number> {
     for (const node of nodes) {
         if (node.children.length) out.add(node.index);
@@ -41,9 +34,9 @@ function parents(nodes: readonly ImportedNode[], out = new Set<number>()): Set<n
 }
 
 /**
- * Rebind the vertices of `meshes` held wholly by a stray joint, and say what was done. A joint is stray when the clips
- * animate other joints of the skin and never it, it has nothing under it, and it holds no more than a hundredth of
- * the mesh. Clips are the imported animation documents.
+ * Rebind vertices held by a stray joint to a triangle neighbour's binding, and say what was done. A joint is stray when
+ * the clips animate other joints of the skin and never it, it has no children, and it holds no more than a hundredth
+ * of the mesh; a joint holding more is a part that does not move in these clips (a prop) and is left alone.
  */
 export function rebindStrayVertices(
     meshes: ImportedMesh[], nodes: readonly ImportedNode[], documents: readonly Record<string, unknown>[],

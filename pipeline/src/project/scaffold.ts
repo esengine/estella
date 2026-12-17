@@ -1,29 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Making a new project out of a template: the files every project gets, and the copy.
+ * @file  scaffold.ts
+ * @brief Creates a project from a template and writes the files every project gets.
  *
- *        One implementation for the editor's New Project gallery and the command line's `create`, because two would
- *        disagree about what a fresh project holds. The scaffold files are generated at creation rather than kept in
- *        each template, because there are forty-odd templates (the blank starters and every example) and a copy in
- *        each is a copy that drifts: the blank one's `.gitignore` listed `dist/` while every export writes
- *        `dist-<platform>/`, so a packaged game landed in git.
- *
- *        `package.json` is here because a project's scripts are bundled with esbuild, which resolves npm dependencies
- *        out of the project's own `node_modules`: `npm install <a-library>` works and the library ships with the game,
- *        on every target. Without a package.json that starts with an `npm init` nobody would guess is a prerequisite.
- *
- *        Pure Node (fs), no electron, so it runs under the command line and under test.
+ * Shared by the editor's New Project gallery and the CLI's `create`. Scaffold files are generated rather than kept in
+ * each template so they cannot drift. `package.json` lets `npm install <lib>` work, since esbuild resolves from the
+ * project's `node_modules`.
  */
 import { cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { PROJECT_MANIFEST_FILE, isTransientProjectPath, parseManifest, type TemplateEntry } from './format';
 
-/**
- * An npm-legal package name from a project's display name: "My Game" is a fine project name and an illegal package name.
- * A name with nothing legal in it still yields an installable one.
- */
+/** An npm-legal package name from a project's display name; never empty. */
 export function npmPackageName(displayName: string): string {
     const slug = displayName
         .toLowerCase()
@@ -55,10 +45,7 @@ dist-*/
 Thumbs.db
 `;
 
-/**
- * What an AI agent working in the project's folder is told first. Most read AGENTS.md by themselves, in every session, so
- * it is kept to what is true of any project; the skills hold how the work is done.
- */
+/** What an AI agent working in the project reads first; kept to what is true of any project. */
 export const PROJECT_AGENTS_MD = `# Working on this project
 
 This is a game made with the Estella engine: \`project.esproject\` is its manifest, \`assets/\` its scenes, prefabs and
@@ -75,20 +62,14 @@ art, \`src/\` its TypeScript.
 - Done means \`save_scene\`, then \`verify\` passing, then one look at the game with \`screenshot\`.
 `;
 
-/** Claude Code reads CLAUDE.md; this has it read the one above. */
+/** Claude Code reads its own instruction file; this one points it at AGENTS.md. */
 const PROJECT_CLAUDE_MD = '@AGENTS.md\n';
 
-/**
- * Write the scaffold into an already-created project directory.
- *
- * Existing files are left alone: a template that ships its own on purpose keeps
- * it, and running this over a project twice changes nothing.
- */
+/** Write the scaffold into an existing project directory. Existing files are left alone, so it is idempotent. */
 export async function scaffoldProjectFiles(dest: string, name: string): Promise<void> {
     const packageJson = path.join(dest, 'package.json');
     if (!existsSync(packageJson)) {
-        // `private` so an accidental `npm publish` cannot reach the registry; `type: module` to match the tsconfig's ESM.
-        // No dependencies or scripts: the editor builds the project, and npm is here so installing a library works.
+        // `private` blocks an accidental `npm publish`; `type: module` matches the tsconfig's ESM.
         await writeFile(packageJson, `${JSON.stringify({
             name: npmPackageName(name),
             version: '0.0.0',
@@ -111,8 +92,8 @@ export interface TemplateRoot {
 }
 
 /**
- * Every project directly under the roots, in the roots' order. A name a root listed first is not listed again by a later one, so an
- * example never shadows the starter of the same name. An entry whose manifest cannot be read is still listed, by its folder's name.
+ * Every project directly under the roots, in the roots' order; an earlier root's name wins, so an example never shadows a
+ * starter. An unreadable manifest is listed by its folder's name.
  */
 export async function listTemplates(roots: readonly TemplateRoot[]): Promise<TemplateEntry[]> {
     const out: TemplateEntry[] = [];
@@ -140,9 +121,8 @@ export async function listTemplates(roots: readonly TemplateRoot[]): Promise<Tem
 }
 
 /**
- * Copies a template into the folder `<location>/<name>`, stamps the manifest with `displayName` (the folder's name unless said) and writes the
+ * Copies a template to `<location>/<name>` without transient state, stamps the manifest with `displayName` and writes the
  * scaffold; returns the new root.
- * Transient state (`.esengine` staging, node_modules and the like) stays behind.
  */
 export async function createFromTemplate(templateDir: string, location: string, name: string, displayName = name): Promise<string> {
     const dest = path.join(location, name);

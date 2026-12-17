@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  scatter.ts — the `scatter` step: many copies of a shape, across a surface, along a path or through a box.
+ * @file  scatter.ts
+ * @brief The `scatter` step: many copies of a shape, across a surface, along a path or through a box.
  *
- *        Feathers along a limb, rivets on a plate, the lights of a far city: each is one small shape and a rule for where
- *        the rest go, where writing them out step by step would run to hundreds. The same seed lays them out the same way.
- *
- *        Along a path there are two rules. Without `rows` each copy points the way the path runs: scales down a tail.
- *        With `rows` each stands OFF the path at an angle, in one row or in a pair of them: the leaflets of a frond, the
- *        barbs of a feather, the legs of a centipede. That second rule is a frame and not a turn, because such a copy
- *        has a face as well as a direction: a leaflet's flat side looks up, whichever way the leaflet points.
+ * The same seed lays copies out the same way. Along a path without `rows` each copy points the way the path runs (scales down
+ * a tail); with `rows` each stands off the path at an angle (the leaflets of a frond, the barbs of a feather). That is a frame
+ * and not a turn, because such a copy has a face as well as a direction.
  */
 import { hash3 } from './hash';
 import { triangulateFace } from './triangulate';

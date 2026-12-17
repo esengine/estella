@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  facePaint.ts — a person's skin as a picture: its tone, and what is put on a face — brows, a line along the lids,
- *        shadow, blush, the lips.
+ * @file  facePaint.ts
+ * @brief Paints a person's skin texture: tone, plus brows, liner, shadow, blush and lips as adjustable layers.
  *
- *        The picture is laid out as the template's own mapping lays it, so it is painted once for any person. Each texel
- *        asks where on the shaped body it is, and everything on the face is drawn there from the person's own landmarks:
- *        brows follow the brow they are on, the lips are the mouth's width whatever the mouth, a wider-set eye carries its
- *        line with it. Each thing drawn is a layer of its own colour and strength, which is what makes it something to
- *        choose and change rather than a picture to repaint.
+ * Laid out in the template's UVs. Each texel finds its place on the shaped body, and facial layers are placed from the
+ * person's own landmarks, so they follow any face.
  */
 import { FACE_LANDMARKS } from './faceFit';
 import type { BaseMesh } from './makehumanData';
@@ -36,7 +33,7 @@ export interface SkinPaint {
     /** Shadow smudged along the lower lash line, darkest under the outer half of the eye. Default off. */
     under?: FaceLayer & { /** Millimetres it spreads below the lid. Default 2.5. */ width?: number };
     blush?: FaceLayer;
-    /** The scalp under the hair, in the hair's own colour, so that a thin place in the hair shows hair and not skin. Painted on `scalpFaces`. */
+    /** Scalp tint in the hair's colour, so thin hair shows hair rather than skin. Painted on `scalpFaces`. */
     scalp?: FaceLayer;
     /** The template's faces hair grows from, as indices into the base mesh's faces. */
     scalpFaces?: readonly number[];
@@ -44,7 +41,7 @@ export interface SkinPaint {
 }
 
 
-/** A repeatable value in 0..1 for a place, smooth between the corners of a grid `cell` across. */
+/** Deterministic value noise in 0..1 on a grid `cell` across. */
 function valueNoise(x: number, y: number, z: number, cell: number): number {
     const hash = (i: number, j: number, k: number): number => {
         let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 2147483647);
@@ -62,7 +59,7 @@ function valueNoise(x: number, y: number, z: number, cell: number): number {
     return out;
 }
 
-/** How far [x, y] is from the curve through three points (a quadratic that passes through the middle one), and how far along it, 0..1. */
+/** Distance from [x, y] to the quadratic through three points, and the position along it, 0..1. */
 function nearCurve(x: number, y: number, a: readonly number[], m: readonly number[], b: readonly number[]): [number, number] {
     // The control point that makes the curve pass through m at its middle.
     const cx = 2 * m[0]! - (a[0]! + b[0]!) / 2, cy = 2 * m[1]! - (a[1]! + b[1]!) / 2;
@@ -78,8 +75,8 @@ function nearCurve(x: number, y: number, a: readonly number[], m: readonly numbe
 }
 
 /**
- * The skin's picture for the body @p positions gives the template: RGBA, `size` square, rows from the top. Where the
- * template maps nothing the picture is the skin's own tone, so a seam never shows an empty texel.
+ * The skin texture for template positions @p positions: RGBA, `size` square, rows from the top. Unmapped texels take the
+ * skin tone, so seams never show an empty texel.
  */
 export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPaint = {}): { size: number; rgba: Uint8Array; surface: Uint8Array } {
     const size = paint.size ?? 2048;
@@ -105,8 +102,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
 
     /** The colour of the skin at a place on the body. */
     const scalp = { color: [0.4, 0.4, 0.43] as Rgb, strength: 0.85, ...paint.scalp };
-    // How much each vertex is under hair: all of it inside the scalp's faces, none outside, and a way between along their edge, so
-    // the hairline is a soft edge that crosses faces and not the outline of the faces themselves.
+    // Per-vertex hair cover, 1 inside the scalp faces and softened along their edge, so the hairline is not the face outline.
     const haired = new Set(paint.scalpFaces ?? []);
     const hairAt = new Float32Array(positions.length / 3);
     if (haired.size > 0) {
@@ -126,8 +122,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
             }
         }
     }
-    // Which vertices are the mouth's hollow: found from well inside it, outward over the skin as far as the lips. Told by depth
-    // alone, the cheek beside the mouth is as far back as the hollow behind it, and was painted dark with it.
+    // Mouth-hollow vertices, grown outward from deep inside up to the lips; depth alone would also catch the cheek beside the mouth.
     const hollowAt = new Uint8Array(positions.length / 3);
     {
         const beside: number[][] = Array.from({ length: hollowAt.length }, () => []);
@@ -142,15 +137,14 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
         for (let v = 0; v < hollowAt.length; v++) {
             if (beside[v]!.length === 0) continue;
             const deep = lipMid[2] - positions[v * 3 + 2]!;
-            // Between the corners and within a few millimetres of the lips' line, the only skin this far behind them is inside the
-            // mouth: the hollow is shallow in the middle, a centimetre deep, and deepest out past the corners.
+            // Between the corners near the lip line, only the mouth interior lies this far back (about 1 cm mid, deeper past the corners).
             if (Math.abs(positions[v * 3]!) < w * 0.85 && Math.abs(positions[v * 3 + 1]! - lipMid[1]) < 4 * mm && behindLips(v) > 4 * mm && deep < 45 * mm) { hollowAt[v] = 1; queue.push(v); }
         }
         while (queue.length > 0) {
             for (const next of beside[queue.pop()!]!) {
                 if (hollowAt[next]) continue;
                 const far = Math.hypot(positions[next * 3]! - lipMid[0], positions[next * 3 + 1]! - lipMid[1], positions[next * 3 + 2]! - lipMid[2]);
-                // The lips are where it stops: their surface is under 3 mm back, and anything past them is the face.
+                // Stop at the lips (under 3 mm back); beyond them is the face.
                 if (behindLips(next) < 3 * mm || far > 0.09) continue;
                 hollowAt[next] = 1;
                 queue.push(next);
@@ -158,7 +152,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
         }
     }
     const shade = (px: number, py: number, pz: number, out: Float32Array, underHair: number, inHollow: number): void => {
-        // Tone: broad patches a little warmer or cooler, and a finer mottle, which is what keeps skin from reading as plastic.
+        // Tone: broad warm/cool patches and a finer mottle keep skin from reading as plastic.
         const broad = valueNoise(px, py, pz, 0.06) - 0.5, fine = valueNoise(px, py, pz, 0.004) - 0.5;
         const warm = 1 + broad * 0.07 * variation, mottle = 1 + fine * 0.035 * variation;
         let r = skin[0] * warm * mottle, g = skin[1] * (1 + broad * 0.02 * variation) * mottle, b = skin[2] * (1 - broad * 0.04 * variation) * mottle;
@@ -199,7 +193,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
             }
             // A brow: from above the inner corner, over the arch, to a tail past the brow bone. Its hairs are streaks along it.
             if (brows.strength > 0) {
-                // Placed from the eye it is over: a brow sits a finger's width above the lid, whatever the brow bone does.
+                // Placed from the eye below: a brow sits a finger's width above the lid, whatever the brow bone does.
                 const rise = brows.height * mm;
                 const a = [eyeIn[0] - 1.5 * mm, eyeIn[1] + rise - brows.slant * mm], m = [lidUp[0] + 3 * mm, lidUp[1] + rise * 0.72 + brows.arch * mm];
                 const b = [eyeOut[0] + brows.tail * mm, eyeOut[1] + rise * 0.7];
@@ -211,11 +205,10 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
             // The lips: the mouth's own width, a bow in the upper, fuller below, darker where they meet.
             {
                 const w = corner[0] * 1.02, u = x / w;
-                // Behind the lips is the inside of the mouth, dark whatever is on them: left the skin's colour it shows as a pale line where
-                // they part. The lips fall back toward the corners, so how far behind is measured from their surface at this width: the
-                // crease where they meet darkens from just behind it, and all is dark 3 mm in.
+                // The mouth interior is dark, or it shows as a pale line where the lips part. Depth is measured from the lip
+                // surface at this width (lips recede toward the corners): darkening just behind it, fully dark 3 mm in.
                 const behind = lipMid[2] - (lipMid[2] - corner[2]) * u * u - pz;
-                // The hollow itself, wherever it lies: taller than the crease, and running out past the corners inside the cheeks.
+                // The hollow itself: taller than the crease, running past the corners inside the cheeks.
                 const hollow = inHollow > 0.5;
                 const dark = hollow ? 1 : u < 0.95 && Math.abs(py - lipMid[1]) < 3 * mm && behind < 30 * mm ? smooth(0.8 * mm, 3 * mm, behind) : 0;
                 if (dark < 1 && u < 1 && lips.strength > 0) {
@@ -227,18 +220,18 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
                     const meet = 1 - lips.depth * Math.exp(-((dy / (1.1 * mm)) ** 2));
                     lay([lips.color[0] * meet, lips.color[1] * meet, lips.color[2] * meet], lips.strength * inside * (1 - smooth(0.9, 1, u)));
                 }
-                // Over whatever is on the lips: the crease is dark on a painted mouth and a bare one alike.
+                // Applied over lip colour: the crease is dark either way.
                 if (dark > 0) { lay([0.2, 0.07, 0.07], dark); insideMouth = dark > 0.3; }
             }
         }
         out[0] = clamp01(r); out[1] = clamp01(g); out[2] = clamp01(b);
-        // How rough: skin is duller than it looks, the lips are wet, the nose and brow shine a little, and under the hair nothing shines.
+        // Roughness: skin is duller than it looks, lips are wet, nose and brow shine slightly, nothing shines under hair.
         let rough = 0.58 + (valueNoise(px, py, pz, 0.012) - 0.5) * 0.08;
         if (onFace) {
             rough -= 0.1 * Math.exp(-((px / 0.014) ** 2 + ((py - nose[1]) / 0.03) ** 2));
             const w = corner[0] * 1.02, u = x / w, dy = py - lipMid[1];
             if (u < 1 && dy < (lipTop[1] - lipMid[1]) && dy > -(lipMid[1] - lipLow[1])) rough = 0.3;
-            // Nothing shines back out of a closed mouth: a wet crease there reads as a bright line between the lips.
+            // The mouth interior is rough, or a wet crease reads as a bright line between the lips.
             if (insideMouth) rough = 0.9;
         }
         rough += (0.8 - rough) * smooth(0.25, 0.75, underHair);
@@ -246,7 +239,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
     };
 
     const rgba = new Uint8Array(size * size * 4);
-    // Occlusion, roughness, metal, as a model's surface map has them: all of the skin is open and none of it metal.
+    // ORM map: no occlusion, no metal.
     const surface = new Uint8Array(size * size * 4);
     for (let i = 0; i < size * size; i++) { surface[i * 4] = 255; surface[i * 4 + 1] = 148; surface[i * 4 + 2] = 0; surface[i * 4 + 3] = 255; }
     const done = new Uint8Array(size * size);
@@ -267,8 +260,7 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
                 const w0 = ((u[1]! - cx) * (v[2]! - cy) - (u[2]! - cx) * (v[1]! - cy)) / area;
                 const w1 = ((u[2]! - cx) * (v[0]! - cy) - (u[0]! - cx) * (v[2]! - cy)) / area;
                 const w2 = 1 - w0 - w1;
-                // A texel just outside the triangle is painted too, unless a triangle that holds it has painted it: the
-                // mapping's seams then read their own side's colour and not the page's.
+                // Texels just outside a triangle are painted too unless an owning triangle painted them, so seams read their own side.
                 const within = w0 >= 0 && w1 >= 0 && w2 >= 0;
                 if (!within && (done[y * size + x] || w0 < -0.6 || w1 < -0.6 || w2 < -0.6)) continue;
                 shade(
@@ -284,20 +276,17 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
             }
         }
     });
-    // What no face uses takes what is beside it, so no seam reads the page's colour.
+    // Dilate into unused texels so seams never read blank.
     const used = usedTexels(base, size);
     padTexels(rgba, used, size);
     padTexels(surface, used, size);
     return { size, rgba, surface };
 }
 
-/**
- * Pores, as a normal map that repeats: laid many times over the skin by the Skin shader's detail map. Read as data.
- * Its bumps are the same size all over the picture and come round at its edges.
- */
+/** A tiling pore normal map for the Skin shader's detail map (read as data), with uniform bump size. */
 export function poreNormals(size = 256, depth = 1): Uint8Array {
     if (!Number.isInteger(size) || size < 16 || size > 2048) throw new Error(`size ${size} must be a whole number, 16..2048`);
-    // A height that repeats: cells of a jittered grid, each a small pit.
+    // Tiling height: a jittered grid of small pits.
     const cells = Math.max(4, Math.round(size / 9));
     const pit = (cx: number, cy: number): [number, number, number] => {
         let h = Math.imul(((cx % cells) + cells) % cells, 374761393) ^ Math.imul(((cy % cells) + cells) % cells, 668265263);

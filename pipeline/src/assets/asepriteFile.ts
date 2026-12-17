@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Reading a `.aseprite` document: chunks in, structure out.
+ * @file    asepriteFile.ts
+ * @brief   Reads a `.aseprite` document into frames, layers, cels, tags, slices and palette.
  *
- *        Only the format lives here — frames, layers, cels, tags, slices and the
- *        palette, named the way the file names them. What any of it becomes is
- *        the import's question, which is the same line the FBX read draws
- *        against the model import.
- *
- *        The format is small and stable enough to read directly (the spec is
- *        published with the editor), and doing so keeps the one pixel-art
- *        pipeline free of a dependency that would have to be trusted with every
- *        byte of an artist's work.
+ * The format is small and its spec is published, so it is read directly rather
+ * than through a dependency trusted with every byte of an artist's work.
  */
 import { inflateSync } from 'node:zlib';
 
@@ -124,7 +118,6 @@ const LAYER_TYPE_TILEMAP = 2;
 
 const DIRECTIONS: AsepriteDirection[] = ['forward', 'reverse', 'pingpong', 'pingpong-reverse'];
 
-/** A little-endian cursor over the file — every field in the format is one. */
 class Reader {
     private view: DataView;
     private pos = 0;
@@ -194,10 +187,8 @@ function toRgba(raw: Uint8Array, count: number, depth: number,
 }
 
 /**
- * Read `bytes` as an Aseprite document.
- *
- * @throws when the file is not one — a caller that guessed from the extension
- *         needs to hear that rather than receive an empty document.
+ * @throws when the file is not an Aseprite document, so a caller that guessed
+ *         from the extension hears it rather than receiving an empty document.
  */
 export function parseAseprite(bytes: Uint8Array): AsepriteDocument {
     const r = new Reader(bytes);

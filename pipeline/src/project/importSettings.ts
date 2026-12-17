@@ -2,26 +2,20 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  importSettings.ts
- * @brief Single source of truth for per-type asset import settings (the `.meta`
- *        `importer` block). One registry produces both the import-time defaults
- *        and the fields an editor offers, so the two can't drift.
+ * @brief Per-type asset import settings (the `.meta` `importer` block): defaults and editor fields from one registry.
  *
- *        The specs carry their own presentation vocabulary rather than the
- *        editor's `InspectorField`: what a setting IS belongs to the project, and
- *        a build that never opens a window still has to read it. An editor maps
- *        a spec onto whatever control it renders.
+ * Specs carry their own presentation vocabulary rather than the editor's `InspectorField`, since a
+ * headless build must read them too.
  */
 
 import { textureSrgbSetting, textureUse, type TextureUse } from '../../../sdk/src/asset/textureImportSettings';
 
-/** What an import setting can hold. Anything richer belongs in the asset, not here. */
+/** What an import setting can hold. Anything richer belongs in the asset. */
 export type ImporterValue = number | boolean | string;
 
-/** The control kinds import settings need — a subset of what an inspector can render. */
 export type ImporterFieldType = 'number' | 'bool' | 'string' | 'enum' | 'select';
 
-/** A named choice for an `enum` field: the label shown, the value stored. A
- *  choice is never a flag — a two-state setting is a `bool`. */
+/** A named choice for an `enum` field. A two-state setting is a `bool`, not an enum. */
 export interface ImporterEnumOption {
   label: string;
   value: string | number;
@@ -37,18 +31,14 @@ export interface ImporterFieldSpec {
   default: ImporterValue;
   category?: string;
   tooltip?: string;
-  /** Rarely edited — an editor may fold it away. */
+  /** Rarely edited; an editor may fold it away. */
   advanced?: boolean;
   min?: number;
   max?: number;
   step?: number;
-  /** For `type: 'enum'`. */
   options?: ImporterEnumOption[];
-  /** For `type: 'select'`. */
   selectOptions?: string[];
-  /** What a stored value means today, for a field whose vocabulary has changed —
-   *  applied wherever the block is read, so a `.meta` written before the change
-   *  shows, and cooks, as what it now stands for. */
+  /** Maps a stored value to its current meaning, for a field whose vocabulary changed; applied wherever the block is read. */
   read?: (stored: unknown) => ImporterValue;
 }
 
@@ -138,9 +128,7 @@ const TEXTURE: ImporterFieldSpec[] = [
   { key: 'sliceBorder.right', label: 'Border Right', type: 'number', default: 0, min: 0, category: '9-Slice', advanced: true },
   { key: 'sliceBorder.top', label: 'Border Top', type: 'number', default: 0, min: 0, category: '9-Slice', advanced: true },
   { key: 'sliceBorder.bottom', label: 'Border Bottom', type: 'number', default: 0, min: 0, category: '9-Slice', advanced: true },
-  // How this image is cut, declared ONCE on the sheet — not on every Sprite that
-  // shows a frame of it, which is how four numbers become four disagreeing copies.
-  // A cell size of 0 means "not a sheet", which is what most textures are.
+  // The sheet grid is declared once on the image, not on every Sprite showing a frame. Cell size 0 = not a sheet.
   {
     key: 'sheet.cellWidth', label: 'Cell Width', type: 'number', default: 0, min: 0, category: 'Sheet',
     tooltip: 'Width of one cell, in pixels. 0 = this image is not a sprite sheet. '
@@ -154,9 +142,7 @@ const TEXTURE: ImporterFieldSpec[] = [
     tooltip: 'Gap between neighbouring cells. Paid between cells only, never after the last one.' },
 ];
 
-// `cullingBounds` promises no pose of this skeleton leaves it. The runtime's
-// demand-driven posing reads it: with a promise, a skeleton no camera can see
-// may be left unposed. A rectangle of no area is the absence of one.
+// `cullingBounds` promises no pose leaves it, so an unseen skeleton may be left unposed. Zero area = no promise.
 const SPINE: ImporterFieldSpec[] = [
   { key: 'scale', label: 'Scale', type: 'number', default: 1, min: 0, step: 0.01, category: 'Spine' },
   {
@@ -182,8 +168,7 @@ const SPINE: ImporterFieldSpec[] = [
   },
 ];
 
-// Which armature and animation an entity gets are DragonBonesAnimation fields
-// (empty = the file's first / its setup pose), so import carries only the scale.
+// Armature and animation are DragonBonesAnimation fields, so import carries only the scale.
 const DRAGONBONES: ImporterFieldSpec[] = [
   { key: 'scale', label: 'Scale', type: 'number', default: 1, min: 0, step: 0.01, category: 'DragonBones' },
 ];
@@ -214,8 +199,7 @@ const AUDIO: ImporterFieldSpec[] = [
   },
 ];
 
-// Playback (loop / autoplay / muted) belongs to the Video COMPONENT, which
-// carries all three: an import-time copy of them was read by nothing.
+// Playback (loop / autoplay / muted) belongs to the Video component.
 const VIDEO: ImporterFieldSpec[] = [
   {
     key: 'quality', label: 'Cook Quality', type: 'number', default: 4, min: 2, max: 31, step: 1,
@@ -347,14 +331,13 @@ const PANORAMA: ImporterFieldSpec[] = [
   },
 ];
 
-/** type → its import-setting field specs. Types absent here have no import
- *  settings (only metadata) and get an empty defaults object. */
+/** type → its import-setting field specs. Absent types have none and get empty defaults. */
 export const IMPORTER_SCHEMAS: Record<string, ImporterFieldSpec[]> = {
   model: MODEL,
   panorama: PANORAMA,
   texture: TEXTURE,
   sprite: TEXTURE,
-  // A picture's source named where a texture goes is sampled as one: its filter, its wrap and whether it is colour are a texture's.
+  // An image source used as a texture is sampled as one.
   imageSource: TEXTURE,
   spine: SPINE,
   dragonbones: DRAGONBONES,
@@ -376,8 +359,7 @@ export function setImporterValueByPath(obj: Record<string, unknown>, path: strin
   cur[keys[keys.length - 1]] = value;
 }
 
-/** The `importer` block written into a fresh `.meta` at import time — derived from
- *  the same specs an editor offers, so the two never drift. */
+/** The `importer` block written into a fresh `.meta`. */
 export function importerDefaults(type: string): Record<string, unknown> {
   const specs = IMPORTER_SCHEMAS[type];
   if (!specs) return {};
@@ -386,7 +368,7 @@ export function importerDefaults(type: string): Record<string, unknown> {
   return out;
 }
 
-/** True when a type exposes editable import settings. */
+/** One setting's effective value: the stored one if valid for its spec, else the default. */
 export function readImporterField(type: string, importer: Record<string, unknown> | undefined, key: string): ImporterValue {
   const spec = IMPORTER_SCHEMAS[type]?.find((s) => s.key === key);
   if (!spec) throw new Error(`${type} has no import setting named ${key}`);
@@ -409,36 +391,22 @@ export function readImporterField(type: string, importer: Record<string, unknown
 
 export const hasImporterSettings = (type: string): boolean => (IMPORTER_SCHEMAS[type]?.length ?? 0) > 0;
 
-/** Whether two asset types are edited by the SAME settings — a sprite and a
- *  texture are, so a selection spanning both is still one batch. Identity of the
- *  spec array, not of the type name: the table above is what decides it. */
+/** Whether two asset types share one spec array (a sprite and a texture), so a mixed selection is one batch. */
 export const sharesImporterSchema = (a: string, b: string): boolean =>
   IMPORTER_SCHEMAS[a] !== undefined && IMPORTER_SCHEMAS[a] === IMPORTER_SCHEMAS[b];
 
-/** The texture cook settings a platform may override: size cap + whether/how to
- *  compress. sRGB is intrinsic to the asset's color rather than the target, so it
- *  is not overridable. `enabled` is the per-platform switch — an override applies
- *  only when it is on. */
+/** The texture cook settings a platform may override; applies only when `enabled`. sRGB belongs to the asset, not the target. */
 export interface TexturePlatformOverride {
   enabled?: boolean;
   maxSize?: number;
-  /** A TextureCompression, or the boolean an older `.meta` holds. */
+  /** A TextureCompression, or a legacy boolean. */
   compress?: TextureCompression | boolean;
   compressFormat?: 'uastc' | 'etc1s';
 }
 
-/** Cook-facing texture settings, tolerant of hand-edited `.meta` blocks: each
- *  texture decides its own KTX2 format, opt-out and size cap. An ENABLED
- *  `importer.overrides[platform]` wins per field; an unset field inherits the
- *  default. Defaults match a fresh `.meta`. */
-/** What a texture's Compression asks for. */
 export type TextureCompression = 'auto' | 'on' | 'off';
 
-/**
- * A stored Compression value as it reads today. It was a boolean, written true
- * into every fresh `.meta` whatever the texture was — so true means Auto, the
- * default it was standing for, and false the Original image someone turned it to.
- */
+/** A stored Compression value as it reads today: legacy `true` (the old default) means Auto, `false` means Off. */
 export function textureCompression(stored: unknown): TextureCompression {
   if (stored === 'on' || stored === 'off' || stored === 'auto') return stored;
   return stored === false ? 'off' : 'auto';
@@ -447,6 +415,7 @@ export function textureCompression(stored: unknown): TextureCompression {
 export { textureUse, type TextureUse };
 export { DATA_TEXTURE_IMPORTER } from '../../../tools/assetMetaTable.js';
 
+/** Cook-facing texture settings, tolerant of hand-edited `.meta` blocks. An enabled `importer.overrides[platform]` wins per field. */
 export function readTextureCookSettings(importer: Record<string, unknown> | undefined, platform?: string): {
   use: TextureUse; compress: TextureCompression; format: 'uastc' | 'etc1s'; maxSize: number; srgb: boolean; mipCoverage: number; mipmaps: boolean;
 } {
@@ -458,7 +427,7 @@ export function readTextureCookSettings(importer: Record<string, unknown> | unde
   const data = use === 'data';
   const resolved = {
     use,
-    // Numbers are never encoded, decoded as colour or averaged into a coverage: whatever the other rows say, Data says these.
+    // Data textures are never compressed or coverage-adjusted, whatever the other rows say.
     compress: data ? 'off' as TextureCompression : textureCompression(compress),
     format: (format === 'etc1s' ? 'etc1s' : 'uastc') as 'uastc' | 'etc1s',
     maxSize: typeof maxSize === 'number' && maxSize >= 0 ? maxSize : 0,
@@ -476,6 +445,4 @@ export function readTextureCookSettings(importer: Record<string, unknown> | unde
   return resolved;
 }
 
-// Load-time settings (sampler + 9-slice border) are parsed by the SDK's
-// `textureImportSettingsFrom`, not here: one reader for the editor and the
-// shipped build, or the two disagree.
+// Load-time settings (sampler, 9-slice border) are parsed by the SDK's `textureImportSettingsFrom`, shared with shipped builds.

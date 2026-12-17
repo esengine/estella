@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  protobufRun.ts — turn a project's .proto files into TypeScript: write it, or check it.
+ * @file    protobufRun.ts
+ * @brief   Turns a project's .proto files into TypeScript, or checks it is current.
  *
- * The same shape as lubanRun.ts: the pinned `protoc` (never one that happens to be on the PATH) parses the files into
- * a descriptor set in a scratch folder, protoGen.ts writes the TypeScript there, and the result is copied into the
- * project only where it differs, so a run that fails leaves the project's files as they were.
+ * Like lubanRun.ts: the pinned `protoc` writes into a scratch folder and only differing files are copied in, so a failed
+ * run leaves the project as it was.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +40,7 @@ function protoFiles(dir: string): string[] {
     return listFiles(dir).filter((f) => f.endsWith('.proto'));
 }
 
-/** protoc's complaints, one per line, without the path of the scratch folder it was run from. */
+/** protoc's errors, one per line, without the scratch folder path. */
 export function protocErrors(output: string): string[] {
     return output.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^warning:/i.test(l) && !/: warning:/i.test(l));
 }
@@ -83,7 +83,6 @@ export async function runProtobuf(options: ProtobufRunOptions): Promise<Protobuf
         } catch (err) {
             return { ok: false, reason: 'failed', changed: [], log: output, errors: [(err as Error).message] };
         }
-        // Only what the project's own files, and what they import, need.
         const made = generated.map((g) => {
             const from = path.join(scratch, 'out', g.path);
             mkdirSync(path.dirname(from), { recursive: true });

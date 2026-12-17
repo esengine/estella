@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  hair.ts — the `hair` step: cards growing out of a scalp, what they are cut from, and the bones that swing them.
+ * @file  hair.ts
+ * @brief The `hair` step: cards growing out of a scalp, what they are cut from, and the bones that swing them.
  *
- *        A card is a ribbon of quads from a root on the surface, falling under its own weight and turned
- *        aside by the head it would go through. What looks like strands is a texture: alpha cuts each card into
- *        them, and the Hair shader lights them along the way they run. The cards take the place of the surface
- *        they grew from once the steps are done, because a mesh has one material: a head and its hair are two
- *        models. Until then the head stays, so that layer after layer can grow from it and fall around it.
+ * A card is a ribbon of quads from a root, falling under its weight and turned aside by the head. Strands are a texture:
+ * alpha cuts each card into them and the Hair shader lights them along their run. A mesh has one material, so the cards
+ * replace the surface they grew from once the steps are done; until then it stays, so layer after layer can grow from it.
  */
 import { TriangleTree, trianglesOf } from './triangleTree';
 import { triangulateFace } from './triangulate';

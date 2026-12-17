@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  personJob.ts — a person's files for a host that must not wait on them: asked for as plain data, answered as plain
- *        data, so it runs on the thread a model's bake does (modelJob.ts).
+ * @file  personJob.ts
+ * @brief A person's files as plain data in and out, so they run on the thread a model's bake does (modelJob.ts).
  */
 import { personFiles, type PersonFiles, type PersonFilesInput } from './personFiles';
 

@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  landDrainage.ts — where a land's water goes, and what the water does to it.
+ * @file  landDrainage.ts
+ * @brief Drainage, fluvial and thermal erosion, snow, horizon and sky visibility over a land's height grid.
  *
- * Rain that falls on a slope runs to the lowest ground beside it, and so on down until it leaves the land: every sample has one
- * sample it drains to, and the samples joined that way are trees whose trunks are the rivers. How much ground drains through a
- * sample is how much water passes it. A stream cuts faster the more water it carries and the steeper it falls, so a step in its
- * bed travels upstream, fast in a trunk and slowly in a rill: that is what turns a lump of noise into valleys that branch, with
- * ridges standing between them. The sides of what it cuts fall in until they are no steeper than loose rock lies.
- *
- * All of it is arithmetic over a square grid of heights in world units, row 0 the least z, the same every time for the same seed.
- * Grids larger than {@link WORK_SIDE} a side are worked on at that size and what changed is laid back over the whole.
+ * Water drains sample to sample into trees whose trunks are rivers; stream power erodes by flow and slope, so knickpoints
+ * travel upstream into branching valleys. Deterministic per seed, world units, row 0 the least z. Grids larger than
+ * {@link WORK_SIDE} are worked at that size and the change is laid back over the whole.
  */
 
-/** The most samples a side the water is worked out over: a drainage is a shape of the whole land, not of its finest sample. */
+/** The largest grid drainage is worked on: drainage is a shape of the whole land, not its finest samples. */
 export const WORK_SIDE = 1025;
 
 const DX = [1, 1, 0, -1, -1, -1, 0, 1], DZ = [0, 1, 1, 1, 0, -1, -1, -1];
@@ -25,7 +21,7 @@ function hash(a: number, b: number, seed: number): number {
     return (h >>> 0) / 4294967296;
 }
 
-/** A grid of heights at `side` samples a side, from one at `n`: each sample the mean of the ground it stands for. */
+/** Downsamples an `n` grid to `side`, each sample the mean of the ground it covers. */
 export function shrinkGrid(h: Float32Array, n: number, side: number): Float32Array {
     if (side === n) return Float32Array.from(h);
     const f = (n - 1) / (side - 1), half = Math.floor(f / 2), out = new Float32Array(side * side);
@@ -38,7 +34,7 @@ export function shrinkGrid(h: Float32Array, n: number, side: number): Float32Arr
     return out;
 }
 
-/** A grid at `side` samples a side read at `n`, between its samples. */
+/** Bilinearly upsamples a `side` grid to `n`. */
 export function growGrid(v: Float32Array, side: number, n: number): Float32Array {
     if (side === n) return Float32Array.from(v);
     const f = (side - 1) / (n - 1), out = new Float32Array(n * n);
@@ -53,7 +49,7 @@ export function growGrid(v: Float32Array, side: number, n: number): Float32Array
     return out;
 }
 
-/** The side a grid of `n` is worked at: `n` halved until it is no more than {@link WORK_SIDE}. */
+/** The side a grid of `n` is worked at: `n` halved until at most `most`. */
 export function workSide(n: number, most = WORK_SIDE): number {
     let side = n;
     while (side > most && (side - 1) % 2 === 0) side = (side - 1) / 2 + 1;
@@ -61,23 +57,21 @@ export function workSide(n: number, most = WORK_SIDE): number {
 }
 
 /**
- * The order water leaves a land in: from where it can leave (the edge, ground under the sea) the lowest ground not yet reached is
- * taken next, each sample remembering the neighbour it was reached from. A hollow is reached over its lowest rim and drains over it;
- * level ground is crossed a little differently for every `seed`. Returns `order` (first reached to last), `rank` (each sample's
- * place in it), `out` (its way out, -1 where the water has left) and `level` (the height water stands at: the ground, or a rim).
+ * Priority flood from the outlets (edge, ground under the sea): a hollow is reached and drains over its lowest rim; flats
+ * get a seeded tiny rise. Returns `order` (reach order), `rank` (index in it), `out` (way out, -1 at an outlet) and
+ * `level` (water height: the ground, or a rim).
  */
 export function floodOrder(h: Float32Array, n: number, sea: number, seed = 1): { order: Int32Array; rank: Int32Array; out: Int32Array; level: Float64Array } {
     const total = n * n;
     let low = Infinity, high = -Infinity;
     for (const v of h) { if (v < low) low = v; if (v > high) high = v; }
-    // What a level stretch is taken to rise by from one sample to the next: far under anything a height can show.
+    // The per-sample rise across flats, far below any visible height.
     const rise = Math.max(high - low, 1) * 1e-7;
     const level = new Float64Array(total), out = new Int32Array(total).fill(-1), rank = new Int32Array(total), order = new Int32Array(total);
     const seen = new Uint8Array(total), heap = new Int32Array(total), keys = new Float64Array(total), turn = new Int32Array(total);
     let size = 0, turns = 0;
-    // Of two samples at one level the one found first goes first: across the flat of a filled hollow the water then takes the
-    // shortest way to the rim, where any other order would send it wandering. A sample's level and its turn are kept in the heap
-    // beside it, so sifting reads three arrays in step and never the grid.
+    // Ties go first-in first, so water across a filled hollow takes the shortest way to the rim. Level and turn live in
+    // the heap beside each entry, so sifting never reads the grid.
     const push = (c: number): void => {
         const key = level[c]!, mine = turns++;
         let at = size++;
@@ -130,9 +124,8 @@ export function floodOrder(h: Float32Array, n: number, sea: number, seed = 1): {
 }
 
 /**
- * The sample each sample drains to. Of the neighbours water may run to (those reached before it), it takes the steepest way down;
- * with a `seed` it takes each by chance, a steeper one far more often, so water on an even slope does not run in ruled lines along
- * the grid. Where no neighbour is lower (a hollow's floor), it follows the way out the flood found.
+ * The sample each sample drains to: the steepest earlier-reached neighbour, or with a `seed` a slope-weighted random one so
+ * water on an even slope does not follow grid lines. With no lower neighbour it follows the flood's way out.
  */
 export function drainTo(h: Float32Array, n: number, cellX: number, cellZ: number, flood: ReturnType<typeof floodOrder>, seed?: number): Int32Array {
     const to = new Int32Array(n * n);
@@ -167,9 +160,8 @@ export function drainTo(h: Float32Array, n: number, cellX: number, cellZ: number
 }
 
 /**
- * How many samples' rain passes through each sample, its own among it: the last reached first, each giving what it gathered to the
- * ground below it. A sample shares its water among every lower neighbour, the steeper the more, so across an even slope water
- * spreads as a sheet and is not drawn into lines along the grid, and where the ground folds it runs together into a bed.
+ * How many samples' rain passes through each sample, its own included. Each sample splits its water among all lower
+ * neighbours by slope cubed, so an even slope carries a sheet rather than grid lines, and folds gather it into beds.
  */
 export function gatherWater(h: Float32Array, n: number, cellX: number, cellZ: number, flood: ReturnType<typeof floodOrder>): Float32Array {
     const gathered = new Float32Array(n * n).fill(1);
@@ -198,9 +190,9 @@ export function gatherWater(h: Float32Array, n: number, cellX: number, cellZ: nu
 }
 
 /**
- * Holds every sample of `H` no higher than its slope lets it stand over the ground beside it: `keep` is the most each may rise
- * over a unit of run, whichever way the fall lies. One pass over the grid from the corner (`fromX`, `fromZ`); passes from all four
- * corners in turn bring a cliff down to an even face, a cone round a pit and not a pyramid along the grid. Samples in `fixed` stay.
+ * Lowers each sample of `H` to at most `keep` rise per unit run over its neighbours, in any direction. One sweep from corner
+ * (`fromX`, `fromZ`); sweeps from all four corners give an even face and a cone round a pit, not a grid pyramid. Samples
+ * with `fixed` < 0 stay.
  */
 function settleSlopes(H: Float32Array, side: number, cx: number, cz: number, keep: Float32Array, fixed: Int32Array, fromX: 1 | -1, fromZ: 1 | -1): void {
     const ix = 1 / (cx * cx), iz = 1 / (cz * cz), far = Infinity;
@@ -211,7 +203,7 @@ function settleSlopes(H: Float32Array, side: number, cx: number, cz: number, kee
             if (fixed[c]! < 0) continue;
             const x = Math.min(i > 0 ? H[c - 1]! : far, i < side - 1 ? H[c + 1]! : far), z = Math.min(j > 0 ? H[c - side]! : far, j < side - 1 ? H[c + side]! : far);
             const s = keep[c]!;
-            // Standing on the lower neighbour alone, or on both where the fall lies between them.
+            // Bounded by the lower neighbour alone, or by both where the fall direction lies between them (eikonal update).
             let most = Math.min(x + s * cx, z + s * cz);
             const qa = ix + iz, qb = x * ix + z * iz, qc = x * x * ix + z * z * iz - s * s, inside = qb * qb - qa * qc;
             if (inside >= 0) { const both = (qb + Math.sqrt(inside)) / qa; if (both >= Math.max(x, z)) most = both; }
@@ -222,8 +214,9 @@ function settleSlopes(H: Float32Array, side: number, cx: number, cz: number, kee
 
 /** How snow falls on a land and comes to rest. */
 export interface SnowParams {
-    /** The height snow lies above, and the rise over which it comes to its full depth. */
+    /** The snow line. */
     above: number;
+    /** The rise above the snow line over which snow reaches full depth. */
     fade: number;
     /** How deep it falls on level ground. */
     depth: number;
@@ -231,22 +224,22 @@ export interface SnowParams {
     slide: number;
 }
 
-/** How many times the ground is smoothed to tell a rib from a hollow for the wind. */
+/** Smoothing passes that tell a rib from a hollow for the wind. */
 const WIND_PASSES = 12;
-/** How many times sliding snow is handed on downhill, and how many times it is then evened by the wind. */
+/** Downhill passes for sliding snow, then wind-evening passes. */
 const SLIDE_PASSES = 160;
 const DRIFT_PASSES = 2;
 
 /**
- * How deep snow lies on each sample of `h`, world units: fallen above the snow line, slid off what is too steep to hold it and
- * gathered in the gullies and at the feet of faces below. `where`, 0 to 1 a sample, says how much of the fall each gets.
+ * Snow depth per sample of `h`, world units: fallen above the snow line, slid off what is too steep and gathered in gullies
+ * and at the feet of faces. `where` (0 to 1) scales each sample's fall.
  */
 export function landSnow(h: Float32Array, n: number, cellX: number, cellZ: number, p: SnowParams, where?: (i: number, j: number) => number): Float32Array {
     const side = workSide(n), f = (n - 1) / (side - 1), ground = shrinkGrid(h, n, side), cx = cellX * f, cz = cellZ * f;
     const H = Float32Array.from(ground), even = smoothed(ground, side, WIND_PASSES);
     for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
         const c = j * side + i, t = Math.min(Math.max((ground[c]! - p.above) / Math.max(p.fade, 1e-6), 0), 1);
-        // The wind strips what stands out from the ground about it and drops it in what lies under.
+        // Wind strips snow from ribs and drops it in hollows.
         const lie = Math.min(Math.max(1 + (even[c]! - ground[c]!) / Math.max(p.depth * 0.3, 1e-6), 0), 2);
         H[c] = H[c]! + p.depth * t * t * (3 - 2 * t) * lie * (where ? where(Math.round(i * f), Math.round(j * f)) : 1);
     }
@@ -258,27 +251,24 @@ export function landSnow(h: Float32Array, n: number, cellX: number, cellZ: numbe
 
 /** What {@link wearLand} wears the ground with. */
 export interface WearParams {
-    /** How long the water has worked, 0 to 1 and beyond: at 1 a river that drains the whole land has cut back along its whole length. */
+    /** How long the water has worked, 0 to 1 and beyond: at 1 a whole-land river has cut back along its whole length. */
     amount: number;
-    /** The steepest the sides of what is cut may stand, in degrees; ground that was steeper to begin with keeps its own slope. */
+    /** The steepest cut sides may stand, in degrees; ground steeper to begin with keeps its slope. */
     repose: number;
     seed: number;
-    /** 0 to 1: how far the hollows that hold water silt up toward level flats. Default 1; 0 leaves them the basins they were. */
+    /** 0 to 1: how far water-holding hollows silt up toward level flats. Default 1. */
     silt?: number;
-    /** 0 to 1: how far a stream wears its banks back, the more water the further, so a river's valley has a floor. Default 0.5; 0 leaves every valley a V. */
+    /** 0 to 1: how far streams wear their banks back (more water, further), giving valleys a floor. Default 0.5; 0 leaves V valleys. */
     floor?: number;
-    /**
-     * 0 to 1: the share of what was cut that is let down again where the water slows: valleys get filled floors, a stream leaving
-     * the mountains builds a fan, and what reaches a plain spreads over it. Default 0: all that is cut leaves the land.
-     */
+    /** 0 to 1: the share of what was cut that is deposited where water slows (valley floors, fans, plains). Default 0. */
     deposit?: number;
-    /** Beds of harder and softer rock the water cuts through: none when absent, and the rock is one stuff. */
+    /** Beds of harder and softer rock; absent means uniform rock. */
     strata?: Strata;
-    /** The height of the sea, where there is one: ground under it is left as it is, and is where water leaves. */
+    /** Ground under the sea is left as it is, and water leaves there. */
     sea?: number;
 }
 
-/** Rock laid in beds, flat or dipping: what a sample is made of goes by its height, so cutting down through it meets each bed in turn. */
+/** Rock in flat or dipping beds; a sample's hardness goes by its height, so cutting down meets each bed in turn. */
 export interface Strata {
     /** A bed's height, world units. */
     thickness: number;
@@ -288,71 +278,70 @@ export interface Strata {
     tilt?: readonly [number, number];
 }
 
-/** How hard the rock is at height `y` over (`x`, `z`), 0 soft to 1 hard: a bed is one hardness, changing over its last fifth. */
+/** Rock hardness at height `y` over (`x`, `z`), 0 soft to 1 hard; a bed changes to the next over its last fifth. */
 export function rockHardness(strata: Strata, x: number, z: number, y: number, seed: number): number {
-    // Beds are never flat: they wave gently, a few bed heights across.
+    // Beds wave gently, a few bed heights across.
     const u = x / (strata.thickness * 8), w = z / (strata.thickness * 8), a = Math.floor(u), b = Math.floor(w), fu = u - a, fw = w - b;
     const su = fu * fu * (3 - 2 * fu), sw = fw * fw * (3 - 2 * fw);
     const near = hash(a, b, seed + 911) * (1 - su) + hash(a + 1, b, seed + 911) * su, far = hash(a, b + 1, seed + 911) * (1 - su) + hash(a + 1, b + 1, seed + 911) * su;
     const bend = (near * (1 - sw) + far * sw - 0.5) * 0.3;
     const at = (y - (strata.tilt?.[0] ?? 0) * x - (strata.tilt?.[1] ?? 0) * z) / Math.max(strata.thickness, 1e-6) + bend;
     const bed = Math.floor(at), t = Math.min(Math.max((at - bed - 0.8) / 0.2, 0), 1);
-    // Hard and soft by turns, unevenly: two soft beds together would read as one thick one.
+    // Alternate hard and soft, with jitter: two adjacent soft beds would read as one thick one.
     const of = (b: number): number => ((b & 1) === 0 ? 0.65 : 0) + hash(b, 0, seed + 517) * 0.35;
     return of(bed) + (of(bed + 1) - of(bed)) * t * t * (3 - 2 * t);
 }
 
 /** The steepest a face of hard rock stands, rise over run: about 80 degrees. */
 const STEEPEST = 5.7;
-/** How fast a stream's cutting grows with the water in it: the trunk outruns its branches, and a rill hardly moves. */
+/** Exponent of water in stream power: trunks outrun branches, rills hardly move. */
 const WATER_POWER = 0.45;
-/** How many times the water is sent down the land as it changes under it. */
+/** Drainage rounds, re-routed as the ground changes. */
 const WEAR_ROUNDS = 16;
-/** The rounds more a land larger than the coarse grid is given on a finer one: enough to narrow a bed to its own width. */
+/** Extra rounds on a finer grid for lands larger than the coarse grid, enough to narrow a bed to its own width. */
 const SHARPEN_ROUNDS = 3;
-/** The most samples a side the valleys are first found over. */
+/** The largest grid valleys are first found on. */
 const COARSE_SIDE = 513;
 /**
- * The fall (rise over run) a river that drains the whole land keeps: a bed is never cut flatter than this, and a smaller stream
- * keeps more, by as much as its cutting is slower. Why a valley's long profile is a curve, steep at its head and easing to its mouth.
+ * The least fall (rise over run) a whole-land river keeps; smaller streams keep more in proportion to their slower cutting,
+ * so a valley's long profile is concave.
  */
 const TRUNK_FALL = 0.008;
-/** The share of a hollow's depth that silts up each round, for a land worn a whole age: standing water drops what the streams bring it. */
+/** The share of a hollow's depth that silts up each round, for a land worn a whole age. */
 const SILT = 0.3;
-/** The share of the whole land's water at which a bed wears its banks back as fast as it can; a stream of a hundredth of that, a tenth as fast. */
+/** The share of the land's water at which banks wear back fastest; a hundredth of that wears a tenth as fast. */
 const FLOOR_WATER = 0.02;
-/** How far, each round, a slope with no stream on it moves toward the mean of the ground beside it: soil creeps, and crests round off. */
+/** How far a streamless slope moves toward its neighbours' mean each round (soil creep). */
 const CREEP = 0.12;
 /**
- * The fall (rise over run) at which a stream carries just what an average sample of its catchment sheds in a round; steeper it
- * carries more, flatter less. About 7 degrees. Measured against the round's own cutting, so it reads the same at any size.
+ * The fall (rise over run, about 7 degrees) at which a stream carries exactly an average catchment sample's yield per round.
+ * Relative to the round's own cutting, so it reads the same at any size.
  */
 const CARRY_FALL = 0.12;
-/** The fall (rise over run) fresh sediment comes to rest at; steeper than this it runs on to the lower ground. About 3 degrees. */
+/** The fall (rise over run, about 3 degrees) fresh sediment comes to rest at. */
 const FAN_FALL = 0.05;
-/** How many times fresh sediment is handed on downhill in a round. */
+/** Downhill passes for fresh sediment per round. */
 const SPREAD_PASSES = 24;
-/** The share of what a stream cannot carry that it drops at each sample it crosses, and not all at the first. */
+/** The share of excess load dropped at each sample crossed, so it is not all dropped at the first. */
 const SETTLES = 0.3;
-/** How many times the ground is smoothed before a stream's fall is read off it. */
+/** Smoothing passes before a stream's fall is read. */
 const REACH_PASSES = 8;
-/** How many times the ground is smoothed where sediment buries it, and the depth that buries it, in samples' widths. */
+/** Smoothing passes where sediment buries the ground, and the burying depth in sample widths. */
 const SETTLE_PASSES = 12;
 const BURIED = 0.4;
-/** How many batches the sediment is let down in. */
+/** Batches the sediment is deposited in. */
 const LOAD_STEPS = 24;
 
 /**
- * Lets down what the water cut (`before` less `H`) in {@link LOAD_STEPS} batches, each sent downhill over the ground as the ones
- * before left it: where a batch builds the ground up the next finds another way, and a stream leaving its valley builds a cone
- * and not a wall.
+ * Deposits what the water cut (`before` less `H`) in {@link LOAD_STEPS} batches, each routed over the ground the earlier
+ * ones left, so a stream leaving its valley builds a cone, not a wall.
  */
 function layLoad(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, seed: number, drop: number): void {
     const load = new Float32Array(H.length), cut = Float32Array.from(H);
     for (let k = 0; k < H.length; k++) load[k] = Math.max(before[k]! - H[k]!, 0) * drop / LOAD_STEPS;
     for (let step = 0; step < LOAD_STEPS; step++) carryLoad(H, load, side, cx, cz, floodOrder(H, side, sea, seed * 131 + 4096 + step));
-    // A batch lands in lumps the next has not filled, and a thin layer shows every rib of what it lies on: where sediment is
-    // laid the ground is eased, the more wholly the deeper it lies over {@link BURIED} of a sample's width. Cut ground is left.
+    // Batches land lumpy and thin layers show every rib below, so deposited ground is smoothed, fully once buried deeper
+    // than BURIED sample widths. Cut ground is left.
     const even = smoothed(H, side, SETTLE_PASSES), deep = BURIED * Math.min(cx, cz);
     const laid = new Float32Array(H.length);
     for (let k = 0; k < H.length; k++) laid[k] = Math.max(H[k]! - cut[k]!, 0);
@@ -360,7 +349,7 @@ function layLoad(H: Float32Array, before: Float32Array, side: number, cx: number
     for (let k = 0; k < H.length; k++) H[k] = H[k]! + (even[k]! - H[k]!) * Math.min(cover[k]! / deep, 1);
 }
 
-/** `v` (side by side samples) with each sample inside the edge moved toward the four beside it, `passes` times. */
+/** `v` with each interior sample moved toward its four neighbours, `passes` times. */
 function smoothed(v: Float32Array, side: number, passes: number): Float32Array {
     const out = Float32Array.from(v), next = Float32Array.from(v);
     for (let pass = 0; pass < passes; pass++) {
@@ -374,10 +363,9 @@ function smoothed(v: Float32Array, side: number, passes: number): Float32Array {
 }
 
 /**
- * Sends a batch of sediment (`from`, a depth over each sample) downhill and lays down what is more than the water can move at the
- * fall it has there. The load is shared among every lower neighbour, a little more to
- * the steeper. Standing water takes it up to its surface; open ground no higher than the highest ground the load came from. What
- * is not laid anywhere leaves the land.
+ * Routes a batch of sediment (`from`, a depth per sample) downhill, split among lower neighbours by slope, and deposits what
+ * exceeds the carrying capacity at each fall. Standing water fills up to its surface; open ground no higher than the highest
+ * ground the load came from. What is not deposited leaves the land.
  */
 function carryLoad(H: Float32Array, from: Float32Array, side: number, cx: number, cz: number, flood: ReturnType<typeof floodOrder>): void {
     const total = side * side;
@@ -387,16 +375,16 @@ function carryLoad(H: Float32Array, from: Float32Array, side: number, cx: number
     const mean = sum0 / total;
     if (!(mean > 0)) return;
     const old = Float32Array.from(H);
-    // The fall a stream feels is that of its reach, not of one sample: read cell by cell, what is dropped at one steepens the
-    // next, which then drops nothing, and the bed comes out in rungs.
+    // Fall is read from smoothed ground: per cell, a drop at one sample steepens the next, which then drops nothing, and the
+    // bed comes out in rungs.
     const reach = smoothed(old, side, REACH_PASSES);
     const step = new Int32Array(8), runs = new Float64Array(8);
     for (let d = 0; d < 8; d++) { step[d] = DZ[d]! * side + DX[d]!; runs[d] = Math.hypot(DX[d]! * cx, DZ[d]! * cz); }
     const weights = new Float64Array(8), which = new Int32Array(8), rank = flood.rank;
-    // The last reached first: everything that drains into a sample has arrived before it is looked at.
+    // Reverse flood order: everything that drains into a sample arrives before it is visited.
     for (let at = total - 1; at >= 0; at--) {
         const c = flood.order[at]!, way = flood.out[c]!;
-        // A sample with a way out is never on the edge (the edge is where water leaves), so all eight are on the grid.
+        // A sample with a way out is never on the edge, so all eight neighbours are on the grid.
         if (way < 0) continue;
         let found = 0, sum = 0, fall = 0;
         for (let d = 0; d < 8; d++) {
@@ -427,8 +415,8 @@ function carryLoad(H: Float32Array, from: Float32Array, side: number, cx: number
 }
 
 /**
- * Hands loose stuff laid on the ground (what `H` stands above `old`: fresh sediment, snow) on downhill while it lies steeper than
- * `fall`: a stream's mouth gets a cone and not a wall along its bed. Nothing is made or lost, and the old ground is never dug.
+ * Moves loose material (`H` above `old`: sediment, snow) downhill while it lies steeper than `fall`, so a stream mouth gets
+ * a cone, not a wall. Mass is conserved and the old ground is never dug.
  */
 function spreadFresh(H: Float32Array, old: Float32Array, side: number, cx: number, cz: number, fall = FAN_FALL, passes = SPREAD_PASSES): void {
     const fresh = new Float32Array(H.length);
@@ -463,10 +451,8 @@ function spreadFresh(H: Float32Array, old: Float32Array, side: number, cx: numbe
 }
 
 /**
- * The ground after running water has worked on it: `h` (n by n, world units) with valleys cut where its water gathers, each a
- * branch of the one it runs into, their sides fallen back to `repose`, their crests rounded and the hollows that held water silted
- * toward level. The land's edge and what lies under
- * the sea stay where they are. Returns a new grid.
+ * `h` (n by n, world units) worn by running water: branching valleys cut where water gathers, sides fallen back to
+ * `repose`, crests rounded and hollows silted toward level. The edge and ground under the sea stay. Returns a new grid.
  */
 export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: number, p: WearParams): Float32Array {
     const amount = Math.max(p.amount, 0);
@@ -475,14 +461,14 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     const silt = SILT * Math.min(Math.max(p.silt ?? 1, 0), 1) * Math.min(amount, 1);
     const floor = Math.min(Math.max(p.floor ?? 0.5, 0), 1) * Math.min(amount, 1);
     const drop = Math.min(Math.max(p.deposit ?? 0, 0), 1);
-    // In each round a step in a bed that drains the whole land travels this far upstream.
+    // How far a knickpoint in a whole-land river travels upstream per round.
     const reach = (amount * Math.max(cellX, cellZ) * (n - 1)) / WEAR_ROUNDS;
-    // The valleys are found on a coarse grid, where a round is cheap and a drainage is the same shape, then sharpened on a finer one.
+    // Valleys are found on a cheap coarse grid (drainage has the same shape there), then sharpened on a finer one.
     const coarse = workSide(n, COARSE_SIDE), fine = workSide(n);
     const first = shrinkGrid(h, n, coarse), H = Float32Array.from(first);
     wearRounds(H, first, coarse, (cellX * (n - 1)) / (coarse - 1), (cellZ * (n - 1)) / (coarse - 1), sea, repose, reach, silt, floor, drop, p.seed, 0, WEAR_ROUNDS, p.strata);
     if (coarse === n) return H;
-    // A larger land takes what was cut, not what was left: its own fine ground stays on the slopes between.
+    // A larger land takes the cut, not the result, so its fine detail stays on the slopes between.
     const cutOf = (worn: Float32Array, from: Float32Array, side: number, to: number): Float32Array => {
         const cut = new Float32Array(worn.length);
         for (let k = 0; k < cut.length; k++) cut[k] = worn[k]! - from[k]!;
@@ -490,7 +476,7 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     };
     const start = fine === n ? h : shrinkGrid(h, n, fine), laid = cutOf(H, first, coarse, fine), F = new Float32Array(fine * fine);
     for (let k = 0; k < F.length; k++) F[k] = start[k]! + laid[k]!;
-    // What the water carried was let down on the coarse grid and came over with the cut: laid again here it would lie twice.
+    // Deposit 0: sediment was already laid on the coarse grid and came over with the cut.
     wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, floor, 0, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS, p.strata);
     if (fine === n) return F;
     const whole = cutOf(F, start, fine, n);
@@ -499,23 +485,23 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
 }
 
 /**
- * `count` rounds of water over `H`, `silt` of a hollow's depth filled and `floor` of a river's bank worn back in each, (side by side samples, changed in place), numbered from `from` so no two rounds take the same
- * chances. `before` is the ground as it stood before any water: what says how steep each place was.
+ * `count` erosion rounds over `H` in place, numbered from `from` so no two rounds share a seed. `before` is the ground before
+ * any water, which sets each place's original steepness.
  */
 function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, repose: number, reach: number, silt: number, floor: number, drop: number, seed: number, from: number, count: number, strata?: Strata): void {
     const total = side * side, diagonal = Math.hypot(cx, cz);
-    // The slope each sample may keep: the angle loose rock lies at, or its own if it stood steeper before the water came.
+    // The slope each sample may keep: the repose angle, or its original slope if steeper.
     const keep = new Float32Array(total), next = new Float32Array(total);
     for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
         const a = Math.max(i - 1, 0), b = Math.min(i + 1, side - 1), c = Math.max(j - 1, 0), d = Math.min(j + 1, side - 1);
         const gx = (before[j * side + b]! - before[j * side + a]!) / ((b - a) * cx), gz = (before[d * side + i]! - before[c * side + i]!) / ((d - c) * cz);
-        // Rock is not one stuff: here it stands a little steeper and there it lies flatter, in patches a twelfth of the land across.
+        // The repose angle varies in patches a twelfth of the land across.
         const u = (i / (side - 1)) * 12, v = (j / (side - 1)) * 12, a0 = Math.floor(u), b0 = Math.floor(v), fu = u - a0, fv = v - b0;
         const su = fu * fu * (3 - 2 * fu), sv = fv * fv * (3 - 2 * fv);
         const top = hash(a0, b0, seed + 77) * (1 - su) + hash(a0 + 1, b0, seed + 77) * su, bottom = hash(a0, b0 + 1, seed + 77) * (1 - su) + hash(a0 + 1, b0 + 1, seed + 77) * su;
         keep[j * side + i] = Math.max(repose * (0.78 + 0.44 * (top * (1 - sv) + bottom * sv)), Math.hypot(gx, gz) * 1.25);
     }
-    // With beds of rock, what a sample may keep and how fast it wears go by the bed it has been cut down to.
+    // With strata, kept slope and wear rate go by the bed a sample has been cut down to.
     const contrast = strata ? Math.min(Math.max(strata.contrast ?? 0.6, 0), 1) : 0;
     const base = strata ? Float32Array.from(keep) : keep, soft = strata ? new Float32Array(total).fill(1) : null;
     const bed = (): void => {
@@ -533,15 +519,15 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
         for (let at = 0; at < total; at++) {
             const c = flood.order[at]!, r = to[c]!;
             if (r < 0) continue;
-            // A hollow the water stands in fills from the bottom: in the end it is a level flat with a stream across it.
+            // A water-holding hollow fills from the bottom toward a level flat.
             if (flood.level[c]! > H[c]!) { H[c] = H[c]! + (flood.level[c]! - H[c]!) * silt; continue; }
             if (H[c]! <= H[r]!) continue;
             const off = r - c, run = off === 1 || off === -1 ? cx : off === side || off === -side ? cz : diagonal;
             const power = (water[c]! / total) ** WATER_POWER, k = (reach * power) / run * (soft ? soft[c]! : 1);
             H[c] = Math.min(H[c]!, Math.max((H[c]! + k * H[r]!) / (1 + k), H[r]! + (TRUNK_FALL / power) * run));
         }
-        // A river wears its banks back: the ground beside a bed comes down toward it, the more water in the bed the faster. The
-        // ground it lowers then takes a share of the water itself, so a floor grows outward from the bed as far as the water carries it.
+        // Banks wear back toward the bed, faster with more water. Lowered ground then gathers water itself, so a floor grows
+        // outward from the bed.
         if (floor > 0) for (let at = 0; at < total; at++) {
             const c = flood.order[at]!;
             if (flood.out[c]! < 0) continue;
@@ -564,14 +550,14 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
             next[c] = H[c]! + (mean - H[c]!) * CREEP / (1 + water[c]! * 0.02);
         }
         H.set(next);
-        // The sides fall in, until no sample stands higher over the ground beside it than its slope lets it.
+        // Sides fall in to their kept slope, alternating sweep corners each round.
         if (round % 2 === 0) { settleSlopes(H, side, cx, cz, keep, flood.out, 1, 1); settleSlopes(H, side, cx, cz, keep, flood.out, -1, -1); }
         else { settleSlopes(H, side, cx, cz, keep, flood.out, -1, 1); settleSlopes(H, side, cx, cz, keep, flood.out, 1, -1); }
     }
-    // What the water carried off is let down again only now: laid between the rounds, the next round's cutting took it back.
+    // Deposited only after all rounds: laid between rounds, the next round's cutting took it back.
     if (drop > 0) layLoad(H, before, side, cx, cz, sea, seed, drop);
     bed();
-    // What the last round cut has had no time to fall in: it is given it, from every side.
+    // Let the last round's cuts fall in, sweeping from every corner.
     const last = floodOrder(H, side, sea, seed).out;
     for (let pass = 0; pass < 2; pass++) {
         settleSlopes(H, side, cx, cz, keep, last, 1, 1); settleSlopes(H, side, cx, cz, keep, last, -1, -1);
@@ -579,20 +565,17 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
     }
 }
 
-/** The least share of a land that counts as gathered water: a slope that drains less than this reads 0. */
+/** The least share of a land's water that reads above 0 in {@link landWater}. */
 const LEAST_GATHER = 1 / 65536;
 
 /**
- * How much water gathers at each sample, 0 to 1: 0 on a crest, 1 where the whole land drains through, and between them by the size
- * of the ground that drains there, each step of 0.25 sixteen times the ground of the one before. A long even slope reaches about
- * 0.4 at its foot, a gully is 0.5 and more, a river 0.7. What a layer of silt or wet earth, a line of reeds or a darker green is
- * laid by.
+ * How much water gathers at each sample, 0 to 1, logarithmic in catchment size (each 0.25 is sixteen times the area): 0 on a
+ * crest, about 0.4 at the foot of a long slope, 0.5+ in a gully, 0.7 in a river, 1 where the whole land drains through.
  */
 export function landWater(h: Float32Array, n: number, cellX: number, cellZ: number, sea = -Infinity): Float32Array {
     const side = workSide(n), f = (n - 1) / (side - 1), H = shrinkGrid(h, n, side);
     const flood = floodOrder(H, side, sea), water = gatherWater(H, side, cellX * f, cellZ * f, flood);
-    // Water is counted through a window a 256th of the land wide, so a bed and a slope read the same on a coarse grid and a fine
-    // one: a bed's water is all in the window whatever the samples, a slope's is what the window's width catches.
+    // Summed over a window a 256th of the land wide, so beds and slopes read the same at any grid resolution.
     const total = side * side, span = Math.log(1 / LEAST_GATHER), out = new Float32Array(total), wide = Math.max(1, Math.round((side - 1) / 256)), back = wide >> 1;
     for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
         let sum = 0;
@@ -603,9 +586,8 @@ export function landWater(h: Float32Array, n: number, cellX: number, cellZ: numb
 }
 
 /**
- * How far each sample lies below the ground about it (above, where negative), in world units: its height taken from the mean of
- * the ground within `across` of it. A gully, a dell and the foot of a slope are positive; a crest, a knoll and the lip of a cliff
- * are negative; an even slope is 0 however steep.
+ * How far each sample lies below the mean ground within `across` of it, world units: positive in gullies and at slope feet,
+ * negative on crests and cliff lips, 0 on an even slope however steep.
  */
 export function landHollow(h: Float32Array, n: number, cellX: number, cellZ: number, across: number): Float32Array {
     const rx = Math.max(1, Math.round(across / 2 / cellX)), rz = Math.max(1, Math.round(across / 2 / cellZ));
@@ -621,24 +603,23 @@ export function landHollow(h: Float32Array, n: number, cellX: number, cellZ: num
     return out;
 }
 
-/** One river found on a land: the samples its bed runs through from its head down, and the share of the land's water at each. */
+/** A found river: its bed cells from head down, and the share of the land's water at each. */
 export interface FoundRiver { cells: number[]; water: number[]; joins: number }
 
 /**
- * The rivers a land's own water makes: every bed that gathers at least `least` of the land's water (a share, 0 to 1), the longest
- * first, no more than `most` and none shorter than `shortest` samples. A river runs from its head to where the water leaves the land, or to a river found before it:
- * `joins` is how far along that river's cells it meets it, and -1 where it reaches the edge or the sea. `side` is the grid the
- * cells are counted on: the land's own, or the smaller one a large land is worked at.
+ * Beds gathering at least `least` of the land's water, longest first, at most `most`, none shorter than `shortest` samples.
+ * Each runs to the outlet or to an earlier river, whose index is `joins` (-1 at the edge or sea). `side` is the grid the
+ * cells are counted on.
  */
 export function landRivers(h: Float32Array, n: number, cellX: number, cellZ: number, sea: number, least: number, most: number, shortest = 8): { side: number; rivers: FoundRiver[] } {
     const side = workSide(n, 513), f = (n - 1) / (side - 1), H = shrinkGrid(h, n, side), total = side * side;
     const flood = floodOrder(H, side, sea), to = drainTo(H, side, cellX * f, cellZ * f, flood);
-    // One way down for every sample here: a river is a line, and its water is all that runs to it.
+    // Single-direction flow here: a river is a line, and its water is everything upstream of it.
     const water = new Float32Array(total).fill(1), fed = new Uint8Array(total);
     for (let at = total - 1; at >= 0; at--) { const c = flood.order[at]!, r = to[c]!; if (r >= 0) water[r] = water[r]! + water[c]!; }
     const bed = (c: number): boolean => water[c]! / total >= least;
     for (let c = 0; c < total; c++) if (bed(c) && to[c]! >= 0 && bed(to[c]!)) fed[to[c]!] = 1;
-    // How far each head's water runs before it leaves the land: the longest is the river the others are branches of.
+    // Heads sorted by run length to the outlet: the longest is the trunk the others branch from.
     const heads: { c: number; run: number }[] = [];
     for (let c = 0; c < total; c++) {
         if (!bed(c) || fed[c] || to[c]! < 0) continue;
@@ -667,31 +648,29 @@ export function landRivers(h: Float32Array, n: number, cellX: number, cellZ: num
     return { side, rivers };
 }
 
-/** How far the horizon is looked for, in samples of the grid it is worked on, along each ray: out to two fifths of the land. */
+/** Sample distances along each horizon ray, in work-grid samples (out to about two fifths of the land). */
 const SKY_STEPS = [1, 2, 3, 5, 8, 12, 18, 27, 40, 60, 90, 135, 200];
-/** The rays the horizon is looked along: sixteen round the compass, two to each of eight ways (east +x, south +z, west -x, north -z, and between). */
+/** Horizon rays: sixteen round the compass, two per kept direction. */
 const SKY_RAYS = 16;
-/** The ways a horizon is kept for, in the order its numbers are held: east, south-east, south, south-west, west, north-west, north, north-east. */
+/** Kept horizon directions, in storage order: east (+x), south-east, south (+z), south-west, west, north-west, north, north-east. */
 export const HORIZON_WAYS = 8;
 
 /**
- * A land's horizon: how high the ground about each sample stands into the sky, as the sine of its angle, toward each of
- * {@link HORIZON_WAYS} ways. Kept on the grid it was found on (`side` samples a side): eight grids the size of a large land are half a gigabyte.
+ * Horizon elevation (sine of the angle) per sample toward each of {@link HORIZON_WAYS} directions. Kept on the work grid
+ * (`side`), since eight full-size grids of a large land are half a gigabyte.
  */
 export interface LandHorizon { side: number; ways: Float32Array[] }
 
 /**
- * How high the horizon stands at each sample toward eight ways round the compass: the sine of the angle the ground that way rises
- * to (0 on open ground, 0.5 under a ridge that stands 30 degrees up), the mean of two rays a way. A sun lower than the horizon
- * toward it is hidden: the shadow a range throws across a valley, further than any shadow map reaches.
+ * Horizon sine per sample toward eight compass directions, each the mean of two rays (0 open, 0.5 under a 30-degree ridge).
+ * A sun below the horizon is hidden: a range's shadow across a valley, further than shadow maps reach.
  */
 export function landHorizon(h: Float32Array, n: number, cellX: number, cellZ: number): LandHorizon {
     const side = workSide(n, 513), f = (n - 1) / (side - 1), H = shrinkGrid(h, n, side), cx = cellX * f, cz = cellZ * f;
     const ways = Array.from({ length: HORIZON_WAYS }, () => new Float32Array(side * side)), each = SKY_RAYS / HORIZON_WAYS;
     const rise = new Float32Array(H.length);
     for (let r = 0; r < SKY_RAYS; r++) {
-        // Compass angles are in world space. Step one cell along the dominant
-        // grid axis so the other coordinate only needs a linear interpolation.
+        // Angles are in world space; step one cell along the dominant axis so the other needs only linear interpolation.
         const turn = ((r + 0.5) / SKY_RAYS) * Math.PI * 2 - Math.PI / HORIZON_WAYS;
         const dx = Math.cos(turn) / cx, dz = Math.sin(turn) / cz;
         const alongX = Math.abs(dx) >= Math.abs(dz);
@@ -726,9 +705,8 @@ export function landHorizon(h: Float32Array, n: number, cellX: number, cellZ: nu
 }
 
 /**
- * How much of the sky each sample sees, 0 to 1: 1 on open ground and on a crest, less in a gorge, under a cliff and in the fold
- * between two hills, where the ground about it stands up into the sky. One less the mean of its horizon round the compass: what the
- * red of a Terrain's occlusion map holds. Read at `n` samples a side.
+ * Sky visibility per sample, 0 to 1: one minus the mean horizon sine, as a Terrain occlusion map's red holds it. Upsampled
+ * to `n` samples a side.
  */
 export function landSky(horizon: LandHorizon, n: number): Float32Array {
     const sky = new Float32Array(horizon.side * horizon.side);

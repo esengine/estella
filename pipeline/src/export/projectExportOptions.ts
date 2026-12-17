@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  projectExportOptions.ts — what a project's own settings say an export of
- *        it is, for one target.
+ * @file    projectExportOptions.ts
+ * @brief   What a project's own settings say an export of it is, for one target.
  *
- * The Build dialog and the command line each assembled this by hand, and the two
- * lists drifted: a headless package carried no app id, ignored a project's script
- * entry and scenes folder and its ad network, while the dialog dropped the
- * project's engine module choices. Both now start from this one answer and lay
- * only what the person chose for this build on top.
+ * The Build dialog and the command line both start from this and lay only this build's choices on top.
  */
 import path from 'node:path';
 import { homedir } from 'node:os';
@@ -24,8 +20,7 @@ import { BUILTIN_PLATFORMS, isMiniGamePlatform } from '../project/platforms';
 import { hasMiniGameFeature } from '../project/miniGameFeatures';
 import { cookOptionsOf, packagingOptionsOf, runtimeConfigOf } from '../project/runtimeConfig';
 
-/** The part of an export a project's manifest decides; the caller adds where the
- *  engine, templates and output live, and the choices made for this one build. */
+/** The part of an export the manifest decides; the caller adds paths and this build's choices. */
 export type ProjectExportOptions = Omit<ExportGameOptions,
   'hostsDir' | 'packagesDir' | 'sdkDistDir' | 'wasmDir' | 'outDir'>;
 
@@ -34,9 +29,8 @@ const NATIVE_IDENTITY: Partial<Record<ExportPlatform, 'android' | 'ios' | 'deskt
 };
 
 /**
- * The project as one of its export profiles describes it: the profile's settings
- * laid over the project's, its target's slice merged field by field so a profile
- * that names only a test appid keeps the project's version code.
+ * The profile's settings laid over the project's, the target's slice merged field by field so a profile that
+ * names only a test appid keeps the project's version code.
  */
 export function withExportProfile(manifest: ProjectManifest, name: string): ProjectManifest {
   const profiles = manifest.packaging?.profiles ?? {};
@@ -90,8 +84,7 @@ export async function projectExportOptions(
     runtime: runtimeConfigOf(manifest),
     ...cookOptionsOf(manifest),
     ...packagingOptionsOf(manifest),
-    // A project-defined target is a mini-game variant built on WeChat's, so it
-    // ships WeChat's id; a built-in vendor ships only its own.
+    // A project-defined target is a variant of WeChat's and ships WeChat's id; a built-in vendor ships its own.
     miniGameAppid: isMiniGamePlatform(platform) ? vendor?.appid
       : (BUILTIN_PLATFORMS as readonly string[]).includes(platform) ? undefined : plat?.wechat?.appid,
     ...(identity ? { appId: resolveAppId(manifest, identity) } : {}),
@@ -112,7 +105,7 @@ export async function projectExportOptions(
       : {}),
     ...(platform === 'web' && (plat?.web?.channel === 'poki' || plat?.web?.channel === 'crazygames' || plat?.web?.channel === 'youtube') ? { webChannel: plat.web.channel } : {}),
     ...(platform === 'web' && plat?.web?.connect?.length ? { webConnect: plat.web.connect } : {}),
-    // The page dials this server; a page served beside its server needs none (serverAddress uses its own host).
+    // A page served beside its server needs none: serverAddress uses its own host.
     ...((platform === 'web' || platform === 'desktop') && manifest.server?.url ? { serverUrl: manifest.server.url } : {}),
     ...(platform === 'web' && plat?.web?.engineJs === true ? { webEngineJs: true } : {}),
     ...(platform === 'web' && plat?.web?.rotateHint === true ? { webRotateHint: true } : {}),
@@ -126,8 +119,7 @@ export async function projectExportOptions(
       ? { playableAdProfile: (await loadPlayableProfile(root, plat?.playable?.network)) ?? undefined, playableReady: plat?.playable?.ready }
       : {}),
     sizeBudgetBytes: packaging?.sizeBudget?.[platform],
-    // Unset leaves the hot-update config to fall back to asset-groups.json's
-    // active profile, where projects kept their CDN root before this setting.
+    // Unset falls back to the CDN root in asset-groups.json's active profile.
     ...(packaging?.remoteRoot !== undefined ? { hotUpdate: { remoteRoot: packaging.remoteRoot } } : {}),
     secretFiles: [quickGame?.releaseKey, platform === 'android' ? plat?.android?.releaseKey : undefined]
       .flatMap((k) => (k ? [k.privateKey, k.certificate] : [])).filter((f) => f !== ''),
@@ -138,8 +130,7 @@ export async function projectExportOptions(
   };
 }
 
-/** A named key that cannot be read is an error, not a quiet fall back to the
- *  development key: that package would be refused at upload. */
+/** A named key that cannot be read is an error, not a fallback to the development key the store would refuse. */
 function androidReleaseKey(
   root: string, paths: { privateKey: string; certificate: string }, passphrase: string | undefined,
 ): SigningKey {
@@ -154,8 +145,7 @@ function androidReleaseKey(
   }
 }
 
-/** A key path as the settings page invites it: relative to the project, absolute,
- *  or under the home directory (`~/…`). */
+/** Relative to the project, absolute, or under the home directory (`~/`). */
 function keyPath(root: string, file: string): string {
   return /^~[/\\]/.test(file) ? path.join(homedir(), file.slice(2)) : path.resolve(root, file);
 }

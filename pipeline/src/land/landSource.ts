@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  landSource.ts — a piece of country written as steps: what a `.esland` holds.
+ * @file  landSource.ts
+ * @brief The `.esland` format: a land written as readable steps (plateau, ridge, river, road...) run in order over a height grid.
  *
- * A heightmap painted by hand is a picture nobody can read back; one made by a script is numbers nobody can look at. A land source
- * is the middle: the ground as the things it is made of (a plateau, a ridge, a river with the heights its water runs at, a road
- * that may not be steeper than it says), run in order over a grid of heights, with what each one did measured in the reply.
- * The same shape a `.esmodel` is for a mesh. Everything is in the scene's own world units; angles are degrees.
+ * Lengths are in the source's `unit` (default world units); angles are degrees.
  */
 
 import { COMBINE_MODES, type CombineMode } from './landBranch';
@@ -17,10 +15,7 @@ export const LAND_SOURCE_EXT = '.esland';
 /** A place on the ground: [x, z]. */
 export type Point2 = readonly [number, number];
 
-/**
- * Where a step, a layer or a map applies, 0 to 1, every key given holding at once: by height, by slope, inside a circle or an
- * outline, by a noise of its own, by what it is near (or far from), by a layer's weight.
- */
+/** Where a step, layer or map applies, 0 to 1; every key given must hold at once (their weights multiply). */
 export interface Where {
     /** Heights: only above, only below, each fading in over `feather` world units (default 2% of the land's height range). */
     above?: number;
@@ -43,66 +38,42 @@ export interface Where {
     /** By the weight an earlier layer has there (layers and maps only). */
     layer?: string;
     /**
-     * By the water that gathers there, 0 to 1: 0 a crest, 1 where the whole land drains through, each 0.25 between sixteen times the
-     * ground draining there of the one before. The foot of a long even slope is about 0.4, so `wetter: 0.5` is the gullies and
-     * everything below them and `wetter: 0.7` the rivers; `drier` is the rest; each fades over 0.05. Worked out from the ground as it
-     * lies, whatever made it.
+     * By gathered water, 0 to 1, logarithmic in catchment (each 0.25 is sixteen times the area): a long slope's foot is about
+     * 0.4, `wetter: 0.5` is gullies and below, `wetter: 0.7` rivers; `drier` is the rest. Each fades over 0.05.
      */
     wetter?: number;
     drier?: number;
     /**
-     * Where the ground lies lower (`hollow`) or higher (`crest`) than the ground within `across` of it, by at least `by` (default 3% of
-     * `across`): a gully, a dell and the foot of a slope are hollow; a ridge, a knoll and the lip of a cliff are crest. An even slope
-     * is neither, however steep.
+     * Ground lower (`hollow`) or higher (`crest`) than the mean within `across`, by at least `by` (default 3% of `across`).
+     * Gullies and slope feet are hollow, ridges and cliff lips crest; an even slope is neither.
      */
     hollow?: { across: number; by?: number };
     crest?: { across: number; by?: number };
-    /**
-     * By how much of the sky the ground about a place hides from it, 0 to 1: `shaded: 0.2` is the gorges, the feet of cliffs and the
-     * folds between hills, `open: 0.05` the tops and the plains; each fades over 0.04.
-     */
+    /** By how much sky is hidden, 0 to 1: `shaded: 0.2` finds gorges and cliff feet, `open: 0.05` tops and plains. Fades over 0.04. */
     shaded?: number;
     open?: number;
     /**
-     * By what the land's `erode`, `wear` and `crumble` steps did there, 0 to 1: `eroded` where they took ground away (1 the deepest
-     * cuts, about the twentieth of the land worn most), `deposited` where they laid it down (the silt in a valley, the scree at the
-     * foot of a face, the fan where a gully opens out); each fades over 0.05. Only those steps count: a river, a lake or a road
-     * cut afterwards is not erosion. Rock on `eroded: 0.3` and scree or gravel on `deposited: 0.2` is how a worn land is painted.
+     * By what `erode`, `wear` and `crumble` did, 0 to 1 (1 at the 95th percentile of cut or fill): `eroded` where ground was
+     * taken, `deposited` where laid (silt, scree, fans). Rivers, lakes and roads do not count. Each fades over 0.05.
      */
     eroded?: number;
     deposited?: number;
-    /**
-     * By how much snow the `snow` steps left there, 0 to 1: 0 where none lies, 1 from a quarter of the depth that fell; fades over
-     * 0.1. Snow as a layer is `snowy: 0.5`, rock showing through it `not: { snowy: 0.5 }`.
-     */
+    /** By snow cover from `snow` steps, 0 to 1 (1 from a quarter of the fallen depth). Fades over 0.1. */
     snowy?: number;
-    /**
-     * By how hard the rock of a `wear` step's `strata` is at a place, 0 soft to 1 hard: hard and soft beds lie by turns, so
-     * `hard: 0.5` is every other bed and `not: { hard: 0.5 }` the ones between. Fades over 0.1. A colour or a layer by it is
-     * how beds are seen.
-     */
+    /** By rock hardness of a `wear` step's `strata`, 0 soft to 1 hard; beds alternate, so `hard: 0.5` is every other bed. Fades over 0.1. */
     hard?: number;
-    /**
-     * None of it where this holds: a place to keep out (a town in a wood), or several, each a `where` of its own. Its edges fade as
-     * its own keys say, so a clearing has as soft a rim as the circle or outline that makes it.
-     */
+    /** Excluded where this holds (one `where` or several); its edges fade as its own keys say. */
     not?: Where | readonly Where[];
 }
 
 interface StepBase {
     id?: string;
     where?: Where;
-    /**
-     * The step whose ground this one works on, by its id: absent, the step before it; null, flat ground at 0, the start of a way of
-     * its own.
-     */
+    /** The id of the step whose ground this one works on: absent, the previous step; null, flat ground at 0. */
     input?: string | null;
-    /**
-     * What the step's chance is drawn by, in place of its place in the list: a step keeps what its seed gives it when others are
-     * put in or taken out before it.
-     */
+    /** Seeds the step's randomness instead of its list index, so inserting steps before it changes nothing. */
     salt?: number;
-    /** Kept in the source and not run: the ground passes through it, so what it does can be seen by its absence. */
+    /** Kept in the source but not run: the ground passes through unchanged. */
     off?: boolean;
     /** Where a node editor keeps the step. */
     x?: number;
@@ -141,7 +112,7 @@ export type LandStep = StepBase & (
     | { op: 'clamp'; min?: number; max?: number }
 );
 
-/** One stroke of a brush over the ground: what an author's hand does where no rule says it. */
+/** One brush stroke over the ground, for a place no rule describes. */
 export interface SculptStroke {
     brush: 'raise' | 'lower' | 'smooth' | 'flatten' | 'roughen';
     /** The places it passes, in order; one point is a dab. */
@@ -149,7 +120,7 @@ export interface SculptStroke {
     radius: number;
     /** How far it moves the ground at its middle (raise, lower, roughen), or 0..1 how much of the way it goes (smooth, flatten). */
     by?: number;
-    /** The height a flatten goes to; without one, the ground's own where the stroke begins. */
+    /** The height a flatten goes to; default the ground's height where the stroke begins. */
     height?: number;
     /** 0..1: how much of the brush's edge eases away. Default 0.7. */
     soft?: number;
@@ -157,26 +128,23 @@ export interface SculptStroke {
 
 export type LandOp = LandStep['op'];
 
-/** One of the ground's layers: where it lies. The first is everywhere, and each later one is laid over those before it. */
+/** A ground layer. The first covers everything; each later one is laid over those before it. */
 export interface LandLayer { name: string; file?: string; where?: Where; amount?: number }
 
 /**
- * A wash of colour over the ground, laid in order, each over those before it: sunlit yellow-green on the swells and a cooler green
- * in the hollows, a greyer turf up high. Written as one picture the Terrain mixes into its layers' colour (its Color Map), and a
- * Foliage can read too, so grass takes the colour of the ground it stands on. `color` is linear [r, g, b], 0 to 1.
+ * A colour wash over the ground, laid in order. Written as one picture, the Terrain's Color Map, which Foliage can also read so
+ * grass takes the ground's colour. `color` is linear [r, g, b], 0 to 1.
  */
 export interface LandTint { color: readonly [number, number, number]; where?: Where; amount?: number }
 
-/** A map of numbers over the land (how many plants stand where): written as a grey picture, its Use Data. */
+/** A map of numbers over the land (e.g. plant density), written as a grey Use Data picture. */
 export interface LandMap { name: string; where?: Where; amount?: number }
 
 /**
- * Things that stand on the land and are not ground: rock pillars, boulders, arches, ruins. A heightfield is one height at every place, so
- * it cannot hold an overhang, and on its grid a sheer face a few samples wide is a saw; what is sheer, thin or undercut is a model, and the
- * land says where each one stands. One to a cell of `spacing`, moved about in it, where `where` allows (its weight is the chance), a share
- * of `clearings` left empty; `at` adds places by hand, [x, z, scale?, turn?]. Each takes one of `models` (a mesh, with its material and colour texture if it
- * has one), a size from `scale`, a turn about upright, a lean of up to `lean` degrees, and is sunk `sink` world units (times its scale)
- * below the lowest ground within `foot` of it, so it stands in a slope and never on a corner of one.
+ * Models standing on the land (pillars, boulders, arches, ruins): whatever is sheer, thin or undercut, which a heightfield cannot
+ * hold. One per `spacing` cell where `where` allows (its weight is the chance), minus `clearings`; `at` adds [x, z, scale?, turn?]
+ * by hand. Each gets a model, a `scale`, a turn, a lean up to `lean` degrees, and sinks `sink` × scale below the lowest ground
+ * within `foot`, so it sits into a slope.
  */
 export interface LandStand {
     name: string;
@@ -189,40 +157,37 @@ export interface LandStand {
     sink?: number;
     foot?: number;
     lean?: number;
-    /** Whether a body can stand on it and is stopped by it (a mesh collider each). Default true. */
+    /** Gives each a mesh collider. Default true. */
     collide?: boolean;
     seed?: number;
 }
 
 /**
- * What grows on the land, a kind at a time (grass, flowers, bushes, trees): a field as thick as one of the land's `maps` says, drawn a
- * cell at a time (a Foliage). With a `mesh` it is that plant; without one it is grass of `blade` [height, width, lean?]. `count` stands in a
- * `cell` where the map is white; `near` is how far it is drawn whole, `reach` how far at all; `wash` (0..1) how much of the land's tints it takes.
+ * One kind of plant, drawn by a Foliage as thick as map `map` says. With a `mesh` it is that plant; without, grass of `blade`
+ * [height, width, lean?]. `count` per `cell` where the map is white; `near` is the full-detail distance, `reach` the draw
+ * distance; `wash` (0..1) how much of the land's tints it takes.
  */
 export interface LandPlant {
     name: string;
-    /** The name of one of the land's maps: where it grows, and how thick. */
     map: string;
     mesh?: string;
     /**
-     * The same plant in fewer triangles, nearest first (one or two): what stands in for it past `near`, and what a wood a kilometre off
-     * is drawn from. With these the plants are placed one by one where the map lets them stand (a PlacedFoliage, each choosing its own
-     * detail by how far off it is) and keep their own vertex colours; without, a mesh is drawn in whole cells by a Foliage.
+     * Lower-detail meshes, nearest first (one or two). With them plants are placed individually (a PlacedFoliage, each picking
+     * its own detail) and keep their vertex colours; without, the mesh is drawn in whole cells by a Foliage.
      */
     lods?: string[];
     /**
-     * The plant as it is drawn past its `reach`, out to three times as far: a tree's far cards, the `far.mesh` a model of a tree
-     * answers. The picture they show and the material that draws them are the files written beside that mesh, unless named here.
-     * Without cards a far wood is its cheapest mesh.
+     * The far version drawn past `reach`, out to three times as far (a tree's far cards). Its texture and material default to
+     * the files written beside that mesh. Without it a far wood uses its cheapest mesh.
      */
     far?: string;
     farTexture?: string;
     farMaterial?: string;
-    /** How far it is sunk in the ground, so it stands in a slope. */
+    /** How far it is sunk in the ground, so it sits into a slope. */
     sink?: number;
-    /** The picture a mesh's colours are in (a model's colour map). */
+    /** The mesh's colour map. */
     texture?: string;
-    /** A Foliage material of its own; without one a mesh with a texture gets one made for it. */
+    /** A Foliage material of its own; without one a textured mesh gets one made for it. */
     material?: string;
     count: number;
     cell?: number;
@@ -231,7 +196,7 @@ export interface LandPlant {
     near?: number;
     reach?: number;
     wash?: number;
-    /** The least a place may face up (0..1) and still grow one: lower lets plants onto slopes. */
+    /** The least upward-facing (0..1, cosine of the slope) a place needs to grow one; lower lets plants onto slopes. */
     minUp?: number;
     shadows?: boolean;
     seed?: number;
@@ -240,10 +205,9 @@ export interface LandPlant {
 export interface LandSource {
     version: 1;
     /**
-     * How many world units one unit of this source's lengths is. A scene of 100 units to the metre is written in metres with `unit: 100`:
-     * every length in the source (sizes, places, heights, widths, radii, the lengths inside a `where`) is multiplied by it, and nothing
-     * that is not a length (a slope, a share, a count, an angle, a seed, a model's scale) is. Default 1: the source is in world units.
-     * What the tools answer and ask for besides the source (a report's heights, a probe's points) is always world units.
+     * World units per source unit: a 100-units-per-metre scene written in metres uses `unit: 100`. Every length (sizes, places,
+     * heights, widths, radii, lengths in a `where`) is multiplied; slopes, shares, counts, angles, seeds and model scales are
+     * not. Default 1. Tool replies and probes are always in world units.
      */
     unit?: number;
     /** The land's size along x and z, and where its middle is. */
@@ -251,7 +215,7 @@ export interface LandSource {
     center?: Point2;
     /** Samples along each side: 129, 257, 513, 1025, 2049 or 4097. */
     resolution: number;
-    /** The height of the sea, if the land has one: drawn in the pictures, and what a coast runs down to. */
+    /** The sea's height, if any: drawn in the pictures, and what a coast runs down to. */
     sea?: number;
     steps: LandStep[];
     /** The id of the step whose ground the land is; absent, the last step's. */
@@ -259,27 +223,17 @@ export interface LandSource {
     layers?: LandLayer[];
     maps?: LandMap[];
     tints?: LandTint[];
-    /**
-     * 0 to 1: how much the ground is darkened where the land about it hides the sky (a gorge, the foot of a cliff, the fold between
-     * two hills). With it the bake writes how much sky every place sees as a picture, the Terrain's Occlusion Map, applied by this much.
-     */
+    /** 0 to 1: darkening where the surroundings hide the sky; the bake writes sky visibility as the Terrain's Occlusion Map. */
     occlusion?: number;
-    /**
-     * Whether the ground is written as tiles (a `.esterrain`) and not one heightmap: the Terrain then reads the tiles near where it
-     * is looked at and lets go of those far off, with a coarse overview for the rest. For a land of 2049 samples a side and more.
-     */
+    /** Write the ground as streamed tiles (a `.esterrain`) with a coarse overview, instead of one heightmap. For 2049+ samples. */
     tiles?: boolean;
-    /**
-     * How many times finer than the land's samples the ground is drawn close to: 2 or 4. The Terrain's cells are that much smaller
-     * and the ground between samples is curved through them, so a land of 2 m samples is round at your feet where it was facets.
-     * A land written as tiles is curved the same way, across its tiles.
-     */
+    /** 1, 2 or 4: how many times finer than the samples the Terrain draws close up, curving the ground between samples. */
     refine?: number;
     stands?: LandStand[];
     plants?: LandPlant[];
 }
 
-/** What each op does, in the words the tool's description gives. */
+/** Each op's fields and effect, as the tool description gives them. */
 export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>> = {
     fill: { fields: 'height', does: 'sets the ground to one height: where a land starts' },
     combine: { fields: 'with, mode, amount?', does: 'merges step `with`\'s ground in: max, min, add, blend' },
@@ -317,9 +271,8 @@ export function describeLandOps(): string {
 const RESOLUTIONS = [129, 257, 513, 1025, 2049, 4097];
 
 /**
- * Which fields of each op are lengths: the whole of what `unit` multiplies in a step. A field not named here is a slope, a share, a count,
- * an angle or a name, and is left as written; a new field of an op is a length only once it is listed. Kept beside the ops because only
- * the kernel knows which of two fields called `scale` is a distance.
+ * Which fields of each op are lengths, i.e. all that `unit` multiplies in a step. An unlisted field is left as written, so a
+ * new length field must be added here.
  */
 const STEP_LENGTHS: Readonly<Record<LandOp, readonly string[]>> = {
     fill: ['height'],
@@ -375,10 +328,7 @@ function whereInWorld(where: Where | undefined, k: number): Where | undefined {
     return w as Where;
 }
 
-/**
- * The source with every length in world units and no `unit` left: what the bake works from. The source as it was written is what is
- * saved and edited; this is worked out from it each time.
- */
+/** The source with every length in world units and no `unit`, for baking; the written source is what is saved and edited. */
 export function landInWorldUnits(source: LandSource): LandSource {
     const k = source.unit ?? 1;
     if (k === 1) return source;
@@ -389,12 +339,12 @@ export function landInWorldUnits(source: LandSource): LandSource {
         if (step.op === 'sculpt') {
             out.strokes = step.strokes.map((stroke) => ({
                 ...stroke, points: scaled(stroke.points, k), radius: scaled(stroke.radius, k),
-                // How far a raise, a lower or a roughen moves the ground is a length; how much of the way a smooth or a flatten goes is a share.
+                // `by` is a length for raise, lower and roughen, but a share for smooth and flatten.
                 ...(stroke.by !== undefined && (stroke.brush === 'raise' || stroke.brush === 'lower' || stroke.brush === 'roughen') ? { by: scaled(stroke.by, k) } : {}),
                 ...(stroke.height !== undefined ? { height: scaled(stroke.height, k) } : {}),
             }));
         }
-        // A bed's height is a length; its tilt is a rise over a run and stays.
+        // Bed thickness is a length; tilt is rise over run and stays.
         if (step.op === 'wear' && step.strata) out.strata = { ...step.strata, thickness: scaled(step.strata.thickness, k) };
         const where = (step as { where?: Where }).where;
         if (where) out.where = whereInWorld(where, k);
@@ -416,7 +366,7 @@ export function landInWorldUnits(source: LandSource): LandSource {
                 ...(plant.near !== undefined ? { near: scaled(plant.near, k) } : {}),
                 ...(plant.reach !== undefined ? { reach: scaled(plant.reach, k) } : {}),
                 ...(plant.sink !== undefined ? { sink: scaled(plant.sink, k) } : {}),
-                // A blade is [height, width, lean]: its height and width are lengths, its lean a share of its height.
+                // Blade [height, width, lean]: lean is a share of the height, not a length.
                 ...(plant.blade ? { blade: [scaled(plant.blade[0]!, k), scaled(plant.blade[1]!, k), ...plant.blade.slice(2)] } : {}),
             })),
         } : {}),
@@ -427,7 +377,7 @@ export function landInWorldUnits(source: LandSource): LandSource {
                 ...(stand.spacing !== undefined ? { spacing: scaled(stand.spacing, k) } : {}),
                 ...(stand.sink !== undefined ? { sink: scaled(stand.sink, k) } : {}),
                 ...(stand.foot !== undefined ? { foot: scaled(stand.foot, k) } : {}),
-                // A place is [x, z, scale?, turn?]: where it is is a length, how large and how turned are not.
+                // [x, z, scale?, turn?]: only x and z are lengths.
                 ...(stand.at ? { at: stand.at.map((p) => [scaled(p[0]!, k), scaled(p[1]!, k), ...p.slice(2)]) } : {}),
             })),
         } : {}),

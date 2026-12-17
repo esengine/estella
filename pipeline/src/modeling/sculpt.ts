@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  sculpt.ts — the `sculpt` step: a surface worked by hand, stroke by stroke.
+ * @file  sculpt.ts
+ * @brief The `sculpt` step: a surface worked by hand, stroke by stroke.
  *
- *        A pattern is good for what repeats and says nothing of where one particular fold goes: the crease
- *        from a shoulder to an elbow, the hollow of an eye. A stroke names that place. Each works on a surface already
- *        made and needs no thought of its topology: it splits the faces it reaches as far as it needs, and moves
- *        them. With `from`, places are given in the two axes of a view, so a line read off a picture can be written down.
+ * A stroke names one particular place (the crease from a shoulder to an elbow) that a pattern cannot. It splits the faces it
+ * reaches as far as it needs and moves them. With `from`, places are given in a view's two axes, so a line read off a picture
+ * can be written down.
  */
 import { MAX_DISPLACE_TRIANGLES, refine } from './displace';
 import { boundsOf, compact, faceArea, faceNormal, selectFaces, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';

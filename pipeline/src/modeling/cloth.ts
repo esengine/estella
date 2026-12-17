@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  cloth.ts — the `cloth` step: clothes cut as flat panels, sewn, and let fall onto the body they are for.
+ * @file  cloth.ts
+ * @brief The `cloth` step: flat panels sewn together and let fall onto the body they are for.
  *
- *        A loose garment is not a shell stood off a body: its folds, its hang and the way one front lies over the other
- *        come from flat cloth meeting gravity. So this is made the way a garment is. Each panel is an outline in its
- *        own plane, stood in front of or behind the body; seams name the edges that are sewn; and the cloth is then let
- *        go, keeping every thread the length the flat panel gave it, pulled together along its seams, and kept outside
- *        whatever is already there.
- *
- *        The cloth is points joined by threads (position-based dynamics): quick, and it settles where it is told to
- *        stop. It does not push against itself. A panel on a higher `layer` is held a little further off the body, which
- *        is what keeps one front over the other where both lie on it.
+ * Folds and hang come from flat cloth meeting gravity, so each panel is an outline in its own plane, seams name the edges
+ * that are sewn, and the cloth settles keeping every thread its flat length, outside whatever is already there. It is
+ * position-based dynamics and does not push against itself: a higher `layer` is held further off the body instead, which
+ * keeps one front over the other.
  */
 import { TriangleTree, trianglesOf } from './triangleTree';
 import { selectFaces, type Face, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
@@ -372,7 +368,6 @@ export function cloth(mesh: PolyMesh, p: ClothParams): PolyMesh {
         sewnOn.get(seam.b.panel)!.push({ key: `${s}b`, from: seam.b.from, to: seam.b.to, count });
     });
 
-    // Every panel's points in one list.
     const meshes = p.panels.map((panel) => meshPanel(panel, cell, sewnOn.get(panel.name)!));
     const offset: number[] = [];
     let count = 0;
@@ -448,7 +443,6 @@ export function cloth(mesh: PolyMesh, p: ClothParams): PolyMesh {
     const apart = new Float64Array(pairs.length / 2);
     for (let i = 0; i < apart.length; i++) apart[i] = Math.hypot(x[pairs[i * 2]! * 3]! - x[pairs[i * 2 + 1]! * 3]!, x[pairs[i * 2]! * 3 + 1]! - x[pairs[i * 2 + 1]! * 3 + 1]!, x[pairs[i * 2]! * 3 + 2]! - x[pairs[i * 2 + 1]! * 3 + 2]!);
 
-    // What it falls onto.
     const under = p.over === undefined ? mesh.faces.map((_, i) => i) : selectFaces(mesh, p.over);
     if (p.over !== undefined && under.length === 0) throw new Error(`\`over\` ${JSON.stringify(p.over)} matched no face`);
     const corners = trianglesOf({ positions: mesh.positions, faces: under.map((f) => mesh.faces[f]!).filter((f) => f.card === undefined) });

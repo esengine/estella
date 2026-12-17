@@ -4,11 +4,9 @@
  * @file    outcrop.ts
  * @brief   Rock that one stone cannot be: a pile, an arch, an overhang, a stack, a wall of cliff, each in one step.
  *
- * @details A `rock` is one distance out of its middle in every direction, which is what keeps it from folding through itself and
- *          also what keeps it from having a hole or a roof. So these are built of several: each a stone with its own cuts and
- *          bedding (rock.ts), stood where the form wants it, joined to the others as one skin and carved where the form is hollow
- *          (organic.ts). The stones of one outcrop share their bedding, as rock that was one bed does, and the same numbers make
- *          the same outcrop at every `detail`, coarser.
+ * A `rock` is one distance out of its middle in every direction, so it cannot have a hole or a roof. These are several stones
+ * (rock.ts) stood where the form wants them, joined as one skin and carved where the form is hollow (organic.ts). The stones
+ * share their bedding, and the same numbers make the same outcrop at every `detail`, coarser.
  */
 import { hash3 } from './hash';
 import { organic, type OrganicPart } from './organic';

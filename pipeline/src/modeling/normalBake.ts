@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  normalBake.ts — the detail of a dense surface, as a normal map on a light one.
+ * @file  normalBake.ts
+ * @brief The detail of a dense surface, as a normal map on a light one.
  *
- *        From each texel's point on the light surface a line runs along its normal, both
- *        ways, to the nearest place on the dense surface facing the same way; the dense
- *        surface's normal there is written in the frame the mesh carries. That frame is
- *        the one MESH_TANGENTS reads the map in (perturbNormal in ShaderHeadersGLSL.cpp): the
- *        tangent made square to the interpolated normal, and the bitangent as
- *        cross(N, T) * w. The two must stay the same arithmetic, or the map bends light
- *        the wrong way with nothing to say so.
- *
- *        A separate call from bakeModel because it costs seconds, and only a write wants it.
+ * From each texel a line runs along the light surface's normal, both ways, to the nearest dense surface facing the same way,
+ * whose normal is written in the frame MESH_TANGENTS reads the map in (perturbNormal in ShaderHeadersGLSL.cpp): the tangent
+ * made square to the interpolated normal, the bitangent cross(N, T) * w. Both must stay the same arithmetic, or the map bends
+ * light the wrong way silently. A separate call from bakeModel because it costs seconds and only a write wants it.
  */
 import { MeshChannel, MeshChannelType, type MeshData } from '../../../sdk/src/asset/meshFormat';
 import { cornerNormals, type BakedModel } from './modelBake';

@@ -4,22 +4,10 @@
  * @file    rootMotionExtract.ts
  * @brief   Turn the travel a clip keeps in its skeleton's top joint into a root track.
  *
- * @details The engine reads where a character GOES from a clip's root track: the position the clip states for the
- *          entity it plays on. Many rigs have no such track. A walk exported from them walks its hips away from the
- *          model's origin and snaps back at the loop, because the hips are the top of the skeleton and there is nothing
- *          above them to carry the travel.
- *
- *          This splits such a clip in two. What the top joint covers over the ground from the clip's first key to its
- *          last becomes a root track that covers it at one steady rate; the joint keeps the rest, which is its bob and
- *          sway about that steady line. The two add up to exactly the motion the clip had, so a foot that was planted
- *          stays planted, and a character moved by the root track at that rate does not slide.
- *
- *          A steady rate, and not the joint's own curve, because the joint is a pelvis and not a root: it swings from
- *          side to side and surges with every step, and a capsule that did the same would shake the camera riding it.
- *
- *          The root track is written in the model's own units and the root's own axes, before the root's scale: the
- *          animator applies the rig's rotation and scale when it reads it, so an instance scaled in a scene covers
- *          ground in proportion.
+ * Rigs without a root track walk their hips away and snap back at the loop. The top joint's ground travel becomes a
+ * root track at one steady rate (a pelvis surges with every step, which would shake a camera riding the capsule); the
+ * joint keeps the bob and sway, and the two sum to the original motion. The track is in model units and the root's
+ * own axes, before its scale, so the animator scales it with the instance.
  */
 
 import type { ImportedNode } from './modelImport';
@@ -64,11 +52,9 @@ const movesTransform = (track: Track): boolean => track.type === 'property' && t
 
 /** What an extraction did to one clip, for the import's report. */
 export interface RootMotionExtraction {
-    /** The joint the travel was taken from. */
     joint: string;
     /** How far the clip travels over the ground, in the model's own units. */
     distance: number;
-    /** Seconds it takes to. */
     seconds: number;
 }
 

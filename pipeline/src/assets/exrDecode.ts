@@ -1,20 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  OpenEXR → the linear panorama an environment import takes.
+ * @file    exrDecode.ts
+ * @brief   OpenEXR to the linear panorama an environment import takes.
  *
- * Only what a lat-long sky is: ONE scanline image with red, green and blue (or a single
- * luminance) channel, half or float. Everything else is refused by name, so a file that
- * cannot be read says why instead of importing as something nearby:
- *
- *   supported   compression  NONE, RLE, ZIPS, ZIP, PXR24
- *   refused     compression  PIZ, B44, B44A, DWAA, DWAB, HTJ2K — re-save as ZIP
- *               layout       tiled, deep, multi-part, mip/rip-mapped, cube-map
- *               channels     subsampled, or neither R,G,B nor Y
- *
- * Read from the OpenEXR file layout: a magic number and version, a header of typed
- * attributes, a table of block offsets, then blocks of scanlines each carrying its own
- * first line, so a file stored bottom-to-top lands the right way up.
+ * Reads one scanline image with R, G, B (or Y) channels in half or float. Other compressions,
+ * tiled, deep, multi-part, cube-map and subsampled files are refused by name, never guessed at.
  */
 import { inflateSync } from 'node:zlib';
 import type { Panorama } from './environmentImport';
@@ -26,14 +17,13 @@ export class ExrError extends Error {
     }
 }
 
-/** The compressions this reads. */
 export const EXR_SUPPORTED_COMPRESSIONS = ['NONE', 'RLE', 'ZIPS', 'ZIP', 'PXR24'] as const;
 
 const COMPRESSION_NAMES = ['NONE', 'RLE', 'ZIPS', 'ZIP', 'PIZ', 'PXR24', 'B44', 'B44A', 'DWAA', 'DWAB', 'HTJ2K256', 'HTJ2K32'];
 /** Scanlines in one block, by compression number. */
 const LINES_PER_BLOCK = [1, 1, 1, 16, 32, 16, 32, 32, 32, 256, 256, 32];
 
-/** The widest panorama read: a float RGB copy of it is 12 bytes a texel. */
+/** A float RGB copy costs 12 bytes a texel. */
 export const EXR_MAX_TEXELS = 8192 * 4096;
 
 // Pixel types: 0 is UINT, which the sample reader falls through to.
@@ -48,7 +38,6 @@ interface Channel {
 
 export interface ExrImage {
     panorama: Panorama;
-    /** What the file said about itself that the import should pass on. */
     warnings: string[];
 }
 
@@ -148,7 +137,7 @@ interface Header {
 function readHeader(bytes: Uint8Array): Header {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (bytes.length < 8 || view.getUint32(0, true) !== 20000630) throw new ExrError('not an OpenEXR file: no magic number');
-    // One 32-bit word: the version in the low byte, the layout flags in bits 9 to 12.
+    // Version in the low byte, layout flags in bits 9 to 12.
     const word = view.getUint32(4, true);
     const version = word & 0xff;
     const flags = word & ~0xff;
@@ -210,7 +199,7 @@ function readHeader(bytes: Uint8Array): Header {
     return { width, height, yMin: window[1], compression, channels, pos };
 }
 
-/** Decode one block of scanlines to its raw, line-by-line, channel-by-channel bytes. */
+/** Returns raw bytes, line by line, channel by channel. */
 function inflateBlock(compression: number, payload: Uint8Array, channels: readonly Channel[], width: number, lines: number): Uint8Array {
     const expected = channels.reduce((s, c) => s + c.bytesPerSample * width, 0) * lines;
     if (compression === 0 || payload.length === expected) {
@@ -226,7 +215,7 @@ function inflateBlock(compression: number, payload: Uint8Array, channels: readon
     }
 }
 
-/** Decode an OpenEXR panorama into linear RGB, row 0 = up (+Y). */
+/** Linear RGB, row 0 = up (+Y). Each block carries its own first line, so bottom-to-top files land upright. */
 export function decodeExr(bytes: Uint8Array): ExrImage {
     const header = readHeader(bytes);
     const { width, height, yMin, compression, channels } = header;
@@ -283,8 +272,7 @@ export function decodeExr(bytes: Uint8Array): ExrImage {
                 for (let k = 0; k < 3; k++) {
                     const ci = gray ? yIndex : rgbIndex[k]!;
                     let v = sample(data, base + channelOffset[ci]!, channels[ci]!, x);
-                    // Radiance is a finite, non-negative amount of light; anything else would
-                    // poison every texel the prefilter averages it into.
+                    // A NaN or negative would poison every texel the prefilter averages it into.
                     if (!Number.isFinite(v) || v < 0) { v = 0; repaired++; }
                     rgb[row + x * 3 + k] = v;
                 }

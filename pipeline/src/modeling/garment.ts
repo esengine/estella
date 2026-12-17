@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  garment.ts — the `garment` step: clothes that come off the body they are for.
+ * @file  garment.ts
+ * @brief The `garment` step: clothes that come off the body they are for.
  *
- *        A shirt drawn by itself has nothing in its sleeve, and nothing to follow when the arm moves. So this takes a piece of the
- *        surface already there, relaxes it as cloth lies over what is under it, stands it off by how loose it is, and cuts and hems it.
- *        It fits from every side because the body does, and bones found for it are the ones the body has.
+ * A piece of the surface already there is relaxed as cloth lies over what is under it, stood off by how loose it is, and
+ * cut and hemmed. It fits from every side because the body does, and its bones are the ones the body has.
  */
 import { compact, faceNormal, faceArea, normalize, selectFaces, type Face, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
 
@@ -61,7 +61,6 @@ export function garment(mesh: PolyMesh, p: GarmentParams): PolyMesh {
     if (hit.length === 0) throw new Error(`\`faces\` ${JSON.stringify(p.faces)} matched no face`);
     const tag = p.tag ?? 'garment';
 
-    // Its own copy of the surface.
     const local = new Map<number, number>();
     const positions: Vec3[] = [];
     const loops: number[][] = hit.map((f) => mesh.faces[f]!.v.map((v) => {

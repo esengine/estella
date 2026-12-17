@@ -1,21 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Asset cook (REARCH_ASSETS.md A4). Produce a shippable asset set: from
- *        the entry scene(s), walk the AssetDatabase dependency graph to the
- *        REACHABLE assets, copy those files into an output dir (project-relative
- *        paths preserved), and emit the runtime `assets.manifest.json` (the
- *        shape `AssetRegistry.loadManifest` consumes). Assets nothing references
- *        are culled from the build.
+ * @file  cookAssets.ts
+ * @brief Asset cook: stage the assets reachable from the entry scenes and write `assets.manifest.json`.
  *
- * Reuses the A2 scanner (scanAssetDatabase) for the index + dep graph, so the
- * editor's resolution, the Content Browser, and the ship cook all read one
- * source of truth. Pure Node (fs), no Electron imports → unit-testable; IPC
- * wiring is in main.ts.
- *
- * Deferred (per-target work): transcode/compress per platform (web/wechat/
- * native), texture atlasing, and the full web-build (html + runtime + scripts).
- * This is the reachability + manifest + staging core they all build on.
+ * Reachability walks the asset index's dependency graph (scanAssetDatabase), so the editor and the cook resolve
+ * assets the same way. Assets nothing references are culled.
  */
 import { MODEL_BAKES_FILE, bakesAtLoad, modelProductPaths, type ModelBakesFile, type ModelProductRole } from '../modeling/loadBakeFile';
 import { isTextureRecipePath } from '../../../sdk/src/asset/textureRecipePath';
@@ -30,20 +20,12 @@ import { packAtlas, decodePngImage, encodePagePng, type AtlasInputImage } from '
 import { tightOutline } from './tightOutline';
 import { textureTrimmable, type TrimUser } from './atlasTrim';
 import { atlasTextureSettingsKey, textureImportSettingsFrom } from '../../../sdk/src/asset/textureImportSettings';
-// Per-asset texture cook settings (compress opt-out / format / size cap), read
-// from the `.meta` `importer` block — the same registry the inspector edits, so a
-// texture's ship-time compression is authored per asset, not one global switch.
 import { readTextureCookSettings, textureUse } from '../project/importSettings';
 import { audioLoadTypeOf } from './audioCook';
-// The compression a build gives one texture, and the one reason it is that.
-// The branch below IS this function — a cook that re-derived the choice would
-// be a second answer to the question an inspector asks before a build runs.
 import {
   atlasPageAsksCompression, decideTextureCook, cookIntentDefeated, explainTextureCook, packsIntoAtlas, pngHeaderDimensions,
   type TextureCookDecision,
 } from './textureCookDecision';
-// Single-source content hash (sdk/src/asset/contentHash.ts). Imported as source —
-// no hand-mirrored copy — so the cook and the runtime agree by construction.
 import { contentHashHex } from '../../../sdk/src/asset/contentHash';
 import { getAssetTypeEntry } from '../../../sdk/src/assetTypes';
 import { animatorMotionFile, findDocumentAsset, resolveDocumentRef } from '../../../sdk/src/asset/documentRef';
@@ -64,8 +46,6 @@ import { addressableKeys } from './addressableRecord';
 import { visitAnimatorClips } from './animatorRefs';
 import { mapMaterialRefs } from './materialRefs';
 import { validateTiledTileData } from '../../../sdk/src/tilemap/tiledData';
-// Single source for the folder→delivery-group model, shared with the editor Play
-// realm (sdk/src/asset/assetGroups.ts) so cook and editor never disagree.
 import { resolveAssetGroup, resolveAtlas, type AssetGroupsConfig } from '../../../sdk/src/asset/assetGroups';
 import type { AddressableManifestAsset, AssetPackRef, BundleMode, StreamTailInfo } from '../../../sdk/src/asset/AddressableManifest';
 import {
@@ -88,89 +68,46 @@ import { resolveScripts } from '../project/format';
 
 const MANIFEST = 'assets.manifest.json';
 
-/**
- * One cooked asset in the ship manifest. Extends the DB index entry with the
- * physical-identity fields it needs: `contentHash` (XXH64 of the staged bytes)
- * and `size`. The runtime AssetRegistry consumes the same v1.0 manifest and
- * simply ignores these extra fields (it maps uuid→path); the AddressableManifest
- * and content-addressed naming are what read them.
- */
-/** How an addressable group is delivered — the typed mode {@link resolveAssetGroup}
- *  assigns and the AddressableManifest carries. Alias of the SDK's BundleMode:
- *  `local` (main package), `lazy` (subpackage), `remote` (CDN / hot-update). */
+/** `local` (main package), `lazy` (subpackage) or `remote` (CDN / hot-update). */
 export type GroupDelivery = BundleMode;
 
+/** One cooked asset in the ship manifest; the runtime AssetRegistry ignores the fields beyond the index entry. */
 export interface CookManifestEntry extends AssetEntry {
-  /** XXH64 (16 hex) of the exact bytes staged — the asset's physical identity. */
+  /** XXH64 (16 hex) of the exact bytes staged. */
   contentHash: string;
-  /** Staged byte length. */
   size: number;
   /**
-   * The asset's LOGICAL project-relative path — its addressable identity, kept
-   * even when content-addressed staging renames the physical file (`path`) or
-   * texture encoding swaps its extension. This is what path-style references
-   * (a scene's "assets/x.esmaterial", a material's relative "x.esshader")
-   * name at runtime; a host maps it to `path` to serve them from a cooked build.
+   * The logical project-relative path, kept when staging renames the file (`path`) or encoding swaps its extension.
+   * Path-style references name this at runtime; a host maps it to `path`.
    */
   sourcePath: string;
-  /** GPU formats the staged KTX2 can transcode to, when the asset was compressed. */
   compressedFormats?: string[];
   sourceImageSize?: AddressableManifestAsset['sourceImageSize'];
-  /**
-   * The small copy of a texture a mesh draws (streamTail.ts), staged beside it: what texture streaming fetches first, so the full
-   * file is downloaded only once a view needs it. `width`/`height` are the copy's, `fullWidth`/`fullHeight` the file's.
-   */
+  /** The small copy texture streaming fetches first (streamTail.ts). */
   streamTail?: StreamTailInfo;
   /** Added to the flat manifest when the export places these bytes in an asset pack. */
   pack?: AssetPackRef;
-  /**
-   * What this build did to the texture's compression request, for images only.
-   *
-   * `compressedFormats` says a payload can transcode; it cannot say why one is
-   * absent, and a request defeated by the image's own dimensions and one
-   * defeated by the Build dialog are fixed in different places.
-   */
+  /** Images only: why `compressedFormats` is present or absent, since each cause is fixed in a different place. */
   cook?: TextureCookDecision;
-  /**
-   * Addressable group this asset belongs to. `'main'` ships in the main package
-   * (loaded eagerly); any other name is a lazy subpackage (folder convention:
-   * `subpackages/<name>/…` → group `<name>`), loaded on demand. The runtime
-   * AssetRegistry ignores this field; the AddressableManifest + WeChat subpackage
-   * layout read it.
-   */
+  /** `main` ships in the main package; any other group is delivered on demand. */
   group: string;
-  /** How `group` is delivered (folder convention). Absent ⇒ `local`. The
-   *  AddressableManifest maps it to bundleMode; the WeChat subpackage layout and
-   *  the CDN / hot-update path both read it. */
+  /** Absent means `local`. */
   groupMode?: GroupDelivery;
   /**
-   * Present when this texture was packed into an atlas page: `path` then points
-   * at the PAGE file (URL-level redirect for free) and this records where the
-   * original image sits inside it. Frame pixels are in image space (y from the
-   * page top); the runtime catalog derives uvOffset/uvScale from frame + page
-   * size. Membership comes from {@link resolveAtlas} — a declared atlas or the
-   * `<name>.atlas/` folder convention.
+   * Present when the texture was packed into an atlas page: `path` then points at the page file. Frame pixels are in
+   * image space (y from the page top); the runtime derives uvOffset/uvScale from frame and page size.
    */
   atlas?: {
     page: number;
     frame: { x: number; y: number; width: number; height: number };
     pageWidth: number;
     pageHeight: number;
-    /**
-     * Present where the image was packed without its empty border (atlasTrim.ts): where `frame` lay in the image, from its
-     * top-left, and the image's size. The runtime draws the frame there in the sprite's box.
-     */
+    /** Present when packed without its empty border (atlasTrim.ts): where `frame` lay in the image, and its size. */
     trim?: { x: number; y: number; sourceWidth: number; sourceHeight: number };
   };
 }
 
-/**
- * Why an asset is in the build — the answer to "what is this doing in my package".
- *
- * `dependency` is the only one with a `via`: the asset that referenced it. Follow
- * those and the chain ends at whichever seed let it in, which is what a size
- * report shows beside a file nobody remembers adding.
- */
+/** Why an asset is in the build. Following `dependency` links via `via` ends at the seed that let it in. */
 export type InclusionReason =
     /** An entry scene itself. */
     | 'entry'
@@ -189,14 +126,12 @@ export type InclusionReason =
     /** Named by a string literal in the project's scripts (`via` holds it). */
     | 'script';
 
-/** How one asset got in: the reason, and for a dependency the asset that named it. */
 export interface Inclusion {
   reason: InclusionReason;
   /** The referring asset's logical path, for `dependency`. */
   via?: string;
 }
 
-/** `assets.manifest.json` as the cook writes it — what the package carries. */
 export interface CookManifest {
   version: string;
   entries: CookManifestEntry[];
@@ -206,10 +141,8 @@ export interface CookManifest {
 export type FlatCookEntry = Pick<CookManifestEntry, 'uuid' | 'path' | 'type'> & Partial<CookManifestEntry>;
 
 /**
- * Load the project's asset-delivery config (`.esengine/asset-groups.json`) — the
- * single authored source for which folders ship as remote (CDN) / subpackage
- * groups. Absent or unparseable → null, and {@link resolveAssetGroup} falls back
- * to the legacy `remote/`/`subpackages/` folder-name convention.
+ * `.esengine/asset-groups.json`, or null when absent or unparseable; {@link resolveAssetGroup} then falls back to the
+ * `remote/` and `subpackages/` folder-name convention.
  */
 export async function loadAssetGroups(root: string): Promise<AssetGroupsConfig | null> {
   try {
@@ -221,10 +154,8 @@ export async function loadAssetGroups(root: string): Promise<AssetGroupsConfig |
 }
 
 /**
- * The directory a non-local group's files live under — `subpackages/<name>` for a
- * lazy group, `remote/<name>` for a CDN one; null for the main package. A vendor
- * MOUNTS this root (a WeChat 分包 names it in game.json), so delivery fixes it
- * rather than the layout: a root the package lacks is refused with "root 不存在".
+ * Null for the main package. A vendor mounts this root (a WeChat subpackage names it in game.json), so delivery
+ * fixes it rather than the layout, and a missing root is refused.
  */
 export function groupRoot(name: string, delivery: GroupDelivery): string | null {
   if (delivery === 'lazy') return `subpackages/${name}`;
@@ -232,9 +163,7 @@ export function groupRoot(name: string, delivery: GroupDelivery): string | null 
   return null;
 }
 
-/** Content-addressed base dir for a group's delivery: main → `assets`,
- *  lazy → `subpackages/<name>/assets`, remote → `remote/<name>/assets`. */
-/** Whether the build plays this sound or music recipe out (its import settings' `bake: 'build'`) and ships the recording. */
+/** The build plays this sound or music recipe out (`bake: 'build'`) and ships the recording. */
 const playedOutByBuild = (entry: { type: string; importer?: Record<string, unknown> }): boolean =>
   (entry.type === 'soundSource' || entry.type === 'musicSource') && entry.importer?.bake === 'build';
 
@@ -243,8 +172,7 @@ function caBaseFor(name: string, delivery: GroupDelivery): string {
   return root ? `${root}/assets` : 'assets';
 }
 
-/** `rel` moved under its group's root when names are kept. A path already there —
- *  the `subpackages/<name>/` folder convention — is its own root and stays put. */
+/** A path already under the group's root (the `subpackages/<name>/` convention) stays put. */
 function underGroupRoot(rel: string, name: string, delivery: GroupDelivery): string {
   const root = groupRoot(name, delivery);
   if (!root || rel === root || rel.startsWith(`${root}/`)) return rel;
@@ -293,21 +221,13 @@ async function mapInOrder<T, R>(items: T[], limit: number, fn: (item: T) => Prom
 
 const KTX2_SCHEME_ZSTD = 2;
 
-/** Replace a path's extension (e.g. .png → .ktx2); appends if it had none. */
+/** Appends the extension if the path had none. */
 function swapExt(p: string, ext: string): string {
   const cur = path.extname(p);
   return (cur ? p.slice(0, p.length - cur.length) : p) + ext;
 }
 
-/**
- * Rewrite a material's RELATIVE refs (shader / instanceOf / texture properties)
- * to the referenced asset's logical project path. Materials resolve relative
- * refs against their own directory at runtime — a structure content-addressed
- * staging destroys — so the staged copy carries directory-free logical refs and
- * the runtime's logical→staged maps take it from there. Logical paths outside
- * the runtime's passthrough prefixes ship as "/<logical>" (project-absolute).
- * `@uuid:`/URL refs and already-logical refs pass through unchanged.
- */
+/** A material's relative refs, rewritten to logical project paths (see {@link logicalRef}). */
 function rewriteMaterialRefs(
   bytes: Uint8Array,
   matPath: string,
@@ -319,10 +239,9 @@ function rewriteMaterialRefs(
 }
 
 /**
- * One document-relative ref as the logical project path a staged copy must carry:
- * staging is content-addressed, so the directory a relative ref resolves against
- * does not survive it. `@uuid:` / `builtin:` / URLs / already-logical refs and
- * anything naming no asset pass through.
+ * A document-relative ref as the logical project path a staged copy must carry, since content-addressed staging
+ * loses the directory it resolved against. Paths outside `assets/` ship project-absolute ("/<logical>"); refs naming
+ * no asset pass through.
  */
 function logicalRef(ref: string, docPath: string, byPath: Map<string, AssetEntry>, first?: 'document' | 'project'): string;
 function logicalRef(ref: unknown, docPath: string, byPath: Map<string, AssetEntry>, first?: 'document' | 'project'): unknown;
@@ -333,10 +252,7 @@ function logicalRef(ref: unknown, docPath: string, byPath: Map<string, AssetEntr
   return target.path.startsWith('assets/') ? target.path : `/${target.path}`;
 }
 
-/**
- * A bitmap font names its page image as a sibling, in TEXT rather than JSON — the
- * same staging problem, and the same fix: the staged copy names the project path.
- */
+/** A bitmap font names its page image as a sibling in text; the staged copy names the project path. */
 function rewriteFontRefs(
   bytes: Uint8Array,
   fntPath: string,
@@ -362,10 +278,7 @@ function rewriteBitmapFontDocument(bytes: Uint8Array, docPath: string, byPath: M
   return new TextEncoder().encode(JSON.stringify(font, null, 2) + '\n');
 }
 
-/**
- * A groom names its curves file beside it (groom/groomFormat.ts), which staging moves out from under it: the
- * groom then loads and its strands 404. Each group's material is rewritten the same way.
- */
+/** A groom names its curves file and each group's material beside it, which staging moves away. */
 function rewriteGroomRefs(
   bytes: Uint8Array,
   docPath: string,
@@ -376,11 +289,7 @@ function rewriteGroomRefs(
   return new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n');
 }
 
-/**
- * An animator controller names the clips its motions play as sibling files, which
- * staging moves out from under it. The controller then loads and every state
- * plays nothing, which reads as a broken graph rather than a missing asset.
- */
+/** An animator controller names its clips as siblings; unrewritten, every state plays nothing after staging. */
 function rewriteAnimatorRefs(
   bytes: Uint8Array,
   docPath: string,
@@ -395,11 +304,7 @@ function rewriteAnimatorRefs(
   return new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n');
 }
 
-/**
- * A baked environment names its images as SIBLING files, which staging moves out
- * from under it — the runtime then asks for `assets/sky_env.png` and gets a 404,
- * and the frame silently loses every reflection, or the sky, the game was made with.
- */
+/** A baked environment names its images as siblings; unrewritten, the frame silently loses its reflections or sky. */
 function rewriteEnvironmentRefs(
   bytes: Uint8Array,
   envPath: string,
@@ -418,12 +323,7 @@ function rewriteTilemapRefs(bytes: Uint8Array, docPath: string, kind: TileDocume
   return new TextEncoder().encode(JSON.stringify(staged, null, 2) + '\n');
 }
 
-/**
- * Asset paths a staged document names that the package does not carry. Three
- * defects of this shape were each a different type, and each was found by a game
- * drawing the wrong thing — a document's own references being the one place
- * nothing checked. Only KNOWN asset extensions count, so ordinary strings do not.
- */
+/** Asset paths a staged document names that the package does not carry. Only known asset extensions count. */
 function unresolvedDocumentRefs(
   docPath: string,
   text: string,
@@ -431,12 +331,9 @@ function unresolvedDocumentRefs(
 ): string[] {
   const missing = new Set<string>();
   for (const [, ref] of text.matchAll(/"([^"\n]{3,200})"/g)) {
-    // By EXTENSION, not by looksLikeAssetPath: that one wants a directory in the
-    // string, and a document naming a sibling — the exact shape of every defect
-    // this is here for — has none.
+    // By extension, not looksLikeAssetPath: that wants a directory, and a sibling ref has none.
     if (ref.includes('://') || !/\.[A-Za-z0-9]+$/.test(ref) || !getAssetTypeEntry(ref)) continue;
-    // Resolved the way a loader will: refs travel in LOGICAL space, so a sibling
-    // is a sibling of the document's project path, not of where staging put it.
+    // Refs are logical: a sibling is a sibling of the document's project path, not of its staged copy.
     if (!shipped.has(resolveDocumentRef(docPath, ref).replace(/^\//, ''))) missing.add(ref);
   }
   return [...missing];
@@ -449,11 +346,10 @@ export interface PhysicsUsage {
 
 export interface CookResult {
   ok: boolean;
-  /** Absolute output dir the assets + manifest were staged into. */
+  /** Absolute. */
   outDir: string;
   /** Absolute manifest path, or null if not written. */
   manifestPath: string | null;
-  /** uuids included (reachable from the entry scenes). */
   included: string[];
   /** The same assets as `included`, by project-relative source path. */
   includedPaths: string[];
@@ -461,44 +357,36 @@ export interface CookResult {
   subsystemUsage: ReadonlyMap<Subsystem, readonly string[]>;
   /** Solver requirements from staged scenes and prefabs, using the runtime's predicates. */
   physicsUsage: PhysicsUsage;
-  /** The file, in the output, listing the models left as recipes for the game to bake where it loads; absent when there are none. */
+  /** The output file listing models the game bakes where it loads; absent when there are none. */
   modelBakes?: string;
-  /** The shipped audio clips whose import settings choose how they load (not `auto`), by logical path. */
+  /** Shipped clips whose load type is not `auto`, by logical path. */
   audioLoadTypes: Record<string, 'streaming' | 'decompress'>;
   /**
-   * The shipped clips that were re-encoded, by logical path: how long each really is and the silence the encoding
-   * put before it, in seconds. The runtime plays a clip from past that silence and loops it at its real end;
-   * without this a loop that was seamless as a WAV has a gap every time round once it is packaged.
+   * Re-encoded clips by logical path: real length and the encoder's leading silence, in seconds. The runtime skips the
+   * silence and loops at the real end, or a seamless WAV loop gains a gap once packaged.
    */
   audioEncoded: Record<string, { seconds: number; lead: number }>;
-  /** uuids present in the project but unreachable — culled from the build. */
+  /** Unreachable uuids, culled from the build. */
   unused: string[];
-  /**
-   * Why each included asset is in the build, by its logical (project-relative)
-   * path. The size report walks `via` back to a seed to say what pulled a file in.
-   */
+  /** By logical path. */
   inclusion: Record<string, Inclusion>;
   warnings: string[];
   /**
-   * Assets the game REACHES that could not be produced, as `<path>: <why>`. Each
-   * one is a hole in the package: the scene still references it and the runtime
-   * fetches a path nothing staged. Kept apart from `warnings` because it is the
-   * one cook outcome a caller must not ship.
+   * Reachable assets that could not be produced, as `<path>: <why>`. The runtime would fetch a path nothing staged,
+   * so unlike `warnings` a caller must not ship these.
    */
   failed: string[];
 }
 
 /**
- * The function that gives a `.esshader` its derived WGSL twin, or null when the converters are not here (anywhere but a checkout of the engine).
- * Loaded by a path it holds in a variable: the bundlers must leave the module and its wasm alone, and the cook runs from the same depth in
- * the package whether it is bundled or not, which is what lets one relative specifier name it.
+ * Gives a `.esshader` its derived WGSL twin; null without the converters. The specifier is a variable so bundlers
+ * leave the module and its wasm alone; the cook sits at the same depth bundled or not, so one relative path works.
  */
 let twinDeriver: Promise<((source: string) => Promise<string>) | null> | undefined;
 function shaderTwinDeriver(): Promise<((source: string) => Promise<string>) | null> {
   twinDeriver ??= (async () => {
     try {
-      // A host that ships the converters (the packaged editor) says where they are;
-      // a checkout of the engine finds them beside this file.
+      // The packaged editor says where its converters are; a checkout finds them beside this file.
       const root = process.env.ESTELLA_SHADER_TWINS_ROOT;
       const specifier = root
         ? pathToFileURL(path.join(root, 'tools', 'lib', 'derivedTwin.mjs')).href
@@ -511,12 +399,7 @@ function shaderTwinDeriver(): Promise<((source: string) => Promise<string>) | nu
   return twinDeriver;
 }
 
-/**
- * Cook assets reachable from `entryScenes` (project-relative scene paths) into
- * `outDir` (project-relative or absolute). Returns what was included vs culled.
- */
-/** The folder the project's startup script lives in — every export target cooks
- *  from here, so each one ships what the scripts name without being told. */
+/** Every export target scans the startup script's folder, so each ships what the scripts name. */
 async function projectScriptDirs(root: string): Promise<string[]> {
   try {
     const main = resolveScripts(await readManifest(root)).main;
@@ -526,7 +409,7 @@ async function projectScriptDirs(root: string): Promise<string[]> {
   }
 }
 
-/** A PNG's tight outline (tightOutline.ts) rounded outward to five places, or undefined when it has none or will not decode. */
+/** A PNG's tight outline (tightOutline.ts) rounded outward to five places. */
 function pngOutline(key: string, png: Uint8Array): number[] | undefined {
   const size = pngSizeFromHeader(png);
   if (!size || size.width > 4096 || size.height > 4096) return undefined;
@@ -534,13 +417,14 @@ function pngOutline(key: string, png: Uint8Array): number[] | undefined {
     const image = decodePngImage(key, png);
     const flat = image.rgba ? tightOutline(image.rgba, image.width, image.height) : null;
     if (!flat) return undefined;
-    // Pulled away from the picture's middle as it is rounded, so a rounded corner still holds what the exact one did.
+    // Rounded away from the middle, so the rounded outline still contains the exact one.
     return flat.map((v) => (v < 0.5 ? Math.floor(v * 1e5) : Math.ceil(v * 1e5)) / 1e5);
   } catch {
     return undefined;
   }
 }
 
+/** Cooks the assets reachable from `entryScenes` into `outDir` (project-relative or absolute). */
 export async function cookAssets(
   root: string,
   opts: {
@@ -551,23 +435,17 @@ export async function cookAssets(
     /** Honor PNG Max Size without enabling GPU compression or loading Basis. */
     resizeTextures?: boolean;
     compressAudio?: boolean; transcodeVideo?: boolean;
-    /** Target platform — selects each texture's per-platform Import Settings
-     *  override (Default when absent). No effect on audio/video/atlas. */
+    /** Selects each texture's per-platform Import Settings override (Default when absent). */
     platform?: string;
-    /**
-     * What the package would pay to READ a KTX2 — the transcoder's bytes. A
-     * project whose whole art weighs less than that cannot come out ahead by
-     * compressing any of it, and is answered before anything is encoded.
-     */
+    /** The transcoder's bytes, which any KTX2 obliges the package to carry. */
     textureDecoderBytes?: number;
-    /** Stage a small copy of each texture a mesh draws as its surface (streamTail.ts), for texture streaming to fetch first.
-     *  Worth it where files are fetched as they are needed (the web); a package downloaded whole only grows. */
+    /** Stage a small copy of each mesh surface texture (streamTail.ts). Worth it where files are fetched on demand
+     *  (the web); a package downloaded whole only grows. */
     streamTails?: boolean;
-    /** Project-relative folders holding the game's scripts: an asset a literal there
-     *  names ships even when no scene references it (scriptAssetRefs.ts). Absent:
-     *  the folder of the project's startup script; `[]` scans nothing. */
+    /** Script folders whose literals ship assets (scriptAssetRefs.ts). Absent: the startup script's folder; `[]`
+     *  scans nothing. */
     scriptDirs?: string[];
-    /** Leave out what a model source marked `bake: "load"` bakes (its mesh and maps), and list the source for the game to bake where it loads. */
+    /** Leave out the products of model sources marked `bake: "load"` and list the sources for the game to bake. */
     modelRecipes?: boolean;
     /** Gather the modules needed to load the documents staged by this cook. */
     analyzeContent?: boolean;
@@ -578,8 +456,7 @@ export async function cookAssets(
   const compressAudio = opts.compressAudio ?? false;
   const transcodeVideo = opts.transcodeVideo ?? false;
   const platform = opts.platform;
-  // The bones one draw may carry on this platform (Project Settings, Rendering, Skinning): a skinned mesh built for more
-  // is split again for it.
+  // A skinned mesh built for more bones per draw than this platform allows is split again.
   const skinBudget = await readManifest(root).then((m) => maxBonesFor(m.features?.rendering?.skinning, platform)).catch(() => MESH_MAX_BONES);
   const streamTails = opts.streamTails ?? false;
   const index = opts.assetIndex ?? (await scanAssetDatabase(root, { write: false, adopt: false })).index;
@@ -599,16 +476,15 @@ export async function cookAssets(
   const modelBakes = new Map<string, Partial<Record<ModelProductRole, string>>>();
   const warnings: string[] = [];
   const failed: string[] = [];
-  // Second gate: nothing reaches it while the scanner drops these upstream, but
-  // this is where bytes become an artifact someone else runs. Warns rather than
-  // dropping silently — an asset missing from a build has to say why.
+  // A second gate behind the scanner, since bytes here become an artifact someone else runs. Warns, so a missing
+  // asset says why.
   const inside = index.entries.filter((e) => {
     if (isInsideRoot(root, path.join(root, e.path))) return true;
     warnings.push(`${e.path}: resolves outside the project through a link — not shipped`);
     return false;
   });
-  // A texture a component reads as numbers (a Terrain's heightmap and splatmaps) ships as the numbers it holds, whatever its Use says: cooked
-  // as a picture its clear texels are filled with their neighbours' colour, and a splatmap whose fourth weight is 0 there loses its other three.
+  // A texture a component reads as numbers ships as Data whatever its Use says: cooked as a picture its clear texels
+  // are filled, and a splatmap whose fourth weight is 0 loses its other three.
   const numbers = await numberTextures(root, inside);
   for (const texture of numbers) {
     warnings.push(`${texture}: read as numbers by a component but its Use is Colour — shipped as Data; set its Use to Data in Import Settings`);
@@ -618,12 +494,9 @@ export async function cookAssets(
   const byUuid = new Map(shippable.map((e) => [e.uuid, e]));
   const byPath = new Map(shippable.map((e) => [e.path, e]));
   const plantLevelsMade = new Map<string, Promise<{ mesh: string; level: number }[]>>();
-  // Asset-delivery config: which folders are remote (CDN) / subpackage groups.
   const groupsConfig = await loadAssetGroups(root);
 
-  // Seed reachability from the entry scenes (path → uuid)…
-  // Kept as it is discovered, not derived afterwards: the FIRST way in is the
-  // shortest one, and re-deriving it later would answer a different question.
+  // The first way in is kept, since it is the shortest.
   const reachable = new Map<string, Inclusion>();
   let rejectedSceneIds: Set<string> | undefined;
   const seed = (uuid: string, how: Inclusion): void => {
@@ -639,45 +512,28 @@ export async function cookAssets(
     }
     if (entry.type !== 'scene') {
       failed.push(`${scenePath}: expected scene metadata, found "${entry.type}"`);
-      // A rejected scene must also stay out of the package if another rule
-      // would otherwise include it as data or a referenced asset.
+      // A rejected scene stays out even if another rule would include it.
       (rejectedSceneIds ??= new Set()).add(entry.uuid);
       continue;
     }
     seed(entry.uuid, { reason: 'entry' });
   }
-  // Force-include lazy-subpackage assets: they're loaded on demand, so the entry
-  // scene never references them — but they (and their deps) must still ship. A
-  // shared dep that lives outside subpackages/ resolves to group 'main' below, so
-  // it lands in the always-present main package, not duplicated per subpackage.
+  // Code names what follows rather than a scene, so reachability alone would cull it; it works in the editor, which
+  // serves the whole project, and 404s only on a device. Non-local groups load on demand; a shared dep outside them
+  // resolves to `main` and is not duplicated per subpackage.
   for (const e of shippable) {
     const group = resolveAssetGroup(e.path, groupsConfig);
-    // …and every non-local (subpackage / remote-CDN) asset: never scene-
-    // referenced, but must be cooked + staged for its group's delivery.
     if (group.delivery !== 'local') seed(e.uuid, { reason: 'group' });
-    // …and every asset in a group the project declared always-include: what a
-    // scene cannot reference because only code names it (a path built at run
-    // time, a texture in rich-text markup). Reachability would cull it, and the
-    // first anyone would hear of that is a missing image on a device.
     else if (group.alwaysInclude) seed(e.uuid, { reason: 'always-include' });
     else if (e.labels?.length) seed(e.uuid, { reason: 'label' });
   }
-  // Force-include locale string tables: translations load by code / plugin
-  // option (a scene never references them — Text carries KEYS, not paths), so
-  // reachability would always cull them, and a build missing its languages is
-  // strictly wrong. Text is tiny; dead tables cost nothing.
+  // Text carries keys, not paths, so no scene references a locale table.
   for (const e of shippable) {
     if (e.path.toLowerCase().endsWith('.eslocale')) seed(e.uuid, { reason: 'locale' });
   }
-  // …and data assets, for the same reason one step further: a `.json` table is
-  // named by the code that loads it, so nothing in the scene graph points at it.
-  // Culling it produces the worst failure this pipeline can produce — it works in
-  // the editor, which serves the whole project, and 404s only in the build.
   for (const e of shippable) {
     if (e.type === 'json') seed(e.uuid, { reason: 'data' });
   }
-  // …and what the scripts name: a path only code holds never reaches a scene,
-  // and culling it is a build that works in the editor and 404s on a device.
   const scriptDirs = opts.scriptDirs ?? await projectScriptDirs(root);
   if (scriptDirs.length > 0) {
     const scriptRefs = await scanScriptAssetRefs(root, scriptDirs);
@@ -700,12 +556,10 @@ export async function cookAssets(
         + 'name the files whole, or list them as alwaysInclude, to ship only what is used');
     }
   }
-  // …then take the transitive closure over the dependency graph.
-  // Map keys iterate in insertion order and include discoveries appended during the walk.
+  // Map keys iterate in insertion order, including keys added during the walk: the transitive closure.
   for (const uuid of reachable.keys()) {
     const entry = byUuid.get(uuid);
-    // A sound the build plays out ships as the recording it makes: the recordings it was made from (a sampled
-    // instrument's notes) are not played by the game, and stay behind unless something else asks for them.
+    // A sound the build plays out ships its recording; its sources stay behind unless something else asks.
     if (entry && playedOutByBuild(entry)) continue;
     const from = entry?.path;
     for (const dep of index.deps[uuid] ?? []) seed(dep, { reason: 'dependency', via: from });
@@ -722,20 +576,8 @@ export async function cookAssets(
   const absOut = path.isAbsolute(opts.outDir) ? opts.outDir : path.join(root, opts.outDir);
   await mkdir(absOut, { recursive: true });
 
-  // Stage each reachable asset's file + build the ship manifest. We read the
-  // bytes (rather than copyFile) so we can content-hash exactly what ships — the
-  // asset's physical identity. Once textures are encoded this naturally hashes the
-  // ENCODED artifact (e.g. the .ktx2), since it hashes whatever bytes we stage.
-  // Load the KTX2 encoder lazily (only when compressing — it pulls a ~MB wasm) and
-  // by dynamic import, so the Electron-main bundle keeps it external rather than
-  // inlining a module that resolves its wasm via import.meta.url.
-  // Atlas pages compress as UASTC (they aggregate many textures — no single
-  // per-asset setting applies); standalone textures use `textureEnc` directly so
-  // each honors its own format / srgb / opt-out from the importer block.
-
-  // Compressing cannot save more than the art weighs, and one KTX2 obliges the
-  // package to carry the transcoder — so art lighter than it is answered before
-  // the encoder loads. A project that authored a KTX2 pays either way.
+  // Compressing cannot save more than the art weighs, and one KTX2 obliges the package to carry the transcoder, so
+  // art lighter than it ships raw. A project that authored a KTX2 pays either way.
   const textureSources = included
     .map((uuid) => byUuid.get(uuid))
     .filter((e): e is AssetEntry => e !== undefined && e.type === 'texture' && !recipeProducts.has(e.path));
@@ -758,15 +600,11 @@ export async function cookAssets(
   if (compressTextures) {
     ({ module: textureEnc, id: encoderId } = await loadTextureEncoder());
   }
-  // WAV → MP3 (LAME wasm) rides the same lazy pattern; per-asset importer
-  // settings can opt a clip out (seamless loops) or pick a bitrate.
   const encodedByUuid = new Map<string, { seconds: number; lead: number }>();
   let audioEnc: typeof import('./audioCook') | null = null;
   if (compressAudio) {
     audioEnc = await import('./audioCook');
   }
-  // Video → MPEG-1 `.esv` + `.m4a` audio sibling, for targets whose only video
-  // path is the wasm decoder (WeChat). ffmpeg loads lazily the same way.
   let videoEnc: typeof import('./videoCook') | null = null;
   if (transcodeVideo) {
     videoEnc = await import('./videoCook');
@@ -774,28 +612,20 @@ export async function cookAssets(
 
   const manifestEntries: CookManifestEntry[] = [];
   const staged = new Set<string>();  // staged output paths, for content-addressed dedup
-  // Images that asked to be compressed and are not PNG. Named together: this is
-  // one fact about the project's source art, and one line per JPEG would bury
-  // the per-asset findings that each need their own fix.
+  // Non-PNG images that asked for compression, reported in one line so they do not bury per-asset findings.
   const defeatedByFormat: string[] = [];
-  // What Auto compression resolves by: whether a mesh anywhere in the project draws it.
   const roles = await meshTextureRoles(root, shippable);
   const pageCompressedBy = (frame: AssetEntry): boolean =>
     atlasPageAsksCompression([readTextureCookSettings(frame.importer, platform).compress]);
 
   // ---- Auto-atlas (`<name>.atlas/` folder convention) -----------------------
-  // Pack the reachable PNGs of each atlas directory into pages BEFORE the
-  // per-asset staging loop; each packed frame's manifest entry then points its
-  // `path` at the page file (frame → page redirect happens at the URL level,
-  // through the same buildPath machinery as every other rename). Pages are
-  // plain textures to the rest of the cook: KTX2 compression and content-
-  // addressed naming apply to them exactly as they would to a lone PNG.
+  // Packed before staging; each frame's entry points its `path` at the page, which the rest of the cook treats as a
+  // plain texture.
   const atlasPlan = new Map<string, NonNullable<CookManifestEntry['atlas']> & {
     pageOutRel: string; pageHash: string; pageSize: number; compressedFormats?: string[];
   }>();
   if (atlasTextures) {
-    // Who names each image, among what ships: an image is packed without its empty border only where every one of them draws
-    // it as a whole sprite (atlasTrim.ts). A document is read once however many images it names.
+    // An image loses its empty border only where every shipped user draws it as a whole sprite (atlasTrim.ts).
     const usersOf = new Map<string, string[]>();
     for (const uuid of included) {
       for (const dep of index.deps[uuid] ?? []) {
@@ -853,8 +683,7 @@ export async function cookAssets(
         let pageBytes: Uint8Array;
         let pageExt = '.png';
         let compressedFormats: string[] | undefined;
-        // One payload for every frame on the page, so it is compressed when a
-        // frame on it asks to be; a page of sprites on Auto ships as a PNG.
+        // A page of sprites on Auto ships as a PNG.
         const pageFrames = page.placements.map(p => byPath.get(p.key)).filter((e): e is AssetEntry => !!e);
         const requester = textureEnc && pageFrames.find(pageCompressedBy);
         if (textureEnc && requester) {
@@ -903,21 +732,17 @@ export async function cookAssets(
     physicsUsage.physics2d ||= sceneUsesPhysics(scene);
     physicsUsage.physics3d ||= sceneUses3DPhysics(scene);
   };
-  // Each asset cooks on its own, and the encoder runs ENCODER_PARALLELISM images
-  // at once, so that many are kept in flight. What each reports is merged back in
-  // `reachable` order, which keeps the manifest and the warnings a serial cook's.
+  // ENCODER_PARALLELISM assets cook at once; reports merge back in `reachable` order, so the manifest and warnings
+  // match a serial cook.
   const cookOne = async (uuid: string, { warnings, failed, defeatedByFormat,
                                          manifestEntries }: CookSink): Promise<void> => {
     const entry = byUuid.get(uuid);
     if (!entry) return;
-    // Atlas-packed frame: the page is already staged; this entry just records
-    // where the frame lives (page path + rect). Its physical identity IS the
-    // page's (hash/size of the bytes actually served for this ref).
+    // An atlas frame's hash and size are its page's, the bytes actually served for this ref.
     const framePlan = atlasPlan.get(entry.path);
     if (framePlan) {
       const fg = resolveAssetGroup(entry.path, groupsConfig);
-      // A frame's own Compress rows never reach an encoder: the page is what
-      // ships. Saying so is the point — the row still reads as if it applied.
+      // Recorded because the frame's own Compress row still reads as if it applied.
       const frameTex = readTextureCookSettings(entry.importer, platform);
       const frameCook = decideTextureCook({
         compressTextures, atlasTextures, inAtlas: true, raster: true,
@@ -951,9 +776,7 @@ export async function cookAssets(
       return;
     }
     try {
-      // Videos headed for transcode skip the eager read: ffmpeg streams the
-      // file itself, so slurping a (potentially huge) source here would double
-      // the I/O just to throw the bytes away.
+      // ffmpeg reads a transcoded video itself, so it skips the eager read.
       const willTranscodeVideo =
         videoEnc != null && entry.type === 'video' && path.extname(entry.path).toLowerCase() !== '.esv';
       const source = willTranscodeVideo ? Buffer.alloc(0) : await readFile(path.join(root, entry.path));
@@ -972,9 +795,8 @@ export async function cookAssets(
       let ext = path.extname(entry.path);
       const inferredPng = !ext && entry.type === 'texture' && pngSizeFromHeader(data) !== null;
       if (inferredPng) ext = '.png';
-      // A sound or a piece of music whose import settings have the build play it out (`bake: 'build'`) ships as the clip it
-      // makes, where its source would be played out on the device each first run: a theme is seconds of a desktop's
-      // processor and far longer of a phone's. It is a `.wav` from here on, and is compressed as any recording is.
+      // Played out here rather than on the device at each first run, where a theme costs seconds of a phone's CPU. It
+      // is a `.wav` from here on and compressed as any recording is.
       if (playedOutByBuild(entry)) {
         const { makeSound, soundNeeds } = await import('../../../sdk/src/sound/soundWorker');
         const text = source.toString('utf8');
@@ -986,9 +808,8 @@ export async function cookAssets(
         data = new Uint8Array(makeSound({ source: text, path: entry.path, files }));
         ext = '.wav';
       }
-      // A picture's recipe is the same bargain: drawn where it is loaded unless its import settings have the build draw it,
-      // and then it ships as the picture. One the build cannot draw (it sets text, and there are no fonts here) ships as
-      // its recipe and says so.
+      // A picture recipe with `bake: 'build'` ships as the picture. One the build cannot draw (text, with no fonts
+      // here) ships as its recipe and says so.
       if (entry.type === 'imageSource' && isTextureRecipePath(entry.path) && entry.importer?.bake === 'build') {
         try {
           const { drawImageFile } = await import('../image/imageFiles');
@@ -998,8 +819,8 @@ export async function cookAssets(
           warnings.push(`${entry.path}: the build did not draw it, so it ships as its recipe and is drawn on the device — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // A picture a sprite draws whole is drawn as its outline where that leaves enough of it clear out (tightOutline.ts):
-      // worked out from the picture before it is compressed, and shipped in its import settings. Not for one drawn in 3D.
+      // A sprite picture gets its tight outline (tightOutline.ts) from the pixels before compression, shipped in its
+      // import settings. Not for one drawn in 3D.
       let importer = entry.importer;
       if (entry.type === 'texture' && ext.toLowerCase() === '.png' && textureUse(entry.importer?.use) !== 'data' && !roles.has(entry.uuid)) {
         const outline = pngOutline(entry.path, data);
@@ -1010,8 +831,7 @@ export async function cookAssets(
       let sourceImageSize: CookManifestEntry['sourceImageSize'];
       let cook: TextureCookDecision | undefined;
       const preserveSamples = preservesImage(entry.uuid);
-      // An authored single-level UASTC KTX2 gets the chain a compressed texture
-      // cannot generate on the device, under its own untouched level 0.
+      // An authored single-level UASTC KTX2 gets the mip chain the device cannot generate, under its untouched level 0.
       const layout = textureEnc && !preserveSamples && entry.type === 'texture' && ext.toLowerCase() === '.ktx2' ? readKtx2Layout(data) : null;
       if (textureEnc && wantsMipChain(layout)) {
         const enc = textureEnc;
@@ -1032,9 +852,8 @@ export async function cookAssets(
           warnings.push(`${entry.path}: ships its single level without mips — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // Every image takes the decision, not only the ones an encoder accepts: a
-      // JPEG whose Compress row reads ON leaves no other trace. Hash + name below
-      // reflect the ENCODED bytes, so this composes with content-addressing.
+      // Every image takes the decision, not only those an encoder accepts: a JPEG whose Compress row reads On leaves
+      // no other trace. The hash and name below reflect the encoded bytes.
       const fromRecipe = recipeProducts.get(entry.path);
       if (!fromRecipe && entry.type !== 'scene' && (inferredPng || getAssetTypeEntry(entry.path)?.contentType === 'image')) {
         const t = await cookTexture({
@@ -1056,8 +875,7 @@ export async function cookAssets(
           warnings.push(`${entry.path}: no small copy for streaming — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // WAV sources re-encode to MP3 (universal decode); other audio formats are
-      // already compressed and pass through. Hash + name reflect the ENCODED bytes.
+      // Only WAV re-encodes; other audio formats are already compressed.
       if (audioEnc && ext.toLowerCase() === '.wav') {
         const settings = audioEnc.audioImportSettings(entry.importer);
         if (settings.compress) {
@@ -1072,7 +890,6 @@ export async function cookAssets(
           }
         }
       }
-      // Video → `.esv` (MPEG-1 for the wasm decoder) + audio-track sibling.
       // `.esv` sources are already in the cooked format and pass through.
       let videoAudio: Uint8Array | null = null;
       if (willTranscodeVideo && videoEnc) {
@@ -1095,7 +912,6 @@ export async function cookAssets(
           warnings.push(`${entry.path}: not split for ${skinBudget} bones a draw — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // Materials: relative refs → logical project paths (see rewriteMaterialRefs).
       if (entry.type === 'material' || ext.toLowerCase() === '.esmaterial') {
         try {
           data = rewriteMaterialRefs(data, entry.path, byPath);
@@ -1111,7 +927,6 @@ export async function cookAssets(
           warnings.push(`${entry.path}: font ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // Environments: the sibling reflection atlas → its logical project path.
       if (ext.toLowerCase() === '.esenv') {
         try {
           data = rewriteEnvironmentRefs(data, entry.path, byPath);
@@ -1119,7 +934,6 @@ export async function cookAssets(
           warnings.push(`${entry.path}: environment ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // Grooms: the curves file beside them, and each group's material → logical project paths.
       if (entry.type === 'groom' || ext.toLowerCase() === '.esgroom') {
         try {
           data = rewriteGroomRefs(data, entry.path, byPath);
@@ -1150,7 +964,7 @@ export async function cookAssets(
             changed ||= resolved !== ref;
             return resolved;
           });
-          // The plants that name no cheaper mesh draw the levels Play makes for them (plantLevels.ts), baked beside the package's files.
+          // Plants that name no cheaper mesh get generated levels (plantLevels.ts), baked beside the package's files.
           const levels = await bakePlantLevels(rules, async (ref) => {
             if (!/\.esmesh$/i.test(ref)) return null;
             try { return new Uint8Array(await readFile(path.join(root, ref.replace(/^\/+/, '')))); } catch { return null; }
@@ -1160,7 +974,7 @@ export async function cookAssets(
             staged.add(at);
             await mkdir(path.dirname(path.join(absOut, at)), { recursive: true });
             await writeFile(path.join(absOut, at), bytes);
-            // An asset of the package like any other, named after the mesh it was made from, so the game finds it by its path.
+            // Named after its source mesh, so the game finds it by path.
             const { name: levelGroup, delivery: levelDelivery } = resolveAssetGroup(at, groupsConfig);
             const meshEntry = byPath.get(mesh.replace(/^\/+/, ''));
             manifestEntries.push({
@@ -1189,7 +1003,6 @@ export async function cookAssets(
           warnings.push(`${entry.path}: sound event ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // Sprite libraries: the texture each label names → a logical project path, so a cooked build finds the embedded asset.
       if (entry.type === 'sprite-library' || isSpriteLibraryPath(entry.path)) {
         try {
           const library: unknown = JSON.parse(Buffer.from(data).toString('utf8').replace(/^\uFEFF/, ''));
@@ -1204,7 +1017,6 @@ export async function cookAssets(
           warnings.push(`${entry.path}: sprite library ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // Animator controllers: the clips their motions play → logical project paths.
       if (ext.toLowerCase() === '.esanimator') {
         try {
           data = rewriteAnimatorRefs(data, entry.path, byPath);
@@ -1212,8 +1024,6 @@ export async function cookAssets(
           warnings.push(`${entry.path}: animator ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // Tilemaps: relative tileset image/source refs → logical project paths, so the
-      // @uuid-loaded map resolves them to the embedded assets (see rewriteTilemapRefs).
       const tileKind = tileDocumentKind(entry.path, externalTilesets.has(entry.uuid));
       if (tileKind) {
         try {
@@ -1222,12 +1032,8 @@ export async function cookAssets(
           warnings.push(`${entry.path}: tilemap ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      // A WGSL twin is what makes a shader run on the WebGPU backend. The repo's own
-      // sources carry none, so one is derived here from the GLSL when the converters
-      // are at hand (a checkout of the engine); a project that ships its own twin has it
-      // already, and one with neither is worth a cook-time warning.
-      // Asked of every shader: a generated twin that no longer matches its GLSL is
-      // derived afresh, and a hand-written one is left exactly as it is.
+      // A shader needs a WGSL twin for WebGPU. A generated twin that no longer matches its GLSL is derived afresh; a
+      // hand-written one is left as it is.
       if (ext.toLowerCase() === '.esshader') {
         const derive = await shaderTwinDeriver();
         if (derive) data = Buffer.from(await derive(Buffer.from(data).toString('utf8')), 'utf8');
@@ -1240,19 +1046,10 @@ export async function cookAssets(
         );
       }
       const hash = contentHashHex(data);
-      // Content-addressed naming: leaf assets ship as assets/<hash><ext>, so
-      // byte-identical assets collapse to one file (dedup) and the URL is immutable
-      // — content changes yield a new name, so it is permanently cacheable. Scenes
-      // keep their logical path: they're loaded by name and the exporters read +
-      // transform them in place. Refs are by uuid, so renaming leaves is transparent.
-      // Group by folder convention. Lazy-subpackage assets must stay under their
-      // subpackage root (subpackages/<name>/…) so the root maps to a WeChat
-      // subPackage — including the content-addressed layout (root/assets/<hash>).
+      // Content-addressed leaves (`<group root>/assets/<hash><ext>`) dedup and are cacheable forever. Scenes keep their
+      // logical path, since they load by name and exporters transform them in place, so a scene cannot live in a group
+      // root. A converted extensionless texture may share its stem with a named PNG.
       const { name: group, delivery } = resolveAssetGroup(entry.path, groupsConfig);
-      // Scenes keep their logical path in every layout — they are loaded by name
-      // and the exporters transform them in place, addressed by it — so a scene
-      // cannot travel inside a group root, and says so instead.
-      // A converted extensionless texture may share its stem with a named PNG.
       const useCA = entry.type !== 'scene' && (contentAddressed || (inferredPng && ext !== '.png'));
       const stagedExt = inferredPng && ext === '.png' ? '' : ext;
       const caBase = caBaseFor(group, delivery);
@@ -1309,14 +1106,9 @@ export async function cookAssets(
         ...(cook ? { cook } : {}),
         ...(streamTail ? { streamTail } : {}),
       });
-      // The video's audio track ships as its own manifest entry addressed as
-      // `<source path>.m4a` / uuid `<video uuid>-audio` — the runtime resolves
-      // it through the same ref channel as everything else. The flat layout
-      // also keeps the `<staged>.m4a` sibling NAME (appended, not
-      // extension-swapped, so it can't collide with a real `.m4a` asset) as a
-      // resolver-free fallback; content addressing names it by ITS OWN bytes —
-      // two videos with identical footage but different audio must not dedup
-      // to one soundtrack.
+      // The audio track is its own entry (`<source path>.m4a`, uuid `<video uuid>-audio`). The flat layout appends
+      // `.m4a` so it cannot collide with a real `.m4a` asset; content addressing hashes the audio's own bytes, so two
+      // videos with the same footage keep their own soundtracks.
       if (videoAudio) {
         const audioHash = contentHashHex(videoAudio);
         const audioOutRel = useCA ? `${caBase}/${audioHash}.m4a` : `${outRel}.m4a`;
@@ -1354,9 +1146,8 @@ export async function cookAssets(
   }
   manifestEntries.sort((a, b) => a.path.localeCompare(b.path));
 
-  // Is the package self-consistent? A document still naming a path the package
-  // lacks is a 404 the game shows as a missing texture or absent lighting rather
-  // than as an error — and the type it happens on need not be one anyone wired up.
+  // A document naming a path the package lacks is a 404 the game shows as a missing texture or absent lighting, not
+  // as an error, so check every shipped document.
   const shipped = new Set(manifestEntries.map((e) => e.sourcePath));
   const subsystemUsage = new Map<Subsystem, string[]>();
   let shippedKeys: ReturnType<typeof addressableKeys> | undefined;
@@ -1441,8 +1232,7 @@ export async function cookAssets(
 
   const unused = index.entries.filter((e) => !reachable.has(e.uuid)).map((e) => e.uuid);
   const includedPaths = included.map((uuid) => byUuid.get(uuid)?.path).filter((p): p is string => p !== undefined);
-  // Said, not overridden: the author chose the file, and this is what it costs. A
-  // lightmap is left out — the bake keeps it exact on purpose.
+  // Reported, not overridden: the author chose the file. Lightmaps are left out; the bake keeps them exact on purpose.
   const drawnRaw = compressTextures ? included.map((uuid) => byUuid.get(uuid)!)
     .filter((e) => e.type === 'texture' && roles.get(e.uuid)?.has('surface') && !atlasPlan.has(e.path)
       && readTextureCookSettings(e.importer, platform).compress === 'off') : [];
@@ -1462,8 +1252,7 @@ export async function cookAssets(
     warnings.push(`${defeatedByFormat.length} image(s) ask to be compressed but are not PNG, so they `
       + `ship as they are — ${shown}${defeatedByFormat.length > 3 ? ', …' : ''}`);
   }
-  // Keyed by logical path: that is what a reference names and what a report can
-  // show, while the uuid is an identity nobody reading the report has.
+  // Keyed by logical path, which is what a reference names and a report reader recognises.
   const inclusion: Record<string, Inclusion> = {};
   for (const [uuid, how] of reachable) {
     const logical = byUuid.get(uuid)?.path;
@@ -1478,7 +1267,7 @@ export async function cookAssets(
   const audioEncoded: Record<string, { seconds: number; lead: number }> = {};
   for (const [uuid, trim] of encodedByUuid) {
     const e = byUuid.get(uuid);
-    // To a hundred-thousandth of a second, which is finer than a sample and keeps the config short.
+    // Rounded to 10 µs, finer than a sample, to keep the config short.
     if (e && reachable.has(uuid)) audioEncoded[e.path] = { seconds: Math.round(trim.seconds * 1e5) / 1e5, lead: Math.round(trim.lead * 1e5) / 1e5 };
   }
   return {

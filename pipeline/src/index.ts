@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The pipeline's public surface: what a project IS, and what turning one
- *        into a build needs. Every consumer — the editor, the command line, CI —
- *        comes through here, so there is one answer rather than one per host.
+ * @file    index.ts
+ * @brief   The pipeline's public surface: the project format and what building one needs, shared by editor, CLI and CI.
  */
 export * from './project/format';
 export * from './project/platforms';

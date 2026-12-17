@@ -2,38 +2,34 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    vfxTextures.ts
- * @brief   The particle pictures the effect tools draw for themselves, as image recipes: white, so a layer's colour over life is
- *          the colour, and soft to the edge, so no square ever shows.
- *
- * @details Each is an `.esimage` a project keeps beside its effects and image_edit can change. A smoke puff is lumpy rather than
- *          round, so a hundred of them overlapping read as smoke and not as a stack of discs; a flame is a tongue narrower at the
- *          top; a spark is a bright core with a short glow, drawn stretched along its motion by the emitter.
+ * @brief   The built-in particle pictures as `.esimage` recipes: white, so a layer's colour over life is the colour, and
+ *          soft to the edge, so no square ever shows.
  */
 import type { VfxTexture } from './vfxSource';
 
 const SIZE = 128;
 const C = SIZE / 2;
-/** How far anything reaches from the middle: short of the edge, so the edge is fully clear (a faint veil there sums to a square). */
+/** Reach from the middle, short of the edge: a faint veil at the edge sums to a visible square. */
 const R = C - 6;
 
-/** White to clear, from the middle out, `inner` of the radius at full strength. */
+/** White to clear from the middle out; `inner` of the radius is at full strength. */
 const radial = (radius: number, inner = 0, at: [number, number] = [C, C]) => ({
   type: 'radial', at, radius,
   stops: [[0, '#ffffffff'], [inner, '#ffffffff'], [0.55 + inner * 0.3, '#ffffff66'], [1, '#ffffff00']],
 });
 
-/** A seeded random in [0, 1): the same sheet every time it is drawn. */
+/** Seeded, so a sheet draws the same every time. */
 function seeded(seed: number): () => number {
   let s = seed * 9301 + 49297;
   return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
 }
 
-/** Frames of a sheet, `columns` by `rows`, each drawn by `frame(k, t)` in its own cell of CELL pixels, t from 0 to 1 over the sheet. */
+/** A sheet's frames, each drawn by `frame(k, t)` in its own CELL-pixel cell, t from 0 to 1 over the sheet. */
 const CELL = 128, GRID = 4;
 function sheet(frame: (k: number, t: number) => Record<string, unknown>[]): Record<string, unknown> {
   const n = GRID * GRID, layers: Record<string, unknown>[] = [];
   for (let k = 0; k < n; k++) {
-    // Ids are the picture's, not the frame's: each frame's layers carry its number.
+    // Layer ids must be unique across the picture, so each carries its frame number.
     const inner = frame(k, k / (n - 1)).map((l) => ({ ...l, id: `f${k}-${String(l.id)}` }));
     layers.push({ id: `f${k}`, shape: 'group', transform: { translate: [(k % GRID) * CELL, Math.floor(k / GRID) * CELL] }, layers: inner });
   }
@@ -46,14 +42,14 @@ const puff = (id: string, x: number, y: number, r: number, alpha: number, inner 
 });
 const hex2 = (a: number): string => Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0');
 
-/** A tongue of flame licking up: its tip sways and splits, a second lick beside it comes and goes. Loops: the last frame leads into the first. */
+/** A tongue of flame whose tip sways and splits. Loops: the last frame leads into the first. */
 function flameSheet(): Record<string, unknown> {
   const C = CELL / 2;
   return sheet((k) => {
     const p = (k / (GRID * GRID)) * Math.PI * 2;
     const sway = Math.sin(p) * 9 + Math.sin(p * 3 + 1) * 4, lean = Math.sin(p * 2 + 0.5) * 6;
     const tipY = 10 + (1 + Math.sin(p * 2)) * 6, w = 30 + Math.sin(p * 3) * 4;
-    // A blur's tail reaches about three times its size: the foot stays that far off the cell's bottom.
+    // A blur's tail reaches about three times its size, so the foot stays that far off the cell's bottom.
     const tongue = `M ${C + sway} ${tipY + 6} C ${C + sway * 0.6 + 14} ${38}, ${C + lean + w} ${64}, ${C + w - 4} ${86} C ${C + w - 8} ${102}, ${C - w + 8} ${102}, ${C - w + 4} ${86} C ${C + lean - w} ${64}, ${C + sway * 0.6 - 14} ${38}, ${C + sway} ${tipY + 6} Z`;
     const side = 0.5 + 0.5 * Math.sin(p * 2 + 2), sx = C - 18 + Math.sin(p) * 4;
     return [
@@ -64,12 +60,12 @@ function flameSheet(): Record<string, unknown> {
   });
 }
 
-/** A puff of smoke over its life: small and dense, then growing, thinning and coming apart into lumps. */
+/** A smoke puff over its life: dense, then growing, thinning and parting into lumps. */
 function smokeSheet(): Record<string, unknown> {
   const C = CELL / 2, rand = seeded(11);
   const lumps = Array.from({ length: 7 }, () => ({ a: rand() * Math.PI * 2, d: 0.25 + rand() * 0.5, r: 0.45 + rand() * 0.4, drift: 0.6 + rand() * 0.8 }));
   return sheet((_k, t) => {
-    // The particle grows over its life already: the sheet only opens up a little, and fills the cell from the first frame.
+    // The particle already grows over its life, so the sheet only opens up a little.
     const grow = 0.75 + 0.25 * t, alpha = 1 - 0.45 * t;
     return lumps.map((l, i) => {
       const spread = (l.d + t * 0.3 * l.drift) * 22 * grow, angle = l.a + t * 0.6;
@@ -78,7 +74,7 @@ function smokeSheet(): Record<string, unknown> {
   });
 }
 
-/** A fireball over its life: a hot dense core, billowing out, the core going and the lumps parting at the end. */
+/** A fireball over its life: a hot core billowing out, then fading as the lumps part. */
 function fireballSheet(): Record<string, unknown> {
   const C = CELL / 2, rand = seeded(23);
   const lumps = Array.from({ length: 9 }, () => ({ a: rand() * Math.PI * 2, d: 0.2 + rand() * 0.6, r: 0.35 + rand() * 0.35 }));
@@ -94,7 +90,7 @@ function fireballSheet(): Record<string, unknown> {
   });
 }
 
-/** How a sheet plays: its frames and whether it loops (a flame) or runs once over each particle's life (a puff). */
+/** Whether a sheet loops (a flame) or runs once over each particle's life (a puff). */
 export const VFX_SHEETS: Partial<Record<VfxTexture, { columns: number; rows: number; loop: boolean; fps?: number }>> = {
   'flame-sheet': { columns: GRID, rows: GRID, loop: true, fps: 20 },
   'smoke-sheet': { columns: GRID, rows: GRID, loop: false },
@@ -128,11 +124,10 @@ export function vfxTextureSource(name: VfxTexture): Record<string, unknown> {
     case 'smoke':
       return {
         size: SIZE, layers: [
-          // Lumps of different sizes off the middle, so the outline is not a circle.
+          // Lumps off the middle, so overlapping puffs read as smoke rather than a stack of discs.
           ...([[64, 64, 36], [46, 58, 22], [82, 60, 21], [58, 80, 21], [78, 78, 19], [64, 44, 19]] as const).map(([x, y, r], i) => ({
             id: `puff${i}`, shape: 'circle', at: [x, y], radius: r, fill: radial(r, 0.1, [x, y]), blur: 3,
           })),
-          // A little grain inside, which is what a puff of smoke has and a soft disc has not.
           { id: 'grain', shape: 'circle', at: [C, C], radius: 44, fill: { type: 'noise', scale: 18, octaves: 3, seed: 5, stops: [[0, '#00000000'], [1, '#00000055']] }, blend: 'multiply', clip: 'puff0' },
         ],
       };

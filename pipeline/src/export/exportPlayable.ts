@@ -1,22 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Playable-ad export (REARCH_EXPORT E3). Produces ONE self-contained
- *        `index.html` (single-file, no fetches — what ad networks require):
- *          - the shipped WEB engine glue (esengine.js) inlined as a global, run by
- *            the host as a blob module, with esengine.wasm inlined as base64 and fed
- *            through instantiateWasm — so no separate single-file engine build;
- *          - assets as base64 data URLs + scenes inlined as <script> globals
- *            (keyed by the scene's @uuid: refs — EmbeddedAssetProvider resolves them);
- *          - the playable host + esengine + project scripts esbuilt to ONE IIFE,
- *            deflated like the engine's own payloads and started by a small loader
- *            script — it is the page's largest span, and a 5MB cap is spent on it;
- *          - whatever the chosen ad network's profile injects (playableAdProfile.ts).
- *        Boots the SAME shipping runtime via initPlayableRuntime (play == ship).
+ * @file  exportPlayable.ts
+ * @brief Playable-ad export: one self-contained `index.html` with no fetches, as ad networks require.
  *
- *        Correct-by-construction against initPlayableRuntime (no playable simulator
- *        here — runtime is validated in a browser / ad preview). Pure Node (esbuild
- *        + fs); IPC wiring in main.ts.
+ * The page inlines the shipped web engine (glue and wasm), the assets as data URLs, the scenes, and one deflated
+ * IIFE of host + esengine + project scripts, and boots the same runtime as every other target.
  */
 import type { ModelBakesFile } from '../modeling/loadBakeFile';
 import type { ProjectSceneEntry } from '../project/sceneNames';
@@ -59,19 +48,14 @@ export interface ExportPlayableResult {
   platform: 'playable';
   outDir: string;
   included: number;
-  /** Size of the file that gets UPLOADED, which the network's limit applies to: the
-   *  archive for a zip-delivery network, else index.html itself. */
+  /** Size of the uploaded file, which the network's limit applies to: the zip for a zip-delivery network, else index.html. */
   bytes: number;
-  /** index.html on its own — the same as {@link bytes} unless a zip was written. */
   htmlBytes: number;
-  /** The archive written for a zip-delivery network (absolute path). */
+  /** Absolute path of the archive written for a zip-delivery network. */
   zipFile?: string;
   /**
-   * What the single file is MADE OF, each span under the path those bytes would
-   * carry if this target shipped them loose. Sums to {@link htmlBytes}.
-   *
-   * Without it the size report can only say the build is one `index.html` of
-   * n bytes — true, and useless on the one target where size is a hard cap.
+   * The spans the single file is made of, each under the path those bytes would carry if shipped loose, so the size
+   * report can break down a build that is otherwise one `index.html`. Sums to {@link htmlBytes}.
    */
   inlineParts: { path: string; bytes: number }[];
   playableCheck?: PlayableCheckReport;
@@ -92,16 +76,12 @@ const mimeOf = (p: string): string => MIME[path.extname(p).slice(1).toLowerCase(
 const inlineSafe = (s: string): string => s.replace(/<\/script/gi, '<\\/script');
 
 /**
- * A binary payload on its way into an HTML file: deflated, then base64.
- *
- * Deflating first beats any denser encoding — the engine module is 2.056MB
- * encoded raw, 0.597MB this way. `n` is the length before deflating, so the
+ * A binary payload on its way into an HTML file: raw-deflated, then base64 in `z`. Deflating first beats any denser
+ * encoding (the engine module is 2.056MB encoded raw, 0.597MB this way). `n` is the length before deflating, so the
  * decoder allocates once and catches a short stream.
  */
 interface PackedBytes {
-  /** base64 of the raw-deflated bytes. */
   z: string;
-  /** Length before deflating. */
   n: number;
 }
 
@@ -112,10 +92,9 @@ function pack(bytes: Uint8Array | Buffer): PackedBytes {
 }
 
 /**
- * The playable page, WITHOUT the web export's rotate-to-fit overlay: in an ad SDK `@media (orientation)` reports the
- * container, not the device, so the overlay could hide the canvas for good; networks want a responsive creative.
- * `orientation` only reaches the network profile, which may DECLARE it (Google's `ad.orientation` meta tag). `network`
- * adds `<head>` markup and the bridge behind `playableCta()`, run BEFORE the game bundle so a boot-time CTA resolves.
+ * The playable page, without the web export's rotate-to-fit overlay: in an ad SDK `@media (orientation)` reports the
+ * container, not the device, so the overlay could hide the canvas for good. `network` adds `<head>` markup and the
+ * bridge behind `playableCta()`, which runs before the game bundle so a boot-time CTA resolves.
  */
 function indexHtml(
   title: string,
@@ -152,9 +131,8 @@ function indexHtml(
 }
 
 /**
- * Inline the glue+wasm of exactly the modules the shipped content can ask for
- * (single-file, no fetch). A needed module absent from `wasmDir` is pushed as a
- * HARD error — the playable would otherwise ship silently broken.
+ * Inlines the glue and wasm of exactly the side modules the shipped content can ask for. A needed module absent from
+ * `wasmDir` is an error: the playable would otherwise ship silently broken.
  */
 async function collectSideModules(
   physicsUsage: PhysicsUsage,
@@ -166,8 +144,6 @@ async function collectSideModules(
   physics3dBackend: Physics3DBackend | undefined,
   choices: Readonly<Record<string, ModuleChoice>>,
 ): Promise<Record<string, { glue: PackedBytes; wasm: PackedBytes }>> {
-  // A playable inlines every runtime it carries into one file under a hard size
-  // cap, so it takes the same per-runtime Spine decision as every other target.
   const { ids, spine } = await planSideModules({
     physicsUsage, cookEntries: manifestEntries, stagedDir: cookDir, forced, physics3dBackend, choices,
   });
@@ -191,64 +167,50 @@ async function collectSideModules(
   return registry;
 }
 
-/**
- * Export the open project as a single-file playable ad. Reuses the shipped WEB
- * engine runtime (esengine.js glue + esengine.wasm) inlined — no separate
- * SINGLE_FILE build. `hostsDir` holds the runtime hosts; `wasmDir` the web wasm dir.
- */
 /** The packaged fields minus what a playable's host cannot serve. */
 function playableRuntimeFields(rc: Parameters<typeof packagedRuntimeFields>[0]) {
     const { renderBackend: _glOnly, ...rest } = packagedRuntimeFields(rc, 'playable');
     return rest;
 }
 
+/** Exports the project as a single-file playable ad, inlining the shipped web engine rather than a separate single-file build. */
 export async function exportPlayable(opts: {
   root: string;
   /** Scene list in runtime order, with the selected entry first. */
   scenes: readonly [ProjectSceneEntry, ...ProjectSceneEntry[]];
   scriptsEntry?: string;
   hostsDir: string;
-  /** The official `estella-plugin-*` packages the editor ships (`plugins/`);
-   *  a project's scripts resolve them from here. */
+  /** The official `estella-plugin-*` packages the editor ships; a project's scripts resolve them from here. */
   packagesDir: string;
-  /** Web SDK dist dir — `esengine` is INLINED for playable (no import map), so the
-   *  bundle aliases it here (the project root has no esengine to resolve). */
+  /** Web SDK dist dir: `esengine` is inlined (no import map) and the project root has none to resolve. */
   sdkDir: string;
-  /** Web wasm dir (esengine.js glue + esengine.wasm) — inlined into the single HTML. */
+  /** Web wasm dir holding esengine.js and esengine.wasm. */
   wasmDir: string;
   outDir: string;
   title?: string;
-  /** Project orientation (format.ts resolveOrientation). The page itself does NOT
-   *  pin it — a playable must fit whatever container the SDK gives it — this only
-   *  reaches the ad-network profile, which may declare it to the platform. */
+  /** Only reaches the ad-network profile, which may declare it; the page fits whatever container the SDK gives it. */
   orientation?: ScreenOrientation;
   /**
-   * Defaults to ON here, unlike every other target: a playable is uploaded
-   * under a hard byte cap and has no dev build, and unminified spent 0.31MB of
-   * a 5MB budget on whitespace. A no-op on what it draws (measured: identical
-   * to the pixel). An explicit `false` is still honoured.
+   * Defaults to on, unlike every other target: a playable has a hard byte cap and no dev build, and unminified
+   * scripts spent 0.31MB of a 5MB budget on whitespace. Draws identically to the pixel. An explicit `false` is honoured.
    */
   minify?: boolean;
   minifyScripts?: boolean;
-  /** Honor authored PNG Max Size; playables still ship images rather than KTX2. */
+  /** Honors authored PNG Max Size; playables ship images rather than KTX2. */
   resizeTextures?: boolean;
   /** WAV to MP3 at the authored bitrate, honoring each clip's compression opt-out. */
   compressAudio?: boolean;
-  /** Pack each `<name>.atlas/` folder into pages, inlined once each, with every frame's place on its page for the runtime. */
+  /** Packs each `<name>.atlas/` folder into pages, each inlined once. */
   atlasTextures?: boolean;
   /** The PNGs as WebP at this encoding; absent, they ship as PNG. */
   webpImages?: WebpImages;
-  /** Project delivery budget, constrained by the network limit and 3 MiB regression target. Reported against, never acted on. */
+  /** Project delivery budget, constrained by the network limit and a 3 MiB target. Reported against, never acted on. */
   sizeBudgetBytes?: number;
-  /** What the project says about its engine modules; see ProjectFeatures.modules. */
   features?: ProjectFeatures;
-  /** Per-target overrides laid over those. */
   modulesByPlatform?: ProjectPackaging['modulesByPlatform'];
-  /** The project's runtime settings, derived once by `runtimeConfigOf`; the page
-   *  carries the packaged slice of them as one global the host reads. */
+  /** The page carries the packaged slice of these as one global the host reads. */
   runtime?: RuntimeProjectConfig;
-  /** The ad network this package targets (Project Settings → Packaging → Playable):
-   *  its size cap, its `<head>` markup and its click-through API. Absent ⇒ generic. */
+  /** The target ad network: its size cap, `<head>` markup and click-through API. Absent means generic. */
   adProfile?: PlayableAdProfile;
   ident?: boolean;
   identMs?: number;
@@ -268,17 +230,13 @@ export async function exportPlayable(opts: {
   const errors: string[] = [];
   await mkdir(absOut, { recursive: true });
   const cookDir = path.join(absOut, '.playable-cook');
-  // What each span costs, under the path those bytes would carry shipped loose,
-  // so a playable composes in the same vocabulary as web and WeChat. Filled
-  // where the bytes are JOINED — reading the finished HTML back would drift.
+  // Filled where the bytes are joined; reading the finished HTML back would drift.
   const spans: { path: string; bytes: number }[] = [];
 
   const sceneList = opts.scenes;
   const sceneName = sceneList[0].name;
-  // 1. Cook reachable assets to a temp dir (everything ends up inlined → removed after).
+  // The cook dir is temporary: everything ends up inlined.
   progress({ phase: 'Cooking assets' });
-  // No KTX2 transcoder: PNGs honor Max Size through the raw-image path. Audio
-  // uses the same per-clip settings as other targets. Neither changes sources.
   const cook = await cookAssets(opts.root, {
     entryScenes: sceneList.map((scene) => scene.path), outDir: cookDir, platform: 'playable',
     resizeTextures: opts.resizeTextures, compressAudio: opts.compressAudio, atlasTextures: opts.atlasTextures, modelRecipes: true, analyzeContent: true,
@@ -294,20 +252,16 @@ export async function exportPlayable(opts: {
   warnings.push(...cook.warnings);
   errors.push(...cook.failed.map(failure => `assets: ${failure}`));
 
-  // 2. Assets → base64 data URLs, keyed by the scene's @uuid: refs; plus a
-  //    compact logical-path → key map so PATH-style refs (a scene's material
-  //    path, a material's rewritten logical refs) resolve to the same inlined
-  //    data — the runtime aliases them in memory, so the payload carries each
-  //    data URL exactly once.
+  // Assets are keyed by `@uuid:`; the path map lets path-style refs alias the same
+  // inlined data in memory, so the payload carries each data URL exactly once.
   progress({ phase: 'Encoding assets' });
   const pathMap: Record<string, string> = {};
   const optimizationAssets: PlayableOptimizationAsset[] = [];
   let manifestEntries: CookManifest['entries'] = [];
   // Bytes are embedded, so even a source subpackage is already local. Keep its name for group selection.
   const embeddedGroups: AddressableManifest['groups'] = Object.create(null);
-  // Atlas frames: where each sits on its page, by every spelling a load uses (its `@uuid:`, its source path), the way the
-  // web build's catalog has them. A page is inlined once, under its first frame's key; every other frame of it points
-  // there through the path map, so a page of twenty sprites costs one image, not twenty copies of it.
+  // Atlas frames by every spelling a load uses. A page is inlined once, under its first frame's key; its other
+  // frames point there through the path map, so a page of twenty sprites costs one image.
   const atlasEntries: Record<string, CatalogEntry> = {};
   const pageKeys = new Map<string, string>();
   try {
@@ -352,7 +306,6 @@ export async function exportPlayable(opts: {
     errors.push(`assets: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // 3. Scene inlined (keeps @uuid: refs — EmbeddedAssetProvider resolves them).
   let scenes: Array<{ name: string; data: unknown }> = [];
   try {
     for (const scene of sceneList) scenes.push({ name: scene.name, data: JSON.parse(await readFile(path.join(cookDir, scene.path), 'utf8')) });
@@ -360,11 +313,10 @@ export async function exportPlayable(opts: {
     errors.push(`scene: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // 4. Host + esengine + project scripts → ONE IIFE (esengine INLINED; no import map).
   progress({ phase: 'Bundling game' });
   const scriptsAbs = opts.scriptsEntry ? path.join(opts.root, opts.scriptsEntry) : null;
-  // The whole entry installs every subsystem a scene can name, and not what only a file asks for: a texture recipe is drawn by
-  // esengine/image, which nothing imports unless an asset is one. Without it a playable shipped its recipes and drew none of them.
+  // Installs follow what the content uses, not only imports: a texture recipe is drawn by esengine/image, which
+  // nothing imports unless an asset is one.
   const usedSubsystems = cook.subsystemUsage;
   const playableChoices = moduleChoices(opts.features, opts.modulesByPlatform?.playable);
   const needsSkeletal = !usedSubsystems.has('skeletalAnimation') && await scriptsMentionSkeletal(opts.root, opts.scriptsEntry);
@@ -390,8 +342,6 @@ export async function exportPlayable(opts: {
       format: 'iife',
       platform: 'browser',
       target: 'es2020',
-      // esengine is INLINED (single-file, no import map) → resolve it from the SDK
-      // dist; the project root has no esengine installed.
       alias: esengineAlias(opts.sdkDir, leanEntry ? LEAN_ENTRY_FILE : FULL_ENTRY_FILE),
       // A playable draws through WebGL only, so its shaders go without their WGSL twins.
       plugins: [excludedEngineImportsPlugin(playableChoices), glOnlyShadersPlugin(opts.sdkDir), officialPackagesPlugin(opts.packagesDir)],
@@ -419,8 +369,7 @@ export async function exportPlayable(opts: {
       errors.push(...explainBundleErrors(worker.errors));
       bakeWorker = worker.outputFiles?.[0]?.text ?? '';
     }
-    // Built apart from the game, because it is the one script the page can still
-    // read: a loader inside the payload it inflates could never start it.
+    // Built apart from the game: a loader inside the payload it inflates could never start it.
     const loaded = await build({
       entryPoints: [runtimeHostEntry(opts.hostsDir, 'playableLoader')],
       bundle: true,
@@ -439,9 +388,7 @@ export async function exportPlayable(opts: {
     errors.push(...(e.errors ? explainBundleErrors(e.errors) : [String(e.message ?? err)]));
   }
 
-  // 5. Engine runtime: reuse the shipped WEB build (esengine.js glue + esengine.wasm),
-  //    inlined — the host loads the glue via a blob module + feeds the wasm (base64)
-  //    through instantiateWasm. No separate single-file build needed.
+  // The host runs the glue as a blob module and feeds the wasm through instantiateWasm.
   progress({ phase: 'Inlining engine' });
   let glue: PackedBytes = { z: '', n: 0 };
   let wasm: PackedBytes = { z: '', n: 0 };
@@ -454,10 +401,6 @@ export async function exportPlayable(opts: {
     errors.push(`engine runtime not found in ${opts.wasmDir} (need esengine.js + esengine.wasm)`);
   }
 
-  // 5b. Side modules (physics / spine): run the runtime's gating scan, then inline
-  //     exactly the modules the content needs (playables are single-file + size-capped).
-  //     A needed module missing from wasmDir is a HARD error — better a failed
-  //     export than a playable that silently ships without physics.
   progress({ phase: 'Embedding modules' });
   const sideModules = await collectSideModules(
     cook.physicsUsage, manifestEntries, cookDir, opts.wasmDir, errors,
@@ -466,7 +409,7 @@ export async function exportPlayable(opts: {
     playableChoices,
   );
 
-  // 6. Assemble once for each measured candidate, with fixed engine/script spans.
+  // The page is assembled once per measured candidate; the engine and script spans stay fixed.
   progress({ phase: 'Assembling HTML' });
   const span = (p: string, text: string): string => {
     spans.push({ path: p, bytes: Buffer.byteLength(text, 'utf8') });
@@ -564,12 +507,8 @@ export async function exportPlayable(opts: {
   const inlined = spans.reduce((n, s) => n + s.bytes, 0);
   spans.push({ path: 'index.html', bytes: Math.max(0, htmlBytes - inlined) });
 
-  // A full WASM engine + assets routinely exceeds what a network accepts, and this
-  // export used to say so in an English sentence it composed itself. It no longer
-  // does: `exportGame` weighs EVERY target against the limits in force and reports
-  // the verdict structurally (the network's cap arrives there as a `SizeBudget`),
-  // so the build dialog writes that sentence once, in the editor's language, for
-  // the playable and the 4MB WeChat main package alike.
+  // The over-the-cap verdict is not a warning here: `exportGame` weighs every target against its limits and reports
+  // it structurally, so the build dialog words it once, in the editor's language.
   if (adProfile.deliveryNote) warnings.push(adProfile.deliveryNote);
 
   const playableCheck = checkPlayable({ profile: adProfile, html: await readFile(outFile), delivery: await readFile(zipFile ?? outFile), archiveFiles });

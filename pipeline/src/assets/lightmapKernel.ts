@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    lightmapKernel.ts
- * @brief   A bake's passes run by the C++ kernel (tools/lightmap-wasm): the same
- *          rules as the TypeScript solve, on every core, with a tree built for
- *          tracing rather than for building quickly.
+ * @brief   A bake's passes run by the multithreaded C++ kernel, with the same rules as the TypeScript solve.
  */
 
 import { SH_COSINE_BAND, type BakeLight, type BakeScene, type BakeStep } from 'esengine';
@@ -23,8 +21,8 @@ export function packLights(lights: readonly BakeLight[]): Float64Array<ArrayBuff
         const at = i * LIGHT_DOUBLES;
         const p = l.position ?? [0, 0, 0];
         const d = l.direction ?? [0, 0, -1];
-        // [10] the inner radius, [15] the ramp's power — or minus the world units in a metre for an inverse-square
-        // light (a power is never negative), as the frame packs it.
+        // [15] is the ramp's power, or minus the world units per metre for an
+        // inverse-square light (a power is never negative), as the frame packs it.
         const shape = l.metre && l.metre > 0 ? -l.metre : Math.max(l.falloff ?? 1, 0);
         out.set([LIGHT_KIND[l.kind], p[0], p[1], p[2], d[0], d[1], d[2], l.color[0], l.color[1], l.color[2],
                  Math.max(l.innerRadius ?? 0, 0), l.intensity, l.radius ?? 0, l.innerCos ?? 0.9, l.outerCos ?? 0.7, shape], at);
@@ -81,7 +79,6 @@ export class BakeKernelExecutor implements BakeExecutor {
             this.scene = scene;
         }
         if (job.kind === 'probes') {
-            // A grid of probes: the kernel gathers them on every core, as it does the lumels.
             if (job.positions.length === 0) return;
             this.kernel.probes(job.positions, job.atlas, scene.atlasSize, job.samples, this.sky, job.out, job.skyVisibility);
             return;
@@ -94,7 +91,7 @@ export class BakeKernelExecutor implements BakeExecutor {
     async textureStats(files: readonly string[], cutoffs: readonly number[], toLinear: Float64Array):
         Promise<Array<TextureStats | null | undefined>> {
         const out: Array<TextureStats | null | undefined> = [];
-        // Read and decoded a batch at a time: a town's textures are gigabytes decoded.
+        // Batched: a large scene's textures are gigabytes once decoded.
         for (let from = 0; from < files.length; from += TEXTURE_BATCH) {
             const names = files.slice(from, from + TEXTURE_BATCH);
             const bytes = await Promise.all(names.map((f) => readFile(f).then((b) => new Uint8Array(b), () => null)));

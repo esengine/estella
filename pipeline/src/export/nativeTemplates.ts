@@ -4,15 +4,9 @@
  * @file    nativeTemplates.ts
  * @brief   The editor's half of the runtime-template contract: find one, install one.
  *
- * @details A native target's compiled half — the engine, Dawn, QuickJS, the Java
- *          shim — is the same for every game, so it is built once per release and
- *          shipped as a template rather than rebuilt by everyone who wants to put a
- *          game on a phone. The editor never compiles it; it looks one up and
- *          assembles the app around it.
- *
- *          The layout and the store path come from build-tools/utils/nativeTemplate.js,
- *          which the CLI's emitter reads too — so what is written and what is looked
- *          for cannot drift.
+ * A native target's compiled half (engine, Dawn, QuickJS, the Java shim) is built once per release and shipped as a
+ * template; the editor assembles the app around it. The layout and store path come from
+ * build-tools/utils/nativeTemplate.js, which the CLI's emitter also reads.
  */
 
 import path from 'node:path';
@@ -30,12 +24,8 @@ import { saveVerified } from '../fs/verifiedDownload';
 export type { NativeTemplateManifest };
 
 /**
- * Which Spine skeletons a package ships will not play on a template, said as a
- * warning, or null when every one will. A host carries every vendored Spine
- * release, each reading the skeletons exported from it (#115); only a template
- * from before that, or one built with a narrowed --spine, lacks one. The package
- * is still assembled: the rest of the game runs, and the runtime names each
- * skeleton it cannot read. `target` names the template (`android`, `windows`, …).
+ * A warning naming the shipped Spine skeletons a template cannot play, or null. Only an older template or one
+ * built with a narrowed --spine lacks a release. The package is still assembled. `target` names the template.
  */
 export function nativeSpineMismatch(
     skeletons: ReadonlyMap<string, readonly string[]>, templateDir: string, target: string,
@@ -51,18 +41,14 @@ export function nativeSpineMismatch(
         + 'runtime template from Package Project, then export again.';
 }
 
-/** A template this editor can actually use, with where it came from. */
 export interface UsableTemplate {
     dir: string;
     manifest: NativeTemplateManifest;
 }
 
 /**
- * The runtime template for @p platform, or null when this machine has none for
- * this editor version.
- *
- * A template whose files are incomplete counts as absent: half a template
- * produces an app that fails to link, which is worse than one that is not offered.
+ * The runtime template for @p platform and this editor version, or null. An incomplete template counts as absent,
+ * since it would produce an app that fails to link.
  */
 export function resolveNativeTemplate(platform: TemplatePlatform, engineVersion: string): UsableTemplate | null {
     const found = findTemplate({ platform, engineVersion });
@@ -70,7 +56,7 @@ export function resolveNativeTemplate(platform: TemplatePlatform, engineVersion:
     return { dir: found.dir, manifest: found.manifest };
 }
 
-/** The three files an iOS Xcode project is built around, or null without a template. */
+/** The files an iOS Xcode project is built around, or null without a template. */
 export function iosSourcesFromTemplate(engineVersion: string): {
     xcframework: string; mainM: string; infoPlistIn: string; icon: string; bytecode: string;
 } | null {
@@ -78,19 +64,16 @@ export function iosSourcesFromTemplate(engineVersion: string): {
     return template ? iosTemplateSources(template.dir) : null;
 }
 
-/** One row of the installed-template list. */
 export interface NativeTemplateEntry {
     id: string;
     platform: string;
-    /** Android: the architectures it carries. */
+    /** Android only. */
     abis: string[];
     engineVersion: string;
-    /** The Spine releases the host carries; a skeleton of any other does not
-     *  play on it (see {@link nativeSpineMismatch}). */
+    /** The Spine releases the host carries (see {@link nativeSpineMismatch}). */
     spineVersions: string[];
     dir: string;
-    /** Usable by THIS editor — an older release's template stays listed (removing
-     *  it is the user's call) but cannot be packaged with. */
+    /** Usable by this editor; an older release's template stays listed but cannot be packaged with. */
     current: boolean;
 }
 
@@ -125,18 +108,14 @@ export interface InstallResult {
     id?: string;
     engineVersion?: string;
     dir?: string;
-    /** Installed, but built for another release — it is stored under its own
-     *  version and simply will not be offered until the editor matches. */
+    /** Installed under its own version, and not offered until the editor matches. */
     versionMismatch?: boolean;
     error?: string;
 }
 
 /**
- * Install a template archive.
- *
- * Unpacked to a staging directory and validated BEFORE anything replaces an
- * installed template: a truncated download must not take out the working copy.
- * The archive is untrusted input, so entry names are checked by `extractZip`.
+ * Install a template archive. It is unpacked to staging and validated before replacing an installed template, so a
+ * truncated download cannot take out the working copy. `extractZip` checks the untrusted entry names.
  */
 export function installNativeTemplate(zipPath: string, engineVersion: string): InstallResult {
     const store = templateStoreDir();
@@ -172,22 +151,14 @@ export function installNativeTemplate(zipPath: string, engineVersion: string): I
     }
 }
 
-/** How far a download has got, for the row that asked for it. */
 export interface TemplateDownloadProgress {
     received: number;
     total: number;
 }
 
 /**
- * Download this editor version's runtime template for @p platform and install it.
- *
- * The release publishes an index beside the archives, so the editor asks what
- * exists for its own version rather than guessing a filename — and the index
- * carries a digest, which is checked before anything is unpacked. A download that
- * was truncated, cached wrong by a proxy or served as somebody's captive-portal
- * login page fails here, named, instead of installing as a broken template.
- *
- * Never throws: every failure is a message on the row that offered the button.
+ * Download this editor version's runtime template for @p platform and install it. Never throws. The release index
+ * names the archive and its digest, checked before unpacking, so a truncated or wrong download fails by name.
  */
 export async function downloadNativeTemplate(
     platform: TemplatePlatform,
@@ -195,16 +166,14 @@ export async function downloadNativeTemplate(
     options: {
         onProgress?: (progress: TemplateDownloadProgress) => void;
         fetchImpl?: typeof fetch;
-        /** Where the archives live. Overridable for tests and for an offline mirror. */
+        /** Overridable for tests and for an offline mirror. */
         baseUrl?: string;
     } = {},
 ): Promise<InstallResult> {
     const fetchImpl = options.fetchImpl ?? fetch;
     const bases = options.baseUrl ? [options.baseUrl] : releaseAssetBases(engineVersion);
 
-    // Mirrors first, the origin last. A mirror that is stale, truncated, wrong or
-    // simply down fails a check the archive has to pass anyway, and the next source
-    // is tried — so a fast copy is a shortcut and never a risk.
+    // Mirrors first, the origin last; a download that fails any check falls through to the next source.
     let lastError = `no source for v${engineVersion}`;
     for (const base of bases) {
         const attempt = await downloadFrom(base, platform, engineVersion, fetchImpl, options.onProgress);
@@ -253,8 +222,7 @@ async function downloadFrom(
     }
 }
 
-/** Delete an installed template. Takes the id + version rather than a path, so a
- *  renderer can never ask the main process to remove an arbitrary directory. */
+/** Takes platform and version rather than a path, so a renderer cannot ask to remove an arbitrary directory. */
 export function removeNativeTemplate(platform: TemplatePlatform, engineVersion: string): boolean {
     const dir = installedTemplateDir(engineVersion, platform);
     if (!readTemplateManifest(dir)) return false;

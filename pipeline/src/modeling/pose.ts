@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  pose.ts — the `pose` step: a body held in a pose, for a picture or a prop that never moves.
+ * @file  pose.ts
+ * @brief The `pose` step: a body held in a pose, for a picture or a prop that never moves.
  *
- *        A character in a game keeps her bones and takes her pose from a clip. This is the same clip's first moment
- *        pressed into the surface, by the same weights, so a still and a game agree and a pose is an edit to some angles
- *        rather than to a drawing.
+ * It presses a clip's first moment into the surface by the same weights a game skins with, so a still and a game agree and
+ * a pose is an edit to some angles rather than to a drawing.
  */
 import { HUMANOID_TAGS } from './humanoid';
 import { poseClip, type PoseParams } from '../../../sdk/src/image/figureSkeleton';

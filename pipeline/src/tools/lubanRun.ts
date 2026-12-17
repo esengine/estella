@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  lubanRun.ts — run Luban over a project's tables: write the JSON and TypeScript, or check them.
+ * @file    lubanRun.ts
+ * @brief   Runs Luban over a project's tables to write the JSON and TypeScript, or check them.
  *
- * Luban is a .NET program; the engine runs the exact runtime and Luban it pinned (externalTools.ts),
- * never a `dotnet` that happens to be on the machine. It writes into a scratch folder first and the
- * result is copied in only where it differs, so a run that fails leaves the project's files as they
- * were and a run that changes nothing touches nothing (no needless rebuilds, no noisy diffs).
+ * Uses the pinned .NET runtime and Luban, never a `dotnet` on the machine. Output goes to a scratch folder and is copied
+ * in only where it differs, so a failed run leaves the project as it was and a no-op run touches nothing.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -22,23 +21,23 @@ const LEDGER = '.esengine/luban-generated.json';
 export interface LubanRunOptions {
     projectDir: string;
     setting: LubanSetting;
-    /** Compare instead of write: succeeds only when the project's files are what Luban would write. */
+    /** Compare instead of write: succeeds only when the files are what Luban would write. */
     check?: boolean;
     store?: string;
     platform?: ToolPlatform | null;
-    /** What to tell a person to do when the tool is missing, in the words of the place they are (a command line, the editor). */
+    /** What to tell a person when the tool is missing, worded for where they are (command line, editor). */
     installHint?: string;
-    /** For tests: how a process is run. */
+    /** For tests. */
     run?: (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => Promise<{ code: number | null; output: string }>;
 }
 
 export interface LubanRunResult {
     ok: boolean;
-    /** Why it did not work, as sentences a designer can act on. */
+    /** Sentences a designer can act on. */
     errors: string[];
     /** `missing-tool` when Luban is switched on and not installed: the caller offers the download. */
     reason?: 'missing-tool' | 'failed' | 'drift';
-    /** Files written (or, when checking, found out of date). */
+    /** Files written, or found out of date when checking. */
     changed: string[];
     log: string;
 }
@@ -82,7 +81,7 @@ export function sameBytes(a: string, b: string): boolean {
     return existsSync(a) && existsSync(b) && statSync(a).size === statSync(b).size && readFileSync(a).equals(readFileSync(b));
 }
 
-/** Within the project, whatever the setting says. */
+/** Resolves @p rel inside the project, whatever the setting says. */
 export function inside(root: string, rel: string): string {
     return resolveInside(root, rel, 'project');
 }
@@ -108,13 +107,12 @@ export async function runLuban(options: LubanRunOptions): Promise<LubanRunResult
     const conf = inside(root, s.conf);
     if (!existsSync(conf)) return { ok: false, reason: 'failed', changed: [], log: '', errors: [`${s.conf} does not exist`] };
 
-    // Taken before the run reads anything: a table saved while Luban works is newer than this, so it is seen next time
-    // instead of being counted as already generated.
+    // Taken before the run reads anything, so a table saved mid-run counts as stale next time.
     const startedAt = Date.now();
     const scratch = mkdtempSync(path.join(tmpdir(), 'estella-luban-'));
     try {
-        // One run of Luban per output, each into its own scratch folders; nothing reaches the project until every one
-        // has worked, so a server target that fails leaves the client's files as they were too.
+        // One Luban run per output into its own scratch folders; nothing reaches the project until all
+        // have worked, so a failing server target leaves the client's files as they were too.
         const made: Array<{ from: string; to: string; rel: string }> = [];
         let log = '';
         for (const [i, o] of s.outputs.entries()) {
@@ -171,7 +169,7 @@ export async function runLuban(options: LubanRunOptions): Promise<LubanRunResult
 
 export type Staleness = 'fresh' | 'stale' | 'never';
 
-/** Files an editor or Excel leaves beside a document while it is open: not something a designer wrote. */
+/** Lock and temp files an editor or Excel leaves beside an open document. */
 const SCRATCH = /^(~\$|\.~lock\.|\.#|.*\.(tmp|bak)$)/i;
 
 export function newestInput(dir: string): number {
@@ -186,22 +184,21 @@ export function newestInput(dir: string): number {
 
 export interface StalenessReport {
     state: Staleness;
-    /** When the newest file under the Luban folder was saved (ms), 0 when there is none. A caller that remembers a failed run by this can tell "still the same mistake" from "edited since". */
+    /** Newest save time under the Luban folder (ms), 0 for none: tells "same mistake" from "edited since" after a failed run. */
     newest: number;
 }
 
 /**
- * Do the project's generated files still say what its tables say? A look at modification times, no Luban run:
- * cheap enough to ask every time a window is focused. `never` means no run has been recorded (or a file it wrote is
- * gone); `stale` means something under the Luban folder was saved after the last run began. A run that changed
- * nothing still counts as a run, so saving an Excel file without changing a value is answered once, not for ever.
+ * Whether generated files match the tables, by modification times alone: cheap enough for every window focus. `never`:
+ * no recorded run, or a file it wrote is gone. `stale`: something was saved after the last run began. A no-op run still
+ * counts, so an unchanged save is reported once.
  */
 export function lubanStalenessReport(projectDir: string, setting: LubanSetting): StalenessReport {
     const root = path.resolve(projectDir);
     return ledgerStaleness(root, LEDGER, path.dirname(inside(root, setting.conf)));
 }
 
-/** The look both generators share: the newest input against the ledger the last run left. */
+/** Shared by both generators: the newest input against the last run's ledger. */
 export function ledgerStaleness(root: string, ledgerRel: string, inputDir: string): StalenessReport {
     const newest = existsSync(inputDir) ? newestInput(inputDir) : 0;
     const ledgerFile = path.join(root, ledgerRel);

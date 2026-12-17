@@ -1,26 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  landMemo.ts — the dear parts of a bake, kept from one bake to the next.
+ * @file  landMemo.ts
+ * @brief An LRU cache of costly bake steps (`wear`, `erode`) keyed by their input ground and parameters.
  *
- * A land is shaped by baking it over and over with one step changed, and the water's work takes seconds: what `wear` and `erode`
- * make depends on nothing but the ground they are given and their numbers, so a bake whose ground and numbers were seen before
- * takes the answer it got then. Editing a later step then costs that step alone.
+ * Re-baking after editing a later step then costs only that step.
  */
 import { contentHashHex } from '../../../sdk/src/asset/contentHash';
 
-/** The most grid kept, in bytes: a dozen results of a 2049 land. The least lately used is let go first. */
+/** Cache budget in bytes, about a dozen results of a 2049 land; least recently used goes first. */
 const MOST_BYTES = 256 * 1024 * 1024;
 
 const kept = new Map<string, Float32Array>();
 let bytes = 0;
 
-/** `compute()`, or the answer the same `kind` of work gave for the same `ground` and `params` before. The caller owns what it gets. */
+/** `compute()`, or the cached result for the same `kind`, `ground` and `params`. The caller owns the returned array. */
 export function remembered(kind: string, ground: Float32Array, params: unknown, compute: () => Float32Array): Float32Array {
     const key = `${kind}:${ground.length}:${contentHashHex(new Uint8Array(ground.buffer, ground.byteOffset, ground.byteLength))}:${JSON.stringify(params)}`;
     const hit = kept.get(key);
     if (hit) {
-        // Back to the end of the order: a map lists what was set last, last.
+        // Re-insert to mark as most recently used (Map keeps insertion order).
         kept.delete(key);
         kept.set(key, hit);
         return Float32Array.from(hit);

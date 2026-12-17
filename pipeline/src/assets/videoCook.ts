@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  videoCook.ts — cook-time video transcode for the wasm decode path.
- *        WeChat's only video backend is the engine-owned MPEG-1 decoder
- *        (videodec side module), so the cook turns each authored video into a
- *        codec-tagged `.esv` (MPEG-1 Program Stream) plus an `.m4a` audio-track
- *        sibling played through the audio pipeline. Transcoding shells out to
- *        the bundled ffmpeg binary (ffmpeg-static) — a separate process, loaded
- *        lazily and only when a cook actually ships video.
+ * @file  videoCook.ts
+ * @brief Cook-time video transcode for the wasm decode path.
+ *
+ * WeChat's only video backend is the engine's MPEG-1 decoder, so each video becomes an `.esv` (MPEG-1 Program Stream)
+ * plus an `.m4a` audio track for the audio pipeline. Transcoding spawns the bundled ffmpeg, only when a cook ships video.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
@@ -15,11 +13,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-/** Resolve the ffmpeg binary: env override first, then the bundled static
- *  build. Inside a packaged app the binary must run from the unpacked twin of
- *  the asar (executables cannot spawn from an archive). Null if unavailable —
- *  including when the resolved path dangles (e.g. ffmpeg-static was bundled,
- *  which rebases its __dirname-derived path onto the bundle dir). */
+/** Env override first, then the bundled static build. Inside a packaged app the binary runs from the unpacked
+ *  twin of the asar, since executables cannot spawn from an archive. Null if unavailable. */
 export async function resolveFfmpeg(): Promise<string | null> {
   if (process.env.ESTELLA_FFMPEG) return process.env.ESTELLA_FFMPEG;
   try {
@@ -32,12 +27,9 @@ export async function resolveFfmpeg(): Promise<string | null> {
 }
 
 /**
- * The binary the workspace installed, found by walking up from the working
- * directory. The bundled import above answers with a path derived from its own
- * __dirname, which a bundle rebases onto the bundle's directory — so in the
- * headless export (esbuild) it dangles, and the cook would ship an untranscoded
- * video that cannot play. This is the same binary, located the way a shell
- * would.
+ * The binary the workspace installed, found by walking up from the working directory. ffmpeg-static derives its
+ * path from its own __dirname, which a bundle (the headless export) rebases so it dangles, and the cook would
+ * ship a video that cannot play.
  */
 function resolveFfmpegFromWorkspace(): string | null {
   const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
@@ -75,7 +67,7 @@ export interface VideoImportSettings {
   audioBitrateKbps: number;
 }
 
-/** Per-asset video import settings from the `.meta` importer block (tolerant). */
+/** Tolerant: an out-of-range value falls back to its default. */
 export function videoImportSettings(importer: Record<string, unknown> | undefined): VideoImportSettings {
   const q = importer?.quality;
   const kbps = importer?.audioBitrateKbps;
@@ -97,10 +89,7 @@ export interface VideoCookResult {
 // fixed table — sources with a rate outside it are resampled on retry.
 const EVEN_SCALE = 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
 
-/**
- * Transcode `srcAbs` into the wasm decode path's artifacts. Video failures are
- * reported (esv null); a missing audio track is normal and silent.
- */
+/** Video failures are reported (esv null); a missing audio track is normal and silent. */
 export async function transcodeVideoForWasm(
   srcAbs: string,
   settings: VideoImportSettings,
@@ -120,7 +109,6 @@ export async function transcodeVideoForWasm(
       '-vf', extraFilter ? `${EVEN_SCALE},${extraFilter}` : EVEN_SCALE,
       '-f', 'mpeg', esvPath,
     ];
-    // The two passes are independent (-an vs -vn, separate outputs) — overlap them.
     const [res, audioRes] = await Promise.all([
       (async () => {
         const first = await run(ffmpeg, videoArgs(''));
@@ -149,7 +137,7 @@ export async function transcodeVideoForWasm(
     }
     return { esv, audio, warnings };
   } catch (err) {
-    // spawn-level failure (ENOENT, EPERM) — report, don't abort the cook loop.
+    // A spawn failure is reported rather than aborting the cook loop.
     warnings.push(`ffmpeg failed to run: ${err instanceof Error ? err.message : String(err)}`);
     return { esv: null, audio: null, warnings };
   } finally {

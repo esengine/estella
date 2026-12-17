@@ -4,13 +4,10 @@
  * @file    rock.ts
  * @brief   A rock in one step: a block broken along flat cuts, chipped, bedded in layers, worn and set in the ground.
  *
- * @details A sphere pushed about by noise is a potato. What makes a stone read as one is that it broke: it has flat faces where it
- *          came away along a joint, and edges between them that weather has since taken the corner off. So a rock here is a
- *          distance from its middle in every direction, and that distance is the nearest of the cuts made through it, joined
- *          softly where `wear` has rounded them; over that go the scoops left where flakes came off, the steps of its bedding
- *          and the grain of the stone, each a share of that distance. Every direction has one distance, so the surface never
- *          folds through itself, and a coarser rock is the same rock read in fewer directions: `detail` 3 is the stone a normal
- *          map is baked from, 2 the stone, 1 and 0 the same one from further off, all the same size.
+ * A stone reads as one because it broke: flat faces along joints, edges weather has rounded. So a rock is a distance from its
+ * middle in every direction, the nearest of its cuts joined softly by `wear`, plus chip scoops, bedding steps and grain. One
+ * distance per direction keeps the surface from folding through itself, and a coarser `detail` is the same rock read in fewer
+ * directions, at the same size.
  */
 import { gradientNoise, refine } from './displace';
 import { hash3 } from './hash';

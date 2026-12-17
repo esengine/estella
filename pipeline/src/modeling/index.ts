@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Modeling: `.esmodel` sources, the steps they run, and the `.esmesh` they bake to.
+ * @file  index.ts
+ * @brief Modeling: `.esmodel` sources, the steps they run, and the `.esmesh` they bake to.
  *        Pure: no filesystem and no engine instance, so the editor and a test run the same code.
  */
 export {

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  procEval.ts — runs a rules graph: plots in, parts out, and what every node did.
+ * @file    procEval.ts
+ * @brief   Runs a rules graph: plots in, parts out, and what every node did.
  *
- *        Each node is run once, in the order written, over everything its input made. A node that works on plots works on
- *        the plots its `where` and `tag` let through and passes the others on unchanged, and every node passes parts on
- *        unchanged, so a graph reads as a list of things done to a place. Every number may be a sum (`"=w * 0.4"`) worked
- *        out per plot, reading the plot's x, z, w, d, yaw, y, its index i of n, its id, its own numbers and the graph's
- *        params. rand(id) is the same for the same plot from run to run, and different from plot to plot.
+ * Each node runs once, in order, over its input. A plot node works on the plots its `where` and `tag` let through and passes
+ * the rest on unchanged, as every node does with parts. Any number may be a sum (`"=w * 0.4"`) worked out per plot. rand(id)
+ * is stable for a plot across runs and differs between plots.
  */
 import { evaluate, type ExprValue } from '../modeling/modelExpr';
 import { MESH_NAMES, PROC_OPS, ProcBuildError, type MeshName, type Num, type ProcComponent, type ProcNode, type ProcSource } from './procSource';
@@ -33,11 +32,11 @@ export interface Part {
     q: [number, number, number, number];
     /** Linear colour, 0..1. */
     color: [number, number, number];
-    /** What it is made of, as the source's `surfaces` name it ('' for nothing in particular). */
+    /** A name from the source's `surfaces`, or '' for none. */
     surface: string;
-    /** One of the source's `plants`, standing here at the scale of its sizes (all three alike), and not a shape at all. */
+    /** One of the source's `plants`, standing here at the (uniform) scale of its sizes instead of a shape. */
     plant?: string;
-    /** One of the source's `models`, drawn as its own entity: its sizes are the scale it is drawn at on each axis. */
+    /** One of the source's `models`, drawn as its own entity; its sizes are the per-axis scale. */
     model?: string;
     shadows: boolean;
     id: number;
@@ -47,9 +46,9 @@ export interface Part {
 export type Item = Plot | Part;
 
 export interface ProcEnv {
-    /** The ground's height at a place, in the source's units; what `ground` reads. */
+    /** The ground's height in the source's units, for the `ground` op. */
     ground?: (x: number, z: number) => number;
-    /** Names the ground above, so a cache knows when it changed (the land's path and the time it was baked, say). */
+    /** Identifies the ground above, so a cache knows when it changed (the land's path and bake time, say). */
     groundKey?: string;
     /** Components of other files, when a `use` names one by path (reserved). */
     resolve?: (name: string) => ProcComponent | null;
@@ -60,39 +59,38 @@ export interface ProcReport {
     nodes: ProcNodeReport[];
     groups: { name: string; parts: number }[];
     parts: number;
-    /** Where the parts reach, in the source's units: [x, y, z] low and high. */
+    /** In the source's units. */
     bounds: { min: [number, number, number]; max: [number, number, number] } | null;
     warnings: string[];
 }
 export interface ProcResult {
     groups: { name: string; parts: Part[] }[];
     report: ProcReport;
-    /** What the node named by `probe` made, plots and parts, when one was asked for: what an editor previews. A node inside a
-     *  component is answered in the component's own frame, as its first use made it. */
+    /** What the `probe` node made, for an editor preview. A node inside a component answers in the component's own frame,
+     *  as its first use made it. */
     probe?: Item[] | null;
     /** For a probe inside a component: how many plots ran the component. */
     probeUses?: number;
-    /** For a run given a {@link ProcCache}: how many top-level nodes were run, and how many were answered from the cache. */
+    /** With a {@link ProcCache}: top-level nodes run, and answered from the cache. */
     cache?: { ran: number; reused: number };
 }
 
-/** Which node a run keeps the output of: a top-level node by id, or a node inside a component (as its first use made it). */
+/** A top-level node by id, or a node inside a component. */
 export type ProcProbe = string | { component: string; node: string };
 
 interface CacheEntry { items: Item[]; warnings: string[] }
 
 /**
- * What a run of a graph made, node by node, kept for the next run of the same graph: a node whose own fields, inputs and
- * everything they depend on are as they were is answered from here instead of run again. An editor holds one per open
- * graph, so a change to one node runs that node and what is downstream of it, and nothing upstream. Only what the last
- * run used is kept.
+ * Node outputs kept for the next run of the same graph: a node whose fields and inputs are unchanged is answered from here.
+ * An editor holds one per open graph, so an edit reruns that node and what is downstream only. Only what the last run used
+ * is kept.
  */
 export class ProcCache {
     entries = new Map<string, CacheEntry>();
     clear(): void { this.entries.clear(); }
 }
 
-/** A node as far as what it makes goes: its fields without where it is drawn and its note. */
+/** A node's fields minus its canvas position and note, which do not change its output. */
 function nodeKey(node: ProcNode): string {
     const { x: _x, y: _y, note: _note, ...rest } = node;
     return JSON.stringify(rest);
@@ -103,12 +101,11 @@ export const PROC_ITEM_LIMIT = 400_000;
 
 const DEG = Math.PI / 180;
 
-/** A stable id from a parent id and an index: what rand(id) reads. */
-/** The green a plant is marked in on a plan: what stands there is its model, which the plan does not draw. */
+/** Plan colours for plants and models, whose real meshes the plan does not draw. */
 const PLANT_IN_PLAN: [number, number, number] = [0.22, 0.4, 0.2];
-/** The grey a model is marked in on a plan, at the spot it stands. */
 const MODEL_IN_PLAN: [number, number, number] = [0.5, 0.5, 0.55];
 
+/** A stable id from a parent id and an index: what rand(id) reads. */
 function mix(a: number, b: number, salt: number): number {
     let h = (a ^ 0x9e3779b9) >>> 0;
     h = Math.imul(h ^ (b + 0x7f4a7c15), 0x85ebca6b) >>> 0;
@@ -145,14 +142,13 @@ function qUpTo(dx: number, dy: number, dz: number): Quat {
     const n = Math.hypot(...q);
     return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
 }
-/** Rotates a vector by a quaternion. */
 export function qRotate(q: Quat, v: [number, number, number]): [number, number, number] {
     const [qx, qy, qz, qw] = q;
     const tx = 2 * (qy * v[2] - qz * v[1]), ty = 2 * (qz * v[0] - qx * v[2]), tz = 2 * (qx * v[1] - qy * v[0]);
     return [v[0] + qw * tx + (qy * tz - qz * ty), v[1] + qw * ty + (qz * tx - qx * tz), v[2] + qw * tz + (qx * ty - qy * tx)];
 }
 
-/** A place in a plot's own frame, on the ground. */
+/** A point in a plot's own frame, to the frame the plot is in. */
 function toWorld(p: { x: number; z: number; yaw: number }, lx: number, lz: number): [number, number] {
     const c = Math.cos(p.yaw * DEG), s = Math.sin(p.yaw * DEG);
     return [p.x + lx * c + lz * s, p.z - lx * s + lz * c];
@@ -164,20 +160,17 @@ class Run {
     readonly warnings: string[] = [];
     readonly reports: ProcNodeReport[] = [];
     private count = 0;
-    /** Inside a component or a repeat: what its nodes do is the calling node's, and is not reported once per call. */
+    /** Inside a component or a repeat, nodes count as the calling node's and are not reported per call. */
     private nested = 0;
-    /** The top-level node whose output is kept for a preview, and what it made. */
     probeId: string | null = null;
     probed: Item[] | null = null;
-    /** A probe inside a component: the component, its node, what its first use made there, and how many plots used it. */
     probeComponent: string | null = null;
     probeNode: string | null = null;
     probeUses = 0;
-    /** The surface the node being run names, for every part it makes. */
+    /** The surface the running node names, given to every part it makes. */
     private surfaceNow = '';
-    /** Where the frame the nodes are running in stands in the world: the origin at the top level, a plot inside a component. */
+    /** The running frame in the world: the origin at the top level, a plot inside a component. */
     private frame = { x: 0, z: 0, yaw: 0, y: 0 };
-    /** The cache a top-level run reads and writes, the key every node's key starts from, and what it did. */
     cache: ProcCache | null = null;
     private nextCache = new Map<string, CacheEntry>();
     private globalKey = '';
@@ -190,7 +183,6 @@ class Run {
     }
     private componentsKey: string;
 
-    /** Keeps what this run used, and drops the rest. */
     finishCache(): void { if (this.cache) this.cache.entries = this.nextCache; }
 
     // ------------------------------------------------------------------ values
@@ -205,8 +197,8 @@ class Run {
             s.set('yaw', p.yaw);
             s.set('y', p.y);
             s.set('id', p.id);
-            // Where the plot is in the world: the same as x and z at the top level, and the place a component's plot stands, so
-            // noise(wx, wz, ...) in a component reads the district it is in rather than its own corner.
+            // World position, so noise(wx, wz, ...) inside a component reads the district it
+            // stands in rather than its own local corner.
             const [wx, wz] = toWorld(this.frame, p.x, p.z);
             s.set('wx', wx); s.set('wz', wz); s.set('wy', this.frame.y + p.y);
             for (const [k, v] of Object.entries(p.attrs)) s.set(k, v);
@@ -260,8 +252,8 @@ class Run {
             try {
                 const spec = PROC_OPS[node.op]!;
                 let items: Item[];
-                // A node's key is its own fields and the keys of what it reads; a `use` adds the components (and what is probed
-                // in them, so a preview inside one runs it again). The same key, the same output.
+                // A node's key is its fields and its inputs' keys; `use` and `repeat` add the components
+                // and the in-component probe, so a preview inside one reruns it.
                 let key = '';
                 let hit: CacheEntry | undefined;
                 if (caching) {
@@ -276,14 +268,13 @@ class Run {
                     this.warnings.push(...hit.warnings);
                     this.reused++;
                 } else if (node.op === 'output') {
-                    // A part goes on through every node after the one that made it, so two inputs of the output can hold the
-                    // same part: it belongs to the first that names it, and is drawn once.
+                    // Parts pass through every later node, so two inputs can hold the same part:
+                    // it belongs to the first that names it, and is drawn once.
                     const seen = new Set<Part>();
                     outputs = node.inputs!.map((ref) => ({ name: ref, parts: byId.get(ref)!.filter((it): it is Part => it.kind === 'part' && !seen.has(it) && (seen.add(it), true)) }));
                     items = outputs.flatMap((g) => g.parts);
                 } else if (spec.many) {
-                    // Branches that grew from one node all carry what it made (a part goes on through every node after it):
-                    // merged, each item is kept once, as the output keeps each part once.
+                    // Branches from one node all carry what it made; merged, each item is kept once.
                     const seen = new Set<Item>();
                     items = node.inputs!.flatMap((ref) => byId.get(ref)!).filter((it) => !seen.has(it) && (seen.add(it), true));
                 } else if (spec.source) {
@@ -376,7 +367,6 @@ class Run {
         throw new Error(`${node.op} is not a source`);
     }
 
-    /** True when the node works on this plot. */
     private picks(node: ProcNode, p: Plot, scope: ReadonlyMap<string, ExprValue>): boolean {
         if (node.tag !== undefined && !p.tags.includes(node.tag as string)) return false;
         if (node.where !== undefined && this.num(node.where, scope, 'where') === 0) return false;
@@ -440,7 +430,6 @@ class Run {
         return qMul(qAxis(Math.cos(a * DEG), 0, Math.sin(a * DEG), tilt), qMul(q, qYaw(unit01(key, 13) * 360 * tumble)));
     }
 
-    /** What a node makes of one plot it works on. */
     private one(node: ProcNode, p: Plot, s: Map<string, ExprValue>, salt: number, base: Map<string, ExprValue>): Item[] {
         const child = (lx: number, lz: number, w: number, d: number, k: number, attrs: Record<string, number> = {}): Plot => {
             const [x, z] = toWorld(p, lx, lz);
@@ -464,7 +453,7 @@ class Run {
             case 'split': {
                 const named = node.axis ?? 'x';
                 if (!['x', 'z', 'long', 'short'].includes(named as string)) throw new Error('axis is "x", "z", "long" or "short"');
-                // "long" cuts along the plot's longer side (a wall run of either direction, cut into lengths), "short" across it
+                // "long" cuts along the plot's longer side (a wall run of either direction), "short" across it.
                 const axis = named === 'long' ? (p.w >= p.d ? 'x' : 'z') : named === 'short' ? (p.w >= p.d ? 'z' : 'x') : named;
                 const L = axis === 'x' ? p.w : p.d, gap = this.num(node.gap ?? 0, s, 'gap'), as = (node.as as string | undefined) ?? 'part';
                 let lens: number[];
@@ -538,7 +527,6 @@ class Run {
                 for (const side of sides) {
                     const ns = side === 0 || side === 2;
                     const len = ns ? p.w : p.d - 2 * t;
-                    // the run along this side, from -len/2 to len/2, with the gaps cut out
                     let runs: [number, number][] = [[-len / 2, len / 2]];
                     for (const g of gaps.filter((g) => g.side === side)) {
                         runs = runs.flatMap(([a, b]): [number, number][] => {
@@ -587,7 +575,7 @@ class Run {
                 const off = this.num(node.offset ?? 0, s, 'offset');
                 const mode = node.mode ?? 'min';
                 if (mode !== 'min' && mode !== 'max' && mode !== 'center') throw new Error('mode is "min", "max" or "center"');
-                // The land is in the world; the plot is in the frame the nodes run in (a component's plot, inside one).
+                // The land is in the world; the plot is in the running frame (a component's plot, inside one).
                 const at = (lx: number, lz: number): number => { const [wx, wz] = toWorld(this.frame, lx, lz); return this.env.ground!(wx, wz); };
                 let g = at(p.x, p.z);
                 if (mode !== 'center') {
@@ -647,7 +635,7 @@ class Run {
                 const at = this.vec(node.at ?? [0, 0, 0], 3, s, 'at'), scale = this.num(node.scale ?? 1, s, 'scale');
                 if (!(scale > 0)) throw new Error('scale is above 0: 1 is the model as it was made');
                 const [x, z] = toWorld(p, at[0]!, at[2]!);
-                // Turned its own way unless told: a row of trees all facing one way is a row of copies.
+                // A random stable yaw unless given: a row of trees all facing one way reads as copies.
                 const yaw = node.yaw === undefined ? (mix(p.id, 7, 13) >>> 0) % 3600 / 10 : this.num(node.yaw, s, 'yaw');
                 const out: Item[] = [{ ...this.part((node.name as string | undefined) ?? node.id ?? kind, 'cube', [x, p.y + at[1]!, z], [scale, scale, scale], qYaw(p.yaw + yaw), PLANT_IN_PLAN, true, p.id, p.tags), plant: kind }];
                 if (node.keep === 'plot') out.push(p);
@@ -658,7 +646,7 @@ class Run {
                 const [x, z] = toWorld(p, at[0]!, at[2]!);
                 let q = qYaw(p.yaw + this.num(node.yaw ?? 0, s, 'yaw'));
                 if (node.tilt !== undefined) {
-                    // pitched about the plot's own x, then rolled about its z: an eave corner swept up, a leaning post
+                    // Pitched about the plot's own x, then rolled about its z.
                     const [tx, tz] = this.vec(node.tilt, 2, s, 'tilt');
                     q = qMul(q, qMul(qAxis(1, 0, 0, tx!), qAxis(0, 0, 1, tz!)));
                 }
@@ -675,7 +663,7 @@ class Run {
                 const along = node.along ?? 'long';
                 if (!['long', 'x', 'z'].includes(along as string)) throw new Error('along is "long", "x" or "z"');
                 const onX = along === 'x' || (along === 'long' && p.w >= p.d);
-                // the ridge runs along the plot's own x (turned a quarter when it runs along z); `span` is across it
+                // The ridge runs along the plot's own x (turned a quarter for z); `span` is across it.
                 const length = (onX ? p.w : p.d) + 2 * over, span = onX ? p.d : p.w;
                 const t = Math.tan(pitch * DEG), c = Math.cos(pitch * DEG);
                 const half = span / 2 + over, rise = (span / 2) * t;

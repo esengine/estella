@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  procMesh.ts — what a rules graph lays out, packed into a few meshes.
+ * @file    procMesh.ts
+ * @brief   Packs a rules graph's parts into a mesh per ground cell instead of an entity per part.
  *
- *        A city of forty thousand parts is forty thousand entities if each part is one, which no scene opens quickly.
- *        Packed, it is a mesh per cell of ground: every part's shape put where it stands, in its own colour (the
- *        vertex colour, which the built-in look multiplies by the renderer's tint), and cast-shadow parts kept apart
- *        from the rest so ground tiles and water do not darken what is under them. Positions are relative to the
- *        cell's centre, which is where its entity stands, so a big world keeps its precision.
- *
- *        A sphere here is a low one (a crown of leaves seen from a street does not need eight hundred vertices);
- *        every other shape is the engine's own builtin, so a packed part looks as the unpacked one does.
+ * Part colour goes in the vertex colour. Shadow casters are kept apart so ground tiles and water do not darken what is
+ * under them. Positions are relative to the cell's centre to keep precision. Spheres are low-poly; other shapes are the
+ * engine's builtins.
  */
 import { builtinMeshTemplate } from '../../../sdk/src/asset/builtinMeshes';
 import { MeshChannel, type MeshData } from '../../../sdk/src/asset/meshFormat';
@@ -18,21 +14,21 @@ import { mergeMeshes, worldMatrix } from '../../../sdk/src/render/staticBatch';
 import type { Part, ProcResult } from './procEval';
 
 export interface ProcCell {
-    /** A name for the cell's file and entity: its column and row, whether it casts shadows, and its surface. */
+    /** Names the cell's file and entity: column, row, shadow casting and surface. */
     key: string;
-    /** What the parts in it are made of ('' for nothing in particular): the source's `surfaces` say how it is drawn. */
+    /** A name from the source's `surfaces`, or '' for none. */
     surface: string;
-    /** Where its entity stands, in the scene's units. */
+    /** Scene units. */
     at: [number, number, number];
     shadows: boolean;
     parts: number;
     mesh: MeshData;
 }
 
-/** Most vertices one packed mesh holds before the cell is split into another. */
+/** Vertices per packed mesh before the cell splits into another. */
 const VERTEX_LIMIT = 250_000;
 
-/** A UV sphere of 10 by 6, laid out as the builtins are (position, uv, colour, normal): 100 units across. */
+/** A 10 by 6 UV sphere in the builtins' layout and size (100 units across). */
 function lowSphere(): MeshData {
     const cube = builtinMeshTemplate('builtin:cube')!.build();
     const seg = 10, rings = 6, r = 50;
@@ -72,9 +68,8 @@ function shapeOf(name: Part['mesh']): MeshData {
 }
 
 /**
- * The part's shape in its colour, with its texture laid on at its real size: the vertex colour carries the part's colour
- * into the packed mesh, and each face's UV is where it lies on the part in the source's units over `tile`, taken in the
- * part's own frame, so the rows of a roof run down its slope and the grain of a column runs up it whichever way they turn.
+ * The part's shape in its colour, UVs at real size (source units over `tile`) in the part's own frame, so a roof's rows
+ * run down its slope and a column's grain runs up it whichever way they turn.
  */
 function painted(part: Part, tile: number): MeshData {
     const base = shapeOf(part.mesh);
@@ -84,13 +79,13 @@ function painted(part: Part, tile: number): MeshData {
     const po = base.channels.find((c) => c.semantic === MeshChannel.Position)!.offset;
     const no = base.channels.find((c) => c.semantic === MeshChannel.Normal)!.offset;
     const uo = base.channels.find((c) => c.semantic === MeshChannel.TexCoord0)!.offset;
-    // a builtin shape is 100 units across: its position over 100 is a share of the part's size
+    // A builtin is 100 units across, so position over 100 is a share of the part's size.
     const size = [part.sx / 100, part.sy / 100, part.sz / 100];
     for (let k = 0; k < base.vertexCount; k++) {
         const at = k * base.vertexStride;
         const lx = dv.getFloat32(at + po, true) * size[0]!, ly = dv.getFloat32(at + po + 4, true) * size[1]!, lz = dv.getFloat32(at + po + 8, true) * size[2]!;
         const nx = Math.abs(dv.getFloat32(at + no, true)), ny = Math.abs(dv.getFloat32(at + no + 4, true)), nz = Math.abs(dv.getFloat32(at + no + 8, true));
-        // the face is laid on the plane it faces: a top on x and z, a side on its run and its height
+        // Projected on the plane the face faces: a top on x and z, a side on its run and height.
         const [u, v] = ny >= nx && ny >= nz ? [lx, lz] : nx >= nz ? [lz, -ly] : [lx, -ly];
         dv.setFloat32(at + uo, u / tile, true);
         dv.setFloat32(at + uo + 4, v / tile, true);
@@ -101,16 +96,13 @@ function painted(part: Part, tile: number): MeshData {
     return { ...base, vertices };
 }
 
-/**
- * Packs the parts of @p result into meshes, one or more per `cell` of ground (the source's units) and per whether they
- * cast shadows. `unit` is world units to one of the source's, as the source says.
- */
+/** One or more meshes per `cell` of ground (source units) and per shadow casting. `unit` is world units per source unit. */
 export function packProcParts(result: ProcResult, options: { unit: number; cell?: number; tiles?: Record<string, number> }): ProcCell[] {
     const unit = options.unit, cell = options.cell ?? 300, k = unit / 100;
     const tileOf = (surface: string): number => options.tiles?.[surface] ?? 2;
     const buckets = new Map<string, { cx: number; cz: number; shadows: boolean; surface: string; parts: Part[] }>();
     for (const g of result.groups) for (const p of g.parts) {
-        // A plant is not a shape to merge: it is drawn shared, with its own detail by distance (procPlants).
+        // Plants and models are not merged: they are drawn shared or as their own entities.
         if (p.plant || p.model) continue;
         const cx = Math.floor(p.x / cell), cz = Math.floor(p.z / cell);
         const surface = p.surface ?? '';
@@ -142,10 +134,10 @@ export function packProcParts(result: ProcResult, options: { unit: number; cell?
     return cells;
 }
 
-/** The plants of a run, in world units: the names of the kinds in the order a record counts them, and six numbers a plant (kind, x, y, z, turn about the vertical in radians, scale), as a PlacedFoliage reads them. */
+/** A run's plants in world units, as a PlacedFoliage reads them: six numbers each (kind index, x, y, z, yaw in radians, scale). */
 export interface ProcPlants { kinds: string[]; records: number[]; min: [number, number]; max: [number, number] }
 
-/** Where the plant nodes of a run stand, ready for a PlacedFoliage; null where it stood none. */
+/** Null when the run stood no plants. */
 export function procPlants(result: ProcResult, unit: number): ProcPlants | null {
     const kinds: string[] = [], records: number[] = [];
     const min: [number, number] = [Infinity, Infinity], max: [number, number] = [-Infinity, -Infinity];
@@ -153,7 +145,7 @@ export function procPlants(result: ProcResult, unit: number): ProcPlants | null 
         if (!p.plant) continue;
         let kind = kinds.indexOf(p.plant);
         if (kind < 0) kind = kinds.push(p.plant) - 1;
-        // A plant only turns about the vertical: its yaw is read back from the quaternion it was given.
+        // A plant only turns about the vertical, so the yaw is read back from its quaternion.
         const turn = 2 * Math.atan2(p.q[1], p.q[3]);
         const x = p.x * unit, z = p.z * unit;
         records.push(kind, +x.toFixed(1), +(p.y * unit).toFixed(1), +z.toFixed(1), +turn.toFixed(3), +p.sy.toFixed(3));
@@ -162,10 +154,10 @@ export function procPlants(result: ProcResult, unit: number): ProcPlants | null 
     return kinds.length > 0 ? { kinds, records, min, max } : null;
 }
 
-/** One model a run stands, in world units: where, turned how, and at what scale on each axis. */
+/** World units. */
 export interface ProcModelPlace { kind: string; name: string; at: [number, number, number]; q: [number, number, number, number]; scale: [number, number, number]; shadows: boolean }
 
-/** The model nodes of a run, each to be its own entity. */
+/** Each model node becomes its own entity. */
 export function procModels(result: ProcResult, unit: number): ProcModelPlace[] {
     const out: ProcModelPlace[] = [];
     for (const g of result.groups) for (const p of g.parts) {

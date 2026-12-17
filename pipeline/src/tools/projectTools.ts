@@ -1,42 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  projectTools.ts — what a project says about the optional tools it uses.
+ * @file    projectTools.ts
+ * @brief   A project's settings for the optional tools it uses.
  *
- * A tool is OFF unless the project switches it on. Off, the engine does not look for it, does not
- * mention it and never downloads it. On, the engine checks it is installed and, when it is not, puts
- * what it would fetch in front of the person (see externalTools.ts).
+ * A tool is off unless the project switches it on; off, the engine never looks for, mentions or downloads it.
  */
 
-/**
- * One thing Luban builds from the tables: a target of `luban.conf` (client, server, …) as code and data, each in its own
- * folder. A game with a client and a server builds each from the same tables, the server's with the tables only it reads.
- */
+/** One `luban.conf` target (client, server, ...) built as code and data, each in its own folder. */
 export interface LubanOutput {
-  /** The target in `luban.conf` to build. */
   target: string;
   codeTarget: string;
   dataTarget: string;
-  /** Where the generated code is written, project-relative. */
+  /** Project-relative. */
   codeDir: string;
-  /** Where the generated data is written, project-relative. */
+  /** Project-relative. */
   dataDir: string;
 }
 
-/** Luban turns the Excel tables a game's designers keep into JSON and the TypeScript that reads it. */
+/** Luban turns designers' Excel tables into JSON and the TypeScript that reads it. */
 export interface LubanSetting {
   enabled: boolean;
-  /** Luban's own `luban.conf`, project-relative. */
+  /** Project-relative. */
   conf: string;
-  /** What is built from it, one run of Luban each. At least one. */
+  /** One Luban run each; at least one. */
   outputs: LubanOutput[];
 }
 
 export interface ProtobufSetting {
   enabled: boolean;
-  /** The folder the .proto files are in, project-relative. */
+  /** Project-relative. */
   protoDir: string;
-  /** Where the generated TypeScript is written, project-relative. */
+  /** Project-relative. */
   outDir: string;
 }
 
@@ -94,13 +89,11 @@ function lubanOutput(raw: Record<string, unknown>, where: string): LubanOutput {
   };
 }
 
-/** Whether one folder is the other or holds it. */
 const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 
 /**
- * The outputs of a `luban` section. A project written before there could be several names one output in the section
- * itself (`target`, `codeDir`, …); it is read as the only one. Two outputs may not build the same target, and no two
- * folders they write may hold one another: each run replaces what is in its folders.
+ * The outputs of a `luban` section. Output fields written in the section itself (`target`, `codeDir`, ...) are its only
+ * output. Two outputs may not build one target or nest folders: each run replaces what is in its folders.
  */
 function lubanOutputs(l: Record<string, unknown>): LubanOutput[] {
   if (l.outputs === undefined) return [lubanOutput(l, '')];
@@ -113,7 +106,6 @@ function lubanOutputs(l: Record<string, unknown>): LubanOutput[] {
   outputs.forEach((o, i) => {
     if (outputs.findIndex((x) => x.target === o.target) !== i) throw new Error(`tools.luban.outputs builds the target "${o.target}" twice`);
     for (const [dir, what] of [[o.codeDir, 'code'], [o.dataDir, 'data']] as const) {
-      // One output may put its code and its data together; two outputs may not share.
       const clash = dirs.find((d) => d.owner !== i && overlaps(d.dir, dir));
       if (clash) throw new Error(`tools.luban.outputs: the ${what} folder of "${o.target}" (${dir}) and ${clash.what} (${clash.dir}) are the same folder or one holds the other; give each its own`);
       dirs.push({ dir, what: `the ${what} folder of "${o.target}"`, owner: i });
@@ -122,7 +114,7 @@ function lubanOutputs(l: Record<string, unknown>): LubanOutput[] {
   return outputs;
 }
 
-/** Read the `tools` section of a project. Undefined when it names nothing; throws on a value that cannot be used. */
+/** Undefined when the section names nothing; throws on a value that cannot be used. */
 export function parseProjectTools(raw: unknown): ProjectTools | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const tools: ProjectTools = {};

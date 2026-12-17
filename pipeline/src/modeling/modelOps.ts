@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelOps.ts — what a model's steps do to its mesh.
+ * @file  modelOps.ts
+ * @brief What a model's steps do to its mesh.
  *
- *        Each operation takes the mesh and answers a new one, and throws a sentence
- *        when it cannot: the caller is usually a model reading the reply, so "width
- *        0.6 overruns an edge 1 long" gets the next attempt right where a clamped
- *        shape would have passed silently and looked wrong.
+ * Each operation answers a new mesh, or throws a sentence when it cannot: the caller is usually a model reading the reply,
+ * so "width 0.6 overruns an edge 1 long" gets the next attempt right where a clamped shape would pass silently and look wrong.
  */
 import {
     add, boundsOf, collectEdges, compact, cross, dot, edgeKey, faceCenter, faceNormal, length, normalize, scale,

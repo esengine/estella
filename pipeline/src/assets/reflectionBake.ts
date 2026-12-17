@@ -4,14 +4,9 @@
  * @file    reflectionBake.ts
  * @brief   The scene's reflection probes as ONE atlas, column 0 the sky.
  *
- * @details A probe's pyramid is built by the environment importer's own
- *          prefilter, from a panorama the bake captured instead of one a camera
- *          photographed — so a baked room and an imported sky are the same
- *          format, read by the same shader expression, at the same roughness.
- *
- *          Columns and not textures, because a texture is a BIND: the renderer
- *          carries which column an object reflects as a number per instance, and
- *          a hundred shiny things in a room still merge into one draw.
+ * @details Probes go through the environment importer's prefilter, so a baked room and an imported sky share one
+ *          format. Columns rather than textures, because the column is a per-instance number and shiny objects
+ *          still merge into one draw, where a texture each would need its own bind.
  */
 import { type CapturedPanorama, flatSky, type SkyRadiance, type SkySpec } from 'esengine';
 import { atlasLayout, decodeRgbm, mipCountFor, octEncode, prefilterOctahedral,
@@ -19,51 +14,40 @@ import { atlasLayout, decodeRgbm, mipCountFor, octEncode, prefilterOctahedral,
 import { encodeRgbaPng } from './png';
 import { decodeRgbaPng } from './tilesetExtrude';
 
-/** The scene's sky, as the bake found it on disk. */
 export interface BakeEnvironment {
-    /** The `.esenv` document beside the atlas. */
     document: EnvironmentAssetData;
-    /** The atlas PNG it names. */
     atlasPng: Uint8Array;
     /** The ambient light's `environmentRotation`, in degrees about +Y. */
     rotation?: number;
 }
 
 export interface ReflectionBakeInput {
-    /** One captured sphere per probe, in the order their columns are numbered. */
+    /** One captured sphere per probe, in column order. */
     panoramas: readonly CapturedPanorama[];
-    /** The environment the scene is lit by, whose FORMAT this bake adopts and
-     *  whose pyramid becomes column 0. Absent leaves column 0 the flat ambient. */
+    /** Its format is adopted and its pyramid becomes column 0; absent leaves column 0 the flat ambient. */
     environment?: BakeEnvironment | null;
-    /** What column 0 holds without an environment: the scene's ambient term. */
     ambient?: readonly [number, number, number];
 }
 
 export interface ReflectionBakeResult {
     atlasBytes: Uint8Array;
-    /** The `.esenv` document naming that atlas, less the `specular` ref, which
-     *  only the caller knows the name it will write the file under. */
+    /** `specular` is left empty for the caller, which names the atlas file. */
     document: EnvironmentAssetData;
-    /** Columns in the atlas, the sky's included. */
+    /** Includes the sky's column. */
     columns: number;
     warnings: string[];
 }
 
-/** Face size a bake uses when no environment states one. Small: what it holds is
- *  a room seen through a rough lobe, not a photograph. */
+/** Used when no environment states one. Small: it holds a room seen through a rough lobe. */
 export const REFLECTION_FACE_SIZE = 32;
 export const REFLECTION_MIP_COUNT = 3;
 export const REFLECTION_MAX_RANGE = 8;
 
-/** The nine coefficients a document must carry, when the sky did not supply them. */
 const ZERO_SH = new Array<number>(27).fill(0);
 
 /**
- * Reads the sky along a direction out of an imported environment's atlas.
- *
- * Mip 0 and nearest: a ray that escapes the scene is one texel of a panorama the
- * prefilter is about to blur anyway, and a bilinear tap here would cost every
- * ray for a difference no roughness shows.
+ * Reads the sky out of an environment atlas, mip 0, nearest texel: the prefilter
+ * blurs it anyway, so bilinear would cost every ray for nothing visible.
  */
 export function environmentSky(environment: BakeEnvironment): SkyRadiance | null {
     const face = environment.document.faceSize ?? 0;
@@ -88,9 +72,8 @@ export function environmentSky(environment: BakeEnvironment): SkyRadiance | null
 }
 
 /**
- * The sky a lumel or a probe gathers: the environment's irradiance as the frame
- * reads it, turned and tinted the same way. Not the reflection atlas, which clips
- * the HDR sun that is most of a sunny sky.
+ * The sky a lumel or probe gathers: the environment's irradiance, rotated and
+ * tinted as the frame does. Not the reflection atlas, which clips the HDR sun.
  */
 export function irradianceSky(environment: BakeEnvironment | null | undefined,
                               ambient: readonly [number, number, number]): SkySpec {
@@ -99,18 +82,15 @@ export function irradianceSky(environment: BakeEnvironment | null | undefined,
     return { kind: 'sh', irradiance: sh.slice(0, 27), yaw: -((environment.rotation ?? 0) * Math.PI) / 180, tint: ambient };
 }
 
-/** The sky a capture should use: the environment's own where there is one. */
 export function bakeSky(environment: BakeEnvironment | null | undefined,
                         ambient: readonly [number, number, number]): SkyRadiance {
     return (environment && environmentSky(environment)) ?? flatSky(ambient);
 }
 
 /**
- * Packs the captured spheres into one atlas: column 0 the sky, then a probe each.
- *
- * The FORMAT is the environment's when the scene has one, so column 0 is that
- * atlas copied texel for texel rather than a resampling of it — what a surface
- * outside every probe reflects must not change because a bake ran.
+ * Column 0 is the sky, then one column per probe. The environment's format is
+ * adopted so column 0 is its atlas copied texel for texel: what a surface outside
+ * every probe reflects must not change because a bake ran.
  */
 export function bakeSceneReflections(input: ReflectionBakeInput): ReflectionBakeResult {
     const warnings: string[] = [];
@@ -125,7 +105,6 @@ export function bakeSceneReflections(input: ReflectionBakeInput): ReflectionBake
     const columns = 1 + input.panoramas.length;
     const rgba = new Uint8Array(colWidth * columns * height * 4);
 
-    /** Writes one column's pyramid at `column`, row for row. */
     const place = (column: number, pixels: Uint8Array): void => {
         for (let y = 0; y < height; y++) {
             const from = y * colWidth * 4;
@@ -167,8 +146,6 @@ export function bakeSceneReflections(input: ReflectionBakeInput): ReflectionBake
         document: {
             version: 1,
             irradiance: env?.document.irradiance ?? ZERO_SH,
-            // Filled by the caller, which is the one that knows what it will name
-            // the file it writes beside this document.
             specular: '',
             faceSize,
             mipCount,

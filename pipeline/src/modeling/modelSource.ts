@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  modelSource.ts — `.esmodel`: a model as the steps that build it.
+ * @file  modelSource.ts
+ * @brief `.esmodel`: a model as the steps that build it; the `.esmesh` beside it can always be made again from this.
  *
- *        The file a person or an agent edits. The `.esmesh` beside it is what a scene
- *        draws, and it can always be made again from this. Steps rather than vertices
- *        because that is what can be changed afterwards: making a door wider is one
- *        number here, and everything built on top of the door follows it.
- *
- *        Every step is checked against the table below before anything runs. An
- *        unknown field is an error, not a thing ignored: a misspelt `widht` that
- *        builds without complaint is a shape quietly using the default.
+ * Steps rather than vertices because that is what can be changed afterwards: making a door wider is one number, and what is
+ * built on the door follows. Every step is checked before anything runs, and an unknown field is an error: a misspelt
+ * `widht` that builds is a shape quietly using the default.
  */
 import * as ops from './modelOps';
 import { organic } from './organic';
@@ -111,17 +107,15 @@ export interface ModelMaterial {
      */
     texture?: string;
     /**
-     * Grain that repeats, for what is large: a grey picture of a surface by project path, laid over the model again every `size` units of
-     * the scene from the three sides of the world. A model has one picture of its own, and on a rock the size of a house that is a blur
-     * from beside it. `strength` (0..1, default 0.5) is how much it varies the colour, `bump` (0..2, default 0.5) how much it tilts the light.
-     * On a rock, `strength` and `bump` alone (no `texture`, no `size`) tune the grain the rock is given instead of laying another.
+     * Grain that repeats, for what is large: a grey picture by project path, laid from the three world axes every `size` scene
+     * units. `strength` (0..1, default 0.5) varies the colour, `bump` (0..2, default 0.5) tilts the light. On a rock, `strength`
+     * and `bump` alone (no `texture`, no `size`) tune the grain the rock is given instead of laying another.
      */
     detail?: { texture?: string; size?: number; strength?: number; bump?: number };
     /**
-     * Fades the model into the ground it stands on, as the Ground Blend shader does: up to `blend` scene units above where it meets
-     * what is behind it, its colour turns to that ground's, so a rock or a wall does not end in a hard line round its foot. `noise`
-     * (0..1, default 0.5) is how far the edge of the fade wanders, `noiseScale` (scene units, default 40) the size of its wander. On a
-     * tree it is the Tree Ground shader, and the far cards go without it. Not on hair or a blended material.
+     * Fades the model into the ground it stands on (Ground Blend; Tree Ground on a tree, whose far cards go without it): up to
+     * `blend` scene units above where it meets the ground, its colour turns to the ground's. `noise` (0..1, default 0.5) is how far
+     * the fade's edge wanders, `noiseScale` (scene units, default 40) the size of the wander. Not on hair or a blended material.
      */
     ground?: { blend: number; noise?: number; noiseScale?: number };
 }
@@ -739,10 +733,7 @@ export interface PlainStepReport extends Omit<StepReport, 'made'> {
     label: string;
 }
 
-/**
- * The plain steps' reports as the source was written: the steps a repeat made are one entry, counted, with the mesh as its last
- * left it. A tree of thirteen rows of branches reported a hundred and thirty-eight steps, most of them the same line.
- */
+/** The plain steps' reports as the source was written: the steps a repeat made are one counted entry, with the mesh as its last left it. */
 export function writtenStepReports(plain: readonly PlainStepReport[], written: ModelSource): StepReport[] {
     const out: StepReport[] = [];
     let last = -1, made = 0;

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The one answer to "is this path inside that root?".
+ * @file    pathSandbox.ts
+ * @brief   The one answer to "is this path inside that root?" for every caller-named path that reaches fs.
  *
- * Every door that takes a caller-named path and turns it into an fs call needs
- * this, and each one that spells it out itself gets a different amount of it
- * right. `check-path-sandbox.mjs` keeps the idiom from being written a seventh
- * time; a use that is NOT a boundary opts out by saying so in a comment.
+ * `check-path-sandbox.mjs` keeps the idiom from being re-spelled; a use that is not a boundary opts out in a comment.
  */
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +18,7 @@ export function containsPath(base: string, abs: string): boolean {
 // A root is resolved once per open; the candidate side is always resolved live.
 const realRootCache = new Map<string, string>();
 
-/** `root` with links resolved — a root may itself live under one (/tmp on macOS). */
+/** `root` with links resolved: a root may itself live under one (/tmp on macOS). */
 export function realRootOf(root: string): string {
   const key = path.resolve(root);
   const hit = realRootCache.get(key);
@@ -29,16 +27,15 @@ export function realRootOf(root: string): string {
   try {
     real = realpathSync.native(key);
   } catch {
-    // Not created yet (a project being made) — the lexical form is all there is.
+    // Not created yet (a project being made): the lexical form is all there is.
   }
   realRootCache.set(key, real);
   return real;
 }
 
 /**
- * `abs` with links resolved. The leaf often does not exist yet (a write, a mkdir,
- * a rename target), so resolve the deepest ancestor that does and re-attach the
- * rest — that is the part someone can have made a link.
+ * `abs` with links resolved. The leaf often does not exist yet (a write, a mkdir, a rename target), so the deepest
+ * existing ancestor is resolved and the rest re-attached.
  */
 export function realPathOf(abs: string): string {
   const tail: string[] = [];
@@ -56,10 +53,8 @@ export function realPathOf(abs: string): string {
 }
 
 /**
- * Whether `abs` is really inside `root`. A link inside the root holds no `..`, so
- * both sides are compared with links resolved as well. Racing a link swapped
- * after this check needs O_NOFOLLOW, which node lacks — this raises the bar
- * rather than sealing it.
+ * Whether `abs` is really inside `root`, compared with links resolved too: a link holds no `..`. A link swapped after this
+ * check would need O_NOFOLLOW, which node lacks, so this raises the bar rather than sealing it.
  */
 export function isInsideRoot(root: string, abs: string): boolean {
   const resolved = path.resolve(abs);

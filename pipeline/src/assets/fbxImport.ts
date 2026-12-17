@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Reads an FBX into what @ref modelImport writes, the same shape a glTF
- *        arrives as.
+ * @file  fbxImport.ts
+ * @brief Reads an FBX into the same import result a glTF produces.
  *
- * FBX is a closed binary format with thirty years of dialects behind it, so the
- * parsing is ufbx's (vendored, built to wasm by tools/ufbx-wasm/build.mjs) and
- * what happens here is only the translation: ufbx's scene, already converted to
- * the engine's axes and units, becomes meshes, materials, nodes and timelines.
- *
- * The wasm hands over one self-describing blob — a JSON header plus a payload of
- * arrays — rather than a heap this side would walk. @ref tools/ufbx-wasm/bridge.c
- * is the other half of that contract.
+ * Parsing is ufbx's (wasm, tools/ufbx-wasm/build.mjs), already in engine axes and units. The wasm returns one blob,
+ * a JSON header plus an array payload; tools/ufbx-wasm/bridge.c is the other half of that contract.
  */
 import { MeshChannel, MeshChannelType, packChannels } from 'esengine';
 import { generateTangents } from './meshTangents';
@@ -139,10 +133,8 @@ const BLOB_MAGIC = 0x42465345;
 const BLOB_VERSION = 2;
 
 /**
- * Runs the FBX through ufbx and splits the blob into its two halves. The wasm
- * wrapper stays OUT of every bundle (see the externals in desktop/vite.config.ts
- * and pipeline/bin/estella.mjs): it finds its `.wasm` beside itself on disk,
- * which bundling breaks.
+ * Runs the FBX through ufbx and splits the blob into header and payload. The wasm wrapper stays out of every bundle
+ * (externals in desktop/vite.config.ts and pipeline/bin/estella.mjs): it loads its `.wasm` from beside itself on disk.
  */
 async function readScene(bytes: Uint8Array, filename: string):
     Promise<{ scene: FbxScene; payload: Uint8Array }> {
@@ -180,9 +172,8 @@ function ushorts(payload: Uint8Array, slice: Slice): Uint16Array {
 /* -- Textures ----------------------------------------------------------- */
 
 /**
- * What an embedded image is, read from its own first bytes. An FBX says nothing
- * about the type of the blob it carries, and the extension a product is written
- * with is what decides whether anything can load it.
+ * An embedded image's type, sniffed from its first bytes: FBX does not record it, and the written extension decides
+ * whether anything can load the product.
  */
 function imageExtension(bytes: Uint8Array): string | null {
     if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50) return '.png';
@@ -207,10 +198,8 @@ interface TextureContext {
 const WRAP_REPEAT = 0;
 
 /**
- * Resolves one texture reference to the file a draw will sample, extracting the
- * image when the FBX embeds it. An image already on disk is REFERENCED, never
- * copied: a second copy is a second thing to keep in sync with the file the
- * artist edits.
+ * Resolves one texture reference, extracting the image when the FBX embeds it. An image already on disk is
+ * referenced, never copied, so it stays in sync with the file the artist edits.
  */
 function readTexture(ctx: TextureContext, ref: FbxTextureRef, label: string): ImportedImageRef | null {
     if (ref.uvTransform) {
@@ -226,9 +215,8 @@ function readTexture(ctx: TextureContext, ref: FbxTextureRef, label: string): Im
 }
 
 /**
- * The wrapping the texture asked for, as an import setting. It rides the
- * REFERENCE rather than the file because two materials can sample one image
- * differently, and only one of them can win when the `.meta` is minted.
+ * The wrap mode rides the reference, not the file: two materials can sample one image differently, and only one can
+ * win when the `.meta` is minted.
  */
 function withWrap(image: ImportedImageRef | null, ref: FbxTextureRef,
                   ctx: TextureContext, label: string): ImportedImageRef | null {
@@ -269,7 +257,6 @@ function resolveTexture(ctx: TextureContext, ref: FbxTextureRef,
     return { file: path, external: true };
 }
 
-/** The extension an image path carries, when the engine can load it. */
 function extensionOf(path: string): string | null {
     const match = /\.(png|jpg|jpeg|webp|ktx2|dds)$/i.exec(path);
     if (!match) return null;
@@ -279,7 +266,6 @@ function extensionOf(path: string): string | null {
 
 /* -- Materials ---------------------------------------------------------- */
 
-/** A map's scalar value, or `fallback` where the file said nothing. */
 function scalar(map: FbxMaterialMap | null, fallback: number): number {
     if (!map?.hasValue) return fallback;
     return typeof map.value === 'number' ? map.value : (map.value[0] ?? fallback);
@@ -292,12 +278,7 @@ function rgb(map: FbxMaterialMap | null, fallback: number): [number, number, num
     return [value[0] ?? fallback, value[1] ?? fallback, value[2] ?? fallback];
 }
 
-/**
- * One FBX material as the two things that can carry it. ufbx has already mapped
- * whatever shading model the file used — Phong, Maya's Standard Surface, 3ds
- * Max's Physical, Blender's Principled — onto one set of PBR maps, so what is
- * left here is the engine's own reading of those.
- */
+/** ufbx has already mapped the file's shading model (Phong, Standard Surface, Principled...) onto one PBR set. */
 function readMaterial(ctx: TextureContext, source: FbxMaterial, index: number): ImportedMaterial {
     const label = source.name ? `material "${source.name}"` : `material ${index}`;
     const texture = (map: FbxMaterialMap | null): ImportedImageRef | null =>
@@ -305,35 +286,30 @@ function readMaterial(ctx: TextureContext, source: FbxMaterial, index: number): 
 
     const base = rgb(source.baseColor, 1);
     const baseFactor = scalar(source.baseFactor, 1);
-    // Opacity is a scalar in FBX and the alpha of a tint here. A map for it is
-    // not the same thing — the engine reads alpha from the base color image —
-    // so it is reported rather than bound to a sampler that would ignore it.
+    // The engine reads alpha from the base colour image, so an opacity map is reported, not bound.
     const opacity = scalar(source.opacity, 1);
     if (source.opacity?.texture) {
         ctx.warnings.push(`${label}: its opacity map is not imported`
             + " (the engine reads alpha from the base color image's own channel)");
     }
 
-    // A Phong or Lambert material has no metalness at all; reporting ufbx's
-    // zero as a value the file gave would be inventing a surface. Its roughness
-    // IS derived — from specular exponent — and that conversion is ufbx's.
+    // A Phong or Lambert material has no metalness; its roughness is ufbx's conversion of the specular exponent.
     const metallic = source.pbr ? scalar(source.metalness, 0) : 0;
     const roughness = source.glossiness?.hasValue && !source.roughness?.hasValue
         ? 1 - scalar(source.glossiness, 0)
         : scalar(source.roughness, 1);
 
-    // A specular map read as ORM (the Falcor packing) IS glTF's layout
-    // with occlusion in red, so it binds to both slots and the factors step aside.
+    // A specular map read as ORM (the Falcor packing) is glTF's layout with occlusion in red: it binds to both
+    // slots and the factors become 1.
     const orm = ctx.specularMap === 'orm' && source.specularColor?.texture
         ? readTexture(ctx, source.specularColor.texture, label) : null;
     const metalMap = source.metalness?.texture ?? null;
     const roughMap = source.roughness?.texture ?? null;
-    // The engine samples ONE map packed glTF's way (roughness in green, metal in blue), and FBX exporters normally write a separate
-    // image for each; those are handed on below to be packed into one.
+    // The engine samples one glTF-packed map; FBX exporters usually write separate images, which the image step
+    // packs (prepareModelImages) and reports if it cannot read them.
     const packed = metalMap && roughMap && metalMap.file === roughMap.file
         ? readTexture(ctx, metalMap, label) : null;
     const metallicRoughnessTexture = orm ?? packed;
-    // Separate images are handed on as they are: the image step packs them into one, and says so if it cannot read them.
     const glossMap = !roughMap ? source.glossiness?.texture ?? null : null;
     let separateMaps: NonNullable<ImportedMaterial['separateMaps']> | null = null;
     if (!metallicRoughnessTexture && (metalMap || roughMap || glossMap)) {
@@ -358,16 +334,14 @@ function readMaterial(ctx: TextureContext, source: FbxMaterial, index: number): 
     const baseTexture = texture(source.baseColor);
     const normalTexture = texture(source.normalMap);
     const occlusionTexture = orm ?? texture(source.occlusion);
-    // An emissive map multiplied by black emits nothing, and binding it would be
-    // a sampler read per pixel for a result that is always zero.
+    // An emissive map times black is always zero; skip the sampler read.
     const emissiveTexture = emits ? texture(source.emissionColor) : null;
 
     return {
         index,
         name: source.name || `material_${index}`,
         baseColor: [base[0] * baseFactor, base[1] * baseFactor, base[2] * baseFactor, opacity],
-        // FBX has no alpha mode: a material is transparent when it says it is
-        // less than fully opaque, and opaque otherwise.
+        // FBX has no alpha mode.
         opaque: opacity >= 1,
         // Some exports (Bistro) say double-sided in the material's name.
         cullBackfaces: !source.twoSided && !/\.DoubleSided$/.test(source.name),
@@ -391,9 +365,8 @@ const IDENTITY_TRS = (node: FbxNode): boolean =>
     && Math.abs(node.rotation[3]) === 1;
 
 /**
- * The scene's hierarchy as the prefab will hold it. ufbx's root node is the scene
- * itself rather than anything the artist made, so its children are the roots —
- * unless it carries a transform, since dropping one would move the whole model.
+ * ufbx's root node is the scene itself, so its children are the roots, unless it carries a transform, which dropping
+ * would move the whole model.
  */
 function buildNodes(scene: FbxScene, meshIndexOf: Map<string, number[]>): ImportedNode[] {
     const childrenOf = new Map<number, number[]>();
@@ -430,17 +403,13 @@ function buildNodes(scene: FbxScene, meshIndexOf: Map<string, number[]>): Import
 /* -- Geometry ----------------------------------------------------------- */
 
 /**
- * Share of vertices that may be fully transparent before a vertex-colour layer
- * is read as broken rather than authored. Deliberately near 1: a mesh really can
- * fade most of itself out, but one that is transparent at 19 vertices in 20 is
- * not being shaded — it is being erased.
+ * Share of fully transparent vertices above which a vertex-colour layer is read as broken rather than authored.
+ * Near 1 on purpose: a mesh can fade most of itself out, but 19 vertices in 20 is erasing it.
  */
 const INVISIBLE_COLOR_SHARE = 0.95;
 
 /**
- * The vertex colours to use: `colors`, or null when the layer would make the
- * mesh invisible — null takes the same white path a mesh with no colour layer
- * takes. Warns with the share, so the substitution is never silent.
+ * `colors`, or null (the white no-colour path) with a warning when the layer would make the mesh invisible.
  */
 export function dropInvisibleColors(colors: Float32Array, vertexCount: number,
                                     name: string, warnings: string[]): Float32Array | null {
@@ -466,9 +435,8 @@ function buildMesh(part: FbxMeshPart, name: string, payload: Uint8Array,
     const weights = part.weights ? floats(payload, part.weights) : null;
     const indices = uints(payload, part.indices);
     const vertexCount = part.vertexCount;
-    // MeshRenderer multiplies its tint INTO these, so an all-transparent layer
-    // draws nothing. That is what a colour layer whose indices missed the mesh
-    // decays to, once ufbx clamps the bad index and returns zeroes.
+    // MeshRenderer multiplies its tint into these. A layer whose indices missed the mesh decays to zeroes once ufbx
+    // clamps the bad index, and would draw nothing.
     const colors = part.colors ? dropInvisibleColors(floats(payload, part.colors),
                                                      part.vertexCount, name, warnings) : null;
     // Any number of joints: a skin past one draw's bones is split into chunks when the model is built (buildSkins).
@@ -511,12 +479,10 @@ function buildMesh(part: FbxMeshPart, name: string, payload: Uint8Array,
             if (v < min[c]!) min[c] = v;
             if (v > max[c]!) max[c] = v;
         }
-        // No v flip here, unlike glTF: FBX puts uv (0,0) at the image's BOTTOM
-        // left, which is where the engine's textures start too.
+        // No v flip, unlike glTF: FBX and the engine both put uv (0,0) at the image's bottom left.
         dv.setFloat32(at + channels[1]!.offset, uvs ? uvs[i * 2] ?? 0 : 0, true);
         dv.setFloat32(at + channels[1]!.offset + 4, uvs ? uvs[i * 2 + 1] ?? 0 : 0, true);
         if (uv1Channel && uvs1) {
-            // No flip, as UV0 above: the two sets share one convention.
             dv.setFloat32(at + uv1Channel.offset, uvs1[i * 2] ?? 0, true);
             dv.setFloat32(at + uv1Channel.offset + 4, uvs1[i * 2 + 1] ?? 0, true);
         }
@@ -541,9 +507,8 @@ function buildMesh(part: FbxMeshPart, name: string, payload: Uint8Array,
         }
     }
 
-    // The shapes, transposed. The bridge writes one RECORD PER VERTEX, which is
-    // what the deduplication it runs the vertices through can fold; the format
-    // stores one SECTION PER TARGET. The only place that knows both layouts.
+    // The bridge writes one record per vertex (so its vertex dedup can fold them); the format stores one section
+    // per target.
     const targets = part.morphTargets ?? [];
     const morph = targets.length > 0 && part.morphDeltas
         ? { names: targets.map((t, i) => t.name || `target ${i}`),
@@ -570,7 +535,6 @@ function buildMesh(part: FbxMeshPart, name: string, payload: Uint8Array,
     };
 }
 
-/** Per-vertex records of every target → per-target sections of every vertex. */
 function transposeMorph(packed: Float32Array, targets: number, vertexCount: number,
                         comps: number): Float32Array {
     const out = new Float32Array(targets * vertexCount * comps);
@@ -587,10 +551,8 @@ function transposeMorph(packed: Float32Array, targets: number, vertexCount: numb
 /* -- Animation ---------------------------------------------------------- */
 
 /**
- * The file's animation stacks as `.estimeline` documents. ufbx has already baked
- * them into TRS keyframes: FBX rotates in Euler angles around pivots the engine's
- * Transform has no field for, and reading those curves as authored would place a
- * limb where the source never put it.
+ * The animation stacks as `.estimeline` documents, from ufbx's baked TRS keys: FBX rotates in Euler angles around
+ * pivots the engine's Transform has no field for.
  */
 function buildAnimations(scene: FbxScene, payload: Uint8Array, nodes: ImportedNode[],
                          stem: string, warnings: string[]): ImportedAnimation[] {
@@ -637,13 +599,10 @@ function buildAnimations(scene: FbxScene, payload: Uint8Array, nodes: ImportedNo
 /* -- Import ------------------------------------------------------------- */
 
 /**
- * An FBX's triangle geometry, materials, hierarchy and animation as the products
- * a project can reference.
+ * An FBX's geometry, materials, hierarchy and animation as importable products.
  *
- * @param bytes    The `.fbx` file, binary or ASCII, any version ufbx reads.
- * @param stem     Base name for the products.
- * @param filename What the source is called, so a texture path stored relative
- *        to it resolves the way the file meant it to.
+ * @param bytes    The `.fbx` file, binary or ASCII.
+ * @param filename Resolves texture paths stored relative to the source.
  */
 export async function importFbxMeshes(bytes: Uint8Array, stem: string, filename = '',
                                       specularMap: SpecularMapReading = 'color'): Promise<ModelImportResult> {
@@ -667,8 +626,7 @@ export async function importFbxMeshes(bytes: Uint8Array, stem: string, filename 
         return material;
     };
 
-    // A node draws every part of its mesh, so the map holds a list — the same
-    // relationship a glTF node has with its primitives.
+    // A node draws every part of its mesh, as a glTF node draws its primitives.
     const meshIndexOf = new Map<string, number[]>();
     const single = scene.meshes.length === 1;
     const meshes: ImportedMesh[] = scene.meshes.map((part, index) => {
@@ -676,9 +634,7 @@ export async function importFbxMeshes(bytes: Uint8Array, stem: string, filename 
         const products = meshIndexOf.get(key) ?? [];
         products.push(index);
         meshIndexOf.set(key, products);
-        // An FBX mesh is often unnamed — the name is on the node that draws it —
-        // so the product falls back to the source's own stem the way a glTF's
-        // single primitive does.
+        // An FBX mesh is often unnamed (the name is on its node), so the product falls back to the source's stem.
         const name = single ? stem : `${stem}_${part.mesh}_${part.part}`;
         return buildMesh(part, name, payload, materialFor(part.material), warnings);
     });

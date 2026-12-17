@@ -1,23 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Project component-schema extractor (REARCH_EDITOR_REALM.md Phase P2).
+ * @file  extractSchemas.ts
+ * @brief Reads a project's own component schemas and registered actions for the editor and cooker.
  *
- * Reads the field schemas of a project's own components for the editor and cooker.
- * The editor can persist them in `.esengine/cache/schemas.json` for the inspector.
- *
- * How: esbuild-bundle the project's DECLARATION entry (`src/components.ts`) with
- * the SDK (`esengine`) inlined, run it in a FRESH `AppContext`, read
- * `getUserComponents()`, and serialize each component's `{name,isTag,default,
- * colorKeys,assetFields,spineFields,entityFields}`.
- *
- * Zero wasm: `defineComponent`/`AppContext`/`createComponentDef` are pure JS and
- * systems are only queued (never run). The fresh context isolates the project's
- * components from the SDK's own `defineComponent` ones (Name/SceneOwner/…), so
- * those — and the C++ builtins — never leak into schemas.json.
- *
- * Pure Node (esbuild + fs/path/url), no Electron imports → unit-testable and
- * reusable; the IPC wiring lives in main.ts.
+ * Bundles the declaration entry with the SDK inlined and runs it in a fresh `AppContext`, with no
+ * wasm: systems are only queued. The fresh context keeps the SDK's own components out of the result.
  */
 import type { Plugin } from 'esbuild';
 import { loadEsbuild } from '../bundle/esbuildRuntime';
@@ -36,20 +24,10 @@ const CACHE_DIR = '.esengine/cache';
 const OUTPUT = 'schemas.json';
 
 /**
- * Anchor for resolving the bare `esengine` specifier when no `sdkDir` is given.
- * This file lives inside the pipeline package (which depends on `esengine`), so
- * esbuild walks up from here to `pipeline/node_modules/esengine` no matter where
- * the project itself lives — a project under /tmp has no esengine in its own
- * node_modules (cf. build-scripts).
- *
- * Walking up only works when this file sits on the REAL filesystem. Once packaged
- * it does not: it lives inside app.asar, which Node reads through a patched fs but
- * esbuild — a native subprocess — cannot see into at all. That is why callers in
- * the app pass `sdkDir` (main.ts SDK_DIST, retargeted to the app.asar.unpacked
- * twin); the walk-up stays for tests and any consumer running from source.
- *
- * It is the plugin's anchor and nothing else's — never the generated entry's
- * `resolveDir`, which must be a directory esbuild can actually see (see below).
+ * Where the bare `esengine` specifier resolves from when no `sdkDir` is given:
+ * esbuild walks up to `pipeline/node_modules/esengine` wherever the project lives.
+ * Packaged, this file is inside app.asar, which esbuild cannot read, so the app
+ * passes `sdkDir`. Never use it as the entry's `resolveDir`.
  */
 const ANCHOR_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -80,17 +58,13 @@ export interface ComponentSchema {
   worldUnitFields?: string[];
 }
 
-/**
- * The serialized editor metadata of one component field: the SDK's FieldMeta as it is, every key of it. A projection that
- * picked the keys it knew dropped the ones added later (a map field vanished from the inspector, a `shownWhen` never hid).
- */
+/** One field's editor metadata: the SDK's FieldMeta with every key, so keys added later are never dropped. */
 export type SerializedFieldMeta = FieldMeta;
 
 /**
- * A project-registered action, as the editor's palettes need it: the name, and
- * (when it declared them) the parameters that decide which controls to render.
- * The editor's own realm never runs project code, so this artifact is the only
- * way a game's `registerAction('game.startRun', …)` can appear in a dropdown.
+ * A project-registered action as the editor's palettes need it. The editor realm
+ * never runs project code, so this artifact is how a game's `registerAction` reaches
+ * a dropdown.
  */
 export interface ProjectActionSchema {
   name: string;
@@ -125,11 +99,9 @@ export interface ExtractSchemasResult {
 }
 
 /**
- * Force every `esengine` (and `esengine/*`) import — from the generated entry
- * AND from the project's own modules — to resolve from {@link ANCHOR_DIR} and be
- * inlined, instead of from the importer's location (which, for a /tmp project,
- * has no esengine). Anchoring all of them at one path also guarantees a SINGLE
- * SDK instance, so the registry the entry reads is the one the project wrote.
+ * Resolve every `esengine` import from {@link ANCHOR_DIR} instead of the importer's
+ * location. One path guarantees a single SDK instance, so the registry the entry
+ * reads is the one the project wrote.
  */
 function esengineAnchor(): Plugin {
   return {
@@ -149,7 +121,6 @@ function esengineAnchor(): Plugin {
   };
 }
 
-/** Write the schemas artifact and return its absolute path. */
 function writeSchemas(root: string, artifact: SchemasArtifact): string {
   const outputPath = path.join(root, CACHE_DIR, OUTPUT);
   mkdirSync(path.dirname(outputPath), { recursive: true });
@@ -160,18 +131,10 @@ function writeSchemas(root: string, artifact: SchemasArtifact): string {
 const EMPTY: SchemasArtifact = { components: [], actions: [], conditions: [] };
 
 /**
- * Extract the project's component schemas from `<root>/<entry>` (project-relative,
- * default `src/components.ts`). The editor persists the result by default;
- * a cook reads fresh declarations without changing the editor's cache.
- *
- * A missing entry: if `required` (the manifest explicitly named it) it's an
- * error; otherwise the project simply has no custom components → an empty
- * artifact is written and `ok:true` returned.
- *
- * `sdkDir` is the SDK dist esbuild inlines `esengine` from — the same alias every
- * inlined export pipeline uses (esengineResolve.ts). Pass it whenever the caller
- * knows a real-filesystem dist: without it resolution walks up from
- * {@link ANCHOR_DIR}, which a packaged app cannot do.
+ * Extract the project's schemas from `<root>/<entry>` (default `src/components.ts`),
+ * writing the cache unless `writeCache` is false. A missing entry is an error only
+ * when `required`; otherwise the result is empty. Pass `sdkDir` whenever a
+ * real-filesystem SDK dist is known: a packaged app cannot walk up from {@link ANCHOR_DIR}.
  */
 export async function extractProjectSchemas(
   root: string,
@@ -194,25 +157,9 @@ export async function extractProjectSchemas(
     return { ok: true, outputPath: output(EMPTY), schemas: [], actions: [], conditions: [], errors: [], warnings: [] };
   }
 
-  // Generated entry: install a fresh context FIRST (top-level, so it runs before
-  // any project code), then defer the declaration's side effects to a dynamic
-  // import inside __extract() and hand back what it declared.
-  //
-  // It imports the declaration RELATIVE to the project root, and is bundled with
-  // `resolveDir` there — like every other generated entry here (exportPlayable /
-  // exportMiniGame). esbuild resolves an import against the importer's directory
-  // and REFUSES it — an absolute one included — when that directory does not
-  // exist; the entry used to sit at ANCHOR_DIR, which packaged is inside
-  // app.asar, so no shipped build could resolve the declaration entry at all.
-  // A relative specifier also keeps the wrong resolveDir from ever passing
-  // silently again: it resolves from the project or not at all.
-  //
-  // Actions come from the SAME module for the same reason components do: a
-  // `registerAction` IS a declaration, and this is the one project module the
-  // editor may evaluate. The registry is diffed around the import so only the
-  // project's own names are reported — the engine's builtins register when their
-  // plugins build, which never happens here, but a diff keeps that an invariant
-  // rather than a coincidence.
+  // The fresh context is installed before any project code; the declaration runs in a dynamic import inside
+  // __extract(), relative to the project root (esbuild refuses imports from a directory it cannot see). The
+  // action registry is diffed around the import so only the project's own names are reported.
   const declSpecifier = `./${path.relative(root, declPath).split(path.sep).join('/')}`;
   const entry =
     `import { AppContext, setDefaultContext, getUserComponents, aiRegistry } from 'esengine';\n` +
@@ -247,9 +194,7 @@ export async function extractProjectSchemas(
       write: true,
       sourcemap: false,
       logLevel: 'silent',
-      // One strategy or the other, never both: an alias names the SDK's files
-      // outright (and so still yields the SINGLE instance the anchor plugin was
-      // there to guarantee — every importer lands on the same absolute path).
+      // Alias or anchor, never both; the alias also yields a single SDK instance.
       ...(opts.sdkDir
         ? { alias: esengineAlias(opts.sdkDir), plugins: [officialPackagesPlugin(opts.packagesDir)] }
         : { plugins: [esengineAnchor(), officialPackagesPlugin(opts.packagesDir)] }),
@@ -263,14 +208,9 @@ export async function extractProjectSchemas(
     }
     const mod: { __extract(): Promise<Extracted> } = await import(pathToFileURL(bundlePath).href);
     const declared = await mod.__extract();
-    // Deterministic output throughout — the artifact is compared byte-wise by
-    // the incremental cache and read by humans in diffs.
-    // A declaration whose name is not a string cannot be sorted, serialized or
-    // looked up, and the sort is where it used to surface — as
-    // "e.name.localeCompare is not a function", a stack away from the call that
-    // caused it and naming neither the component nor the mistake. Newer SDKs
-    // refuse it at defineComponent; a project pinned to an older one still gets
-    // told which declaration is the bad one instead of a stray TypeError.
+    // Sorted for deterministic output: the incremental cache compares it byte-wise. An unnamed
+    // declaration (possible with an older pinned SDK) is reported here, before the sort would
+    // throw an unhelpful TypeError.
     const schemas = [...declared.components.values()].map(toSchema);
     const unnamed = schemas.find((s) => typeof s.name !== 'string' || s.name === '');
     if (unnamed) {
@@ -362,7 +302,7 @@ function toSchema(def: unknown): ComponentSchema {
     animatableFields: [...(d.animatableFields ?? [])],
   };
   if (d.spineFields) schema.spineFields = d.spineFields;
-  // Extracted in a realm of its own, at the reference scale: these defaults are the raw ones the editor scales.
+  // Defaults are at the reference scale; the editor scales worldUnitFields.
   for (const list of ['readonlyFields', 'transientFields', 'worldUnitFields'] as const) {
     if (d[list]?.length) schema[list] = [...d[list]!];
   }

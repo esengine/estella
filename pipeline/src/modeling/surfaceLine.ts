@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  surfaceLine.ts — a line drawn on a surface as seen from one side.
+ * @file  surfaceLine.ts
+ * @brief A line drawn on a surface as seen from one side.
  *
- *        What is traced from a picture has no depth: a crease in a sleeve is known by where it is on the
- *        screen, not by how far the cloth stands out there. So a line can be given in the two axes of a view,
- *        and it lands on whatever faces that view and is nearest it, as a pen on the picture would.
+ * What is traced from a picture has no depth, so a line can be given in a view's two axes; it lands on whatever faces that
+ * view and is nearest it, as a pen on the picture would.
  */
 import { boundsOf, type PolyMesh, type Vec3 } from './polyMesh';
 import { curveThrough } from './surfaces';

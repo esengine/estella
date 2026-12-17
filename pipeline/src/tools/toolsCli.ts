@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  toolsCli.ts — `estella tools …` and `estella luban …`, and the step an export takes for a project that uses Luban.
+ * @file    toolsCli.ts
+ * @brief   `estella tools|luban|proto ...` commands, and the generation step an export runs first.
  *
- * Every function here returns an exit code and prints what a person needs; none of it exits the
- * process, so the editor can reuse the pieces beneath (externalTools.ts, lubanRun.ts) the same way.
+ * Functions return an exit code and never exit the process, so the editor can reuse the pieces beneath.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -37,7 +37,7 @@ export function toolsStatus(options: { json?: boolean; store?: string } = {}): n
     return 0;
 }
 
-/** What would be downloaded, as the words put in front of a person before they agree. */
+/** What would be downloaded, worded for the person before they agree. */
 export function describePlan(plan: InstallPlan): string[] {
     const out: string[] = [];
     for (const item of plan.items) {
@@ -143,9 +143,8 @@ export async function protoCommand(sub: 'gen' | 'check', projectDir: string, opt
 }
 
 /**
- * What an export does first for a project that has Luban or Protobuf on: bring the generated files up to date, so a game
- * is never packaged from stale JSON or stale code. A tool that is off is not touched, and nothing is looked for.
- * Returns the message to stop with, or null to go on.
+ * Brings Luban and Protobuf output up to date before an export, so a game is never packaged from stale files. Tools that
+ * are off are not looked for. Returns the message to stop with, or null to go on.
  */
 export async function prepareProjectTools(projectDir: string, options: { store?: string; installHint?: string } = {}): Promise<string | null> {
     const tools = readProjectManifest(projectDir).tools;

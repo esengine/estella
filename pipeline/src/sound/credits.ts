@@ -2,12 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    credits.ts
- * @brief   The project's `CREDITS.md`: one row per file that is someone else's work, with where it came from, under
- *          what licence, and what was done to it.
+ * @brief   The project's credits file: one row per file that is someone else's work, with source, licence and changes.
  *
- * Markdown rather than data: a person reads it and a game shows it, and a JSON file in a project is shipped and has
- * every path in it followed. Only the row of the file being written is touched; anything else in the file, a person's
- * own words included, is left as it is.
+ * Markdown, not data: a person reads it and a game shows it, while a project JSON file is shipped with every path in it
+ * followed. Only the written file's row is touched; everything else, a person's own words included, is left as it is.
  */
 
 /** One file's credit. Empty fields are kept from a row already there. */
@@ -38,19 +36,18 @@ ${RULE}
 const cell = (text: string | undefined): string => (text ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
 const fileCell = (file: string): string => `\`${file}\``;
 
-/** The cells of a table row, with escaped bars kept inside their cell. */
+/** Escaped bars stay inside their cell. */
 function cellsOf(line: string): string[] {
     const inner = line.trim().replace(/^\|/, '').replace(/\|$/, '');
     return inner.split(/(?<!\\)\|/).map((c) => c.trim());
 }
 
-/** The row @p row would read as, keeping whatever @p old says where @p row says nothing. */
+/** Keeps whatever @p old says where @p row says nothing. */
 function rowText(row: CreditRow, old: string[] | null): string {
     const keep = (i: number, value: string | undefined): string => (value !== undefined && value.trim() !== '' ? cell(value) : old?.[i] ?? '');
     return `| ${fileCell(row.file)} | ${keep(1, row.title)} | ${keep(2, row.author)} | ${keep(3, row.source)} | ${keep(4, row.licence)} | ${keep(5, row.changes)} |`;
 }
 
-/** The row for @p file in @p markdown, as cells, or null. */
 export function creditOf(markdown: string | null, file: string): string[] | null {
     if (!markdown) return null;
     for (const line of markdown.split(/\r?\n/)) {
@@ -62,8 +59,8 @@ export function creditOf(markdown: string | null, file: string): string[] | null
 }
 
 /**
- * @p markdown (null for no file yet) with @p row written into its audio table: the file's row replaced in place, or added
- * at the end of the table. A file with no audio table gets one at its end.
+ * Writes @p row into the audio table of @p markdown (null for no file yet), in place or at the table's end. A file with
+ * no audio table gets one at its end.
  */
 export function upsertCredit(markdown: string | null, row: CreditRow): string {
     const eol = markdown?.includes('\r\n') ? '\r\n' : '\n';
@@ -85,10 +82,7 @@ export function upsertCredit(markdown: string | null, row: CreditRow): string {
     return lines.join(eol);
 }
 
-/**
- * What a licence named on a credit says about using an edited recording in a game, as warnings: one that forbids
- * changes, or commercial use, or that needs the credit shown.
- */
+/** Warnings for a licence that forbids changes or commercial use, or requires the credit shown. */
 export function licenceWarnings(licence: string | undefined): string[] {
     const text = (licence ?? '').toUpperCase();
     if (!text) return ['no licence is recorded: a recording you did not make needs its licence and author on the credit, or it cannot ship'];
@@ -99,10 +93,7 @@ export function licenceWarnings(licence: string | undefined): string[] {
     return warnings;
 }
 
-/**
- * The credit of the recordings of one instrument taken out of a SoundFont into @p folder: one row for the folder, since
- * a piano is seventeen files of one origin.
- */
+/** One row for an instrument's recordings lifted from a SoundFont into @p folder: many files, one origin. */
 export function soundFontCredit(font: { name: string; version: string; author: string; licence: string; source: string }, instrument: string, folder: string, recordings: number): CreditRow {
     return {
         file: `${folder.replace(/\\/g, '/').replace(/\/+$/, '')}/*.wav`,

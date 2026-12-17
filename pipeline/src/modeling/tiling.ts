@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  tiling.ts — noise that comes round again, for a picture that is laid over a surface more than once.
+ * @file  tiling.ts
+ * @brief Noise that comes round again, for a picture laid over a surface more than once.
  *
- *        A picture repeated shows a seam wherever its two edges differ. Noise read from a lattice whose cells are counted
- *        round (the cell after the last is the first) has no edge to differ at: what a rock's grain and a tree's bark are drawn from.
- *
- *        It can come round out of step: with a `lean`, what lies past the last row along y is the first row moved on that many
- *        cells along x. A picture drawn so and laid again beside itself, each time moved on by the same, still meets itself, and
- *        no two neighbours show the same thing at the same place.
+ * Noise from a lattice whose cells wrap round has no edge to show a seam at. With a `lean`, the row past the last along y is
+ * the first moved on that many cells along x, so a picture laid beside itself, moved on by the same each time, still meets
+ * itself and no two neighbours show the same thing at the same place.
  */
 import { hash3 } from './hash';
 

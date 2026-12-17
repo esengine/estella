@@ -1,25 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  makehumanFetch.ts — MakeHuman's template on a machine that has none: fetched once, checked, and kept.
+ * @file  makehumanFetch.ts
+ * @brief Fetches MakeHuman's CC0 template data from a pinned MPFB source archive into the machine cache.
  *
- *        The people tools shape MakeHuman's base mesh by its targets and hang it on its rig. Those are assets of the MakeHuman
- *        project, released CC0, and are not in this repository. A machine with MPFB installed in Blender has them already
- *        (makehumanData.ts finds them there); any other fetches the part of MPFB's own source archive that is the data, at one
- *        named version, and keeps it in the machine's cache.
- *
- *        Only what is used is kept: the base mesh, the targets, and the game rig with its weights. What was fetched is checked
- *        against one digest of all of it, so a different archive under the same name is refused and not half-used.
+ * Only the base mesh, targets and game rig with weights are kept, verified against one digest of all of them, so a
+ * different archive under the same name is refused rather than half-used.
  */
 import { nodeBuiltin } from './nodeBuiltin';
 
-/** The version of MPFB whose data this is written against. */
+/** The pinned MPFB version. */
 export const MAKEHUMAN_DATA_VERSION = '2.0.17';
 export const MAKEHUMAN_DATA_URL = `https://codeload.github.com/makehumancommunity/mpfb2/tar.gz/refs/tags/v${MAKEHUMAN_DATA_VERSION}`;
 /** One digest of every kept file's path and content: see {@link makeHumanDigest}. */
 export const MAKEHUMAN_DATA_DIGEST = '32783238bb2e56fa5a5909b4b2f2b44876217d9bb64cd483c00c277e293c6362';
 
-// Inside the archive, under its one top folder.
+// The data folder inside the archive, below its single top folder.
 const DATA = 'src/mpfb/data/';
 
 /** Whether a path under MPFB's data folder is one the people tools read. */
@@ -51,14 +47,14 @@ function keptFiles(root: string): string[] {
     return out.sort();
 }
 
-/** One digest of a template folder: of each kept file's path and its own digest, in the order of their paths. */
+/** SHA-256 over each kept file's path and own digest, in path order. */
 export function makeHumanDigest(root: string): string {
     const all = nodeBuiltin('node:crypto').createHash('sha256');
     for (const path of keptFiles(root)) all.update(`${path}\0${nodeBuiltin('node:crypto').createHash('sha256').update(nodeBuiltin('node:fs').readFileSync(nodeBuiltin('node:path').join(root, path))).digest('hex')}\n`);
     return all.digest('hex');
 }
 
-/** The files of a tar archive, already unzipped, that @p keep names: each by its path and its bytes. */
+/** The files of an uncompressed tar that @p keep accepts, with their paths and bytes. */
 export function* tarEntries(tar: Uint8Array, keep: (path: string) => boolean): Generator<{ path: string; bytes: Uint8Array }> {
     const text = (from: number, length: number): string => {
         let end = from;
@@ -73,7 +69,7 @@ export function* tarEntries(tar: Uint8Array, keep: (path: string) => boolean): G
         if (!Number.isFinite(size) || size < 0) throw new Error(`the archive is not a tar file: an entry at byte ${at} has no size`);
         const kind = String.fromCharCode(tar[at + 156]!);
         const body = at + 512;
-        // A name too long for its header comes in an entry of its own before the file, or as a prefix kept apart in the header.
+        // Long names come as a preceding GNU 'L' entry or as the ustar prefix field.
         const prefix = text(at + 345, 155);
         const path = long ?? (prefix ? `${prefix}/${name}` : name);
         long = null;
@@ -84,15 +80,15 @@ export function* tarEntries(tar: Uint8Array, keep: (path: string) => boolean): G
 }
 
 export interface FetchTemplateOptions {
-    /** Told how far along it is: bytes received, and bytes in all where the server says. */
+    /** Bytes received, and the total when the server gives one. */
     onProgress?: (received: number, total: number | null) => void;
-    /** Where to put it. Default {@link makeHumanCache}. */
+    /** Default {@link makeHumanCache}. */
     into?: string;
 }
 
 /**
- * Fetches MakeHuman's template into the machine's cache and answers where it is. Already there and whole, it is not fetched
- * again. Throws when the archive cannot be had, or is not the one this was written against: nothing is left behind then.
+ * Fetches the template into the cache unless already present and intact, and returns its folder. Throws when the archive
+ * cannot be fetched or fails the digest, leaving nothing behind.
  */
 export async function fetchMakeHumanData(options: FetchTemplateOptions = {}): Promise<string> {
     const into = options.into ?? makeHumanCache();
@@ -111,7 +107,7 @@ export async function fetchMakeHumanData(options: FetchTemplateOptions = {}): Pr
         options.onProgress?.(received, total);
     }
     const tar = nodeBuiltin('node:zlib').gunzipSync(Buffer.concat(pieces));
-    // Unpacked beside where it will be, and moved there whole: a fetch cut short leaves nothing that looks like a template.
+    // Unpacked beside the target and moved into place whole, so an interrupted fetch never looks like a template.
     const staging = `${into}.fetching`;
     nodeBuiltin('node:fs').rmSync(staging, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     let kept = 0;

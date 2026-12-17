@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Tileset atlas extrusion for the asset import. Pure and deterministic —
- *        same pixels and grid, byte-identical output, so it composes with
- *        content-addressed staging like {@link atlasPacker}.
+ * @file    tilesetExtrude.ts
+ * @brief   Gives every tileset cell a border of its own edge pixels so filtering never bleeds.
  *
- * A tile quad's UV rect must equal its geometry rect, and on a gapless atlas that
- * cannot hold together with no-bleed from UVs alone. Extrusion puts the no-bleed
- * guarantee in the DATA: every cell gets a border of copies of its own edge
- * pixels, so a stray sample reads what it would have clamped to.
+ * A tile's UV rect equals its geometry rect, so no-bleed cannot come from UVs and lives in the data.
+ * Deterministic, for content-addressed staging.
  */
 import { PNG } from 'pngjs';
 import { atlasCells } from '../../../sdk/src/tilemap/tilesetResolve';
@@ -28,9 +25,8 @@ export interface TilesetGrid {
     columns?: number;
 }
 
-/** An extruded atlas plus the grid that now describes it. */
 export interface ExtrudedTileset extends RgbaImage {
-    /** Always `extrude` — the border every cell now carries. */
+    /** Always `extrude`. */
     margin: number;
     /** Always `2 * extrude` — one border from each of the two cells it separates. */
     spacing: number;
@@ -40,18 +36,12 @@ export interface ExtrudedTileset extends RgbaImage {
 }
 
 /**
- * One texel, because `GL_LINEAR` without mipmaps weights a 2x2 neighbourhood: a
- * sample inside a cell reaches at most one texel out. Mipmaps would need this to
- * grow with the chain (mip n reaches 2^n), which is why the renderer reads the
- * number off the asset rather than assuming it.
+ * One texel: `GL_LINEAR` without mipmaps reaches at most one texel out of a cell.
+ * Mip n would reach 2^n, which is why the renderer reads the number off the asset.
  */
 export const DEFAULT_EXTRUDE = 1;
 
-/**
- * The cells `grid` describes in an image of this size. Asks the SDK's
- * `atlasCells` rather than repeating the arithmetic: the engine skips a tile
- * whose cell the atlas does not hold, and it must skip the same ones.
- */
+/** Uses the SDK's `atlasCells` so the import skips exactly the cells the engine skips. */
 export function gridCells(img: RgbaImage, grid: TilesetGrid): { columns: number; rows: number } {
     const wide = atlasCells(img.width, grid.margin, grid.tileWidth, grid.spacing);
     const tall = atlasCells(img.height, grid.margin, grid.tileHeight, grid.spacing);
@@ -63,10 +53,9 @@ export function gridCells(img: RgbaImage, grid: TilesetGrid): { columns: number;
 }
 
 /**
- * Rebuild `img` with `extrude` px of its own edge pixels around every cell, by
- * sampling each source cell at clamped coordinates — per-cell `CLAMP_TO_EDGE`,
- * which gets the corners right rather than as four more cases. Throws on a grid
- * describing no cells, rather than emitting a blank tileset.
+ * Samples each source cell at clamped coordinates (per-cell `CLAMP_TO_EDGE`), which
+ * gets the corners right too. Throws on a grid with no cells rather than emitting a
+ * blank tileset.
  */
 export function extrudeTileset(
     img: RgbaImage,
@@ -103,7 +92,6 @@ export function extrudeTileset(
     return { ...page, margin: e, spacing: 2 * e, extrude: e, columns, rows };
 }
 
-/** Decode a PNG into the extruder's input shape. */
 export function decodeRgbaPng(png: Uint8Array): RgbaImage {
     const decoded = PNG.sync.read(Buffer.from(png));
     return { width: decoded.width, height: decoded.height, rgba: new Uint8Array(decoded.data) };

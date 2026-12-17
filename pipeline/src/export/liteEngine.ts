@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  liteEngine.ts — whether a mini-game package can carry the engine without the subsystems it never uses.
+ * @file    liteEngine.ts
+ * @brief   Whether a mini-game package can carry the engine without particles, post-processing and tilemaps.
  *
- * The engine core compiles particles, post-processing and tilemaps in or out (`ES_ENABLE_*`), and a package whose content
- * uses none of them does not need the ~200 KB they cost against a 4 MB main package. The install plan and the bundled imports
- * reveal optional modules that need core support. Scripts can also add an emitter or volume through the base SDK, so the source
- * scan remains conservative where a module import gives no evidence.
+ * They cost about 200 KB against a 4 MB main package. Scripts can add them through the base SDK without a module
+ * import, so the script scan stays conservative.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -21,7 +20,7 @@ const MODULES_REQUIRING_FULL_ENGINE = new Set(
   (['tilemap', 'fxBasic', 'fxAtmosphere', 'fxLighting', 'fxAgx', 'water'] as const).map(system => SUBSYSTEM_INSTALL[system]),
 );
 
-/** What a script says when it uses one of them. Broad on purpose: a comment that names one only costs the saving. */
+/** Broad on purpose: a false match only costs the saving. */
 const SCRIPT_MENTIONS = /\b(ParticleEmitter|ParticleForceField|ParticleCollider|Particle|ParticlePlugin|PostProcess\w*|Tilemap\w*|TilemapLayer|Tilemaps)\b/;
 
 const SCRIPT_EXT = /\.(?:[cm]?[jt]sx?)$/;
@@ -29,9 +28,8 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '.esengine', 'dist', 'build',
 const MAX_FILES = 4000;
 
 /**
- * What a script says when it uses the animator graph or a grip pose. Those names are exported from `esengine` itself, not
- * only from the subpath that installs them, so a script that reaches one by name leaves no import to read. `SpriteAnimator`
- * does not match: the boundary sits before `Animator`, not inside a longer name.
+ * The animator graph and grip pose names, which `esengine` itself also exports, so a script using one leaves no
+ * subpath import. `SpriteAnimator` does not match: the word boundary sits before `Animator`.
  */
 const SKELETAL_MENTIONS = /\b(Animator\w*|Grip[A-Z]\w*|registerAnimatorController|getRegisteredAnimatorController|solveAnimatorIK|parseAvatar|emptyAvatar|avatarResolver|MotionRegistry|motionOf|blend[12]DMotionDriver)\b|esengine\/skeletal-animation/;
 
@@ -55,7 +53,7 @@ async function scriptsMatch(root: string, scriptsEntry: string | undefined, patt
         if (SKIP_DIRS.has(e.name)) continue;
         if (await walk(path.join(dir, e.name))) return true;
       } else if (SCRIPT_EXT.test(e.name) && !e.name.endsWith('.d.ts')) {
-        if (++seen > MAX_FILES) return true;  // too many to say: carry everything
+        if (++seen > MAX_FILES) return true;  // Too many to scan: carry everything.
         try {
           if (pattern.test(await readFile(path.join(dir, e.name), 'utf8'))) return true;
         } catch { return true; }

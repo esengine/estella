@@ -2,11 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    audioCook.ts
- * @brief   Cook-time WAV → MP3 transcode. WAV parsing is plain RIFF walking
- *          (PCM 8/16/24/32-int and 32-float); encoding goes through the
- *          wasm-media-encoders LAME build (self-contained wasm, loaded lazily
- *          the first time a cook actually compresses audio). Already-compressed
- *          formats never come through here — the cook only routes `.wav`.
+ * @brief   Cook-time WAV → MP3 transcode through a lazily loaded wasm LAME build; the cook only routes `.wav` here.
  */
 
 import { readImporterField } from '../project/importSettings';
@@ -52,7 +48,7 @@ type Mp3Encoder = {
 };
 let encoderPromise: Promise<Mp3Encoder> | null = null;
 
-/** Transcode a WAV buffer to MP3 at `bitrateKbps`; null when the WAV doesn't parse. */
+/** Null when the WAV does not parse. */
 export async function encodeWavToMp3(wav: Uint8Array, bitrateKbps: number): Promise<Uint8Array | null> {
   const parsed = parseWav(wav);
   if (!parsed) return null;
@@ -63,11 +59,8 @@ export async function encodeWavToMp3(wav: Uint8Array, bitrateKbps: number): Prom
     channels: parsed.channels.length as 1 | 2,
     bitrate: bitrateKbps,
   });
-  // Both calls answer with a view of the encoder's own wasm memory, valid only
-  // until its next call: finalize() writes its last frames over the bytes encode()
-  // returned. Read without a copy, the file began with flush bytes and no frame
-  // sync, and a decoder dropped tens of milliseconds hunting for one — the attack
-  // of a short effect.
+  // Both calls return a view of the encoder's wasm memory, valid only until its next call: finalize() overwrites
+  // what encode() returned. Uncopied, the file starts without frame sync and a decoder drops the attack of a short effect.
   const head = encoder.encode(parsed.channels).slice();
   const tail = encoder.finalize().slice();
   const out = new Uint8Array(head.byteLength + tail.byteLength);
@@ -76,7 +69,7 @@ export async function encodeWavToMp3(wav: Uint8Array, bitrateKbps: number): Prom
   return out;
 }
 
-/** What the importer asked of a clip when it is not left to the length, or null for `auto`. Read here, beside the other audio importer settings. */
+/** The importer's load type for a clip, or null for `auto` (decided by the clip's length). */
 export function audioLoadTypeOf(importer: Record<string, unknown> | undefined): 'streaming' | 'decompress' | null {
   const type = importer?.loadType;
   return type === 'streaming' || type === 'decompress' ? type : null;

@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  polyMesh.ts — the polygon mesh a model's steps work on, and the vector
- *        arithmetic and selection they share.
+ * @file  polyMesh.ts
+ * @brief The polygon mesh a model's steps work on, and the vector arithmetic and selection they share.
  *
- *        Faces stay n-gons until the bake: an extrude's walls and a sliced wall are
- *        one polygon each, so a selector asks about the faces a person would name.
- *        Vertices are shared between faces, which is what makes an edge something
- *        two faces agree on (a bevel needs that; a triangle soup cannot say it).
+ * Faces stay n-gons until the bake, so a selector asks about the faces a person would name. Vertices are shared between
+ * faces, which makes an edge something two faces agree on (a bevel needs that; a triangle soup cannot say it).
  */
 
 import * as tuple3 from '../../../sdk/src/math/tuple3';

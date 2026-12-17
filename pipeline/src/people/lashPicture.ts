@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  lashPicture.ts — the picture a person's upper lashes are cut from: single hairs on a clear ground.
+ * @file  lashPicture.ts
+ * @brief The upper-lash texture: single tapered hairs on a clear ground, alpha as coverage for a cutout material.
  *
- *        The lash cards are mapped with u along the lid, inner corner to outer, and v from the root to the tip (the person
- *        step lays them out so). Each hair rises from the root, tapers to nothing, and leans toward the outer corner the
- *        further out it grows, as lashes are combed; a few gather in clumps, as mascara gathers them. Alpha is the hair, so
- *        a cutout material draws hairs and not the card. The roots crowd into a solid line along the lid.
+ * Lash cards map u along the lid (inner to outer corner) and v from root to tip. Hairs lean outward and some clump.
  */
 
 export interface LashPicture {
@@ -46,7 +44,7 @@ export function lashPicture(density = 120, width = 512, height = 128, seed = 7):
             }
         }
     }
-    // The roots crowd into a dark line along the lid, as they do on a real lid, before the hairs part.
+    // The roots merge into a solid line along the lid.
     for (let y = 0; y < height; y++) {
         const t = y / (height - 1), band = 1 - Math.max(0, Math.min(1, (t - 0.03) / 0.06));
         for (let x = 0; x < width; x++) alpha[y * width + x] = Math.max(alpha[y * width + x]!, band);

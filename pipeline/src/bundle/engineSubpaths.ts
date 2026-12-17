@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The `esengine/*` subpaths the SDK publishes, and which are modules.
+ * @file    engineSubpaths.ts
+ * @brief   The `esengine/*` subpaths the SDK publishes, and which are modules.
  *
- * Its own module because of who reads it: the bundler's resolver, the export's
- * import map, and the editor's renderer — which cannot import anything that
- * touches `node:`. Deliberately node-free for that reason, like targetSupport.
+ * Node-free on purpose: the editor's renderer reads it, alongside the bundler and the import map.
  */
 
 /** Specifier → the file under `sdk/dist` it resolves to. */
@@ -54,10 +53,9 @@ export const ESENGINE_SUBPATHS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Subpaths that are not modules a project picks: the engine binary every target loads, a platform adapter an entry
- * chooses rather than content asking for it, the debug channel a development export adds, the session layer, the
- * persistence, zone and metrics helpers, which a game's server code imports rather than a client's content, and
- * the GLSL-to-WGSL transpiler, which the host loads when the device it got is WebGPU. Named here so the pickable set is derived rather than written twice.
+ * Subpaths a project does not pick: the engine binary, platform adapters an entry chooses, the debug channel a
+ * development export adds, server-side helpers (session, persist, zones, metrics), and the GLSL-to-WGSL
+ * transpiler the host loads on WebGPU.
  */
 export const NOT_A_MODULE: ReadonlySet<string> = new Set(['esengine/wasm', 'esengine/debug-channel', 'esengine/wgsl', 'esengine/session', 'esengine/persist', 'esengine/zones', 'esengine/metrics', 'esengine/douyin', 'esengine/kuaishou', 'esengine/bilibili', 'esengine/quickgame', 'esengine/alipay', 'esengine/huawei', 'esengine/openpaas']);
 

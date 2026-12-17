@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  stain.ts — the `stain` step: colour laid over a surface by what is there, in place of one flat paint.
+ * @file  stain.ts
+ * @brief The `stain` step: colour laid over a surface by what is there, in place of one flat paint.
  *
- *        Where it lands comes from up to four things multiplied together: a pattern, how the surface
- *        is shaped there, which way it faces, and a spot. It works on faces, as all paint here does, so
- *        how fine it can be is how fine the faces are: it splits them as far as its pattern needs, and a
- *        normalBake with `color` carries the result onto a thin mesh.
+ * Where it lands is up to four factors multiplied: a pattern, the surface's shape, its facing, and a spot. Paint is per face,
+ * so it splits faces as far as its pattern needs, and a normalBake with `color` carries the result onto a thin mesh.
  */
 import { DISPLACE_PATTERNS, finestShare, mirroredPoint, nearWeight, patternField, reachedFaces, refine, MAX_DISPLACE_TRIANGLES, type DisplaceParams, type DisplacePattern } from './displace';
 import { compact, faceArea, faceNormal, normalize, selectFaces, type Face, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';

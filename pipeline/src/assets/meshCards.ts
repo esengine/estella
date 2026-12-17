@@ -4,11 +4,8 @@
  * @file    meshCards.ts
  * @brief   Bakes the six axis cards of a mesh at import: what the surface cache lights (docs/GI_LUMEN_DESIGN.md, 3.3).
  *
- * @details Each card is an orthographic render from outside along one axis, done on the CPU: every triangle that faces the viewer is
- *          scan-converted at the card's pixel centres and the nearest wins. Colour is the material's base colour times the vertex
- *          colour where the mesh has one; a base-colour TEXTURE is not read (the bake works from the mesh and its constants), so a
- *          textured surface is cached at its tint, not its picture. That is stated here because it is the largest thing the bake
- *          leaves out.
+ * @details CPU orthographic renders along each axis. Colour is base colour times vertex colour; the base-colour texture is
+ *          not read, so a textured surface is cached at its tint, not its picture.
  */
 import { MeshChannel, MeshChannelType, type MeshData } from 'esengine';
 import { CARD_AXES, NO_DEPTH, type MeshCard, type MeshCards } from '../../../sdk/src/gi/cardFormat';
@@ -50,7 +47,7 @@ export function bakeMeshCards(data: MeshData, options: MeshCardOptions): MeshCar
         const width = Math.max(1, Math.min(maxRes, Math.ceil(extent[u]! / cell))), height = Math.max(1, Math.min(maxRes, Math.ceil(extent[v]! / cell)));
         const n = width * height;
         const card: MeshCard = { width, height, depth: new Uint16Array(n).fill(NO_DEPTH), normal: new Int8Array(n * 3), albedo: new Uint8Array(n * 3), emissive: new Uint8Array(n * 3) };
-        // The inner card: the farthest surface that faces this viewer, kept where it is not the nearest (see cardFormat.ts).
+        // The inner card: the farthest viewer-facing surface, kept where it is not the nearest (see cardFormat.ts).
         const back: MeshCard = { width, height, depth: new Uint16Array(n).fill(NO_DEPTH), normal: new Int8Array(n * 3), albedo: new Uint8Array(n * 3), emissive: new Uint8Array(n * 3) };
         const best = new Float32Array(n).fill(Infinity), last = new Float32Array(n).fill(-Infinity);
         const du = extent[u]! / width, dv = extent[v]! / height, ext = extent[axis]! || 1;
@@ -62,8 +59,7 @@ export function bakeMeshCards(data: MeshData, options: MeshCardOptions): MeshCar
             const nl = Math.hypot(nx, ny, nz);
             if (nl < 1e-20) continue;
             const nrm = [nx / nl, ny / nl, nz / nl];
-            if (nrm[axis]! * sign <= 1e-6) continue;  // not facing this card's viewer
-            // Barycentric in the (u, v) plane.
+            if (nrm[axis]! * sign <= 1e-6) continue;
             const ax = P[0]![u]!, ay = P[0]![v]!, bx = P[1]![u]!, by = P[1]![v]!, cx = P[2]![u]!, cy = P[2]![v]!;
             const det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
             if (Math.abs(det) < 1e-20) continue;
@@ -89,7 +85,7 @@ export function bakeMeshCards(data: MeshData, options: MeshCardOptions): MeshCar
                 }
             }
         }
-        // A pixel whose farthest is its nearest (to a quarter of a pixel) has nothing behind it: a solid has no inner card at all.
+        // Farthest within a quarter cell of nearest means nothing behind; a solid has no inner cards at all.
         for (let px = 0; px < n; px++) {
             if (last[px]! - best[px]! > 0.25 * cell) behind++; else back.depth[px] = NO_DEPTH;
         }

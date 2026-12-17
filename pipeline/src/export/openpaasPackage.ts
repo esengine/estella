@@ -53,8 +53,7 @@ async function validateTree(dir: string): Promise<void> {
     }
 }
 
-/** execFile keeps shell metacharacters out of command interpretation. Never
- * expose its Error.message: Node includes the encryption key in that message. */
+/** Never expose execFile's Error.message: Node includes the encryption key in it. */
 function run(tool: string, args: string[], secrets: readonly string[]): Promise<string> {
     const redact = (text: string): string => secrets.reduce((s, secret) => secret ? s.split(secret).join('[redacted]') : s, text);
     return new Promise((resolve, reject) => execFile(tool, args,
@@ -65,9 +64,9 @@ function run(tool: string, args: string[], secrets: readonly string[]): Promise<
         }));
 }
 
-/** Generate a .sp with PinK's official tool, then verify every file before
- * replacing the destination. Input exports remain untouched. No network calls,
- * login, upload, review or publishing happen in this operation.
+/**
+ * Generate a .sp with PinK's official tool, then verify every file before replacing the destination. Input
+ * exports stay untouched, and nothing goes over the network.
  */
 export async function packageOpenPaaS(
     sourceDir: string, outputFile: string, configFile: string,

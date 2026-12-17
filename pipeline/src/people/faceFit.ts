@@ -1,24 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  faceFit.ts — the template's face sliders from points marked on photographs.
+ * @file  faceFit.ts
+ * @brief Fits the template's face sliders to landmarks marked in pictures, alternating least squares with per-picture cameras.
  *
- *        A photograph gives where the corners of the eyes, the tip of the nose and the rest fall in the picture. The
- *        template has a vertex for each, and a slider moves those vertices a known way, so the sliders that put the
- *        vertices where the picture has them are a least-squares answer, found in turn with where each camera stood.
- *
- *        One picture from the front fixes widths and heights and says nothing of depth: how far a nose stands out is
- *        left where the template has it. A second from the side fixes that. Any number of pictures are fitted
- *        together, each with a camera of its own.
- *
- *        A camera here is far enough away that nearer things are no larger (weak perspective): a scale, a turn, and a
- *        place in the picture. A picture's x runs right and its y runs down; the person faces +z with their left at +x,
- *        so their left is on the picture's right. `yaw` 0 is a face square to the camera and 90 is a profile looking
- *        to the picture's right.
+ * Cameras are weak-perspective (scale, rotation, offset). Picture x runs right and y down; the person faces +z with their
+ * left at +x, so their left is on the picture's right. `yaw` 0 faces the camera, 90 is a profile looking right.
  */
 import type { MakeHumanData, Modifier } from './makehumanData';
 
-/** The template vertex each named point is. The `L` and `R` are the person's own left and right. */
+/** The template vertex of each named point; `L` and `R` are the person's own left and right. */
 export const FACE_LANDMARKS: Readonly<Record<string, number>> = {
     forehead: 244, glabella: 227, nasion: 132, noseTip: 5054, subnasale: 5072, upperLipTop: 455, lipsMid: 520, lowerLipBottom: 496, chinFront: 5211, chinBottom: 747,
     eyeOuterL: 6870, eyeOuterR: 86, eyeInnerL: 6851, eyeInnerR: 67, lidUpperL: 6786, lidUpperR: 2, lidLowerL: 6827, lidLowerR: 43,
@@ -27,15 +18,12 @@ export const FACE_LANDMARKS: Readonly<Record<string, number>> = {
     cheekL: 12032, cheekR: 5433, jawL: 7596, jawR: 894, jawFrontL: 10365, jawFrontR: 3697,
 };
 
-/**
- * How much each point is believed, where it is not 1. The outline of a face is found by a detector as an edge in the
- * picture, which is not one place on a head, so those count for less.
- */
+/** Per-point trust where not 1. Outline points are silhouette edges, not fixed places on the head, so count less. */
 export const FACE_LANDMARK_TRUST: Readonly<Record<string, number>> = {
     cheekL: 0.4, cheekR: 0.4, jawL: 0.4, jawR: 0.4, jawFrontL: 0.4, jawFrontR: 0.4, forehead: 0.5, browInnerL: 0.6, browInnerR: 0.6, browMidL: 0.6, browMidR: 0.6, browOuterL: 0.6, browOuterR: 0.6,
 };
 
-/** Which of the 478 points of a MediaPipe face mesh each named point is. Its "left" is the person's own, as here. */
+/** The MediaPipe face mesh index (of 478) for each named point; left is the person's own. */
 export const MEDIAPIPE_FACE_LANDMARKS: Readonly<Record<string, number>> = {
     forehead: 151, glabella: 9, nasion: 168, noseTip: 4, subnasale: 2, upperLipTop: 0, lipsMid: 13, lowerLipBottom: 17, chinFront: 199, chinBottom: 152,
     eyeOuterL: 263, eyeOuterR: 33, eyeInnerL: 362, eyeInnerR: 133, lidUpperL: 386, lidUpperR: 159, lidLowerL: 374, lidLowerR: 145,
@@ -44,13 +32,10 @@ export const MEDIAPIPE_FACE_LANDMARKS: Readonly<Record<string, number>> = {
     cheekL: 454, cheekR: 234, jawL: 397, jawR: 172, jawFrontL: 379, jawFrontR: 150,
 };
 
-/** The points down the middle of a face, which are what a profile shows. */
+/** The midline points, which a profile shows. */
 export const PROFILE_LANDMARKS: readonly string[] = ['forehead', 'glabella', 'nasion', 'noseTip', 'subnasale', 'upperLipTop', 'lipsMid', 'lowerLipBottom', 'chinFront', 'chinBottom'];
 
-/**
- * The named points of a detected face mesh, in pixels. A picture from the side keeps the middle of the face and the
- * near side of it: what is on the far side of a profile is guessed by a detector, not seen.
- */
+/** The named points of a detected face mesh, in pixels. A side view keeps only the midline and near side; the far side is guessed. */
 export function landmarksFromFaceMesh(points: ArrayLike<{ x: number; y: number }>, width: number, height: number, seen: 'front' | 'left' | 'right' = 'front'): Record<string, [number, number]> {
     const out: Record<string, [number, number]> = {};
     for (const [name, index] of Object.entries(MEDIAPIPE_FACE_LANDMARKS)) {
@@ -59,25 +44,25 @@ export function landmarksFromFaceMesh(points: ArrayLike<{ x: number; y: number }
         if (seen === 'left' && name.endsWith('R')) continue;
         const p = points[index];
         if (!p) throw new Error(`face mesh has ${points.length} points, and "${name}" is point ${index}`);
-        // A detector gives 0..1 of the picture.
+        // Detector coordinates are normalized 0..1.
         out[name] = [p.x * width, p.y * height];
     }
     return out;
 }
 
 export interface FaceView {
-    /** Where each named point is in this picture, in pixels, y down. Points the picture does not show are left out. */
+    /** Named points in pixels, y down; unseen points are omitted. */
     landmarks: Readonly<Record<string, readonly [number, number]>>;
-    /** About how far the head is turned, in degrees: 0 a face square on, 90 a profile looking right. Found if not given. */
+    /** Approximate turn in degrees (0 square on, 90 profile looking right); estimated if absent. */
     yaw?: number;
     /**
-     * Keep the turn at `yaw` and do not solve for it. For a picture whose points cannot say: a profile marked only down the
-     * middle of the face, where every point is in one plane and a smaller turn looks the same as a narrower face.
+     * Hold the turn at `yaw` instead of solving it, for a profile marked only along the midline: coplanar points cannot tell
+     * a smaller turn from a narrower face.
      */
     holdYaw?: boolean;
-    /** The camera, known: used as it is and not solved for. */
+    /** A known camera, used as is. */
     camera?: FaceCamera;
-    /** The camera as it is on a body shaped so: asked for each time a fit starts, and used as it is. Takes the place of `camera`. */
+    /** A camera computed from the shaped body at the start of each fit; overrides `camera`. */
     cameraOn?: (positions: Float32Array) => FaceCamera;
 }
 
@@ -89,19 +74,19 @@ export interface FaceCamera {
     pitch: number;
     roll: number;
     offset: [number, number];
-    /** How far the fitted points are from the marked ones, root mean square, as a fraction of the face's size in the picture. */
+    /** RMS landmark error as a fraction of the face's size in the picture. */
     error: number;
 }
 
 export interface FaceSolveOptions {
-    /** How strongly a slider is held at 0. Larger gives a blander face that follows noisy points less. Default 0.0001. */
+    /** Pull of each slider toward 0; larger gives a blander face less swayed by noise. Default 0.0001. */
     regularize?: number;
     /** Rounds of camera, then sliders. Default 30. */
     iterations?: number;
 }
 
 export interface FaceSlider {
-    /** What each end does to each landmark, three per landmark, in metres per whole slider. Null where there is no such end. */
+    /** Each end's landmark displacement (xyz per landmark) in metres per full slider; null where the end does not exist. */
     positive: Float64Array | null;
     negative: Float64Array | null;
 }
@@ -114,7 +99,7 @@ export interface FaceSolution {
 
 const RAD = Math.PI / 180;
 
-/** The two rows of a turn that a picture sees: x across, and y down. */
+/** The two rotation rows a picture sees: x across and y down. */
 export function pictureRows(yaw: number, pitch: number, roll: number): number[] {
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
     // R = Rz(roll) Rx(pitch) Ry(yaw), rows 0 and 1.
@@ -124,13 +109,12 @@ export function pictureRows(yaw: number, pitch: number, roll: number): number[] 
 }
 
 interface ViewData {
-    /** Index into the landmark list, the marked pixel, and how much it is believed. */
+    /** Landmark indices, with their marked pixels and trust. */
     at: number[];
     px: Float64Array;
     trust: Float64Array;
-    /** The spread of the marked points: the face's size in this picture. */
+    /** The marked points' spread: the face's size in this picture. */
     size: number;
-    /** The turn is the one given, and is not solved for. */
     holdYaw: boolean;
 }
 
@@ -155,7 +139,7 @@ function solveCamera(x: Float64Array, view: ViewData, start: number[]): { params
     const r = new Float64Array(n * 2), probe = new Float64Array(n * 2);
     let cost = residual(q, r);
     let damping = 1e-3;
-    // Steps for the numeric slope: the scale is a log, the turns radians, the offset pixels.
+    // Finite-difference steps: log scale, radians, pixels.
     const step = [1e-5, 1e-5, 1e-5, 1e-5, 1e-3, 1e-3];
     const jac = new Float64Array(n * 2 * 6);
     for (let iteration = 0; iteration < 40; iteration++) {
@@ -163,7 +147,6 @@ function solveCamera(x: Float64Array, view: ViewData, start: number[]): { params
             const moved = [...q];
             moved[k] = moved[k]! + step[k]!;
             residual(moved, probe);
-            // A turn that is held has no slope to follow.
             for (let i = 0; i < n * 2; i++) jac[i * 6 + k] = k === 1 && view.holdYaw ? 0 : (probe[i]! - r[i]!) / step[k]!;
         }
         const jtj = new Float64Array(36), jtr = new Float64Array(6);
@@ -174,7 +157,7 @@ function solveCamera(x: Float64Array, view: ViewData, start: number[]): { params
         let improved = false;
         for (let attempt = 0; attempt < 8 && !improved; attempt++) {
             const m = Float64Array.from(jtj);
-            // Points all in one plane leave a turn about it unfixed; the damping holds that turn where it started.
+            // Coplanar points leave a rotation unconstrained; damping holds it at its start.
             for (let a = 0; a < 6; a++) m[a * 6 + a] = m[a * 6 + a]! * (1 + damping) + 1e-9;
             const delta = solveLinear(m, Float64Array.from(jtr, (v) => -v), 6);
             if (!delta) { damping *= 10; continue; }
@@ -187,7 +170,7 @@ function solveCamera(x: Float64Array, view: ViewData, start: number[]): { params
     return { params: q, cost };
 }
 
-/** Gaussian elimination with pivoting, for the few unknowns a camera has. Null when the system is singular. */
+/** Gaussian elimination with partial pivoting for small systems. Null when singular. */
 function solveLinear(m: Float64Array, b: Float64Array, n: number): Float64Array | null {
     for (let c = 0; c < n; c++) {
         let pivot = c;
@@ -213,7 +196,7 @@ function solveLinear(m: Float64Array, b: Float64Array, n: number): Float64Array 
     return x;
 }
 
-/** Where a camera would start: the given turn, a scale from how spread the points are, and the middles laid together. */
+/** Initial camera: the given yaw, scale from point spread, and centroids aligned. */
 function startCamera(x: Float64Array, view: ViewData, yaw: number): number[] {
     const rows = pictureRows(yaw, 0, 0);
     const n = view.at.length;
@@ -232,10 +215,7 @@ function startCamera(x: Float64Array, view: ViewData, yaw: number): number[] {
     return [Math.log(s), yaw, 0, 0, mx - s * mu, my - s * mv];
 }
 
-/**
- * The sliders and cameras that put @p rest's landmarks (three each, in metres) where each view marks them.
- * @p names lists the landmarks in the order of @p rest, and each slider says how it moves them.
- */
+/** The sliders and cameras that best place @p rest's landmarks (xyz each, metres, ordered as @p names) on each view's marks. */
 export function solveFace(names: readonly string[], rest: Float64Array, sliders: readonly FaceSlider[], views: readonly FaceView[], options: FaceSolveOptions = {}): FaceSolution {
     if (views.length === 0) throw new Error('fitting a face needs at least one picture');
     const lambda = options.regularize ?? 1e-4;
@@ -250,8 +230,7 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
             if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) throw new Error(`picture ${v + 1}: "${name}" is at ${JSON.stringify(p)}`);
             at.push(i); px.push(p[0], p[1]); trust.push(FACE_LANDMARK_TRUST[name] ?? 1);
         }
-        // Fewer leaves a camera's six numbers with nothing to spare for the face.
-        // A turn that is held leaves less to find: a profile's few points down the middle of the face are enough for the rest.
+        // A camera has six unknowns; with yaw held, a profile's few midline points suffice.
         const least = view.camera ? 0 : view.holdYaw === true && view.yaw !== undefined ? 3 : 6;
         if (at.length < least) throw new Error(`picture ${v + 1} marks ${at.length} points, and a camera needs at least ${least}`);
         let mx = 0, my = 0;
@@ -259,8 +238,8 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
         mx /= at.length; my /= at.length;
         let spread = 0;
         for (let i = 0; i < at.length; i++) spread += (px[i * 2]! - mx) ** 2 + (px[i * 2 + 1]! - my) ** 2;
+        // A known-camera view with no points constrains nothing; its size is 1.
         const size = at.length === 0 ? 1 : Math.sqrt(spread / at.length);
-        // A picture that brings its camera and marks no point asks nothing of the sliders: its size is not measured, and is one.
         if (!(size > 0)) throw new Error(`picture ${v + 1}: every point is at the same place`);
         return { at, px: Float64Array.from(px), trust: Float64Array.from(trust), size, holdYaw: view.holdYaw === true && view.yaw !== undefined };
     });
@@ -278,7 +257,7 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
         });
     };
 
-    // A camera for each picture on the template as it is: the turn given, or the best of a few.
+    // Initial cameras on the unslid template: the given yaw, or the best of a few.
     const given = (v: number): { params: number[]; cost: number } | null => {
         const c = views[v]!.camera;
         return c ? { params: [Math.log(c.scale), c.yaw * RAD, c.pitch * RAD, c.roll * RAD, c.offset[0], c.offset[1]], cost: 0 } : null;
@@ -298,7 +277,7 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
 
     const rows = data.reduce((sum, view) => sum + view.at.length * 2, 0);
     const residual = new Float64Array(rows);
-    /** Each slider end as the residuals see it: pixels over the face's size in that picture. */
+    /** A slider end's residual column, in pixels over the face's size in each picture. */
     const column = (d: Float64Array | null): Float64Array | null => {
         if (!d) return null;
         const out = new Float64Array(rows);
@@ -319,12 +298,12 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
         return any ? out : null;
     };
     const dot = (a: Float64Array, b: Float64Array): number => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!; return s; };
-    // The hold on a slider grows with how much there is to fit, so it means the same for one picture or three.
+    // Regularization scales with residual count, so it means the same for one picture or three.
     const hold = lambda * rows;
 
     for (let iteration = 0; iteration < iterations; iteration++) {
         if (iteration > 0) cameras = data.map((view, v) => given(v) ?? solveCamera(shaped, view, cameras[v]!.params));
-        // The residuals with every slider at 0, and each slider's part in them.
+        // Residuals at all-zero sliders, then each slider's current contribution added.
         let row = 0;
         data.forEach((view, v) => {
             const q = cameras[v]!.params;
@@ -348,8 +327,7 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
             if (!c) { values[k] = 0; return; }
             for (let i = 0; i < rows; i++) residual[i] = residual[i]! + c[i]! * Math.abs(v);
         });
-        // One slider at a time, each to its best with the rest held: a slider's two ends move the face differently, so
-        // each end is tried and the better kept.
+        // Coordinate descent: each slider's two ends move the face differently, so both are tried and the better kept.
         for (let sweep = 0; sweep < 60; sweep++) {
             let moved = 0;
             for (let k = 0; k < sliders.length; k++) {
@@ -360,7 +338,7 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
                 const up = positive[k], down = negative[k];
                 if (up) {
                     const t = Math.min(1, Math.max(0, -dot(up, residual) / (pp[k]! + hold)));
-                    // The cost falls by this much from having the slider at 0.
+                    // Cost reduction relative to the slider at 0.
                     const g = -(2 * t * dot(up, residual) + t * t * (pp[k]! + hold));
                     if (g > gain) { gain = g; best = t; }
                 }
@@ -394,25 +372,25 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
     };
 }
 
-/** The parts of the face whose sliders a fit may move. */
+/** The slider groups a face fit may move. */
 export const FACE_GROUPS: readonly string[] = ['head', 'forehead', 'eyebrows', 'eyes', 'nose', 'mouth', 'chin', 'cheek'];
 
 export interface FaceFitOptions extends FaceSolveOptions {
-    /** Both sides of the face take the same value. Default true: a real face is nearly so, and marked points are not exact. */
+    /** Both sides share a value. Default true: faces are nearly symmetric and marks are not exact. */
     symmetric?: boolean;
-    /** Which folders of sliders may move. Default {@link FACE_GROUPS}. */
+    /** Slider groups that may move. Default {@link FACE_GROUPS}. */
     groups?: readonly string[];
 }
 
 export interface FaceFit {
-    /** Sliders by name, for a shape's `details`. Those left at 0 are not listed. */
+    /** Non-zero sliders by name, for a shape's `details`. */
     details: Record<string, number>;
     cameras: FaceCamera[];
 }
 
 /**
- * The face sliders that put the template's landmarks where @p views mark them. @p positions is the template shaped
- * by everything but the face: sex, age and origin change a face more than any slider, and are chosen before this.
+ * The face sliders that place the template's landmarks on @p views' marks. @p positions is the template shaped by
+ * everything but the face (sex, age, origin), chosen first since they change a face more than any slider.
  */
 export function fitFace(data: MakeHumanData, positions: Float32Array, views: readonly FaceView[], options: FaceFitOptions = {}): FaceFit {
     views = views.map((view) => (view.cameraOn ? { ...view, camera: view.cameraOn(positions) } : view));
@@ -446,15 +424,14 @@ export function fitFace(data: MakeHumanData, positions: Float32Array, views: rea
     const add = (name: string, parts: readonly Modifier[]): void => {
         let positive: Float64Array | null = null, negative: Float64Array | null = null;
         for (const m of parts) { positive = at(m.positive, positive); negative = at(m.negative, negative); }
-        // A slider that moves no landmark cannot be told from a picture, and stays where it is.
+        // A slider that moves no landmark is unobservable and is skipped.
         if (!positive && !negative) return;
         sliderNames.push(name);
         sliders.push({ positive, negative });
     };
     const byName = new Map(modifiers.map((m) => [m.name, m]));
     for (const m of modifiers) {
-        // A slider that carries the nose or the mouth to one side has no twin to balance it: in a face meant to be even it stays where
-        // it is, or one picture taken a little from the side is answered by a crooked face.
+        // Sideways shifts (nose, mouth) have no twin; when symmetric they stay put, or a slightly turned picture yields a crooked face.
         if (symmetric && !m.side && /-in-out$/.test(m.name)) continue;
         if (!symmetric || !m.side) { add(m.name, [m]); continue; }
         if (m.side === 'right') continue;

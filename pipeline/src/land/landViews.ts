@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  landViews.ts — a baked land as pictures and numbers: what an author who cannot walk it reads it by.
+ * @file  landViews.ts
+ * @brief A baked land as pictures and numbers: top-down views, an oblique view, profiles and point probes.
  *
- * From above: relief (height as colour under a low light, water where it lies), slope (walkable, steep, cliff), contours and the
- * layers. From the side: an oblique view, drawn near to far so what stands in front hides what is behind. Along a line: a profile,
- * with how steep each stretch is. And at a place: its height, slope, layers and how far it is from water and road. No scene, no
- * engine: it draws from the heights alone, so it shows the land before anything is built on it.
+ * Drawn from the heights alone, with no scene or engine, so the land can be read before anything is built on it.
  */
 import { landBend, landWorked, type BakedLand } from './landBake';
 import { landHorizon, landSky, landWater } from './landDrainage';
@@ -18,7 +16,7 @@ export interface LandPictureOut { width: number; height: number; rgba: Uint8Arra
 export type LandViewName = 'relief' | 'slope' | 'creases' | 'contours' | 'layers' | 'water' | 'sky' | 'oblique';
 export const LAND_VIEWS: readonly LandViewName[] = ['relief', 'slope', 'creases', 'contours', 'layers', 'water', 'sky', 'oblique'];
 
-// What a `where` reads by `wetter` and `shaded`, worked out once for a land however often it is looked at.
+// The fields `wetter`, `shaded`, `eroded` and `deposited` read, cached per land.
 const waterOf = new WeakMap<BakedLand, Float32Array>(), skyOf = new WeakMap<BakedLand, Float32Array>();
 function landWaterOf(land: BakedLand): Float32Array {
     let water = waterOf.get(land);
@@ -64,7 +62,7 @@ const SEA_RAMP: readonly (readonly [number, Rgb])[] = [[0, [140, 200, 214]], [0.
 const LAYER_COLOURS: readonly Rgb[] = [[110, 170, 84], [168, 126, 84], [226, 208, 156], [140, 136, 132], [240, 244, 250], [84, 120, 70], [196, 110, 80], [120, 150, 190]];
 const RIVER: Rgb = [40, 110, 220], ROAD: Rgb = [110, 70, 40], GRID: Rgb = [20, 20, 30];
 
-/** Reads the land at a world place: its height, between samples, and its slope in degrees. */
+/** Bilinear height, slope in degrees and nearest sample index at a world place. */
 function sampler(land: BakedLand): { height(x: number, z: number): number; slope(x: number, z: number): number; index(x: number, z: number): number } {
     const n = land.n, [sx, sz] = land.size, [cx, cz] = land.center, cellX = sx / (n - 1), cellZ = sz / (n - 1), h = land.heights;
     const fi = (x: number): number => clamp((x - cx) / sx * (n - 1) + (n - 1) / 2, 0, n - 1.001);
@@ -98,7 +96,7 @@ function colourAt(land: BakedLand, view: LandViewName, read: ReturnType<typeof s
         return deg < 12 ? [96, 170, 96] : deg < 25 ? [150, 196, 96] : deg < 35 ? [236, 212, 80] : deg < 45 ? [236, 150, 60] : [212, 60, 52];
     }
     if (view === 'creases') {
-        // Where the ground bends sharply from one sample to the next: an edge the eye reads as a facet. Pale is round.
+        // Sharp bends between samples read as facets; pale is round.
         const n = land.n, i = Math.round(clamp((x - land.center[0]) / land.size[0] + 0.5, 0, 1) * (n - 1)), j = Math.round(clamp((z - land.center[1]) / land.size[1] + 0.5, 0, 1) * (n - 1));
         const bend = landBend(land.heights, n, land.size[0] / (n - 1), land.size[1] / (n - 1), i, j);
         if (sea !== null && y < sea) return [200, 214, 232];
@@ -108,7 +106,7 @@ function colourAt(land: BakedLand, view: LandViewName, read: ReturnType<typeof s
         if (sea !== null && y < sea) return [200, 214, 232];
         const k = read.index(x, z);
         if (view === 'water') return ramp(WATER_RAMP, landWaterOf(land)[k]!);
-        // The share of the sky hidden: open ground white, darker the more is hidden, and black where half of it is.
+        // Hidden sky share: white when open, darkest at half hidden.
         const hidden = 1 - landSkyOf(land)[k]!, tone = 250 - 230 * clamp(hidden / 0.5, 0, 1);
         return [tone, tone, Math.min(tone + 12, 255)];
     }
@@ -170,7 +168,7 @@ function topView(land: BakedLand, view: LandViewName, options: LandViewOptions):
             }
         }
     };
-    // A grid to read places off: the report says how far apart its lines are.
+    // The grid spacing is returned so the report can state it.
     const grid = gridStepFor(Math.max(size[0], size[1]));
     for (let gx = Math.ceil((at[0] - size[0] / 2) / grid) * grid; gx <= at[0] + size[0] / 2; gx += grid) { const px = Math.round(sxOf(gx)); for (let py = 0; py < height; py++) put(px, py, GRID, gx === 0 ? 0.5 : 0.22); }
     for (let gz = Math.ceil((at[1] - size[1] / 2) / grid) * grid; gz <= at[1] + size[1] / 2; gz += grid) { const py = Math.round(syOf(gz)); for (let px = 0; px < width; px++) put(px, py, GRID, gz === 0 ? 0.5 : 0.22); }
@@ -182,14 +180,14 @@ function topView(land: BakedLand, view: LandViewName, options: LandViewOptions):
     }
     for (const river of land.report.rivers) {
         stroke(river.points, RIVER, clamp(Math.round(river.points[0]!.width * pxPerUnit / 2), 0, 4));
-        // A fall is a bar across the river: white, where the water drops.
+        // Falls are marked white.
         for (const fall of river.falls) for (let d = -3; d <= 3; d++) for (let e = -3; e <= 3; e++) if (Math.abs(d) + Math.abs(e) <= 3) put(sxOf(fall.at[0]) + d, syOf(fall.at[2]) + e, [255, 255, 255]);
     }
     for (const road of land.report.roads) stroke(road.points, ROAD, 0);
     return { width, height, rgba, region: { at, size }, grid };
 }
 
-/** The land seen from a height, looking along `heading`: drawn near to far, so each column keeps the highest thing it has shown. */
+/** An oblique view along `heading`, drawn near to far with a per-column horizon for occlusion. */
 function obliqueView(land: BakedLand, options: LandViewOptions): LandPictureOut {
     const at: Point2 = options.region?.at ?? land.center, size: readonly [number, number] = options.region?.size ?? land.size;
     const width = clamp(Math.round((options.size ?? 640) * 1.4), 160, 1800), height = Math.round(width * 0.58);
@@ -214,7 +212,7 @@ function obliqueView(land: BakedLand, options: LandViewOptions): LandPictureOut 
             const py = Math.round(base - (v + span / 2) * scale * depthPx - (y - floor) * scale * heightPx * Math.min(exaggerate, 2.5));
             if (py >= horizon[px]!) continue;
             const c = colourAt(land, 'relief', read, x, z, light, exaggerate);
-            // Further off is paler: the air between, which is what gives a far valley its distance.
+            // Aerial perspective: further off is paler.
             const haze = clamp((v + span / 2) / span, 0, 1) * 0.35;
             for (let q = Math.max(py, 0); q < horizon[px]!; q++) {
                 const o = (q * width + px) * 4;
@@ -254,7 +252,7 @@ export interface LandProfile {
     samples: { distance: number; x: number; z: number; height: number; degrees: number }[];
 }
 
-/** The ground along a line: its heights, and how steep each stretch is to someone walking the line. */
+/** The ground along a line: heights and the slope along the line at each sample. */
 export function landProfile(land: BakedLand, line: readonly Point2[], count = 240): LandProfile {
     if (line.length < 2) throw new Error('a profile runs along at least two [x, z] points');
     const read = sampler(land);
@@ -293,7 +291,7 @@ export function renderLandProfile(profile: LandProfile, sea: number | null, widt
     const rgba = new Uint8Array(width * height * 4);
     for (let i = 0; i < width * height; i++) { rgba[i * 4] = 246; rgba[i * 4 + 1] = 246; rgba[i * 4 + 2] = 244; rgba[i * 4 + 3] = 255; }
     const pad = 14, lo = Math.min(profile.min, sea ?? profile.min), span = Math.max(profile.max - lo, 1e-6);
-    // True to scale when the rise fits the picture; stretched up to fill it when the line is long and the country low.
+    // True to scale when the rise fits; otherwise stretched vertically.
     const sx = (width - pad * 2) / Math.max(profile.length, 1e-6), sy = Math.min(Math.max(sx, (height - pad * 2) / span * 0.25), (height - pad * 2) / span);
     const yOf = (h: number): number => height - pad - (h - lo) * sy;
     const set = (x: number, y: number, c: Rgb): void => { if (x < 0 || y < 0 || x >= width || y >= height) return; const o = (Math.floor(y) * width + Math.floor(x)) * 4; rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; };
@@ -318,22 +316,22 @@ export interface LandProbe {
     /** Above the sea by this much (negative under it), when the land has a sea. */
     aboveSea?: number;
     layers?: Record<string, number>;
-    /** How much water gathers there and how much of the sky is hidden from it, each 0 to 1: what a `where` reads by `wetter` and `shaded`. */
+    /** The values a `where` reads by `wetter` and `shaded`, 0 to 1. */
     water?: number;
     shaded?: number;
-    /** What the land's erosion did there, each 0 to 1: what a `where` reads by `eroded` and `deposited`. Only when it has erosion steps. */
+    /** The values `eroded` and `deposited` read, 0 to 1; only with erosion steps. */
     eroded?: number;
     deposited?: number;
-    /** How covered in snow it is, 0 to 1: what a `where` reads by `snowy`. Only when it has a `snow` step. */
+    /** The value `snowy` reads, 0 to 1; only with a `snow` step. */
     snowy?: number;
-    /** How far the nearest water's edge, road's edge, lake's shore and coast are (negative inside it; the coast positive inland). */
+    /** Distances to the nearest river edge, road edge, lake shore and coast (negative inside; coast positive inland). */
     river?: number;
     road?: number;
     lake?: number;
     coast?: number;
 }
 
-/** What the land is at each of some places. */
+/** Probes the land at each point. */
 export function probeLand(land: BakedLand, points: readonly Point2[]): LandProbe[] {
     const read = sampler(land), cell = land.size[0] / (land.n - 1);
     return points.map(([x, z]) => {

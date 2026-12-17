@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What a packed sprite sheet becomes: its sprites as images of their own, and a clip for each run of numbered names.
+ * @file    packedSheetImport.ts
+ * @brief   Takes a packed sprite sheet apart into one image per sprite and a clip per numbered run.
  *
- * TexturePacker, and the tools that write its JSON (Free Texture Packer, Aseprite's sheet export, Shoebox), describe one page:
- * where each sprite lies on it, whether it was turned to fit, and where it stood in the picture it was cut from. The engine
- * packs its own pages when it builds (cookAssets, atlasTrim.ts), from separate images, so a sheet comes in by being taken apart
- * again: each sprite is put back on a canvas of its source size, upright, and the build packs and cuts them its own way. A
- * sheet kept as a page would need every user of a sprite to know it may lie turned on its side.
- *
- * Pure: bytes in, bytes out. The files are importPackedSheetFile.ts's.
+ * Each sprite goes back on an upright canvas of its source size and the build packs pages its own way, so no user of a
+ * sprite has to know it may lie turned on its side. Pure: bytes in, bytes out.
  */
 import { PNG } from 'pngjs';
 import type { AnimClipAssetData, AnimClipFrameData } from 'esengine';
@@ -66,7 +62,7 @@ export function isPackedSheetHead(head: string, fileName = '.json'): boolean {
     return lower.endsWith('.json') && SHEET_HEAD.test(head);
 }
 
-/** Read a sheet description, the keyed form and the list form alike. Throws on a file that is not one. */
+/** Reads the keyed form and the list form alike. Throws on a file that is not a sheet. */
 export function parsePackedSheet(text: string): PackedSheet {
     let doc: unknown;
     try { doc = JSON.parse(text.replace(/^﻿/, '')); } catch { throw new Error('The sprite sheet description is not valid JSON.'); }
@@ -241,7 +237,7 @@ export function settleSheet(sheet: PackedSheet, pageHeight: number): PackedSheet
     return { ...sheet, fromBottom: false, sprites: sheet.sprites.map(sprite => ({ ...sprite, frame: { ...sprite.frame, y: pageHeight - (-1 - sprite.frame.y) - sprite.frame.h } })) };
 }
 
-/** The extensions a packed sheet's description goes by, besides `.json`. */
+/** Besides `.json`. */
 export const PACKED_SHEET_EXTENSIONS = ['.json', '.plist', '.tpsheet'] as const;
 
 /**

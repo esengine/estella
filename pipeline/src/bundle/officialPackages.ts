@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The official runtime packages (`estella-plugin-*`) resolve to the copy
- *        the editor ships, for every bundle a project's scripts go into.
+ * @file    officialPackages.ts
+ * @brief   Resolves the official `estella-plugin-*` packages to the copy the editor ships.
  *
- * They are not on any registry: the editor carries `plugins/` beside itself, so
- * `import … from 'estella-plugin-minigame-services'` has to be answered here or
- * nowhere. A copy the project installed into its own node_modules still wins —
- * that is a choice someone made, and the built-in one is only the default.
+ * They are on no registry. A copy the project installed into its own node_modules still wins.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -19,12 +16,10 @@ const OFFICIAL = /^(estella-plugin-[^/]+)(\/.+)?$/;
 export interface OfficialPackage {
   /** The package's directory under the shipped `plugins/`. */
   readonly dir: string;
-  /** Export subpath ('.', './open-data') → absolute entry file. Empty for an
-   *  editor-only plugin, which a game has nothing to import from. */
+  /** Export subpath ('.', './open-data') -> absolute entry file. Empty for an editor-only plugin. */
   readonly exports: ReadonlyMap<string, string>;
 }
 
-/** Package name → package. */
 export type OfficialPackages = ReadonlyMap<string, OfficialPackage>;
 
 const cache = new Map<string, OfficialPackages>();
@@ -53,8 +48,6 @@ export function readOfficialPackages(packagesDir: string): OfficialPackages {
   return out;
 }
 
-/** esbuild plugin: `estella-plugin-*` from the project's node_modules if it has
- *  one, otherwise from `packagesDir`. */
 export function officialPackagesPlugin(packagesDir: string): Plugin {
   return {
     name: 'estella-official-packages',

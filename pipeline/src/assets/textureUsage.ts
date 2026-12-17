@@ -4,14 +4,8 @@
  * @file    textureUsage.ts
  * @brief   Mesh texture uses that determine compression, streaming and atlas eligibility.
  *
- * @details A texture on a mesh is sampled in full wherever the mesh is seen, and
- *          its decoded size is its cost in video memory; a sprite or UI image is
- *          usually flat art whose PNG is a fraction of a KTX2. So Auto compresses
- *          the first and ships the second as its file.
- *
- *          The whole project is read, not what one build reaches: the editor and
- *          every build resolve Auto the same way, so what the editor shows is what
- *          ships whichever scenes a build starts from.
+ * Auto compresses a mesh texture (its decoded size is its video memory cost) and ships a sprite or UI image as its
+ * file. The whole project is read, not what one build reaches, so the editor and every build resolve Auto alike.
  */
 import path from 'node:path';
 import type { AssetEntry } from './assetDb';
@@ -41,9 +35,8 @@ interface MaterialBindings {
 }
 
 /**
- * The uuids of the textures drawn by meshes and grooms in scenes and prefabs,
- * and by a generated world's plants, directly or through their materials. @p read supplies a document's text (the project file
- * by default).
+ * The textures drawn by meshes and grooms in scenes and prefabs, and by a generated world's plants, directly or through
+ * their materials. @p read supplies a document's text (the project file by default).
  */
 export async function texturesDrawnIn3D(
   root: string,
@@ -114,8 +107,8 @@ export async function meshTextureRoles(
     });
   }), SCAN_IO_CONCURRENCY);
 
-  // A generated world's plants are drawn on meshes too, though no scene names their pictures: their parts name a material and a texture
-  // in the world's rules. (A terrain layer's pictures are not: the ground reads their pixels to pack its layer arrays, and they ship whole.)
+  // No scene names a generated world's plant pictures; the world's rules do. Terrain layer pictures are not mesh
+  // textures: the ground reads their pixels to pack its layer arrays, and they ship whole.
   const rules = entries.filter((e) => e.type === 'world-rules');
   await runWithConcurrency(rules.map(doc => async () => {
     let document: unknown;

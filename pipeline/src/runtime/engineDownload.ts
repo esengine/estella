@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  engineDownload.ts — how far the engine binary's download has got, as
- *        the boot bar reports it.
+ * @file    engineDownload.ts
+ * @brief   The engine binary's download progress, for the boot bar.
  */
 
 /**
- * The bytes a download will count, or 0 when nothing honest can be said. The
- * stream yields decompressed bytes, so a compressing host's Content-Length is no
- * denominator (the bar ended its stage a third of the way through). The size the
- * export recorded is the answer when it is given.
+ * The bytes a download will count, or 0 when unknown. The stream yields decompressed bytes, so a compressing host's
+ * Content-Length is no denominator; the size the export recorded is preferred.
  */
 export function engineDownloadTotal(headers: Headers, engineBytes: number | undefined): number {
   if (engineBytes && engineBytes > 0) return engineBytes;
@@ -18,7 +16,7 @@ export function engineDownloadTotal(headers: Headers, engineBytes: number | unde
   return Number(headers.get('content-length') ?? 0);
 }
 
-/** The same bytes, with the fraction that has passed announced as they do. */
+/** The same bytes, reporting the fraction passed as they flow. */
 export function countedStream(
   body: ReadableStream<Uint8Array>, total: number, onFraction: (fraction: number) => void,
 ): ReadableStream<Uint8Array> {

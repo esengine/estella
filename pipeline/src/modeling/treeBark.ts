@@ -4,13 +4,9 @@
  * @file    treeBark.ts
  * @brief   Lays a tree's bark over wood that was skinned as one body.
  *
- * @details A tree grown by `shape` has no rings to lay bark by: its trunk and limbs are one skin drawn round their chains, and its
- *          faces lie as the skin's grid left them. Bark laid face by face over that shows the grid twice: where a limb leaves the
- *          trunk, as a stair of faces between one limb's bark and the other's, and where the band the bark is read from comes round
- *          again, as a row of faces drawn out across its edge. So the skin is cut first, along the line where one limb's surface
- *          gives way to another's and along every place the band starts again, and then each piece lies whole on one limb and
- *          inside one crossing of the band. What is cut is shared: a face beside a cut one takes the same new corners on the edge
- *          between them, so the skin stays closed.
+ * Bark laid face by face over the skin's grid shows the grid where a limb leaves the trunk and where the bark band comes round
+ * again. So the skin is first cut where one limb's surface gives way to another's and wherever the band restarts, and each piece
+ * then lies on one limb inside one crossing of the band. Cut corners are shared with neighbours, so the skin stays closed.
  */
 import type { OrganicPart } from './organic';
 import type { Face, PolyMesh, Vec3 } from './polyMesh';

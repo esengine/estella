@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** @file  triangleTree.ts — rays against a surface: what a bake reads a dense model through, and what keeps hair out of a head. */
+/**
+ * @file  triangleTree.ts
+ * @brief Rays against a surface: what a bake reads a dense model through, and what keeps hair out of a head.
+ */
 import { triangulateFace } from './triangulate';
 import type { PolyMesh } from './polyMesh';
 

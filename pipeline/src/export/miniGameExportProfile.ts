@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Per-vendor mini-game export profile.
- *
- * The export pipeline (exportMiniGame.ts) is shared by every mini-game vendor
- * (WeChat, Douyin, …): cook → manifest → scene transform → side-module scan →
- * bundle → emit config/entry → copy runtime. Only the vendor-specific emission
- * (config files, entry template) and the packaging suffix policy vary, and those
- * live here as DATA + two small emit hooks.
- *
- * Adding a vendor = one profile object, not a fork of the pipeline.
+ * @file    miniGameExportProfile.ts
+ * @brief   Per-vendor mini-game export profiles: data plus config/entry emitters for the shared pipeline.
  */
 import { QUICKGAME_MODULE_BUILD_TARGET } from '../bundle/sideModuleScan';
 import { hasMiniGameFeature } from '../project/miniGameFeatures';
@@ -22,68 +15,53 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
- * A mini-game vendor's id. Open on purpose: the value is identity — the cook's
- * per-platform Import Settings key, the export result's `platform`, diagnostics
- * — and nothing in the pipeline branches on it, so a vendor the editor does not
- * ship can still be exported by handing {@link exportMiniGame} a profile.
- * Mirrors the SDK's `MiniGameVendor` (sdk/src/platform/minigame/api.ts).
+ * Open on purpose: the pipeline never branches on the id, so a vendor the editor
+ * does not ship exports through its own profile. Mirrors the SDK's `MiniGameVendor`
+ * (sdk/src/platform/minigame/api.ts).
  */
 export type MiniGameVendor = 'wechat' | 'douyin' | 'kuaishou' | 'bilibili' | 'quickgame' | 'alipay' | 'huawei' | 'openpaas' | (string & {});
 
-/** Vendor-neutral facts the pipeline computes, handed to the config emitter. */
+/** Vendor-neutral facts handed to the config emitter. */
 export interface MiniGameConfigContext {
     title: string;
     appid: string;
-    /** The project's version, for a host whose config asks for one. */
     version: string;
     /** The build ordinal a host compares to tell a newer package from an older one. */
     versionCode: number;
-    /** The project's app icon (packaging.icon), or null when it has none. */
+    /** packaging.icon, or null when the project has none. */
     icon: Uint8Array | null;
     orientation: 'portrait' | 'landscape';
     /** Lazy groups present in the cook, as vendor subpackage roots. */
     subPackages: ReadonlyArray<{ name: string; root: string }>;
     /** Custom suffixes the cook staged that need an explicit packer include rule. */
     includeSuffixes: string[];
-    /** Whether this export actually bundled an open data context. Declaring one
-     *  that is not there fails the host's compile, so the config names the
-     *  directory only when the directory exists. */
+    /** Declaring an open data context that was not bundled fails the host's compile. */
     hasOpenData: boolean;
-    /** Where it was bundled — {@link OPEN_DATA_DIR}, handed in rather than read
-     *  from a constant so a project-authored profile emits the same name the
-     *  pipeline actually wrote to. */
+    /** Handed in so a project-authored profile names the directory the pipeline wrote. */
     openDataRoot: string;
-    /** A development build that dials the editor: the host has to let a socket reach
-     *  an address no domain list names. */
+    /** A development build that dials the editor, so the host must allow a socket to an unlisted address. */
     debugChannel?: boolean;
-    /** The directory this export wrote the job workers' file under, for a host whose config must name it; absent when it wrote none. */
+    /** Where the job workers' file was written, for a host whose config names it; absent when none. */
     workersDir?: string;
 }
 
 /**
- * The directory an open data context is authored in and bundled to.
- *
- * A family constant, not vendor data: the hosts that have this capability let
- * the game pick the name, so the only thing a vendor could contribute is a
- * different arbitrary string. It is the same on both sides — `<project>/open-data/`
- * in, `<package>/open-data/` out — so there is one name to know.
+ * A family constant: hosts with an open data context let the game pick the name.
+ * It is the same in the project and in the package.
  */
 export { OPEN_DATA_DIR } from '../bundle/buildOpenData';
 
 /**
- * The engine build EVERY mini-game host takes, and the `build -t` that makes it:
- * these runtimes load JS through `require`, and the browser artifact is an ES
- * module. The filename says WeChat only because WeChat came first — the glue
- * names no vendor API, so `wx` and `tt` run the same bytes.
+ * The CommonJS engine build every mini-game host takes (these runtimes load JS
+ * through `require`), and the `build -t` that makes it. The glue names no vendor
+ * API despite the filename, so `wx` and `tt` run the same bytes.
  */
 export const MINIGAME_ENGINE_GLUE: readonly string[] = ['esengine.wxgame.js', 'esengine.js'];
 export const MINIGAME_ENGINE_BUILD = 'wechat';
 
 /**
- * Whether this glue is the ES module build, which no mini-game host can load.
- *
- * Read off the artifact, not the filename — the filename is what was wrong.
- * Emscripten emits `export default` in an ESM build and never in a CommonJS one.
+ * Whether this glue is the ES module build, which no mini-game host can load. Read
+ * off the artifact, not the filename: Emscripten emits `export default` only in ESM.
  */
 export function isEsModule(glue: string): boolean {
     return /\bexport\s+default\b/.test(glue);
@@ -91,47 +69,37 @@ export function isEsModule(glue: string): boolean {
 
 /** What a vendor that ships a single file is handed to make it. */
 export interface MiniGamePackContext {
-    /** The finished package directory. */
     outDir: string;
     /** The vendor's id for the game (for a quick game, its package name). */
     appid: string;
-    /** The project's own signing key; absent ⇒ the build is signed for debugging. */
+    /** Absent: the build is signed with the debug key. */
     releaseKey?: RpkSigningKey;
 }
 
-/** Vendor-neutral facts the pipeline computes, handed to the entry emitter. */
+/** Vendor-neutral facts handed to the entry emitter. */
 export interface MiniGameEntryContext {
     /** Optional modules the shipped scenes need (physics/spine/basis/videodec). */
     sideModules: ReadonlyArray<{ id: string; file: string }>;
-    /** The engine glue filename staged into wasm/ (esengine.wxgame.js | esengine.js). */
     engineGlueFile: string;
-    /** Package-relative directory those artifacts landed in, decided by the
-     *  export's runtime layout. The entry asks for them WHERE THEY ARE. */
+    /** Package-relative directory the runtime artifacts landed in. */
     runtimeDir: string;
-    /** The host's API global (`wx` / `tt`), from the profile; null when the
-     *  vendor did not say, in which case nothing is subpackaged. */
+    /** Null when the vendor did not say, in which case nothing is subpackaged. */
     hostGlobal: string | null;
-    /** The 分包 holding the engine binary, when it is in one: the entry has to
-     *  ask the host for it before booting, since the file is not in the package
-     *  until then. Null when the binary ships in the main package. */
+    /** The 分包 holding the engine binary, which the entry loads before booting; null when it is in the main package. */
     engineSubpackage: string | null;
-    /** Where the script bundle is, package-relative. Absent: beside the entry. Inside the engine's 分包, that 分包's own
-     *  entry has handed it over under GAME_BUNDLE_GLOBAL by the time the load succeeds. */
+    /** Package-relative; absent means beside the entry. Inside the engine's 分包, that 分包's
+     *  entry has left it under GAME_BUNDLE_GLOBAL by the time the load succeeds. */
     bundlePath?: string;
-    /** The project's loading line, shown by the host's indicator from the entry's first notice. */
+    /** Shown by the host's loading indicator from the entry's first notice. */
     loadingText?: string;
-    /** The project's own start screen, from `miniGameBootScript`: the entry shows no notice of its own. */
+    /** The project's own start screen (`miniGameBootScript`); the entry then shows no notice of its own. */
     bootScript?: string;
 }
 
 /** The global a 分包's entry leaves the script bundle under, for the game's entry to boot. */
 export const GAME_BUNDLE_GLOBAL = '__estellaGameBundle';
 
-/**
- * The generated mini-game entry: require the engine glue + each side module,
- * then boot the bundle. CommonJS is the family default; profiles with a
- * global-script loader provide an explicit export bridge.
- */
+/** The generated entry: load the engine glue and each side module, then boot the bundle. */
 export function defaultMiniGameEntry(ctx: MiniGameEntryContext, load = 'require'): string {
     const requires = ctx.sideModules
         .map((m) => `  ${JSON.stringify(m.id)}: asFactory(${load}('./${ctx.runtimeDir}/${m.file}.js')),`)
@@ -141,7 +109,7 @@ export function defaultMiniGameEntry(ctx: MiniGameEntryContext, load = 'require'
         ? `  try { ${ctx.hostGlobal}.hideLoading && ${ctx.hostGlobal}.hideLoading(); } catch (e) {}\n`
         : '';
     const bundlePath = ctx.bundlePath ?? 'game-bundle.js';
-    // A bundle in a 分包 was run by that 分包's entry. A host that loads a 分包 without running its entry is asked for the file.
+    // A bundle in a 分包 was run by that 分包's entry; a host that skips the entry is asked for the file.
     const bundleAt = bundlePath === 'game-bundle.js'
         ? `${load}('./game-bundle.js')`
         : `(typeof GameGlobal !== 'undefined' ? GameGlobal : globalThis).${GAME_BUNDLE_GLOBAL} || ${load}('./${bundlePath}')`;
@@ -155,9 +123,8 @@ Promise.resolve(bundle.boot(engineFactory, sideModuleFactories)).catch(function 
 ${hideNotice}  console.error('[estella] the game did not start: ' + ((e && (e.stack || e.message)) || e));
 });`;
     if (!ctx.engineSubpackage) {
-        // Before the bundle is REQUIRED: the runtime's own indicator cannot
-        // cover a wait that ends when the runtime arrives. Guarded, like every
-        // other call to it — an indicator must not take a boot down.
+        // Shown before the bundle loads, since the runtime's indicator cannot cover
+        // that wait; guarded so an indicator never takes a boot down.
         const notice = own ? own : ctx.hostGlobal
             ? `try { ${ctx.hostGlobal}.showLoading && ${ctx.hostGlobal}.showLoading({ title: ${JSON.stringify(`${ctx.loadingText ? `${ctx.loadingText} ` : ''}0%`)}, mask: true }); } catch (e) {}\n`
             : '';
@@ -211,10 +178,10 @@ if (__task && __task.onProgressUpdate) {
 `;
 }
 
-/** For script loaders that execute JS but do not promise CommonJS return
- * values. SUD's client-api/require.html resolves paths from the game entry.
- * All emitted requires are package-root paths; exports are captured explicitly.
- * A genuine CommonJS loader can still return its own module exports.
+/**
+ * For script loaders that run JS without promising CommonJS return values (SUD
+ * resolves paths from the game entry): exports are captured explicitly, and a
+ * genuine CommonJS loader can still return its own.
  */
 export function scriptMiniGameEntry(ctx: MiniGameEntryContext): string {
     return `(function () {
@@ -241,126 +208,87 @@ ${defaultMiniGameEntry(ctx, '__load')}
 }
 
 export interface MiniGameExportProfile {
-    /** Vendor identity — the export result's `platform` + diagnostics. */
     readonly id: MiniGameVendor;
     /** Root script the vendor runs; most hosts use game.js, OpenPaaS uses main.js. */
     readonly entryFile?: string;
-    /** SDK dist entry the bundle aliases `esengine` to (index.wechat.js). */
+    /** SDK dist entry the bundle aliases `esengine` to. */
     readonly sdkEntryFile: string;
     /**
-     * The same entry with no optional subsystems, when the vendor's SDK build has
-     * one. An export that knows which subsystems its content uses takes this and
-     * imports those back, so the package carries no others. Absent = always the
-     * whole entry.
+     * The same entry with no optional subsystems. An export that knows which
+     * subsystems its content uses imports those back. Absent: always the whole entry.
      */
     readonly sdkLeanEntryFile?: string;
-    /** Runtime bootstrap fn imported from 'esengine' in the generated boot. */
+    /** Runtime bootstrap function imported from 'esengine' in the generated boot. */
     readonly runtimeInit: string;
     /**
-     * An SDK export the generated entry CALLS before `runtimeInit` to install
-     * the platform. A vendor whose SDK entry installs it as a module side
-     * effect has no answer here that survives a bundler: the WeChat package
-     * booted to "Platform not initialized" for exactly that reason.
+     * An SDK export the entry calls before `runtimeInit` to install the platform.
+     * Installing it as a module side effect does not survive a bundler.
      */
     readonly platformInit?: string;
-    /** Engine glue filenames to look for in wasmDir, in preference order. */
+    /** In preference order. */
     readonly engineGlueCandidates: readonly string[];
-    /** esbuild target for the game bundle + glue down-level (real-device syntax floor). */
+    /** esbuild target for the game bundle and glue (the real-device syntax floor). */
     readonly esTarget: 'es2016' | 'es2017' | 'es2019' | 'es2020';
-    /** Build-target name woven into "runtime not found" errors (`build -t <hint>`). */
+    /** Build target named in "runtime not found" errors (`build -t <hint>`). */
     readonly wasmBuildHint: string;
     /** Build target for each optional module in this profile's runtime directory. */
     readonly sideModuleBuildTargets: Readonly<Record<string, string>>;
     /** Extensions the packer handles natively (no packOptions.include needed). */
     readonly nativeSuffixes: ReadonlySet<string>;
     /**
-     * Every extension this host's packer will UPLOAD; anything staged outside it
-     * ships as `<name>.<ext>.bin` (`unwrapRestagedPath` reads through that).
-     * Null ⇒ no published list, so the package is staged exactly as cooked.
-     * A list, not the known failures: an upload rule refuses where nobody looks.
+     * Every extension the host's packer uploads; anything else ships as
+     * `<name>.<ext>.bin` (`unwrapRestagedPath` reads through that). Null: no
+     * published list, so the package is staged as cooked.
      */
     readonly packerSuffixes: ReadonlySet<string> | null;
-    /**
-     * The global this host exposes its API on: `wx` for WeChat, `tt` for Douyin.
-     * Taking it from the profile keeps the shared entry free of any vendor's
-     * name; null means nothing can be subpackaged, there being nothing to ask.
-     */
+    /** The host's API global (`wx`, `tt`); null means nothing can be subpackaged. */
     readonly hostGlobal: string | null;
     /**
-     * Whether this vendor's loader takes a `.wasm.br` path — a CAPABILITY;
-     * spending the build time is `packaging.compressWasm`. WeChat's
-     * `WXWebAssembly.instantiate` accepts one from base library 2.14.0, a floor
-     * documented rather than probed: the loader cannot be asked.
+     * Whether the vendor's loader takes a `.wasm.br` path. A capability; whether to
+     * spend the build time is `packaging.compressWasm`.
      */
     readonly wasmBrotli: boolean;
     /**
-     * Whether the package carries the engine's job workers as a file (sdk/src/platform/minigame/workers.ts): the host starts a worker
-     * by path, and its config names the directory (`emitConfigFiles` gets `workersDir`). Absent: no workers, and the engine's jobs are
-     * done on the main thread in turns of the frame's budget. Only a vendor whose worker API a document or a device has settled says yes.
+     * Whether the package carries the engine's job workers as a file
+     * (sdk/src/platform/minigame/workers.ts) in the directory the config names. Absent:
+     * jobs run on the main thread within the frame budget.
      */
     readonly workers?: boolean;
-    /** Whether this host runs WeChat's EmscriptenGLX engine build (`platforms.wechat.emscriptenGLX`); absent: it does not. */
+    /** Whether this host runs WeChat's EmscriptenGLX engine build (`platforms.wechat.emscriptenGLX`). */
     readonly emscriptenGLX?: boolean;
-    /** Subpackage root prefix (files stage under `<subpackageDir>/<name>/`). */
+    /** Files stage under `<subpackageDir>/<name>/`. */
     readonly subpackageDir: string;
-    /**
-     * The entry script a subpackage root must carry, or absent when the vendor
-     * asks for none. WeChat refuses to compile a 分包 whose root has no
-     * `game.js` — a root full of assets and no entry is not a subpackage to it,
-     * and the message names the missing FILE rather than the rule.
-     */
+    /** The entry script a subpackage root must carry; absent when the vendor asks for none. */
     readonly subpackageEntry?: string;
 
     /**
-     * What this host refuses to accept — the main package cap, the all-in cap.
-     *
-     * Every mini-game host has these limits and each states them differently, so
-     * they are DATA like everything else here: a vendor the editor does not ship
-     * declares its own and the build dialog reports it exactly as it reports
-     * WeChat's. Built-in vendors leave this absent — their limits are the
-     * platform's rule, not the export's, and live in
-     * `src/project/sizeBudget.ts` where the settings UI can read them without
-     * loading an export profile.
+     * Limits a vendor the editor does not ship declares. Built-in vendors leave it
+     * absent; their limits live in `src/project/sizeBudget.ts` for the settings UI.
      */
     readonly sizeBudgets?: readonly SizeBudget[];
 
     /**
-     * Absolute path of a module whose DEFAULT EXPORT is the runtime
-     * `MiniGameProfile` — the host global plus any capability this vendor
-     * overrides (its own video decoder, audio backend, socket, wasm loader).
-     *
-     * A vendor has two halves: this file describes PACKAGING, and that module
-     * describes the RUNTIME. The built-in WeChat entry installs its own platform
-     * on import, so it needs none; a project platform boots through
-     * `esengine/minigame`, which deliberately installs nothing until the game
-     * names a host — so the generated entry installs this one before booting.
-     * Absent ⇒ the game is expected to install a platform itself.
+     * Absolute path of a module whose default export is the runtime `MiniGameProfile`.
+     * `esengine/minigame` installs no platform until the game names a host, so the
+     * generated entry installs this one first. Absent: the game installs a platform itself.
      */
     readonly runtimeProfileModule?: string;
 
     /**
-     * The same thing for a BUILT-IN vendor, whose profile module ships with the
-     * pipeline rather than living in a project: a name out of RUNTIME_HOSTS,
-     * resolved against the export's hostsDir. Declaring the path directly would
-     * be wrong in a packaged editor, which bundles those sources elsewhere.
+     * The same for a built-in vendor: a RUNTIME_HOSTS name resolved against the
+     * export's hostsDir, since a packaged editor bundles those sources elsewhere.
      */
     readonly runtimeProfileHost?: RuntimeHost;
 
-    /** Emit the vendor config files (game.json + project.config.json). */
     emitConfigFiles(ctx: MiniGameConfigContext): Array<{ file: string; content: string | Uint8Array }>;
-    /**
-     * Turn the finished directory into the one file the vendor takes, when it
-     * takes a file (a quick game's signed `.rpk`). Absent ⇒ the directory is the
-     * package, as a WeChat project is.
-     */
+    /** Turns the finished directory into the one file the vendor takes (a quick game's signed `.rpk`). */
     pack?(ctx: MiniGamePackContext): Promise<{ file: string; warnings: string[] }>;
-    /** Emit the MiniGame entry the host runs (game.js). */
     emitEntry(ctx: MiniGameEntryContext): string;
 }
 
-/** SUD's third-party-generated directory, consumed by PinK to build the .sp.
- * Game ID, version and orientation are configured at package time through
- * PinK or package-openpaas. No upload or review is performed here.
+/**
+ * SUD's third-party-generated directory, which PinK builds into the .sp. Game ID,
+ * version and orientation are set at package time in PinK or package-openpaas.
  */
 export const openpaasExportProfile: MiniGameExportProfile = {
     id: 'openpaas',
@@ -370,31 +298,24 @@ export const openpaasExportProfile: MiniGameExportProfile = {
     runtimeInit: 'initMiniGameRuntime',
     runtimeProfileHost: 'openpaasPlatformProfile',
     engineGlueCandidates: MINIGAME_ENGINE_GLUE,
-    // Assumed conservative syntax floor, not a certified SUD engine version:
-    // guide/runtime/js-supports.html requires cross-runtime down-leveling.
-    // A wrong floor fails compilation on the device; device acceptance is pending.
+    // An assumed conservative floor, not a certified SUD version: its docs require
+    // cross-runtime down-leveling. Device acceptance is pending.
     esTarget: 'es2016',
     wasmBuildHint: 'quickgame',
     hostGlobal: 'sud',
     sideModuleBuildTargets: {},
-    // Official web2sp emits JS + JSON. No include-suffix config is documented;
-    // this set only classifies generated scripts/config for the shared cook.
+    // Official web2sp emits JS + JSON; no include-suffix config is documented.
     nativeSuffixes: new Set(['.js', '.json']),
-    // No published upload whitelist: preserve staged filenames. The official
-    // packer takes a directory; platform upload acceptance remains unverified.
     packerSuffixes: null,
     // The documented instantiateFromFile path names .wasm, not .wasm.br.
-    // Brotli loading is not claimed until the native loader is verified.
     wasmBrotli: false,
-    // A plain third-party directory carries assets in its main package. PinK's
-    // subpackage manifest format has not been supplied, so do not invent one.
+    // PinK's subpackage manifest format is undocumented, so assets stay in the main package.
     subpackageDir: '',
     emitConfigFiles(ctx) {
         if (ctx.subPackages.length || ctx.hasOpenData) {
             throw new Error('OpenPaaS third-party export does not yet support subpackages or an open-data context');
         }
-        // Official web2sp 1.0.0 emits an empty manifest for a new SUD project.
-        // Platform/game fields are supplied later by the package builder.
+        // Official web2sp 1.0.0 emits an empty manifest; the package builder fills it.
         return [{ file: 'manifest.json', content: '{}\n' }, { file: 'OPENPAAS.txt', content:
             `Estella / SUD OpenPaaS development package\n`
             + `Project: ${ctx.title}\nOrientation: ${ctx.orientation}\n`
@@ -419,7 +340,6 @@ const WECHAT_PACKER_SUFFIXES: ReadonlySet<string> = new Set(`png jpg jpeg gif sv
 
 export const wechatExportProfile: MiniGameExportProfile = {
     id: 'wechat',
-    // The bundle aliases `esengine` → <sdkDir>/index.wechat.js (the wechat SDK build).
     sdkEntryFile: 'index.wechat.js',
     sdkLeanEntryFile: 'index.wechat.lean.js',
     runtimeInit: 'initWeChatRuntime',
@@ -428,23 +348,20 @@ export const wechatExportProfile: MiniGameExportProfile = {
     // Real-device WeChat rejects es2020 syntax (`??`, `?.`) even though devtools
     // accepts it; es2017 down-levels those while keeping async/await.
     esTarget: 'es2017',
-    // The family's mini-game engine without wasm SIMD (engineBuildFor): the phones'
-    // wasm interpreter fails the first call into a function with a SIMD opcode.
+    // The engine without wasm SIMD (engineBuildFor): the phones' wasm interpreter
+    // fails the first call into a function with a SIMD opcode.
     wasmBuildHint: 'quickgame',
     hostGlobal: 'wx',
     sideModuleBuildTargets: QUICKGAME_MODULE_BUILD_TARGET,
-    // Script + config WeChat's packer compiles itself; every OTHER staged custom
-    // extension needs a packOptions.include rule (fs reads are otherwise denied).
+    // Every other staged custom extension needs a packOptions.include rule, or fs reads are denied.
     nativeSuffixes: new Set(['.js', '.json']),
-    // developers.weixin.qq.com/minigame/dev/guide/base-ability/code-package.html,
-    // "文件类型": only these may be uploaded.
+    // developers.weixin.qq.com/minigame/dev/guide/base-ability/code-package.html, "文件类型".
     packerSuffixes: WECHAT_PACKER_SUFFIXES,
     // developers.weixin.qq.com/minigame/dev/framework/performance/wasm.html:
-    // `WXWebAssembly.instantiate(path)` takes 「.wasm 和 .wasm.br」 from base library
-    // 2.14.0 — and a package whose engine is one, in a subpackage, plays in devtools.
+    // `WXWebAssembly.instantiate(path)` takes 「.wasm 和 .wasm.br」 from base library 2.14.0.
     wasmBrotli: hasMiniGameFeature('wechat', 'compressWasm'),
-    // developers.weixin.qq.com/minigame/dev/api/worker/wx.createWorker.html: one worker, started by path from the directory game.json's
-    // `workers` names; a message may be any data from base library 2.20.2 (Worker.postMessage.html), checked at runtime.
+    // developers.weixin.qq.com/minigame/dev/api/worker/wx.createWorker.html: one worker, started by
+    // path from the directory game.json's `workers` names; any message data from base library 2.20.2.
     workers: hasMiniGameFeature('wechat', 'workers'),
     emscriptenGLX: hasMiniGameFeature('wechat', 'emscriptenGLX'),
     subpackageDir: 'subpackages',
@@ -455,18 +372,13 @@ export const wechatExportProfile: MiniGameExportProfile = {
             deviceOrientation: ctx.orientation,
             showStatusBar: false,
         };
-        // 开放数据域: named ONLY when this export bundled one. WeChat compiles
-        // the directory the key points at, so declaring an absent context is a
-        // build failure rather than a feature nobody uses.
         if (ctx.hasOpenData) {
             gameCfg.openDataContext = ctx.openDataRoot;
         }
-        // The engine's job workers: WeChat starts a worker only from the directory this names.
         if (ctx.workersDir) {
             gameCfg.workers = ctx.workersDir;
         }
-        // WeChat 分包: each lazy group is a subpackage rooted at subpackages/<name>/.
-        // The game calls Assets.loadGroup(name) → wx.loadSubpackage at runtime.
+        // Assets.loadGroup(name) calls wx.loadSubpackage at runtime.
         if (ctx.subPackages.length > 0) {
             gameCfg.subPackages = ctx.subPackages.map((s) => ({ name: s.name, root: s.root }));
         }
@@ -474,13 +386,11 @@ export const wechatExportProfile: MiniGameExportProfile = {
         const projectCfg: Record<string, unknown> = {
             miniprogramRoot: './',
             projectname: ctx.title,
-            appid: ctx.appid, // set in Project Settings → Packaging → WeChat (else fill in devtools)
-            // bigPackageSizeSupport: devtools preview of a >4MB main package (upload
-            // still enforces the limit — move heavy content to subpackages/ to ship).
+            appid: ctx.appid,
+            // bigPackageSizeSupport lets devtools preview a >4MB main package; upload still enforces the limit.
             setting: {
                 es6: false, minified: false, bigPackageSizeSupport: true,
-                // DevTools refuses a socket to an unlisted address ("url not in domain
-                // list"), and the editor is one: a LAN IP no console can register.
+                // DevTools refuses a socket to an unlisted address, and the editor is a LAN IP.
                 ...(ctx.debugChannel ? { urlCheck: false } : {}),
             },
             compileType: 'game',
@@ -503,13 +413,7 @@ export const wechatExportProfile: MiniGameExportProfile = {
 // =============================================================================
 
 /**
- * Douyin (抖音) as a packaging profile. No SDK entry of its own — it goes through
- * the door a project vendor uses, `runtimeProfileHost`. A packer whitelist,
- * `.wasm.br` and a host wasm loader stay off until a device settles them:
- * claiming one early builds clean and fails at upload or at boot.
- */
-/**
- * Douyin's published code-package suffix list, the "文件类型" table of
+ * The "文件类型" table of
  * developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/bytedance-mini-game
  * (「只能上传以下列表中的文件」), plus the script the tool compiles itself.
  */
@@ -518,32 +422,27 @@ const DOUYIN_PACKER_SUFFIXES: ReadonlySet<string> = new Set(`js png jpg jpeg gif
     txt zip tt map silk dbbin dbmv etc lmat lm ls lh lani lav lsani ltc xml pkm scene csv prefab mesh astc wasm br heic ico cur
     dat dds glb gltf ktx lmani lml skel`.split(/\s+/).filter(Boolean));
 
+/** Douyin (抖音) has no SDK entry of its own; it boots through `runtimeProfileHost`, as a project vendor does. */
 export const douyinExportProfile: MiniGameExportProfile = {
     id: 'douyin',
     sdkEntryFile: 'index.minigame.js',
     sdkLeanEntryFile: 'index.minigame.lean.js',
     runtimeInit: 'initMiniGameRuntime',
     runtimeProfileHost: 'douyinPlatformProfile',
-    // The family's mini-game engine without wasm SIMD (engineBuildFor): Douyin's iOS
-    // host refuses a SIMD opcode, and one package runs on both phones.
     engineGlueCandidates: MINIGAME_ENGINE_GLUE,
-    // Same floor as WeChat until a device says otherwise — down-levelling costs
-    // nothing and a syntax error on a phone costs a release.
+    // WeChat's floor until a device says otherwise: a syntax error on a phone costs a release.
     esTarget: 'es2017',
+    // The engine without wasm SIMD (engineBuildFor): Douyin's iOS host refuses a
+    // SIMD opcode, and one package runs on both phones.
     wasmBuildHint: 'quickgame',
     hostGlobal: 'tt',
     sideModuleBuildTargets: QUICKGAME_MODULE_BUILD_TARGET,
-    // Assumed to match WeChat, not read from a Douyin doc: script and config are
-    // what a mini-game packer compiles itself everywhere this checkout has looked.
-    // Wrong here means a staged file the runtime cannot read, on a device.
+    // Assumed to match WeChat, not read from a Douyin doc.
     nativeSuffixes: new Set(['.js', '.json']),
-    // Douyin's developer tool uploads only the suffixes it lists, and leaves the
-    // rest out without a word: `.esprefab`, `.esmaterial`, `.esmesh` read back as
-    // "File not found" in a preview. Everything outside the list ships as
-    // `<name>.<ext>.bin`, which the runtime reads through.
+    // The developer tool silently leaves out unlisted suffixes (`.esprefab` read back
+    // as "File not found" in a preview).
     packerSuffixes: DOUYIN_PACKER_SUFFIXES,
-    // TTWebAssembly takes the `.wasm.br` path (miniGameFeatures); the runtime's
-    // Douyin profile instantiates through it.
+    // TTWebAssembly takes the `.wasm.br` path; the runtime's Douyin profile instantiates through it.
     wasmBrotli: hasMiniGameFeature('douyin', 'compressWasm'),
     workers: hasMiniGameFeature('douyin', 'workers'),
     subpackageDir: 'subpackages',
@@ -563,9 +462,8 @@ export const douyinExportProfile: MiniGameExportProfile = {
             appid: ctx.appid,
             compileType: 'game',
         };
-        // `project.config.json`, the same name WeChat uses: the vendor's own CLI
-        // (tt-minigame-ide-cli) and its adaptation doc both name that file,
-        // and nothing published names `project.tt.json`.
+        // tt-minigame-ide-cli and the adaptation doc name `project.config.json`;
+        // nothing published names `project.tt.json`.
         return [
             { file: 'game.json', content: JSON.stringify(gameCfg, null, 2) + '\n' },
             { file: 'project.config.json', content: JSON.stringify(projectCfg, null, 2) + '\n' },
@@ -591,16 +489,14 @@ export const kuaishouExportProfile: MiniGameExportProfile = {
     runtimeInit: 'initMiniGameRuntime',
     runtimeProfileHost: 'kuaishouPlatformProfile',
     engineGlueCandidates: MINIGAME_ENGINE_GLUE,
-    // WeChat's floor, unconfirmed here: down-levelling costs nothing and a syntax
-    // error on a phone costs a release.
+    // WeChat's floor, unconfirmed here.
     esTarget: 'es2017',
     wasmBuildHint: MINIGAME_ENGINE_BUILD,
     hostGlobal: 'ks',
     sideModuleBuildTargets: {},
-    // Assumed to match WeChat and Douyin, not read from a Kuaishou doc; a wrong
-    // guess is a staged file the runtime cannot read, on a device.
+    // Assumed to match WeChat and Douyin, not read from a Kuaishou doc.
     nativeSuffixes: new Set(['.js', '.json']),
-    // No published upload whitelist, so nothing is restaged — see Douyin's note.
+    // No published upload whitelist, so nothing is restaged.
     packerSuffixes: null,
     // The docs show `.wasm.br` only as another engine's converter output; not claimed
     // for an engine that loads its own binary.
@@ -625,8 +521,7 @@ export const kuaishouExportProfile: MiniGameExportProfile = {
 // Bilibili profile
 // =============================================================================
 
-/** The upload whitelist, from the page's own `whiteList` array
- *  (miniapp.bilibili.com/small-game-doc/framework/structure). */
+/** From the `whiteList` array of miniapp.bilibili.com/small-game-doc/framework/structure. */
 const BILIBILI_PACKER_SUFFIXES: ReadonlySet<string> = new Set(`png jpg jpeg gif svg js json cer obj dae fbx mtl stl 3ds mp3 pvr wav plist ttf fnt gz ccz m4a
     mp4 bmp atlas swf ani part proto bin sk mipmaps txt zip ogg silk dbbin dbmv etc lmat lm ls lh
     lani lav lsani ltc csv scene prefab lml lmani ktx dds xml wasm exml xtt fui webp`.split(/\s+/).filter(Boolean));
@@ -652,7 +547,7 @@ export const bilibiliExportProfile: MiniGameExportProfile = {
     sideModuleBuildTargets: {},
     // 「*.json、game.json 会经过编译」 — and `require` takes no .json at all.
     nativeSuffixes: new Set(['.js', '.json']),
-    // miniapp.bilibili.com/small-game-doc/framework/structure, 「只有后缀名在白名单内的文件可以被上传」.
+    // 「只有后缀名在白名单内的文件可以被上传」.
     packerSuffixes: BILIBILI_PACKER_SUFFIXES,
     // 「平台暂不支持Wasm Brotli压缩」 (the Cocos build note).
     wasmBrotli: hasMiniGameFeature('bilibili', 'compressWasm'),
@@ -689,17 +584,14 @@ export const bilibiliExportProfile: MiniGameExportProfile = {
 
 const QUICKGAME_ICON = 'icon.png';
 
-/** The host evaluates a required file at global scope with no CommonJS wrapper
- *  (a package that relied on one died on `module is not defined`), so each load
- *  gets a fresh module/exports on the global and hands back module.exports. */
+/** The host evaluates a required file at global scope with no CommonJS wrapper, so
+ *  each load gets a fresh module/exports on the global and returns module.exports. */
 const COMMONJS_SHIM = 'var __load = function (p) { var m = { exports: {} }; globalThis.module = m; '
     + 'globalThis.exports = m.exports; require(p); return m.exports; };\n';
 
 /**
  * The alliance's unified package (gamedoc.quickapp.cn, 1300): `manifest.json` +
- * `game.js` + an icon, signed into `<package>.rpk`. The name must end in
- * `.minigame` and `allianceVersion: 1300` marks it as the alliance's. It runs on
- * the `quickgame` engine build.
+ * `game.js` + an icon, signed into `<package>.rpk`. The name must end in `.minigame`.
  */
 export const quickgameExportProfile: MiniGameExportProfile = {
     id: 'quickgame',
@@ -713,8 +605,7 @@ export const quickgameExportProfile: MiniGameExportProfile = {
     wasmBuildHint: 'quickgame',
     hostGlobal: 'qg',
     sideModuleBuildTargets: {},
-    // Assumed to match the other vendors, not read from a quick-game doc; a wrong
-    // guess is a staged file the runtime cannot read.
+    // Assumed to match the other vendors, not read from a quick-game doc.
     nativeSuffixes: new Set(['.js', '.json']),
     // No upload whitelist is published for the rpk; nothing is restaged.
     packerSuffixes: null,
@@ -757,13 +648,12 @@ export const quickgameExportProfile: MiniGameExportProfile = {
     pack: (ctx) => packSignedRpk(ctx, 'Quick game'),
 };
 
-/** The family entry for a host whose `require` gives a file no CommonJS wrapper. */
+/** For a host whose `require` gives a file no CommonJS wrapper. */
 function globalEvalEntry(ctx: MiniGameEntryContext): string {
     return defaultMiniGameEntry(ctx, '__load').replace("'use strict';\n", `'use strict';\n${COMMONJS_SHIM}`);
 }
 
-/** The finished directory as `<package>.rpk`, signed with the project's key or,
- *  with a warning naming where to set one, the public debug key. */
+/** Signs with the project's key, or with the public debug key and a warning. */
 async function packSignedRpk(ctx: MiniGamePackContext, settingsPage: string): Promise<{ file: string; warnings: string[] }> {
     const warnings: string[] = [];
     const key = ctx.releaseKey ?? RPK_DEBUG_KEY;
@@ -798,14 +688,12 @@ export const alipayExportProfile: MiniGameExportProfile = {
     runtimeInit: 'initMiniGameRuntime',
     runtimeProfileHost: 'alipayPlatformProfile',
     engineGlueCandidates: MINIGAME_ENGINE_GLUE,
-    // WeChat's floor, unconfirmed here: down-levelling costs nothing and a syntax
-    // error on a phone costs a release.
+    // WeChat's floor, unconfirmed here.
     esTarget: 'es2017',
     wasmBuildHint: 'quickgame',
     hostGlobal: 'my',
     sideModuleBuildTargets: {},
-    // Assumed to match the other vendors, not read from an Alipay doc; a wrong
-    // guess is a staged file the runtime cannot read.
+    // Assumed to match the other vendors, not read from an Alipay doc.
     nativeSuffixes: new Set(['.js', '.json']),
     // No upload whitelist is published; nothing is restaged.
     packerSuffixes: null,
@@ -853,14 +741,12 @@ export const huaweiExportProfile: MiniGameExportProfile = {
     runtimeInit: 'initMiniGameRuntime',
     runtimeProfileHost: 'huaweiPlatformProfile',
     engineGlueCandidates: MINIGAME_ENGINE_GLUE,
-    // WeChat's floor, unconfirmed here: down-levelling costs nothing and a syntax
-    // error on a phone costs a release.
+    // WeChat's floor, unconfirmed here.
     esTarget: 'es2017',
     wasmBuildHint: 'quickgame',
     hostGlobal: 'qg',
     sideModuleBuildTargets: {},
-    // Assumed to match the other vendors, not read from a Huawei doc; a wrong
-    // guess is a staged file the runtime cannot read.
+    // Assumed to match the other vendors, not read from a Huawei doc.
     nativeSuffixes: new Set(['.js', '.json']),
     // No upload whitelist is published for the rpk; nothing is restaged.
     packerSuffixes: null,

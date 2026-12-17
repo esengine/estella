@@ -4,12 +4,9 @@
  * @file    tree.ts
  * @brief   A tree in one step: a trunk that leans and forks into limbs, and a crown of leaf clumps on them.
  *
- * @details A tree written part by part is a trunk and a balloon: nobody writes forty limbs and clumps by hand, and what makes a tree
- *          read as one is that its crown hangs on its limbs. So the limbs are grown here (from the trunk, round it, rising and
- *          thinning, twigs off them) and a clump of leaves is put where each ends, and the whole is skinned as one body by the organic
- *          step, bark and leaves tagged and painted. The same numbers grow the same tree, and `detail` grows it three ways: 2 the tree
- *          itself, 1 without its twigs and coarser, 0 a stem and its crown's outline in a few dozen triangles, for a forest a
- *          kilometre off. A plant placed in thousands wants all three.
+ * A crown reads as a tree because it hangs on its limbs, so the limbs are grown here (round the trunk, rising, thinning, with
+ * twigs), a leaf clump is put where each ends, and the whole is skinned as one body by the organic step. The same numbers grow
+ * the same tree; `detail` 2 is the tree, 1 coarser without twigs, 0 a stem and its crown's outline for a forest far off.
  */
 import { organic, type OrganicPart } from './organic';
 import { repeating, scattered } from './tiling';
@@ -354,10 +351,9 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
             }
         }
     } else {
-        // A tuft: leaves lying outward round a middle in rings, the inner over the outer as scales lie, close enough to leave no sky
-        // inside it. Its heart is deeper than its rim, as the middle of a mass of leaves is.
-        // Small for the mass they make: a crown is a hundred of these tufts, and a leaf as long as a hand on a tree as tall as a house
-        // reads as a paper flower.
+        // A tuft: leaves lying outward round a middle in rings, the inner over the outer as scales lie, with no sky inside and a
+        // heart deeper than its rim. Small for the mass they make: a crown is a hundred tufts, and a leaf as long as a hand on a
+        // tree as tall as a house reads as a paper flower.
         for (const [count, out, long] of [[7, 0.03, 0.06], [14, 0.075, 0.062], [21, 0.125, 0.064], [27, 0.175, 0.066], [32, 0.225, 0.068], [36, 0.275, 0.07], [34, 0.325, 0.07]] as const) {
             for (let i = 0; i < count; i++) {
                 const a = (i / count) * Math.PI * 2 + r() * 0.5;
@@ -389,11 +385,9 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
         }
     };
     fill(SOLID, () => 1);
-    // Bark is drawn in the measure it has on the tree: the band is laid a sixth of the way round a trunk and some five times as
-    // far along it, so a place in it is [along, across] with the way across as the unit. It comes round both ways: everything
-    // here is read from noise that repeats after the band's length and after its height, so bark laid again beside itself along a
-    // stem or round it shows no join. A stem reads the band a little inside its upper and lower edges (BARK_INSET), and what lies
-    // outside those is the bark carried on round, so a filtered texel at the edge takes its neighbour's and not the picture's.
+    // Bark is drawn in its measure on the tree: the band is a sixth of the way round a trunk and some five times as far along it,
+    // so a place is [along, across] with across as the unit. All noise repeats after the band's length and height, so it shows
+    // no join; a stem reads inside the band's edges (BARK_INSET), so a filtered edge texel takes bark carried on round.
     const MARGIN = BARK_INSET / BARK_AT[3];
     const round = (v: number): number => (v - MARGIN) / (1 - 2 * MARGIN);
     // Round the stem it comes round out of step, a third of the band's length on (BARK_STEP): every count of cells along the band
@@ -437,8 +431,8 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
             const block = dots(u * 15 + 0.5 * noise(u, y, 6, 4, 76), y * 4, 15, 4, 77), gap = block.f2 - block.f1;
             const broken = gap < 0.12 ? (1 - gap / 0.12) * up : 0;
             const fibre = 0.06 * noise(u, y, 9, 36, 68) + 0.05 * noise(u, y, 33, 22, 69);
-            // The furrow's floor is bark in shade and not black: its depth is the relief's to show, which the light then makes. Drawn near
-            // black it was dark in the sun too, and the trunk was a net of ink lines.
+            // The furrow's floor is bark in shade, not black: its depth is the relief's to show. Near black, it is dark in the sun
+            // too and the trunk reads as a net of ink lines.
             return 0.46 + up * (0.4 * (0.88 + 0.07 * block.which + 0.1 * noise(u, y, 3, 4, 78)) + fibre) * (1 - 0.3 * broken);
         }, bark === 'smooth' ? 0.3 : bark === 'banded' ? 0.45 : 0.75);
     return { rgba, normal };

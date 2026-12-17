@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  exportServer.ts — `estella export --platform server`: a game's server, ready to run on a machine of its own.
+ * @file    exportServer.ts
+ * @brief   `estella export --platform server`: a game's server, ready to run on a machine of its own.
  *
- * The server entry the project names (`server` in project.esproject, see serverConfig.ts) is bundled into one ESM
- * file Node 20 runs with nothing installed beside it: `esengine` is the SDK's headless build (`index.node.js`, the one
- * `esengine/node` names too, so a server has one copy of the engine whichever it imports), its subpaths are the SDK
- * build's, and the server's own packages (`ws`) come from the node_modules beside the entry or the project. A server
- * that runs the engine (a dedicated server for replicated play) needs its wasm: then `wasm/` goes beside it, and
- * `{wasm}` in `server.args` says where. Next to it go the files
- * that put it on the internet, one address for the page and the server so the client finds it by
- * `serverAddress({ path })` with no address in its build:
+ * The server entry is bundled into one ESM file Node 20 runs with nothing installed; `esengine` resolves to the
+ * SDK's headless build (`index.node.js`, also `esengine/node`, so there is one engine copy). A server that runs
+ * the engine gets `wasm/`, located by `{wasm}` in `server.args`. Page and server share one address, so the client
+ * finds the server by `serverAddress({ path })`:
  *
  *   server.mjs, package.json      the server
  *   wasm/                         the engine, when the server runs it
@@ -20,7 +17,7 @@
  *   deploy/<name>.service         or the server under systemd, with the same Caddyfile on the machine
  *   README.md                     how to start either, written for this game
  *
- * Nothing here starts, uploads or signs anything: what to run, and where, stays the person's.
+ * Nothing here starts, uploads or signs anything.
  */
 import { cpSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -30,18 +27,17 @@ import { serverArgs, type ProjectServer } from '../project/serverConfig';
 
 export interface ServerExportOptions {
   projectDir: string;
-  /** The project's name, as the manifest gives it. */
   name: string;
   server: ProjectServer;
   outDir: string;
-  /** `sdk/dist`: where `esengine` and its subpaths resolve. */
+  /** `sdk/dist`. */
   sdkDistDir: string;
   /** The engine's web runtime (esengine.js + esengine.wasm), shipped when the server imports the engine itself. */
   wasmDir?: string;
-  /** Further folders whose node_modules the server's packages may come from (the engine's own). */
+  /** Further folders whose node_modules the server's packages may come from. */
   nodePaths?: string[];
   minify?: boolean;
-  /** Whether the CLI writes the web export into `web/`; only the README's wording depends on it. */
+  /** Whether the CLI writes the web export into `web/`; only the README depends on it. */
   web: boolean;
 }
 
@@ -223,7 +219,7 @@ export async function exportServer(opts: ServerExportOptions, esbuild: Esbuild):
   const session = path.join(opts.sdkDistDir, 'net', 'session', 'index.js');
   if (!existsSync(session)) throw new Error(`the SDK is not built (${session} is missing): build it first (pnpm --dir sdk run build)`);
 
-  // The folder is the server's: what an earlier export left (a stale bundle, a removed file) does not ride along.
+  // Clear what an earlier export left, so a stale bundle does not ride along.
   for (const name of ['server.mjs', 'server.mjs.map', 'deploy']) rmSync(path.join(opts.outDir, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   mkdirSync(path.join(opts.outDir, 'deploy'), { recursive: true });
 
@@ -251,7 +247,7 @@ export async function exportServer(opts: ServerExportOptions, esbuild: Esbuild):
   const warnings = result.warnings.map((w) => `${w.location ? `${w.location.file}:${w.location.line}: ` : ''}${w.text}`);
 
   const files = ['server.mjs', 'server.mjs.map'];
-  // The engine runs in the server when its headless build is in the bundle; a server of sessions alone carries no wasm.
+  // A server of sessions alone does not bundle the headless engine and carries no wasm.
   const engine = Object.keys(result.metafile?.inputs ?? {}).some((input) => path.resolve(input) === path.resolve(nodeSdk));
   rmSync(path.join(opts.outDir, 'wasm'), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   if (engine) {

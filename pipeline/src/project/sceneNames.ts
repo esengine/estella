@@ -19,10 +19,9 @@ export function normalizeScenePath(path: string): string {
 }
 
 /**
- * The scenes a package ships, by the export's rule, the first of `paths` first: `keep` (the scene booted or previewed)
- * always, then the startup scene and every scene inside `scenesDir`, outside the project's excluded folders and not ticked
- * off in packaging. Names are reserved across all of them before the exclusions, so ticking one off renames no other. Play
- * registers the same set, so a scene a build would not find is not found in Play either.
+ * The scenes a package ships: `keep` (the scene booted or previewed) always, then the startup scene and every scene in
+ * `scenesDir` outside excluded folders and not ticked off. Names are reserved before the exclusions, so ticking one off
+ * renames no other. Play registers the same set.
  */
 export function shippedSceneEntries(paths: Iterable<string>, opts: {
   scenesDir: string; startup: string; keep?: readonly string[]; excludeScenes?: readonly string[]; excludedFolders?: readonly string[];

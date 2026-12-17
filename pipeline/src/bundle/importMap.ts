@@ -1,37 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  How `esengine` resolves inside a staged realm — the editor's play page
- *        and every shipped game share this one map, so a game runs against the
- *        layout it was previewed on.
+ * @file    importMap.ts
+ * @brief   How `esengine` resolves inside a staged realm, shared by the editor's play page and shipped games.
  *
- *        Subpath exports are listed file by file: an import map does not append
- *        `/index.js` for a directory. The list is esengineResolve's, so the two
- *        strategies cannot name different subpaths.
- *
- *        A shipped game gets the map for what IT installs, not for everything
- *        the engine has: the map is what the export derives its payload from, so
- *        a page that cannot reach a subsystem is also a package that does not
- *        carry it. The editor's play realm authors every subsystem and takes the
- *        whole map.
+ * A shipped game's map names only what it installs, and the export derives its payload from the map, so a page
+ * that cannot reach a subsystem is a package that does not carry it. Subpaths are listed file by file: an import
+ * map does not append `/index.js`.
  */
 import { createHash } from 'node:crypto';
 import { ESENGINE_SUBPATHS } from './esengineResolve';
 
-/** Where the exporter stages the SDK, relative to the page. */
+/** Relative to the page. */
 const STAGED = './sdk/';
 
 /** The engine entry a lean package aliases `esengine` to. */
 export const LEAN_ENTRY_FILE = 'index.lean.js';
-/** …and the one that carries every optional subsystem. */
+/** The engine entry that carries every optional subsystem. */
 export const FULL_ENTRY_FILE = 'index.js';
 
 /** An import map, and what a page needs to carry it under a CSP. */
 export interface EngineImportMap {
     imports: Record<string, string>;
     json: string;
-    /** The inline `<script type=importmap>` is an inline script, so a page's CSP
-     *  has to allow it by hash rather than by `unsafe-inline`. */
+    /** For the page's CSP, which allows the inline `<script type=importmap>` by hash rather than `unsafe-inline`. */
     cspHash: string;
     /** The entry bundles in sdk/dist this map names, relative to `dist`. */
     entries: string[];

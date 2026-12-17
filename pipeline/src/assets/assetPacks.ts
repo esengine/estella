@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  assetPacks.ts — a network build's small assets, packed into a few files.
+ * @file  assetPacks.ts
+ * @brief A network build's small assets, packed into a few files.
  *
- * A browser holds six connections to an origin, so a scene of a few thousand
- * assets loads at the pace of its requests: Bistro spent 43 s of load time
- * fetching 1505 meshes whose upload took 0.2 s. After the cook, this moves the
- * local assets that every read reaches through the asset server into packs, and
- * records in the cook manifest where each one sits (the runtime reads them back
- * through the runtime manifest backend).
+ * A browser holds six connections to an origin, so a scene of thousands of assets loads at the pace of its requests
+ * (Bistro: 43 s fetching 1505 meshes whose upload took 0.2 s). The cook manifest records where each packed asset sits.
  */
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';

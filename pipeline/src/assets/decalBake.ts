@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Decal bake: the surfaces under a projector become one mesh asset.
- *
- * The same shape as the lightmap bake beside it — the computation is the SDK's
- * and this reads the files it needs. What comes out is ordinary geometry, so
- * nothing downstream of it has to know a decal was involved.
+ * @file    decalBake.ts
+ * @brief   The surfaces under a projector become one ordinary mesh asset.
  */
 import { readFileSync } from 'node:fs';
 import {
@@ -19,7 +16,6 @@ export interface DecalBakeSurface {
     meshFile: string;
     /** `builtin:<id>` for stock geometry, which is built from code. */
     builtinRef?: string;
-    /** How it is named where a warning has to be readable. */
     label: string;
     /** Column-major 4x4 world transform. */
     transform: number[];
@@ -36,20 +32,17 @@ export interface DecalBakeInput {
 export interface DecalBakeResult {
     /** The decal's geometry in the projector's space, or null when it covers nothing. */
     mesh: MeshData | null;
-    /** Encoded `.esmesh` bytes for {@link mesh}, or null with it. */
     bytes: Uint8Array | null;
-    /** How many surfaces contributed, and what could not be read. */
+    /** Surfaces that contributed. */
     received: number;
     warnings: string[];
 }
 
-/** Stock geometry, built once per ref rather than per surface that names it. */
 function builtinGeometry(ref: string, cache: Map<string, MeshData | null>): MeshData | null {
     if (!cache.has(ref)) cache.set(ref, builtinMeshTemplate(ref)?.build() ?? null);
     return cache.get(ref) ?? null;
 }
 
-/** Cut the surfaces to the projector's box. */
 export function bakeSceneDecal(input: DecalBakeInput): DecalBakeResult {
     const warnings: string[] = [];
     const receivers: DecalReceiver[] = [];

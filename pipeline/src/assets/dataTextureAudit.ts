@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  dataTextureAudit.ts — textures a material reads as numbers while their
- *        settings still call them colour.
+ * @file  dataTextureAudit.ts
+ * @brief Textures read as numbers while their settings still call them colour.
  *
- * Under the linear pipeline an sRGB texture is decoded as colour on the way in,
- * which bends a normal map and packed roughness. Which texture param holds
- * numbers is the shader's to say (`texel(data)` on its `#pragma param`), so this
- * asks every material's shader rather than guessing from names.
+ * An sRGB texture is decoded as colour, which bends a normal map and packed roughness. The shader says which param
+ * holds numbers (`texel(data)` on its `#pragma param`), so this asks every material's shader rather than guessing.
  */
 import { reflectEsshader } from '../../../sdk/src/render/shaderReflect';
 import { builtinShaderTemplate } from '../../../sdk/src/render/builtinShaders';
@@ -124,8 +122,8 @@ export interface NumberTextureFinding {
 }
 
 /**
- * Every texture a component reads as numbers (DATA_TEXTURE_FIELDS: a Terrain's heightmap) whose Use is still Colour, in path
- * order. A build caps such a texture at its Max Size and takes a picture's liberties with it; marked Data it keeps its samples.
+ * Textures a component reads as numbers (DATA_TEXTURE_FIELDS, such as a Terrain's heightmap) whose Use is still Colour,
+ * in path order. A build caps such a texture at its Max Size and treats it as a picture; marked Data it keeps its samples.
  */
 export async function numberTexturesMarkedColour(src: NumberTextureAuditSource): Promise<NumberTextureFinding[]> {
     const found = new Map<string, NumberTextureFinding['readBy']>();

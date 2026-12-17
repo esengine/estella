@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  fracture.ts — the `fracture` step: a solid cut into the pieces it breaks into.
+ * @file  fracture.ts
+ * @brief The `fracture` step: a solid cut beforehand into the pieces it breaks into.
  *
- *        A thing that breaks in a game is not broken when it is hit. It was cut beforehand into pieces that fit
- *        together with no gap, drawn as one until the blow, and let go as many after it. This is the cutting.
- *
- *        The pieces are the cells of points scattered through the solid: each piece is what lies nearer its own
- *        point than any other, so the cuts are flat, every piece is convex where the solid is, and the pieces fill
- *        the solid exactly. Points crowded toward a place make small pieces there and large ones far off, which is
- *        how a pane breaks round a stone. Each cut is made by Manifold, as a boolean is, so a piece is a closed
- *        solid with no slivers; its new faces, the inside of the thing, are tagged apart from its skin.
+ * Each piece is the cell of a point scattered through the solid (what lies nearer it than any other point), so cuts are
+ * flat, pieces are convex where the solid is, and together they fill it exactly. Points crowded toward a place make small
+ * pieces there. Manifold makes each cut, so a piece is a closed solid with no slivers; its new faces are tagged apart.
  */
 import { PREFAB_FORMAT_VERSION } from 'esengine';
 import { loadedEngine, notSolid, toSolid, type ManifoldEngine, type ManifoldSolid } from './booleans';
@@ -76,9 +72,8 @@ export function fractureOp(mesh: PolyMesh, p: FractureParams): PolyMesh {
     const focus = p.at ? p.focus ?? 0.6 : 0;
     const triangulate = (face: Face): [number, number, number][] => triangulateFace(mesh, face);
 
-    // Its points are drawn on its skin, by area, and set a hair inside it. A point drawn anywhere in its bounds falls
-    // in air as often as not - inside a pot, round a ring - and the cell of a point in air may hold none of it, so a pot
-    // asked for eight came out in two. One on the skin always has some of the thing nearest to it.
+    // Its points are drawn on its skin, by area, and set a hair inside it. A point drawn anywhere in its bounds often falls
+    // in air (inside a pot, round a ring), and the cell of a point in air may hold none of the solid.
     const skin: { a: Vec3; b: Vec3; c: Vec3; inward: Vec3 }[] = [];
     const areas: number[] = [];
     let area = 0;

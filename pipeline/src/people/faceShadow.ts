@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  faceShadow.ts — a face's shadow as a picture, worked out from the head's own shape (the Toon shader's `u_faceMap`
- *        with `u_faceSides` 1).
+ * @file  faceShadow.ts
+ * @brief A face shadow map from the head's shape, for the Toon shader's `u_faceMap` with `u_faceSides` 1.
  *
- *        A drawn face is not shaded by its skin's every dip: its light side is one clean shape that grows as the lamp comes
- *        round. So each place is taken to face the way it lies from the middle of the head, and is lit until the lamp passes
- *        behind that, or until the nose or a brow stands between. Red is how far round from the front a lamp on the +X side
- *        may go (0 ahead, 1 behind), green the same for the other side, blue how much of the place is face at all.
+ * Each place faces away from the head's centre and stays lit until the lamp passes behind it or the nose or brow occludes
+ * it. Red: how far round a +X lamp may go (0 ahead, 1 behind); green: the same for -X; blue: how much the place is face.
  */
 import type { BaseMesh } from './makehumanData';
 import { padTexels } from './skinTexels';
 
-/** How finely the half circle round the head is asked. */
+/** Lamp angles tested over the half circle round the head. */
 const TURNS = 36;
-/** The lamp stands this high while its way round is asked: level, a nose would cast no shadow down the cheek. */
+/** The test lamp's elevation; a level lamp would cast no nose shadow down the cheek. */
 const LIFT = (25 * Math.PI) / 180;
-/** How many times each place is evened with its neighbours. */
+/** Neighbour-smoothing passes. */
 const SMOOTHING = 4;
 
 type V3 = [number, number, number];
@@ -35,7 +33,7 @@ function hits(o: V3, d: V3, a: V3, b: V3, c: V3): boolean {
     return (e2x * qx + e2y * qy + e2z * qz) / det > 0.002;
 }
 
-/** The picture, square and @p size a side, laid out as the template maps its skin. @p face is the front of the face as vertices. */
+/** The map, @p size square, in the template's skin UV layout. @p face lists the front-of-face vertices. */
 export function faceShadowMap(base: BaseMesh, positions: Float32Array, face: readonly number[], size = 1024): { size: number; rgba: Uint8Array } {
     const inFace = new Set(face);
     const at = (v: number): V3 => [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!];
@@ -43,13 +41,13 @@ export function faceShadowMap(base: BaseMesh, positions: Float32Array, face: rea
     const occluders: [number, number, number][] = [];
     for (const f of faces) for (let k = 1; k + 1 < f.v.length; k++) occluders.push([f.v[0]!, f.v[k]!, f.v[k + 1]!]);
 
-    // The middle of the head, as the face's own width and depth say: the back of its farthest vertex, not the neck.
+    // The head's centre from the face's own depth, not the neck.
     let minZ = Infinity, maxZ = -Infinity, midY = 0;
     for (const v of face) { const p = at(v); minZ = Math.min(minZ, p[2]); maxZ = Math.max(maxZ, p[2]); midY += p[1]; }
     midY /= face.length || 1;
     const centre: V3 = [0, midY, minZ + (maxZ - minZ) * 0.15];
 
-    // A vertex on the face's edge is not face, one inside it only partly, so the picture hands over to the normals without a seam.
+    // Edge vertices are 0 face and their inner neighbours 0.5, so the map blends into normal shading without a seam.
     const edge = new Set<number>(), beside = new Map<number, Set<number>>();
     for (const f of base.faces) {
         if (f.group !== 'body') continue;
@@ -83,7 +81,7 @@ export function faceShadowMap(base: BaseMesh, positions: Float32Array, face: rea
         values.set(vertex, [until(1), until(-1), edge.has(vertex) ? 0 : near.has(vertex) ? 0.5 : 1]);
     }
 
-    // Asked vertex by vertex, what stands between answers in jumps: evened with the neighbours, a shadow is one shape and not patches.
+    // Per-vertex occlusion jumps; smoothing makes the shadow one shape rather than patches.
     for (let pass = 0; pass < SMOOTHING; pass++) {
         const was = new Map(values);
         for (const [vertex, own] of was) {

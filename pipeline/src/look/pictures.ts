@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  pictures.ts — pictures laid out so an agent can look at them together.
+ * @file    pictures.ts
+ * @brief   Pictures cut, scaled, overlaid and laid side by side so an agent can compare them, plus exact colours read out.
  *
- *        An agent judges a look by looking, so nothing here gives a verdict: it cuts, scales and lays pictures
- *        side by side, draws one over another to show whether the shapes line up, and reads the exact colours,
- *        which an eye cannot give as numbers to paint with.
- *        Pure: pixels in, pixels out, so a test and the editor run the same code.
+ * Nothing here gives a verdict: the agent judges by looking.
  */
 
 export interface RgbaImage {
@@ -20,9 +18,9 @@ export interface Region { x: number; y: number; w: number; h: number }
 export interface PaletteEntry { color: string; share: number }
 
 export interface PictureColors {
-    /** What most of the picture is made of, largest first. */
+    /** Largest first. */
     palette: PaletteEntry[];
-    /** The colour each band of tones leans to, as a grade or a light would set it. */
+    /** The colour each tonal band leans to, as a grade or a light would set it. */
     shadows: string;
     mids: string;
     highlights: string;
@@ -30,10 +28,10 @@ export interface PictureColors {
 
 const COLOR_EDGE = 256;
 const PALETTE_SIZE = 6;
-/** A row or column this dark in nearly all of it is a bar around the picture, not the picture. */
+/** A row or column this dark nearly throughout is a letterbox bar. */
 const BAR_LEVEL = 14;
 const BAR_SHARE = 0.985;
-/** The share of a reference's pixels drawn as its outline: its strongest edges, whatever its contrast. */
+/** Share of a reference's pixels drawn as its outline (strongest edges), whatever its contrast. */
 const OUTLINE_SHARE = 0.08;
 const OUTLINE_COLOR = [255, 225, 0] as const;
 const LINE_GREY = 110;
@@ -41,7 +39,7 @@ const LINE_GREY = 110;
 const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const labF = (t: number): number => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
 
-/** sRGB bytes to CIE Lab, through a table for speed: a picture has thousands of pixels and each needs three of these. */
+/** sRGB byte to linear, tabled for speed. */
 const LINEAR = Float64Array.from({ length: 256 }, (_, i) => toLinear(i / 255));
 function toLab(r: number, g: number, b: number, out: number[]): void {
     const [lr, lg, lb] = [LINEAR[r]!, LINEAR[g]!, LINEAR[b]!];
@@ -56,7 +54,7 @@ function toLab(r: number, g: number, b: number, out: number[]): void {
 const hex = (r: number, g: number, b: number): string =>
     `#${[r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')}`;
 
-/** The picture inside any black bars: a recording of a film has them, and they are not part of what it shows. */
+/** The picture inside any letterbox bars. */
 export function activeArea(image: RgbaImage): Region {
     const { width, height, rgba } = image;
     const darkRow = (y: number): boolean => {
@@ -85,7 +83,6 @@ export function activeArea(image: RgbaImage): Region {
     return { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };
 }
 
-/** A part of an image, by pixels. */
 export function cropImage(image: RgbaImage, r: Region): RgbaImage {
     const [x0, y0] = [Math.max(0, Math.floor(r.x)), Math.max(0, Math.floor(r.y))];
     const width = Math.max(1, Math.min(image.width - x0, Math.round(r.w)));
@@ -98,7 +95,7 @@ export function cropImage(image: RgbaImage, r: Region): RgbaImage {
     return { width, height, rgba };
 }
 
-/** The picture at this size, each pixel the mean of what falls in it. */
+/** Box-filtered resize. */
 export function resizeImage(image: RgbaImage, width: number, height: number): RgbaImage {
     const rgba = new Uint8Array(width * height * 4);
     for (let y = 0; y < height; y++) {
@@ -119,7 +116,7 @@ export function resizeImage(image: RgbaImage, width: number, height: number): Rg
     return { width, height, rgba };
 }
 
-/** A picture cut to a shape from its middle: stretching it would make every proportion in it wrong. */
+/** Centre-cropped to an aspect: stretching would make every proportion wrong. */
 export function toShape(image: RgbaImage, aspect: number): RgbaImage {
     const own = image.width / image.height;
     if (Math.abs(own - aspect) < 0.01) return image;
@@ -128,7 +125,7 @@ export function toShape(image: RgbaImage, aspect: number): RgbaImage {
         : cropImage(image, { x: 0, y: (image.height - image.width / aspect) / 2, w: image.width, h: image.width / aspect });
 }
 
-/** Colours most of a picture is made of, largest first. The same picture gives the same answer: it starts from bands of lightness, not at random. */
+/** Dominant colours, largest first. Deterministic: seeded from lightness bands, not at random. */
 function paletteOf(lab: Float64Array, rgba: ArrayLike<number>, count: number): PaletteEntry[] {
     const sorted = Array.from({ length: count }, (_, i) => i).sort((a, b) => lab[a * 3]! - lab[b * 3]!);
     const centres = Array.from({ length: PALETTE_SIZE }, (_, k) => {
@@ -160,7 +157,7 @@ function paletteOf(lab: Float64Array, rgba: ArrayLike<number>, count: number): P
         .sort((a, b) => b.share - a.share);
 }
 
-/** The exact colours of a picture: what to paint with, as an eye reads colour well and its value badly. */
+/** Exact colours to paint with: an eye reads hue well and value badly. */
 export function colorsOf(source: RgbaImage): PictureColors {
     const k = Math.min(1, COLOR_EDGE / Math.max(source.width, source.height));
     const image = k === 1 ? source : resizeImage(source, Math.max(1, Math.round(source.width * k)), Math.max(1, Math.round(source.height * k)));
@@ -179,7 +176,7 @@ export function colorsOf(source: RgbaImage): PictureColors {
     return { palette: paletteOf(lab, rgba, count), shadows: bandColor(bands[0]!), mids: bandColor(bands[1]!), highlights: bandColor(bands[2]!) };
 }
 
-/** One picture seen through another at the same size: half of each. */
+/** A 50/50 blend of two pictures of one size. */
 export function blendImages(under: RgbaImage, over: RgbaImage): RgbaImage {
     const top = over.width === under.width && over.height === under.height ? over : resizeImage(over, under.width, under.height);
     const rgba = new Uint8Array(under.width * under.height * 4);
@@ -192,7 +189,7 @@ export function blendImages(under: RgbaImage, over: RgbaImage): RgbaImage {
     return { width: under.width, height: under.height, rgba };
 }
 
-/** A picture with the strongest edges of another drawn on it, to see whether the shapes in the two line up. */
+/** Draws another picture's strongest edges on this one, to see whether shapes line up. */
 export function outlineOver(under: RgbaImage, outlined: RgbaImage): RgbaImage {
     const { width, height } = under;
     const shape = outlined.width === width && outlined.height === height ? outlined : resizeImage(outlined, width, height);
@@ -219,7 +216,7 @@ const filled = (width: number, height: number): Uint8Array => {
     return rgba;
 };
 
-/** A 3x5 digit or capital, row by row from the top, one bit a column. A small letter is drawn as its capital. */
+/** 3x5 digits and capitals, rows from the top, one bit a column. Lower case draws as capitals. */
 const GLYPHS: Record<string, readonly number[]> = {
     '0': [7, 5, 5, 5, 7], '1': [2, 6, 2, 2, 7], '2': [7, 1, 7, 4, 7], '3': [7, 1, 7, 1, 7], '4': [5, 5, 7, 1, 1],
     '5': [7, 4, 7, 1, 7], '6': [7, 4, 7, 5, 7], '7': [7, 1, 2, 2, 2], '8': [7, 5, 7, 5, 7], '9': [7, 5, 7, 1, 7],
@@ -254,10 +251,10 @@ export function label(image: RgbaImage, text: string, x: number, y: number): voi
     });
 }
 
-/** What a picture's edges are in some other measure: its left and right, its top and bottom. */
+/** A picture's edges in some other measure. */
 export interface RulerSpan { left: number; right: number; top: number; bottom: number }
 
-/** A round distance between lines that puts about a dozen of them across this span. */
+/** A round step giving about a dozen lines across the span. */
 export function rulerStep(across: number): number {
     const rough = Math.abs(across) / 12;
     const power = 10 ** Math.floor(Math.log10(rough));
@@ -265,8 +262,8 @@ export function rulerStep(across: number): number {
 }
 
 /**
- * A picture with a numbered grid on it, so a place in it can be read off as coordinates: what is seen can then be written down
- * as an outline or a line to model. Enlarged first, as a close-up is few pixels and the numbers want room. Every fifth line is stronger.
+ * A numbered grid over a picture, so a place can be read off as coordinates. Enlarged first, since a close-up has few
+ * pixels and the numbers need room. Every fifth line is stronger.
  */
 export function rulerOver(source: RgbaImage, span: RulerSpan, step = rulerStep(span.right - span.left)): RgbaImage {
     if (!(step > 0)) throw new Error(`step ${step} must be positive`);
@@ -298,7 +295,6 @@ export function rulerOver(source: RgbaImage, span: RulerSpan, step = rulerStep(s
     return image;
 }
 
-/** Pictures side by side at one height, with a thin line between. */
 export function sideBySide(images: readonly RgbaImage[], height = 360): RgbaImage {
     const scaled = images.map((img) => resizeImage(img, Math.max(1, Math.round((img.width * height) / img.height)), height));
     const gap = 4;
@@ -312,7 +308,7 @@ export function sideBySide(images: readonly RgbaImage[], height = 360): RgbaImag
     return { width, height, rgba };
 }
 
-/** A picture whole inside a cell of this size, centred on a grey ground: a video's frames need not all be one shape. */
+/** Fitted whole and centred on grey: frames need not all be one shape. */
 function fitInto(image: RgbaImage, width: number, height: number): RgbaImage {
     const k = Math.min(width / image.width, height / image.height);
     const scaled = resizeImage(image, Math.max(1, Math.round(image.width * k)), Math.max(1, Math.round(image.height * k)));
@@ -322,7 +318,7 @@ function fitInto(image: RgbaImage, width: number, height: number): RgbaImage {
     return { width, height, rgba };
 }
 
-/** Pictures in a grid of equal cells, row by row, each at its own shape: the cell is the size most of them have. */
+/** Equal cells, row by row, each picture at its own shape; the cell is the size most have. */
 export function gridOf(images: readonly RgbaImage[], columns: number): RgbaImage {
     const seen = new Map<string, number>();
     for (const img of images) seen.set(`${img.width}x${img.height}`, (seen.get(`${img.width}x${img.height}`) ?? 0) + 1);

@@ -4,15 +4,10 @@
  * @file    treeGrowth.ts
  * @brief   A tree grown level by level: a trunk, branches off it, branches off those, and leaves on whichever levels bear them.
  *
- * @details What tells an oak from a spruce from a willow is not the outline of its crown but how it branches: how many leave a
- *          stem and where along it, at what angle, how long against their parent, whether they sag or lift, whether they stand in
- *          rings. So a kind of tree is a list of `levels`, each the rule for the branches that leave the level before it, and a
- *          `species` is such a list with the numbers of a known tree, any of which a caller may give anew.
- *
- *          The wood is tubes (rings carried along each stem), so a twig costs a dozen triangles and takes the bark along and round
- *          itself. Leaves are cards cut out by the tree's picture: a tuft set on a twig, or, for needles, fronds and sprays, a band
- *          that lies along it. The tree is grown whole whatever `detail` asks, and detail only decides what of it is drawn, so
- *          the three levels of one tree stand in the same places and one fades into the next.
+ * A kind of tree is how it branches, so it is a list of `levels`, each the rule for the branches leaving the level before, and a
+ * `species` is such a list with a known tree's numbers. The wood is tubes, so a twig costs a dozen triangles; leaves are cards
+ * cut out by the tree's picture. The tree is grown whole whatever `detail` asks, so its three details stand in the same places
+ * and fade into one another.
  */
 import { add, cross, dot, length, normalize, scale, sub, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 import { BARK_AT, BARK_INSET, BARK_STEP, SOLID_AT, TUFT, dice, reads } from './treeLayout';
@@ -257,11 +252,9 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
         }
     };
     sprout(trunk, 0);
-    // A trunk that forks below the crown's top does not stop there: it goes on as the leader, which carries the middle of the
-    // crown, thinning to a point as any limb does and bearing what a limb bears. Without it the trunk ended in a stump among its
-    // limbs, closed by a point. It is drawn as the same stem as the trunk, one skin and one run of bark, so there is no place
-    // where one ends and the other starts. A trunk that reaches the top has thinned to a twig by then, and one that forks at the
-    // ground (a bush, a fern) or carries its crown as one head (a palm) has no leader.
+    // A trunk that forks below the crown's top goes on as the leader, carrying the middle of the crown and thinning to a point,
+    // drawn as the same stem (one skin, one run of bark). One that reaches the top, forks at the ground (a bush, a fern) or
+    // carries its crown as one head (a palm) has no leader.
     if (levels.length > 0 && fork > 0.2 && fork < 0.8) {
         const end = trunk.pts.length - 1, long = pair(levels[0]!.length, 0.5), wander = (levels[0]!.wander ?? 8) * Math.PI / 180;
         const len = Math.min(h * (p.spread ?? 1) * Math.max(long[0], long[1]), (h - top) * 0.8), thick = trunk.rad[end]!, segments = 6;
@@ -283,19 +276,14 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
     const positions: Vec3[] = [], faces: Face[] = [];
     // What the wind is told of each vertex: its limb and how far it swings with it, and whether it flutters as a leaf does.
     const held: (readonly [number, number])[] = [];
-    // The bark runs along a stem without turning back, the picture's width to a fifth of the tree's height, and on past the
-    // picture's edge, where it comes round again. Round a stem it goes the same way: the band is crossed a whole number of times
-    // in a turn, each crossing a whole number of faces, and it meets itself from its foot to its top as it does from side to side.
-    // A place between two rings of a stem is then a place in the picture whatever the rings' spacing, and no face is the mirror of
-    // its neighbour: bark that turned back on itself, as it once did, was a smear from ring to ring and the same shape twice round.
+    // The bark runs along a stem without turning back, the picture's width to a fifth of the tree's height, coming round past its
+    // edge. Round a stem the band is crossed a whole number of times per turn, each crossing a whole number of faces, so a place
+    // between two rings is a place in the picture whatever their spacing, and no face mirrors its neighbour.
     const bark = rgba(p.bark ?? habit.bark ?? BARK), grain = h * 0.2;
     /**
-     * Where a stem's face @p k of @p n lies in the band: which time round it is, and its place among the faces that cross the band
-     * that time. The band goes six times round a trunk and three round anything off it, so a thinner stem's bark stays near the
-     * trunk's size; each time round it is read a third of the picture further along (BARK_STEP), which comes out even only for a
-     * multiple of three. So every stem takes three, or six: where its sides do not divide so, the times are not as wide as each
-     * other (a stem of four sides gives them one face, two and one), and its bark is a little broader on some faces than on others,
-     * which on a small branch is not seen, where a line of bark out of step was.
+     * Where a stem's face @p k of @p n lies in the band: which time round, and its place among that crossing's faces. The band
+     * goes six times round a trunk and three round anything off it, each time a third of the picture further along (BARK_STEP),
+     * so a stem takes three or six; sides that do not divide so give uneven crossings, which a small branch does not show.
      */
     const across = (n: number, level: number, k: number): { time: number; step: number; of: number } => {
         const times = level < 0 && n % 6 === 0 ? 6 : 3, starts = (time: number): number => Math.round(time * n / times);

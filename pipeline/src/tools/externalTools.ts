@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  externalTools.ts — the third-party tools a project can switch on, found, fetched and checked.
+ * @file    externalTools.ts
+ * @brief   Third-party tools a project can switch on: found, planned, fetched and verified.
  *
- * `tools/external-tools.manifest.json` pins each tool to one exact vendor file. A project that
- * turns a tool on gets exactly that: it is looked for in the user's tool store, and when it is missing
- * the caller is handed a PLAN (what would be fetched, and from where) to put in front of the person
- * before anything is downloaded. Nothing here downloads on its own.
- *
- * Where a file comes from is the release mirror (dl.estella.games) and then the engine release itself,
- * the same sources the native runtime templates use. There is no fallback to the vendor's site: the
- * release publishes an index naming each file's size and SHA-256 and the vendor file it was made from,
- * and a file that does not match the index, or an index that names a different vendor file than the one
- * this engine pins, is refused. A wrong or stale mirror therefore costs a failed download, never a
- * different tool.
+ * `tools/external-tools.manifest.json` pins each tool to one vendor file. A missing tool yields a plan to show the person;
+ * nothing downloads on its own. Files come from the release mirror, then the engine release, never the vendor's site, and
+ * must match the release index and this engine's pin: a stale mirror costs a failed download, never a different tool.
  */
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -39,9 +32,8 @@ interface ToolEntry {
 export interface ToolsManifest { formatVersion: number; tools: Record<string, ToolEntry> }
 
 export const TOOLS_INDEX = 'external-tools.json';
-/** A base (URL or directory) that holds the index and the archives, replacing the release sources. For CI, an offline share and tests. */
+/** A URL or directory holding the index and archives, replacing the release sources (CI, offline shares, tests). */
 export const TOOLS_BASE_ENV = 'ESTELLA_TOOLS_BASE';
-/** Where tools are kept. */
 export const TOOLS_STORE_ENV = 'ESTELLA_TOOLS_DIR';
 const MARKER = '.estella-tool.json';
 
@@ -66,7 +58,7 @@ export function toolStoreDir(env: NodeJS.ProcessEnv = process.env): string {
     return env[TOOLS_STORE_ENV] || path.join(estellaDataDir(), 'tools');
 }
 
-/** The key of this tool's file for a machine: its own platform's, or the one built for every platform. */
+/** The tool's file key for a platform: its own, or the all-platform one. */
 function fileKey(tool: ToolEntry, platform: ToolPlatform): ToolPlatform | null {
     if (tool.files[platform]) return platform;
     if (tool.files.any) return 'any';
@@ -79,11 +71,8 @@ export interface ToolStatus {
     version: string;
     license: string;
     installed: boolean;
-    /** Where it is, when it is. */
     dir?: string;
-    /** Why it is not usable, when it is not. */
     problem?: string;
-    /** What it needs, and whether that is in place. */
     needs: ToolStatus[];
 }
 
@@ -95,7 +84,7 @@ function readMarker(dir: string): Marker | null {
 
 interface Where { platform?: ToolPlatform | null; manifest?: ToolsManifest; store?: string }
 
-/** Is `id` installed, whole, and the version this engine pins? Looks only at the disk. */
+/** Whether `id` is installed, whole, and the pinned version. Looks only at the disk. */
 export function toolStatus(id: string, options: Where = {}): ToolStatus {
     const manifest = options.manifest ?? toolsManifest();
     const tool = manifest.tools[id];
@@ -130,32 +119,30 @@ export interface PlanItem {
     version: string;
     platform: ToolPlatform;
     license: string;
-    /** The vendor's file this is made from, so a person can see what it is. */
+    /** The vendor file this is made from, for the person to see. */
     upstreamUrl: string;
-    /** The vendor file's size: the download is about this big (the mirror's zip is a little different). */
+    /** About the download size (the mirror's zip differs slightly). */
     upstreamBytes: number;
 }
 
 export interface InstallPlan {
-    /** What would be fetched, what it needs first. Empty when everything is in place. */
+    /** Empty when everything is in place. */
     items: PlanItem[];
-    /** Where from, in the order tried. */
+    /** In the order tried. */
     sources: string[];
 }
 
 export function toolSources(env: NodeJS.ProcessEnv = process.env, engineVersion?: string): string[] {
     const override = env[TOOLS_BASE_ENV];
-    // A base given outright needs no release to be named.
     return override ? [override.replace(/[\\/]+$/, '')] : (releaseAssetBases(engineVersion ?? defaultEngineVersion(env), env) as string[]);
 }
 
-/** The environment variable a host sets to say which engine release it is, when it is not running from the source tree. */
+/** Set by a host not running from the source tree, to name its engine release. */
 export const ENGINE_VERSION_ENV = 'ESTELLA_ENGINE_VERSION';
 
 /**
- * Which release's files to ask the mirror for. A packaged editor has no source tree to read it from, so it says so
- * (an `engineVersion` option, or {@link ENGINE_VERSION_ENV}); and when nothing can say, this throws. It once fell back to
- * `0.0.0`, which asks the mirror for a release that does not exist and reports a download failure nobody can act on.
+ * Which release's files to ask the mirror for. A packaged editor has no source tree, so it passes `engineVersion` or sets
+ * {@link ENGINE_VERSION_ENV}. Throws when nothing says: guessing asks for a release that does not exist.
  */
 function defaultEngineVersion(env: NodeJS.ProcessEnv = process.env): string {
     if (env[ENGINE_VERSION_ENV]) return env[ENGINE_VERSION_ENV];
@@ -166,7 +153,7 @@ function defaultEngineVersion(env: NodeJS.ProcessEnv = process.env): string {
     }
 }
 
-/** What turning `id` on would fetch: the tool and whatever it needs that is not here yet. Touches no network. */
+/** What turning `id` on would fetch, its missing needs included. Touches no network. */
 export function installPlan(id: string, options: Where & { env?: NodeJS.ProcessEnv; engineVersion?: string } = {}): InstallPlan {
     const manifest = options.manifest ?? toolsManifest();
     const platform = options.platform === undefined ? hostPlatform() : options.platform;
@@ -227,10 +214,7 @@ async function readAll(stream: AsyncIterable<Uint8Array>): Promise<Buffer> {
 export interface ToolProgress { tool: string; received: number; total: number }
 export interface InstallResult { ok: boolean; installed: string[]; error?: string }
 
-/**
- * Fetch and install `id` and what it needs, verified. Never throws: a failure is a message.
- * Sources are tried in order; a source that fails any check is skipped for the next.
- */
+/** Fetch and install `id` and its needs, verified. Never throws: a failure is a message. A source failing any check is skipped. */
 export async function installTool(id: string, options: Where & {
     env?: NodeJS.ProcessEnv;
     engineVersion?: string;
@@ -271,7 +255,7 @@ async function installFrom(base: string, item: PlanItem, manifest: ToolsManifest
         if (!entries) return 'the tools index is not readable';
         const entry = entries.find((e) => e.tool === item.id && e.platform === item.platform && e.version === tool.version);
         if (!entry) return `the index has no ${item.name} ${tool.version} for ${item.platform}`;
-        // The index may name only the vendor file this engine pins. That is what makes the version fixed.
+        // The index may name only the vendor file this engine pins: that keeps the version fixed.
         if (entry.upstreamSha256 !== pin.sha256) return `the index's ${item.name} is made from a different vendor file than this engine pins`;
 
         const fileRead = await readBase(base, entry.file, fetchImpl);
@@ -307,7 +291,7 @@ async function installFrom(base: string, item: PlanItem, manifest: ToolsManifest
     }
 }
 
-/** Delete an installed tool (every version of it). Takes the id, never a path. */
+/** Deletes every installed version. Takes the id, never a path. */
 export function removeTool(id: string, store = toolStoreDir()): boolean {
     if (!toolsManifest().tools[id]) return false;
     const dir = path.join(store, id);

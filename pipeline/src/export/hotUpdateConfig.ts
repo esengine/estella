@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  hotUpdateConfig.ts — the hot-update delivery a package carries.
+ * @file    hotUpdateConfig.ts
+ * @brief   The hot-update delivery a package carries.
  */
 import { loadAssetGroups } from '../assets/cookAssets';
 import { activeRemoteRoot } from '../../../sdk/src/asset/assetGroups';
 
 /**
- * Hot-update delivery a package carries: the active build profile's CDN root (an
- * explicit override wins), plus a persistence key so a returning player boots on
- * already-updated content. Only when a CDN root is configured — a project with no
- * remote groups ships nothing extra. Every packaged target asks this one function.
+ * The active build profile's CDN root (an explicit override wins) and a persistence key so a returning player
+ * boots on already-updated content. Nothing when no CDN root is configured.
  */
 export async function packagedHotUpdate(
   root: string, override?: { remoteRoot?: string; persistUpdateKey?: string },

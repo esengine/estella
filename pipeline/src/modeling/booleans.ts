@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  booleans.ts — the `boolean` step: a hole right through a wall, parts welded into one.
+ * @file  booleans.ts
+ * @brief The `boolean` step: a hole through a wall, parts welded into one.
  *
- *        Manifold does the cut, because a hand-written one leaves the cracks and slivers
- *        that this kernel's own report exists to catch. Its wasm loads asynchronously and
- *        a build is synchronous, so a caller prepares it first: see {@link prepareModeling}.
+ * Manifold does the cut: a hand-written one leaves the cracks and slivers the bake report exists to catch. Its wasm
+ * loads asynchronously and a build is synchronous, so a caller prepares it first with {@link prepareModeling}.
  */
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { triangulateFace } from './triangulate';
@@ -35,7 +35,6 @@ let engine: ManifoldEngine | null = null;
 
 /** Whether any step of a parsed source needs {@link prepareModeling} first. */
 export const needsPreparing = (steps: readonly { op: string; steps?: unknown }[]): boolean => steps.some((s) => s.op === 'boolean' || s.op === 'decimate' || s.op === 'fracture'
-    // What a repeat holds runs too.
     || (Array.isArray(s.steps) && needsPreparing(s.steps as { op: string }[])));
 
 /**

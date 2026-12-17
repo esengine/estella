@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  pieceAtlas.ts — a fractured model's piece, where the whole reads maps laid out in an atlas.
+ * @file  pieceAtlas.ts
+ * @brief A fractured model's piece, where the whole reads maps laid out in an atlas.
  *
- *        A model with a normal bake (or an atlas of its own) is drawn from maps whose texels were laid out for its
- *        surface: each vertex of the whole says where in them it is. A piece cut from it is drawn with the same
- *        material, so its skin has to say the same thing, and a vertex the cut made on an edge of the skin lies
- *        between the whole's: it reads what they read, weighed by where it is. A cut face is the inside of the
- *        thing, which no map was laid out for. It reads the one texel of the skin nearest it, so it is one flat
- *        colour of that stone, shaded by the way it faces, and is tinted by its own colour over the skin's.
+ * A piece is drawn with the whole's material, so its skin must say where in the maps it is: a vertex a cut made on the skin
+ * reads what the whole's vertices round it read, weighed by where it lies. A cut face, which no map was laid out for, reads
+ * the nearest skin texel: one flat colour of that stone, shaded by its facing and tinted by its own colour.
  */
 import { MeshChannel, MeshChannelType, type MeshData } from '../../../sdk/src/asset/meshFormat';
 import { cross, dot, normalize, sub, type PolyMesh, type Vec3 } from './polyMesh';

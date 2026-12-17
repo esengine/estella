@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  soundPicture.ts — a sound as something to look at.
- *
- *        Whoever writes a sound source here cannot hear it, and a list of numbers does not say whether a gunshot has a
- *        crack on the front of it. A picture does. The top band is the wave: how loud, when. Under it is the sound laid
- *        out by pitch against time, low at the bottom and high at the top, brighter where there is more: a thump is a
- *        blot low on the left, a hiss is a haze across the top, a tone is a line, a tone that falls is a line that falls.
- *        Faint lines mark 100 Hz, 1 kHz and 10 kHz, and tenths of a second, or whole seconds on a long sound.
+ * @file    soundPicture.ts
+ * @brief   A sound drawn for whoever cannot hear it: the wave on top, a spectrogram (low pitch at the bottom) under it.
  */
 import type { RenderedSound } from './soundRender';
 import { fft } from '../../../sdk/src/sound/fft';
 
 export interface SoundPicture { width: number; height: number; rgba: Uint8Array }
 
-// The transform is the engine's, where the synthesis that uses it now lives.
+// The transform lives in the engine, beside the synthesis that uses it.
 export { fft } from '../../../sdk/src/sound/fft';
 
 const LOW = 40;
 const HIGH = 20000;
-/** From nothing through violet and orange to white, so that a little shows and a lot is not all one colour. */
+/** Dark through violet and orange to white, so a little shows and a lot is not all one colour. */
 const HEAT: readonly (readonly [number, number, number])[] = [[8, 8, 14], [48, 18, 92], [140, 32, 110], [226, 84, 58], [250, 182, 60], [255, 250, 228]];
 
 function heat(t: number): [number, number, number] {
@@ -28,7 +23,7 @@ function heat(t: number): [number, number, number] {
     return [0, 1, 2].map((k) => Math.round(HEAT[i]![k]! + (HEAT[i + 1]![k]! - HEAT[i]![k]!) * (f - i))) as [number, number, number];
 }
 
-/** How much of the sound's energy lies under 200 Hz, from there to 2 kHz, and above, each 0..1. */
+/** Energy shares under 200 Hz, 200 Hz to 2 kHz, and above, each 0..1. */
 export function soundBands(sound: RenderedSound): { low: number; mid: number; high: number } {
     const size = 2048;
     const mono = sound.channels[0]!.map((v, i) => (sound.channels.length === 2 ? (v + sound.channels[1]![i]!) / 2 : v));
@@ -47,7 +42,6 @@ export function soundBands(sound: RenderedSound): { low: number; mid: number; hi
     return { low: share(sums[0]!), mid: share(sums[1]!), high: share(sums[2]!) };
 }
 
-/** The wave over the pitches, @p width pixels across. */
 export function soundPicture(sound: RenderedSound, width = 768): SoundPicture {
     const [waveH, specH] = [120, 264];
     const height = waveH + specH;
@@ -65,7 +59,6 @@ export function soundPicture(sound: RenderedSound, width = 768): SoundPicture {
     const frames = sound.channels[0]!.length;
     const mono = sound.channels[0]!.map((v, i) => (sound.channels.length === 2 ? (v + sound.channels[1]![i]!) / 2 : v));
 
-    // The wave: for each column, from its lowest sample to its highest.
     const mid = waveH / 2;
     for (let x = 0; x < width; x++) put(x, mid, 60, 66, 80);
     for (let x = 0; x < width; x++) {
@@ -75,7 +68,7 @@ export function soundPicture(sound: RenderedSound, width = 768): SoundPicture {
         for (let y = Math.round(mid - hi * (mid - 4)); y <= Math.round(mid - lo * (mid - 4)); y++) put(x, y, 120, 214, 255);
     }
 
-    // The pitches: a window of the sound at each column, its strength at each height's frequency.
+    // A window per column, sampled at each row's frequency.
     const size = 2048;
     const [re, im] = [new Float64Array(size), new Float64Array(size)];
     const column = new Float32Array(size / 2);
@@ -91,7 +84,7 @@ export function soundPicture(sound: RenderedSound, width = 768): SoundPicture {
         for (let y = 0; y < specH; y++) {
             const hz = LOW * Math.pow(HIGH / LOW, 1 - y / (specH - 1));
             const bin = (hz * size) / sound.rate;
-            // Between two bins, and across all the bins one row covers where they are packed close.
+            // Interpolated between bins, and across all the bins one row covers where they pack close.
             const next = (LOW * Math.pow(HIGH / LOW, 1 - (y - 1) / (specH - 1)) * size) / sound.rate;
             let v = 0;
             for (let k = Math.max(1, Math.floor(bin)); k <= Math.min(size / 2 - 1, Math.max(Math.ceil(bin), Math.floor(next))); k++) v = Math.max(v, column[k]!);
@@ -101,7 +94,7 @@ export function soundPicture(sound: RenderedSound, width = 768): SoundPicture {
         }
     }
 
-    // What to read it against: 100 Hz, 1 kHz and 10 kHz across, and time down.
+    // Guide lines at 100 Hz, 1 kHz and 10 kHz, and down the time axis.
     for (const hz of [100, 1000, 10000]) {
         const y = waveH + Math.round((1 - Math.log(hz / LOW) / Math.log(HIGH / LOW)) * (specH - 1));
         for (let x = 0; x < width; x += 2) put(x, y, 255, 255, 255, 0.28);
@@ -116,9 +109,8 @@ export function soundPicture(sound: RenderedSound, width = 768): SoundPicture {
 }
 
 /**
- * A recording over the sound made to be like it, drawn the same way and to one scale of time: a second is as wide in
- * the one as in the other, so a front that is too slow, a tail that is too short and a band that is missing all show
- * as differences in shape. The recording is on top, under a pale bar; the made sound is below, under a blue one.
+ * A reference recording above the sound made to match it, on one time scale, so a slow attack, a short tail or a missing
+ * band shows as a difference in shape. The reference sits under a pale bar, the made sound under a blue one.
  */
 export function comparePicture(reference: RenderedSound, made: RenderedSound, width = 768): SoundPicture {
     const longest = Math.max(reference.seconds, made.seconds, 1e-6);

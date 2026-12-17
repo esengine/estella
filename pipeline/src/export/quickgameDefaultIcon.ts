@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Estella's mark at 216×216 (native/icon.png, downscaled): the icon a
- *        quick-game package carries when the project sets none. Every host
- *        refuses a manifest without one; Huawei asks for 216px, vivo for ≤100KB.
+ * @file    quickgameDefaultIcon.ts
+ * @brief   The 216x216 icon a quick-game package carries when the project sets none (native/icon.png, downscaled).
+ *
+ * Every host refuses a manifest without one; Huawei asks for 216px, vivo for at most 100 KB.
  */
 export const QUICKGAME_DEFAULT_ICON: Uint8Array = Buffer.from([
   'iVBORw0KGgoAAAANSUhEUgAAANgAAADYCAYAAACJIC3tAAAyl0lEQVR42u19W2wk2Xne95+qJrvZvJMzw8tcdma12tVKtiJFih3Z',

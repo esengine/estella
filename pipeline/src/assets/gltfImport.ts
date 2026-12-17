@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Reads a glTF into what @ref modelImport writes: geometry, materials,
- *        the node hierarchy and the animations.
+ * @file  gltfImport.ts
+ * @brief Reads a glTF into the import result: geometry, materials, node hierarchy and animations.
  *
- *        An import, not a cook. A glTF holds MANY primitives, so it is a source
- *        that produces several engine assets rather than one file becoming
- *        another — which is what the cook step models. The products land on
- *        disk, where a project can see them, reference them and diff them, and
- *        the cook then ships them as the engine format they already are.
+ * An import, not a cook: one glTF yields several engine assets, written to disk where a project can reference them.
  */
 /// <reference path="./draco3dgltf.d.ts" />
 import { MeshChannel, MeshChannelType, packChannels,
@@ -56,9 +52,8 @@ interface GltfSpecularGlossiness {
 }
 
 /**
- * `EXT_meshopt_compression` on a bufferView: the view's bytes live compressed in
- * another buffer, and decoding one yields exactly the bytes the view declares —
- * so accessors, strides and every reader above are untouched by it.
+ * `EXT_meshopt_compression` on a bufferView: decoding yields exactly the bytes the view declares, so accessors and
+ * strides are unaffected.
  */
 interface MeshoptView {
     buffer: number; byteOffset?: number; byteLength: number;
@@ -131,15 +126,13 @@ interface GltfJson {
         name?: string;
         /** The weights each target starts at, when the file states them. */
         weights?: number[];
-        /** Where an exporter writes the target names; the spec gives them no home
-         *  of their own, so the convention is this one. */
+        /** Target names by exporter convention; the spec has no field for them. */
         extras?: { targetNames?: string[] };
         primitives: {
             attributes: Record<string, number>; indices?: number; mode?: number; material?: number;
             extensions?: { KHR_draco_mesh_compression?: DracoPrimitive } & Record<string, unknown>;
             extras?: { targetNames?: string[] };
-            /** Morph targets — the shapes the runtime blends towards, as deltas
-             *  off the attributes beside them. */
+            /** Morph targets, as deltas off the attributes beside them. */
             targets?: Record<string, number>[];
         }[];
     }[];
@@ -188,9 +181,8 @@ interface GltfJson {
 }
 
 /**
- * `KHR_draco_mesh_compression` on a primitive: the geometry is one compressed
- * blob holding every attribute, so unlike meshopt this is NOT a bufferView that
- * decodes in place — the accessors keep their count and type and lose their data.
+ * `KHR_draco_mesh_compression` on a primitive: one blob holds every attribute. Unlike meshopt it does not decode in
+ * place; the accessors keep their count and type but have no data.
  */
 interface DracoPrimitive {
     bufferView: number;
@@ -249,10 +241,7 @@ function decodeDataUri(uri: string): Uint8Array | null {
     return Uint8Array.from(Buffer.from(uri.slice(comma + 1), 'base64'));
 }
 
-/**
- * Where a glTF's bytes live. Every reader goes through {@link viewBytes}, so a
- * view holding compressed bytes is decoded in one place and nothing above knows.
- */
+/** Where a glTF's bytes live. Every reader goes through {@link viewBytes}, the one place compressed views decode. */
 interface GltfBytes {
     json: GltfJson;
     bin: Uint8Array | null;
@@ -265,11 +254,7 @@ function bufferBytes(src: GltfBytes, index: number): Uint8Array | null {
     return (index === 0 && src.bin) ? src.bin : (src.buffers[index] ?? null);
 }
 
-/**
- * One bufferView's bytes, decompressed if it holds them that way. Offsets above
- * here are relative to what this returns, so a decoded view — which is its own
- * buffer starting at zero — needs no special case anywhere else.
- */
+/** One bufferView's bytes, decompressed if needed. Callers' offsets are relative to what this returns. */
 function viewBytes(src: GltfBytes, index: number): Uint8Array | null {
     const view = src.json.bufferViews?.[index];
     if (!view) return null;
@@ -284,11 +269,7 @@ function viewBytes(src: GltfBytes, index: number): Uint8Array | null {
     return source.subarray(at, at + view.byteLength);
 }
 
-/**
- * A meshopt-compressed view, expanded. `MeshoptDecoder.ready` is awaited before
- * any of this runs; the decoder itself is the upstream implementation rather
- * than a second reading of the format, which would decode wrong and say nothing.
- */
+/** A meshopt-compressed view, expanded. `MeshoptDecoder.ready` is awaited before any of this runs. */
 function decodeMeshopt(src: GltfBytes, packed: MeshoptView): Uint8Array | null {
     const source = bufferBytes(src, packed.buffer);
     if (!source) return null;
@@ -303,8 +284,7 @@ function decodeMeshopt(src: GltfBytes, packed: MeshoptView): Uint8Array | null {
 
 let dracoModule: Promise<DracoModule | null> | null = null;
 
-/** The decoder, instantiated once per process — a wasm module per file would be
- *  most of the cost of importing one. */
+/** Instantiated once per process: a wasm module per file would dominate import cost. */
 function loadDraco(warnings: string[]): Promise<DracoModule | null> {
     dracoModule ??= import('draco3dgltf')
         .then(m => (m as unknown as { createDecoderModule(): Promise<DracoModule> }).createDecoderModule())
@@ -316,10 +296,8 @@ function loadDraco(warnings: string[]): Promise<DracoModule | null> {
 }
 
 /**
- * The slice of the Draco decoder this import uses, typed here because the package
- * ships none. Loaded by dynamic import and kept OUT of the Electron-main bundle
- * (see its externals): it locates its wasm beside itself on disk, which bundling
- * breaks — the same shape as the KTX2 encoder the cook loads.
+ * The slice of the Draco decoder this import uses (the package ships no types). Loaded by dynamic import and kept
+ * out of the Electron-main bundle: it locates its wasm beside itself on disk.
  */
 interface DracoModule {
     Decoder: new () => DracoDecoder;
@@ -350,9 +328,8 @@ interface DracoGeometry {
 }
 
 /**
- * Draco's blob for one primitive, expanded. Values come back as floats without
- * the glTF `normalized` scale applied — that stays the accessor's word, as it is
- * for uncompressed data, so a u8 COLOR_0 does not arrive 255× too bright.
+ * Draco's blob for one primitive, expanded. Values come back as floats without the `normalized` scale, which the
+ * accessor applies as for uncompressed data (else a u8 COLOR_0 arrives 255x too bright).
  */
 function decodeDraco(draco: DracoModule, bytes: Uint8Array, ext: DracoPrimitive): DracoGeometry {
     const decoder = new draco.Decoder();
@@ -374,8 +351,7 @@ function decodeDraco(draco: DracoModule, bytes: Uint8Array, ext: DracoPrimitive)
         }
         return { attributes, indices: readDracoIndices(draco, decoder, mesh) };
     } finally {
-        // Every handle is wasm memory this side has to hand back, on the error
-        // path too — an import that reports a bad file must not also leak it.
+        // Every handle is wasm memory to free, on the error path too.
         draco.destroy(mesh);
         draco.destroy(buffer);
         draco.destroy(decoder);
@@ -406,10 +382,8 @@ function readDracoIndices(draco: DracoModule, decoder: DracoDecoder, mesh: Draco
 }
 
 /**
- * Reads one accessor as floats. Byte stride is honoured — an interleaved glTF is
- * the common export, and reading it as tightly packed yields wrong vertices
- * rather than an error. Normalized integers are scaled per spec, so a COLOR_0
- * stored as u8 arrives as 0..1 like a float one.
+ * Reads one accessor as floats, honouring byte stride (interleaved is the common export) and scaling normalized
+ * integers per spec.
  */
 function readAccessor(src: GltfBytes, index: number): Float32Array {
     const json = src.json;
@@ -442,9 +416,7 @@ function readAccessor(src: GltfBytes, index: number): Float32Array {
             }
         }
     }
-    // A sparse accessor overrides some of that — or all of it, since the base
-    // view is optional. Ignoring it reads a mesh in its pre-morph state, which
-    // is wrong geometry rather than a failure.
+    // Sparse values override the base (which is optional); ignoring them gives silently wrong geometry.
     if (acc.sparse) applySparse(src, acc.sparse, comps, compBytes, read, out);
     return out;
 }
@@ -512,9 +484,7 @@ const WRAP_MODE: Record<number, 'repeat' | 'clamp' | 'mirror'> = {
 };
 
 /**
- * A glTF sampler as the engine's own import settings. Only what it states is
- * carried: an absent field means the glTF asked for nothing, and the engine's
- * default is as good an answer as any.
+ * A glTF sampler as import settings. Only stated fields are carried; absent ones take the engine's default.
  */
 function readSampler(ctx: MaterialContext, index: number | undefined,
                      label: string): ImportedImageRef['settings'] {
@@ -524,8 +494,7 @@ function readSampler(ctx: MaterialContext, index: number | undefined,
     if (sampler.magFilter !== undefined) {
         out.filterMode = sampler.magFilter === GL_NEAREST ? 'nearest' : 'linear';
     }
-    // One wrap mode per texture here; a source that addresses u and v differently
-    // has to lose one of them, so it says which rather than picking silently.
+    // The engine has one wrap mode per texture; differing u and v are reported.
     if (sampler.wrapS !== undefined && sampler.wrapT !== undefined
         && sampler.wrapS !== sampler.wrapT) {
         ctx.warnings.push(`${label}: wrapS and wrapT differ; using wrapS`);
@@ -538,8 +507,7 @@ function readSampler(ctx: MaterialContext, index: number | undefined,
 /** Resolves a glTF texture index to the file a MeshRenderer will sample, extracting inline images. */
 function readTexture(ctx: MaterialContext, cache: Map<number, ImportedImageRef | null>,
                      ref: GltfTextureRef, label: string): ImportedImageRef | null {
-    // The mesh carries a second set; a MATERIAL still samples the first, so a
-    // texture asking for another one is the loss to report — not the UVs.
+    // The mesh carries a second UV set, but materials sample only the first.
     const transform = ref.extensions?.KHR_texture_transform as {
         offset?: number[]; scale?: number[]; rotation?: number; texCoord?: number;
     } | undefined;
@@ -548,7 +516,7 @@ function readTexture(ctx: MaterialContext, cache: Map<number, ImportedImageRef |
         ctx.warnings.push(`${label}: samples TEXCOORD_${texCoord}; materials read the first set, so it will sample UV0`);
     }
     for (const name of Object.keys(ref.extensions ?? {})) {
-        // The transform is the MATERIAL's to carry (one per material, see uvTransformOf), not the image's.
+        // The material carries the transform (see uvTransformOf), not the image.
         if (name === 'KHR_texture_transform') continue;
         ctx.warnings.push(`${label}: ${name} not imported (uvs are used as authored)`);
     }
@@ -566,8 +534,7 @@ function readTexture(ctx: MaterialContext, cache: Map<number, ImportedImageRef |
             ctx.warnings.push(`${label}: texture ${ref.index} has no image — skipped`);
             return null;
         }
-        // An image already on disk is REFERENCED, never copied: a second copy is
-        // a second thing to keep in sync with the file the artist edits.
+        // An image on disk is referenced, never copied, so it stays in sync with the artist's file.
         if (image.uri && !image.uri.startsWith('data:')) {
             return withSettings({ file: ctx.noteExternal(image.uri), external: true });
         }
@@ -596,10 +563,7 @@ function readTexture(ctx: MaterialContext, cache: Map<number, ImportedImageRef |
     return resolved;
 }
 
-/**
- * One glTF material, read into the two things that can hold it (@ref
- * materialProducts).
- */
+/** One glTF material, read for @ref materialProducts. */
 type UvTransform = NonNullable<ImportedMaterial['uvTransform']>;
 
 /** One texture slot's KHR_texture_transform as the Model shader's Tiling, Offset and Rotation; identity when it has none. */
@@ -619,9 +583,8 @@ const sameTransform = (a: UvTransform, b: UvTransform): boolean =>
     && a.rotation === b.rotation;
 
 /**
- * The transform a material's maps are read through. glTF lets each slot have its own; the Model shader has one for all of
- * them, which is what every exporter that writes the extension does in practice (three.js, Blender: a tiled texture set).
- * Maps that disagree keep the base colour's (or the first map's) and say so — the others will read where it does.
+ * The one transform the Model shader reads all of a material's maps through (exporters write one per set in
+ * practice). Maps that disagree take the base colour's (or the first map's), with a warning.
  */
 function uvTransformOf(refs: (GltfTextureRef | undefined)[], label: string, warnings: string[]): UvTransform | undefined {
     const present = refs.filter((r): r is GltfTextureRef => !!r);
@@ -661,8 +624,7 @@ function readMaterial(ctx: MaterialContext, textureCache: Map<number, ImportedIm
     const partial: string[] = [];
     for (const [name, value] of Object.entries(src.extensions ?? {})) {
         if (!SHADING_EXTENSIONS.has(name)) unused.push(name);
-        // A layer's maps are not carried (the Model shader has no unit left for them): its factors are, and what a
-        // map would have varied across the surface is said to be flat.
+        // The Model shader has no unit left for a layer's maps: only its factors are carried, with a warning.
         else if (name !== 'KHR_materials_pbrSpecularGlossiness' && value && typeof value === 'object'
             && Object.keys(value).some(key => key.endsWith('Texture'))) partial.push(name);
     }
@@ -716,8 +678,7 @@ function readMaterial(ctx: MaterialContext, textureCache: Map<number, ImportedIm
     const strength = validStrength ? strengthValue : 1;
     const emissive = (src.emissiveFactor ?? (emissiveMap ? [1, 1, 1] : [0, 0, 0]))
         .map(value => value * strength);
-    // glTF defaults both factors to 1 — a material that says nothing is a fully
-    // rough metal, and writing that out is what makes a product say so.
+    // glTF defaults both factors to 1: a silent material is a fully rough metal.
     const metallic = pbr.metallicFactor ?? 1;
     const roughness = pbr.roughnessFactor ?? 1;
     // Data maps a material names in its extras: files on disk, read as linear data and referenced where they lie.
@@ -732,10 +693,8 @@ function readMaterial(ctx: MaterialContext, textureCache: Map<number, ImportedIm
         index,
         name: src.name ?? `material_${index}`,
         baseColor: [factor[0] ?? 1, factor[1] ?? 1, factor[2] ?? 1, factor[3] ?? 1],
-        // A glTF is OPAQUE and single-sided unless it says otherwise, so a model
-        // arrives occluding itself the way it was authored to. MASK is opaque
-        // too — what it adds is the cutoff below. Transmission lets what is behind
-        // show, which a surface that writes depth and blends nothing cannot.
+        // glTF is opaque and single-sided by default; MASK is opaque plus the cutoff below. Transmission must
+        // show what is behind, which an opaque depth-writing surface cannot.
         opaque: (src.alphaMode ?? 'OPAQUE') !== 'BLEND' && !((layers.transmission ?? 0) > 0),
         cullBackfaces: src.doubleSided !== true,
         ...(texture ? { baseColorTexture: texture } : {}),
@@ -779,9 +738,8 @@ type Layers = Pick<ImportedMaterial, 'clearcoat' | 'clearcoatRoughness' | 'sheen
     | 'attenuationColor' | 'iridescence' | 'iridescenceIor' | 'iridescenceThickness'>;
 
 /**
- * The shading layers a material's extensions state, as the engine's own parameters. A number that is not one, or a
- * colour that is not three of them, is read as the extension's default — an exporter's slip is not worth refusing a
- * model for. Only what the source SAYS is written, so a plain material still needs no product at all.
+ * The shading layers a material's extensions state, as engine parameters. Malformed values take the extension's
+ * default rather than failing the import. Only stated values are written, so a plain material needs no product.
  */
 function readShadingLayers(extensions: Record<string, unknown>): Layers {
     const ext = (name: string): Record<string, unknown> | undefined => {
@@ -844,9 +802,7 @@ function readShadingLayers(extensions: Record<string, unknown>): Layers {
 }
 
 /**
- * A node's local transform. A glTF gives either TRS or a column-major matrix,
- * and the engine's Transform holds TRS — so a matrix is decomposed here rather
- * than a whole second placement path existing downstream.
+ * A node's local transform as TRS; a column-major matrix is decomposed here.
  */
 function nodeTrs(node: NonNullable<GltfJson['nodes']>[number]): Trs {
     if (!node.matrix || node.matrix.length !== 16) {
@@ -893,8 +849,7 @@ function nodeTrs(node: NonNullable<GltfJson['nodes']>[number]): Trs {
 }
 
 /**
- * The scene's node tree, carrying only what survives: a node whose primitives
- * were all skipped keeps its place, because its children hang off it.
+ * The scene's node tree. A node whose primitives were all skipped keeps its place, because its children hang off it.
  */
 function readNodes(json: GltfJson, meshIndexOf: Map<string, number>,
                    warnings: string[]): ImportedNode[] {
@@ -941,9 +896,7 @@ function readNodes(json: GltfJson, meshIndexOf: Map<string, number>,
 }
 
 /**
- * A skin's inverse bind matrices, one 4x4 per joint. The accessor is optional
- * per spec and its absence means identity — a bind pose already at the origin,
- * not a missing one.
+ * A skin's inverse bind matrices, one 4x4 per joint. A missing accessor means identity, per spec.
  */
 function bindMatrices(src: GltfBytes, skin: NonNullable<GltfJson['skins']>[number],
                       warnings: string[]): Float32Array {
@@ -1016,10 +969,8 @@ function skinAttributes(src: GltfBytes, prim: GltfPrimitive,
 }
 
 /**
- * The shapes this primitive can be blended towards, as deltas off the vertices
- * beside them. A target whose accessor does not cover every vertex is kept and
- * left at zero rather than dropped: weights address targets by position, so
- * removing one would renumber every target behind it.
+ * The primitive's morph targets. A target whose accessor does not cover every vertex is kept at zero rather than
+ * dropped: weights address targets by position.
  */
 function morphTargets(src: GltfBytes, mesh: GltfMesh, prim: GltfPrimitive,
                       vertexCount: number, hasNormals: boolean,
@@ -1030,8 +981,7 @@ function morphTargets(src: GltfBytes, mesh: GltfMesh, prim: GltfPrimitive,
         warnings.push(`${label}: morph target tangents are not imported`
             + ' (the tangent frame is derived per pixel, from the surface as deformed)');
     }
-    // Normals deform only where there are any: geometry without them is shaded
-    // off a constant normal, which no delta can bend.
+    // Normal deltas only where the geometry has normals.
     const carriesNormals = hasNormals && targets.some(t => t.NORMAL !== undefined);
     const comps = carriesNormals ? 6 : 3;
     const deltas = new Float32Array(targets.length * vertexCount * comps);
@@ -1044,9 +994,8 @@ function morphTargets(src: GltfBytes, mesh: GltfMesh, prim: GltfPrimitive,
             const index = targets[t]![semantic];
             if (index === undefined) continue;
             const acc = src.json.accessors?.[index];
-            // Zeroes are a legal accessor, and for a morph delta they are a target
-            // that does nothing — which is exactly what a Draco blob leaves behind,
-            // since the extension compresses the attributes and not the targets.
+            // An accessor without data is legal zeroes: a no-op target, as a Draco blob leaves (it compresses
+            // attributes, not targets).
             if (acc && acc.bufferView === undefined && !acc.sparse) {
                 warnings.push(`${label}: morph target "${names[t]}" declares ${semantic}`
                     + ' deltas with no data — that target moves nothing');
@@ -1068,21 +1017,13 @@ function morphTargets(src: GltfBytes, mesh: GltfMesh, prim: GltfPrimitive,
     return { names, hasNormals: carriesNormals, deltas };
 }
 
-/** glTF's sampler interpolation → the engine's, which spells the same curves. */
 const INTERPOLATION: Record<string, string> = {
     LINEAR: 'linear', STEP: 'step', CUBICSPLINE: 'hermite',
 };
 
 /**
- * A glTF animation as an `.estimeline` document. Channels are grouped per target
- * node, since a track drives one component on one entity and the runtime reads
- * and writes that component once per track.
- */
-/**
- * The shape tracks a `weights` channel becomes: one per primitive that node
- * draws and carries targets. The entity is the one the prefab put the MeshMorph
- * on — the node itself where it draws a single mesh, a child named after the
- * mesh where it draws several.
+ * The tracks a `weights` channel becomes: one per morphing primitive the node draws, on the entity holding its
+ * MeshMorph (the node itself for a single mesh, else a child named after the mesh).
  */
 function morphTracks(drawn: ImportedMesh[], path: string, label: string,
                      times: Float32Array, values: Float32Array,
@@ -1090,8 +1031,7 @@ function morphTracks(drawn: ImportedMesh[], path: string, label: string,
     return drawn.filter((m) => (m.data.morph?.names.length ?? 0) > 0).map((mesh) => {
         const targets = mesh.data.morph!.names.length;
         const channels = new Map<string, OutKeyframe[]>();
-        // `weights.<i>` and not the name: the component holds a list, and entry i
-        // is target i — the same positional addressing the weights themselves use.
+        // Addressed by index, not name: entry i of the component's list is target i.
         samplerKeyframes(times, values, targets, interpolation)
             .forEach((keyframes, i) => channels.set(`weights.${i}`, keyframes));
         return {
@@ -1102,13 +1042,11 @@ function morphTracks(drawn: ImportedMesh[], path: string, label: string,
     });
 }
 
-/** What a node draws, as the meshes this import produced for it. */
 function drawnBy(nodes: ImportedNode[], meshes: ImportedMesh[], target: number): ImportedMesh[] {
     const node = findNode(nodes, target);
     return (node?.meshes ?? []).map((i) => meshes[i]).filter((m): m is ImportedMesh => !!m);
 }
 
-/** The imported node a source index became, anywhere in the tree. */
 function findNode(nodes: ImportedNode[], index: number): ImportedNode | undefined {
     for (const node of nodes) {
         if (node.index === index) return node;
@@ -1118,6 +1056,7 @@ function findNode(nodes: ImportedNode[], index: number): ImportedNode | undefine
     return undefined;
 }
 
+/** Each glTF animation as an `.estimeline` document. */
 function readAnimations(json: GltfJson, src: GltfBytes, nodes: ImportedNode[],
                         meshes: ImportedMesh[],
                         stem: string, warnings: string[]): ImportedAnimation[] {
@@ -1174,9 +1113,7 @@ function readAnimations(json: GltfJson, src: GltfBytes, nodes: ImportedNode[],
                 continue;
             }
 
-            // A weights channel drives the SHAPE of whatever that node draws, and
-            // one node may draw several primitives — each with its own targets and
-            // its own entity. The channel is one statement about all of them.
+            // A weights channel drives every primitive the node draws, each with its own targets and entity.
             const drawn = spec ? [] : drawnBy(nodes, meshes, target);
             if (!spec && !drawn.some((m) => (m.data.morph?.names.length ?? 0) > 0)) {
                 warnings.push(`${name}: "${label}" is animated by weights and draws nothing with`
@@ -1232,9 +1169,6 @@ function readAnimations(json: GltfJson, src: GltfBytes, nodes: ImportedNode[],
             warnings.push(`${name}: no channel targets a node this import produced`);
             continue;
         }
-        // Not "skinning is missing" — it is here. A skinned mesh is placed by its
-        // JOINTS, and glTF requires the mesh node's own transform to be ignored, so
-        // a channel aimed at that node moves nothing at all.
         if (drivesSkin) {
             warnings.push(`${name}: animates a node that carries a skin, whose own transform is`
                 + ' ignored (glTF requires it) — this channel moves nothing. Animate its joints.');
@@ -1247,21 +1181,17 @@ function readAnimations(json: GltfJson, src: GltfBytes, nodes: ImportedNode[],
 }
 
 /**
- * A glTF's triangle geometry as `.esmesh` payloads. NORMAL is carried when the
- * source has it: the engine then draws the mesh with its lit variant, and the
- * layout declares the channel only where a shader reads it — which is the rule
- * WebGPU enforces and the reason this is not written unconditionally.
+ * A glTF's triangle geometry as `.esmesh` payloads. NORMAL is carried only when the source has it: a layout may
+ * declare a channel only where a shader reads it (WebGPU enforces this).
  *
  * @param bytes The `.gltf` (JSON) or `.glb` (container) file.
- * @param stem  Base name for the products.
  * @param externalBuffers Resolver for decoded external buffer paths.
  */
 export async function importGltfMeshes(
     bytes: Uint8Array, stem: string,
     externalBuffers?: (file: string) => Uint8Array | null,
 ): Promise<ModelImportResult> {
-    // Compressed views decode synchronously once this resolves; awaiting it
-    // unconditionally keeps "is the decoder up" from being a per-file question.
+    // Awaited unconditionally so compressed views can decode synchronously later.
     await MeshoptDecoder.ready;
     const warnings: string[] = [];
     const { json, bin } = readGltfDocument(bytes);
@@ -1275,8 +1205,7 @@ export async function importGltfMeshes(
     };
 
     const buffers: (Uint8Array | null)[] = (json.buffers ?? []).map((b, i) => {
-        // A meshopt fallback buffer declares a length and no uri on purpose: the
-        // views that name it decode from the compressed one instead.
+        // A meshopt fallback buffer has no uri on purpose: its views decode from the compressed one.
         if (!b.uri) return i === 0 && !b.extensions?.EXT_meshopt_compression?.fallback ? bin : null;
         const inline = decodeDataUri(b.uri);
         if (inline) return inline;
@@ -1294,9 +1223,7 @@ export async function importGltfMeshes(
     const meshIndexOf = new Map<string, number>();
     const single = (json.meshes ?? []).reduce((n, m) => n + m.primitives.length, 0) === 1;
 
-    // Which skin deforms each mesh. A skin sits on the NODE, not the primitive,
-    // so the geometry learns its bind pose from whatever draws it — and a mesh
-    // drawn by two nodes under different skins can only carry one of them.
+    // A skin sits on the node, not the primitive; a mesh drawn by two nodes under different skins keeps one.
     const meshSkin = new Map<number, number>();
     for (const node of json.nodes ?? []) {
         if (node.mesh === undefined || node.skin === undefined) continue;
@@ -1307,18 +1234,14 @@ export async function importGltfMeshes(
         }
     }
 
-    // The weights a mesh's shapes start at. On the NODE where one states them,
-    // since one mesh may be drawn twice in different shapes — and the first such
-    // node wins, the same way the skin above does.
+    // Starting morph weights a node states for its mesh; the first such node wins, as for skins.
     const meshWeights = new Map<number, number[]>();
     for (const node of json.nodes ?? []) {
         if (node.mesh === undefined || !node.weights) continue;
         if (!meshWeights.has(node.mesh)) meshWeights.set(node.mesh, node.weights);
     }
 
-    // ~800KB of decoder, loaded only for a file that carries Draco — the same
-    // lazy dynamic import the cook uses for its KTX2 encoder, and the reason the
-    // import is async in the first place.
+    // ~800KB of decoder, loaded only for a file that carries Draco.
     const draco = (json.meshes ?? []).some(m => m.primitives.some(p => p.extensions?.KHR_draco_mesh_compression))
         ? await loadDraco(warnings)
         : null;
@@ -1367,9 +1290,8 @@ export async function importGltfMeshes(
                 warnings.push(`${label}: no POSITION — skipped`);
                 return;
             }
-            // Zeroes are a legal accessor per spec, and for POSITION they are a
-            // heap of vertices on the origin. Say so instead of writing one. A
-            // Draco accessor has no view BY spec — its data is in the blob.
+            // A POSITION accessor without a view is legal zeroes, all vertices at the origin: reported, not
+            // written. A Draco accessor has no view by spec; its data is in the blob.
             const posAccessor = json.accessors?.[posIndex];
             if (!geometry && posAccessor
                 && posAccessor.bufferView === undefined && !posAccessor.sparse) {
@@ -1378,9 +1300,7 @@ export async function importGltfMeshes(
             }
 
             try {
-                // One reader for both storages. Draco hands over whole attribute
-                // arrays, leaving each accessor to say what it MEANS — its type,
-                // and whether its integers are normalized — as it always does.
+                // One reader for both storages; the accessor still states type and normalization for Draco data.
                 const attribute = (semantic: string, index: number | undefined): Float32Array | null => {
                     if (index === undefined) return null;
                     if (!geometry || packed?.attributes[semantic] === undefined) return readAccessor(src, index);
@@ -1397,8 +1317,7 @@ export async function importGltfMeshes(
                 const uv1Index = prim.attributes.TEXCOORD_1;
                 const colorIndex = prim.attributes.COLOR_0;
                 const uvs = attribute('TEXCOORD_0', uvIndex);
-                // Tolerant where TEXCOORD_0 is not: a Draco blob that omits a set it
-                // declared must not fail an import that has no need of it.
+                // Unlike TEXCOORD_0, a second set missing from a Draco blob does not fail the import.
                 let uvs1: Float32Array | null = null;
                 try { uvs1 = attribute('TEXCOORD_1', uv1Index); }
                 catch { warnings.push(`${label}: TEXCOORD_1 is declared and missing from the Draco blob`); }
@@ -1454,8 +1373,7 @@ export async function importGltfMeshes(
 
                 const vertices = new Uint8Array(vertexCount * vertexStride);
                 const dv = new DataView(vertices.buffer);
-                // The accessor's own min/max would do for POSITION, but it is
-                // optional in the spec; measuring costs one pass and is always right.
+                // Measured: the accessor's min/max is optional in the spec.
                 const min: [number, number, number] = [Infinity, Infinity, Infinity];
                 const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
                 for (let i = 0; i < vertexCount; i++) {
@@ -1467,14 +1385,10 @@ export async function importGltfMeshes(
                         if (v > max[c]) max[c] = v;
                     }
                     dv.setFloat32(at + channels[1]!.offset, uvs ? uvs[i * 2] ?? 0 : 0, true);
-                    // V is flipped at this boundary: glTF puts uv (0,0) at the
-                    // image's top-left, the engine's textures are uploaded
-                    // bottom-up, and the two conventions each look right alone.
+                    // V is flipped here: glTF puts uv (0,0) at the image's top-left, the engine uploads bottom-up.
                     dv.setFloat32(at + channels[1]!.offset + 4,
                                   uvs ? 1 - (uvs[i * 2 + 1] ?? 0) : 0, true);
                     if (uv1Channel && uvs1) {
-                        // Flipped exactly as UV0 is: two sets that disagreed about
-                        // which way is up would be worse than one.
                         dv.setFloat32(at + uv1Channel.offset, uvs1[i * 2] ?? 0, true);
                         dv.setFloat32(at + uv1Channel.offset + 4, 1 - (uvs1[i * 2 + 1] ?? 0), true);
                     }
@@ -1514,8 +1428,7 @@ export async function importGltfMeshes(
                     triangleCount: indices.length / 3,
                     ...(prim.material !== undefined ? { material: materialFor(prim.material) } : {}),
                     ...(skinned ? { skinJoints: skin!.joints } : {}),
-                    // The node's own weights override the mesh's: one mesh may be
-                    // instanced into several nodes, each holding a different shape.
+                    // The node's own weights override the mesh's.
                     ...(morph ? { morphWeights: meshWeights.get(meshIndex) ?? mesh.weights ?? [] }
                               : {}),
                 });
