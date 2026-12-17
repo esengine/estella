@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     addLandStep, bakeLand, connectLand, copyLandSteps, pasteLandSteps, disconnectLand, explicitLand, landOutputOf, landPreviewSource, landUpstream, removeLandStep,
-    validateLandSource, type LandSource,
+    landShapesOf, withLandShape, validateLandSource, type LandSource,
 } from '../src/land';
 
 const chain = (): LandSource => explicitLand({
@@ -98,5 +98,24 @@ describe('copy and paste', () => {
         const pasted = pasteLandSteps(other, clip, 0, 0);
         expect(pasted.source.steps.find((s) => s.id === pasted.ids[0])!.input).toBeNull();
         expect(runs(pasted.source)).not.toThrow();
+    });
+});
+
+describe('the circles and outlines of a step', () => {
+    const step = {
+        id: 'a', op: 'plateau', at: [1, 2], radius: 5, height: 1, edge: 1,
+        where: { within: { at: [0, 0], radius: 10 }, not: [{ outline: [[0, 0], [1, 0], [0, 1]] }] },
+    } as never;
+
+    it('finds its own, its area and the areas taken out of it', () => {
+        expect(landShapesOf(step).map((s) => [s.kind, s.path.join('.')])).toEqual([['circle', ''], ['circle', 'where.within'], ['outline', 'where.not.0']]);
+    });
+
+    it('writes one of them and leaves the rest', () => {
+        const moved = withLandShape(step, ['where', 'not', 0], { outline: [[2, 2], [3, 2], [2, 3]] });
+        const shapes = landShapesOf(moved);
+        expect(shapes[2]).toMatchObject({ points: [[2, 2], [3, 2], [2, 3]] });
+        expect(shapes.slice(0, 2)).toEqual(landShapesOf(step).slice(0, 2));
+        expect(landShapesOf(step)[2]).toMatchObject({ points: [[0, 0], [1, 0], [0, 1]] });
     });
 });

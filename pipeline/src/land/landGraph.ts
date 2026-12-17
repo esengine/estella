@@ -6,7 +6,7 @@
  * The file stays a list run in order. A graph edit works on a source with every id, wire and salt written out, and leaves
  * the steps ordered so each names only steps before it; `output` says which of them the land is.
  */
-import type { LandSource, LandStep } from './landSource';
+import type { LandSource, LandStep, Point2 } from './landSource';
 
 /** The ids of the steps a step reads: its ground's, then the one it combines with. */
 export function landInputsOf(step: LandStep): string[] {
@@ -165,4 +165,47 @@ export function pasteLandSteps(source: LandSource, clip: readonly LandStep[], dx
         return rest as LandStep;
     });
     return { source: rewired(source, [...source.steps, ...made]), ids: made.map((s) => s.id!) };
+}
+
+/** A circle or a closed outline a step holds, and the way to the object holding it. */
+export type LandShape =
+    | { kind: 'circle'; path: readonly (string | number)[]; at: Point2; radius: number }
+    | { kind: 'outline'; path: readonly (string | number)[]; points: readonly Point2[] };
+
+/** Every circle and outline of a step: its own, its `where`'s, and those of the `where`s under `not`. */
+export function landShapesOf(step: LandStep): LandShape[] {
+    const out: LandShape[] = [];
+    const point = (v: unknown): v is Point2 => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+    const circle = (held: unknown, path: (string | number)[]): void => {
+        const c = held as { at?: unknown; radius?: unknown } | undefined;
+        if (c && point(c.at) && typeof c.radius === 'number') out.push({ kind: 'circle', path, at: c.at, radius: c.radius });
+    };
+    const outline = (held: unknown, path: (string | number)[]): void => {
+        const points = (held as { outline?: unknown } | undefined)?.outline;
+        if (Array.isArray(points) && points.length >= 3 && points.every(point)) out.push({ kind: 'outline', path, points });
+    };
+    const where = (held: unknown, path: (string | number)[]): void => {
+        const w = held as { within?: unknown; not?: unknown } | undefined;
+        if (!w) return;
+        circle(w.within, [...path, 'within']);
+        outline(w, path);
+        if (Array.isArray(w.not)) w.not.forEach((n, i) => where(n, [...path, 'not', i]));
+        else where(w.not, [...path, 'not']);
+    };
+    circle(step, []);
+    outline(step, []);
+    where(step.where, ['where']);
+    return out;
+}
+
+/** The step with a shape's `at`, `radius` or `outline` replaced, everything else as it was. */
+export function withLandShape(step: LandStep, path: readonly (string | number)[], patch: { at?: Point2; radius?: number; outline?: readonly Point2[] }): LandStep {
+    const put = (held: unknown, i: number): unknown => {
+        if (i === path.length) return { ...(held as object), ...patch };
+        const key = path[i]!;
+        const copy = (Array.isArray(held) ? [...held] : { ...(held as object) }) as Record<string | number, unknown>;
+        copy[key] = put(copy[key], i + 1);
+        return copy;
+    };
+    return put(step, 0) as LandStep;
 }

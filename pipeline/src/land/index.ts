@@ -16,6 +16,6 @@ export {
     type LandPictureOut, type LandProbe, type LandProfile, type LandViewName, type LandViewOptions,
 } from './landViews';
 export {
-    addLandStep, connectLand, disconnectLand, explicitLand, landInputsOf, landOutputOf, landPreviewSource, landUpstream, orderLand, removeLandStep, copyLandSteps, pasteLandSteps, type NewLandStep,
+    addLandStep, connectLand, disconnectLand, explicitLand, landInputsOf, landOutputOf, landPreviewSource, landUpstream, orderLand, removeLandStep, copyLandSteps, pasteLandSteps, landShapesOf, withLandShape, type NewLandStep, type LandShape,
 } from './landGraph';
 export { COMBINE_MODES, type CombineMode } from './landBranch';
