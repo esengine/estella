@@ -361,6 +361,9 @@ static inline int es_disjoint(const void *a, size_t an, const void *b, size_t bn
 /* A length as an int64: through a function, so comparing it with a constant
    it cannot equal (a.length === -1) is no -Wtype-limits warning but false. */
 static inline int64_t es_len64(uint32_t n) { return (int64_t)n; }
+/* A whole number as a double, through a function: GCC 16 folds 0.0 - (double)i to -(double)i, which is
+   -0 where JS (and the C standard) give +0 for i == 0. A call it does not see through as one expression. */
+static inline double es_i2d(int64_t i) { return (double)i; }
 /* A speculated local's guard: a whole number within 2^52, never NaN or -0. */
 static inline int es_guard_whole(double x) {
     return x >= -4503599627370496.0 && x <= 4503599627370496.0 && (double)(int64_t)x == x && !(x == 0.0 && signbit(x));
