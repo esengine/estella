@@ -73,6 +73,7 @@ export const MODULES = {
     'esengine/fx-agx': { disposition: 'native-subpath' },
     'esengine/foliage': { disposition: 'native-subpath' },
     'esengine/groom': { disposition: 'native-subpath' },
+    'esengine/splat': { disposition: 'native-subpath' },
     'esengine/worldgen': { disposition: 'native-subpath' },
     'esengine/water': { disposition: 'native-subpath' },
     'esengine/image': { disposition: 'native-subpath' },
