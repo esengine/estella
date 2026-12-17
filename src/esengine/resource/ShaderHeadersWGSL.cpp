@@ -325,6 +325,10 @@ var<private> es_fragCoord : vec2f;
 fn shadowSpin(worldPos : vec3f) -> f32 {
     return 6.2831853 * fract(52.9829189 * fract(dot(floor(es_fragCoord), vec2f(0.06711056, 0.00583715))));
 }
+// One of a tent's three weights by a computed index: see the GLSL twin.
+fn tentWeight(w : vec3f, i : i32) -> f32 {
+    return select(select(w.z, w.y, i == 1), w.x, i == 0);
+}
 // One edge, as smooth as the map allows: a tent over the 3x3 texels around the point, weighted by where it falls among them.
 // Equal weights step at every texel and the map's grid shows along the edge; a 2x2 still stair-steps it.
 fn shadowTent(at0 : vec2f, lo : vec2f, hi : vec2f, depth : f32) -> f32 {
@@ -332,12 +336,12 @@ fn shadowTent(at0 : vec2f, lo : vec2f, hi : vec2f, depth : f32) -> f32 {
     let f = at0 / texelUv - 1.0;
     let c = (floor(f) + 0.5) * texelUv;
     let t = fract(f);
-    let wx = array<f32, 3>((1.0 - t.x) * 0.5, 0.5, t.x * 0.5);
-    let wy = array<f32, 3>((1.0 - t.y) * 0.5, 0.5, t.y * 0.5);
+    let wx = vec3f((1.0 - t.x) * 0.5, 0.5, t.x * 0.5);
+    let wy = vec3f((1.0 - t.y) * 0.5, 0.5, t.y * 0.5);
     var lit = 0.0;
     for (var y = 0; y < 3; y++) {
         for (var x = 0; x < 3; x++) {
-            lit += wx[x] * wy[y] * shadowTap(c + vec2f(f32(x), f32(y)) * texelUv, lo, hi, depth);
+            lit += tentWeight(wx, x) * tentWeight(wy, y) * shadowTap(c + vec2f(f32(x), f32(y)) * texelUv, lo, hi, depth);
         }
     }
     return lit;
@@ -418,8 +422,8 @@ fn sampleShadowTile3D(t : i32, m : mat4x4f, lcp : vec4f, proj : vec3f, worldPos 
     let tf = at0 / texelUv - 1.0;
     let tc0 = (floor(tf) + 0.5) * texelUv;
     let tt = fract(tf);
-    let twx = array<f32, 3>((1.0 - tt.x) * 0.5, 0.5, tt.x * 0.5);
-    let twy = array<f32, 3>((1.0 - tt.y) * 0.5, 0.5, tt.y * 0.5);
+    let twx = vec3f((1.0 - tt.x) * 0.5, 0.5, tt.x * 0.5);
+    let twy = vec3f((1.0 - tt.y) * 0.5, 0.5, tt.y * 0.5);
     var nearD : array<f32, 9>;
     var tentHere = 0.0;
     for (var j = 0; j < 9; j++) {
@@ -428,7 +432,7 @@ fn sampleShadowTile3D(t : i32, m : mat4x4f, lcp : vec4f, proj : vec3f, worldPos 
         let at = clamp(tc0 + vec2f(f32(x), f32(y)) * texelUv, lo, hi);
         let d = unpackDepth(textureSampleLevel(t2, s2, at, 0.0).rgb);
         nearD[j] = d;
-        tentHere += twx[x] * twy[y] * select(1.0, 0.0, d < here);
+        tentHere += tentWeight(twx, x) * tentWeight(twy, y) * select(1.0, 0.0, d < here);
         let cr = lcq + toLight * (stepBase + max(length(at - at0) / texelUv, 1.0) * stepPer);
         let reach = clamp(cr.z / max(cr.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
         let hit = select(0.0, 1.0, d < reach);
@@ -474,7 +478,7 @@ fn sampleShadowTile3D(t : i32, m : mat4x4f, lcp : vec4f, proj : vec3f, worldPos 
     if (narrow > 0.0) {
         for (var j = 0; j < 9; j++) {
             let y = j / 3;
-            tentWide += twx[j - y * 3] * twy[y] * select(1.0, 0.0, nearD[j] < wide);
+            tentWide += tentWeight(twx, j - y * 3) * tentWeight(twy, y) * select(1.0, 0.0, nearD[j] < wide);
         }
     }
     if (narrow >= 1.0) { return tentWide; }
