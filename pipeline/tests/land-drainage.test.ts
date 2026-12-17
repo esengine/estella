@@ -428,3 +428,31 @@ describe('noise as worn ground', () => {
         for (const v of hills({ worn: 1 }).heights) expect(Math.abs(v)).toBeLessThanOrEqual(200);
     });
 });
+
+describe('what the water lays down', () => {
+    // A block of hills standing on a plain: the cut ground of the hills has somewhere flat to come to rest.
+    const n = 129;
+    const range = (): Float32Array => {
+        const h = lumps(n);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = j < n / 2 ? h[j * n + i]! * 3 : 20 - (j - n / 2) * 0.05;
+        return h;
+    };
+    const worn = (deposit?: number): Float32Array => wearLand(range(), n, CELL, CELL, { amount: 1, repose: 38, seed: 3, ...(deposit === undefined ? {} : { deposit }) });
+    const meanOfPlain = (h: Float32Array): number => h.subarray(n * Math.ceil(n / 2 + 2)).reduce((s, v) => s + v, 0) / (n * Math.floor(n / 2 - 2));
+
+    it('is nothing unless asked for', () => {
+        expect(worn(0)).toEqual(worn());
+    });
+
+    it('raises the plain below the hills, the more the more is asked, and no sample over the highest there was', () => {
+        const none = meanOfPlain(worn()), half = meanOfPlain(worn(0.5)), all = meanOfPlain(worn(1));
+        expect(half).toBeGreaterThan(none + 0.5);
+        expect(all).toBeGreaterThan(half);
+        const top = Math.max(...range());
+        for (const v of worn(1)) expect(v).toBeLessThanOrEqual(top);
+    });
+
+    it('lays the same ground every time', () => {
+        expect(worn(0.7)).toEqual(worn(0.7));
+    });
+});

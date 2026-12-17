@@ -876,7 +876,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'wear': {
-            const worn = wearLand(h, n, g.cellX, g.cellZ, { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(step.floor !== undefined ? { floor: step.floor } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) });
+            const worn = wearLand(h, n, g.cellX, g.cellZ, { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(step.deposit !== undefined ? { deposit: step.deposit } : {}), ...(step.floor !== undefined ? { floor: step.floor } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) });
             each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, worn[k]!, m); });
             return;
         }

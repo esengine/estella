@@ -231,6 +231,11 @@ export interface WearParams {
     silt?: number;
     /** 0 to 1: how far a stream wears its banks back, the more water the further, so a river's valley has a floor. Default 0.5; 0 leaves every valley a V. */
     floor?: number;
+    /**
+     * 0 to 1: the share of what was cut that is let down again where the water slows: valleys get filled floors, a stream leaving
+     * the mountains builds a fan, and what reaches a plain spreads over it. Default 0: all that is cut leaves the land.
+     */
+    deposit?: number;
     /** The height of the sea, where there is one: ground under it is left as it is, and is where water leaves. */
     sea?: number;
 }
@@ -254,6 +259,142 @@ const SILT = 0.3;
 const FLOOR_WATER = 0.02;
 /** How far, each round, a slope with no stream on it moves toward the mean of the ground beside it: soil creeps, and crests round off. */
 const CREEP = 0.12;
+/**
+ * The fall (rise over run) at which a stream carries just what an average sample of its catchment sheds in a round; steeper it
+ * carries more, flatter less. About 7 degrees. Measured against the round's own cutting, so it reads the same at any size.
+ */
+const CARRY_FALL = 0.12;
+/** The fall (rise over run) fresh sediment comes to rest at; steeper than this it runs on to the lower ground. About 3 degrees. */
+const FAN_FALL = 0.05;
+/** How many times fresh sediment is handed on downhill in a round. */
+const SPREAD_PASSES = 24;
+/** The share of what a stream cannot carry that it drops at each sample it crosses, and not all at the first. */
+const SETTLES = 0.3;
+/** How many times the ground is smoothed before a stream's fall is read off it. */
+const REACH_PASSES = 8;
+/** How many times the ground is smoothed where sediment buries it, and the depth that buries it, in samples' widths. */
+const SETTLE_PASSES = 12;
+const BURIED = 0.4;
+/** How many batches the sediment is let down in. */
+const LOAD_STEPS = 24;
+
+/**
+ * Lets down what the water cut (`before` less `H`) in {@link LOAD_STEPS} batches, each sent downhill over the ground as the ones
+ * before left it: where a batch builds the ground up the next finds another way, and a stream leaving its valley builds a cone
+ * and not a wall.
+ */
+function layLoad(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, seed: number, drop: number): void {
+    const load = new Float32Array(H.length), cut = Float32Array.from(H);
+    for (let k = 0; k < H.length; k++) load[k] = Math.max(before[k]! - H[k]!, 0) * drop / LOAD_STEPS;
+    for (let step = 0; step < LOAD_STEPS; step++) carryLoad(H, load, side, cx, cz, floodOrder(H, side, sea, seed * 131 + 4096 + step));
+    // A batch lands in lumps the next has not filled, and a thin layer shows every rib of what it lies on: where sediment is
+    // laid the ground is eased, the more wholly the deeper it lies over {@link BURIED} of a sample's width. Cut ground is left.
+    const even = smoothed(H, side, SETTLE_PASSES), deep = BURIED * Math.min(cx, cz);
+    const laid = new Float32Array(H.length);
+    for (let k = 0; k < H.length; k++) laid[k] = Math.max(H[k]! - cut[k]!, 0);
+    const cover = smoothed(laid, side, SETTLE_PASSES);
+    for (let k = 0; k < H.length; k++) H[k] = H[k]! + (even[k]! - H[k]!) * Math.min(cover[k]! / deep, 1);
+}
+
+/** `v` (side by side samples) with each sample inside the edge moved toward the four beside it, `passes` times. */
+function smoothed(v: Float32Array, side: number, passes: number): Float32Array {
+    const out = Float32Array.from(v), next = Float32Array.from(v);
+    for (let pass = 0; pass < passes; pass++) {
+        for (let j = 1; j < side - 1; j++) for (let i = 1; i < side - 1; i++) {
+            const c = j * side + i;
+            next[c] = (out[c]! * 4 + out[c - 1]! + out[c + 1]! + out[c - side]! + out[c + side]!) / 8;
+        }
+        out.set(next);
+    }
+    return out;
+}
+
+/**
+ * Sends a batch of sediment (`from`, a depth over each sample) downhill and lays down what is more than the water can move at the
+ * fall it has there. The load is shared among every lower neighbour, a little more to
+ * the steeper. Standing water takes it up to its surface; open ground no higher than the highest ground the load came from. What
+ * is not laid anywhere leaves the land.
+ */
+function carryLoad(H: Float32Array, from: Float32Array, side: number, cx: number, cz: number, flood: ReturnType<typeof floodOrder>): void {
+    const total = side * side;
+    const area = new Float64Array(total).fill(1), load = new Float64Array(total), head = new Float64Array(total).fill(-Infinity);
+    let sum0 = 0;
+    for (let k = 0; k < total; k++) { load[k] = from[k]!; sum0 += from[k]!; }
+    const mean = sum0 / total;
+    if (!(mean > 0)) return;
+    const old = Float32Array.from(H);
+    // The fall a stream feels is that of its reach, not of one sample: read cell by cell, what is dropped at one steepens the
+    // next, which then drops nothing, and the bed comes out in rungs.
+    const reach = smoothed(old, side, REACH_PASSES);
+    const runs = DX.map((dx, d) => Math.hypot(dx * cx, DZ[d]! * cz));
+    const weights = new Float64Array(8), which = new Int32Array(8);
+    // The last reached first: everything that drains into a sample has arrived before it is looked at.
+    for (let at = total - 1; at >= 0; at--) {
+        const c = flood.order[at]!, way = flood.out[c]!;
+        if (way < 0) continue;
+        const i = c % side, j = (c - i) / side;
+        let found = 0, sum = 0, fall = 0;
+        for (let d = 0; d < 8; d++) {
+            const a = i + DX[d]!, b = j + DZ[d]!;
+            if (a < 0 || b < 0 || a >= side || b >= side) continue;
+            const nb = b * side + a;
+            if (flood.rank[nb]! >= at) continue;
+            fall = Math.max(fall, (reach[c]! - reach[nb]!) / runs[d]!);
+            const slope = (old[c]! - old[nb]!) / runs[d]!;
+            if (slope <= 0) continue;
+            weights[found] = slope; which[found++] = nb; sum += slope;
+        }
+        const excess = load[c]! - area[c]! * mean * (fall / CARRY_FALL);
+        if (excess > 0) {
+            const most = flood.level[c]! > old[c]! ? flood.level[c]! : head[c]! - FAN_FALL * Math.min(cx, cz);
+            const laid = Math.min(excess * SETTLES, Math.max(most - H[c]!, 0));
+            H[c] = H[c]! + laid;
+            load[c] = load[c]! - laid;
+        }
+        if (found === 0) { which[0] = way; weights[0] = sum = 1; found = 1; }
+        for (let k = 0; k < found; k++) {
+            const nb = which[k]!, share = weights[k]! / sum;
+            load[nb] = load[nb]! + load[c]! * share;
+            area[nb] = area[nb]! + area[c]! * share;
+            head[nb] = Math.max(head[nb]!, H[c]!);
+        }
+    }
+    spreadFresh(H, old, side, cx, cz);
+}
+
+/**
+ * Hands sediment dropped this round (what `H` stands above `old`) on downhill while it lies steeper than {@link FAN_FALL}: a
+ * stream's mouth gets a cone and not a wall along its bed. Nothing is made or lost, and the old ground is never dug.
+ */
+function spreadFresh(H: Float32Array, old: Float32Array, side: number, cx: number, cz: number): void {
+    const fresh = new Float32Array(H.length);
+    for (let k = 0; k < H.length; k++) fresh[k] = Math.max(H[k]! - old[k]!, 0);
+    const runs = DX.map((dx, d) => Math.hypot(dx * cx, DZ[d]! * cz));
+    const excess = new Float64Array(8), which = new Int32Array(8);
+    for (let pass = 0; pass < SPREAD_PASSES; pass++) {
+        for (let j = 1; j < side - 1; j++) for (let i = 1; i < side - 1; i++) {
+            const c = j * side + i;
+            if (!(fresh[c]! > 0)) continue;
+            let found = 0, sum = 0, most = 0;
+            for (let d = 0; d < 8; d++) {
+                const nb = (j + DZ[d]!) * side + i + DX[d]!;
+                const over = H[c]! - H[nb]! - FAN_FALL * runs[d]!;
+                if (over <= 0) continue;
+                excess[found] = over; which[found++] = nb; sum += over;
+                if (over > most) most = over;
+            }
+            if (found === 0) continue;
+            const moved = Math.min(fresh[c]!, most / 2);
+            H[c] = H[c]! - moved;
+            fresh[c] = fresh[c]! - moved;
+            for (let k = 0; k < found; k++) {
+                const nb = which[k]!, share = moved * excess[k]! / sum;
+                H[nb] = H[nb]! + share;
+                fresh[nb] = fresh[nb]! + share;
+            }
+        }
+    }
+}
 
 /**
  * The ground after running water has worked on it: `h` (n by n, world units) with valleys cut where its water gathers, each a
@@ -267,12 +408,13 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     const sea = p.sea ?? -Infinity, repose = Math.tan((Math.min(Math.max(p.repose, 5), 89) * Math.PI) / 180);
     const silt = SILT * Math.min(Math.max(p.silt ?? 1, 0), 1) * Math.min(amount, 1);
     const floor = Math.min(Math.max(p.floor ?? 0.5, 0), 1) * Math.min(amount, 1);
+    const drop = Math.min(Math.max(p.deposit ?? 0, 0), 1);
     // In each round a step in a bed that drains the whole land travels this far upstream.
     const reach = (amount * Math.max(cellX, cellZ) * (n - 1)) / WEAR_ROUNDS;
     // The valleys are found on a coarse grid, where a round is cheap and a drainage is the same shape, then sharpened on a finer one.
     const coarse = workSide(n, COARSE_SIDE), fine = workSide(n);
     const first = shrinkGrid(h, n, coarse), H = Float32Array.from(first);
-    wearRounds(H, first, coarse, (cellX * (n - 1)) / (coarse - 1), (cellZ * (n - 1)) / (coarse - 1), sea, repose, reach, silt, floor, p.seed, 0, WEAR_ROUNDS);
+    wearRounds(H, first, coarse, (cellX * (n - 1)) / (coarse - 1), (cellZ * (n - 1)) / (coarse - 1), sea, repose, reach, silt, floor, drop, p.seed, 0, WEAR_ROUNDS);
     if (coarse === n) return H;
     // A larger land takes what was cut, not what was left: its own fine ground stays on the slopes between.
     const cutOf = (worn: Float32Array, from: Float32Array, side: number, to: number): Float32Array => {
@@ -282,7 +424,7 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     };
     const start = fine === n ? h : shrinkGrid(h, n, fine), laid = cutOf(H, first, coarse, fine), F = new Float32Array(fine * fine);
     for (let k = 0; k < F.length; k++) F[k] = start[k]! + laid[k]!;
-    wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, floor, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS);
+    wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, floor, drop, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS);
     if (fine === n) return F;
     const whole = cutOf(F, start, fine, n);
     for (let k = 0; k < whole.length; k++) whole[k] = h[k]! + whole[k]!;
@@ -293,7 +435,7 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
  * `count` rounds of water over `H`, `silt` of a hollow's depth filled and `floor` of a river's bank worn back in each, (side by side samples, changed in place), numbered from `from` so no two rounds take the same
  * chances. `before` is the ground as it stood before any water: what says how steep each place was.
  */
-function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, repose: number, reach: number, silt: number, floor: number, seed: number, from: number, count: number): void {
+function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: number, cz: number, sea: number, repose: number, reach: number, silt: number, floor: number, drop: number, seed: number, from: number, count: number): void {
     const total = side * side, diagonal = Math.hypot(cx, cz);
     // The slope each sample may keep: the angle loose rock lies at, or its own if it stood steeper before the water came.
     const keep = new Float32Array(total), next = new Float32Array(total);
@@ -347,6 +489,8 @@ function wearRounds(H: Float32Array, before: Float32Array, side: number, cx: num
         if (round % 2 === 0) { settleSlopes(H, side, cx, cz, keep, flood.out, 1, 1); settleSlopes(H, side, cx, cz, keep, flood.out, -1, -1); }
         else { settleSlopes(H, side, cx, cz, keep, flood.out, -1, 1); settleSlopes(H, side, cx, cz, keep, flood.out, 1, -1); }
     }
+    // What the water carried off is let down again only now: laid between the rounds, the next round's cutting took it back.
+    if (drop > 0) layLoad(H, before, side, cx, cz, sea, seed, drop);
     // What the last round cut has had no time to fall in: it is given it, from every side.
     const last = floodOrder(H, side, sea, seed).out;
     for (let pass = 0; pass < 2; pass++) {
