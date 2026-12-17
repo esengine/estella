@@ -125,7 +125,8 @@ const TARGETS: Record<CompileTarget, TargetPlan> = {
       // it is given. An empty import section is a property of this command line
       // as much as of the C.
       ...WASM_LINK_FLAGS,
-      `-sEXPORTED_FUNCTIONS=${symbols.map((s) => `_${s}`).join(',')}`,
+      // Its stack's limits, which the loader sets to a block of the engine's heap (sdk moduleStack.ts).
+      `-sEXPORTED_FUNCTIONS=${[...symbols.map((s) => `_${s}`), '_emscripten_stack_set_limits'].join(',')}`,
     ],
     compilesDecls: false,
     missing: 'there is no emcc — install the emscripten toolchain and point EMSDK'

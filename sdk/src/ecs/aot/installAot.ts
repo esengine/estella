@@ -24,6 +24,7 @@ import { disposeAll } from '../../util/disposeAll';
 import { moduleStateOf } from './moduleState';
 import { AOT_RANDOM_RESOURCE, newRandomState } from './randomState';
 import { AotCalls } from './AotCalls';
+import { giveModuleStack } from './moduleStack';
 import type { CommandsInstance } from '../commands';
 
 /**
@@ -108,54 +109,61 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
     // A STANDALONE_WASM reactor runs its data setup here rather than at an entry
     // point, and the module has none.
     (exports['_initialize'] as (() => void) | undefined)?.();
+    // Its C stack on the engine's heap: where its linker put it is the engine's own data. Let go of again if the install
+    // goes no further (refused, cancelled, the memory changed).
+    const stack = giveModuleStack(opts.host, exports);
+    try {
+        // A module's own `let`s are a resource the world does not hold: their
+        // accessors are registered by name, by code the build appended to it.
+        // And so is compiled `Math.random`'s state, one per installed module.
+        const random = newRandomState();
+        const readResource: ResourceReader = (name) =>
+            (name === AOT_RANDOM_RESOURCE ? random : undefined) ?? moduleStateOf(name) ?? opts.resources(name);
+        const systems = new AotSystems();
+        // Through the same question the loading road asks, though this road answers
+        // yes to all of it: a road that does not DECLARE what it carries is a road
+        // outside the model, and the next capability to differ would find no gate.
+        const takeable = new Map(opts.manifest.systems.map((decl) => {
+            const missing = missingCapabilities(decl, WEB_AOT);
+            if (missing.length > 0) log.info('runtime', whyInterpreted(decl.name, missing));
+            return [decl.name, missing.length === 0];
+        }));
+        systems.install(opts.manifest, exports, componentNamed, {
+            resourceFields: opts.resourceFields ?? (name => resourceFieldNames(readResource(name))),
+            runs: (name) => takeable.get(name) ?? false,
+            moduleContract: moduleContractOf(exports),
+        });
 
-    // A module's own `let`s are a resource the world does not hold: their
-    // accessors are registered by name, by code the build appended to it.
-    // And so is compiled `Math.random`'s state, one per installed module.
-    const random = newRandomState();
-    const readResource: ResourceReader = (name) =>
-        (name === AOT_RANDOM_RESOURCE ? random : undefined) ?? moduleStateOf(name) ?? opts.resources(name);
-    const systems = new AotSystems();
-    // Through the same question the loading road asks, though this road answers
-    // yes to all of it: a road that does not DECLARE what it carries is a road
-    // outside the model, and the next capability to differ would find no gate.
-    const takeable = new Map(opts.manifest.systems.map((decl) => {
-        const missing = missingCapabilities(decl, WEB_AOT);
-        if (missing.length > 0) log.info('runtime', whyInterpreted(decl.name, missing));
-        return [decl.name, missing.length === 0];
-    }));
-    systems.install(opts.manifest, exports, componentNamed, {
-        resourceFields: opts.resourceFields ?? (name => resourceFieldNames(readResource(name))),
-        runs: (name) => takeable.get(name) ?? false,
-        moduleContract: moduleContractOf(exports),
-    });
-
-    opts.beforeCommit?.();
-    if (!canAddress(opts.world)) throw new Error('The engine memory changed while installing compiled systems');
-    opts.world.useScriptPoolMemory(memory);
-    opts.world.poolForCompiledCode(queriedComponents(opts.manifest));
-    const resources = new AotResources(memory, readResource, declaredResourceLayouts(opts.manifest));
-    const events = new AotEvents(memory, opts.events ?? (() => undefined));
-    const ctx = new AotContext(memory);
-    let disposed = false;
-    const runtime: AotRuntime = {
-        dispose() {
-            if (disposed) return;
-            disposed = true;
-            disposeAll([() => events.dispose(), () => resources.dispose(), () => ctx.dispose()], action => action());
-        },
-        systems,
-        addresses: worldAddresses(resources, events,
-            new AotCalls(opts.manifest.calls ?? {}, readResource, componentNamed, opts.commands)),
-        ctx,
-        // This module shares the engine's memory, so the rows go there and the
-        // call takes their address.
-        dispatcherFor: (world) => {
-            const dispatch = new AotDispatch(world, runtime);
-            return { run: twin => !disposed && canAddress(world) && dispatch.run(twin) };
-        },
-    };
-    return runtime;
+        opts.beforeCommit?.();
+        if (!canAddress(opts.world)) throw new Error('The engine memory changed while installing compiled systems');
+        opts.world.useScriptPoolMemory(memory);
+        opts.world.poolForCompiledCode(queriedComponents(opts.manifest));
+        const resources = new AotResources(memory, readResource, declaredResourceLayouts(opts.manifest));
+        const events = new AotEvents(memory, opts.events ?? (() => undefined));
+        const ctx = new AotContext(memory);
+        let disposed = false;
+        const runtime: AotRuntime = {
+            dispose() {
+                if (disposed) return;
+                disposed = true;
+                disposeAll([() => events.dispose(), () => resources.dispose(), () => ctx.dispose(), () => stack?.dispose()], action => action());
+            },
+            systems,
+            addresses: worldAddresses(resources, events,
+                new AotCalls(opts.manifest.calls ?? {}, readResource, componentNamed, opts.commands)),
+            ctx,
+            // This module shares the engine's memory, so the rows go there and the
+            // call takes their address.
+            dispatcherFor: (world) => {
+                const dispatch = new AotDispatch(world, runtime);
+                return { run: twin => !disposed && canAddress(world) && dispatch.run(twin) };
+            },
+        };
+        return runtime;
+    } catch (err) {
+        stack?.dispose();
+        throw err;
+    }
 }
 
 /**

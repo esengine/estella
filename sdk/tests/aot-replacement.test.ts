@@ -28,7 +28,8 @@ describe.skipIf(!EMCC)('compiled runtime replacement ownership',()=>{
         try {
             for(let round=0;round<4;round++){
                 await f.app.useCompiledSystems(f.opts);
-                expect(f.host.live.size).toBe(0);
+                // The new module's stack, and nothing of the old one's.
+                expect(f.host.live.size).toBe(1);
                 await f.app.tick(1/60);expect(f.host.live.size).toBeGreaterThan(0);
             }
         }finally{f.app.quit({keepRenderer:true});}
@@ -102,7 +103,8 @@ describe.skipIf(!EMCC)('compiled runtime replacement ownership',()=>{
         const free=f.host._free.bind(f.host);f.host._free=at=>{free(at);if(!thrown){thrown=true;throw Error('retirement failed');}};
         try{
             await f.app.useCompiledSystems(f.opts);await f.app.tick(1/60);
-            await f.app.useCompiledSystems(f.opts);expect(f.host.live.size).toBe(0);
+            // The new module's stack, and nothing of the old one's.
+            await f.app.useCompiledSystems(f.opts);expect(f.host.live.size).toBe(1);
             await f.app.tick(1/60);expect(f.app.compiledSystems.calls).toBe(1);
         }finally{f.app.quit({keepRenderer:true});warn.mockRestore();}expect(f.host.live.size).toBe(0);
     });
