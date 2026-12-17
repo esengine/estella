@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    override.ts
+ * @brief   Apply prefab overrides to instance entities or to a prefab source.
+ */
 import type {
     ComponentData,
     PrefabData,
@@ -15,12 +19,7 @@ export function matchesOverrideComponent(component: ComponentData, canonicalType
     return component.type === canonicalType || canonicalComponentType(component.type) === canonicalType;
 }
 
-/**
- * The fields {@link applyOverrides} reads/writes. Both `ProcessedEntity` (a
- * flattened instance entity) and `PrefabEntityData` (a source-file entity)
- * satisfy it structurally, so the same override logic bakes overrides into a
- * live instance *or* into the prefab source.
- */
+/** Satisfied by both `ProcessedEntity` and `PrefabEntityData`, so one routine edits instances and sources. */
 export interface OverrideTarget {
     prefabEntityId: PrefabEntityId;
     name: string;
@@ -29,10 +28,6 @@ export interface OverrideTarget {
     metadata?: Record<string, unknown>;
 }
 
-/**
- * Group overrides by their target entity once so flatten can apply each
- * entity's overrides in O(K) instead of O(N×M) per scene tree.
- */
 export function bucketOverridesByEntity(
     overrides: readonly PrefabOverride[],
 ): Map<PrefabEntityId, PrefabOverride[]> {
@@ -51,8 +46,7 @@ export function applyOverrides(
 ): void {
     if (!overrides || overrides.length === 0) return;
     for (const override of overrides) {
-        // Bucket pre-filters by entity, but allow callers to pass the raw
-        // list too — we still gate here so this function stays standalone.
+        // Callers may pass an unbucketed list.
         if (override.prefabEntityId !== entity.prefabEntityId) continue;
 
         switch (override.type) {
@@ -126,15 +120,9 @@ export function applyOverrides(
 }
 
 /**
- * Bake a set of overrides into a prefab's source, returning a NEW PrefabData with
- * the changes applied as the base (entity identities preserved). This is the core
- * of editor "Apply to Prefab": an instance's overrides (from {@link diffAgainstSource})
- * become the prefab's new base, so every instance re-derives from them.
- *
- * Scope matches {@link diffAgainstSource}: property / name / visibility /
- * component add·replace·remove / metadata overrides on existing prefab entities.
- * Structural changes (entities the instance added or removed) are not folded in —
- * the caller surfaces those separately. Pure: the input `source` is not mutated.
+ * A copy of `source` with `overrides` baked in as its base ("Apply to Prefab");
+ * `source` is not mutated. Entities the instance added or removed are not
+ * folded in; the caller handles those.
  */
 export function applyOverridesToSource(
     source: PrefabData,

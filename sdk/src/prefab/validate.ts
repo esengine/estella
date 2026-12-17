@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    validate.ts
+ * @brief   Structural prefab validation and stale-override detection.
+ */
 import type {
     PrefabData,
     PrefabEntityData,
@@ -24,7 +28,6 @@ import {
 export interface StaleOverride {
     override: PrefabOverride;
     reason: string;
-    /** Where in the prefab the override lives. */
     site: 'variant' | 'nested' | 'instance';
     /** For nested sites, the nested prefab's entity id whose overrides list it came from. */
     nestedAt?: PrefabEntityId;
@@ -32,24 +35,11 @@ export interface StaleOverride {
 
 export interface ValidateResult {
     stale: StaleOverride[];
-    /**
-     * Entity ids mentioned in the prefab's own `children` lists that have
-     * no corresponding entity entry. Surfaces corruption from third-party
-     * editing tools; flatten also fails hard on this, so this is a softer
-     * diagnostic the editor can surface before flatten.
-     */
+    /** Ids listed in `children` with no entity entry. This and the fields below are soft checks of what flatten throws on. */
     orphanedChildren: PrefabEntityId[];
-    /**
-     * Entity ids that appear on more than one entry. Identity must be unique
-     * within a prefab or overrides/diff address the wrong target; the editor
-     * must never mint a colliding id (it uses UUIDs).
-     */
+    /** Ids on more than one entry, so overrides and diffs could address the wrong one. */
     duplicateIds: PrefabEntityId[];
-    /**
-     * Entity ids containing the reserved address separator (`/`). Flatten
-     * composes `slot/localId` addresses with it, so an authored id must not
-     * contain it — flatten rejects these hard; this is the soft pre-check.
-     */
+    /** Ids containing the reserved address separator. */
     invalidIds: PrefabEntityId[];
 }
 
@@ -106,19 +96,12 @@ function createOverrideLookup(prefab: PrefabData, ownIndex: OverrideEntityIndex,
 }
 
 /**
- * Find overrides pointing at entities or components that no longer exist.
- *
- * The check is structural (no flatten). For nested-prefab site validation
- * pass a loader via `options.loadPrefab`; without it, nested overrides are
- * skipped (treated as "cannot verify").
- *
- * Used by the editor on scene open + on Apply-to-Source to warn the user
- * before stale overrides silently disappear.
+ * Find overrides whose entity or component no longer exists, without flattening.
+ * Without `options.loadPrefab`, nested overrides cannot be verified and are skipped.
  */
 export function validateOverrides(
     prefab: PrefabData,
     options?: {
-        /** Overrides applied at instance site, e.g. `prefab:overrides` metadata. */
         instanceOverrides?: readonly PrefabOverride[];
         loadPrefab?: (path: string) => PrefabData | null;
     },
@@ -225,7 +208,7 @@ function reasonForOverride(
         }
         case 'component_replaced':
         case 'component_added':
-            // Both are upserts; they can't be stale by definition.
+            // Both insert when absent, so they cannot be stale.
             return null;
         case 'metadata_removed': {
             const key = override.metadataKey;
@@ -238,29 +221,24 @@ function reasonForOverride(
         case 'visibility':
         case 'children_order':
         case 'parent':
-            // Assembly reconciles both edits against the surviving topology.
+            // Assembly reconciles these edits against the surviving topology.
             return null;
     }
 }
 
-// ── Unified strict validator ────────────────────────────────────────────────
-// `validateOverrides` above is the editor's focused stale-override check.
-// `validatePrefab` is the ONE comprehensive asset validator meant to run at
-// every gate (editor open/save, runtime load, cook, CI). It never throws — it
-// returns structured diagnostics so each caller decides how to surface them.
+// =============================================================================
+// Full asset validation
+// =============================================================================
 
-/** A prefab's findings are document findings; the name is kept for its readers. */
 export type PrefabDiagnosticSeverity = DocumentDiagnosticSeverity;
 export type PrefabDiagnostic = DocumentDiagnostic;
 
 export interface ValidatePrefabOptions {
-    /** Resolver for nested / variant dependency + nested-override checks. */
+    /** Without it, nested overrides and dependency cycles go unchecked. */
     loadPrefab?: (path: string) => PrefabData | null;
-    /** Instance-site overrides (a scene instance's delta) to validate too. */
     instanceOverrides?: readonly PrefabOverride[];
 }
 
-/** A prefab entity as the shared checks read it. */
 const prefabNode = (e: PrefabEntityData): DocumentNode => ({
     id: e.prefabEntityId,
     parent: e.parent,
@@ -269,9 +247,9 @@ const prefabNode = (e: PrefabEntityData): DocumentNode => ({
 });
 
 /**
- * Validate a prefab asset end-to-end and return every problem found. Errors mean
- * the prefab is structurally broken (flatten would misbehave or throw); warnings
- * are suspicious but loadable (stale overrides, dangling refs). Pure + total.
+ * Every problem in a prefab asset, for each gate (editor open/save, load, cook,
+ * CI); it never throws. Errors mean flatten would throw or misbehave; warnings
+ * (stale overrides, dangling refs) still load.
  */
 export function validatePrefab(
     prefab: PrefabData,
@@ -288,9 +266,6 @@ export function validatePrefab(
         });
     };
 
-    // Pass 1: id integrity + per-entity component-type uniqueness, plus the one
-    // rule only a prefab has — its ids address nested entities, so an id that
-    // contains the address separator cannot be addressed at all.
     const nodes: DocumentNode[] = prefab.entities.map(prefabNode);
     const nodeById = checkDocumentIds(nodes, push);
     const ownIndex = indexOverrideEntities(prefab);
@@ -301,13 +276,11 @@ export function validatePrefab(
         }
     }
 
-    // Pass 2: root existence (exactly one, referenced by rootEntityId).
     if (!byId.has(prefab.rootEntityId)) {
         push('root-missing', 'error', `rootEntityId "${prefab.rootEntityId}" is not an entity in the prefab`, prefab.rootEntityId);
     }
 
-    // Pass 3: topology — parent/children two-way consistency. A prefab has ONE
-    // root, so a second entity with no parent is adrift rather than a sibling.
+    // A prefab has one root, so a second parentless entity is adrift, not a sibling.
     for (const e of prefab.entities) {
         if (e.parent === null && e.prefabEntityId !== prefab.rootEntityId) {
             push('detached-entity', 'error', `entity "${e.prefabEntityId}" has parent=null but is not the root`, e.prefabEntityId);
@@ -315,10 +288,8 @@ export function validatePrefab(
     }
     checkDocumentTopology(nodes, nodeById, push);
 
-    // Pass 4: no parent cycle.
     checkParentCycle(nodeById, push);
 
-    // Pass 5: every entity reachable from the root (via children edges).
     if (byId.has(prefab.rootEntityId)) {
         const reachable = new Set<PrefabEntityId>();
         const queue: PrefabEntityId[] = [prefab.rootEntityId];
@@ -336,12 +307,11 @@ export function validatePrefab(
     }
 
     const resolveOverride = createOverrideLookup(prefab, ownIndex, options?.loadPrefab);
-    // Pass 6: component refs use the same composed addresses as overrides.
-    // An unresolved dependency makes its members unverifiable.
+    // Component refs use the same composed addresses as overrides; members of an
+    // unresolved dependency are unverifiable.
     checkEntityRefs(nodes, createEntityRefChecker(nodeById, push, (v) => typeof v !== 'string'
         || ((prefab.basePrefab !== undefined || v.includes(PREFAB_ADDRESS_SEP)) && resolveOverride(prefab, v) !== null)));
 
-    // Pass 7: override shape + staleness (variant / instance / nested sites).
     const checkOverrides = (
         overrides: readonly PrefabOverride[],
         target: PrefabData,
@@ -372,14 +342,12 @@ export function validatePrefab(
             const nested = loader(e.nestedPrefab.prefabPath);
             if (nested) checkOverrides(e.nestedPrefab.overrides, nested, `nested@${e.prefabEntityId}`);
         }
-        // Pass 8: nested / variant dependency graph must be acyclic.
         detectDependencyCycle(prefab, loader, push);
     }
 
     return diags;
 }
 
-/** Missing-required-field / wrong-value-type check for a single override. */
 function overrideShapeError(o: PrefabOverride): string | null {
     switch (o.type) {
         case 'property':

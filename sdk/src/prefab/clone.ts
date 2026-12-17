@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    clone.ts
+ * @brief   Deep copies of prefab component data and metadata.
+ */
 import type { ComponentData } from './types';
 import { cloneJsonValue } from '../util/cloneJsonValue';
 

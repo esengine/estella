@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    source.ts
+ * @brief   Load a prefab and the documents it depends on, once per pass.
+ */
 import { collectNestedPrefabPaths, preloadNestedPrefabs } from './collect';
 import { migratePrefabData } from './migrate';
 import type { PrefabData } from './types';

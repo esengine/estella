@@ -3,49 +3,34 @@
 /**
  * @file    legacyComponents.ts
  * @brief   Component data written by an older engine, brought forward.
- * @details A scene and a prefab hold the same component records, so an upgrade
- *          belongs to neither: one that runs on only one of them leaves the other
- *          handing the engine data it no longer means. Both migrations call
- *          {@link upgradeEntityComponents}, and it is idempotent — data already
- *          current passes through untouched.
+ *
+ * Scenes and prefabs hold the same component records, so both migrations call
+ * {@link upgradeEntityComponents}; it is idempotent.
  */
 
 import { q } from '../math/quat';
 import { lightAimRotation } from '../render/lightAim';
 import type { Vec3 } from '../types';
 
-/** The serialized shape of one component: what a `.esscene` and a `.esprefab` both hold. */
 export interface UpgradableComponent {
     type: string;
     data: Record<string, unknown>;
 }
 
-/** Anything carrying a list of components — a scene entity or a prefab entity. */
 export interface UpgradableEntity {
     components: UpgradableComponent[];
 }
 
-/**
- * Engine components that no longer exist. A file written before their retirement
- * still names them; keeping them would only make the loader warn and skip.
- */
+/** Removed engine components that old files still name; dropped so the loader does not warn. */
 export const RETIRED_COMPONENT_TYPES: ReadonlySet<string> = new Set(['StateMachine', 'StateVisuals']);
 
-/**
- * Components an engine upgrade renamed, old name to new. A name is the key a file
- * stores a component under, so a rename is a migration: without one the loader
- * reads the old name as a component it has never heard of.
- */
+/** Old component name to new. Files key components by name, so every rename needs an entry here. */
 export const RENAMED_COMPONENT_TYPES: ReadonlyMap<string, string> = new Map([
     ['LocalTransform', 'Transform'],
     ['WorldTransform', 'Transform'],
-    // The engine's only light and mesh components; their names said 2D while 3D
-    // models, PBR, IBL and shadow maps all went through them.
     ['Light2D', 'Light'],
     ['Mesh2D', 'MeshRenderer'],
-    // The other direction, and for the opposite reason: physics really does have
-    // two worlds, and the unsuffixed names were the FLAT one — so a collider
-    // dropped on a mesh was a flat box in a scene that is not flat.
+    // Physics has two worlds; the unsuffixed names were the flat one.
     ['RigidBody', 'RigidBody2D'],
     ['BoxCollider', 'BoxCollider2D'],
     ['CircleCollider', 'CircleCollider2D'],
@@ -55,14 +40,10 @@ export const RENAMED_COMPONENT_TYPES: ReadonlyMap<string, string> = new Map([
     ['ChainCollider', 'ChainCollider2D'],
     ['CharacterController', 'CharacterController2D'],
     ['OneWayPlatform', 'OneWayPlatform2D'],
-    // `DistanceJoint` and `DistanceJoint3D` differed by three characters and one
-    // solver; the rest of the flat set follows it rather than being half-named.
     ['DistanceJoint', 'DistanceJoint2D'],
     ['WheelJoint', 'WheelJoint2D'],
     ['MotorJoint', 'MotorJoint2D'],
-    // Each world named the same joint after its own solver — Box2D revolute, Jolt
-    // hinge. The flat set takes the solid one's words, which a creator already
-    // knows. Both earlier spellings map, since pre-suffix files are still out there.
+    // The flat joints take the 3D names; both earlier spellings still appear in files.
     ['RevoluteJoint', 'HingeJoint2D'],
     ['RevoluteJoint2D', 'HingeJoint2D'],
     ['PrismaticJoint', 'SliderJoint2D'],
@@ -71,21 +52,16 @@ export const RENAMED_COMPONENT_TYPES: ReadonlyMap<string, string> = new Map([
     ['WeldJoint2D', 'FixedJoint2D'],
 ]);
 
-/** The registry name for an authored component, including names in older documents. */
 export function canonicalComponentType(type: string): string {
     return RENAMED_COMPONENT_TYPES.get(type) ?? type;
 }
 
-/** Light kinds that aim: Directional (1) and Spot (3). Point and Ambient never did. */
+/** Directional (1) and Spot (3). */
 const AIMED_LIGHT_TYPES = new Set([1, 3]);
 
 const IDENTITY = { w: 1, x: 0, y: 0, z: 0 };
 
-/**
- * Would {@link upgradeEntityComponents} change this entity? Its pair, so that a
- * caller who must copy before writing can ask first; every rule below is
- * answered here, which is why the two live together.
- */
+/** Whether {@link upgradeEntityComponents} would change this entity; keep the two in step. */
 export function needsComponentUpgrade(entity: UpgradableEntity): boolean {
     return entity.components.some((c) => RETIRED_COMPONENT_TYPES.has(c.type)
         || RENAMED_COMPONENT_TYPES.has(c.type)
@@ -103,10 +79,9 @@ export function upgradedComponentRecords(components: UpgradableComponent[]): Upg
 }
 
 /**
- * Move a light's aim onto the entity carrying it: `direction`/`directionZ` become
- * the rotation whose forward they are, replacing whatever rotation the file
- * carried — the renderer never read that one, so no frame moves.
- * Point and Ambient do not aim; their fields go and their rotation is left alone.
+ * `direction`/`directionZ` become the entity's rotation, replacing the stored
+ * one, which the renderer never read for a light. Point and Ambient lose the
+ * fields and keep their rotation.
  */
 function upgradeLightAim(entity: UpgradableEntity): boolean {
     const light = entity.components.find((c) => c.type === 'Light');
@@ -125,8 +100,7 @@ function upgradeLightAim(entity: UpgradableEntity): boolean {
     delete data['directionZ'];
     if (!AIMED_LIGHT_TYPES.has(Number(data['type'] ?? 0))) return true;
 
-    // An aim of zero in all three named no direction at all, and the engine read
-    // that as the one an unrotated light has — the rotation this returns.
+    // A zero aim meant an unrotated light, which is what this returns for it.
     const rotation = lightAimRotation(aim);
     const stored = { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w };
     const transform = entity.components.find((c) => c.type === 'Transform');
@@ -140,7 +114,6 @@ function upgradeLightAim(entity: UpgradableEntity): boolean {
     return true;
 }
 
-/** Legacy spellings inside one component. */
 function upgradeComponent(component: UpgradableComponent): boolean {
     let changed = false;
     const renamed = canonicalComponentType(component.type);
@@ -157,10 +130,8 @@ function upgradeComponent(component: UpgradableComponent): boolean {
 }
 
 /**
- * Bring one entity's component data forward, in place: drop retired components,
- * normalize legacy spellings, move a light's aim onto its entity. Names of the
- * retired components dropped are added to `retired` when one is given — the
- * editor tells the user which its open upgraded away.
+ * Upgrades in place. Dropped retired component names are added to `retired`,
+ * which the editor reports to the user.
  *
  * @returns true when anything changed.
  */

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    sceneFormat.ts
+ * @brief   Scene format version and shape checks run before a scene's records are read.
+ */
 import type { DocumentDiagnostic } from '../document/diagnostics';
 import { checkParentCycle, duplicateDocumentIdMessage } from '../document/topology';
 import type { SceneData } from './scene';
@@ -7,8 +11,7 @@ import { isPrefabChildOrder } from '../prefab/types';
 import { stripUtf8Bom } from '../util/utf8';
 
 /**
- * Current scene format version, incremented for incompatible migrations.
- * 2 renamed Light2D and Mesh2D, 3 added the 2D suffix to flat physics
+ * Incremented for incompatible migrations. 2 renamed Light2D and Mesh2D, 3 added the 2D suffix to flat physics
  * components, and 4 aligned 2D joint names with their 3D counterparts.
  */
 export const SCENE_FORMAT_VERSION = 4;

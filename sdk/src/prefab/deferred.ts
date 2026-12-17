@@ -4,30 +4,24 @@
  * @file    deferred.ts
  * @brief   Virtual prefab instances: seen when authoring, made when they are used.
  *
- * An instance whose root carries `deferred: true` in its metadata is a virtual node. The editor shows it expanded like any other
- * instance (nothing about authoring changes: it can be looked at, selected and edited without running anything), but a scene
- * that is loaded to run makes only its root, in the place it has, and keeps a record of what the rest would be made from. The
- * contents are made when somebody asks for them (`UIPages`, or `openDeferred`), under that same root.
- *
- * The mark is ordinary prefab metadata, so it can be set where it belongs: on a prefab's root (every use of the prefab is
- * virtual), on a nested slot (that mounting is), or as an override on one instance in a scene (that instance is).
+ * An instance whose root metadata has `deferred: true` is expanded in the editor, but a running scene makes only its
+ * root plus a record, and builds the contents under that root when asked (`UIPages`, `openDeferred`). The mark can sit
+ * on a prefab's root, on a nested slot, or in one scene instance's overrides.
  */
 import { isPrefabChildOrder, MAX_PREFAB_NESTING_DEPTH, type PrefabData, type PrefabEntityId, type PrefabOverride, type ProcessedEntity } from './types';
 import { mapOverrideRefs, type PrefabEntityFields } from './entityRef';
 import { validatePrefabAssemblyTopology } from './assemblyTopology';
 
-/** The metadata key that makes an instance virtual. */
 export const DEFERRED_KEY = 'deferred';
 
-/** The metadata key a scene instance carries when it is one layout of a page that has several (a phone's, say): `?expand-virtual` leaves such an instance out, as the layouts would stand side by side. */
+/** Marks one of a page's alternative layouts; `?expand-virtual` leaves it out so layouts do not stack side by side. */
 export const VARIANT_KEY = 'variant';
 
 /** What stands in for a virtual instance until it is opened. `id` is the entity the root was made as. */
 export interface DeferredRecord {
     id: number;
-    /** The prefab the contents come from. */
     prefab: string;
-    /** The overrides the instance carries, in the prefab's own address space. */
+    /** In the prefab's own address space. */
     overrides: PrefabOverride[];
     /** Scene removals to apply when this instance opens, relative to its prefab. */
     removed?: PrefabEntityId[];
@@ -93,8 +87,8 @@ export function canDefer(overrides: readonly PrefabOverride[], prefab: PrefabDat
 }
 
 /**
- * The prefab cut down to its root, with no children and no nested slots: what a virtual instance is made as. Null for a variant,
- * whose root is only known once its base has been merged; the caller then flattens it whole and cuts the result.
+ * The prefab cut to its childless root, as a virtual instance is made. Null for a variant, whose root is known only
+ * after merging its base; the caller then flattens it whole and cuts the result.
  */
 export function rootOnly(prefab: PrefabData): PrefabData | null {
     if (prefab.basePrefab) return null;
@@ -119,12 +113,11 @@ export function createPrefabRootProjector(): typeof rootOnly {
     };
 }
 
-/** Overrides that address the root itself: the only ones a root-only stand-in can use. */
+/** The only overrides a root-only stand-in can use. */
 export function rootOverrides(prefab: PrefabData, overrides: readonly PrefabOverride[]): PrefabOverride[] {
     return overrides.filter((o) => o.prefabEntityId === prefab.rootEntityId);
 }
 
-/** An expanded instance cut down to its root: the same root, no children, nothing else. */
 export function cutToRoot(entities: readonly ProcessedEntity[], rootId: number): ProcessedEntity[] {
     const root = entities.find((e) => e.id === rootId);
     return root ? [{ ...root, children: [] }] : [];

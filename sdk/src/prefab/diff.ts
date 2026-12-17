@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    diff.ts
+ * @brief   Diff instance entities against a prefab baseline into overrides.
+ */
 import type {
     ComponentData,
     PrefabData,
@@ -14,12 +18,9 @@ import { INVALID_ENTITY } from '../types';
 import { hasOwn } from '../util/ownProperties';
 
 /**
- * An entity-typed field on an instance holds a numeric runtime id; the source
- * prefab stores the prefab-local string id. Translate the runtime id back to its
- * prefab-local id (inverse of {@link remapComponentEntityRefs}) so an UNCHANGED
- * intra-instance ref diffs equal — otherwise every such field produces a spurious
- * override carrying a session-specific number that dangles on save+reload. A ref
- * that points outside the instance (unmapped) stays numeric, best-effort.
+ * Inverse of {@link remapComponentEntityRefs}: an unchanged intra-instance ref
+ * must diff equal, or it becomes an override holding a session-specific runtime
+ * id that dangles after reload. Refs outside the instance stay numeric.
  */
 function normalizeEntityRef(value: unknown, runtimeToPrefabId: Map<number, PrefabEntityId>): unknown {
     return mapEntityRefField(value, (ref) => {
@@ -34,43 +35,19 @@ function normalizeEntityRef(value: unknown, runtimeToPrefabId: Map<number, Prefa
 export interface DiffOptions {
     /** Reference fields for the caller's component schema. Defaults to the runtime registry. */
     entityFieldsOf?: PrefabEntityFields;
-    /**
-     * Metadata keys whose presence/value should not produce diffs. Editor
-     * selection markers, per-panel UI state, and prefab-tracking metadata
-     * that belongs on the *instance root* rather than the prefab itself
-     * typically live here (e.g. `prefab:source`, `prefab:overrides`).
-     */
+    /** Metadata keys that never diff, such as selection markers or `prefab:source` on the instance root. */
     ignoreMetadataKeys?: readonly string[];
-    /**
-     * Entity names whose children should be excluded from the diff entirely
-     * (useful for editor-only scaffolding entities).
-     */
+    /** Names of instance entities left out of the diff, such as editor-only scaffolding. */
     ignoreEntityNames?: readonly string[];
-    /**
-     * Optional numeric tolerance for float equality checks. Defaults to 0
-     * (exact equality). Raise to tame small FP drift from Transform math.
-     */
+    /** Float equality tolerance; 0 (the default) is exact. */
     floatEpsilon?: number;
 }
 
 /**
- * Compute the minimal `PrefabOverride[]` that, applied to `source`, produces
- * the `instance` state. The editor calls this on every change to an instance
- * to keep `prefab:overrides` accurate.
- *
- * Contract:
- *   applyOverrides(flattenPrefab(source, [], ctx), diffAgainstSource(source, instance))
- *   reproduces `instance` modulo runtime id remapping.
- *
- * Current scope:
- *   - Handles property / component_added / component_replaced / component_removed
- *     / name / visibility / metadata_set / metadata_removed
- *   - Handles instance entities that are NEW relative to source (reports them
- *     via `untracked` — caller decides whether to surface as variant additions
- *     or error)
- *   - Does NOT yet emit "entity_removed" overrides (entity deletion from an
- *     instance has no override type today); missing entities are reported via
- *     `orphanedSourceIds`.
+ * The minimal overrides that turn a flat `source` into `instance`: applying them
+ * to `flattenPrefab(source)` reproduces `instance` up to runtime ids. Entities
+ * new to the instance come back in `untracked`, and source entities missing from
+ * it in `orphanedSourceIds`, since no override type removes an entity.
  */
 export function diffAgainstSource(
     source: PrefabData,
@@ -81,35 +58,25 @@ export function diffAgainstSource(
     untracked: ProcessedEntity[];
     orphanedSourceIds: PrefabEntityId[];
 } {
-    // A flat prefab's own `entities` list IS its pristine baseline (entity-ref
-    // fields already in prefab-local id space). Nested prefabs must diff against
-    // a flattened baseline instead — {@link diffEntities} — since their children
-    // are not present in `source.entities`.
+    // Only a flat prefab's `entities` are its baseline; a nested prefab's mounted
+    // children are absent there, so diff it with diffEntities on a flattened one.
     return diffEntities(source.entities, instance, options);
 }
 
-/** The subset of an entity {@link diffEntities} reads. `PrefabEntityData` (raw
- *  source, string entity-refs, no `id`) and `ProcessedEntity` (flattened
- *  baseline / instance, numeric entity-refs + `id`) both satisfy it. */
+/** What {@link diffEntities} reads: raw `PrefabEntityData` (string refs) or a flattened `ProcessedEntity` (runtime refs). */
 export interface DiffBaselineEntity {
     prefabEntityId: PrefabEntityId;
     name: string;
     visible: boolean;
     components: ComponentData[];
     metadata?: Record<string, unknown>;
-    /** Runtime id — present on flattened baselines so their entity-ref fields
-     *  normalise to stable-id space; absent on raw source entities. */
+    /** Present on flattened baselines so their entity refs map back to stable ids. */
     id?: number;
-    /** Parent for structural (re-parent) diffing. A raw source entity carries a
-     *  stable `PrefabEntityId` string; a flattened baseline carries the runtime
-     *  number (normalised through the baseline's own id map). `undefined` means a
-     *  caller didn't supply it — parent diffing is then skipped for that entity. */
+    /** Stable id (raw) or runtime id (flattened); `undefined` skips parent diffing for the entity. */
     parent?: PrefabEntityId | number | null;
 }
 
-/** Translate a parent link to stable-id space. Strings are already stable (raw
- *  source); numbers map through the side's runtime→stable map (a target outside
- *  the instance is unmapped → null). */
+/** A parent outside the instance maps to null. */
 function toStableParent(
     parent: PrefabEntityId | number | null | undefined,
     refMap: Map<number, PrefabEntityId>,
@@ -120,11 +87,9 @@ function toStableParent(
 }
 
 /**
- * Diff an `instance` against a `baseline` (both keyed by the stable
- * `prefabEntityId` — a composed `slot/localId` address once nesting is
- * involved). Entity-ref component fields are normalised on BOTH sides to their
- * own runtime-id→stable-id space, so an unchanged cross-reference diffs equal
- * regardless of which side carries volatile runtime numbers.
+ * Diff `instance` against `baseline` by stable address. Entity refs on both
+ * sides are mapped to stable ids first, so an unchanged reference diffs equal
+ * whichever side holds runtime numbers.
  */
 export function diffEntities(
     baseline: readonly DiffBaselineEntity[],
@@ -141,8 +106,6 @@ export function diffEntities(
     const instanceByPrefabId = new Map<PrefabEntityId, ProcessedEntity>();
     for (const e of instance) instanceByPrefabId.set(e.prefabEntityId, e);
 
-    // Each side's runtime id → its stable id, so entity-ref fields diff in
-    // stable-id space instead of against volatile runtime numbers.
     const baseRefMap = baselineRefIds(baseline);
     const instRefMap = new Map<number, PrefabEntityId>();
     for (const e of instance) instRefMap.set(e.id, e.prefabEntityId);
@@ -179,11 +142,8 @@ export function diffEntities(
             });
         }
 
-        // Structural re-parent: compare both parents in stable-id space. Skip when
-        // the baseline didn't carry a parent (legacy caller). The instance root's
-        // parent points OUTSIDE the instance (unmapped → null) and the prefab root's
-        // baseline parent is null, so the root never diffs — its attach point is the
-        // instance entry's own `parent`, not a prefab override.
+        // The root never diffs: its instance parent lies outside the instance and
+        // maps to null like its baseline parent. The scene entry owns its attach point.
         if (base.parent !== undefined) {
             const baseParent = toStableParent(base.parent, baseRefMap);
             const instParent = toStableParent(instEntity.parent, instRefMap);
@@ -265,9 +225,7 @@ function diffComponents(
             continue;
         }
 
-        // Per-property diff keeps override list small and human-readable,
-        // and lets Inspector "revert this field" work without dragging the
-        // whole component along.
+        // Per-property overrides let the Inspector revert one field without the whole component.
         const entityFields = fieldsOf(canonicalComponentType(type));
         const baseData = baseComp.data;
         const instData = instComp.data;
@@ -283,9 +241,6 @@ function diffComponents(
             // Absent instance fields keep their source values, even when the
             // field name also exists on Object.prototype.
             if (fromBase && !hasOwn(instData, key)) continue;
-            // Entity refs diff (and store) in stable-id space so an unchanged
-            // cross-reference isn't logged as a dangling numeric override — both
-            // sides normalise through their own runtime-id→stable-id map.
             const baseValue = fromBase ? baseData[key] : undefined;
             const instanceValue = instData[key];
             const isEntityRef = entityFields.includes(key);

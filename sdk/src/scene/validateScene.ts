@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Everything wrong with a scene, in the vocabulary prefabs already speak.
+ * @file    validateScene.ts
+ * @brief   Scene diagnostics through the document checks prefabs share.
  *
- *        A prefab has been validated at every gate it passes since it got a
- *        format; a scene — the document a game actually ships — was checked
- *        nowhere, and the loader answered a repeated id by keeping whichever
- *        entity came last. Both are entity documents, so both are read by the
- *        shared checks, and a scene only adds what is its own: it is a forest
- *        rather than one rooted tree, and its prefab-instance entries stand in
- *        for entities that are not expanded yet.
+ * A scene adds what is its own: it is a forest rather than one rooted tree, and
+ * its prefab-instance entries stand in for entities not expanded yet.
  */
 import {
     checkDocumentIds,
@@ -65,11 +61,7 @@ function sceneNodes(entities: readonly SceneEntityData[], instances: PrefabInsta
     return normalized ?? entities;
 }
 
-/**
- * Validate a scene's record shapes before checking its IDs, topology, and references.
- * Pure + total — nothing here throws, and the caller decides what a finding
- * costs.
- */
+/** Pure and total: nothing throws, and the caller decides what a finding costs. */
 export function validateScene(scene: SceneData, externalRefs?: Pick<ReadonlySet<number>, 'has'>): DocumentDiagnostic[] {
     const diags: DocumentDiagnostic[] = [];
     const push: DiagnosticSink = (code, severity, message, entityId, field): void => {

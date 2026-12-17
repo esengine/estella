@@ -2,30 +2,22 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    saveGame.ts
- * @brief   Versioned save/load with migration, over the Storage API. A save is a
- *          `{ version, data, savedAt }` envelope; on load, older saves are run
- *          forward through a migration chain to the current version — so a
- *          shipped game can evolve its save shape without bricking old saves.
+ * @brief   Versioned save slots over the Storage API, migrating older saves forward on load.
  */
 
 import { Storage } from '../util/storage';
 
 export interface SaveEnvelope<T> {
-    /** Schema version the `data` was written at. */
     version: number;
     data: T;
-    /** Epoch ms the save was written. */
+    /** Epoch ms. */
     savedAt: number;
 }
 
 /** Migrates save data from version N to N+1. Keyed by the source version N. */
 export type SaveMigration = (data: unknown) => unknown;
 
-/**
- * Bring `data` (written at `version`) forward to `currentVersion` by applying
- * `migrations[version]`, `migrations[version+1]`, … in order. Pure.
- * Throws if the save is newer than current (no downgrade) or a step is missing.
- */
+/** Pure. Throws if the save is newer than current (no downgrade) or a step is missing. */
 export function migrateSaveData(
     version: number,
     data: unknown,
@@ -44,7 +36,6 @@ export function migrateSaveData(
     return d;
 }
 
-/** The slice of the Storage API SaveManager needs (injectable for tests). */
 export interface SaveStorage {
     getJSON<T>(key: string, defaultValue?: T): T | undefined;
     setJSON<T>(key: string, value: T): void;
@@ -55,23 +46,15 @@ export interface SaveStorage {
 }
 
 export interface SaveManagerOptions {
-    /** Current save schema version. */
     version: number;
     /** Migration chain; `migrations[n]` upgrades version n → n+1. */
     migrations?: Record<number, SaveMigration>;
-    /** Storage backend (defaults to the engine's Storage). */
     storage?: SaveStorage;
-    /** Clock for `savedAt` (defaults to Date.now); inject for deterministic tests. */
     now?: () => number;
-    /** Key prefix for slots (defaults to `save:`). */
+    /** Defaults to `save:`. */
     keyPrefix?: string;
 }
 
-/**
- * Named save slots with schema versioning + migration. `save(slot, data)` stamps
- * the current version; `load(slot)` migrates an older save forward and returns
- * its data (or null when the slot is empty / unreadable).
- */
 export class SaveManager {
     private readonly version: number;
     private readonly migrations: Record<number, SaveMigration>;
@@ -98,7 +81,7 @@ export class SaveManager {
         await this.storage.flush?.();
     }
 
-    /** Load + migrate a slot's data, or null if empty/unreadable. */
+    /** Null when the slot is empty or unreadable. */
     load<T>(slot: string): T | null {
         const env = this.storage.getJSON<SaveEnvelope<unknown>>(this.key_(slot));
         if (!env || typeof env.version !== 'number') return null;
@@ -113,7 +96,6 @@ export class SaveManager {
         this.storage.remove(this.key_(slot));
     }
 
-    /** When the slot was written (epoch ms), or null if empty. */
     savedAt(slot: string): number | null {
         const env = this.storage.getJSON<SaveEnvelope<unknown>>(this.key_(slot));
         return env && typeof env.savedAt === 'number' ? env.savedAt : null;

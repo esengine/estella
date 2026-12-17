@@ -4,27 +4,21 @@
  * @file    sceneStreaming.ts
  * @brief   Proximity-driven scene streaming over the SceneManager primitives.
  *
- * Large/open worlds split into cells, each an additively-loaded scene. A focus
- * point (usually the player/camera) drives which cells are resident: cells within
- * `loadRadius` of the focus are brought in, cells past `unloadRadius` are dropped.
- * The two radii form a hysteresis band so a focus hovering at a boundary does not
- * thrash. This is pure orchestration — it owns no loading itself, only calls the
- * existing `loadAdditive`/`unload`/`sleep`/`wake` primitives.
+ * Each cell is an additive scene. This file only orchestrates; loading goes
+ * through the `loadAdditive`/`unload`/`sleep`/`wake` primitives.
  */
 import { defineResource } from '../ecs/resource';
 import { RuntimeConfig } from '../defaults';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 
-/** A streamable cell: an additive scene with a world-space center + radius. */
 export interface StreamCell {
-    /** Registered scene name (must be a `SceneManager.register`ed scene). */
     scene: string;
     x: number;
     y: number;
-    /** Where the cell sits in depth. Absent = the plane a flat scene draws on. */
+    /** Absent means the plane a flat scene draws on. */
     z?: number;
-    /** Cell radius in world units; distances are measured to the cell edge. */
+    /** Distances are measured to the cell edge. */
     radius: number;
 }
 
@@ -34,15 +28,9 @@ export interface StreamDecision {
 }
 
 /**
- * Decide which cells cross the load/unload thresholds this tick. A cell becomes
- * active when its edge is within `loadRadius`; an active cell deactivates only
- * once its edge passes `unloadRadius` (hysteresis). Cells inside the band keep
- * their current state. Pure.
- *
- * A cell is a sphere, not a circle: measuring in two axes makes every floor of a
- * tower the same place, so a world stacked in depth holds all of it resident at
- * once. Both z default to 0, which is where a flat game's cells and focus are —
- * the third term vanishes and the answer is the plane one.
+ * Pure. An active cell deactivates only past `unloadRadius`, so a focus at a
+ * boundary does not thrash. Cells are spheres so floors of a tower stream
+ * separately; with z at 0 the answer is the flat one.
  */
 export function computeStreaming(
     cells: Iterable<StreamCell>,
@@ -59,8 +47,7 @@ export function computeStreaming(
         const isActive = active.has(c.scene);
         const limit = isActive ? unloadRadius : loadRadius;
         const dx = focusX - c.x, dy = focusY - c.y, dz = focusZ - (c.z ?? 0);
-        // The largest axis is a lower bound on the spherical distance.
-        // Keep the exact edge calculation when that bound could still fit.
+        // The largest axis is a lower bound on the distance; compute the exact one only when it could fit.
         const lowerEdge = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) - c.radius;
         const edge = lowerEdge > limit ? lowerEdge : Math.max(0, Math.hypot(dx, dy, dz) - c.radius);
         if (isActive) {
@@ -82,10 +69,6 @@ export interface SceneStreamingConfig {
     policy?: StreamPolicy;
 }
 
-/**
- * The slice of SceneManager the streamer drives. `SceneManagerState` satisfies it
- * structurally; tests inject a recording stub.
- */
 export interface SceneStreamHost {
     loadAdditive(name: string): Promise<unknown>;
     unload(name: string): Promise<void>;
@@ -100,11 +83,9 @@ export class SceneStreamingController {
     private readonly world_?: World;
     private population_?: symbol;
     private readonly cells_ = new Map<string, StreamCell>();
-    /** Cells the controller currently considers in-range (hysteresis state). */
     private readonly active_ = new Set<string>();
     /** Out-of-range scenes kept resident under the sleep policy. */
     private readonly retained_ = new Set<string>();
-    /** Cells with an async load/unload in flight, so it isn't issued twice. */
     private readonly inFlight_ = new Set<string>();
     private readonly retryAt_ = new Map<string, number>();
     private focusX_ = 0;
@@ -148,8 +129,6 @@ export class SceneStreamingController {
         this.focusEntity_ = null;
     }
 
-    /** Set the focus directly (or let the streaming system read a focus entity).
-     *  @p z defaults to the plane a flat game's cells sit on. */
     setFocus(x: number, y: number, z = 0): void {
         this.focusX_ = x;
         this.focusY_ = y;
@@ -171,12 +150,10 @@ export class SceneStreamingController {
         return focus.entity;
     }
 
-    /** Scenes the controller currently holds in-range. */
     getActive(): string[] {
         return [...this.active_];
     }
 
-    /** Reconcile resident cells against the current focus. Idempotent per tick. */
     update(): void {
         if (this.cells_.size === 0) return;
         const population = this.world_?.entityLifetime;
@@ -254,8 +231,7 @@ export class SceneStreamingController {
         if (population !== this.world_?.entityLifetime) return;
         this.inFlight_.delete(scene);
         if (failed) {
-            // Keep the hysteresis state. The next tick after the asset cooldown
-            // retries only if the cell still has the same demand.
+            // Retry after the asset cooldown, only if the cell still has the same demand.
             if (this.cells_.has(scene) && this.active_.has(scene) === wanted) {
                 this.retryAt_.set(scene, Date.now() + Math.max(1000, RuntimeConfig.assetFailureCooldown));
             }

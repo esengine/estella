@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    sceneHierarchy.ts
+ * @brief   Parent links, sibling order and unload batches for scene rows and their entities.
+ */
 import { Parent, SceneOwner } from '../ecs/component';
 import { detachPreservingWorldTransform } from '../ecs/entityUtils';
 import { detachSurvivingDescendants, orderChildren } from '../ecs/hierarchy';
@@ -97,7 +101,7 @@ export function orderSceneSiblings(rows: SceneEntityData[]): void {
     }
 
     if (!repairs) return;
-    // Record the slots of each affected group. The map keeps the first occurrence of each saved ID.
+    // The map keeps the first occurrence of each saved ID.
     for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
         if (row.parent == null) continue;

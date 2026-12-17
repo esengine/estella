@@ -4,9 +4,7 @@
  * @file    deferredInstances.ts
  * @brief   Which entities of a world are virtual instances not yet opened, and what each would be made from.
  *
- * Loading a scene that has virtual prefab instances (prefab/deferred.ts) makes only their roots. This is where those roots are
- * remembered: per world, by entity, so that `UIPages` (or any caller) can open one when it is wanted. A record goes with its entity:
- * once the entity is despawned there is nothing to open.
+ * Loading a scene with virtual prefab instances (prefab/deferred.ts) makes only their roots; a record lives as long as its entity.
  */
 import type { DeferredRecord } from '../prefab/deferred';
 import type { World } from '../ecs/world';
@@ -36,9 +34,8 @@ export function deferredExternalEntities(record: DeferredRecord): ReadonlyMap<nu
 }
 
 /**
- * Whether the page was asked to make virtual instances whole (`?expand-virtual` in its address): a switch for looking at a game as
- * the editor shows it (an authoring preview, a pixel check of every page) and for ruling virtual instances in or out when something
- * is wrong. A page without an address (a test host, a device) answers no.
+ * `?expand-virtual` in the page address makes virtual instances whole, as the editor shows them, for previews, pixel checks and
+ * debugging. A page without an address answers no.
  */
 export function expandVirtualRequested(): boolean {
     try {
@@ -48,7 +45,7 @@ export function expandVirtualRequested(): boolean {
     }
 }
 
-/** Remember the virtual instances a scene was loaded with: `entities` is the scene's id -> entity map the load answered. */
+/** `entities` is the scene's id -> entity map the load answered. */
 export function registerDeferredInstances(world: World, list: readonly DeferredRecord[] | undefined,
     entities: ReadonlyMap<number, Entity>, external?: ReadonlyMap<number, Entity>): void {
     if (!list || list.length === 0) return;
@@ -72,7 +69,6 @@ export function registerDeferredInstances(world: World, list: readonly DeferredR
     }
 }
 
-/** What `entity` would be made from, if it is a virtual instance. */
 export function deferredRecord(world: World, entity: Entity): DeferredRecord | undefined {
     const own = recordsFor(world)?.entities;
     const record = own?.get(entity);

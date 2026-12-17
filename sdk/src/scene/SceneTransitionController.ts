@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SceneTransitionController.ts
- * @brief   Fade transition state machine for scene switches.
- *
- * Extracted from the monolithic SceneManagerState so the sequencing
- * (fade-out → loading → fade-in) and its overlay-drawing side effect
- * live in one self-contained unit. SceneManagerState owns an instance
- * of this controller and drives it from `updateTransition()`.
+ * @brief   Fade transition state machine for scene switches, driven by SceneManagerState.
  */
 import type { Color } from '../types';
 import type { World } from '../ecs/world';
@@ -23,15 +18,8 @@ export interface FadeTransitionOptions {
 }
 
 /**
- * Fade transition runs in three phases:
- *  - fade-out: overlay alpha ramps 0 → 1 over duration/2
- *  - loading: overlay stays fully opaque while the old scene unloads and the
- *    new one loads. Visual hold absorbs any load latency and prevents a
- *    black-screen flash if the swap takes longer than the timer.
- *  - fade-in: overlay alpha ramps 1 → 0 over duration/2
- *
- * Only a completed fade-in resolves the caller's promise. Any failure during
- * the `loading` phase rejects it with the original error.
+ * Each fade takes half the duration. `loading` holds the overlay opaque for as
+ * long as the swap takes, so a slow load never flashes the scene underneath.
  */
 type TransitionPhase = 'fade-out' | 'loading' | 'fade-in';
 
@@ -64,12 +52,7 @@ export class SceneTransitionController {
         return this.state_ !== null;
     }
 
-    /**
-     * Begin a fade transition. The returned promise resolves after fade-in
-     * completes following a successful `performSwap`, or rejects with
-     * a swap or lifecycle callback error. The controller drives the visual overlay via
-     * `Draw.rect` on every frame until the state machine clears itself.
-     */
+    /** Resolves after the fade-in that follows a successful swap; rejects with a swap or callback error. */
     start(options: FadeTransitionOptions, performSwap: () => Promise<void>): Promise<void> {
         return new Promise((resolve, reject) => {
             const { duration, color, onComplete } = options;
@@ -99,15 +82,12 @@ export class SceneTransitionController {
         });
     }
 
-    /** Advance the state machine by `dt` seconds. */
     update(dt: number): void {
         if (!this.state_) return;
 
         this.state_.elapsed += dt;
         const halfDuration = this.state_.duration / 2;
 
-        // Phase 1 → 2: fade-out reached full opacity. Start the swap; hold
-        // the overlay fully opaque while it runs.
         if (this.state_.phase === 'fade-out' && this.state_.elapsed >= halfDuration) {
             this.state_.phase = 'loading';
             this.state_.elapsed = 0;
@@ -115,9 +95,6 @@ export class SceneTransitionController {
             return;
         }
 
-        // Phase 2 → 3 or reject: loading polls the outcome each frame. Elapsed
-        // is clamped to 0 so the overlay never fades back in prematurely —
-        // visual hold until the outcome is known.
         if (this.state_.phase === 'loading') {
             const outcome = this.state_.outcome;
             if (outcome.status === 'pending') {
@@ -130,13 +107,11 @@ export class SceneTransitionController {
                 reject(outcome.error);
                 return;
             }
-            // success → start fade-in
             this.state_.phase = 'fade-in';
             this.state_.elapsed = 0;
             return;
         }
 
-        // Phase 3: fade-in done → resolve caller's promise.
         if (this.state_.phase === 'fade-in' && this.state_.elapsed >= halfDuration) {
             const { resolve, reject, onComplete } = this.state_;
             this.teardown_();
@@ -168,8 +143,7 @@ export class SceneTransitionController {
         void (async () => {
             try {
                 await swap();
-                // Only record success if this transition is still the in-flight
-                // one (reset/replace could have cleared state_ meanwhile).
+                // A reset or replacement may have cleared state_ meanwhile.
                 if (this.state_ === state) {
                     state.outcome = { status: 'success' };
                 }

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    flatten.ts
+ * @brief   Assemble a prefab, its variants and nested mounts into flat entities.
+ */
 import { DEFERRED_KEY, canDefer, createPrefabRootProjector, cutToRoot, deferredBindings, isDeferredInstance, rootOverrides } from './deferred';
 import type {
     PrefabData,
@@ -18,7 +22,6 @@ import { duplicatePrefabId, requireAcyclicPrefabTopology, validatePrefabAssembly
 import { INVALID_ENTITY } from '../types';
 import { orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
 
-/** Prefix a nested entity's stable id with the slot it was mounted through. */
 function joinAddress(slotId: PrefabEntityId, localId: PrefabEntityId): PrefabEntityId {
     return `${slotId}${PREFAB_ADDRESS_SEP}${localId}`;
 }
@@ -164,7 +167,6 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
     validatePrefabAssemblyTopology(prefab);
 
     const visited = ctx.visited ?? new Set<string>();
-    // Stable identity → runtime entity id allocated by ctx.
     const idMapping = new Map<PrefabEntityId, number>();
     const local: ReferenceScope = { ids: idMapping, prefix: ctx.prefix };
     let slotOverrides: Map<PrefabEntityId, PrefabOverride[] | undefined> | undefined;
@@ -219,12 +221,9 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
                 );
             }
 
-            // Route overrides that address entities INSIDE this slot down into the
-            // nested flatten. Instance deltas target nested entities by their
-            // composed address (`slot/localId`); strip the slot prefix so they
-            // apply in the nested prefab's own id space, and layer them after the
-            // slot's authored overrides. This is what makes an instance override
-            // on a nested entity survive the collapse→expand round trip.
+            // Overrides addressed `slot/localId` lose the slot prefix and apply after
+            // the slot's own overrides, so an edit on a nested entity survives the
+            // collapse/expand round trip.
             const slotPrefix = pe.prefabEntityId + PREFAB_ADDRESS_SEP;
             const prefix = ctx.prefix + slotPrefix;
             const origins = new Map<PrefabOverride, ReferenceScope>();
@@ -243,14 +242,11 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
                 ? [...pe.nestedPrefab.overrides, ...routed]
                 : pe.nestedPrefab.overrides;
 
-            // DFS ancestor stack: a path counts as "visited" only while it is an
-            // ancestor of the entity being flattened, so a genuine cycle still
-            // throws but the SAME prefab may be mounted in several sibling slots
-            // (e.g. four turrets on one ship). Pop once the branch returns.
+            // `visited` holds ancestors only, so a cycle throws but one prefab can
+            // still fill several sibling slots.
             visited.add(nestedPath);
-            // A virtual mounting (marked on the slot, on the nested prefab's root, or by an override) is made as its root alone; what
-            // it would be made from is recorded for whoever opens it. A prefab that cannot be cut to its root is flattened whole and
-            // cut afterwards.
+            // A virtual mount is made as its root alone and recorded for whoever opens it.
+            // A prefab that cannot be projected to its root is flattened whole and cut.
             const removed = ctx.removals?.slots.get(prefix);
             const virtual = ctx.deferred !== undefined && !(ctx.removals?.eager && removed) && canDefer(nestedOverrides, nestedPrefab)
                 && (pe.metadata?.[DEFERRED_KEY] === true || isDeferredInstance(nestedPrefab, nestedOverrides, ctx.loadPrefab));
@@ -276,11 +272,8 @@ function assemblePrefab(prefab: PrefabData, overrides: PrefabOverride[], ctx: As
                     ...slotBindings(nestedOverrides, origins, prefix, rootAddress, nestedPrefab, nested.addresses, ctx.entityFieldsOf) }) });
             }
 
-            // Namespace the nested subtree's stable ids by this slot so two
-            // instantiations of the same prefab — or two prefabs reusing the same
-            // local ids — never collide in the flattened set. Runtime `id`,
-            // component data, and entity refs are untouched; only the identity
-            // string used for diff/override/tag addressing is composed.
+            // Only the stable address is namespaced by the slot; runtime ids and
+            // entity refs are already final.
             for (const ne of nested.entities) {
                 ne.prefabEntityId = joinAddress(pe.prefabEntityId, ne.prefabEntityId);
             }
@@ -379,14 +372,7 @@ function slotBindings(overrides: PrefabOverride[], origins: ReadonlyMap<PrefabOv
     }, entityFieldsOf);
 }
 
-/**
- * Variants merge their own `entities` list onto the base before applying
- * overrides. An entry whose `prefabEntityId` matches an entry in the base
- * **replaces** that entry's authored data; an entry whose id is new gets
- * **appended** as an additional child of the base. The variant's root
- * identity must equal the base's root — variants extend, they do not
- * relocate the root.
- */
+/** A variant's root must be the base's root: variants extend, they do not relocate it. */
 function flattenVariant(
     variant: PrefabData,
     instanceOverrides: PrefabOverride[],
@@ -410,9 +396,6 @@ function flattenVariant(
 
     visited.add(basePath);
 
-    // If the base is itself a variant, resolve its chain first so we merge
-    // against a flat prefab. This preserves the pre-UUID behaviour where
-    // the recursive flattenPrefab call transparently handled nested variants.
     const resolvedBase = basePrefab.basePrefab
         ? resolveVariantChain(basePrefab, ctx, depth + 1, visited)
         : basePrefab;
@@ -424,7 +407,7 @@ function flattenVariant(
         instanceOverrides,
         { ...ctx, visited, depth: depth + 1 },
     );
-    visited.delete(basePath); // pop the ancestor stack (see nested branch)
+    visited.delete(basePath);
     return result;
 }
 
@@ -457,7 +440,7 @@ function resolveVariantChain(
         ? resolveVariantChain(base, ctx, depth + 1, visited)
         : base;
     const merged = mergeVariantEntities(resolvedBase, variant);
-    visited.delete(basePath); // pop after the chain is merged (DFS stack)
+    visited.delete(basePath);
     return merged;
 }
 
@@ -511,8 +494,6 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
         }
     }
 
-    // Pass 2: link added entities into their parents' children lists,
-    // and validate referential integrity.
     const extendedChildren = new Map<PrefabEntityId, Set<PrefabEntityId>>();
     for (let index = baseCount; index < merged.length; index++) {
         const ve = merged[index];
@@ -527,7 +508,7 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
         let children = extendedChildren.get(parent.prefabEntityId);
         if (!children) {
             children = new Set(parent.children);
-            parent.children = [...parent.children]; // one owned copy, never mutate the base
+            parent.children = [...parent.children]; // Never mutate the base's list.
             extendedChildren.set(parent.prefabEntityId, children);
         }
         if (!children.has(ve.prefabEntityId)) {
@@ -536,7 +517,6 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
         }
     }
 
-    // Validate no cycles among the merged set before flatten downstream.
     requireAcyclicPrefabTopology(new Map(merged.map(entity => [entity.prefabEntityId, entity])), variant.name);
 
     return {
@@ -545,7 +525,6 @@ function mergeVariantEntities(base: PrefabData, variant: PrefabData): PrefabData
         rootEntityId: base.rootEntityId,
         entities: merged,
         overrides: [...(base.overrides ?? []), ...(variant.overrides ?? [])],
-        // basePrefab intentionally dropped; the merged result is no longer a
-        // variant for downstream flatten purposes.
+        // No basePrefab: the merge is a flat prefab.
     };
 }

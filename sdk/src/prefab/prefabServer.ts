@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    prefabServer.ts
+ * @brief   The Prefabs resource: async instantiate and prepared synchronous spawns.
+ */
 import type { App, Plugin } from '../app/app';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
@@ -46,11 +50,8 @@ export interface PreparedSpawnable {
 }
 
 /**
- * Prefab instantiation, as `Res(Prefabs)` hands it over.
- *
- * `@beta`: `instantiate` is the whole surface and it has not moved, but its result
- * and override shapes are spelled in the prefab document model, which is also the
- * on-disk format — so their names are settled ahead of the shapes.
+ * Prefab instantiation, as `Res(Prefabs)` hands it over. Beta because its result
+ * and override shapes come from the prefab document model, the on-disk format.
  *
  * @beta
  */
@@ -59,9 +60,8 @@ export class PrefabServer {
     private readonly getAssets_: () => AssetsClass;
     private readonly getScenes_: () => SceneManagerState | null;
 
-    // Resolved per call, not captured: the play/cooked runtime replaces the
-    // Assets resource after plugin build (ensureRuntimeAssets), and a captured
-    // instance would silently bypass its resolveRef/manifest channel.
+    // Assets is resolved per call: the play/cooked runtime replaces the resource
+    // after plugin build, and a captured instance would bypass its manifest.
     constructor(
         world: World,
         getAssets: () => AssetsClass,
@@ -102,11 +102,7 @@ export class PrefabServer {
         } finally { lease.release(); }
     }
 
-    /**
-     * Load a prefab and everything its entities use (meshes, materials, textures) and hold it until released, so a
-     * later instantiate's entities appear on the frame they are asked for, not when their files arrive. What it
-     * answers spawns synchronously: the entities exist on the line that asked for them.
-     */
+    /** Load a prefab and everything its entities use, held until released, so its spawns are synchronous. */
     async prepare(pathOrAddress: string): Promise<PreparedSpawnable> {
         const prepared = await this.getAssets_().preparePrefab(pathOrAddress);
         let held = true;
@@ -144,22 +140,10 @@ export class PrefabServer {
 }
 
 /**
- * Aim each override at an entity this prefab actually has — and say so when one
- * does not.
- *
- * `prefabEntityId` is a STABLE ADDRESS inside the prefab, and an override
- * carrying one nobody answers to is dropped without a word: the bullet spawns,
- * at the position the prefab was authored with, and the only symptom is that
- * every one of them appears in the same place. Two things make that easy to
- * write. `'0'` is the id every prefab had before stable ids, so it is what every
- * older example still shows — and a prefab saved since gets a uuid instead. And
- * the common case, spawning one sprite, has exactly one entity to aim at, so
- * naming it at all is ceremony: an omitted id means the root.
- *
- * The editor's own instance path deliberately does NOT do this — an override
- * left over from a since-deleted child is a normal thing to carry there. This is
- * the RUNTIME spawn door, where the override was written moments ago by someone
- * who can still fix it.
+ * An omitted id means the root; an id the prefab lacks (often `'0'` copied from
+ * old examples, where newer prefabs use uuids) throws instead of being silently
+ * dropped. The editor's instance path keeps such overrides on purpose; at a
+ * runtime spawn the caller just wrote it and can fix it.
  */
 function resolveSpawnOverrides(
     prefab: PrefabData,

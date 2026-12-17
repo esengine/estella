@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    entityRef.ts
+ * @brief   Translate entity-reference fields between prefab-local and runtime ids.
+ */
 import type { ComponentData, PrefabEntityId, PrefabOverride } from './types';
 import { getComponent } from '../ecs/component';
 import { mapEntityRefField } from '../ecs/entityRefField';
@@ -47,14 +51,9 @@ export function instanceRef(value: unknown, ids: ReadonlyMap<PrefabEntityId, num
 }
 
 /**
- * Remap entity-typed component fields from prefab-local ids to runtime ids.
- *
- * The mapping is keyed by `PrefabEntityId` (string) → runtime entity (number),
- * matching what flatten built. A component field whose value is a string —
- * the authored prefab-local reference — gets resolved through the mapping;
- * so does a number naming a prefab entity (the numeric-id format). Any other
- * number is treated as already a runtime id (or zero/INVALID) and left
- * alone, so partially-instantiated/mutated components round-trip.
+ * Remap entity fields from prefab-local ids to runtime ids. Strings, and numbers
+ * that name a prefab entity, resolve through `idMapping`; any other number is
+ * taken as a runtime id and kept, so partly remapped components round-trip.
  */
 export function remapComponentEntityRefs(
     components: ComponentData[],

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    publishBindings.ts
+ * @brief   Split a scene delta into edits an asset can hold and bindings kept on the instance.
+ */
 import { INVALID_ENTITY } from '../types';
 import { canonicalComponentType, upgradeEntityComponents } from '../scene/legacyComponents';
 import { baselineRefIds, type DiffBaselineEntity } from './diff';

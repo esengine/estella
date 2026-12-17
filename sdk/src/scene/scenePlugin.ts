@@ -41,8 +41,7 @@ export const sceneStreamingSystem = defineSystem(
         }
         streaming.update();
     },
-    // The World is here to read one entity's Transform — the focus the streaming
-    // controller follows, which is chosen at runtime rather than queried.
+    // The focus entity is chosen at runtime, so it is read through the World rather than queried.
     { name: 'SceneStreamingSystem', touches: { reads: ['Transform'] } }
 );
 
@@ -57,9 +56,8 @@ export const sceneManagerPlugin: Plugin = {
         const state = new SceneManagerState(app);
         app.insertResource(SceneManager, state);
         app.insertResource(SceneStreaming, new SceneStreamingController(state, undefined, app.world));
-        // Residency rides with scenes rather than being wired at each of the three
-        // app assemblies: a cell IS an additive scene, so an assembly that can load
-        // one can stream one, and a fourth place to remember is a place to forget.
+        // A cell is an additive scene, so residency rides with scenes rather than
+        // being wired separately into each app assembly.
         app.addPlugin(worldResidencyPlugin);
 
         const initSystem: SystemDef = {

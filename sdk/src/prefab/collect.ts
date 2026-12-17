@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    collect.ts
+ * @brief   Discover the nested and base prefabs a prefab depends on.
+ */
 import { MAX_PREFAB_NESTING_DEPTH, type PrefabData, type PrefabEntityData } from './types';
 
 type PrefabReads<T = void> = Generator<string, T, PrefabData | null>;

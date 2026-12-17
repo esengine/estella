@@ -4,10 +4,8 @@
  * @file    scene/ai-builtins.ts
  * @brief   The `.esfsm` / `.esbt` / `.esgraph` → SceneManager bridge.
  *
- * Changing scene is the one thing gameplay needs that no component can express:
- * it retires the world those components live in. Registered from the scene side
- * (scene → ai, one direction) so the `ai` module never learns about scenes;
- * idempotent and namespaced, so game-registered names win.
+ * Registered from the scene side so the `ai` module never learns about scenes;
+ * game-registered names win.
  */
 
 import { aiRegistry, type AiContext } from '../ai/fsm/AiContext';
@@ -21,10 +19,7 @@ const FADE: AiParamDef = {
     tooltip: 'Seconds to fade through; 0 cuts straight over',
 };
 
-/**
- * Register the scene verbs. Idempotent (and safe after an `aiRegistry.clear()`):
- * each name registers only if absent.
- */
+/** Idempotent and safe after `aiRegistry.clear()`: each name registers only if absent. */
 export function ensureSceneAiRegistrations(): void {
     verb('scene.load', [{ name: 'scene', type: 'string' }, FADE], (scenes, params) => {
         const name = typeof params?.scene === 'string' ? params.scene.trim() : '';
@@ -32,9 +27,8 @@ export function ensureSceneAiRegistrations(): void {
         void scenes.switchTo(name, transitionOf(params?.fade));
     });
 
-    // Not `scene.load` of the scene already running: asked for that, switchTo
-    // does nothing — the right answer for a gate and the wrong one for every
-    // death, retry and restart there is.
+    // switchTo to the running scene does nothing, which is wrong for a death,
+    // retry or restart; reload exists for those.
     verb('scene.reload', [FADE], (scenes, params) => {
         void scenes.reload(transitionOf(params?.fade));
     });
@@ -63,7 +57,6 @@ function verb(
     });
 }
 
-/** A fade of `seconds`, or an immediate cut when there is none to speak of. */
 function transitionOf(seconds: AiParamValue | undefined): TransitionOptions | undefined {
     const duration = Number(seconds ?? 0);
     return duration > 0 ? { transition: 'fade', duration } : undefined;

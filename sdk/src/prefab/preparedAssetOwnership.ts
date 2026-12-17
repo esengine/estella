@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    preparedAssetOwnership.ts
+ * @brief   Hand prepared asset leases to the entities a spawn creates.
+ */
 import { AssetScope, type AssetLease, type FieldLeaseBinding } from '../asset/AssetLease';
 import type { SceneAssetResult } from '../asset/Assets';
 import { indexSceneAssets, SceneAssetOwners, type RefResolver } from '../asset/discoverAssets';

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  sceneOrigins.ts — which authored entity a live entity was loaded from.
+ * @file    sceneOrigins.ts
+ * @brief   Which authored entity a live entity was loaded from.
  *
- * A resource rather than a module table, because the answer belongs to one App:
- * an editor runs its own world beside the game's, and a module-scoped map is one
- * bundle chunk away from being two maps that never meet.
+ * A resource rather than a module table: the editor runs its own world beside
+ * the game's, and a module map can split into two across bundle chunks.
  */
 import type { App } from '../app/app';
 import type { World } from '../ecs/world';
@@ -13,11 +13,9 @@ import type { Entity } from '../types';
 import { defineResource } from '../ecs/resource';
 
 /**
- * Per loaded entity, the id it carried in the scene document.
- *
- * Absent unless a consumer asks for it. The editor, streamed cells and authored
- * procedural zones use the document identity across entity lifetimes; games
- * without those consumers do not pay for the table.
+ * Per loaded entity, the id it carried in the scene document. Absent unless a
+ * consumer (the editor, streamed cells, procedural zones) enables it, so other
+ * games do not pay for the table.
  *
  * @experimental
  */
@@ -129,8 +127,7 @@ const suppliedLifetimes = new WeakMap<Map<Entity, number>, symbol>();
 function originTable(app: App): Map<Entity, number> | undefined {
     if (!app.hasResource(SceneOrigins)) return undefined;
     const table = app.getResource(SceneOrigins);
-    // Hosts can still explicitly supply their own map. Keep SDK records bound
-    // to a population even when that map has no lifetime-aware methods.
+    // A host-supplied map has no lifetime awareness; clear it when the population changes.
     if (!(table instanceof SceneOriginMap)) {
         const lifetime = app.world.entityLifetime;
         const previous = suppliedLifetimes.get(table);
@@ -163,7 +160,7 @@ export function sceneOriginsEnabled(app: App): boolean {
 }
 
 /**
- * Record a scene load's document-id → entity map. No-op unless enabled.
+ * No-op unless enabled.
  *
  * @experimental
  */
@@ -181,8 +178,7 @@ export function recordSceneDocumentOrigins(app: App, entityMap: ReadonlyMap<numb
     }
     const documents = documentTable(table, document);
     const retiring = retiringByTable.get(table);
-    // A scene reloaded on every death would otherwise grow one dead row per
-    // entity per restart, forever.
+    // Prune dead rows, or a scene reloaded on every death grows the table forever.
     for (const entity of table.keys()) {
         if (app.world.valid(entity) || (retiring && deferOriginRemoval(retiring, documents?.get(entity), entity))) continue;
         table.delete(entity);
@@ -227,8 +223,7 @@ export function sceneDocumentOriginOf(app: App, entity: Entity): string | undefi
 }
 
 /**
- * The document id `entity` was loaded from; undefined if the game spawned it (or
- * nothing is recording).
+ * Undefined if the game spawned `entity` or nothing is recording.
  *
  * @experimental
  */

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    scene.ts
- * @brief   Scene loading utilities
+ * @brief   Scene data types, loading, prefab expansion, migration and serialization.
  */
 
 import { patchComponentFields, World } from '../ecs/world';
@@ -53,7 +53,7 @@ export interface SceneEntityData {
     parent: number | null;
     /** When present, parent names the host instance and this names its internal member. */
     parentPrefabMember?: string;
-    /** Entity fields here that name a member inside a prefab instance. @experimental */
+    /** @experimental */
     prefabMemberRefs?: PrefabMemberRef[];
     children: number[];
     components: SceneComponentData[];
@@ -96,9 +96,7 @@ export interface TextureMetadata {
 
 export interface SceneData {
     /**
-     * Format version: one integer that only counts up. Files written before it
-     * became an integer carry a `"major.minor"` string, which
-     * {@link migrateSceneData} normalizes — read it through
+     * One integer that only counts up. Some files carry a `"major.minor"` string instead, so read it through
      * {@link parseSceneFormatVersion}, never by comparing it directly.
      */
     version: number | string;
@@ -122,9 +120,8 @@ export interface LoadedSceneAssets {
     fontPaths: Set<string>;
     spineKeys: Set<string>;
     /**
-     * The receipts the preload produced, handed to whoever owns the scene.
-     * Present means the owner releases through these and must not also release
-     * the same assets by path — that is the double free this replaces.
+     * The receipts the preload produced. Present means the owner releases through these and must not also release
+     * the same assets by path.
      */
     scope?: import('../asset/AssetLease').AssetScope;
     /** @internal Borrowed from the scene scope until an entity leaves its scene. */
@@ -148,31 +145,18 @@ export interface SceneLoadOptions {
     signal?: AbortSignal;
     /** @internal Complete the exclusive handoff after content is ready and before spawning entities. */
     beforeSpawn?: () => Promise<void>;
-    /**
-     * Invoked once during load with the list of asset refs that could not
-     * be loaded (unresolved UUID or fetch failure). Fires even if the list
-     * is empty — callers that want "missing asset" UI wire this up.
-     */
+    /** Called once during load with the asset refs that could not be loaded, even when the list is empty. */
     onMissingAssets?: MissingAssetCallback;
-    /**
-     * If true, throw after preloading when any asset is missing; the
-     * scene is not spawned. Default is false (legacy behaviour: missing
-     * assets get handle 0, scene loads anyway).
-     */
+    /** If true, throw after preloading when any asset is missing. By default a missing asset gets handle 0 and the scene loads. */
     abortOnMissingAssets?: boolean;
     /**
-     * Authored ids this document may reference that live in another one — the
-     * persistent rows a streamed cell is allowed to name. Absent = a reference
-     * outside the document resolves to nothing, which is what it always did.
+     * Authored ids this document may reference that live in another one: the persistent rows a streamed cell may name.
+     * Without it, a reference outside the document resolves to nothing.
      */
     externalEntities?: ReadonlyMap<number, Entity>;
     /**
-     * Where a load's time went, phase by phase. Most of it runs between frames —
-     * off every system timer there is — so a profiler watching the frame loop
-     * sees the cost and cannot say what it was.
-     *
-     * A name may be dotted, and a dot means containment: `spawn.components` is
-     * part of `spawn`, so a reader sums the roots and never the whole list.
+     * Where a load's time went, phase by phase; most of it runs between frames, outside every system timer.
+     * A dot means containment: `spawn.components` is part of `spawn`, so a reader sums the roots, never the whole list.
      */
     onPhase?: ScenePhaseSink;
 }
@@ -288,9 +272,8 @@ function remapComponentEntityFields(
         }
         return runtimeId !== undefined ? runtimeId : INVALID_ENTITY;
     };
-    // A field can name ONE entity or a list of them (a skin's joints). A list
-    // that skipped this kept the document's own ids, which name other entities
-    // at runtime — the reference silently resolves to the wrong thing.
+    // A field can name one entity or a list of them (a skin's joints). An unmapped list would keep document ids,
+    // which name other entities at runtime.
     let field = '';
     for (field of entityFields) {
         if (hasOwn(data, field)) data[field] = mapEntityRefField(data[field], remap);
@@ -367,7 +350,6 @@ export function declareSceneOutOfBandFields(type: string, fields: readonly strin
 // Prefab instance entries (runtime play == ship)
 // =============================================================================
 
-/** True if any scene entry is a prefab instance (cheap gate before expansion). */
 export function sceneHasPrefabEntries(scene: SceneData): boolean {
     return Array.isArray(scene?.entities) && (scene.entities as SceneEntry[]).some(isPrefabEntry);
 }
@@ -421,12 +403,8 @@ interface ScenePrefabExpansionOptions {
 }
 
 /**
- * Expand every prefab-instance entry in a scene into ordinary entity records,
- * leaving non-prefab entities untouched. Each instance is flattened via
- * `expandEntry` (the shared prefab core) with its nested prefabs preloaded, so
- * the result is a plain SceneData ready for migration + spawn. Async because
- * resolving prefab (and nested-prefab) assets is async; an unresolvable prefab
- * drops that one instance with a warning rather than aborting the whole scene.
+ * Expand every prefab-instance entry into ordinary entity records, leaving other entities untouched. An unresolvable
+ * prefab drops that one instance with a warning rather than aborting the whole scene.
  */
 export function expandScenePrefabs(
     scene: SceneData,
@@ -553,21 +531,15 @@ export interface SceneMigrationResult {
 }
 
 /**
- * Component types retired by an engine upgrade. A scene authored before the
- * retirement still serializes them; {@link migrateSceneData} drops them so the
- * loader never warns "Unknown component type" on dead data, and the editor tells
- * them apart from genuinely-unknown project components (which it preserves). The
- * behaviour they encoded lives on in successor systems — the retired UI
- * StateMachine/StateVisuals pair is superseded by UIController($interaction) +
- * UIGear, which the widget prefabs now carry.
+ * Component types retired by an engine upgrade. {@link migrateSceneData} drops them so the loader never warns
+ * "Unknown component type" on dead data, and the editor tells them apart from unknown project components, which it
+ * preserves.
  */
 export { RETIRED_COMPONENT_TYPES } from './legacyComponents';
 
 /**
- * Components an engine upgrade renamed, old name to new. Exported because a
- * rename is not a loss, and anything comparing a released file against what
- * opening it yields has to be able to tell the two apart from one table rather
- * than a copy of it.
+ * Components an engine upgrade renamed, old name to new. Exported because a rename is not a loss, and a tool comparing
+ * a released file with what opening it yields must tell the two apart from this one table.
  */
 export { RENAMED_COMPONENT_TYPES } from './legacyComponents';
 
@@ -609,16 +581,9 @@ export function recordUnresolvedSceneAsset(scene: SceneData, component: SceneCom
 }
 
 /**
- * Gives an entity numbered 0 the next id past the highest, and its parent and children the new id too, in place. Returns
- * whether it did.
- *
- * 0 is the "no entity" of every reference field (INVALID_ENTITY), so a field naming entity 0 named nothing: the loader
- * leaves 0 as 0, and the inspector writes 0 for both. A field that holds 0 is left as none, which is what it has always
- * loaded as; the entity can be named from now on. Only the hierarchy is renumbered, because nothing else could reach it.
- *
- * For an authoring tool opening a document, not for a loader: a caller that loads a scene keeps its own copy of the data
- * and looks entities up by the ids in it, so renumbering inside a load would lose entity 0 to every such lookup. The
- * editor renumbers what it opens; what it saves then holds no entity 0.
+ * Gives an entity numbered 0 the next id past the highest, updating its parent and children in place; returns whether it
+ * did. 0 is INVALID_ENTITY, so a field holding 0 named nothing and stays none; only the hierarchy is renumbered.
+ * For an authoring tool opening a document, not a loader: a load's caller looks entities up by the ids in its own copy.
  *
  * @experimental
  */
@@ -821,9 +786,7 @@ function* spawnSceneJob(
         }
         if (onPhase) onPhase('spawn.entities', entityMs + since());
 
-        // By component TYPE, because "component writes" is a rename of the total
-        // and not an answer: which writes reach a subsystem, and which are field
-        // validation, is the difference between a mechanism and a number.
+        // Per component type, so a reader sees which writes reach which subsystem rather than one total.
         const byType = onPhase ? new Map<string, number>() : null;
         const unresolved = unresolvedSceneAssets.get(sceneData);
         const references = { entityMap, external };
@@ -1090,8 +1053,7 @@ export function importComponentData(
     mode: 'replace' | 'patch', entityName?: string, unresolved?: ReadonlyMap<string, string>,
     references?: { entityMap: ReadonlyMap<number, Entity>; external?: ReadonlyMap<number, Entity> },
 ): boolean {
-    // Legacy-format normalization happens once up-front in migrateSceneData;
-    // by here compData is already current-shape.
+    // migrateSceneData already normalized compData to the current shape.
     const comp = getComponent(compData.type);
     if (!comp) {
         const context = entityName ? ` on entity "${entityName}"` : '';
@@ -1106,9 +1068,7 @@ export function importComponentData(
         compData = { ...compData, data };
     }
 
-    // Strip out-of-band fields (e.g. TilemapLayer's tile-chunk blob) before
-    // validation/insert so the component insert doesn't choke on them; the
-    // registered codec replays them once the component is in.
+    // Out-of-band fields (e.g. TilemapLayer's tile-chunk blob) would fail the insert; the codec replays them after it.
     const codec = sceneComponentCodec(world, compData.type);
     let outOfBand: Record<string, unknown> | undefined;
     if (codec?.outOfBandFields?.length) {
@@ -1125,11 +1085,8 @@ export function importComponentData(
     const errors = validateComponentData(compData.type, comp._default as Record<string, unknown>, compData.data, comp.assetFields);
     if (errors.length > 0) {
         const context = entityName ? ` (entity "${entityName}")` : '';
-        // Salvage, not sacrifice: deserialized data is the one input the strict
-        // storage validators must not veto wholesale — drop the invalid fields so
-        // their defaults apply and the REST of the component still loads. Without
-        // this the insert below throws and one stale string in a saved scene
-        // bricks the whole scene load.
+        // Drop only the invalid fields so their defaults apply and the rest of the component loads; otherwise the
+        // insert below throws and one stale string in a saved scene fails the whole scene load.
         for (const err of errors) {
             const root = err.field in compData.data ? err.field : err.field.split('.')[0];
             delete compData.data[root];
@@ -1171,17 +1128,12 @@ export function importComponentData(
 // Scene Serializer
 // =============================================================================
 
-// Components that describe the scene graph structure itself — name, parent
-// pointers, children lists, and derived world-transform caches. They are
-// reconstructed on load from the SceneEntityData {name, parent, children}
-// fields rather than from the components list, so we omit them here.
+// Rebuilt on load from the row's name, parent and children fields, so they are not saved as components.
 const STRUCTURAL_COMPONENTS = new Set(['Name', 'Parent', 'Children', 'WorldTransform']);
 
 /**
- * One entity's serializable component payloads — the per-entity primitive
- * serializeScene is built from, also the spawn-replication payload (RC11):
- * skips structural + transient components, folds out-of-band codec state in.
- * Round-trips through {@link loadComponent}.
+ * One entity's serializable components, also the spawn-replication payload: skips structural and transient components
+ * and folds out-of-band codec state in. Round-trips through {@link loadComponent}.
  */
 export function serializeEntityComponents(world: World, entity: Entity, registeredTypes?: readonly string[]): SceneComponentData[] {
     const components: SceneComponentData[] = [];
@@ -1202,8 +1154,6 @@ export function visitSerializedComponents(
         const data = world.tryGet(entity, comp);
         if (data === null) return;
         const payload = captureAuthoredComponentData(world, entity, comp, data as Record<string, unknown>);
-        // Components with out-of-band state (e.g. TilemapLayer chunks) fold
-        // it into the record via their registered codec.
         sceneComponentCodec(world, typeName)?.exportData?.(entityNum, payload);
         if (shouldExportComponent(world, entity, typeName, payload)) visit({ type: typeName, data: payload }, comp);
     };
@@ -1217,14 +1167,9 @@ export function visitSerializedComponents(
 }
 
 /**
- * Walks the live world and produces a SceneData that round-trips through
- * loadSceneData. Editors call this on save; external tools (prefab extract,
- * diff, CLI export) can reuse the same primitive.
- *
- * Parent/child links are collapsed into the entity record's parent+children
- * fields; the Parent and Children components themselves are omitted from
- * the components array so loadSceneData's setParent pass is the single
- * source of truth for hierarchy.
+ * Produces a SceneData from the live world that round-trips through loadSceneData. Parent and Children become each
+ * row's parent and children fields, not components, so the loader's setParent pass is the single source of truth for
+ * hierarchy.
  */
 export function serializeScene(world: World, sceneName = 'scene'): SceneData {
     const parentDef = getComponent('Parent');

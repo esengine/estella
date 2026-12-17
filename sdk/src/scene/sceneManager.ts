@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    sceneManager.ts
- * @brief   Scene management system for loading, switching, and unloading scenes
+ * @brief   Scene lifecycle: register, load, switch, unload and transitions.
  */
 
 import type { App } from '../app/app';
@@ -40,8 +40,7 @@ import { reservePromise } from '../util/reservePromise';
 // Types
 // =============================================================================
 
-/** Where a loaded scene is in its lifecycle. `paused` still draws; `sleeping`
- *  does not — see {@link SceneManagerState.pause} and `sleep`.
+/** `paused` still draws; `sleeping` does not.
  *  @beta */
 export type SceneStatus = 'loading' | 'running' | 'paused' | 'sleeping' | 'unloading';
 
@@ -79,9 +78,8 @@ export interface SceneRetirement {
 }
 
 /**
- * A scene as registered: where its data comes from, the systems that run while it
- * is loaded, and hooks either side of its lifetime. `path` and `data` are
- * alternatives — a scene either loads from disk or is handed its content.
+ * `path` and `data` are alternatives: a scene either loads from disk or is
+ * handed its content.
  *
  * @beta
  */
@@ -92,42 +90,30 @@ export interface SceneConfig {
     systems?: Array<{ schedule: Schedule; system: SystemDef }>;
     setup?: (ctx: SceneContext) => void | Promise<void>;
     cleanup?: (ctx: SceneContext) => void;
-    /**
-     * Authored ids this scene may reference in ANOTHER document, resolved at load
-     * time. A streamed cell names the persistent world through this; nothing else
-     * has a document boundary to cross.
-     */
+    /** Authored ids in another document, resolved at load; a streamed cell names the persistent world through this. */
     externalEntities?: () => ReadonlyMap<number, Entity>;
-    /** Where this scene's load spent its time. See {@link SceneLoadOptions.onPhase}. */
+    /** See {@link SceneLoadOptions.onPhase}. */
     onPhase?: (phase: string, ms: number) => void;
-    /**
-     * Do everything this scene's load can do without the world seeing anything —
-     * fetch, decode, acquire. Creates no entities; `load` publishes what it left.
-     */
+    /** Fetch, decode and acquire without creating entities; `load` publishes what it left. */
     prepare?: (onProgress?: SceneLoadProgressCallback) => Promise<void>;
-    /** Throw away what `prepare` readied, answering how many receipts came back. */
+    /** Answers how many receipts came back. */
     discardPrepared?: () => number;
-    /**
-     * Ready the render programs this scene's content requires, from what
-     * `prepare` decoded. Absent means the obligation does not apply here, which
-     * is how a headless host satisfies it — never by inventing a claim.
-     */
+    /** Absent means the obligation does not apply, which is how a headless host satisfies it. */
     readyRenderPrograms?: () => Promise<RenderReadiness>;
     /**
-     * Schedule destruction across frames during a staggered unload. The manager supplies ownership-aware operations
-     * so another scene can adopt an entity between frames. Systems and assets remain available until retirement ends.
+     * Staggered unload. The operations are ownership-aware so another scene can adopt an entity between frames.
+     * Systems and assets remain available until retirement ends.
      */
     retire?: (doomed: readonly Entity[], retirement?: SceneRetirement) => Promise<void>;
-    /** Finish, now, whatever of this scene's arrival or departure is being spread over frames. */
+    /** Finish now whatever of this scene's arrival or departure is spread over frames. */
     rush?: () => void;
     /** Says whether a player would see this scene missing, so work spread over frames for it may take more of a frame. */
     urge?: (urgent: boolean) => void;
 }
 
 /**
- * A live scene, as `setup` receives it and `load` answers with. Everything it
- * spawns or adopts is scene-owned and goes away when the scene unloads, which is
- * why an entity or an asset reference nothing records is one nothing releases.
+ * Everything a scene spawns or adopts goes away when it unloads; an entity or
+ * asset reference nothing records is one nothing releases.
  *
  * @beta
  */
@@ -139,44 +125,30 @@ export interface SceneContext {
     /** Report asset counts from a custom scene loader to callers observing this load. */
     readonly reportAssetProgress?: SceneLoadProgressCallback;
     spawn(): Entity;
-    /** Track an entity as scene-owned, transferring it from its previous scene. */
+    /** Transfers the entity from its previous scene. */
     adopt(entity: Entity): void;
-    /**
-     * Track assets a loader acquired for this scene, so unload gives them back.
-     *
-     * The asset half of {@link adopt}: a scene whose data arrives inside `setup`
-     * preloads its own, and a reference nothing records is one nothing releases.
-     */
+    /** For a scene whose data arrives inside `setup` and preloads its own assets. */
     trackAssets(byType: ReadonlyMap<string, ReadonlySet<string>>): void;
     /**
-     * Take over the receipts a loader acquired for this scene.
-     *
-     * Optional per-entity dependencies borrow these receipts until the entity leaves the scene.
-     * A receipt identifies the exact acquisition even when several generations
-     * share a path. A value-only loader can report paths through {@link trackAssets}.
+     * Per-entity dependencies borrow these receipts until the entity leaves the scene. A receipt names the exact
+     * acquisition even when several generations share a path; a value-only loader reports paths through {@link trackAssets}.
      */
     trackAssetScope(scope: AssetScope, auxiliary?: ReadonlyMap<Entity, readonly AssetLease[]>): void;
     despawn(entity: Entity): void;
-    /** Install a named draw callback for this scene. Later registrations under the same ID survive its unload. */
+    /** Later registrations under the same ID survive this scene's unload. */
     registerDrawCallback(id: string, fn: DrawCallback): void;
-    /** Bind a camera for this scene. Pausing or sleeping bypasses this camera's effects and preserves the stack's pass settings. */
+    /** Pausing or sleeping bypasses this camera's effects and preserves the stack's pass settings. */
     bindPostProcess(camera: Entity, stack: PostProcessStack): void;
-    /** Release the binding this scene still holds on the camera. */
     unbindPostProcess(camera: Entity): void;
     setPersistent(entity: Entity, persistent: boolean): void;
 }
 
-/**
- * How a switch, unload or reload behaves. `keepPersistent` decides whether
- * entities marked persistent survive it.
- *
- * @beta
- */
+/** @beta */
 export interface TransitionOptions {
     keepPersistent?: boolean;
     /**
-     * Unload over frames, through the scene's `retire` (a streamed cell): hidden at once, destroyed under the frame's
-     * budget, its assets given back after. A load of the same name waits for it.
+     * Unload over frames through the scene's `retire`: hidden at once, destroyed under the frame budget, assets given
+     * back after. A load of the same name waits for it.
      */
     staggered?: boolean;
     transition?: 'none' | 'fade';
@@ -185,8 +157,6 @@ export interface TransitionOptions {
     onStart?: () => void;
     onComplete?: () => void;
 }
-
-// Fade transition state machine lives in SceneTransitionController.
 
 // =============================================================================
 // Scene Instance (internal)
@@ -201,11 +171,7 @@ class SceneInstance {
     readonly savedEnabled = new Map<Entity, { wasDisabled: boolean; renderables: Map<RenderableComponentDef, boolean> }>();
     retirement: SceneEntityBatch | null = null;
     readonly systemIds: symbol[] = [];
-    /**
-     * What this scene's preload actually acquired, receipt by receipt. Released
-     * as a scope at unload, so what goes back is what was taken — not what the
-     * scene's refs resolve to by then.
-     */
+    /** Released at unload, so what goes back is what was taken, not what the scene's refs resolve to by then. */
     readonly assetScope = new AssetScope();
     readonly auxiliaryAssets = new Map<Entity, readonly AssetLease[]>();
     readonly publications: Array<() => void> = [];
@@ -300,8 +266,7 @@ class SceneContextImpl implements SceneContext {
         this.assertCurrent_();
         const assets = this.app_.hasResource(Assets) ? this.app_.getResource(Assets) : null;
         for (const [type, paths] of byType) {
-            // Materials are handle-keyed and skeletons belong to the
-            // SpineManager; both are released through their own doors.
+            // Materials are handle-keyed and skeletons belong to the SpineManager; both release elsewhere.
             if (type === 'material' || type === 'spine') continue;
             let bucket = this.instance_.loadedByType.get(type);
             if (!bucket) { bucket = new Map(); this.instance_.loadedByType.set(type, bucket); }
@@ -357,12 +322,8 @@ export function publishWhenSceneReady(context: SceneContext | null | undefined, 
 }
 
 /**
- * Scene loading and transitions, as `Res(SceneManager)` hands it over. A scene is
- * a unit of ownership as much as of content: what it spawned is despawned and what
- * it acquired is released when it unloads.
- *
- * `@beta`: the vocabulary is settled, but one certified project drives it against
- * twenty-six signatures — thin evidence for that breadth of promise.
+ * A scene is a unit of ownership: what it spawned is despawned and what it
+ * acquired is released when it unloads.
  *
  * @beta
  */
@@ -527,12 +488,7 @@ export class SceneManagerState {
         return this.switchTo_(name, options, false);
     }
 
-    /**
-     * Start the active scene over: retire it and bring it back up, entities and
-     * all. `switchTo` cannot express this — asked for the scene already running
-     * it does nothing, which is the right answer for a gate and the wrong one
-     * for every death, retry and restart there is.
-     */
+    /** Retire the active scene and bring it back up; `switchTo` to the running scene does nothing. */
     async reload(options?: TransitionOptions): Promise<void> {
         const name = this.activeScene_;
         if (!name) {
@@ -553,8 +509,7 @@ export class SceneManagerState {
             return;
         }
 
-        // One lock for both paths: "one switch at a time" is a single invariant,
-        // and a faded switch must hold the same one a plain switch does.
+        // A faded switch holds the same one-switch-at-a-time lock as a plain one.
         const { signal } = this.lifetime_;
         this.switching_ = name;
         try {
@@ -583,8 +538,7 @@ export class SceneManagerState {
         reload: boolean, signal: AbortSignal,
     ): Promise<void> {
         if (signal.aborted) throw new SceneLoadCancelled(name);
-        // Read at swap time, not at switchTo time: a fade puts half a second
-        // between the two, and the scene to retire is the one active NOW.
+        // Read at swap time: a fade puts half a second after switchTo, and the scene to retire is the one active now.
         const outgoing = this.activeScene_ && this.scenes_.get(this.activeScene_);
         if (outgoing && (reload || outgoing.config.name !== name)) {
             const cancellation = createAbort();
@@ -606,20 +560,16 @@ export class SceneManagerState {
         this.transitionController_.update(dt);
     }
 
-    /** Load or resume `name` and make it active. Use `switchTo` to retire the previous scene. */
+    /** Use `switchTo` to retire the previous scene. */
     async load(name: string, onProgress?: SceneLoadProgressCallback): Promise<SceneContext> {
         return this.loadScene_(name, 'exclusive', onProgress);
     }
 
-    /** Bring `name` up alongside whatever is already running. */
     async loadAdditive(name: string, onProgress?: SceneLoadProgressCallback): Promise<SceneContext> {
         return this.loadScene_(name, 'additive', onProgress);
     }
 
-    /**
-     * Ready `name` without bringing it up. A no-op for a scene that declares no
-     * preparation, and for one already loaded — there is nothing left to hide.
-     */
+    /** Ready `name` without bringing it up. A no-op without a declared preparation or once loaded. */
     async prepare(name: string): Promise<void> {
         this.refreshWorld_();
         if (this.scenes_.has(name) || this.preparingSwitch_?.name === name) return;
@@ -631,7 +581,6 @@ export class SceneManagerState {
     }
 
     /**
-     * Make the render programs `name`'s prepared content requires ready.
      * @returns Not applicable where the scene declares no readying or is already
      *          up; otherwise the claim, or null when one could not be made.
      */
@@ -644,22 +593,19 @@ export class SceneManagerState {
         return this.reserveOperation_<RenderReadiness>(name).start(ready);
     }
 
-    /**
-     * Give back what {@link prepare} readied, answering how many acquisitions
-     * came back with it. Zero for a scene that readied nothing.
-     */
+    /** Answers how many acquisitions came back. */
     discardPrepared(name: string): number {
         // A foreground switch has claimed this preparation even while the outgoing scene is still live.
         if (this.scenes_.has(name) || this.preparingSwitch_?.name === name) return 0;
         return this.configs_.get(name)?.discardPrepared?.() ?? 0;
     }
 
-    /** Finish, now, what of `name`'s arrival or departure is being spread over frames (see `SceneConfig.rush`). */
+    /** See `SceneConfig.rush`. */
     rush(name: string): void {
         this.workingConfig_(name)?.rush?.();
     }
 
-    /** Says whether a player would see `name` missing (see `SceneConfig.urge`). */
+    /** See `SceneConfig.urge`. */
     urge(name: string, urgent: boolean): void {
         this.workingConfig_(name)?.urge?.(urgent);
     }
@@ -698,12 +644,7 @@ export class SceneManagerState {
         return undefined;
     }
 
-    /**
-     * The one load path. `mode` is the only difference between the two doors —
-     * which is why they were two copies, and why the fix for re-loading a SLEPT
-     * scene reached only one: additive flipped the status bit without the
-     * restore, leaving those entities disabled forever.
-     */
+    /** The one load path for both doors, so a fix such as re-loading a slept scene reaches both. */
     private async loadScene_(
         name: string,
         mode: 'exclusive' | 'additive',
@@ -739,9 +680,7 @@ export class SceneManagerState {
                 await this.retireForSwitch_(swap, name);
                 this.assertSceneCanActivate_(existing);
             }
-            // Re-loading a scene that was slept/paused must run the full restore
-            // (remove Disabled, replay savedEnabled, re-enable post-process); a
-            // bare status flip would strand its entities disabled.
+            // A slept or paused scene needs the full restore; a bare status flip strands its entities disabled.
             if (existing.status === 'sleeping') this.wake(name);
             else if (existing.status === 'paused') this.resume(name);
             existing.status = 'running';
@@ -879,10 +818,8 @@ export class SceneManagerState {
     }
 
     /**
-     * Roll back a load that threw partway, through the teardown a successful
-     * unload runs: a half-loaded scene owns what a loaded one owns.
-     *
-     * Persistence takes effect when the scene commits.
+     * A half-loaded scene owns what a loaded one owns, so rollback runs the
+     * unload teardown. Persistence takes effect only when the scene commits.
      */
     private rollbackFailedLoad_(name: string, instance: SceneInstance): void {
         this.disposeSceneOwnedState_(instance, 'none', false);
@@ -890,11 +827,9 @@ export class SceneManagerState {
     }
 
     /**
-     * Give back everything this instance owns — the one teardown protocol.
-     *
-     * Idempotent by construction: every collection is emptied as it is walked.
-     * An `unload` during a load tears the instance down, and that load's own
-     * rollback then runs over it again — over whatever its setup added between.
+     * The one teardown. Idempotent, since every collection is emptied as it is
+     * walked: an `unload` during a load tears down, then that load's rollback
+     * runs again over whatever its setup added in between.
      */
     private disposeSceneOwnedState_(
         instance: SceneInstance, survival: SceneSurvival, wasSleeping: boolean,
@@ -957,11 +892,9 @@ export class SceneManagerState {
     }
 
     /**
-     * Hand one entity over to nobody in particular: it outlives the scene it came
-     * from, so nothing scene-gated may still read it as that scene's.
-     *
-     * `scene === ''` is the existing "always active" rule; left as the dead
-     * scene's, a persistent camera would stop rendering.
+     * The entity outlives its scene, so nothing scene-gated may read it as that
+     * scene's. `scene === ''` means always active; left as the dead scene's, a
+     * persistent camera would stop rendering.
      */
     private promoteToGlobal_(instance: SceneInstance, entity: Entity, wasSleeping: boolean): void {
         const world = this.app_.world;
@@ -971,9 +904,7 @@ export class SceneManagerState {
             data.scene = '';
             world.insert(entity, SceneOwner, data);
         }
-        // The scene's sleep does not follow it out: nothing will wake this entity
-        // once the scene is gone, and the record of what it looked like awake
-        // dies with the instance.
+        // Nothing would wake this entity once the scene is gone, so undo its sleep now.
         if (wasSleeping) this.restoreSleepState_(instance, entity);
     }
 
@@ -1012,11 +943,8 @@ export class SceneManagerState {
     }
 
     /**
-     * Forget the scene, if the slot is still this instance's.
-     *
-     * The identity check is the whole point: a concurrent unload + reload may
-     * already have put a NEWER instance in the slot, and a rollback that
-     * cleared it by name would delete the live scene out from under it.
+     * A concurrent unload and reload may have put a newer instance in the slot;
+     * clearing by name would delete the live scene.
      */
     private removeSceneSlot_(name: string, instance: SceneInstance): void {
         if (this.scenes_.get(name) !== instance) return;
@@ -1049,8 +977,7 @@ export class SceneManagerState {
         if (!instance) return;
 
         const ctx = this.contexts_.get(name)!;
-        // Read before the status becomes 'unloading': what a promoted entity
-        // needs put back is what sleep() took, and only the old status says so.
+        // Read before the status becomes 'unloading': only the old status says whether sleep() took anything.
         const previousStatus = instance.status;
         const wasSleeping = previousStatus === 'sleeping';
         const wasLoading = previousStatus === 'loading';
@@ -1127,11 +1054,9 @@ export class SceneManagerState {
     }
 
     /**
-     * Populate a scene: entities, assets, systems, setup().
-     *
-     * Returning means this load still owns the scene slot. Every await inside is a
-     * window for a concurrent unload to take it; checking that here rather than
-     * per caller is what the additive path was missing.
+     * Returning means this load still owns the scene slot. Every await inside is
+     * a window for a concurrent unload to take it, so the check lives here rather
+     * than in each caller.
      */
     private async loadSceneData_(
         instance: SceneInstance,
@@ -1145,13 +1070,10 @@ export class SceneManagerState {
         if (!this.acceptsSceneWork_(instance)) throw new SceneLoadCancelled(name);
         if (sceneData) {
             const collectAssets: LoadedSceneAssets = {
-                // What the scene DECLARED is an intention; ownership is the set
-                // of receipts the preload hands back, and only successful
-                // acquisitions produce one.
+                // Ownership is the receipts the preload hands back, not what the scene declared.
                 scope: instance.assetScope,
                 auxiliary: instance.auxiliaryAssets,
-                // The handle sets are the loader's scratch; ownership is the
-                // scope, so nothing here is read back at unload.
+                // The handle sets are scratch; nothing here is read back at unload.
                 texturePaths: new Set(),
                 materialHandles: new Set(),
                 fontPaths: new Set(),
@@ -1181,10 +1103,8 @@ export class SceneManagerState {
             const entityMap = await loadDocument(this.app_.world, sceneData, loadOptions);
             if (handoff && this.preparingSwitch_?.instance === instance) await handoff();
 
-            // Load token: if a concurrent unload (or a superseding load) replaced
-            // this scene slot while our assets were in flight, the entities we just
-            // spawned would orphan in the world under a scene that no longer exists.
-            // Despawn them and abort instead of committing to a dead scene.
+            // A concurrent unload or superseding load may have replaced this slot
+            // while assets were in flight; despawn rather than orphan the entities.
             if (!this.acceptsSceneWork_(instance)) {
                 discardSceneEntities(this.app_.world, entityMap.values(), instance.lifetime);
                 throw new SceneLoadCancelled(name);
@@ -1202,8 +1122,7 @@ export class SceneManagerState {
         }
 
         if (!sceneData && handoff) await handoff();
-        // Same token check for the data-less path (systems/setup only) and to fail
-        // cleanly before setup() dereferences a context an unload already dropped.
+        // Also covers the data-less path, before setup() reads a context an unload dropped.
         if (!this.acceptsSceneWork_(instance)) throw new SceneLoadCancelled(name);
 
         if (config.systems) {
@@ -1216,9 +1135,8 @@ export class SceneManagerState {
 
         if (config.setup) {
             await config.setup(ctx);
-            // setup() is user code and can await for as long as it likes. An
-            // unload during it means everything above — and everything setup
-            // itself spawned — belongs to a scene that no longer exists.
+            // setup() can await indefinitely; an unload during it leaves everything
+            // spawned so far belonging to a scene that no longer exists.
             if (!this.acceptsSceneWork_(instance)) throw new SceneLoadCancelled(name);
         }
     }
@@ -1242,8 +1160,8 @@ export class SceneManagerState {
     }
 
     /**
-     * What the named scene acquired, so an owner-aware operation (a live asset
-     * replacement) can put a receipt where this scene will give it back.
+     * Lets an owner-aware operation, such as a live asset replacement, put a
+     * receipt where this scene will give it back.
      *
      * @internal
      */
@@ -1276,7 +1194,6 @@ export class SceneManagerState {
         this.updateCameraBindings_(instance);
         instance.savedEnabled.clear();
 
-        // Hoisted: the same registry answer for every entity in the scene.
         const renderables = renderableComponents();
         for (const entity of instance.entities) {
             this.sleepEntity_(instance, entity, renderables);
@@ -1315,9 +1232,7 @@ export class SceneManagerState {
         instance.savedEnabled.clear();
     }
 
-    /** Put one entity back the way {@link sleep} found it. Shared with the
-     *  promotion of a persistent entity out of a sleeping scene, which is the
-     *  same question asked about one entity instead of all of them. */
+    /** Undo {@link sleep} for one entity; promoting a persistent entity out of a sleeping scene shares it. */
     private restoreSleepState_(instance: SceneInstance, entity: Entity): void {
         const world = this.app_.world;
         if (!world.valid(entity)) return;
@@ -1377,10 +1292,9 @@ export class SceneManagerState {
     }
 
     /**
-     * Wait for the currently requested scenes to become ready, fail, or be cancelled.
-     * Includes the outgoing retirement of a switch or reload. Cancellation settles
-     * this snapshot as soon as the load loses its scene, even while setup unwinds.
-     * Later requests have their own wait.
+     * Waits on a snapshot of current requests, including a switch's outgoing
+     * retirement. Cancellation settles it as soon as the load loses its scene,
+     * even while setup unwinds.
      */
     async whenLoadsSettle(): Promise<void> {
         const pending: Promise<void>[] = [];

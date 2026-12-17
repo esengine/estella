@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    migrate.ts
+ * @brief   Upgrade parsed `.esprefab` documents to the current format.
+ */
 import type { PrefabData, PrefabEntityData, PrefabOverride } from './types';
 import {
     needsComponentUpgrade,
@@ -7,11 +11,7 @@ import {
     type UpgradableEntity,
 } from '../scene/legacyComponents';
 
-/**
- * Result of a migration pass over a prefab JSON blob. `migrated` is true
- * when at least one field was upgraded; callers can choose to log/warn so
- * users know to re-save in the new format.
- */
+/** `migrated` is true when anything was upgraded, so a caller can suggest re-saving. */
 export interface MigrationResult {
     data: PrefabData;
     migrated: boolean;
@@ -22,16 +22,9 @@ export interface MigrationResult {
 export const PREFAB_FORMAT_VERSION = '2';
 
 /**
- * Upgrade a parsed `.esprefab` JSON value to the current format.
- *
- * The historical format used numeric entity ids; current format uses
- * opaque strings (UUIDs for editor-authored prefabs). Numeric ids are
- * stringified with `String(n)` so cross-references — `parent`, `children`,
- * `rootEntityId`, `PrefabOverride.prefabEntityId`, `nestedPrefab.overrides`
- * — remain consistent.
- *
- * The function is total: it accepts already-migrated data and returns it
- * with `migrated: false`. Throws on shapes that can't be reconciled.
+ * Upgrade a parsed `.esprefab` value. Numeric entity ids become `String(n)`
+ * everywhere they are referenced, so links stay consistent. Current data comes
+ * back as is with `migrated: false`; irreconcilable shapes throw.
  */
 export function migratePrefabData(raw: unknown): MigrationResult {
     if (typeof raw !== 'object' || raw === null) {
@@ -46,13 +39,10 @@ export function migratePrefabData(raw: unknown): MigrationResult {
     }
 
     const fromVersion = typeof obj['version'] === 'string' ? obj['version'] : '1.0';
-    // Upgrade when ids are legacy-numeric OR the declared version is simply stale
-    // (a file authored as an old version but already string-id'd must still bump
-    // to current, so "re-save" truly lands on the latest format).
+    // A stale version alone also upgrades, so re-saving lands on the current format.
     const isLegacy = needsMigration(obj) || fromVersion !== PREFAB_FORMAT_VERSION;
-    // A prefab current in every other way can still hold component data written
-    // for an older engine, and upgrading that rewrites records the caller owns —
-    // so the copy is made here rather than editing under them.
+    // Old component data in an otherwise current prefab is upgraded on a copy,
+    // never on records the caller owns.
     const staleComponents = !isLegacy
         && (obj['entities'] as UpgradableEntity[]).some(needsComponentUpgrade);
 
@@ -65,12 +55,10 @@ export function migratePrefabData(raw: unknown): MigrationResult {
         };
     }
 
-    // The ID rewrite reuses component data, metadata, and override payloads.
-    // Detach the document before either migration path takes ownership of them.
+    // The id rewrite reuses component, metadata and override objects, so detach first.
     const copy = JSON.parse(JSON.stringify(obj)) as Record<string, unknown>;
     const upgraded = isLegacy ? upgradeNumericIds(copy) : copy as unknown as PrefabData;
-    // The same door a scene's components come through: a prefab holds the same
-    // records, and an upgrade that ran on only one of the two is half an upgrade.
+    // Scenes upgrade their components through the same function; both must stay in step.
     for (const entity of upgraded.entities) upgradeEntityComponents(entity);
     if (isLegacy) upgraded.version = PREFAB_FORMAT_VERSION;
     return {

@@ -2,28 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    sceneInstance.ts
- * @brief   Prefab instance ⇄ scene-delta boundary (the canonical expand/collapse core)
+ * @brief   Prefab instance ⇄ scene-delta boundary: expand a saved delta into entities and collapse them back.
  *
- * A prefab instance is persisted as a DELTA over its prefab asset and lives,
- * once loaded, as EXPANDED ordinary entities. This module is the lossless
- * boundary between the two, built on the engine's own prefab data layer
- * (`flattenPrefab` / `diffAgainstSource`):
- *
- *   expand:   prefab asset + delta  →  flat instance entities
- *   collapse: flat instance entities →  delta
- *
- * It is the SINGLE source for that transform — both the runtime scene loader
- * (`scene.ts` `loadSceneWithAssets`, for `play == ship`) and the editor's
- * model layer build on it, so the two never diverge.
- *
- * A `{prefab, overrides}` pair covers edits to entities; the delta also carries
- * `added` (entities added
- * under the instance) and `removed` (prefab children deleted in the instance),
- * sourced from `diffAgainstSource`'s `untracked` / `orphanedSourceIds`. Both
- * structural buckets reference entities by stable `prefabEntityId`, so the round
- * trip survives the id reallocation that `flattenPrefab` performs.
- *
- * Pure data (no World / wasm) — unit-testable as the data-loss safety net.
+ * The single source for that transform: the runtime scene loader and the editor's model layer both build on it, so the
+ * two never diverge. `added` and `removed` name entities by stable `prefabEntityId`, so the round trip survives the id
+ * reallocation `flattenPrefab` performs. Pure data, no World or wasm.
  */
 
 import { preparePrefabBindings } from './flatten';
@@ -62,45 +45,36 @@ const NO_NESTED: SyncPrefabResolver = () => null;
 
 /** An entity added under a prefab instance (not part of the prefab asset). */
 export interface AddedEntity {
-    /** Stable instance-local identity (its prefabEntityId — absent from the asset). */
     prefabEntityId: PrefabEntityId;
     name: string;
     components: ComponentData[];
     visible: boolean;
-    /** Parent by stable id — a prefab entity OR another added entity; null = under the instance root. */
+    /** A prefab entity or another added entity; null means under the instance root. */
     parentId: PrefabEntityId | null;
 }
 
 /** The persisted form of a prefab instance: a minimal delta over the asset. */
 export interface PrefabInstanceDelta {
-    /** `@uuid:` ref to the prefab asset. */
     prefab: string;
-    /** Property / component / name / visibility / metadata edits. */
     overrides: PrefabOverride[];
-    /** Entities added under the instance (not in the asset). */
     added: AddedEntity[];
-    /** Prefab children deleted in this instance (by their asset prefabEntityId). */
+    /** Roots of the prefab subtrees deleted in this instance. */
     removed: PrefabEntityId[];
 }
 
 /** A prefab instance as it lives in the scene FILE: a delta + where it attaches. */
 export interface PrefabInstanceEntry extends PrefabInstanceDelta {
-    /** The instance root's stable scene source id. */
     id: number;
-    /** The instance root's scene parent (its attach point), or null = scene root. */
     parent: number | null;
     /** When present, parent names the host instance and this names its internal member. */
     parentPrefabMember?: PrefabEntityId;
-    /** Fields of this instance's members that name a member of another instance. @experimental */
+    /** @experimental */
     prefabMemberRefs?: import('../scene/scene').PrefabMemberRef[];
 }
 
 /**
- * Expand a prefab asset + instance delta into flat instance entities, allocating
- * ids via `allocateId`. Reuses `flattenPrefab` (which applies the overrides),
- * drops `removed` prefab entities, and appends `added` entities re-linked by
- * their stable parent id. `loadPrefab` resolves nested prefab refs (callers that
- * know the prefab is flat may omit it).
+ * Expand a prefab asset and instance delta into flat instance entities. `loadPrefab` resolves nested prefab refs;
+ * a caller that knows the prefab is flat may omit it.
  */
 export function expandInstance(
     prefab: PrefabData,
@@ -126,11 +100,8 @@ export function expandWithContext(prefab: PrefabData, delta: PrefabInstanceDelta
     const plan = preparePrefabBindings(prefab, delta.overrides, ctx, idByPrefabId, entityFieldsOf, removals);
     const { entities, rootId, unresolved } = plan;
 
-    // Structural re-parent overrides move a prefab-origin entity BEFORE the
-    // removed-closure runs, so an entity re-parented OUT of a doomed subtree
-    // survives the cascade (and a pure re-parent actually takes effect). This
-    // pass sees only prefab entities; a re-parent whose target is an ADDED entity
-    // is left in place here and resolved in the second pass below.
+    // Re-parent before the removed closure, so an entity moved out of a doomed subtree survives. A re-parent onto
+    // an added entity waits for the second pass below.
     const moved = applyParentOverrides(entities, delta.overrides, rootId, false);
 
     // Resolve both slot aliases and full addresses before following the re-parented links.
@@ -198,10 +169,7 @@ function removalsBySlot(addresses: readonly PrefabEntityId[]): Map<string, Prefa
     return slots;
 }
 
-/**
- * Resolve removal addresses once and follow the same parent links used to spawn
- * the instance. The root is the scene entry's attachment point.
- */
+/** Resolve removal addresses once and follow the parent links the instance spawns with. The root is the attach point. */
 function removedClosure(
     entities: readonly ProcessedEntity[],
     removedRoots: readonly PrefabEntityId[],
@@ -323,12 +291,9 @@ function appendChildOrderOverrides(baseline: readonly TopologyBaseline[], expand
 }
 
 /**
- * The pristine baseline to diff a collapsed instance against, plus each baseline
- * entity's parent (in stable-id space) for subtree-root minimisation. A FLAT
- * prefab's own `entities` list already IS that baseline (entity refs in
- * prefab-local id space); a nested prefab is flattened so its children exist in
- * composed-address space — `loadPrefab` resolves the nested refs synchronously,
- * so callers with nested prefabs must preload them.
+ * The pristine baseline to diff a collapsed instance against, with each entity's parent by stable id. A nested prefab
+ * is flattened into composed-address space, and `loadPrefab` resolves its refs synchronously, so a caller with nested
+ * prefabs must preload them.
  */
 function collapseBaseline(
     prefab: PrefabData,
@@ -363,16 +328,10 @@ function captureBaselineTopology(entities: TopologyBaseline[], addresses?: Reado
 }
 
 // ── Scene-entry boundary ────────────────────────────────────────────────────
-// A prefab instance is ONE entry in the scene file and an expanded subtree in
-// the loaded scene. The instance root keeps a stable scene id across save/load
-// (other entities may parent to it); the internal entities are re-allocated each
-// load.
+// The instance root keeps a stable scene id across save and load, since other entities may parent to it; its
+// members get new ids each load.
 
-/**
- * Expand a scene instance entry into flat entities: flatten the asset + delta,
- * pin the instance root to the entry's stable `id` (re-allocating only the
- * internal entities), and attach the root under the entry's scene `parent`.
- */
+/** Expand a scene instance entry into flat entities, with the root on the entry's `id` under its scene `parent`. */
 export function expandEntry(
     prefab: PrefabData,
     entry: PrefabInstanceEntry,
@@ -387,10 +346,7 @@ export function expandEntry(
     return result;
 }
 
-/**
- * Collapse an expanded instance subtree (root `rootId`, attached under
- * `sceneParent`) back to a scene entry — the inverse of {@link expandEntry}.
- */
+/** The inverse of {@link expandEntry}. */
 export function collapseEntry(
     prefab: PrefabData,
     prefabRef: string,
@@ -421,15 +377,10 @@ export interface SourceDelta {
 }
 
 /**
- * Bake a complete instance delta into a prefab's source — the STRUCTURAL
- * "Apply to Prefab". `applyOverridesToSource` only folds property/component/
- * name/visibility/metadata edits; this also inserts `added` entities (linked
- * under their parent) and deletes `removed` subtree roots and their descendants
- * (never the prefab root), so an instance's structural changes truly enter the
- * asset. Edits to mounted members keep their composed addresses on this asset.
- * Structural changes target its own entity table. Scene bindings stay on the
- * instance. Supply the resolver to preserve inherited defaults in mixed lists.
- * Pure: `source` is not mutated.
+ * Bake a whole instance delta into a prefab's source, the structural "Apply to Prefab": unlike `applyOverridesToSource`
+ * it also inserts `added` entities and deletes `removed` subtrees (never the root). Edits to mounted members keep their
+ * composed addresses; scene bindings stay on the instance. Supply the resolver to keep inherited defaults in mixed
+ * lists. `source` is not mutated.
  */
 export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadPrefab?: SyncPrefabResolver,
     entityFieldsOf?: PrefabEntityFields): PrefabData {
@@ -451,10 +402,8 @@ export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadP
     let next = applyOverridesToSource(source, overrides.filter(o => !layers.has(o)));
     if (layered.length) next.overrides = [...(next.overrides ?? []), ...cloneJsonValue(layered)];
 
-    // 2. Re-parent overrides, BEFORE the removed-closure so an entity moved out
-    //    of a doomed subtree survives (mirrors expandInstance). Targets among the
-    //    source entities are re-linked; a target that is only an `added` entity is
-    //    left in place (added is appended below and is a niche Apply case).
+    // 2. Re-parent before the removed closure, as expandInstance does. A target that is only an `added` entity is
+    //    left in place.
     const parentOverrides = overrides.filter((o) => o.type === 'parent');
     if (parentOverrides.length > 0) {
         const entities = next.entities.map((e) => ({ ...e, children: [...e.children] }));
@@ -499,9 +448,8 @@ export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadP
         const byId = new Map<PrefabEntityId, PrefabEntityData>();
         for (const e of entities) byId.set(e.prefabEntityId, e);
         for (const a of added) {
-            // Identity must stay unique: an added id that already exists in the
-            // source (e.g. a delta applied twice without re-diffing) would mint a
-            // duplicate that mis-addresses every future override. Skip it.
+            // An id already in the source (a delta applied twice) would mint a duplicate that mis-addresses every
+            // future override.
             if (byId.has(a.prefabEntityId)) continue;
             const entity: PrefabEntityData = {
                 prefabEntityId: a.prefabEntityId,
@@ -524,8 +472,7 @@ export function applyDeltaToSource(source: PrefabData, delta: SourceDelta, loadP
     return next;
 }
 
-/** Walk `node`'s parent chain in a stable-id entity map; true if `ancestor` is on
- *  it (so re-parenting `ancestor` under `node` would create a cycle). */
+/** True if `ancestor` is on `node`'s parent chain, so re-parenting `ancestor` under `node` would make a cycle. */
 function isAncestor(
     byId: Map<PrefabEntityId, PrefabEntityData>,
     ancestor: PrefabEntityId,
@@ -542,21 +489,10 @@ function isAncestor(
 }
 
 /**
- * Build a prefab VARIANT that inherits `baseRef` and bakes an instance delta as
- * the variant's own authored state — the authoring inverse of instantiating a
- * variant, and the sibling of {@link applyDeltaToSource} (which bakes INTO the
- * base instead of layering a new variant on top). Property / component / name /
- * visibility overrides become the variant's `overrides`; entities the instance
- * ADDED become variant `entities` (appended onto the base by
- * `mergeVariantEntities`, which links them into their parent's children on
- * flatten). The variant's rootEntityId mirrors the base — variants EXTEND their
- * base, they never relocate the root.
- *
- * A variant cannot DELETE a base entity (merge only replaces / appends), so
- * `delta.removed` is not representable and is ignored here; a caller that must
- * surface dropped removals should inspect it first. Supply the resolver when
- * inheriting reference defaults from a nested prefab or a variant base. Pure: neither `base` nor
- * `delta` is mutated.
+ * Build a prefab variant of `baseRef` that bakes an instance delta as its own state, where {@link applyDeltaToSource}
+ * bakes into the base. A variant cannot delete a base entity, so `delta.removed` is ignored; a caller that must report
+ * dropped removals inspects it first. Supply the resolver to inherit reference defaults from a nested prefab or a
+ * variant base. Neither `base` nor `delta` is mutated.
  */
 export function buildVariant(
     base: PrefabData,
@@ -571,8 +507,7 @@ export function buildVariant(
     const entities: PrefabEntityData[] = added.map((a) => ({
         prefabEntityId: a.prefabEntityId,
         name: a.name,
-        // Additions attach to a base entity (or another addition); parentId=null
-        // means "under the instance root", which for a variant is the base root.
+        // Under the instance root means under the base root for a variant.
         parent: a.parentId ?? base.rootEntityId,
         children: [],
         components: cloneComponents([...a.components]),
@@ -602,23 +537,6 @@ export interface ExtractEntity {
     metadata?: Record<string, unknown>;
 }
 
-/**
- * Build a fresh {@link PrefabData} from a live entity subtree (the inverse of
- * instantiation — "Create Prefab from selection"). Source ids are remapped to
- * stable string `prefabEntityId`s (root first → rootEntityId), parent/child
- * links are remapped within the subtree (the root detaches → parent null), and
- * components are deep-cloned so the asset owns its own data. Emits the current
- * prefab format, so no migration runs on load.
- *
- * Component fields that REFERENCE another entity (declared via the component's
- * `entityFields` metadata) are remapped to prefab-local ids when the target is
- * inside the subtree; instantiation maps them back (see remapComponentEntityRefs).
- * A reference pointing OUTSIDE the subtree cannot be expressed in the prefab, so
- * it is CLEARED (set to `INVALID_ENTITY`) rather than left as a runtime number
- * that would dangle onto an unrelated entity when the prefab is instantiated
- * elsewhere. Call {@link collectExternalEntityRefs} first to warn the user which
- * refs will be dropped.
- */
 /** Capture-side twin of remapComponentEntityRefs: runtime id → prefab-local id. */
 function captureEntityRefs(
     components: ComponentData[],
@@ -646,11 +564,7 @@ export interface ExternalEntityRef {
     target: number;
 }
 
-/**
- * List the entity-ref fields in a subtree that point OUTSIDE it — the refs that
- * {@link extractPrefab} will clear. The editor calls this before "Create Prefab"
- * to warn the user (or let them cancel) rather than silently dropping links.
- */
+/** The entity-ref fields in a subtree that point outside it: the refs {@link extractPrefab} clears. */
 export function collectExternalEntityRefs(
     entities: readonly ExtractEntity[],
     entityFieldsOf = registeredPrefabEntityFields,
@@ -670,6 +584,11 @@ export function collectExternalEntityRefs(
     return out;
 }
 
+/**
+ * Build a new {@link PrefabData} from a live entity subtree ("Create Prefab from selection"). An entity reference to a
+ * target outside the subtree is cleared to `INVALID_ENTITY` rather than left to dangle onto an unrelated entity where the
+ * prefab is instantiated; {@link collectExternalEntityRefs} lists those first.
+ */
 export function extractPrefab(
     entities: readonly ExtractEntity[],
     rootId: number,
@@ -677,11 +596,8 @@ export function extractPrefab(
     makeId: (sourceId: number) => PrefabEntityId = () => crypto.randomUUID(),
     entityFieldsOf?: PrefabEntityFields,
 ): PrefabData {
-    // Root first so it reads first in the file. Ids come from `makeId(sourceId)`
-    // (UUIDs by default) so a newly authored prefab's entity identities are
-    // globally unique. Passing the source id lets a caller PRESERVE existing ids
-    // (Prefab Mode's save-back keeps each entity's prefabEntityId so instances'
-    // overrides survive) while still minting for newly-added entities.
+    // `makeId` gets the source id so Prefab Mode's save-back can keep each entity's prefabEntityId, and with it the
+    // instances' overrides, while new entities get fresh UUIDs.
     const ordered = [...entities].sort((a, b) => (a.id === rootId ? -1 : b.id === rootId ? 1 : 0));
     const idMap = new Map<number, string>();
     ordered.forEach((e) => idMap.set(e.id, makeId(e.id)));

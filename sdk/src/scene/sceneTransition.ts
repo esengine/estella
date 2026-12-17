@@ -9,8 +9,7 @@ import type { App } from '../app/app';
 import type { Color } from '../types';
 import { SceneManager, SceneManagerState } from './sceneManager';
 
-/** A cross-scene fade: how long, and what colour it passes through.
- *  @beta */
+/** @beta */
 export interface TransitionConfig {
     duration: number;
     type: 'fade';

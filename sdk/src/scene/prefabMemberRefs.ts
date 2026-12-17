@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Entity fields that name a member inside a prefab instance. The file gives a member no id - the loader allocates
- *        one - so such a field holds the instance's id and the row's `prefabMemberRefs` names the member, as
- *        `parentPrefabMember` does for a parent. The editor writes them when it collapses instances; the runtime and the
- *        editor read them once the instances are expanded.
+ * @file    prefabMemberRefs.ts
+ * @brief   Entity fields that name a member inside a prefab instance.
+ *
+ * The editor writes them when it collapses instances; the runtime and the editor read them once the instances expand.
  */
 import { mapComponentRefs, mapOverrideRefs, registeredPrefabEntityFields, type PrefabEntityFields } from '../prefab/entityRef';
 import { INVALID_ENTITY } from '../types';
@@ -50,7 +50,6 @@ export function mapSceneEntryEntityReferences<T extends SceneEntry>(entry: T, fi
     };
 }
 
-/** The value a member reference's slot holds on an expanded row. */
 export function prefabMemberRefSlot(row: SceneEntityData, ref: PrefabMemberRef): unknown {
     const component = row.components?.find(c => canonicalComponentType(c.type) === ref.component);
     const value = component?.data?.[ref.field];

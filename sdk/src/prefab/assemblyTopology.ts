@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file    assemblyTopology.ts
+ * @brief   Parent/child topology checks and reparenting for prefab assembly.
+ */
 import { createChildLookup } from '../document/diagnostics';
 import { checkParentCycle, duplicateDocumentIdMessage } from '../document/topology';
 import { orderChildren } from '../ecs/hierarchy';
