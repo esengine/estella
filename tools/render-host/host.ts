@@ -988,13 +988,12 @@ const api = {
         return [...(cache?.entries?.() ?? [])].map(([key, load]) => ({ key, handle: load.value?.handle ?? 0 })).filter((t) => t.handle);
     },
 
-    fillSceneTextures(only?: string): number {
-        const handles = new Set<number>();
-        if (only) {
-            for (const t of this.sceneTextures()) if (t.key.includes(only)) handles.add(t.handle);
-        } else for (const load of textureCacheOf()?.values() ?? []) if (load.value?.handle) handles.add(load.value.handle);
+    fillSceneTextures(only = ''): number {
+        // One write a texture, by its first key: one under two keys takes one colour, as it does written early.
+        const keys = new Map<number, string>();
+        for (const t of this.sceneTextures()) if (t.key.includes(only) && !keys.has(t.handle)) keys.set(t.handle, t.key);
         let written = 0;
-        for (const handle of [...handles].sort((a, b) => a - b)) if (fillTexture(handle)) written++;
+        for (const [handle, key] of keys) if (fillTexture(handle, key)) written++;
         return written;
     },
 
@@ -1565,13 +1564,18 @@ function textureCacheOf(): TextureCache | undefined {
     return (app.getResource(Assets) as unknown as { textureCache_?: TextureCache }).textureCache_;
 }
 
-/** Writes texture `handle` with a colour of its own handle (verify-perturb's texture disturbance). False where it takes no write. */
-function fillTexture(handle: number): boolean {
+/**
+ * Writes texture `handle` with a colour of its cache key (verify-perturb's texture disturbance). False where it takes no write.
+ * Of the key, not the handle: handles go out in the order loads finish, so two runs gave one picture different colours.
+ */
+function fillTexture(handle: number, key: string): boolean {
     if (!module) return false;
     const rm = module.getResourceManager();
     const size = rm.getTextureDimensions(handle);
     if (!size || !size.width || !size.height) return false;
-    const rgba = [(handle * 67) & 255, (handle * 131 + 64) & 255, (handle * 29 + 128) & 255, 255];
+    let hash = 2166136261;
+    for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619) >>> 0;
+    const rgba = [hash & 255, (hash >>> 8) & 255, (hash >>> 16) & 255, 255];
     const length = size.width * size.height * 4;
     const pointer = module._malloc(length);
     if (!pointer) return false;
@@ -1594,7 +1598,7 @@ function fillTexturesAsTheyLoad(): void {
         const handle = done?.value?.handle;
         if (handle && !filled.has(handle) && key.includes(only)) {
             filled.add(handle);
-            if (fillTexture(handle)) earlyTextureFills++;
+            if (fillTexture(handle, key)) earlyTextureFills++;
         }
         return done;
     };
