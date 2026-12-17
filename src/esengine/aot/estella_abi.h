@@ -291,7 +291,9 @@ static inline double es_rem(double a, double b) {
    the definition, and turned signed by arithmetic rather than by a cast.
    --------------------------------------------------------------------------- */
 static inline uint32_t es_u32(double x) {
-    if (x >= 0.0 && x < 4294967296.0) return (uint32_t)x;
+    /* Below 2^63 either way, the int64 truncation's low 32 bits are ToUint32's answer, negatives included:
+       two's complement is the same arithmetic modulo 2^32. One instruction where fmod was a call. */
+    if (x > -9223372036854775808.0 && x < 9223372036854775808.0) return (uint32_t)(uint64_t)(int64_t)x;
     if (!isfinite(x)) return 0u;
     double m = fmod(trunc(x), 4294967296.0);
     if (m < 0.0) m += 4294967296.0;
