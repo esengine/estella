@@ -312,28 +312,31 @@ static inline uint32_t es_u32(double x) {
     if (m < 0.0) m += 4294967296.0;
     return (uint32_t)m;
 }
-static inline double es_signed(uint32_t u) {
-    return u < 0x80000000u ? (double)u : (double)u - 4294967296.0;
-}
-static inline double es_or(double a, double b) { return es_signed(es_u32(a) | es_u32(b)); }
-static inline double es_and(double a, double b) { return es_signed(es_u32(a) & es_u32(b)); }
-static inline double es_xor(double a, double b) { return es_signed(es_u32(a) ^ es_u32(b)); }
-static inline double es_shl(double a, double b) { return es_signed(es_u32(a) << (es_u32(b) & 31u)); }
-static inline double es_shr(double a, double b) { return (double)(es_u32(a) >> (es_u32(b) & 31u)); }
+/* The int32_t with u's bits: by memcpy, as a cast of a uint32_t past INT32_MAX
+   is implementation-defined. */
+static inline int32_t es_i32_bits(uint32_t u) { int32_t r; memcpy(&r, &u, 4); return r; }
+
+/* Each operator on its operands' 32 bits, ToUint32 already taken (es_u32 of a
+   double, a cast of an integer): the emitter computes them as integers and
+   makes a double of the answer only where a double is wanted (reprs.ts). */
+static inline int32_t es_or(uint32_t a, uint32_t b) { return es_i32_bits(a | b); }
+static inline int32_t es_and(uint32_t a, uint32_t b) { return es_i32_bits(a & b); }
+static inline int32_t es_xor(uint32_t a, uint32_t b) { return es_i32_bits(a ^ b); }
+static inline int32_t es_shl(uint32_t a, uint32_t b) { return es_i32_bits(a << (b & 31u)); }
+static inline uint32_t es_shr(uint32_t a, uint32_t b) { return a >> (b & 31u); }
 /* An arithmetic shift, without shifting a negative int: the sign bits it
    brings in are written by hand. */
-static inline double es_sar(double a, double b) {
-    uint32_t u = es_u32(a), s = es_u32(b) & 31u;
+static inline int32_t es_sar(uint32_t u, uint32_t b) {
+    uint32_t s = b & 31u;
     uint32_t r = u >> s;
     if ((u & 0x80000000u) && s) r |= ~(0xffffffffu >> s);
-    return es_signed(r);
+    return es_i32_bits(r);
 }
-static inline double es_imul(double a, double b) { return es_signed(es_u32(a) * es_u32(b)); }
-static inline double es_clz32(double x) {
-    uint32_t u = es_u32(x);
-    double n = 0.0;
-    if (u == 0u) return 32.0;
-    while (!(u & 0x80000000u)) { u <<= 1; n += 1.0; }
+static inline int32_t es_imul(uint32_t a, uint32_t b) { return es_i32_bits(a * b); }
+static inline int32_t es_clz32(uint32_t u) {
+    int32_t n = 0;
+    if (u == 0u) return 32;
+    while (!(u & 0x80000000u)) { u <<= 1; n += 1; }
     return n;
 }
 /* Annex F makes a double too large for a float an infinity, as JS does. */
@@ -376,6 +379,9 @@ static inline int es_disjoint(const void *a, size_t an, const void *b, size_t bn
 /* A length as an int64: through a function, so comparing it with a constant
    it cannot equal (a.length === -1) is no -Wtype-limits warning but false. */
 static inline int64_t es_len64(uint32_t n) { return (int64_t)n; }
+/* A 32-bit integer (a bitwise operator's answer) as an int64, through a function for the same reason:
+   `(x >>> y) != -1` is always true in JS too, and C need not warn of it. */
+static inline int64_t es_w64(int64_t x) { return x; }
 /* A whole number as a double, through a function: GCC 16 folds 0.0 - (double)i to -(double)i, which is
    -0 where JS (and the C standard) give +0 for i == 0. A call it does not see through as one expression. */
 static inline double es_i2d(int64_t i) { return (double)i; }
@@ -413,7 +419,6 @@ static inline uint8_t es_clamp8(double v) {
 }
 /* The signed stores write the same bits the unsigned conversion makes; C's
    own conversion to a narrower signed type is implementation-defined. */
-static inline int32_t es_i32_bits(uint32_t u) { int32_t r; memcpy(&r, &u, 4); return r; }
 /* ToInt32 for the store to an Int32Array: one test for the values it holds. */
 static inline int32_t es_to_i32(double v) {
     if (v >= -2147483648.0 && v < 2147483648.0) return (int32_t)v;
