@@ -19684,7 +19684,7 @@ MeshRendererPlugin
 
 ## packagedAppOptions — function @experimental
 ```
-(config: Pick<PackagedGameConfig, "asyncCompute" | "colorSpace" | "depthLayers" | "msaaSamples" | "outputTransform" | "quality" | "screenFit" | "skinCache" | "ySortLayers">): { ySortLayers?: number; depthLayers?: number; colorSpace?: "gamma" | "linear"; outputTransform?: "aces" | "neutral" | "none"; msaaSamples?: number; asyncCompute?: boolean; skinCache?: SkinCacheConfig; quality?: QualityConfig; renderBackend?: "webgl2" | "webgpu"; screenFit?: PackagedGameConfig["screenFit"]; }
+(config: Pick<PackagedGameConfig, "asyncCompute" | "colorSpace" | "depthLayers" | "msaaSamples" | "outputTransform" | "quality" | "screenFit" | "skinCache" | "ySortLayers">): { ySortLayers?: number; depthLayers?: number; colorSpace?: "gamma" | "linear"; outputTransform?: "aces" | "neutral" | "none"; msaaSamples?: number; asyncCompute?: boolean; skinCache?: SkinCacheConfig; quality?: QualityConfig; screenFit?: PackagedGameConfig["screenFit"]; }
 ```
 
 ## packagedRuntimeInit — function @experimental

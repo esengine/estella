@@ -163,7 +163,6 @@ export function packagedAppOptions(
     asyncCompute?: boolean;
     skinCache?: SkinCacheConfig;
     quality?: QualityConfig;
-    renderBackend?: 'webgl2' | 'webgpu';
     screenFit?: PackagedGameConfig['screenFit'];
 } {
     return {
