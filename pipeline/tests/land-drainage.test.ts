@@ -505,3 +505,19 @@ describe('snow', () => {
         expect(() => land([...cone, { op: 'flatten', at: [0, 0], radius: 50, where: { snowy: 0.5 } }])).toThrow(/snow/);
     });
 });
+
+describe('what a bake keeps for the next', () => {
+    const work = (seed: number): LandStep[] => [{ op: 'fill', height: 0 }, { op: 'noise', amplitude: 90, scale: 300, seed }, { op: 'wear', amount: 0.6 }, { op: 'erode', amount: 0.5 }];
+
+    it('gives the same ground the second time, whatever was done with the first', () => {
+        const first = land(work(11)).heights, copy = Float32Array.from(first);
+        first.fill(0);
+        expect(land(work(11)).heights).toEqual(copy);
+    });
+
+    it('works again where the ground or the numbers differ', () => {
+        const one = land(work(12)).heights;
+        expect(land(work(13)).heights).not.toEqual(one);
+        expect(land([...work(12).slice(0, 2), { op: 'wear', amount: 0.9 }, { op: 'erode', amount: 0.5 }]).heights).not.toEqual(one);
+    });
+});

@@ -390,20 +390,20 @@ function carryLoad(H: Float32Array, from: Float32Array, side: number, cx: number
     // The fall a stream feels is that of its reach, not of one sample: read cell by cell, what is dropped at one steepens the
     // next, which then drops nothing, and the bed comes out in rungs.
     const reach = smoothed(old, side, REACH_PASSES);
-    const runs = DX.map((dx, d) => Math.hypot(dx * cx, DZ[d]! * cz));
-    const weights = new Float64Array(8), which = new Int32Array(8);
+    const step = new Int32Array(8), runs = new Float64Array(8);
+    for (let d = 0; d < 8; d++) { step[d] = DZ[d]! * side + DX[d]!; runs[d] = Math.hypot(DX[d]! * cx, DZ[d]! * cz); }
+    const weights = new Float64Array(8), which = new Int32Array(8), rank = flood.rank;
     // The last reached first: everything that drains into a sample has arrived before it is looked at.
     for (let at = total - 1; at >= 0; at--) {
         const c = flood.order[at]!, way = flood.out[c]!;
+        // A sample with a way out is never on the edge (the edge is where water leaves), so all eight are on the grid.
         if (way < 0) continue;
-        const i = c % side, j = (c - i) / side;
         let found = 0, sum = 0, fall = 0;
         for (let d = 0; d < 8; d++) {
-            const a = i + DX[d]!, b = j + DZ[d]!;
-            if (a < 0 || b < 0 || a >= side || b >= side) continue;
-            const nb = b * side + a;
-            if (flood.rank[nb]! >= at) continue;
-            fall = Math.max(fall, (reach[c]! - reach[nb]!) / runs[d]!);
+            const nb = c + step[d]!;
+            if (rank[nb]! >= at) continue;
+            const over = (reach[c]! - reach[nb]!) / runs[d]!;
+            if (over > fall) fall = over;
             const slope = (old[c]! - old[nb]!) / runs[d]!;
             if (slope <= 0) continue;
             weights[found] = slope; which[found++] = nb; sum += slope;
@@ -433,16 +433,18 @@ function carryLoad(H: Float32Array, from: Float32Array, side: number, cx: number
 function spreadFresh(H: Float32Array, old: Float32Array, side: number, cx: number, cz: number, fall = FAN_FALL, passes = SPREAD_PASSES): void {
     const fresh = new Float32Array(H.length);
     for (let k = 0; k < H.length; k++) fresh[k] = Math.max(H[k]! - old[k]!, 0);
-    const runs = DX.map((dx, d) => Math.hypot(dx * cx, DZ[d]! * cz));
+    const step = new Int32Array(8), drops = new Float64Array(8);
+    for (let d = 0; d < 8; d++) { step[d] = DZ[d]! * side + DX[d]!; drops[d] = fall * Math.hypot(DX[d]! * cx, DZ[d]! * cz); }
     const excess = new Float64Array(8), which = new Int32Array(8);
     for (let pass = 0; pass < passes; pass++) {
         for (let j = 1; j < side - 1; j++) for (let i = 1; i < side - 1; i++) {
             const c = j * side + i;
             if (!(fresh[c]! > 0)) continue;
             let found = 0, sum = 0, most = 0;
+            const here = H[c]!;
             for (let d = 0; d < 8; d++) {
-                const nb = (j + DZ[d]!) * side + i + DX[d]!;
-                const over = H[c]! - H[nb]! - fall * runs[d]!;
+                const nb = c + step[d]!;
+                const over = here - H[nb]! - drops[d]!;
                 if (over <= 0) continue;
                 excess[found] = over; which[found++] = nb; sum += over;
                 if (over > most) most = over;
@@ -488,7 +490,8 @@ export function wearLand(h: Float32Array, n: number, cellX: number, cellZ: numbe
     };
     const start = fine === n ? h : shrinkGrid(h, n, fine), laid = cutOf(H, first, coarse, fine), F = new Float32Array(fine * fine);
     for (let k = 0; k < F.length; k++) F[k] = start[k]! + laid[k]!;
-    wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, floor, drop, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS, p.strata);
+    // What the water carried was let down on the coarse grid and came over with the cut: laid again here it would lie twice.
+    wearRounds(F, start, fine, (cellX * (n - 1)) / (fine - 1), (cellZ * (n - 1)) / (fine - 1), sea, repose, reach, silt, floor, 0, p.seed, WEAR_ROUNDS, SHARPEN_ROUNDS, p.strata);
     if (fine === n) return F;
     const whole = cutOf(F, start, fine, n);
     for (let k = 0; k < whole.length; k++) whole[k] = h[k]! + whole[k]!;

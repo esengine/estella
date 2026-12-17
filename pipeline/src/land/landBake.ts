@@ -12,6 +12,7 @@ import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
 import { growGrid, landSnow, landHollow, landHorizon, landRivers, landSky, landWater, shrinkGrid, wearLand, workSide, type LandHorizon } from './landDrainage';
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 import { clamp, lerp as mix, smoothstep as smooth } from '../../../sdk/src/math/scalar';
+import { remembered } from './landMemo';
 
 export interface BakedRiver {
     name: string;
@@ -435,6 +436,21 @@ function wallRise(x: number, z: number, beyond: number, slope: number, grain: nu
     return slope * (beyond * (1 + 0.3 * broad) + Math.min(beyond, grain) * fine * 0.5);
 }
 
+/** Whether any reach of a river could cut ground `ground` high at (`x`, `z`): its wall, at its least, lies under it. */
+function reachBelow(line: Line, ys: ArrayLike<number>, widths: ArrayLike<number>, x: number, z: number, ground: number, lift: number, shoulder: number, slope: number): boolean {
+    for (let q = 0; q + 1 < line.xs.length; q++) {
+        const ax = line.xs[q]!, az = line.zs[q]!, ex = line.xs[q + 1]! - ax, ez = line.zs[q + 1]! - az, len2 = ex * ex + ez * ez;
+        const t = len2 > 0 ? clamp(((x - ax) * ex + (z - az) * ez) / len2, 0, 1) : 0;
+        const foot = mix(ys[q]!, ys[q + 1]!, t) + lift;
+        if (foot >= ground) continue;
+        // How near the reach has to be for its wall to pass under the ground, compared squared: this runs for every reach of every sample.
+        const within = (ground - foot) / (slope * WALL_LEAST) + mix(widths[q]!, widths[q + 1]!, t) / 2 + shoulder;
+        const dx = x - ax - ex * t, dz = z - az - ez * t;
+        if (dx * dx + dz * dz < within * within) return true;
+    }
+    return false;
+}
+
 /** A slope cut into ledges `step` high, as sheer as `hard` (0..1). */
 function ledged(h: number, step: number, hard: number, phase: number): number {
     const t = h / step + phase, f = Math.floor(t), fr = t - f;
@@ -622,6 +638,13 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 else if (edge <= bank) cut = mix(bed, Math.min(Math.max(h[k]!, alt + depth * 0.25), alt + depth * 0.9), smooth(0, bank, edge));
                 else {
                     const beyond = Math.max(0, edge - bank - plain);
+                    // A wall never rises less than WALL_LEAST of its slope (see {@link wallRise}), so ground under that for every
+                    // reach is not cut at all, and the unevenness, which is dear, is not worked out for it.
+                    if (alt + depth * 0.9 + valley * beyond * WALL_LEAST >= h[k]! && !reachBelow(line, ys, widths, x, z, h[k]!, depth * 0.9, bank + plain, Math.max(valley, 6))) {
+                        const floor = mix(alt + depth * 0.7, h[k]!, smooth(bank, bank + plain + width, edge));
+                        h[k] = mix(h[k]!, Math.max(h[k]!, Math.min(floor, alt + depth * 0.9)), m);
+                        return;
+                    }
                     let wall = alt + depth * 0.9 + wallRise(x, z, beyond, valley, width * 4, seed + 9);
                     // Away from its own bank the wall is as low as ANY reach of the river allows, not only the nearest: under a fall the
                     // lower reach's valley opens round the foot of it, so the headwall is a bowl about the plunge and not a ruled line
@@ -635,7 +658,9 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                             const far = Math.hypot(x - ax - ex * t, z - az - ez * t) - mix(widths[q]!, widths[q + 1]!, t) / 2 - bank - plain;
                             // Round a plunge the rock stands sheer: a reach that is not the nearest cuts its bowl far steeper than its own
                             // valley's sides, or a fall would land on a slope half way down.
-                            const other = mix(ys[q]!, ys[q + 1]!, t) + depth * 0.9 + wallRise(x, z, Math.max(0, far), Math.max(valley, 6), width * 4, seed + 9);
+                            const foot = mix(ys[q]!, ys[q + 1]!, t) + depth * 0.9;
+                            if (foot + Math.max(valley, 6) * Math.max(0, far) * WALL_LEAST >= lowest) continue;
+                            const other = foot + wallRise(x, z, Math.max(0, far), Math.max(valley, 6), width * 4, seed + 9);
                             if (other < lowest) lowest = other;
                         }
                         wall = mix(wall, lowest, open);
@@ -894,22 +919,24 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             for (let k = 0; k < data.length; k++) data[k] = (ground[k]! - lo) / span;
             // On a finer grid a drop runs as far in world units as one on the 513 grid does, and more of them fall.
             const finer = Math.max((side - 1) / (ERODE_SIDE - 1), 1);
-            const worn = erodeHeightfield({ width: side, height: side, data }, {
+            const rain = {
                 amount: clamp(step.amount, 0, 4), seed, sizeX: g.sx, sizeZ: g.sz, height: span,
                 ...(finer > 1 ? { life: Math.round(40 * finer), maxDrops: Math.round(600_000 * finer) } : {}),
-            });
+            };
+            const eroded = remembered('erode', data, rain, () => erodeHeightfield({ width: side, height: side, data }, rain).field.data as Float32Array);
             if (side === n) {
-                each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, lo + worn.field.data[k]! * span, m); });
+                each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, lo + eroded[k]! * span, m); });
                 return;
             }
             const cut = new Float32Array(side * side);
-            for (let k = 0; k < cut.length; k++) cut[k] = lo + worn.field.data[k]! * span - ground[k]!;
+            for (let k = 0; k < cut.length; k++) cut[k] = lo + eroded[k]! * span - ground[k]!;
             const laid = growGrid(cut, side, n);
             each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = h[k]! + laid[k]! * m; });
             return;
         }
         case 'wear': {
-            const worn = wearLand(h, n, g.cellX, g.cellZ, { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(step.deposit !== undefined ? { deposit: step.deposit } : {}), ...(step.strata !== undefined ? { strata: step.strata } : {}), ...(step.floor !== undefined ? { floor: step.floor } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) });
+            const water = { amount: clamp(step.amount, 0, 4), repose: step.repose ?? 38, seed, ...(step.silt !== undefined ? { silt: step.silt } : {}), ...(step.deposit !== undefined ? { deposit: step.deposit } : {}), ...(step.strata !== undefined ? { strata: step.strata } : {}), ...(step.floor !== undefined ? { floor: step.floor } : {}), ...(source.sea !== undefined ? { sea: source.sea } : {}) };
+            const worn = remembered('wear', h, [g.cellX, g.cellZ, water], () => wearLand(h, n, g.cellX, g.cellZ, water));
             each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, worn[k]!, m); });
             return;
         }
