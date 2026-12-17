@@ -1,0 +1,40 @@
+{
+ "version": 4,
+ "name": "GaussianSplatSkinned",
+ "entities": [
+  {
+   "id": 0, "name": "Camera", "parent": null, "children": [], "visible": true,
+   "components": [
+    { "type": "Transform", "data": { "position": { "x": 100, "y": 0, "z": 1000 } } },
+    { "type": "Camera", "data": { "projectionType": 0, "fov": 45, "nearPlane": 10, "farPlane": 5000, "isActive": true, "priority": 0 } }
+   ]
+  },
+  {
+   "id": 1, "name": "Shoulder", "parent": null, "children": [2], "visible": true,
+   "components": [
+    { "type": "Transform", "data": { "position": { "x": 0, "y": 0, "z": 0 } } }
+   ]
+  },
+  {
+   "id": 2, "name": "Elbow", "parent": 1, "children": [], "visible": true,
+   "components": [
+    { "type": "Transform", "data": { "position": { "x": 100, "y": 0, "z": 0 }, "rotation": { "x": 0, "y": 0, "z": 0.7071068, "w": 0.7071068 } } }
+   ]
+  },
+  {
+   "id": 3, "name": "Body", "parent": null, "children": [], "visible": true,
+   "components": [
+    { "type": "Transform", "data": { "position": { "x": 0, "y": 0, "z": 0 } } },
+    { "type": "MeshRenderer", "data": { "mesh": "/scenes/splat/arm.esmesh", "color": { "r": 1, "g": 1, "b": 1, "a": 1 }, "enabled": false } },
+    { "type": "MeshSkin", "data": { "joints": [1, 2] } }
+   ]
+  },
+  {
+   "id": 4, "name": "Splats", "parent": null, "children": [], "visible": true,
+   "components": [
+    { "type": "Transform", "data": { "position": { "x": 0, "y": 0, "z": 0 } } },
+    { "type": "GaussianSplat", "data": { "splat": "/scenes/splat/arm.splat", "body": 3 } }
+   ]
+  }
+ ]
+}

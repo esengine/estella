@@ -5642,6 +5642,7 @@ ComponentDef<GaussianSplatData>
 
 ## GaussianSplatData — interface @experimental
 ```
+body: number
 opacity: number
 splat: string
 splatScale: number
@@ -5669,6 +5670,7 @@ static prototype: GaussianSplatPlugin
 count: (entity: Entity) => number
 drawer: (entity: Entity) => Entity | null
 failure: (entity: Entity) => string | null
+skinned: (entity: Entity) => boolean
 static new (): GaussianSplatRes
 static prototype: GaussianSplatRes
 ```

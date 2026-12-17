@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
 import { gzipSync } from 'node:zlib';
-import { MeshChannel } from '../src/asset/meshFormat';
+import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
+import { bindSplatsToSkin, readMeshChannel } from '../src/splat/splatBind';
 import {
     decodeSplatFile, decodeSplatPly, decodeSplatRecords, decodeSpz, decodeSpzPayload, splatFormatOf, turnSplatsOver, SH_C0,
     type SplatCloud,
@@ -195,4 +196,80 @@ it('turning over twice gives the cloud back', () => {
     turnSplatsOver(cloud);
     turnSplatsOver(cloud);
     expect([...cloud.positions, ...cloud.rotations]).toEqual(before);
+});
+
+/** A strip along x in 20-unit sections, the first half on joint 0 and the second on joint 1, with its bind pose. */
+function armMesh(): MeshData {
+    const { channels, vertexStride } = packChannels([
+        { semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 },
+        { semantic: MeshChannel.Joints, components: 4, type: MeshChannelType.UInt8 },
+        { semantic: MeshChannel.Weights, components: 4, type: MeshChannelType.UNorm8 },
+    ]);
+    const verts: [number, number, number][] = [];
+    for (let x = 0; x <= 200; x += 20) for (const y of [-10, 10]) verts.push([x, y, x < 100 || (x === 100 && y < 0) ? 0 : 1]);
+    const bytes = new Uint8Array(verts.length * vertexStride);
+    const view = new DataView(bytes.buffer);
+    const at = (s: number): number => channels.find((c) => c.semantic === s)!.offset;
+    verts.forEach(([x, y, joint], i) => {
+        view.setFloat32(i * vertexStride + at(MeshChannel.Position), x, true);
+        view.setFloat32(i * vertexStride + at(MeshChannel.Position) + 4, y, true);
+        bytes[i * vertexStride + at(MeshChannel.Joints)] = joint;
+        bytes[i * vertexStride + at(MeshChannel.Weights)] = 255;
+    });
+    return {
+        channels, vertexStride, vertexCount: verts.length, vertices: bytes, indices: new Uint32Array([0, 1, 2]),
+        aabbMin: [0, -10, 0], aabbMax: [200, 10, 0],
+        inverseBindMatrices: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -100, 0, 0, 1]),
+    };
+}
+
+describe('splats bound to a skin', () => {
+    it('take the joints of the body vertices nearest each, weighted by how near', () => {
+        const skin = bindSplatsToSkin(new Float32Array([30, 0, 0, 170, 5, 0, 100, 40, 0]), armMesh());
+        expect(skin.jointCount).toBe(2);
+        expect([skin.joints[0], skin.weights[0]]).toEqual([0, 1]);
+        expect([skin.joints[4], skin.weights[4]]).toEqual([1, 1]);
+        // Over the elbow, between the two halves: both joints, the weights summing to one.
+        const elbow = [0, 1, 2, 3].map((k) => [skin.joints[8 + k], skin.weights[8 + k]] as const).filter(([, w]) => w > 0);
+        expect(elbow.map(([j]) => j).sort()).toEqual([0, 1]);
+        expect(elbow.reduce((a, [, w]) => a + w, 0)).toBeCloseTo(1, 6);
+    });
+
+    it('refuse a body that is not skinned', () => {
+        const body = armMesh();
+        delete body.inverseBindMatrices;
+        expect(() => bindSplatsToSkin(new Float32Array(3), body)).toThrow(/not skinned/);
+    });
+
+    it('read a mesh channel as the shader reads it', () => {
+        const weights = readMeshChannel(armMesh(), MeshChannel.Weights)!;
+        expect(weights.components).toBe(4);
+        expect([...weights.values.slice(0, 4)]).toEqual([1, 0, 0, 0]);
+    });
+
+    it('carry their covariance through the placement, and their joints, weights and bind pose into the mesh', () => {
+        const cloud = cloudOf([[1, 0, 0]]);
+        cloud.scales.set([0.2, 0.05, 0.05]);
+        // A quarter turn about z and a move of 10 along y: the long axis runs along y.
+        const place = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 10, 0, 1];
+        const skin = { joints: new Uint16Array([1, 0, 0, 0]), weights: new Float32Array([1, 0, 0, 0]), jointCount: 2, inverseBindMatrices: new Float32Array(32) };
+        const { mesh, centres } = buildSplatMesh(cloud, 100, { place, skin })!;
+        expect([...centres].map((v) => Math.round(v * 1e4) / 1e4)).toEqual([0, 110, 0]);
+        const f32 = new Float32Array(mesh.vertices.buffer);
+        const normal = mesh.channels.find((c) => c.semantic === MeshChannel.Normal)!.offset / 4;
+        expect(f32[normal]).toBeCloseTo(5, 4);
+        expect(f32[normal + 1]).toBeCloseTo(20, 4);
+        const joints = mesh.channels.find((c) => c.semantic === MeshChannel.Joints)!;
+        const weights = mesh.channels.find((c) => c.semantic === MeshChannel.Weights)!;
+        expect(joints.type).toBe(MeshChannelType.UInt8);
+        expect(mesh.vertices[joints.offset]).toBe(1);
+        expect(new DataView(mesh.vertices.buffer).getUint16(weights.offset, true)).toBe(65535);
+        expect(mesh.inverseBindMatrices).toBe(skin.inverseBindMatrices);
+    });
+});
+
+it('the Splat shader carries the covariance through the blend of bones it is drawn with', () => {
+    expect(SPLAT_SHADER_TEMPLATE.source).toContain('es_vertexToWorld');
+    expect(SPLAT_SHADER_TEMPLATE.source).not.toContain('esInstanceModel()');
+    expect(GaussianSplat._default).toMatchObject({ body: 0 });
 });

@@ -506,6 +506,11 @@ export const SCENES = [
   // Gaussian splats from a .splat: a red one on the left; on the right a green one in front of a blue one the file lists after it, so
   // only a back-to-front order shows green; above, a white one stretched along x.
   { id: "gaussian-splat", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/gaussian-splat.esscene", ESTELLA_VERIFY_W: "320", ESTELLA_VERIFY_H: "240", ESTELLA_VERIFY_STEPS: "3", ESTELLA_VERIFY_WARM: "1", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.319,\"y\":0.5,\"rgb\":[253,0,0],\"tol\":12},{\"x\":0.701,\"y\":0.5,\"rgb\":[0,253,2],\"tol\":12},{\"x\":0.5,\"y\":0.259,\"rgb\":[253,253,253],\"tol\":12},{\"x\":0.5,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":12}]" } },
+  // Splats bound to a two-joint arm whose elbow is turned a quarter turn: the green splat on the forearm is carried up with it, and
+  // where it stood at rest is empty; the red one on the upper arm stays. The blue one, long and tilted 45 degrees, turns with the
+  // forearm to 135: three quarters of a deviation along that is still blue, as far along 45 there is nothing, which needs the
+  // splat's correlations (its second uv) on a skinned mesh. The arm mesh itself is hidden.
+  { id: "gaussian-splat-skinned", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/gaussian-splat-skinned.esscene", ESTELLA_VERIFY_W: "320", ESTELLA_VERIFY_H: "240", ESTELLA_VERIFY_STEPS: "3", ESTELLA_VERIFY_WARM: "1", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.4547,\"y\":0.5,\"rgb\":[253,0,0],\"tol\":12},{\"x\":0.5,\"y\":0.4698,\"rgb\":[0,253,0],\"tol\":12},{\"x\":0.5226,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":12},{\"x\":0.4904,\"y\":0.3846,\"rgb\":[0,0,192],\"tol\":24},{\"x\":0.5096,\"y\":0.3846,\"rgb\":[0,0,0],\"tol\":12}]" } },
   // A Blender groom on a skin: three groups of strands, four meshes in all. Strands are widened to a pixel for the eye only:
   // widened in the shadow map too, they shadowed the skin black.
   { id: "groom-strands", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/groom-strands.esscene", ESTELLA_VERIFY_W: "320", ESTELLA_VERIFY_H: "240", ESTELLA_VERIFY_STEPS: "3", ESTELLA_VERIFY_WARM: "1", ESTELLA_VERIFY_COUNTERS: "{\"render.meshes\":4}" } },

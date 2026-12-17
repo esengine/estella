@@ -11,6 +11,7 @@
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import type { SplatCloud } from './splatFormat';
+import type { SplatSkin } from './splatBind';
 
 /** How far out a splat is drawn, in standard deviations: past it the Gaussian is under 1/255 of its opacity. */
 export const SPLAT_EXTENT_SIGMAS = Math.sqrt(8);
@@ -35,21 +36,39 @@ function writeQuad(out: Uint32Array, at: number, s: number): void {
     out[at + 3] = v + 2; out[at + 4] = v + 1; out[at + 5] = v + 3;
 }
 
+/** Where the splats go and what moves them. @experimental */
+export interface SplatMeshOptions {
+    /** A column-major affine matrix the splats are carried through after scaling, into the space the mesh is drawn in. */
+    place?: readonly number[];
+    /** The joints and weights each splat takes (bindSplatsToSkin), for a mesh drawn by a MeshSkin. */
+    skin?: SplatSkin;
+}
+
 /** `scale` is world units per metre. Null when the cloud is empty. @experimental */
-export function buildSplatMesh(cloud: SplatCloud, scale: number): SplatMesh | null {
+export function buildSplatMesh(cloud: SplatCloud, scale: number, options: SplatMeshOptions = {}): SplatMesh | null {
     const n = cloud.count;
     if (n === 0) return null;
+    const { place, skin } = options;
+    if (skin && skin.joints.length !== n * 4) throw new Error(`the skin is for ${skin.joints.length / 4} splats, and the cloud holds ${n}`);
+    const wideJoints = skin ? skin.jointCount > 256 : false;
     const { channels, vertexStride } = packChannels([
         { semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.Normal, components: 3, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.TexCoord0, components: 2, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.TexCoord1, components: 2, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.Color, components: 4, type: MeshChannelType.UNorm8 },
+        ...(skin ? [
+            { semantic: MeshChannel.Joints, components: 4, type: wideJoints ? MeshChannelType.UInt16 : MeshChannelType.UInt8 },
+            { semantic: MeshChannel.Weights, components: 4, type: MeshChannelType.UNorm16 },
+        ] : []),
     ]);
     const at = (semantic: number): number => channels.find((c) => c.semantic === semantic)!.offset;
     const posAt = at(MeshChannel.Position) / 4, sigmaAt = at(MeshChannel.Normal) / 4, colourAt = at(MeshChannel.TexCoord0) / 4;
     const corrAt = at(MeshChannel.TexCoord1) / 4, cornerAt = at(MeshChannel.Color);
+    const jointsAt = skin ? at(MeshChannel.Joints) : 0, weightsAt = skin ? at(MeshChannel.Weights) : 0;
     const vertices = new Uint8Array(n * SPLAT_VERTICES * vertexStride);
+    const bytes = new DataView(vertices.buffer);
+    const m = place ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     const f32 = new Float32Array(vertices.buffer);
     const stride4 = vertexStride / 4;
     const indices = new Uint32Array(n * SPLAT_INDICES);
@@ -58,7 +77,10 @@ export function buildSplatMesh(cloud: SplatCloud, scale: number): SplatMesh | nu
     const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
     const { positions: p, scales: sc, rotations: q, colors: c } = cloud;
     for (let i = 0; i < n; i++) {
-        const x = p[i * 3]! * scale, y = p[i * 3 + 1]! * scale, z = p[i * 3 + 2]! * scale;
+        const ux = p[i * 3]! * scale, uy = p[i * 3 + 1]! * scale, uz = p[i * 3 + 2]! * scale;
+        const x = m[0]! * ux + m[4]! * uy + m[8]! * uz + m[12]!;
+        const y = m[1]! * ux + m[5]! * uy + m[9]! * uz + m[13]!;
+        const z = m[2]! * ux + m[6]! * uy + m[10]! * uz + m[14]!;
         centres[i * 3] = x; centres[i * 3 + 1] = y; centres[i * 3 + 2] = z;
         // Covariance R S S R^T, from the turn and the scales.
         const widest = Math.max(sc[i * 3]!, sc[i * 3 + 1]!, sc[i * 3 + 2]!) * scale;
@@ -68,9 +90,13 @@ export function buildSplatMesh(cloud: SplatCloud, scale: number): SplatMesh | nu
         const r00 = 1 - 2 * (qy * qy + qz * qz), r01 = 2 * (qx * qy - qw * qz), r02 = 2 * (qx * qz + qw * qy);
         const r10 = 2 * (qx * qy + qw * qz), r11 = 1 - 2 * (qx * qx + qz * qz), r12 = 2 * (qy * qz - qw * qx);
         const r20 = 2 * (qx * qz - qw * qy), r21 = 2 * (qy * qz + qw * qx), r22 = 1 - 2 * (qx * qx + qy * qy);
-        const a0 = r00 * sx, a1 = r01 * sy, a2 = r02 * sz;
-        const b0 = r10 * sx, b1 = r11 * sy, b2 = r12 * sz;
-        const d0 = r20 * sx, d1 = r21 * sy, d2 = r22 * sz;
+        // The splat's axes, scaled, carried through the placement: A = M R S, and the covariance A A^T.
+        const e00 = r00 * sx, e01 = r01 * sy, e02 = r02 * sz;
+        const e10 = r10 * sx, e11 = r11 * sy, e12 = r12 * sz;
+        const e20 = r20 * sx, e21 = r21 * sy, e22 = r22 * sz;
+        const a0 = m[0]! * e00 + m[4]! * e10 + m[8]! * e20, a1 = m[0]! * e01 + m[4]! * e11 + m[8]! * e21, a2 = m[0]! * e02 + m[4]! * e12 + m[8]! * e22;
+        const b0 = m[1]! * e00 + m[5]! * e10 + m[9]! * e20, b1 = m[1]! * e01 + m[5]! * e11 + m[9]! * e21, b2 = m[1]! * e02 + m[5]! * e12 + m[9]! * e22;
+        const d0 = m[2]! * e00 + m[6]! * e10 + m[10]! * e20, d1 = m[2]! * e01 + m[6]! * e11 + m[10]! * e21, d2 = m[2]! * e02 + m[6]! * e12 + m[10]! * e22;
         const xx = a0 * a0 + a1 * a1 + a2 * a2, yy = b0 * b0 + b1 * b1 + b2 * b2, zz = d0 * d0 + d1 * d1 + d2 * d2;
         const xy = a0 * b0 + a1 * b1 + a2 * b2, xz = a0 * d0 + a1 * d1 + a2 * d2, yz = b0 * d0 + b1 * d1 + b2 * d2;
         const sigX = Math.sqrt(xx), sigY = Math.sqrt(yy), sigZ = Math.sqrt(zz);
@@ -93,10 +119,21 @@ export function buildSplatMesh(cloud: SplatCloud, scale: number): SplatMesh | nu
             vertices[cb + 1] = k & 2 ? 255 : 0;
             vertices[cb + 2] = yz16 >> 8;
             vertices[cb + 3] = yz16 & 255;
+            if (skin) {
+                const vb = v * vertexStride;
+                for (let j = 0; j < 4; j++) {
+                    const joint = skin.joints[i * 4 + j]!;
+                    if (wideJoints) bytes.setUint16(vb + jointsAt + j * 2, joint, true);
+                    else vertices[vb + jointsAt + j] = joint;
+                    bytes.setUint16(vb + weightsAt + j * 2, Math.round(skin.weights[i * 4 + j]! * 65535), true);
+                }
+            }
         }
         writeQuad(indices, i * SPLAT_INDICES, i);
     }
-    return { mesh: { channels, vertexStride, vertexCount: n * SPLAT_VERTICES, vertices, indices, aabbMin: min, aabbMax: max }, centres };
+    const mesh: MeshData = { channels, vertexStride, vertexCount: n * SPLAT_VERTICES, vertices, indices, aabbMin: min, aabbMax: max };
+    if (skin) mesh.inverseBindMatrices = skin.inverseBindMatrices;
+    return { mesh, centres };
 }
 
 /** Reused between sorts of clouds of one size, so a sort a frame allocates nothing. */

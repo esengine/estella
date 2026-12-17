@@ -7,7 +7,8 @@
  * The vertex hook takes the splat's covariance through the projection's Jacobian at its centre (in pixels, so the 0.3 pixel
  * low-pass 3DGS trains with is added there), splits the 2D covariance into its axes and pushes the vertex out along them to
  * its corner, SPLAT_EXTENT_SIGMAS deviations away. The fragment reads where it lies in those deviations from the vertex colour.
- * The light is the splat's own: it was captured with the picture, so it takes no lights of the scene.
+ * The light is the splat's own: it was captured with the picture, so it takes no lights of the scene. On a cloud bound to a skin
+ * `es_vertexToWorld` is the splat's blend of bones, so a splat turns and stretches with the body around it.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
@@ -41,7 +42,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     highp vec2 corner = vec2(es_vertexColor.x > 0.5 ? 1.0 : -1.0, es_vertexColor.y > 0.5 ? 1.0 : -1.0);
     // Nothing for the fragment until the splat is known to be in front of the eye.
     es_vertexColor = vec4(0.0);
-    mat4 model = esInstanceModel();
+    // The placement, or on a skinned cloud the blend of bones this splat follows: the covariance is carried through either.
+    highp mat4 model = es_vertexToWorld;
     highp vec4 clip = u_projection * (model * vec4(local, 1.0));
     if (clip.w <= 1e-6) return;
     highp vec2 ndc = clip.xy / clip.w;

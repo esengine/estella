@@ -3689,11 +3689,18 @@
           "default": "1",
           "doc": "A scale on the size of every splat. Below 1 the cloud shows as the points it is made of; 1 is as it was captured.",
           "range": "0–2, step 0.01"
+        },
+        {
+          "key": "body",
+          "type": "Entity",
+          "default": "none",
+          "doc": "A skinned mesh of the same person, placed over the capture in its rest pose: each splat takes the joints and weights of the skin nearest it and moves as the body does. Hide the body's own MeshRenderer to see only the splats. None draws the cloud still."
         }
       ],
       "animatable": [
         "opacity",
-        "splatScale"
+        "splatScale",
+        "body"
       ]
     },
     {
