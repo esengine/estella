@@ -685,6 +685,10 @@ void renderer_setSkyEnvironment(u32 environmentHandle) {
     g_renderFrame->setSkyEnvironment(resource::EnvironmentHandle(environmentHandle));
 }
 
+void renderer_setSkyEnvironmentExpected(bool expected) {
+    if (g_renderFrame) g_renderFrame->setSkyEnvironmentExpected(expected);
+}
+
 void environment_setSky(u32 environmentHandle, u32 skyHandle) {
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!rm) return;

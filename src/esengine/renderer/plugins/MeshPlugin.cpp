@@ -2675,6 +2675,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         ES_PROFILE_COUNTER("render.placements.lod2Triangles", placementTriangles[2]);
     }
     ES_PROFILE_COUNTER("render.mesh.programCompiles", compiled_this_frame_);
+    // The stock programs built so far, CUMULATIVE: a variant built for a frame or two and then left behind still counts.
+    ES_PROFILE_COUNTER("render.mesh.programsBuilt", programs_built_);
     // Material-owned programs built so far, CUMULATIVE. Read-only: an observer
     // that had to ask for readiness to see it would be the one paying, and the
     // frame it asked about would be clean because of the asking.

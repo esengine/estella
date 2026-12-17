@@ -114,6 +114,9 @@ public:
     /// its content is re-uploaded.
     TextureHandle getWhiteTexture() const { return whiteTexture_; }
 
+    /// The black 1x1's raw value: what a unit no draw reads is bound to.
+    u32 getBlackTextureId() const { return static_cast<u32>(blackTexture_); }
+
 
     /**
      * @brief Point the frame at what a CAMERA sees.

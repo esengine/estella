@@ -166,6 +166,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
     cloud_sun_slot_ = -1;
     light_cap_.clear();
     environment_texture_id_ = 0;
+    environment_awaited_ = false;
     sky_texture_id_ = 0;
     draw_sky_ = false;
     scene_sky_available_ = false;
@@ -492,6 +493,11 @@ void RenderFrame::collectStudioLights(ecs::Registry& registry) {
     prepareFrameScreen();
 }
 
+u32 RenderFrame::litEnvironmentTextureId() const {
+    if (environment_texture_id_ != 0 || !environment_awaited_) return environment_texture_id_;
+    return context_.getBlackTextureId();
+}
+
 resource::EnvironmentHandle RenderFrame::environmentOf(const ecs::Light& light) const {
     return light.environment.isValid() ? light.environment : sky_environment_;
 }
@@ -499,7 +505,10 @@ resource::EnvironmentHandle RenderFrame::environmentOf(const ecs::Light& light) 
 bool RenderFrame::collectEnvironment(const ecs::Light& light, const glm::vec3& scale,
                                      bool withoutSun) {
     const resource::EnvironmentHandle handle = environmentOf(light);
-    if (!handle.isValid()) return false;
+    if (!handle.isValid()) {
+        environment_awaited_ = environment_awaited_ || (sky_environment_expected_ && !light.environment.isValid());
+        return false;
+    }
     const Environment* environment = resource_manager_.getEnvironment(handle);
     if (!environment) return false;
 

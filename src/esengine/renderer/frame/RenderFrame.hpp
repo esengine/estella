@@ -146,6 +146,8 @@ public:
      *        invalid handle for none. An Ambient light that names no environment of its own lights with it.
      */
     void setSkyEnvironment(resource::EnvironmentHandle environment) { sky_environment_ = environment; }
+    /// Whether a sky lights the scene, its environment landed or not (see renderer_setSkyEnvironmentExpected).
+    void setSkyEnvironmentExpected(bool expected) { sky_environment_expected_ = expected; }
     void setLightingDirect(bool on);
     bool lightingDirect() const { return lighting_direct_; }
     void setPlanarQuality(f32 scale, u32 maxSize, f32 updatesPerSecond, bool capAuthored);
@@ -1039,6 +1041,12 @@ private:
     /// The environment an Ambient light lights with: its own, else the sky's (setSkyEnvironment).
     resource::EnvironmentHandle environmentOf(const ecs::Light& light) const;
     resource::EnvironmentHandle sky_environment_{};
+    bool sky_environment_expected_ = false;
+    /// An Ambient light waits for the sky's environment this frame: lit draws bind a black atlas in its place (litEnvironmentTextureId).
+    bool environment_awaited_ = false;
+    /// The atlas lit draws bind: the environment's, or while the sky's is still on its way a black one they do not read
+    /// (u_envParams.x is 0 until it lands), so they are already the program they will be once it has.
+    u32 litEnvironmentTextureId() const;
     /** @brief Plan shadow tiles without touching the GPU, publishing them before the scene collects. */
     void buildShadowPlan(ecs::Registry& registry);
     /** @brief Declare the atlas pass; the graph orders it before the scene that reads the atlas. */

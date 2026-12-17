@@ -70,6 +70,8 @@ function skyEnvironmentSystem(app: App, sky: SkyEnvironment) {
             const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
             const pp = app.getResource(PostProcess);
             const lighting = resolvedLightingSky(pp, !!view?.active);
+            // Said before the environment lands (a capture or a bake takes frames), so lit draws are already the program they will be.
+            engineApi(app)?.renderer_setSkyEnvironmentExpected?.(lighting !== null);
             // A procedural sky that lights the scene sets its sun behind the ground: the directional lights go out below its horizon
             // as its own sun does, rather than light the land from beneath a night sky.
             const setting = lighting && lighting.type === 'skyAtmosphere' && lighting.effect.enabled ? skySunSetting(lighting.effect, lighting.eye) : null;

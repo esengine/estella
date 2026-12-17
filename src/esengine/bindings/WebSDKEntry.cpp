@@ -620,6 +620,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("environment_setGroundShade", ES_RENDER_BIND(environment_setGroundShade));
     emscripten::function("environment_setGroundUp", ES_RENDER_BIND(environment_setGroundUp));
     emscripten::function("renderer_setSkyEnvironment", ES_RENDER_BIND(renderer_setSkyEnvironment));
+    emscripten::function("renderer_setSkyEnvironmentExpected", ES_RENDER_BIND(renderer_setSkyEnvironmentExpected));
     emscripten::function("probe_volume_create", ES_RENDER_BIND(probe_volume_create));
     emscripten::function("probe_volume_createBricks", ES_RENDER_BIND(probe_volume_createBricks));
     emscripten::function("probe_volume_getResolution", ES_RENDER_BIND(probe_volume_getResolution));

@@ -1607,7 +1607,7 @@ RenderFrameContext RenderFrame::makeContext() {
         this,
         RenderPurpose::Scene,
         shadow_texture_id_,
-        environment_texture_id_
+        litEnvironmentTextureId()
     };
     ctx.depth_prepass = depth_prepass_;
     ctx.exact_programs = exact_programs_;

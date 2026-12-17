@@ -248,6 +248,10 @@ void environment_release(u32 environmentHandle);
  *         environment of its own lights with it (the Sky Atmosphere's Light the Scene). */
 void renderer_setSkyEnvironment(u32 environmentHandle);
 
+/** @brief Whether a sky lights the scene this frame, its environment landed or not: until one lands (a capture or a bake takes
+ *         frames), lit draws are made as they will be once it has, so its arrival does not compile every lit program again. */
+void renderer_setSkyEnvironmentExpected(bool expected);
+
 /** @brief Registers a grid of baked irradiance: `x*y*z*27` floats, x fastest. */
 u32 probe_volume_create(i32 resX, i32 resY, i32 resZ, uintptr_t shPtr);
 
