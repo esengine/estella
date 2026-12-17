@@ -53,8 +53,58 @@ const TERRAIN_AREA_MAP_PARAMS = `// A picture laid over the whole ground and mix
 ${TERRAIN_COMPONENT_MAP_PARAMS}// The red channel controls ambient occlusion. Direct sunlight uses the horizon data.
 #pragma param u_occlusionMap texture default(white) texel(data)
 #pragma param u_occlusionStrength float default(0) range(0,1) ui(slider)
+// Beds of rock seen on the faces: how high one bed is (0 none), what the darker beds multiply the ground by, how far the beds
+// rise per unit along x and z, and the slope in degrees from which ground counts as a face. Drawn from the height in the world,
+// so a sheer face shows them as sharp as level ground, which no picture laid from above can.
+#pragma param u_bedHeight float default(0) range(0,100000) unit(length)
+#pragma param u_bedColor color default(0.55,0.5,0.45,1)
+#pragma param u_bedTilt vec2 default(0,0)
+#pragma param u_bedSlope float default(40) range(0,90) ui(slider)
+// Ground brighter than this (linear, after its layers) keeps its own colour: snow on a steep face is not rock.
+#pragma param u_bedBrightest float default(0.45) range(0,1) ui(slider)
 `;
+// How much the darker bed shows at a place, 0 to 1. Beds come by turns, each its own shade, their boundaries waving gently; where
+// a bed is thinner than the pixels that see it (`span`, beds a pixel) they are all one mean shade and do not shimmer.
+const BED_SHADE = {
+    glsl: `float tnBedShade(float at, float span) {
+    float bed = floor(at), edge = clamp(span, 0.12, 1.0), t = smoothstep(1.0 - edge, 1.0, at - bed);
+    float a = mod(bed, 2.0) * 0.65 + fract(sin(bed * 91.7) * 43758.5453) * 0.35;
+    float b = mod(bed + 1.0, 2.0) * 0.65 + fract(sin((bed + 1.0) * 91.7) * 43758.5453) * 0.35;
+    return mix(mix(a, b, t), 0.5, smoothstep(0.35, 1.0, span));
+}
+vec3 tnBeds(vec3 colour, vec3 world, vec3 N) {
+    float height = max(u_bedHeight, 1e-4);
+    vec2 q = world.xz / height;
+    float at = (world.y - dot(u_bedTilt, world.xz)) / height + 0.15 * sin(q.x / 9.0) + 0.12 * sin(q.y / 7.0 + 1.7)
+        + 0.045 * sin(q.x * 1.9 + 2.3 * sin(q.y * 1.3)) + 0.025 * sin(q.y * 4.3 + 1.9 * sin(q.x * 3.7));
+    float span = fwidth(at);
+    if (u_bedHeight <= 0.0) return colour;
+    float face = 1.0 - smoothstep(cos(radians(min(u_bedSlope + 8.0, 90.0))), cos(radians(max(u_bedSlope - 8.0, 0.0))), N.y);
+    face *= 1.0 - smoothstep(u_bedBrightest - 0.1, u_bedBrightest + 0.1, dot(colour, vec3(0.2126, 0.7152, 0.0722)));
+    return colour * mix(vec3(1.0), u_bedColor.rgb, tnBedShade(at, span) * face);
+}`,
+    wgsl: `fn tnBedShade(at : f32, span : f32) -> f32 {
+    let bed = floor(at);
+    let edge = clamp(span, 0.12, 1.0);
+    let t = smoothstep(1.0 - edge, 1.0, at - bed);
+    let a = (bed - 2.0 * floor(bed / 2.0)) * 0.65 + fract(sin(bed * 91.7) * 43758.5453) * 0.35;
+    let b = ((bed + 1.0) - 2.0 * floor((bed + 1.0) / 2.0)) * 0.65 + fract(sin((bed + 1.0) * 91.7) * 43758.5453) * 0.35;
+    return mix(mix(a, b, t), 0.5, smoothstep(0.35, 1.0, span));
+}
+fn tnBeds(colour : vec3f, world : vec3f, N : vec3f) -> vec3f {
+    let height = max(mc.u_bedHeight, 1e-4);
+    let q = world.xz / height;
+    let at = (world.y - dot(mc.u_bedTilt, world.xz)) / height + 0.15 * sin(q.x / 9.0) + 0.12 * sin(q.y / 7.0 + 1.7)
+        + 0.045 * sin(q.x * 1.9 + 2.3 * sin(q.y * 1.3)) + 0.025 * sin(q.y * 4.3 + 1.9 * sin(q.x * 3.7));
+    let span = fwidth(at);
+    if (mc.u_bedHeight <= 0.0) { return colour; }
+    var face = 1.0 - smoothstep(cos(radians(min(mc.u_bedSlope + 8.0, 90.0))), cos(radians(max(mc.u_bedSlope - 8.0, 0.0))), N.y);
+    face = face * (1.0 - smoothstep(mc.u_bedBrightest - 0.1, mc.u_bedBrightest + 0.1, dot(colour, vec3f(0.2126, 0.7152, 0.0722))));
+    return colour * mix(vec3f(1.0), mc.u_bedColor.rgb, vec3f(tnBedShade(at, span) * face));
+}`,
+};
 const TERRAIN_AREA_MAP_GLSL = `${AREA_MAP_GLSL}
+${BED_SHADE.glsl}
 AreaMapProjection tnAreaMap(vec2 localXZ, vec3 dpx, vec3 dpy, float componentMap) {
     bool paged = u_terrainPages > 0.5;
     vec4 bounds = u_colorMapArea;
@@ -100,6 +150,7 @@ TnHorizon tnHorizon(vec2 localXZ, vec3 dpx, vec3 dpy) {
 }
 `;
 const TERRAIN_AREA_MAP_WGSL = `${AREA_MAP_WGSL}
+${BED_SHADE.wgsl}
 fn tnAreaMap(localXZ : vec2f, dpx : vec3f, dpy : vec3f, componentMap : f32) -> AreaMapProjection {
     let paged = mc.u_terrainPages > 0.5;
     var bounds = mc.u_colorMapArea;
@@ -1091,7 +1142,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     }
 
     vec4 mapped = tnApplyAreaMaps(albedo, localXZ, dpx, dpy);
-    albedo = mapped.rgb;
+    albedo = tnBeds(mapped.rgb, Pw, N);
     // Wet at the water: darker, and smooth enough to shine.
     float wet = tnWetness(P.y);
     albedo *= mix(1.0, 0.55, wet);
@@ -1312,7 +1363,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     }
 
     let mapped = tnApplyAreaMaps(albedo, localXZ, dpx, dpy);
-    albedo = mapped.rgb;
+    albedo = tnBeds(mapped.rgb, Pw, N);
     let wet = tnWetness(P.y);
     albedo = albedo * mix(1.0, 0.55, wet);
 
@@ -1716,7 +1767,7 @@ ${SCENE_LOG_DEPTH_GLSL}
 #endif
     // Area maps use the frame's gradients even when the material layers came from a cached page.
     vec4 mapped = tnApplyAreaMaps(g.colour, localXZ, dpx, dpy);
-    g.colour = mapped.rgb;
+    g.colour = tnBeds(mapped.rgb, Pw, g.N);
     g.ao *= mapped.a;
     // The waterline follows the rendered surface, including displacement and LOD morphing.
     // Apply it after choosing the surface so cached and live ground use the same height.
