@@ -30,8 +30,11 @@ export interface HairLock {
     to?: Vec3;
     /** Lines from the scalp to the lock's end; each strand follows the two starting nearest its root. */
     guides?: readonly (readonly Vec3[])[];
-    /** Wound round a horizontal ring: the knot other hair is drawn `to`. These strands have no roots. `axis` is not yet read. */
-    coil?: { center: Vec3; /** Ring radius, and the roll's own thickness. */ radius: number; thickness: number; axis?: Vec3; turns?: number };
+    /** Wound round a ring: the knot other hair is drawn `to`. These strands have no roots. */
+    coil?: {
+        center: Vec3; /** Ring radius, and the roll's own thickness. */ radius: number; thickness: number;
+        /** The ring's axis; it lies across it. Default up, a horizontal ring. */ axis?: Vec3; turns?: number;
+    };
     /** Along `guides`: how far strands close onto their line by the end, 0..1. Default 0.5. */
     gather?: number;
     /** How far off the scalp the hair lies, in metres. Default 0.004. */
@@ -205,7 +208,9 @@ export function styleHair(base: BaseMesh, positions: Float32Array, scalp: readon
                     const coil = lock.coil!;
                     const around = turnAt + t * (coil.turns ?? 1.5) * Math.PI * 2, roll = rollAt + t * 1.2;
                     const r = coil.radius + coil.thickness * Math.cos(roll) * (0.75 + 0.25 * wander[0] * 2);
-                    p = [coil.center[0] + r * Math.cos(around), coil.center[1] + coil.thickness * Math.sin(roll) * 0.9, coil.center[2] + r * Math.sin(around)];
+                    const [n, u, v] = ringFrame(coil.axis);
+                    const [cu, cn, cv] = [r * Math.cos(around), coil.thickness * Math.sin(roll) * 0.9, r * Math.sin(around)];
+                    p = [0, 1, 2].map((k) => coil.center[k]! + u[k]! * cu + n[k]! * cn + v[k]! * cv) as [number, number, number];
                 }
                 for (let k = 0; k < 3; k++) p[k] = p[k]! + wander[k]! * stray * t * 2;
                 for (const body of style.collide ?? []) keepOutside(p, body, 0.004);
@@ -220,4 +225,16 @@ export function styleHair(base: BaseMesh, positions: Float32Array, scalp: readon
         groups.push({ name: label, strands: { counts, positions: out, radii, colors, clumpIds: clumps }, guides: empty });
     });
     return { groups };
+}
+
+/** A ring's unit axis and two unit directions across it; the default axis (up) gives x and z. */
+function ringFrame(axis: Vec3 | undefined): [Vec3, Vec3, Vec3] {
+    const len = axis ? Math.hypot(axis[0], axis[1], axis[2]) : 0;
+    const n: Vec3 = len > 1e-9 ? [axis![0] / len, axis![1] / len, axis![2] / len] : [0, 1, 0];
+    const ref: Vec3 = Math.abs(n[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
+    const c: Vec3 = [n[1] * ref[2] - n[2] * ref[1], n[2] * ref[0] - n[0] * ref[2], n[0] * ref[1] - n[1] * ref[0]];
+    const cl = Math.hypot(c[0], c[1], c[2]);
+    const u: Vec3 = [c[0] / cl, c[1] / cl, c[2] / cl];
+    const v: Vec3 = [u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0]];
+    return [n, u, v];
 }

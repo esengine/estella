@@ -88,6 +88,18 @@ describe('dressing hair', () => {
         for (let i = 0; i < 60 * 16; i++) { const p = point(fall, i); expect(Math.hypot(p[0]! - 0.11, p[1]! - 1.4, p[2]!)).toBeGreaterThan(0.0499); }
     });
 
+    it('stands a knot\'s ring across the axis it is given', () => {
+        const coil = { center: [0, 1.75, 0] as const, radius: 0.03, thickness: 0.01, axis: [2, 0, 0] as const };
+        const knot = style([{ strands: 80, points: 12, coil, stray: 0 }]).groups[0]!.strands;
+        for (let i = 0; i < 80 * 12; i++) {
+            const p = point(knot, i);
+            const ring = Math.hypot(p[1]! - 1.75, p[2]!);
+            expect(ring).toBeGreaterThan(0.019);
+            expect(ring).toBeLessThan(0.041);
+            expect(Math.abs(p[0]!)).toBeLessThan(0.0101);
+        }
+    });
+
     it('is the same hair for the same seed, and says what a lock lacks', () => {
         const lock = { strands: 30, to: [0, 1.7, 0] as const };
         expect([...style([lock]).groups[0]!.strands.positions]).toEqual([...style([lock]).groups[0]!.strands.positions]);
