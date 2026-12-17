@@ -1555,6 +1555,9 @@ export const SCENES = [
   // Wet ground steps its map from the rain's cover map, which a rebuilt device hands back blank until it is drawn again: a step that
   // read it as a roof everywhere dried the whole ground, and no later frame wetted it again.
   { id: "device-roundtrip-rain-wet", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_DEVICE_LOSS: "roundtrip", ESTELLA_VERIFY_LOSS_ROUNDS: "2", ESTELLA_VERIFY_COLORSPACE: "linear", ESTELLA_VERIFY_SCENE: "/scenes/oracle-rain-wet-ortho.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "6" } },
+  // A picture written in place once it is drawn, and drawn far smaller than it is, so through its mips: a chain not made again
+  // from the write kept the old picture on screen.
+  { id: "texture-late-write-mips", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_TEXTURE_FILL: "late", ESTELLA_VERIFY_SCENE: "/scenes/texture-late-write.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/texture-late-write.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "3", ESTELLA_VERIFY_WARM: "1", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.5,\"y\":0.5,\"rgb\":[217,151,134],\"tol\":12}]" } },
   { id: "device-roundtrip-env", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_DEVICE_LOSS: "roundtrip", ESTELLA_VERIFY_LOSS_ROUNDS: "2", ESTELLA_VERIFY_SCENE: "/scenes/mat-env.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "3" } },
   { id: "device-roundtrip-light-cookie", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_DEVICE_LOSS: "roundtrip", ESTELLA_VERIFY_LOSS_ROUNDS: "2", ESTELLA_VERIFY_SCENE: "/scenes/light-cookie.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/light-cookie.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "3" } },
   // A glyph page and a skeleton's atlas page come back from what made them, not from a copy:

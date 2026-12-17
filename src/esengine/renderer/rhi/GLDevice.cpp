@@ -1971,6 +1971,15 @@ bool GLDevice::backendAdoptTexture(u32 id, u32 nativeId, TextureDesc& desc) {
     };
     desc.wrapS = readWrap(GL_TEXTURE_WRAP_S);
     desc.wrapT = readWrap(GL_TEXTURE_WRAP_T);
+    // The uploader made a mip chain where it set a mip min-filter. Recorded, a write rebuilds the chain and a sampler
+    // change keeps sampling it; unrecorded, a write reached level 0 alone and what is drawn from afar kept the old texels.
+    GLint min = GL_LINEAR, mag = GL_LINEAR;
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag);
+    desc.mipmaps = min != GL_NEAREST && min != GL_LINEAR;
+    desc.minFilter = min == GL_NEAREST || min == GL_NEAREST_MIPMAP_NEAREST || min == GL_NEAREST_MIPMAP_LINEAR
+        ? TextureFilter::Nearest : TextureFilter::Linear;
+    desc.magFilter = mag == GL_NEAREST ? TextureFilter::Nearest : TextureFilter::Linear;
     setName(texture_names_, id, nativeId);
     return true;
 }
