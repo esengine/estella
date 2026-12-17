@@ -366,6 +366,11 @@ describe('layers, maps and edits', () => {
         expect(() => bakeLand({ ...source, layers: [{ name: 'grass' }, { name: 'moss', where: { layer: 'sand' } }] })).toThrow(/"sand", which is not a layer laid before/);
     });
 
+    it('says each step as it starts, for whoever is waiting on it', () => {
+        const heard: string[] = [];
+        bakeLand({ version: 1, size: [100, 100], resolution: 129, steps: [{ op: 'fill', height: 1 }, { op: 'smooth' }] }, undefined, (i, total, op) => heard.push(`${i + 1}/${total} ${op}`));
+        expect(heard).toEqual(['1/2 fill', '2/2 smooth']);
+    });
     it('describes every op it runs', () => {
         const text = describeLandOps();
         for (const op of Object.keys(LAND_OPS)) expect(text).toContain(`${op}(`);

@@ -1258,8 +1258,11 @@ export function landPictures(source: LandSource): string[] {
     return [...new Set(source.steps.flatMap((s) => (s.op === 'image' ? [s.file] : [])))];
 }
 
-/** Runs a source. Throws {@link LandBuildError}, naming the step, when one cannot run. `inputs` are the pictures its `image` steps name. */
-export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPicture>>): BakedLand {
+/**
+ * Runs a source. Throws {@link LandBuildError}, naming the step, when one cannot run. `inputs` are the pictures its `image` steps name;
+ * `onStep` hears each step as it starts, for whoever is waiting on a long one.
+ */
+export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPicture>>, onStep?: (index: number, total: number, op: string) => void): BakedLand {
     // Worked from in world units, whatever unit it was written in.
     const source = landInWorldUnits(validateLandSource(raw));
     const n = source.resolution, center = source.center ?? [0, 0];
@@ -1272,6 +1275,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     const before = new Float32Array(n * n);
     let range = 1;
     source.steps.forEach((step, index) => {
+        onStep?.(index, source.steps.length, step.op);
         // A step works on the ground its input left: the one before it unless it says otherwise.
         if (step.input !== undefined && !(index > 0 && step.input === source.steps[index - 1]!.id)) {
             restore(g, out, step.input === null ? null : out.saved.get(step.input)!);
