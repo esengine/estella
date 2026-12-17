@@ -977,27 +977,31 @@ export class AudioAPI {
         this.setSoftBus_('ui', { volume });
     }
 
-    /** 1 on a backend without a mixer graph; the soft bus volume set there is not read back here. */
+    /** Without a mixer graph the four category volumes are soft buses, read back as they were set. */
     getMasterVolume(): number {
-        return this.mixer_?.master.volume ?? 1;
+        return this.mixer_ ? this.mixer_.master.volume : this.softVolume_('master');
     }
 
     getMusicVolume(): number {
-        return this.mixer_?.music.volume ?? 1;
+        return this.mixer_ ? this.mixer_.music.volume : this.softVolume_('music');
     }
 
     getSFXVolume(): number {
-        return this.mixer_?.sfx.volume ?? 1;
+        return this.mixer_ ? this.mixer_.sfx.volume : this.softVolume_('sfx');
     }
 
     getUIVolume(): number {
-        return this.mixer_?.ui.volume ?? 1;
+        return this.mixer_ ? this.mixer_.ui.volume : this.softVolume_('ui');
+    }
+
+    private softVolume_(busName: string): number {
+        return this.softBuses_.get(busName)?.volume ?? 1;
     }
 
     /** 1 (full volume) for an unknown bus. */
     getBusVolume(busName: string): number {
         if (this.mixer_) return this.mixer_.getBus(busName)?.volume ?? 1;
-        return this.softBuses_.get(busName)?.volume ?? 1;
+        return this.softVolume_(busName);
     }
 
     isBusMuted(busName: string): boolean {

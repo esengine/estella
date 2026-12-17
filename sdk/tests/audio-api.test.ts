@@ -312,6 +312,19 @@ describe('AudioAPI', () => {
             expect(bare.getBusVolume('sfx')).toBe(1);
             expect(bare.isBusMuted('sfx')).toBe(false);
         });
+
+        it('reads back the volumes set without a mixer', () => {
+            const bare = new AudioAPI(createMockBackend(), null);
+            bare.setMasterVolume(0.4);
+            bare.setMusicVolume(0.3);
+            bare.setSFXVolume(0.2);
+            bare.setUIVolume(0.1);
+            expect(bare.getMasterVolume()).toBe(0.4);
+            expect(bare.getMusicVolume()).toBe(0.3);
+            expect(bare.getSFXVolume()).toBe(0.2);
+            expect(bare.getUIVolume()).toBe(0.1);
+            expect(bare.getBusVolume('music')).toBe(0.3);
+        });
     });
 
     describe('isBusMuted', () => {
