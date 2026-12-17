@@ -357,12 +357,6 @@ static inline int es_at(double i, uint32_t n) {
     k = (uint32_t)i;
     return k < n && (double)k == i;
 }
-/* A shadow: an index local as an int64, while it is a whole number within
-   2^53, where the int64 and the double are the same number; ES_FAR otherwise. */
-#define ES_FAR INT64_MIN
-static inline int64_t es_shadow(double x) {
-    return (x >= -9007199254740992.0 && x <= 9007199254740992.0 && (double)(int64_t)x == x) ? (int64_t)x : ES_FAR;
-}
 /* A parallel loop runs its passes on several threads when it has this many,
    or this many with a loop inside each; a build may set either. */
 #ifndef ES_PARALLEL_MIN
