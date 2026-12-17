@@ -1082,6 +1082,8 @@ out highp vec4 v_velPrev;
 highp vec4 es_vertexColor;
 
 highp vec2 es_vertexUv1;
+
+highp mat4 es_vertexToWorld;
 @@ES_WORLD_VERTEX_DECL@@
 @@ES_VERTEX_HOOK@@
 #endif
@@ -1112,6 +1114,12 @@ void main() {
     es_vertexUv1 = a_texCoord1;
 #else
     es_vertexUv1 = vec2(0.0);
+#endif
+#ifdef SKINNED
+    es_vertexToWorld = a_weights.x * u_bones[a_joints.x] + a_weights.y * u_bones[a_joints.y]
+                     + a_weights.z * u_bones[a_joints.z] + a_weights.w * u_bones[a_joints.w];
+#else
+    es_vertexToWorld = esInstanceModel();
 #endif
     esMaterialVertex(local, localNormal, a_texCoord);
 #endif
@@ -1470,9 +1478,11 @@ struct VSOut {
 #endif
 };
 
-#ifdef ES_MATERIAL_VERTEX
+)esshader"
+    R"esshader(#ifdef ES_MATERIAL_VERTEX
 var<private> es_vertexColor : vec4f;
 var<private> es_vertexUv1 : vec2f;
+var<private> es_vertexToWorld : mat4x4f;
 @@ES_WORLD_VERTEX_DECL@@
 @@ES_VERTEX_HOOK@@
 #endif
@@ -1483,8 +1493,7 @@ var<private> es_vertexUv1 : vec2f;
 fn esPrevBone(joint : u32) -> mat4x4f {
     let at = 8 + i32(joint) * 3;
     let r0 = esInstanceTexel(at);
-)esshader"
-    R"esshader(    let r1 = esInstanceTexel(at + 1);
+    let r1 = esInstanceTexel(at + 1);
     let r2 = esInstanceTexel(at + 2);
     return mat4x4f(vec4f(r0.x, r1.x, r2.x, 0.0), vec4f(r0.y, r1.y, r2.y, 0.0),
                    vec4f(r0.z, r1.z, r2.z, 0.0), vec4f(r0.w, r1.w, r2.w, 1.0));
@@ -1509,6 +1518,12 @@ fn esPrevBone(joint : u32) -> mat4x4f {
     es_vertexUv1 = v.a_texCoord1;
 #else
     es_vertexUv1 = vec2f(0.0);
+#endif
+#ifdef SKINNED
+    es_vertexToWorld = v.a_weights.x * skin.bones[v.a_joints.x] + v.a_weights.y * skin.bones[v.a_joints.y]
+                     + v.a_weights.z * skin.bones[v.a_joints.z] + v.a_weights.w * skin.bones[v.a_joints.w];
+#else
+    es_vertexToWorld = esInstanceModel();
 #endif
     esMaterialVertex(&local, &localNormal, v.a_texCoord);
 #endif

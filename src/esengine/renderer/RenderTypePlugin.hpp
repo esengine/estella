@@ -190,6 +190,8 @@ struct MeshProgramFacts {
      *  set, and is not posed by bones. Whether it HAS one is the atlas rectangle
      *  in its record, which is a number rather than a program. */
     bool lightmapped = false;
+    /** Whether the geometry carries a second UV set at all (Mesh::hasUv1), which a material's vertex hook may read. */
+    bool uv1 = false;
     /** Whether the geometry carries a tangent frame (with its normals): the program then declares and reads it. */
     bool tangents = false;
     /** Whether it draws unblended (MeshRenderer.opaque). A document row does not say, and most meshes are, so readying assumes so. */

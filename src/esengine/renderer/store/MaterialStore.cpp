@@ -176,7 +176,7 @@ bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
                                bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool surfaceOnly,
-                               bool build, bool outlinePass, MeshShadows shadows) const {
+                               bool build, bool outlinePass, MeshShadows shadows, bool uv1) const {
     const MaterialRecord* rec = find(materialId);
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u32 shaderId = rec->shaderRef.id();
@@ -209,6 +209,9 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
                     | (opaque ? (1ull << 43) : 0ull)
                     | (surfaceOnly ? (1ull << 44) : 0ull)
                     | (outlinePass ? (1ull << 45) : 0ull);
+    // A second uv the mesh carries but reads no bake through (a skinned mesh's), for a vertex hook that reads it.
+    constexpr u64 uv1Bit = 1ull << 46;
+    if (uv1 && !lightmapped && src != sources_.end() && src->second.readsUv1) shape |= uv1Bit;
     constexpr u64 noAtlasBit = 1ull << 51;
     // The full program already handles an empty atlas. Keep using it once compiled,
     // so switching off the last shadow caster never starts a second link.
@@ -233,6 +236,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (withNormals) features.push_back("MESH_NORMALS");
         if (skinned) features.push_back("SKINNED");
         if (lightmapped) features.push_back("MESH_LIGHTMAP");
+        if (programShape & uv1Bit) features.push_back("MESH_UV1");
         if (tangents && withNormals) features.push_back("MESH_TANGENTS");
         // Resident meshes carry the shadow atlas and reflection on units 2 and 3.
         // Their world position also lets the positional lights measure in space.

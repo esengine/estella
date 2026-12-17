@@ -691,6 +691,7 @@ bool ResourceManager::realizeMesh(Mesh& mesh, ConstSpan<u8> vertexBytes, ConstSp
     mesh.arenaFirstVertex = placed ? slot.firstVertex : 0;
     mesh.hasNormals = hasNormals;
     mesh.hasLightmapUV = lightmapped;
+    mesh.hasUv1 = lightmapUV;
     // A tangent frame is a frame OF the normal: one without a normal to square it to is not read.
     mesh.hasTangents = tangentChannel && hasNormals;
     mesh.localMin = localMin;
@@ -878,7 +879,11 @@ bool ResourceManager::followSource(Mesh& mesh, const Mesh& source) {
     mesh.vertexCount = source.vertexCount;
     mesh.hasNormals = source.hasNormals;
     mesh.hasLightmapUV = source.hasLightmapUV;
+    mesh.hasUv1 = source.hasUv1;
     mesh.hasTangents = source.hasTangents;
+    // Skinned when its source is: the bones its vertices name are the source's, so a borrower drawn with a MeshSkin poses as the
+    // source would. A chunked skin is not followed (its chunks are runs of the source's own indices).
+    mesh.inverseBind = source.isChunked() ? std::vector<glm::mat4>{} : source.inverseBind;
     mesh.uvDensity = source.uvDensity;
     mesh.localMin = source.localMin;
     mesh.localMax = source.localMax;

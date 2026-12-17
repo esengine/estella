@@ -126,6 +126,10 @@ public:
      *  through. Like hasNormals, it decides the record's shape and the variant. */
     bool hasLightmapUV = false;
 
+    /** Whether the vertices carry a second UV set at all, read through a bake or not: a skinned mesh carries one it reads no
+     *  bake through, and a material's vertex hook still reads it (es_vertexUv1). */
+    bool hasUv1 = false;
+
     /** Whether the vertices carry a tangent (xyz along +u, w the bitangent's handedness) beside the normal — the frame a
      *  normal map was baked in. Without one the fragment derives a frame from screen-space derivatives. */
     bool hasTangents = false;

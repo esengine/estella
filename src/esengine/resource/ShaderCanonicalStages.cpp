@@ -288,7 +288,7 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook, const st
         "#ifdef MESH_NORMALS\n"
         "    @location(3) a_normal : vec3f,\n"
         "#endif\n"
-        "#ifdef MESH_LIGHTMAP\n"
+        "#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)\n"
         "    @location(7) a_texCoord1 : vec2f,\n"
         "#endif\n"
         "#ifdef MESH_TANGENTS\n"
@@ -361,7 +361,7 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook, const st
         "             + v.a_weights.z * skin.bones[v.a_joints.z]\n"
         "             + v.a_weights.w * skin.bones[v.a_joints.w];\n"
         "    let world = pose * vec4f(local, 1.0);\n"
-        "    out.v_color = v.a_color * esInstanceTint();\n"
+        "    out.v_color = @@WGSL_MESH_COLOR@@ * esInstanceTint();\n"
         "#elif defined(MESH)\n"
         "#ifdef ES_VERTEX_WORLD_POSITION\n"
         "    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);\n"
@@ -452,9 +452,13 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook, const st
         "#endif\n");
     fillHook(src, "@@WGSL_MESH_COLOR@@", hook.empty() ? std::string("v.a_color") : std::string("es_vertexColor"));
     fillHook(src, "@@WGSL_HOOK@@", hook.empty() ? std::string() :
-        "#ifdef MESH\nvar<private> es_vertexColor : vec4f;\nvar<private> es_vertexUv1 : vec2f;\n@@ES_WORLD_VERTEX_DECL@@" + hook + "\n#endif\n");
+        "#ifdef MESH\nvar<private> es_vertexColor : vec4f;\nvar<private> es_vertexUv1 : vec2f;\nvar<private> es_vertexToWorld : mat4x4f;\n@@ES_WORLD_VERTEX_DECL@@" + hook + "\n#endif\n");
     fillHook(src, "@@WGSL_CALL@@", hook.empty() ? std::string() :
-        "    es_vertexColor = v.a_color;\n#ifdef MESH_LIGHTMAP\n    es_vertexUv1 = v.a_texCoord1;\n#else\n    es_vertexUv1 = vec2f(0.0);\n#endif\n"
+        "    es_vertexColor = v.a_color;\n#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)\n    es_vertexUv1 = v.a_texCoord1;\n#else\n    es_vertexUv1 = vec2f(0.0);\n#endif\n"
+        // What takes this vertex from the mesh's own space into the world: its blend of bones on a skinned mesh, else the placement.
+        "#ifdef SKINNED\n    es_vertexToWorld = v.a_weights.x * skin.bones[v.a_joints.x] + v.a_weights.y * skin.bones[v.a_joints.y]\n"
+        "        + v.a_weights.z * skin.bones[v.a_joints.z] + v.a_weights.w * skin.bones[v.a_joints.w];\n#else\n"
+        "    es_vertexToWorld = esInstanceModel();\n#endif\n"
         "    esMaterialVertex(&local, &localNormal, v.a_texCoord);\n");
     return src;
 }
@@ -531,7 +535,7 @@ std::string canonicalVertexStage(bool lit, const std::string& hook, const std::s
         "#ifdef MESH_NORMALS\n"
         "layout(location = 3) in vec3 a_normal;\n"
         "#endif\n"
-        "#ifdef MESH_LIGHTMAP\n"
+        "#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)\n"
         "layout(location = 7) in vec2 a_texCoord1;\n"
         "#endif\n"
         "#ifdef MESH_TANGENTS\n"
@@ -643,7 +647,7 @@ std::string canonicalVertexStage(bool lit, const std::string& hook, const std::s
         "              + a_weights.z * u_bones[a_joints.z]\n"
         "              + a_weights.w * u_bones[a_joints.w];\n"
         "    vec4 world = skin * vec4(local, 1.0);\n"
-        "    v_color = a_color * esInstanceTint();\n"
+        "    v_color = @@GLSL_MESH_COLOR@@ * esInstanceTint();\n"
         "#elif defined(MESH)\n"
         "#ifdef ES_VERTEX_WORLD_POSITION\n"
         "    vec4 world = es_vertexWorldPosition.w > 0.0 ? es_vertexWorldPosition : esInstanceModel() * vec4(local, 1.0);\n"
@@ -726,9 +730,12 @@ std::string canonicalVertexStage(bool lit, const std::string& hook, const std::s
         "#endif\n");
     fillHook(src, "@@GLSL_MESH_COLOR@@", hook.empty() ? std::string("a_color") : std::string("es_vertexColor"));
     fillHook(src, "@@GLSL_HOOK@@", hook.empty() ? std::string() :
-        "#ifdef MESH\nhighp vec4 es_vertexColor;\nhighp vec2 es_vertexUv1;\n@@ES_WORLD_VERTEX_DECL@@" + hook + "\n#endif\n");
+        "#ifdef MESH\nhighp vec4 es_vertexColor;\nhighp vec2 es_vertexUv1;\nhighp mat4 es_vertexToWorld;\n@@ES_WORLD_VERTEX_DECL@@" + hook + "\n#endif\n");
     fillHook(src, "@@GLSL_CALL@@", hook.empty() ? std::string() :
-        "    es_vertexColor = a_color;\n#ifdef MESH_LIGHTMAP\n    es_vertexUv1 = a_texCoord1;\n#else\n    es_vertexUv1 = vec2(0.0);\n#endif\n"
+        "    es_vertexColor = a_color;\n#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)\n    es_vertexUv1 = a_texCoord1;\n#else\n    es_vertexUv1 = vec2(0.0);\n#endif\n"
+        "#ifdef SKINNED\n    es_vertexToWorld = a_weights.x * u_bones[a_joints.x] + a_weights.y * u_bones[a_joints.y]\n"
+        "        + a_weights.z * u_bones[a_joints.z] + a_weights.w * u_bones[a_joints.w];\n#else\n"
+        "    es_vertexToWorld = esInstanceModel();\n#endif\n"
         "    esMaterialVertex(local, localNormal, a_texCoord);\n");
     return src;
 }

@@ -346,8 +346,9 @@ public:
             const bool optionalSceneDepth = source.find("#pragma feature ES_LOG_SCENE_DEPTH") != std::string::npos;
             const bool writesFragmentDepth = source.find("gl_FragDepth") != std::string::npos ||
                                              source.find("frag_depth") != std::string::npos;
+            const bool readsUv1 = source.find("es_vertexUv1") != std::string::npos;
             sources_[shader.id()] = { std::move(source), std::move(features), mentionsGbuffer, writesAlbedo,
-                                     takesLight, mentionsOpaque, standardModel, writesFragmentDepth, optionalSceneDepth };
+                                     takesLight, mentionsOpaque, standardModel, writesFragmentDepth, optionalSceneDepth, readsUv1 };
         }
     }
 
@@ -359,7 +360,8 @@ public:
                     bool withNormals = false, bool skinned = false,
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
                     bool tangents = false, bool tipPass = false, bool opaque = false, bool surfaceOnly = false,
-                    bool build = true, bool outlinePass = false, MeshShadows shadows = MeshShadows::Potential) const;
+                    bool build = true, bool outlinePass = false, MeshShadows shadows = MeshShadows::Potential,
+                    bool uv1 = false) const;
     /// Materials in the same family ask for the same program for a given vertex shape and pass.
     u64 meshProgramFamily(const MaterialRecord& material, bool surfaceOnly) const {
         const bool standard = !surfaceOnly && device_ && (material.standardModelRevision == material.revision
@@ -826,6 +828,9 @@ private:
         bool standardModel = false;
         bool writesFragmentDepth = false;
         bool optionalSceneDepth = false;
+        /// Whether its vertex hook reads the second uv (es_vertexUv1): only then does geometry carrying one it reads no bake
+        /// through (a skinned mesh's) want a program that declares it.
+        bool readsUv1 = false;
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;

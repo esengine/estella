@@ -113,6 +113,7 @@ MeshProgramFacts meshFactsFromDocument(RenderFrameContext& ctx, const MeshDocume
     }
     facts.skinned = resident && skinnedBy(*resident, row.jointCount, warnedBones) > 0;
     facts.lightmapped = resident && resident->hasLightmapUV;
+    facts.uv1 = resident && resident->hasUv1;
     facts.tangents = resident && resident->hasTangents;
     return facts;
 }
@@ -318,6 +319,7 @@ MeshProgramFacts meshFactsFromEntity(RenderFrameContext& ctx, ecs::Registry& reg
     if (readNormal) facts.normalTextureId = normalTextureOf(ctx, mesh, facts);
     facts.skinned = resident && skinJointCount(registry, entity, *resident, warnedBones) > 0;
     facts.lightmapped = resident && resident->hasLightmapUV;
+    facts.uv1 = resident && resident->hasUv1;
     facts.tangents = resident && resident->hasTangents;
     return facts;
 }
@@ -591,7 +593,7 @@ RenderPrewarmResult MeshPlugin::prewarmFacts(RenderFrameContext& ctx,
                 facts[i].lightmapped, facts[i].tangents));
             materialProgram = ctx.materials->meshProgram(facts[i].materialId, ctx.resources, facts[i].hasNormals,
                 facts[i].skinned, envMapped, facts[i].lightmapped, false, facts[i].tangents, false, facts[i].opaque,
-                false, true, false, shadowPasses ? MaterialStore::MeshShadows::Potential : meshShadowsFor(ctx));
+                false, true, false, shadowPasses ? MaterialStore::MeshShadows::Potential : meshShadowsFor(ctx), facts[i].uv1);
         }
         const auto readyStock = [&](bool shadowDepth) {
             const u32 variant = meshVariantFrom(facts[i], envMapped, shadowDepth, ctx.lighting_direct);
@@ -1560,13 +1562,13 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     const auto materialDepthProgram = [&](u32 materialId, const Mesh& mesh, bool skinned, bool coverage) {
         const u32 shape = u32{mesh.hasNormals} | (u32{skinned} << 1)
             | (u32{mesh.hasTangents && mesh.hasNormals} << 2) | (u32{coverage} << 3)
-            | (u32{!coverage && mesh.hasLightmapUV} << 4);
+            | (u32{!coverage && mesh.hasUv1} << 4);
         auto& selected = materialDepthPrograms[(materialId + shape * 17u) % materialDepthPrograms.size()];
         if (selected.material != materialId || selected.shape != shape) {
             const u32 program = coverage
                 ? ctx.materials->prepassCoverageProgram(materialId, ctx.resources, mesh.hasNormals, skinned, mesh.hasTangents)
                 : ctx.materials->depthProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
-                                              mesh.hasTangents, mesh.hasLightmapUV, !shadowDepth);
+                                              mesh.hasTangents, mesh.hasUv1, !shadowDepth);
             selected = {materialId, shape, program};
         }
         return selected.program;
@@ -1690,7 +1692,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     const auto resolveShadingProgram = [&](const MaterialRecord& material, u32 materialId, const Mesh& mesh,
                                            bool skinned, bool envMapped, bool opaque, bool surfaceOnly) {
         const u32 shape = u32{mesh.hasNormals} | (u32{skinned} << 1) | (u32{envMapped} << 2)
-            | (u32{mesh.hasLightmapUV} << 3) | (u32{mesh.hasTangents} << 5) | (u32{opaque} << 6) | (u32{surfaceOnly} << 7);
+            | (u32{mesh.hasLightmapUV} << 3) | (u32{mesh.hasTangents} << 5) | (u32{opaque} << 6) | (u32{surfaceOnly} << 7)
+            | (u32{mesh.hasUv1} << 8);
         const u64 family = ctx.materials->meshProgramFamily(material, surfaceOnly);
         const u64 hash = family + shape * 17u + (surfaceOnly ? 67u : 0u);
         auto& selected = shadingPrograms[hash % shadingPrograms.size()];
@@ -1698,7 +1701,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             ++materialProgramLookups;
             selected = {family, shape, ctx.materials->meshProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
                 envMapped, mesh.hasLightmapUV, false, mesh.hasTangents, false, opaque, surfaceOnly, true, false,
-                meshShadowsFor(ctx))};
+                meshShadowsFor(ctx), mesh.hasUv1)};
         }
         return selected.program;
     };

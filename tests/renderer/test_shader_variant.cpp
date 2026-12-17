@@ -786,10 +786,30 @@ static void testVertexHook() {
     const std::string wsUv = ShaderParser::assembleStage(p, ShaderStage::Vertex, "", {"MESH", "MESH_NORMALS", "MESH_LIGHTMAP"}, ShaderTargetLanguage::WGSL);
     CHECK(wsUv.find("es_vertexUv1 = v.a_texCoord1;") != std::string::npos, "WGSL: a mesh with a second uv hands it to the hook");
 
+    // A skinned mesh's second uv, which it reads no bake through, reaches a hook under MESH_UV1.
+    const std::string wsUv1 = ShaderParser::assembleStage(p, ShaderStage::Vertex, "", {"MESH", "SKINNED", "MESH_UV1"}, ShaderTargetLanguage::WGSL);
+    CHECK(wsUv1.find("@location(7) a_texCoord1") != std::string::npos && wsUv1.find("es_vertexUv1 = v.a_texCoord1;") != std::string::npos,
+          "WGSL: MESH_UV1 declares the second uv and hands it to the hook");
+    const std::string vsUv1 = ShaderParser::assembleStage(p, ShaderStage::Vertex, "", {"MESH", "SKINNED", "MESH_UV1"});
+    CHECK(vsUv1.find("in vec2 a_texCoord1;") != std::string::npos && vsUv1.find("es_vertexUv1 = a_texCoord1;") != std::string::npos,
+          "GLSL: MESH_UV1 declares the second uv and hands it to the hook");
+    // What takes the vertex into the world reaches the hook: the blend of bones when skinned, else the placement; and the colour
+    // the hook leaves reaches the fragment of a skinned draw too.
+    const std::string skinned = ShaderParser::assembleStage(p, ShaderStage::Vertex, "", {"MESH", "SKINNED"});
+    CHECK(skinned.find("es_vertexToWorld = a_weights.x * u_bones[a_joints.x]") < skinned.find("esMaterialVertex(local, localNormal, a_texCoord);")
+              && skinned.find("es_vertexToWorld = esInstanceModel();") != std::string::npos
+              && skinned.find("v_color = es_vertexColor * esInstanceTint();") != std::string::npos
+              && skinned.find("v_color = a_color * esInstanceTint();") == std::string::npos,
+          "GLSL: a skinned hook gets its blend of bones before it runs, and its colour reaches the fragment");
+    const std::string wsSkinned = ShaderParser::assembleStage(p, ShaderStage::Vertex, "", {"MESH", "SKINNED"}, ShaderTargetLanguage::WGSL);
+    CHECK(wsSkinned.find("es_vertexToWorld = v.a_weights.x * skin.bones[v.a_joints.x]") < wsSkinned.find("esMaterialVertex(&local, &localNormal, v.a_texCoord);")
+              && wsSkinned.find("out.v_color = v.a_color * esInstanceTint();") == std::string::npos,
+          "WGSL: a skinned hook gets its blend of bones before it runs, and its colour reaches the fragment");
+
     // The hook is for resident meshes. Without MESH the call is compiled out, 2D batches draw as before.
     const std::string batch = ShaderParser::assembleStage(p, ShaderStage::Vertex, "", {});
     CHECK(batch.find("#define MESH") == std::string::npos
-              && batch.find("#ifdef MESH\nhighp vec4 es_vertexColor;\nhighp vec2 es_vertexUv1;\nvoid esMaterialVertex(") != std::string::npos
+              && batch.find("#ifdef MESH\nhighp vec4 es_vertexColor;\nhighp vec2 es_vertexUv1;\nhighp mat4 es_vertexToWorld;\nvoid esMaterialVertex(") != std::string::npos
               && batch.find("#ifdef MESH\n    vec3 local = a_position;") != std::string::npos,
           "GLSL: the hook and its call sit under MESH, so a 2D batch variant compiles them out");
 

@@ -353,6 +353,42 @@ int main() {
         CHECK(rm.getMesh(borrower) == nullptr && d.deleteVertexLayoutCalls == layouts, "and gives back only its own indices");
     }
 
+    // --- A mesh borrowing a skinned source's vertices is skinned as it is, and reads the second uv it carries ---
+    {
+        MockGfxDevice d;
+        resource::ResourceManager rm;
+        rm.init(d);
+        // Position, a second uv, joints and weights: a skinned mesh carries the uv but reads no bake through it.
+        struct SkinVertex { f32 x, y, z, u1, v1; u8 joints[4]; f32 weights[4]; };
+        const SkinVertex verts[3] = {
+            {0, 0, 0, 0.5f, 0.25f, {0, 0, 0, 0}, {1, 0, 0, 0}},
+            {1, 0, 0, 0.5f, 0.25f, {1, 0, 0, 0}, {1, 0, 0, 0}},
+            {0, 1, 0, 0.5f, 0.25f, {0, 0, 0, 0}, {1, 0, 0, 0}},
+        };
+        const GfxVertexAttribute channels[4] = {
+            {0, 3, GfxDataType::Float, false, 0, 0},
+            {7, 2, GfxDataType::Float, false, 12, 0},
+            {5, 4, GfxDataType::UnsignedByte, false, 20, 0},
+            {6, 4, GfxDataType::Float, false, 24, 0},
+        };
+        const u32 indices[3] = {0, 1, 2};
+        const f32 bind[32] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,  1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1};
+        const auto source = rm.createMesh(ConstSpan<u8>(reinterpret_cast<const u8*>(verts), sizeof(verts)), ConstSpan<u32>(indices, 3),
+                                          ConstSpan<GfxVertexAttribute>(channels, 4), sizeof(SkinVertex), glm::vec3(0.0f), glm::vec3(1.0f),
+                                          MeshRecovery::SourceReplayable, ConstSpan<f32>(bind, 32));
+        const Mesh* from = rm.getMesh(source);
+        CHECK(from && from->isSkinned() && !from->hasLightmapUV && from->hasUv1,
+              "a skinned mesh with a second uv carries it, and reads no bake through it");
+        const u32 own[3] = {2, 1, 0};
+        const Mesh* b = rm.getMesh(rm.createMesh(source, ConstSpan<u32>(own, 3), MeshRecovery::HostOnly));
+        CHECK(b && b->isSkinned() && b->inverseBind.size() == 2 && b->inverseBind[1][3][0] == -1.0f,
+              "a mesh borrowing it is skinned with its bind pose");
+        CHECK(b->hasUv1 && !b->hasLightmapUV, "and carries the second uv as it does");
+        const auto plain = makeMesh(rm, MeshRecovery::SourceReplayable);
+        const Mesh* p = rm.getMesh(rm.createMesh(plain, ConstSpan<u32>(own, 3), MeshRecovery::HostOnly));
+        CHECK(p && !p->isSkinned() && !p->hasUv1, "a mesh borrowing an unskinned one is not skinned");
+    }
+
     // --- A texture's revision moves when the device is given new content or sampling for it ---
     {
         MockGfxDevice d;

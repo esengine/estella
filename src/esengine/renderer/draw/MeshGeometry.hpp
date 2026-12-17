@@ -81,7 +81,8 @@ inline PlacementMeshes placementMeshes(resource::ResourceManager& resources, con
     const auto standIn = [&](resource::MeshHandle handle) -> const Mesh* {
         const Mesh* mesh = handle.isValid() ? resources.getMesh(handle) : nullptr;
         return mesh && mesh->isDrawable() && mesh->hasNormals == base.hasNormals
-            && mesh->hasTangents == base.hasTangents && mesh->hasLightmapUV == base.hasLightmapUV ? mesh : nullptr;
+            && mesh->hasTangents == base.hasTangents && mesh->hasLightmapUV == base.hasLightmapUV
+            && mesh->hasUv1 == base.hasUv1 ? mesh : nullptr;
     };
     return {{&base, standIn(placements.lod1Mesh),
         placements.lod2Distance > 0.0f ? standIn(placements.lod2Mesh) : nullptr}};

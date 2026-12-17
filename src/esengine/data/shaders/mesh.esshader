@@ -166,6 +166,8 @@ out highp vec4 v_velPrev;
 highp vec4 es_vertexColor;
 // Its second uv, zero on a mesh with none.
 highp vec2 es_vertexUv1;
+// What takes it from the mesh's own space into the world: its blend of bones on a skinned mesh, else the placement.
+highp mat4 es_vertexToWorld;
 @@ES_WORLD_VERTEX_DECL@@
 @@ES_VERTEX_HOOK@@
 #endif
@@ -196,6 +198,12 @@ void main() {
     es_vertexUv1 = a_texCoord1;
 #else
     es_vertexUv1 = vec2(0.0);
+#endif
+#ifdef SKINNED
+    es_vertexToWorld = a_weights.x * u_bones[a_joints.x] + a_weights.y * u_bones[a_joints.y]
+                     + a_weights.z * u_bones[a_joints.z] + a_weights.w * u_bones[a_joints.w];
+#else
+    es_vertexToWorld = esInstanceModel();
 #endif
     esMaterialVertex(local, localNormal, a_texCoord);
 #endif
@@ -557,6 +565,7 @@ struct VSOut {
 #ifdef ES_MATERIAL_VERTEX
 var<private> es_vertexColor : vec4f;
 var<private> es_vertexUv1 : vec2f;
+var<private> es_vertexToWorld : mat4x4f;
 @@ES_WORLD_VERTEX_DECL@@
 @@ES_VERTEX_HOOK@@
 #endif
@@ -592,6 +601,12 @@ fn esPrevBone(joint : u32) -> mat4x4f {
     es_vertexUv1 = v.a_texCoord1;
 #else
     es_vertexUv1 = vec2f(0.0);
+#endif
+#ifdef SKINNED
+    es_vertexToWorld = v.a_weights.x * skin.bones[v.a_joints.x] + v.a_weights.y * skin.bones[v.a_joints.y]
+                     + v.a_weights.z * skin.bones[v.a_joints.z] + v.a_weights.w * skin.bones[v.a_joints.w];
+#else
+    es_vertexToWorld = esInstanceModel();
 #endif
     esMaterialVertex(&local, &localNormal, v.a_texCoord);
 #endif
