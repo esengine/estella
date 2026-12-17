@@ -15,7 +15,8 @@ it('forwards the selected scene settings and shares a display across the render 
     mkdirSync(path.join(dir, 'lib'), { recursive: true });
     copyFileSync('tools/verify-render.mjs', entry);
     copyFileSync('tools/lib/repo.mjs', path.join(dir, 'lib/repo.mjs'));
-    for (const rel of ['renderScenes.mjs', 'lib/deadGpu.mjs', 'lib/engineBuild.mjs', 'lib/runTool.mjs', 'lib/toolArgs.mjs']) {
+    copyFileSync('tools/renderSceneSeconds.json', path.join(dir, 'renderSceneSeconds.json'));
+    for (const rel of ['renderScenes.mjs', 'lib/deadGpu.mjs', 'lib/engineBuild.mjs', 'lib/renderShard.mjs', 'lib/runTool.mjs', 'lib/toolArgs.mjs']) {
       const url = pathToFileURL(path.resolve('tools', rel)).href;
       writeFileSync(path.join(dir, rel), `export * from ${JSON.stringify(url)};`);
     }
