@@ -177,7 +177,7 @@ async function textureStep(scene) {
     const own = differingPixels(early.frame, again.frame);
     return { kind: 'texture', differing, written: late.written, ...(own === null || own > tolerance ? { moving: own } : {}) };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 
