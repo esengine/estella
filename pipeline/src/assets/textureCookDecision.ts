@@ -36,6 +36,25 @@ export function downscaledSize(
     };
 }
 
+/**
+ * The authored size a cook records beside a texture it shrank to its Max Size (`sourceImageSize`, what a sprite clip sizes its
+ * frames by), or undefined when the texture ships at its own size.
+ */
+export function cappedSourceSize(capping: boolean, maxSize: number, size: { width: number; height: number } | null):
+    { width: number; height: number } | undefined {
+    return capping && size && maxSize > 0 && maxSize < Math.max(size.width, size.height) ? size : undefined;
+}
+
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+
+/** A PNG's width and height from its first 24 bytes (signature, then the IHDR); null for anything else. */
+export function pngHeaderDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+    if (bytes.length < 24 || PNG_SIGNATURE.some((byte, i) => bytes[i] !== byte)
+        || bytes[12] !== 73 || bytes[13] !== 72 || bytes[14] !== 68 || bytes[15] !== 82) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+}
+
 /** The Basis encoding modes a cooked KTX2 can be written in. */
 export type TextureCookFormat = 'uastc' | 'etc1s';
 
@@ -125,6 +144,14 @@ export function decideTextureCook(input: TextureCookInputs): TextureCookDecision
  */
 export function textureAsksCompression(compress: TextureCompression, drawnIn3D: boolean): boolean {
   return compress === 'on' || (compress === 'auto' && drawnIn3D);
+}
+
+/**
+ * Whether an atlas page ships compressed: it is one payload for every frame on it, so it is when one frame's Compression asks.
+ * No mesh draws a packed frame (packsIntoAtlas), so Auto never asks for one.
+ */
+export function atlasPageAsksCompression(frames: readonly TextureCompression[]): boolean {
+  return frames.some((compress) => textureAsksCompression(compress, false));
 }
 
 /**

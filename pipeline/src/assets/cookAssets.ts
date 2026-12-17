@@ -39,7 +39,7 @@ import { audioLoadTypeOf } from './audioCook';
 // The branch below IS this function — a cook that re-derived the choice would
 // be a second answer to the question an inspector asks before a build runs.
 import {
-  decideTextureCook, cookIntentDefeated, explainTextureCook, packsIntoAtlas, textureAsksCompression,
+  atlasPageAsksCompression, decideTextureCook, cookIntentDefeated, explainTextureCook, packsIntoAtlas, pngHeaderDimensions,
   type TextureCookDecision,
 } from './textureCookDecision';
 // Single-source content hash (sdk/src/asset/contentHash.ts). Imported as source —
@@ -260,13 +260,7 @@ interface CookSink {
   manifestEntries: CookManifestEntry[];
 }
 
-const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
-
-function pngSizeFromHeader(bytes: Uint8Array): ReturnType<typeof pngDimensions> | null {
-  if (bytes.length < 24 || PNG_SIGNATURE.some((byte, i) => bytes[i] !== byte)
-      || bytes[12] !== 73 || bytes[13] !== 72 || bytes[14] !== 68 || bytes[15] !== 82) return null;
-  return pngDimensions(bytes);
-}
+const pngSizeFromHeader = pngHeaderDimensions;
 
 /** A PNG's width and height from its IHDR, reading only the header; null for anything else. */
 async function pngHeaderSize(file: string): Promise<{ width: number; height: number } | null> {
@@ -787,7 +781,7 @@ export async function cookAssets(
   // What Auto compression resolves by: whether a mesh anywhere in the project draws it.
   const roles = await meshTextureRoles(root, shippable);
   const pageCompressedBy = (frame: AssetEntry): boolean =>
-    textureAsksCompression(readTextureCookSettings(frame.importer, platform).compress, roles.has(frame.uuid));
+    atlasPageAsksCompression([readTextureCookSettings(frame.importer, platform).compress]);
 
   // ---- Auto-atlas (`<name>.atlas/` folder convention) -----------------------
   // Pack the reachable PNGs of each atlas directory into pages BEFORE the

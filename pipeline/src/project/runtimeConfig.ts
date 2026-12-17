@@ -343,6 +343,11 @@ export function cookOptionsOf(manifest: Pick<ProjectManifest, 'packaging'>): Coo
   };
 }
 
+/** The target the Build dialog last built for: whose per-platform Import Settings the editor draws a texture by. */
+export function cookPlatformOf(manifest: Pick<ProjectManifest, 'packaging'>): string | undefined {
+  return manifest.packaging?.platform;
+}
+
 /**
  * The packaging POLICY a headless export must carry, beyond the cook's.
  *

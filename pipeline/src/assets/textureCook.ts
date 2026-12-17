@@ -14,7 +14,7 @@ import { decodePngImage, downscaleRgba } from './atlasPacker';
 import { encodeRgbaPng } from './png';
 import { decodeGrey16, downscaleGrey16, encodeGrey16 } from './png16';
 import {
-  appliesMaxSize, decideTextureCook, cookIntentDefeated, explainTextureCook, downscaledSize,
+  appliesMaxSize, cappedSourceSize, decideTextureCook, cookIntentDefeated, explainTextureCook, downscaledSize,
   type TextureCookDecision,
 } from './textureCookDecision';
 import { bleedCutoutColor } from './modelImages';
@@ -282,10 +282,9 @@ export async function cookTexture(input: TextureCookInput): Promise<TextureCookO
   // compression (a huge UI sprite can ship as a smaller raw PNG), and the
   // ENCODED size is what block alignment is judged on.
   const sourceSize = raster ? safePngDimensions(data) : null;
-  const scaled = !!(capping && sourceSize && tex.maxSize > 0 &&
-    tex.maxSize < Math.max(sourceSize.width, sourceSize.height));
+  const sourceImageSize = cappedSourceSize(capping, tex.maxSize, sourceSize);
+  const scaled = sourceImageSize !== undefined;
   const size = scaled ? downscaledSize(sourceSize!.width, sourceSize!.height, tex.maxSize) : sourceSize;
-  const sourceImageSize = scaled ? sourceSize! : undefined;
   const scaledImage = () => downscaleRgba(decodePngImage(path, data), tex.maxSize);
   const cook = decideTextureCook({
     compressTextures: input.compressTextures, atlasTextures: input.atlasTextures, inAtlas: false, raster,
