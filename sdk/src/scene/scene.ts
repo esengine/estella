@@ -9,6 +9,7 @@ import { patchComponentFields, World } from '../ecs/world';
 import { liveEntities } from '../ecs/liveEntityHandles';
 import { createChildOrderReader, orderChildren, orderEntityRowsByChildren } from '../ecs/hierarchy';
 import { joinScenePrefabChildren, orderSceneSiblings, prefabAttachmentHosts, type PrefabAttachmentMembers } from './sceneHierarchy';
+import { joinScenePrefabMemberRefs } from './prefabMemberRefs';
 import { initializeSceneComponents, installWorldHook, shouldExportComponent, type WorldHooks } from './worldHooks';
 import { type Entity, INVALID_ENTITY } from '../types';
 import { upgradeEntityComponents } from './legacyComponents';
@@ -52,9 +53,27 @@ export interface SceneEntityData {
     parent: number | null;
     /** When present, parent names the host instance and this names its internal member. */
     parentPrefabMember?: string;
+    /** Entity fields here that name a member inside a prefab instance. @experimental */
+    prefabMemberRefs?: PrefabMemberRef[];
     children: number[];
     components: SceneComponentData[];
     visible?: boolean;
+}
+
+/**
+ * An entity field that names a member inside a prefab instance. A member has no id of its own in the file - the loader gives
+ * it one - so the field holds the instance's id and this says which of its members is meant, as `parentPrefabMember` does
+ * for a parent. A loader that does not read it finds the instance itself. @experimental
+ */
+export interface PrefabMemberRef {
+    component: string;
+    field: string;
+    /** The slot of an array field. */
+    index?: number;
+    /** The named member, by its prefab entity id inside the instance the field holds. */
+    member: string;
+    /** On a prefab instance entry: which of its own members holds the field. */
+    holder?: string;
 }
 
 export interface SceneComponentData {
@@ -468,7 +487,7 @@ async function expandPrefabSources(
     const allocateId = createScenePrefabIdAllocator(scene, entityFieldsOf, options?.externalEntityIds);
 
     const out: SceneEntityData[] = [];
-    const hosts = prefabAttachmentHosts(scene.entities);
+    const hosts = prefabAttachmentHosts(scene.entities, entityFieldsOf);
     const membersByHost: PrefabAttachmentMembers = new Map();
     const deferred: DeferredRecord[] = [];
     const projectRoot = createPrefabRootProjector();
@@ -513,6 +532,7 @@ async function expandPrefabSources(
         for (const pe of entities) out.push(toSceneEntityData(pe));
     }
     joinScenePrefabChildren(out, scene.entities, membersByHost);
+    joinScenePrefabMemberRefs(out, entries, membersByHost);
     return deferred.length > 0 ? { ...scene, entities: out, deferredInstances: deferred } : { ...scene, entities: out };
 }
 

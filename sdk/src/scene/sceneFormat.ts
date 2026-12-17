@@ -56,6 +56,21 @@ export function isSceneEntityId(value: unknown): value is number {
     return Number.isSafeInteger(value);
 }
 
+function memberRefsIssue(refs: unknown, compact: boolean): string | undefined {
+    if (!Array.isArray(refs)) return 'must be an array';
+    const name = (value: unknown) => typeof value === 'string' && value.length > 0;
+    for (const ref of refs) {
+        if (!isRecord(ref) || !name(ref.component) || !name(ref.field) || !name(ref.member)) {
+            return 'entries must name a component, a field and a member';
+        }
+        if (ref.index !== undefined && !(Number.isSafeInteger(ref.index) && (ref.index as number) >= 0)) return 'index must be a whole number';
+        if (compact ? !name(ref.holder) : ref.holder !== undefined) {
+            return compact ? 'entries on a prefab instance must name their holder' : 'holder belongs to prefab instance entries';
+        }
+    }
+    return undefined;
+}
+
 function sceneRowsIssue(rows: readonly unknown[]): SceneShapeIssue | undefined {
     for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
@@ -69,6 +84,10 @@ function sceneRowsIssue(rows: readonly unknown[]): SceneShapeIssue | undefined {
         if (row.parentPrefabMember !== undefined
             && (row.parent == null || typeof row.parentPrefabMember !== 'string' || row.parentPrefabMember.length === 0)) {
             return { code: 'malformed-entity', entityId, message: `entities[${i}].parentPrefabMember must name a prefab member and requires a parent ID` };
+        }
+        if (row.prefabMemberRefs !== undefined) {
+            const issue = memberRefsIssue(row.prefabMemberRefs, typeof row.prefab === 'string');
+            if (issue) return { code: 'malformed-entity', entityId, message: `entities[${i}].prefabMemberRefs ${issue}` };
         }
         if (row.children != null && (!Array.isArray(row.children) || !row.children.every(Number.isSafeInteger))) {
             return { code: 'malformed-entity', entityId, message: `entities[${i}].children must be an array of integer IDs` };

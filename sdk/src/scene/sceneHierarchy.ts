@@ -6,17 +6,22 @@ import { detachSurvivingDescendants, orderChildren } from '../ecs/hierarchy';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import type { SceneEntityData } from './scene';
-import { isPrefabEntry } from './sceneEntry';
+import { isPrefabEntry, type SceneEntry } from './sceneEntry';
+import type { PrefabEntityFields } from '../prefab/entityRef';
+import { prefabMemberRefInstances } from './prefabMemberRefs';
 
 export type PrefabAttachmentMembers = Map<number, ReadonlyMap<string, number>>;
 
-/** Hosts named by an attachment must expose their members during scene expansion. */
-export function prefabAttachmentHosts(authored: readonly SceneEntityData[]): ReadonlySet<number> {
+/**
+ * Instances whose members something outside them names - an attachment's parent, a member reference - and instances whose
+ * members hold a member reference. They expose their members during scene expansion.
+ */
+export function prefabAttachmentHosts(authored: readonly SceneEntityData[], fieldsOf?: PrefabEntityFields): ReadonlySet<number> {
     const hosts = new Set<number>();
     for (const row of authored) {
         if (row.parent != null && row.parentPrefabMember !== undefined) hosts.add(row.parent);
     }
-    return hosts;
+    return prefabMemberRefInstances(authored as readonly SceneEntry[], fieldsOf, hosts);
 }
 
 /** Resolve member addresses before rebuilding the links across scene entry boundaries. */

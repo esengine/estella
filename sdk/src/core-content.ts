@@ -270,6 +270,7 @@ export {
     type SceneData,
     type SceneEntityData,
     type SceneComponentData,
+    type PrefabMemberRef,
     type SceneMigrationResult,
     type SceneComponentCodec,
     type SceneLoadOptions,

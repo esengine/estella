@@ -91,6 +91,8 @@ export interface PrefabInstanceEntry extends PrefabInstanceDelta {
     parent: number | null;
     /** When present, parent names the host instance and this names its internal member. */
     parentPrefabMember?: PrefabEntityId;
+    /** Fields of this instance's members that name a member of another instance. @experimental */
+    prefabMemberRefs?: import('../scene/scene').PrefabMemberRef[];
 }
 
 /**
