@@ -128,6 +128,10 @@ export const EXT_TO_TYPE = Object.freeze({
     // Hair or fur as strands: the groom a Groom component names, and the curves it names in turn.
     '.esgroom': 'groom',
     '.escurves': 'curves',
+    // A Gaussian splat capture a GaussianSplat component draws.
+    '.ply': 'splat',
+    '.splat': 'splat',
+    '.spz': 'splat',
     '.inputmap': 'inputmap',
     // Fonts
     '.fnt': 'bitmapfont',

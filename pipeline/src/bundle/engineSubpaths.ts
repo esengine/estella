@@ -19,6 +19,7 @@ export const ESENGINE_SUBPATHS: Readonly<Record<string, string>> = {
   'esengine/fx-agx': 'fx-agx/index.js',
   'esengine/foliage': 'foliage/index.js',
   'esengine/groom': 'groom/index.js',
+  'esengine/splat': 'splat/index.js',
   'esengine/worldgen': 'worldgen/index.js',
   'esengine/water': 'water/index.js',
   'esengine/wgsl': 'wgsl/index.js',

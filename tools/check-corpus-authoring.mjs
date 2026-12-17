@@ -173,6 +173,7 @@ const DISPOSITION = {
   PlantProxy: ['derived', 'the plant interaction makes it for a plant near a contact, and takes it away again; a scene never holds one'],
   LODMember: ['derived', 'the Groom component makes it on the strands and cards it spawns, naming the LOD entity it also spawns; a scene could author one, but its group and sphere are what a system that knows the levels computes'],
   Groom: ['owed', 'no example has a furred or long-haired character yet; the groom-strands render fixture draws one, and an example gains one when a character is groomed'],
+  GaussianSplat: ['owed', 'no example shows a captured person or object yet; the gaussian-splat render fixture draws a small cloud, and an example gains one with the first capture it ships'],
   FoliageContact: ['owed', 'no example has a character walking through plants yet; wilds gains one when it gets a player'],
   PlacedObject: ['derived', 'a generated world writes it on what it places for the game to interact with; authored, it would name a placement no rule made'],
   SceneOwner: ['derived', 'scene loading records which scene an entity came from; authoring it would claim an ownership the loader never granted'],

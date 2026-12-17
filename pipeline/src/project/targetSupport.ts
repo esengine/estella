@@ -14,7 +14,7 @@ import { canonicalComponentType } from '../../../sdk/src/scene/legacyComponents'
 
 /** An engine subsystem a build target may lack. */
 export type Subsystem =
-    | 'text' | 'tilemap' | 'terrain' | 'foliage' | 'groom' | 'worldgen' | 'water' | 'spline' | 'voxel' | 'rig2d' | 'importedScene' | 'skeletalAnimation' | 'characterShaders' | 'timeline' | 'fxBasic' | 'fxAtmosphere' | 'fxLighting' | 'fxAgx' | 'particles' | 'postprocess' | 'physics' | 'physics3d'
+    | 'text' | 'tilemap' | 'terrain' | 'foliage' | 'groom' | 'splat' | 'worldgen' | 'water' | 'spline' | 'voxel' | 'rig2d' | 'importedScene' | 'skeletalAnimation' | 'characterShaders' | 'timeline' | 'fxBasic' | 'fxAtmosphere' | 'fxLighting' | 'fxAgx' | 'particles' | 'postprocess' | 'physics' | 'physics3d'
     | 'spine' | 'dragonbones' | 'video' | 'ai' | 'logic' | 'replication' | 'gameplay' | 'textureRecipe';
 
 /** The components that put a subsystem in use: a scene or prefab carrying one needs it at runtime. */
@@ -32,6 +32,7 @@ export const SUBSYSTEM_COMPONENTS: Readonly<Record<Subsystem, readonly string[]>
     fxAgx: [],
     foliage: ['Foliage', 'PlacedFoliage', 'FoliageContact', 'PlantProxy'],
     groom: ['Groom'],
+    splat: ['GaussianSplat'],
     worldgen: ['WorldGen', 'WorldZone'],
     water: ['WaterBody', 'WaterZone', 'Floating', 'Waterfall', 'WaterfallAnchor'],
     spline: ['Spline', 'PathFollower', 'TerrainBand2D', 'RoadDecal'],
@@ -89,7 +90,7 @@ export const POST_PROCESS_EFFECT_GROUP: Readonly<Record<string, Subsystem>> = {
  * no component to say so (a Water material on a plain mesh).
  */
 export const SHADER_SUBSYSTEM: Readonly<Record<string, Subsystem>> = {
-    'builtin:water': 'water', 'builtin:underwater': 'water', 'builtin:waterfall': 'water', 'builtin:terrain': 'terrain', 'builtin:terrain-layers': 'terrain', 'builtin:foliage': 'foliage', 'builtin:strands': 'groom', 'builtin:voxel-ground': 'voxel',
+    'builtin:water': 'water', 'builtin:underwater': 'water', 'builtin:waterfall': 'water', 'builtin:terrain': 'terrain', 'builtin:terrain-layers': 'terrain', 'builtin:foliage': 'foliage', 'builtin:strands': 'groom', 'builtin:splat': 'splat', 'builtin:voxel-ground': 'voxel',
     'builtin:hair': 'characterShaders', 'builtin:skin': 'characterShaders', 'builtin:eye': 'characterShaders',
 };
 
@@ -106,6 +107,7 @@ export const SUBSYSTEM_LABEL: Readonly<Record<Subsystem, string>> = {
     fxAgx: 'Post-process effect (AgX view transform and its tables)',
     foliage: 'Foliage',
     groom: 'Grooms (hair and fur strands)',
+    splat: 'Gaussian splats',
     worldgen: 'Generated worlds (biomes, zones, placement)',
     water: 'Water',
     spline: 'Splines',
@@ -146,6 +148,7 @@ export const SUBSYSTEM_INSTALL: Readonly<Record<Subsystem, string>> = {
     fxAgx: 'esengine/fx-agx',
     foliage: 'esengine/foliage',
     groom: 'esengine/groom',
+    splat: 'esengine/splat',
     worldgen: 'esengine/worldgen',
     water: 'esengine/water',
     spline: 'esengine/spline',

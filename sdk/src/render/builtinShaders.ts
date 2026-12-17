@@ -1223,7 +1223,7 @@ export const BUILTIN_SHADER_MODULE: Readonly<Record<string, string>> = {
     terrain: 'esengine/terrain', 'terrain-layers': 'esengine/terrain', 'terrain-surface-bake': 'esengine/terrain',
     'terrain-page-bake': 'esengine/terrain',
     planet: 'esengine/terrain', 'planet-sea': 'esengine/terrain', 'voxel-ground': 'esengine/voxel',
-    foliage: 'esengine/foliage', strands: 'esengine/groom',
+    foliage: 'esengine/foliage', strands: 'esengine/groom', splat: 'esengine/splat',
     hair: 'esengine/character-shaders', skin: 'esengine/character-shaders', eye: 'esengine/character-shaders',
 };
 

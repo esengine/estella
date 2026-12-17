@@ -86,6 +86,8 @@ const ASSET_TYPE_REGISTRY: readonly AssetTypeEntry[] = [
     // geometry — hence the transitive dep. The curves are fs-read as bytes, so both need the WeChat pack whitelist.
     { extensions: ['esgroom'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['escurves'], contentType: 'binary', editorType: 'unknown', wechatPackInclude: true, hasTransitiveDeps: false },
+    // A Gaussian splat capture (splat/splatFormat.ts), fs-read as bytes by the GaussianSplat component.
+    { extensions: ['ply', 'splat', 'spz'], contentType: 'binary', editorType: 'unknown', wechatPackInclude: true, hasTransitiveDeps: false },
 ];
 
 const MIME_MAP: Record<string, string> = {

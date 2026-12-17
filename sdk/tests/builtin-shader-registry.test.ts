@@ -9,6 +9,7 @@ import { registerTerrainSupport } from '../src/terrain/terrainSupport';
 import { registerFoliageSupport } from '../src/foliage/foliageSupport';
 import { registerCharacterShaders } from '../src/character/characterSupport';
 import { registerGroomSupport } from '../src/groom/groomSupport';
+import { registerSplatSupport } from '../src/splat/splatSupport';
 import { registerVoxelSupport } from '../src/voxel/voxelSupport';
 
 it('defers the Model batch program without deferring ordinary sprite materials', () => {
@@ -24,6 +25,7 @@ it('defers the Model batch program without deferring ordinary sprite materials',
 const modules = [
     ['esengine/character-shaders', registerCharacterShaders],
     ['esengine/groom', registerGroomSupport],
+    ['esengine/splat', registerSplatSupport],
     ['esengine/foliage', registerFoliageSupport],
     ['esengine/terrain', registerTerrainSupport],
     ['esengine/voxel', registerVoxelSupport],

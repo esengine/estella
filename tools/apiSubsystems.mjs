@@ -428,6 +428,16 @@ export const SUBSYSTEMS = [
         entry: ['Groom', 'GroomResource'],
     },
     {
+        id: 'splat',
+        title: 'Gaussian splats',
+        titleZh: '高斯泼溅',
+        source: ['splat'],
+        tier: 'experimental',
+        why: 'a captured cloud is read from .ply, .splat or .spz (up to version 3) and drawn sorted back to front, but only in the light it was captured in, without its view-dependent colour, and it cannot be animated yet',
+        whyZh: '可以读入 .ply、.splat 或 .spz（版本 3 及以下）的扫描，并按从远到近排序绘制；但只有拍摄时的光照，没有随视角变化的颜色，也还不能动',
+        entry: ['GaussianSplat', 'GaussianSplatResource'],
+    },
+    {
         id: 'water',
         title: 'Water',
         titleZh: '水体',

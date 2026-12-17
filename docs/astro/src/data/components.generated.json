@@ -3661,6 +3661,42 @@
       ]
     },
     {
+      "name": "GaussianSplat",
+      "source": "ts",
+      "fields": [
+        {
+          "key": "splat",
+          "type": "Asset<splat>",
+          "default": "none",
+          "doc": "The Gaussian splat file to draw: a 3DGS .ply, a .splat or a .spz (versions 1 to 3). Its units are metres."
+        },
+        {
+          "key": "turnOver",
+          "type": "boolean",
+          "default": "false",
+          "doc": "Turns the cloud upside down. A .ply or .splat is read with y down, as a camera solve leaves it, and a .spz with y up; tick this for a file that was saved the other way."
+        },
+        {
+          "key": "opacity",
+          "type": "number",
+          "default": "1",
+          "doc": "A scale on the opacity of every splat.",
+          "range": "0–1, step 0.01"
+        },
+        {
+          "key": "splatScale",
+          "type": "number",
+          "default": "1",
+          "doc": "A scale on the size of every splat. Below 1 the cloud shows as the points it is made of; 1 is as it was captured.",
+          "range": "0–2, step 0.01"
+        }
+      ],
+      "animatable": [
+        "opacity",
+        "splatScale"
+      ]
+    },
+    {
       "name": "GlobalIllumination2D",
       "source": "cpp",
       "fields": [

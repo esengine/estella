@@ -219,7 +219,7 @@ generation spends account credits; `tripo_balance` reports the balance.
 |---|---|
 | `tripo_generate` | Starts a generation from text or images (`images` accepts the four views from `tripo_image`) and returns a task id immediately. |
 | `tripo_task` | Waits for a task and returns its prefab, without spending credits again. Also restores a listed result whose file is missing. |
-| `tripo_process` | Creates a new model beside an existing one: retexture, reduce to a face count, unwrap UVs, split into parts and close them, check whether it can be rigged (free), rig, apply preset animations, or convert format. Also smart-segments a model or image into named parts, and converts an image to a Gaussian splat (`.splat`, not yet rendered by the engine). |
+| `tripo_process` | Creates a new model beside an existing one: retexture, reduce to a face count, unwrap UVs, split into parts and close them, check whether it can be rigged (free), rig, apply preset animations, or convert format. Also smart-segments a model or image into named parts, and converts an image to a Gaussian splat (`.splat`, drawn by a `GaussianSplat` component). |
 | `tripo_image` | Generates images from text or images, including four views of a subject. |
 | `tripo_history` | Lists the project's Tripo jobs (request, result location, cost) and the project models Tripo made (from their `.meta`); `remote_days: 31` adds everything the account made in the last month. |
 | `tripo_balance` | Reports the remaining credits. |

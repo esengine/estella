@@ -503,6 +503,9 @@ export const SCENES = [
   // The Hair shader's tip pass: two cards whose alpha ramps from 0 to 1 across them, cut at 0.6; the right one draws the band below the cutoff as a
   // second, blended pass fading in toward it, so a pixel at alpha 0.45 shows the card half over the background where the left shows only the background.
   { id: "hair-tips", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/hair-tips.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/hair-tips.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.229,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":10},{\"x\":0.729,\"y\":0.5,\"rgb\":[106,106,106],\"tol\":15},{\"x\":0.39,\"y\":0.5,\"rgb\":[204,204,204],\"tol\":15}]" } },
+  // Gaussian splats from a .splat: a red one on the left; on the right a green one in front of a blue one the file lists after it, so
+  // only a back-to-front order shows green; above, a white one stretched along x.
+  { id: "gaussian-splat", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/gaussian-splat.esscene", ESTELLA_VERIFY_W: "320", ESTELLA_VERIFY_H: "240", ESTELLA_VERIFY_STEPS: "3", ESTELLA_VERIFY_WARM: "1", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.319,\"y\":0.5,\"rgb\":[253,0,0],\"tol\":12},{\"x\":0.701,\"y\":0.5,\"rgb\":[0,253,2],\"tol\":12},{\"x\":0.5,\"y\":0.259,\"rgb\":[253,253,253],\"tol\":12},{\"x\":0.5,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":12}]" } },
   // A Blender groom on a skin: three groups of strands, four meshes in all. Strands are widened to a pixel for the eye only:
   // widened in the shadow map too, they shadowed the skin black.
   { id: "groom-strands", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/groom-strands.esscene", ESTELLA_VERIFY_W: "320", ESTELLA_VERIFY_H: "240", ESTELLA_VERIFY_STEPS: "3", ESTELLA_VERIFY_WARM: "1", ESTELLA_VERIFY_COUNTERS: "{\"render.meshes\":4}" } },

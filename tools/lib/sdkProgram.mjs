@@ -67,6 +67,7 @@ export const ENTRIES = {
     'fx-agx': 'src/postprocess/fxAgx.ts',
     'foliage': 'src/foliage/index.ts',
     'groom': 'src/groom/index.ts',
+    'splat': 'src/splat/index.ts',
     'worldgen': 'src/worldgen/entry.ts',
     'water': 'src/water/index.ts',
     'wgsl': 'src/shaders/wgsl/index.ts',

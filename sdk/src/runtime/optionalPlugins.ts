@@ -23,6 +23,7 @@ import { registerTimelineSupport } from '../timeline/timelineSupport';
 import { registerTerrainSupport } from '../terrain/terrainSupport';
 import { registerFoliageSupport } from '../foliage/foliageSupport';
 import { registerGroomSupport } from '../groom/groomSupport';
+import { registerSplatSupport } from '../splat/splatSupport';
 import { registerWorldGenSupport } from '../worldgen/worldgenSupport';
 import { registerWaterSupport } from '../water/waterSupport';
 import { registerSplineSupport } from '../spline/splineSupport';
@@ -51,6 +52,7 @@ export function installOptionalPlugins(): void {
     registerTerrainSupport();
     registerFoliageSupport();
     registerGroomSupport();
+    registerSplatSupport();
     registerWorldGenSupport();
     registerWaterSupport();
     registerSplineSupport();
