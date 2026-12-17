@@ -4,19 +4,16 @@
  * @file    timelineAudio.ts
  * @brief   Audio clips on a timeline: heard while the playhead is inside them, faded, paused and joined in the middle.
  *
- * @details A sound with a `duration` (see AudioEvent) is a clip, and is not
- *          fired once like a moment: it is a voice kept for as long as the playhead is inside it. Each frame the voices
- *          a player should have are compared with the ones it has. One that should start does, from where the playhead
- *          is in it (so landing in the middle of a line of dialogue plays the rest of it); one whose clip the playhead
- *          has left stops; the rest are faded to where their fade in and out say. A paused timeline pauses its voices,
- *          and a playhead that jumps (a seek, a loop back) starts them again at the new place.
+ *
+ * A sound with a `duration` (see AudioEvent) is a voice kept while the playhead is inside it. Each frame the
+ * voices a player should have are reconciled with the ones it has: a new one starts from the playhead's offset
+ * into it, one the playhead has left stops, and a jump (seek, loop back) restarts them at the new place.
  */
 import { TrackType, type AudioEvent, type TimelineAsset } from './TimelineTypes';
 import type { AudioAPI } from '../audio/Audio';
 import type { AudioHandle } from '../audio/PlatformAudioBackend';
 import type { Entity } from '../types';
 
-/** Whether an audio item is a clip (heard over a span) rather than a moment. */
 export const isAudioClip = (e: AudioEvent): boolean => (e.duration ?? 0) > 0;
 
 /** How loud a clip is at track time `time`, 0 to 1: its fade in from its start, its fade out to its end. */

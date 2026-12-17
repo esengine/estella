@@ -4,16 +4,8 @@
  * @file    dragonbones/DragonBonesController.ts
  * @brief   One loaded DragonBones module, driven from TypeScript.
  *
- * @details Implements SkeletalController — the part that means the same thing as
- *          it does for Spine — and then adds what only DragonBones has, rather
- *          than bending either runtime into the other's vocabulary.
- *
- *          Two additions are worth naming. `getArmatures` exists because a
- *          DragonBones file is a project holding several armatures, so choosing
- *          one is a real step and not a detail. And `fadeIn` is where Spine would
- *          set a mix duration: DragonBones crossfades at the moment of play, so
- *          the fade is an argument to starting an animation, not state on the
- *          skeleton.
+ * Implements SkeletalController, plus what only DragonBones has: a file holds
+ * several armatures (`getArmatures`), and crossfades are per play (`fadeIn`).
  */
 import { forEachMeshBatch, type MeshBatchVisitor } from '../skeletal/meshBatches';
 import type { SkeletalBone, SkeletalBounds, SkeletalController } from '../skeletal/types';
@@ -45,8 +37,7 @@ export class DragonBonesModuleController implements SkeletalController {
 
     /**
      * Parse a skeleton and its atlas together; -1 on failure, with the reason in
-     * {@link getLastError}. Both are copied into the module's heap because the
-     * parsers want a terminated string and the caller's bytes are not one.
+     * {@link getLastError}. Both are copied into the heap as terminated strings.
      */
     loadSkeleton(skeletonData: Uint8Array | string, atlasJson: string): number {
         const skeleton = typeof skeletonData === 'string'
@@ -71,7 +62,7 @@ export class DragonBonesModuleController implements SkeletalController {
         this.api_.unloadSkeleton(handle);
     }
 
-    /** The armatures this file holds — DragonBones-only; a Spine file has one skeleton. */
+    /** The armatures this file holds. */
     getArmatures(handle: number): string[] {
         return parseNames(this.api_.getArmatures(handle));
     }
@@ -81,10 +72,7 @@ export class DragonBonesModuleController implements SkeletalController {
         return this.api_.getAtlasImageName(handle);
     }
 
-    /**
-     * Bind the uploaded page. Safe to call after instances exist — the module
-     * invalidates them, because uploading last is the normal order.
-     */
+    /** Bind the uploaded page. Safe after instances exist: the module invalidates them. */
     setAtlasTexture(handle: number, textureId: number): void {
         this.api_.setAtlasTexture(handle, textureId);
     }
@@ -109,7 +97,7 @@ export class DragonBonesModuleController implements SkeletalController {
         return this.api_.playAnimation(instanceId, animation, loop ? 0 : 1) !== 0;
     }
 
-    /** Crossfade into `animation` over `fadeSeconds` — Spine's mix table, per play. */
+    /** Crossfade into `animation` over `fadeSeconds`. */
     fadeIn(instanceId: number, animation: string, fadeSeconds: number, loop = true): boolean {
         return this.api_.fadeInAnimation(instanceId, animation, fadeSeconds, loop ? 0 : 1) !== 0;
     }
@@ -136,9 +124,8 @@ export class DragonBonesModuleController implements SkeletalController {
     }
 
     /**
-     * The armature's bones as posed now, in the y-up space the geometry is in: name, parent
-     * (-1 for a root), start, the way each points in degrees, and length. Null from a module
-     * built before the call existed. @experimental
+     * The armature's bones as posed now, in the geometry's y-up space: name, parent
+     * (-1 for a root), start, direction in degrees, length. Null from an older module. @experimental
      */
     getBoneTree(instanceId: number): SkeletalBone[] | null {
         const api = this.api_;

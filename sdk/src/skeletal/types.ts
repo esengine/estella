@@ -2,19 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    skeletal/types.ts
- * @brief   What a caller can ask of ANY skeletal runtime the engine hosts.
+ * @brief   What a caller can ask of any skeletal runtime the engine hosts.
  *
- * @details Deliberately the intersection and not the union. Spine mixes through a
- *          from/to table set on the skeleton; DragonBones fades in at the moment
- *          of play. Spine has skins and path constraints; DragonBones has display
- *          lists and several armatures per file. Folding those together would
- *          invent a vocabulary neither runtime speaks, so each keeps its own on
- *          its own controller, and only what genuinely means the same thing in
- *          both is promised here.
- *
- *          What that leaves is the lifecycle, the queries the editor and gameplay
- *          actually reach for, and the render path — which is most of what code
- *          outside the two implementations ever touches.
+ * The intersection of Spine and DragonBones, not the union: features only one
+ * runtime has stay on its own controller.
  */
 import type { MeshBatchVisitor } from './meshBatches';
 
@@ -23,19 +14,13 @@ export interface SkeletalBone {
     name: string;
     /** Index of the parent in the same list; -1 for a root. */
     parent: number;
-    /** Where the bone starts. */
     x: number;
     y: number;
-    /** The way it points. */
     degrees: number;
     length: number;
 }
 
-/**
- * A skeleton's bones as drawn this frame, and how its entity places them: the
- * scale and flips the draw applies, which a point in skeleton space has to as
- * well to land where the artwork is.
- */
+/** A skeleton's bones as drawn this frame, with the scale and flips the draw applies. */
 export interface SkeletalBoneTree {
     bones: SkeletalBone[];
     scale: number;
@@ -62,7 +47,6 @@ export interface SkeletalController {
     /** Advance by `dt` seconds and re-pose. Geometry is read back after this. */
     update(instanceId: number, dt: number): void;
 
-    /** Animation names this instance can play. */
     getAnimations(instanceId: number): string[];
 
     /** Where the posed skeleton currently is, in its own units. */

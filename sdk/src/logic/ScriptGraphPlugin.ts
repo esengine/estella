@@ -4,11 +4,7 @@
  * @file    ScriptGraphPlugin.ts
  * @brief   Ticks ScriptGraphAgents against the shared runtime + registry.
  *
- * Per-entity run state and blackboard live in a closure Map (the `defineBehavior`
- * pattern), so the component stays serializable. The per-frame body is
- * `stepScriptGraphs`, extracted to unit-test against a fake world. Gated to play
- * mode and run in `Update` beside the FSM, which is the schedule slot the other
- * authored-graph interpreters already hold.
+ * Per-entity run state and blackboard live in a closure Map, so the component stays serializable.
  */
 
 import type { App, Plugin } from '../app/app';
@@ -37,7 +33,7 @@ import {
 } from './ScriptGraphRunner';
 import type { ScriptValue } from './types';
 
-/** Per-entity graph runtime: blackboard persists; run rebuilds when the key changes. */
+/** The blackboard persists; the run rebuilds when the key changes. */
 interface AgentState {
     bb: Blackboard;
     run: ScriptRunState | null;
@@ -47,7 +43,7 @@ interface AgentState {
     missing: Set<string>;
 }
 
-/** The slice of `World` the step needs — lets tests inject a fake. */
+/** Lets tests inject a fake world. */
 export interface ScriptGraphWorldView {
     getEntitiesWithComponents(components: readonly AnyComponentDef[]): readonly Entity[];
     get<C extends AnyComponentDef>(entity: Entity, component: C): ComponentData<C>;
@@ -59,7 +55,7 @@ type MutableAiContext = { -readonly [K in keyof AiContext]: AiContext[K] };
 type GraphResolver = (ref: string, entity: Entity) => CompiledScriptGraph | undefined;
 type SpawnSceneResolver = (entity: Entity) => Pick<SceneContext, 'adopt'> | null;
 
-/** Get (creating if needed) an agent's blackboard — lets game code seed data early. */
+/** Creates it if needed, so game code can seed data early. */
 export function agentGraphBlackboard(states: Map<Entity, AgentState>, entity: Entity): Blackboard {
     let st = states.get(entity);
     if (!st) {
@@ -100,10 +96,8 @@ function agentTick(
 }
 
 /**
- * Advance every ScriptGraphAgent one tick, and run `event.destroy` for the ones
- * that left. Presence is diffed against the live query rather than watching for
- * removals, so a graph's teardown fires the frame its entity drops out however
- * it left — the `defineBehavior` lifecycle contract.
+ * Presence is diffed against the live query rather than watching for removals, so `event.destroy` fires the
+ * frame an entity drops out however it left.
  */
 export function stepScriptGraphs(
     world: ScriptGraphWorldView,
@@ -140,9 +134,7 @@ export function stepScriptGraphs(
         }
         const compiled = resolveGraph?.(agent.graph, entity) ?? getScriptGraph(agent.graph);
         st.compiled = compiled ?? null;
-        // A ref nothing has is the loudest thing this system can find: the
-        // entity carries a graph, and NOT running it looks exactly like running
-        // one that does nothing.
+        // Loud: not running a graph looks exactly like running one that does nothing.
         if (!compiled) {
             if (!st.missing.has(agent.graph)) {
                 st.missing.add(agent.graph);
@@ -169,17 +161,13 @@ export function stepScriptGraphs(
     }
 }
 
-/** Every leaf a compiled graph names — one per `call` node. */
 export function* scriptGraphLeaves(compiled: CompiledScriptGraph): Iterable<LeafRef> {
     for (const node of compiled.graph.nodes) {
         if (node.kind === 'call' && node.ref) yield { kind: 'action', name: node.ref };
     }
 }
 
-/**
- * What the script-graph system reaches for: the union over the graphs THIS app
- * has. Read per app, because a schedule is per app.
- */
+/** The union over the graphs this app has; per app, because a schedule is per app. */
 export function scriptGraphTouches(app: App): SystemTouches {
     const builder = new TouchesBuilder().reading(ScriptGraphAgent._name);
     const loaded = [
@@ -191,10 +179,8 @@ export function scriptGraphTouches(app: App): SystemTouches {
 }
 
 /**
- * Keeps the subscribed event types equal to the union the loaded graphs listen
- * for. One handler per TYPE rather than per (entity, type): a graph swapped at
- * runtime then needs no re-subscription, and a bubbled event still reaches an
- * ancestor's graph because it dispatches with `currentTarget` set to it.
+ * One handler per event type rather than per (entity, type): a graph swapped at runtime needs no
+ * re-subscription, and a bubbled event reaches an ancestor's graph through `currentTarget`.
  */
 function createEventBridge(
     events: EntityEventQueue,
@@ -212,11 +198,10 @@ function createEventBridge(
         // A reload can retire the previous prefab recipes between the frame and this event.
         const compiled = tick.resolveGraph?.(st.graphKey);
         if (!compiled) return;
-        // The payload's `other` when it has one — physics names the contact's
-        // partner there, and that is the entity a game reacts to.
+        // Physics names the contact's partner in `other`.
         const data = event.data as { other?: number; payload?: unknown } | undefined;
         const other = Number(data?.other ?? 0);
-        // The fields a node's payload pins read: the event's own, and those of its `payload` (a timeline marker's).
+        // Payload pins read the event's own fields and those of its `payload` (a timeline marker's).
         const inner = data?.payload && typeof data.payload === 'object' ? data.payload as Record<string, unknown> : null;
         const fields = data && typeof data === 'object' ? { ...(data as Record<string, unknown>), ...inner } : undefined;
         fireScriptGraphEvent(compiled, st.run, tick, event.type, event.target as number, other, fields);
@@ -243,7 +228,6 @@ function createEventBridge(
     };
 }
 
-/** Resource for game code to reach an agent's variables and blackboard. */
 export class ScriptGraphs {
     constructor(private states: Map<Entity, AgentState>) {}
 
@@ -251,12 +235,11 @@ export class ScriptGraphs {
         return agentGraphBlackboard(this.states, entity);
     }
 
-    /** A graph variable's value, or null before the instance has started. */
+    /** Null before the instance has started. */
     variable(entity: Entity, name: string): ScriptValue {
         return this.states.get(entity)?.run?.vars.get(name) ?? null;
     }
 
-    /** Write a graph variable — how game code hands a running graph its input. */
     setVariable(entity: Entity, name: string, value: ScriptValue): void {
         this.states.get(entity)?.run?.vars.set(name, value);
     }
@@ -289,8 +272,7 @@ export class ScriptGraphPlugin implements Plugin {
             log.warn('logic', `ScriptGraphAgent on entity ${entity as number}: ${message}`);
         };
 
-        // An event arrives outside the system body, so the context it runs on is
-        // built from the frame's last known commands and delta.
+        // An event arrives outside the system body, so its context uses the frame's last commands and delta.
         const resolveGraph: GraphResolver = (ref, entity) => appRegistryAsset<CompiledScriptGraph>(app, 'scriptgraph', ref, entity);
         const spawnScene: SpawnSceneResolver = entity =>
             sceneForSpawn(app.world, app.hasResource(SceneManager) ? app.getResource(SceneManager) : null, entity);
@@ -310,9 +292,7 @@ export class ScriptGraphPlugin implements Plugin {
                     stepScriptGraphs(w as ScriptGraphWorldView, commands, time.delta, states, resolveGraph, onProblem, input, spawnScene);
                     bridge.sync();
                 },
-                // Asked per analysis, not once: a graph loaded later changes the
-                // answer, and no graph at all means this system touches only the
-                // agent component.
+                // Asked per analysis: a graph loaded later changes the answer.
                 { name: 'ScriptGraphSystem', touches: () => scriptGraphTouches(app) },
             ),
             { runIf: playModeOnly },

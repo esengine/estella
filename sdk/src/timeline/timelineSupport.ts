@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  timelineSupport.ts — what a build that ships timelines tells the core.
+ * @file    timelineSupport.ts
+ * @brief   Registers the timeline plugin and `.estimeline` loader for builds that ship timelines.
  *
- * A call, not a file's side effect — see tilemap/tilemapSupport.ts. The plugin an app installs, and the loader
- * that reads a `.estimeline`: the asset layer no longer constructs it for every package.
+ * A call rather than an import side effect, so a build without timelines does not carry the loader.
  */
 import { addEntryPlugin } from '../runtime/entryPlugins';
 import { addAssetLoader } from '../asset/optionalLoaders';

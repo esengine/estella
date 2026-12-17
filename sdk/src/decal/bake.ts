@@ -4,10 +4,8 @@
  * @file    bake.ts
  * @brief   A projector and the surfaces under it, in: one mesh out.
  *
- * @details The mesh is in the PROJECTOR's own space, so the entity carrying the
- *          decal draws it through the very transform that defined the box — move
- *          the decal and its geometry moves with it, without a rebake, right up
- *          until it leaves the surface it was cut from.
+ * The mesh is in the projector's own space, so moving the decal moves its geometry
+ * without a rebake, until it leaves the surface it was cut from.
  */
 
 import { invertMatrix4 } from '../math/mat4';
@@ -17,21 +15,12 @@ import { clipToProjector, projectorUV, DEFAULT_FACING_COSINE,
 
 /** One surface the projector may print on, in WORLD space. */
 export interface DecalReceiver {
-    /** Three floats per vertex. */
     positions: Float32Array;
-    /** Three floats per vertex, one per position. */
     normals: Float32Array;
-    /** Three indices per triangle. */
     indices: Uint32Array;
 }
 
-/**
- * One mesh, placed, as surfaces a projector can print on.
- *
- * Here and not in each caller because it is the same knowledge the cut needs:
- * which channel is which, and that a transform moves a position one way and a
- * normal the other.
- */
+/** One placed mesh as surfaces a projector can print on, in world space. */
 export function receiverFromMesh(mesh: MeshData, transform: ArrayLike<number>): DecalReceiver | null {
     const pos = mesh.channels.find((c) => c.semantic === MeshChannel.Position);
     const nrm = mesh.channels.find((c) => c.semantic === MeshChannel.Normal);
@@ -40,8 +29,6 @@ export function receiverFromMesh(mesh: MeshData, transform: ArrayLike<number>): 
     const view = new DataView(mesh.vertices.buffer, mesh.vertices.byteOffset, mesh.vertices.byteLength);
     const positions = new Float32Array(mesh.vertexCount * 3);
     const normals = new Float32Array(mesh.vertexCount * 3);
-    // The inverse-transpose a normal takes, for the usual reason: under a
-    // non-uniform scale the position transform tilts a normal off its surface.
     const nm = normalMatrixOf(m);
     for (let v = 0; v < mesh.vertexCount; ++v) {
         const b = v * mesh.vertexStride + pos.offset;
@@ -51,8 +38,7 @@ export function receiverFromMesh(mesh: MeshData, transform: ArrayLike<number>): 
         positions[v * 3] = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
         positions[v * 3 + 1] = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
         positions[v * 3 + 2] = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
-        // Geometry with no normal channel faces the viewer, as a flat surface
-        // does everywhere else here — and then only a head-on projector prints.
+        // No normal channel faces the viewer, so only a head-on projector prints.
         let nx = 0, ny = 0, nz = 1;
         if (nrm && nrm.type === MeshChannelType.Float32) {
             const nb = v * mesh.vertexStride + nrm.offset;
@@ -95,8 +81,7 @@ export interface DecalBakeOptions {
     facing?: number;
 }
 
-/** Position (3f) + normal (3f) + uv (2f), interleaved — what a decal needs and
- *  no more: it is lit like the surface and reads its texture through the box. */
+/** Position (3f) + normal (3f) + uv (2f), interleaved. */
 const STRIDE = 8 * 4;
 
 function mulPoint(m: Float32Array, x: number, y: number, z: number): [number, number, number] {
@@ -108,11 +93,9 @@ function mulPoint(m: Float32Array, x: number, y: number, z: number): [number, nu
 }
 
 /**
- * A world normal into projector space.
- *
- * The TRANSPOSE of the projector's own 3x3, which is the inverse-transpose of
- * the inverse — so the engine's normal matrix, applied when the decal draws,
- * lands it back on the world normal it came from.
+ * A world normal into projector space by the transpose of the projector's 3x3 (the
+ * inverse-transpose of its inverse), so the engine's normal matrix at draw time
+ * lands it back on the world normal.
  */
 function normalIntoProjector(m: Float32Array, x: number, y: number, z: number): [number, number, number] {
     const nx = m[0]! * x + m[1]! * y + m[2]! * z;
@@ -123,19 +106,15 @@ function normalIntoProjector(m: Float32Array, x: number, y: number, z: number): 
 }
 
 /**
- * The decal's geometry, or null when the projector prints on nothing.
- *
- * Null and not an empty mesh: a decal over thin air is a thing to report, and a
- * mesh with no triangles is a draw call that says nothing.
+ * The decal's geometry, or null when the projector prints on nothing: a decal
+ * over thin air is a thing to report, not an empty draw.
  */
 export function bakeDecalMesh(
     receivers: readonly DecalReceiver[],
     projectorWorld: ArrayLike<number>,
     options: DecalBakeOptions = {},
 ): MeshData | null {
-    // Whatever shape the caller's matrix came in: composeTRS — the SDK's own way
-    // to build one — answers a plain array, and handing a matrix over should not
-    // require converting it first.
+    // composeTRS answers a plain array; accept it as is.
     const world = projectorWorld instanceof Float32Array
         ? projectorWorld
         : Float32Array.from(projectorWorld);
@@ -168,9 +147,8 @@ export function bakeDecalMesh(
     let at = 0;
     for (const tri of cut) {
         for (const c of tri) {
-            // Welding is left undone on purpose: a cut edge's two vertices carry
-            // the same position and different normals often enough that merging
-            // by position alone would flatten the shading the receiver had.
+            // Not welded on purpose: vertices sharing a position often carry
+            // different normals, and merging would flatten the receiver's shading.
             floats[at * 8 + 0] = c.p[0];
             floats[at * 8 + 1] = c.p[1];
             floats[at * 8 + 2] = c.p[2];

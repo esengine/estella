@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  groomFormat.ts — a groom on disk: the strands of hair or fur as curves, in groups.
+ * @file    groomFormat.ts
+ * @brief   A groom on disk: hair or fur strands as curves, in groups.
  *
- *        Two files, so that a reimport replaces only what the DCC tool made:
- *
- *        - `.escurves` (binary) is the geometry: per group, the rendered strands and the guide curves, each a run of points with a
- *          radius, and what else the tool wrote (a root UV per curve, a colour per point, a clump id per curve). Written by
- *          tools/blender/export_groom.py.
- *        - `.esgroom` (JSON) names the curves file and holds what is AUTHORED in the engine for each group: its material, its
- *          width, how it narrows to the tip, how much light it lets through, whether it casts shadows. Reimporting the curves
- *          leaves these as they were; a group matches its settings by its index.
- *
- *        Positions are in metres, Y up, in the groom's own space: the loader scales them by the project's world units a metre.
+ * Two files, so a reimport replaces only what the DCC tool made: `.escurves` (binary geometry, written by
+ * tools/blender/export_groom.py) and `.esgroom` (JSON settings authored in the engine, matched to groups by index).
+ * Positions are metres, Y up, in the groom's own space.
  */
 
 import type { GrowRecipe } from './groomGrow';
@@ -56,7 +50,7 @@ export interface GroomCurves { groups: CurveGroup[] }
 
 /** What the engine adds to a group: the Strands panel's settings. */
 export interface GroomGroupSettings {
-    /** The material the strands draw with, relative to the `.esgroom` as its curves are (or from the project's root); empty for the stock Strands material. */
+    /** Relative to the `.esgroom` (or the project root); empty for the stock Strands material. */
     material: string;
     /** On: every strand is `hairWidth` wide. Off: each takes the width its curves carry. */
     overrideWidth: boolean;
@@ -69,14 +63,13 @@ export interface GroomGroupSettings {
     hairShadowDensity: number;
     /** Whether the strands cast shadows (on themselves and on what is under them). */
     castShadows: boolean;
-    /** Draws each strand at least a pixel wide, with its coverage cut to the width it has, so sparse strands do not break into dashes. */
+    /** Draws each strand at least a pixel wide, with coverage cut to its true width, so sparse strands do not break into dashes. */
     stableRasterization: boolean;
 }
 
 /**
- * The groom's cards, its far level of detail: a mesh of hair cards and the material that draws them (both relative to the
- * `.esgroom`, as its curves file is). Where the groom covers less of the view's height than `screenSize` (0..1), the cards draw
- * in place of the strands. Create Hair Cards writes it.
+ * The groom's far level of detail: a hair-card mesh and its material, both relative to the `.esgroom`. The cards
+ * replace the strands where the groom covers less of the view's height than `screenSize` (0..1).
  */
 export interface GroomCardsLod {
     mesh: string;
@@ -170,7 +163,7 @@ export function parseGroomDocument(text: string): GroomDocument {
     };
 }
 
-/** The settings of every group the curves have: what the document says for the ones it names, the defaults for the rest. */
+/** Settings for every group the curves have, defaults for those the document does not name. */
 export function settingsForGroups(doc: GroomDocument, groupCount: number): GroomGroupSettings[] {
     const out: GroomGroupSettings[] = [];
     for (let i = 0; i < groupCount; i++) out.push(doc.groups[i] ?? groupSettings(undefined));
@@ -187,7 +180,7 @@ class Reader {
     /** A copy, so an array starts where it must whatever the file's own alignment. */
     take(n: number): Uint8Array {
         this.need(n);
-        // Copied into a buffer of its own: a Node Buffer's slice is a view of a shared pool, whose `.buffer` is not these bytes.
+        // A Node Buffer's slice views a shared pool, whose `.buffer` is not these bytes.
         const out = new Uint8Array(n);
         out.set(this.bytes.subarray(this.at, this.at + n));
         this.at += n;

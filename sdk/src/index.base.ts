@@ -12,9 +12,8 @@
 export * from './core';
 export * from './runtime/webAppFactory';
 
-// The component schema this bundle was generated from, so an embedding host
-// can compare it against the wasm it loads (desktop EngineGuard). The fatal
-// check is still the runtime bridge handshake's.
+// For an embedding host to compare against the wasm it loads; the fatal check is
+// the runtime bridge handshake's.
 export { ABI_LAYOUT_HASH } from './ecs/component.generated';
 
 // Immersive VR on the web (WebXR): a headset browser, or a desktop one with a headset. Web only: a mini-game or a device has

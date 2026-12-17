@@ -27,14 +27,11 @@ export type {
     SpineDeferralBlocker, SpinePoseTotals, SpineResidencyFacts, SpineDiagnosticRuntime,
     SpinePreviewInstance,
 } from './spineSceneDiagnostics';
-// Shared spine scene loader — the editor loads spine entities through the same
-// single implementation the builder runtime uses (see ./loadSpineScene).
+// The editor and the runtime load spine entities through this one implementation.
 export { loadSpineSceneEntities, loadSpineAssets, applySpineEntities, spineEntityProps } from './loadSpineScene';
 export type { RuntimeAssetSource } from '../runtime/runtimeAssets';
 
-// Importing this subpath INSTALLS Spine: the core runtime names no optional
-// subsystem, so this is what puts it back, and a build that never imports it
-// ships none of the code below.
+// Importing this subpath installs Spine; a build that never imports it ships none of it.
 import { registerSpineSupport } from './spineSupport';
 
 registerSpineSupport();

@@ -5,17 +5,8 @@
  * @brief   The engine's own census probes — one place that knows which of the
  *          engine's counters obey a conservation law and which are caches.
  *
- * @details Installed by a CALL, never by a bare side-effect import. The first
- *          version registered at module load and a bundler removed the module
- *          whole: `takeCensus` shipped in dist with zero probes, answering every
- *          question with an empty snapshot — an instrument that cannot fail
- *          because it cannot measure. Nothing here runs until a census is taken.
- *
- *          Every probe returns `undefined` rather than zeros when its subsystem
- *          is absent. The distinction matters more than it looks: a census that
- *          reported `render.gl.textures = 0` because the renderer was not up
- *          would show a texture leak as a clean fall to zero, which is the exact
- *          shape of the bug it exists to catch.
+ * Installed by a call, never a side-effect import, which the bundler would drop. A probe returns `undefined`
+ * rather than zeros when its subsystem is absent: zeros would show a leak as a clean fall to zero.
  */
 import { registerCensusProbe, counter } from './censusRegistry';
 import type { CensusContext, CensusEntry, CensusTier } from './censusTypes';
@@ -34,19 +25,14 @@ function moduleOf(ctx: CensusContext): ESEngineModule | null {
 }
 
 /**
- * Subsystems are reached by resource NAME, not by importing their tokens.
- * Importing them would put every plugin the census can see into the import graph
- * of the census itself — a game that only wants an entity count would pull in
- * Box2D — and would make this module a cycle for anything registering a probe.
+ * By resource name, not token: importing tokens would pull every plugin (Box2D included) into the census's
+ * import graph and make a cycle for anything registering a probe.
  */
 function resource<T>(ctx: CensusContext, name: string): T | undefined {
     return ctx.app?.getResourceByName(name) as T | undefined;
 }
 
-/**
- * Register the engine's own probes. Idempotent (probes are keyed by id), so a
- * second call replaces rather than doubles.
- */
+/** Idempotent: probes are keyed by id. */
 export function installBuiltinCensusProbes(): void {
     // =============================================================================
     // ECS
@@ -67,9 +53,8 @@ export function installBuiltinCensusProbes(): void {
                 counter('ecs.despawnCallbacks', s.despawnCallbacks, 'conserved'),
                 counter('ecs.changeRows.added', s.changes.addedRows, 'conserved'),
                 counter('ecs.changeRows.changed', s.changes.changedRows, 'conserved'),
-                // Held for registered history readers and pruned to their lowest
-                // claim, so it is legitimately non-zero mid-frame and must still
-                // not climb from cycle to cycle.
+                // Held for history readers and pruned to their lowest claim: non-zero mid-frame, but must not
+                // climb from cycle to cycle.
                 counter('ecs.changeRows.removed', s.changes.removedRows, 'bounded'),
                 counter('ecs.nameKeys', s.names.names, 'bounded'),
                 counter('ecs.scriptStorages', s.scripts.storages, 'bounded'),
@@ -95,7 +80,7 @@ export function installBuiltinCensusProbes(): void {
     });
 
     // =============================================================================
-    // Renderer — GPU objects and the resource manager's view of them
+    // Renderer
     // =============================================================================
 
     registerCensusProbe({
@@ -150,14 +135,12 @@ export function installBuiltinCensusProbes(): void {
             const s = assets.sizes();
             return [
                 counter('asset.refCounts', s.refCounts, 'conserved'),
-                // Keys, above; REFERENCES, here. A key whose count runs away is
-                // still one key, so the first counter alone cannot see it.
+                // References, not keys: a key whose count runs away is still one key.
                 counter('asset.refRows', s.refRows, 'conserved'),
                 counter('asset.handlePaths', s.handlePaths, 'conserved'),
                 counter('asset.trackedRefRows', s.trackedRefRows, 'conserved'),
                 counter('asset.invalidateListeners', s.invalidateListeners, 'conserved'),
-                // Zero at rest. A load still pending between cycles is holding its
-                // promise, its callbacks and everything they closed over.
+                // Zero at rest: a load pending between cycles holds its callbacks and all they closed over.
                 counter('asset.pendingLoads', s.pendingLoads, 'conserved'),
                 counter('asset.textureCached', s.textureCached, 'bounded'),
                 counter('asset.genericCached', s.genericCached, 'bounded'),
@@ -182,8 +165,6 @@ export function installBuiltinCensusProbes(): void {
         id: 'physics',
         read(ctx) {
             const m = resource<{ module: PhysicsCensusModule | null }>(ctx, 'Physics2DRuntime')?.module;
-            // Absent until the side module resolves, and absent forever in a game
-            // with no physics — both are "no counters", never "no bodies".
             if (!m?._physics_getBodyCount) return undefined;
             return [
                 counter('physics.bodies', m._physics_getBodyCount(), 'conserved'),
@@ -209,13 +190,11 @@ export function installBuiltinCensusProbes(): void {
         read(ctx) {
             const out: CensusEntry[] = [];
 
-            // Judged only where a collection can be forced first (see collectGarbage),
-            // and even then loosely — on a clean workload this wanders without scaling
-            // with the work done. The exact C++ signal below is what catches a leak.
+            // Judged only where a collection can be forced first, and loosely: the exact malloc counter below is
+            // what catches a leak.
             const jsTier: CensusTier = typeof (globalThis as { gc?: unknown }).gc === 'function' ? 'trend' : 'info';
 
-            // Chromium only, and behind a flag in some builds. Node answers through
-            // process.memoryUsage instead; neither exists everywhere, hence the pair.
+            // performance.memory is Chromium only; Node answers through process.memoryUsage.
             const mem = (performance as unknown as { memory?: ChromiumMemory }).memory;
             if (mem && typeof mem.usedJSHeapSize === 'number') {
                 out.push(counter('js.heapUsed', mem.usedJSHeapSize, jsTier, 'bytes'));
@@ -233,16 +212,13 @@ export function installBuiltinCensusProbes(): void {
             const module = moduleOf(ctx);
             const heap = (module as { HEAPU8?: Uint8Array } | null)?.HEAPU8;
             if (heap) {
-                // RESERVED, not used: emscripten's heap only ever grows, so this rises
-                // in steps and never falls. It is `bounded` because a step that keeps
-                // repeating is the leak — the plateau itself is normal.
+                // Reserved, not used: emscripten's heap only grows. A step that keeps repeating is the leak.
                 out.push(counter('wasm.heapReserved', heap.length, 'bounded', 'bytes'));
             }
             const mallocBytes = module?.es_getMallocBytes?.();
             if (typeof mallocBytes === 'number') {
-                // Exact, and it falls when memory is returned — so unlike either heap
-                // number this needs no statistics and no allowance. Bounded rather
-                // than conserved only because allocator free-lists legitimately settle.
+                // Exact, and it falls when memory is returned. Bounded rather than conserved only because
+                // allocator free-lists legitimately settle.
                 out.push(counter('wasm.mallocBytes', mallocBytes, 'bounded', 'bytes'));
             }
 

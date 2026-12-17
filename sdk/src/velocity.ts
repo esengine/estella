@@ -49,9 +49,8 @@ export const velocitySystem = defineSystem(
 
             const ang = velocity.angular;
             if (ang.x !== 0 || ang.y !== 0 || ang.z !== 0) {
-                // Exponential map: rotate by |ω|·dt around ω̂ in the world frame —
-                // exact for constant angular velocity at any step size (no drift
-                // to renormalize away).
+                // Exponential map around ω̂ in the world frame: exact for constant
+                // angular velocity at any step size.
                 const q = transform.rotation;
                 const mag = Math.hypot(ang.x, ang.y, ang.z);
                 const half = mag * dt * 0.5;
@@ -68,9 +67,8 @@ export const velocitySystem = defineSystem(
     },
     {
         name: 'VelocitySystem',
-        // The World is here for one question — is this entity a dynamic physics
-        // body — and the bodies cannot be named as query filters because their
-        // physics modules may never have registered them.
+        // Read through the World, not query filters: their physics modules may
+        // never have registered them.
         touches: { reads: ['RigidBody2D', 'RigidBody3D'] },
     }
 );

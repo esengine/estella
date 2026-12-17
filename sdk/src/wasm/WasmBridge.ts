@@ -4,30 +4,10 @@
  * @file    WasmBridge.ts
  * @brief   Single base class for every SDK→WASM subsystem bridge.
  *
- * @details The SDK historically reached into the WASM module five different
- *          ways (a class wrapper for ECS, six global-singleton init/shutdown
- *          modules, and per-subsystem typed interfaces for physics/spine/
- *          tilemap/timeline). Each reinvented its own loader, ready state,
- *          missing-binding policy, and — critically — its own error handling,
- *          so only the ECS bridge ({@link ./ecs/BuiltinBridge}) honoured the
- *          terminal-abort guard. physics/spine/timeline called straight into a
- *          possibly-dead module.
- *
- *          `WasmBridge` is the single channel. A subsystem connects its module
- *          here once; the base installs the abort guard (see moduleHealth.ts)
- *          and hands back a guarded view of the module in which EVERY function
- *          call short-circuits with {@link WasmModuleAborted} after an abort
- *          instead of touching a corpse. Existing call sites are unchanged:
- *          `bridge.module` has the same type as the raw module, so the guard is
- *          transparent.
- *
- *          The guarded view passes through, unguarded:
- *            - non-function properties (HEAP* views, constants) — read live so
- *              they stay valid across ALLOW_MEMORY_GROWTH heap replacement;
- *            - `_malloc`/`_free` — allocator infrastructure that
- *              {@link ./wasmScratch withScratch} must still be able to call in
- *              its `finally` after an abort, so re-guarding them would mask the
- *              original error.
+ * `bridge.module` is a guarded view with the raw module's type: every function
+ * call throws {@link WasmModuleAborted} after an abort. Non-function properties
+ * (read live across heap growth) and `_malloc`/`_free` (which `withScratch` calls
+ * in its `finally` after an abort) pass through unguarded.
  */
 
 import {
@@ -43,16 +23,10 @@ function isAllocatorProp(prop: PropertyKey): boolean {
 }
 
 /**
- * Base class for a subsystem's bridge to its WASM module.
+ * Base class for a subsystem's bridge to its WASM module. Subclasses only
+ * declare a {@link label} for diagnostics.
  *
  * @typeParam M - the module's call-surface type (e.g. `PhysicsWasmModule`).
- *
- * Subclasses only declare a {@link label} for diagnostics:
- * ```ts
- * export class PhysicsBridge extends WasmBridge<PhysicsWasmModule> {
- *     protected readonly label = 'physics';
- * }
- * ```
  */
 export abstract class WasmBridge<M extends object> {
     /** Short subsystem name used in {@link WasmModuleAborted} diagnostics. */
@@ -62,10 +36,8 @@ export abstract class WasmBridge<M extends object> {
     private guarded_: M | null = null;
 
     /**
-     * Bind this bridge to a freshly-loaded module. Installs the terminal-abort
-     * guard and builds the guarded view. Calling again rebinds to a new module.
+     * Bind to a freshly loaded module; calling again rebinds.
      *
-     * @param module        the module call surface used by `bridge.module`.
      * @param healthModule   the abort-authoritative module; defaults to `module`.
      */
     connect(module: M, healthModule: object = module): void {
@@ -74,24 +46,17 @@ export abstract class WasmBridge<M extends object> {
         this.guarded_ = this.makeGuarded_(module, healthModule);
     }
 
-    /** Unbind. Subsequent `module` access throws until reconnected. */
+    /** Subsequent `module` access throws until reconnected. */
     disconnect(): void {
         this.raw_ = null;
         this.guarded_ = null;
     }
 
-    /** True once {@link connect} has run and before {@link disconnect}. */
     get connected(): boolean {
         return this.raw_ !== null;
     }
 
-    /**
-     * The guarded module. Every function call is gated through the abort guard;
-     * HEAP views, constants, and `_malloc`/`_free` pass through to the live
-     * module. Same static type as the raw module, so call sites are unchanged.
-     *
-     * @throws if the bridge is not connected.
-     */
+    /** @throws if the bridge is not connected. */
     get module(): M {
         if (!this.guarded_) {
             throw new Error(`${this.label} bridge is not connected to a WASM module`);
@@ -99,20 +64,14 @@ export abstract class WasmBridge<M extends object> {
         return this.guarded_;
     }
 
-    /**
-     * The unguarded module, or null if not connected. Prefer {@link module};
-     * reach for `raw` only when the guard is provably unwanted (it almost never
-     * is — `_malloc`/`_free` and HEAP views already pass through `module`).
-     */
+    /** The unguarded module, or null. Prefer {@link module}: allocator and HEAP views already pass through it. */
     get raw(): M | null {
         return this.raw_;
     }
 
     private makeGuarded_(module: M, health: object): M {
         const label = this.label;
-        // One wrapper per accessed function, built lazily and reused, so the
-        // steady-state cost is a proxy get + Map lookup rather than a fresh
-        // closure per call.
+        // Wrappers are cached so a call costs a proxy get and a Map lookup, not a closure.
         const wrappers = new Map<PropertyKey, (...args: unknown[]) => unknown>();
 
         return new Proxy(module, {
@@ -128,14 +87,11 @@ export abstract class WasmBridge<M extends object> {
                     const fn = value as (...args: unknown[]) => unknown;
                     const op = `${label}.${typeof prop === 'string' ? prop : String(prop)}`;
                     wrapped = (...args: unknown[]): unknown => {
-                        // Pre-check: never enter a dead module.
                         throwIfModuleAborted(health, op);
                         try {
                             return fn.apply(target, args);
                         } catch (err) {
-                            // If THIS call aborted the module, surface it as the
-                            // terminal error rather than letting the corpse's
-                            // return value (undefined memory) propagate.
+                            // This call aborted the module: throw rather than return undefined memory.
                             if (isModuleAborted(health)) {
                                 throw new WasmModuleAborted(op, undefined, err);
                             }

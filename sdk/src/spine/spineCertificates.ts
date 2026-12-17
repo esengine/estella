@@ -4,27 +4,17 @@
  * @file    spineCertificates.ts
  * @brief   Where a promise about a spine asset's extent comes from.
  *
- * @details A certified envelope is a statement somebody made about an asset, so
- *          it belongs to the asset and not to a generation of its bytes: a hot
- *          reload replaces what the skeleton does, not what was promised about
- *          it. And it is about the PAIR — an atlas decides how its regions were
- *          trimmed and so what geometry the attachments end up with — which is
- *          why nothing here answers about a skeleton alone.
- *
- *          It is a READ, not a table. This was a mutable projection somebody had
- *          to remember to fill, and the thing that went wrong with it is the
- *          only thing that can: nobody filled it, in any realm, ever. So the
- *          question now goes straight to the authority a realm already ships —
- *          the manifest the cook wrote from the `.meta` — and there is no moment
- *          at which the projection can be out of date with it, because there is
- *          no projection.
+ * A certified envelope belongs to the asset, not a generation of its bytes, and
+ * to the skeleton+atlas pair, since atlas trimming shapes the geometry. It is
+ * read straight from the manifest the cook wrote from `.meta`, so no copy of it
+ * can go stale.
  */
 import type { SpineCullingEnvelope } from './spineBounds';
 import { certifyBounds } from './spineBounds';
 
 /** What a runtime asks when it is about to make a residency. */
 export interface SpineCertificateSource {
-    /** The promise recorded for this PAIR, or unknown where there is none. */
+    /** The promise recorded for this pair, or unknown where there is none. */
     envelopeFor(skeleton: string, atlas: string): SpineCullingEnvelope;
 }
 
@@ -35,11 +25,9 @@ export interface SpineCullingProvider {
 }
 
 /**
- * The promises a realm ships, read from the source that serves its assets.
- *
- * A realm whose source answers nothing certifies nothing — which is what makes
- * an unconfigured project behave exactly as it did, and what makes an editor
- * preview (not a product runtime) simply not defer.
+ * The promises a realm ships, read from the source that serves its assets. A
+ * source that answers nothing certifies nothing, so unconfigured projects and
+ * editor previews never defer.
  */
 export function spineCertificatesFrom(source: SpineCullingProvider): SpineCertificateSource {
     const read = source.spineCulling?.bind(source);

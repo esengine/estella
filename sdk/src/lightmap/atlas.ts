@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    atlas.ts
- * @brief   Which texel of the atlas is which point of the world.
+ * @brief   Which atlas texel is which world point.
  *
- * Every object gets a patch sized by the surface it actually has, so one
- * world-to-texel ratio holds across the whole bake — the same rule the unwrap
- * follows inside one mesh, applied between them.
+ * Each object's patch is sized by its surface area, so one world-to-texel ratio
+ * holds across the whole bake.
  */
 
 import { MeshChannel, MeshChannelType, type MeshData, type MeshChannelDesc } from '../asset/meshFormat';
@@ -17,18 +16,15 @@ export interface BakeSurface {
     mesh: MeshData;
     /** Column-major 4x4, as `glm` and the engine write one. */
     transform: ArrayLike<number>;
-    /** What fraction of each channel the surface reflects. Drives the bounce;
-     *  a surface that reflects nothing still receives light. */
+    /** Reflected fraction per channel; drives the bounce. */
     albedo?: readonly [number, number, number];
-    /** What to call it when a bake has something to say about it. */
+    /** Name used in bake messages. */
     label?: string;
-    /** True when its draw adds the lamps itself (a lit renderer): its patch then
-     *  holds only what arrives indirectly, or the lamps would land twice. */
+    /** Its draw adds lamps itself, so its patch holds only indirect light. */
     realtimeDirect?: boolean;
     /** Drawn with both faces: a ray arriving at its back finds it lit, not black. */
     twoSided?: boolean;
-    /** Share of its area that is there — for a cutout, the texels past its cutoff.
-     *  Rays pass the rest, so foliage shades what is under it without walling it in. */
+    /** Opaque share of a cutout's area; rays pass the rest. */
     coverage?: number;
 }
 
@@ -78,9 +74,8 @@ function transformPoint(m: ArrayLike<number>, x: number, y: number, z: number, o
     out[at + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
 }
 
-/** Direction under the same transform, without its translation. Not the inverse
- *  transpose: a bake takes objects as placed, and a non-uniform scale on baked
- *  geometry is a modelling choice this does not try to rescue. */
+/** Direction under the transform without translation; not the inverse transpose,
+ *  so non-uniform scale is not corrected. */
 function transformDir(m: ArrayLike<number>, x: number, y: number, z: number, out: Float32Array, at: number): void {
     const nx = m[0] * x + m[4] * y + m[8] * z;
     const ny = m[1] * x + m[5] * y + m[9] * z;
@@ -112,42 +107,30 @@ function areasOf(surface: BakeSurface): { world: number; uv: number } {
 }
 
 /**
- * Below this share of its unit square, a lightmap UV set is too sparse to bake
- * into: a patch holds the whole square, so ORCA Bistro's road, 3533 m² in 0.5%
- * of it, asked for more atlas than the rest of the town together.
+ * Below this share of its unit square a lightmap UV set is too sparse: a patch
+ * holds the whole square, so a road using 0.5% of it asked for more atlas than a town.
  */
 export const SPARSE_LIGHTMAP_UV = 0.05;
 
-/**
- * Above this many layers of a lightmap UV set lying on itself, parts of the mesh
- * would share texels and so share light: a curb laid over its own UVs eighty
- * times over took whatever its first triangle saw, underside included.
- */
+/** Above this many self-overlapping layers of a lightmap UV set, parts of the mesh share texels and light. */
 export const OVERLAPPING_LIGHTMAP_UV = 1.1;
 
-/**
- * The patch each surface asks for, and how much of its lightmap UV square its
- * triangles cover: a patch holds the whole square, so a sparse layout pays for
- * the empty rest.
- */
+/** The patch each surface asks for, and how much of its lightmap UV square its triangles cover. */
 export function atlasDemand(surfaces: readonly BakeSurface[], size: number,
                             texelsPerUnit: number): { side: number; uvCoverage: number }[] {
     return surfaces.map((s) => {
         const { world, uv } = areasOf(s);
         if (world <= 0 || uv <= 0) return { side: 1, uvCoverage: uv };
-        // The unwrap kept one ratio inside the mesh; this is what that ratio is,
-        // and it says how many texels a patch needs to hit the density asked for.
+        // The mesh's world-to-UV ratio sets the patch side for the asked density.
         const side = texelsPerUnit / Math.sqrt(uv / world);
         return { side: Math.max(2, Math.min(size, Math.ceil(side))), uvCoverage: uv };
     });
 }
 
 /**
- * Gives every surface a patch of an `size`-by-`size` atlas at `texelsPerUnit`.
- *
- * Returns null when they do not fit — the caller's signal to ask for a bigger
- * atlas or a coarser density, which is a decision an author makes rather than
- * one a packer should make quietly by shrinking someone.
+ * Gives every surface a patch of a `size`-by-`size` atlas at `texelsPerUnit`.
+ * Null when they do not fit: the author decides atlas size or density, the packer
+ * never shrinks a surface quietly.
  */
 export function layoutAtlas(surfaces: readonly BakeSurface[], size: number,
                             texelsPerUnit: number): SurfacePatch[] | null {
@@ -164,11 +147,8 @@ export function layoutAtlas(surfaces: readonly BakeSurface[], size: number,
 }
 
 /**
- * The world point and normal behind every texel the surfaces cover.
- *
- * A texel centred outside every triangle is not in the field: solving it would
- * pay for the gaps between charts. What keeps a bilinear tap off those gaps is
- * the dilate afterwards, not a lumel invented here.
+ * The world point and normal behind every covered texel. Texels centred outside
+ * every triangle are skipped; the later dilate covers chart gaps.
  */
 export function rasterizeLumels(surfaces: readonly BakeSurface[],
                                 patches: readonly SurfacePatch[], size: number): LumelField {
@@ -215,7 +195,6 @@ export function rasterizeLumels(surfaces: readonly BakeSurface[],
                 }
             }
 
-            // Into the patch's own texels, then into the atlas.
             const ax: number[] = [], ay: number[] = [];
             for (let k = 0; k < 3; k++) {
                 const u = patch.rotated ? t[k * 2 + 1] : t[k * 2];

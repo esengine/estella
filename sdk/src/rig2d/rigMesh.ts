@@ -4,9 +4,8 @@
  * @file    rigMesh.ts
  * @brief   From an image to a mesh that bends: cutting it into parts, covering a part, deciding what each vertex follows.
  *
- * @details A part is covered by a grid of cells, keeping those with something drawn in them. An outline hugging the picture saves
- *          triangles but bends badly: long thin triangles fold where a limb turns, and the even cells are what make a bend smooth.
- *          The empty corners of a kept cell are transparent, so the grid's stairs are never seen.
+ * A part is covered by a grid of cells rather than a tight outline: long thin outline triangles fold where a limb
+ * turns, even cells bend smoothly. Empty corners of kept cells are transparent, so the stairs are never seen.
  */
 import { RIG_MAX_INFLUENCES, rigBoneWorlds, type RigPart, type RigSource } from './rigSource';
 
@@ -23,8 +22,7 @@ export function rigImageFromRGBA(width: number, height: number, rgba: ArrayLike<
 }
 
 /**
- * The separate pictures in an image, each what is joined by drawn pixels, largest first. What a sheet of a character's limbs is
- * cut into. Specks under `minArea` pixels are left out.
+ * The separate pictures in an image (connected drawn pixels), largest first. Specks under `minArea` pixels are left out.
  * @experimental
  */
 export function findRigParts(image: RigImage, opts: { threshold?: number; minArea?: number } = {}): { x: number; y: number; w: number; h: number }[] {
@@ -105,8 +103,8 @@ function normalized(pairs: [number, number][]): number[] {
 }
 
 /**
- * Binds a part's vertices by how near each is to each bone. A good start and not the end: nearness cannot tell an arm from the
- * torso it hangs beside, which is what `bones` (only these may be followed) and painting are for. `falloff` is how sharply a bone's reach ends.
+ * Binds a part's vertices by nearness to each bone. Nearness cannot tell an arm from the torso beside it; restrict with
+ * `bones` or paint. `falloff` is how sharply a bone's reach ends.
  * @experimental
  */
 export function autoWeightPart(rig: RigSource, part: RigPart, opts: { bones?: readonly number[]; falloff?: number } = {}): void {

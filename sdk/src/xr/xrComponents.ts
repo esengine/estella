@@ -4,15 +4,8 @@
  * @file    xrComponents.ts
  * @brief   Entities a headset moves: one that follows a controller (to hold a hand, a sword, a ray), one that follows the head.
  *
- * @details While a headset presents, an entity with {@link XRController} is placed where that controller is each frame, and
- *          one with {@link XRHead} where the player's head is, both in the world: the session's pose (metres, relative to
- *          where it began) through the rig, the camera the eyes are drawn from, exactly as the eyes are placed. A child of
- *          another entity is given the local pose that puts it there. Outside a headset, and while a controller is not
- *          tracked, the entity stays where it was left, so a scene authored with a hand at the camera's side looks right in
- *          the editor and on a flat screen.
- *
- *          The pose is set after the game's Update has moved the rig (PostUpdate), so a hand does not trail the player by a
- *          frame while they walk.
+ * Untracked or outside a headset, the entity stays where authored. The pose is set in PostUpdate, after the rig moved,
+ * so a hand does not trail the player by a frame.
  */
 import type { App } from '../app/app';
 import { defineComponent, defineTag, Transform } from '../ecs/component';

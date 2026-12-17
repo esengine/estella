@@ -4,10 +4,9 @@
  * @file    rigSource.ts
  * @brief   `.esrig`: a 2D character as it is authored. Parts cut from an image, the bones under them, what each vertex follows.
  *
- * @details The file a person edits; the `.esmesh` baked from it is what a scene draws, so a built game carries no rig code unless
- *          it uses constraints. Bones in a scene are ordinary entities, which is what lets clips, the animator and masks reach them.
- *          Rig space is world units, y up. Part vertices stay in image pixels, y down, so a part keeps its shape when it is moved.
- *          A parent always comes before its children in `bones`: every walk over them relies on it.
+ * A scene draws the `.esmesh` baked from it, so a built game carries no rig code unless it uses constraints. Rig space is
+ * world units, y up; part vertices stay in image pixels, y down. A parent always precedes its children in `bones`:
+ * every walk over them relies on it.
  */
 
 export const RIG_SOURCE_VERSION = 1;
@@ -28,8 +27,8 @@ export interface RigBone {
     /** How far it reaches along its own +x. Draws the bone, aims an IK chain, and shapes automatic weights. */
     length: number;
     /**
-     * What the prefab names this bone's entity by, so what a scene adds to it stays on it when bones are reordered, removed or reparented.
-     * Missing on a rig saved before there were ids, which is read as `b<index>`, the name those prefabs used. See {@link ensureRigBoneIds}.
+     * The prefab name of this bone's entity, stable across reorder, removal and reparenting.
+     * Missing means `b<index>`. See {@link ensureRigBoneIds}.
      */
     id?: string;
 }
@@ -144,7 +143,7 @@ export function serializeRig(rig: RigSource): string {
 
 const ID_PATTERN = /^b(\d+)$/;
 
-/** The id the prefab names bone `index`'s entity by. A bone with none is named by its index, which is what every rig saved before ids had. @experimental */
+/** The id the prefab names bone `index`'s entity by; a bone with none is named by its index. @experimental */
 export function rigBoneId(bones: readonly RigBone[], index: number): string {
     return bones[index]?.id ?? `b${index}`;
 }
@@ -155,7 +154,7 @@ export function rigBoneId(bones: readonly RigBone[], index: number): string {
  * @experimental
  */
 export function ensureRigBoneIds(rig: RigSource): void {
-    // A rig with no ids yet is one saved before them: its bones keep the names its prefab already gave their entities.
+    // Bones without ids keep the index names their prefab entities already have.
     if (rig.bones.every(b => !b.id)) {
         rig.bones.forEach((b, i) => {
             b.id = `b${i}`;

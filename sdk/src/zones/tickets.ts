@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    tickets.ts
- * @brief   One-use passes from one zone to another. The zone a player leaves
- *          writes a ticket naming the player, the zone they may enter and
- *          whatever the arrival needs (a spawn point, a portal id); the client
- *          shows it to that zone, which redeems it — once, before it expires.
- *          The ticket id is random and long, so knowing the scheme does not
- *          let a client make one up.
+ * @brief   One-use passes from one zone to another, redeemed once before expiry.
+ *
+ * The id is long and random, so knowing the scheme does not let a client forge one.
  */
 import { PersistConflict, type PersistStore } from '../persist/store';
 
@@ -18,7 +15,7 @@ export interface TransferTicket<A = unknown> {
     fromZone: string;
     /** What the arriving zone needs to place the player: the game's. */
     arrival: A;
-    /** Epoch ms after which it is refused. */
+    /** Epoch ms. */
     expires: number;
 }
 
@@ -31,7 +28,6 @@ export interface TransferTicketsOptions {
     now?: () => number;
 }
 
-/** Why a ticket was refused. */
 export class TicketRefused extends Error {
     constructor(message: string) {
         super(message);

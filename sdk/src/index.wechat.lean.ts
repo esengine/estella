@@ -5,12 +5,8 @@
  * @brief   ESEngine SDK - WeChat MiniGame entry with no optional subsystems
  *
  * Same engine as index.wechat, minus Spine, DragonBones, physics, 3D physics and
- * video — 259KB of a bundle, measured, in a project using none of them. A
- * package built on this imports the subpaths its own content needs
- * (`esengine/spine`, `esengine/physics`, …), which is what installs them.
- *
- * A scene that needs one nobody imported loads without it and says so, rather
- * than failing: what a lean build IS, is a build that ships less.
+ * video. A package built on this imports the subpaths its content needs, which
+ * installs them; a scene needing one nobody imported loads without it and says so.
  */
 import { installWeChatEntry } from './runtime/wechatEntry';
 

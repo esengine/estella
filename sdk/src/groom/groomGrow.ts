@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  groomGrow.ts — a groom grown from parameters: hair made in the engine rather than brought in from a DCC tool.
+ * @file    groomGrow.ts
+ * @brief   A groom grown in the engine from a `grow` recipe in place of a curves file.
  *
- *        A `.esgroom` that has `grow` in place of `curves` is a recipe. Each of its groups is grown the way a hair tool's node chain does it:
- *
- *          1. Roots are scattered on the scalp, an ellipsoid, above a hairline that runs from the forehead past the ears to the nape.
- *          2. Guides: a few hundred strands are walked from their roots, combed away from the part (or along `comb`), lifted off the scalp
- *             by `lift`, bent down by gravity over `stiffness` metres, and kept off the head and the `collide` ellipsoids (shoulders, back).
- *             A strand from higher on the head lies further out (`volume`), so the crown's hair falls over the nape's.
- *          3. Strands: every rendered strand follows the guides nearest its root, combed the same way (never across the part).
- *          4. Clump: a strand draws toward its nearest guide toward the tip, so hair hangs in locks rather than as a sheet.
- *          5. Wave, frizz and flyaways shape each strand; `cut` trims at a height and `lengthJitter` staggers the ends.
- *
- *        Deterministic: the same recipe and seed grow the same hair on every device. Positions are in metres, Y up, as a curves file's.
+ * Per group: roots on an ellipsoid scalp above the hairline, guides walked under comb, lift and gravity, strands
+ * interpolated from guides on the same side of the part, then clumped and shaped. Deterministic for a recipe and
+ * seed on every device. Positions are metres, Y up.
  */
 import type { CurveGroup, CurveSet, GroomCurves } from './groomFormat';
 import { add, dot, length as len, normalizeOr, scale, sub } from '../math/tuple3';
@@ -31,10 +24,7 @@ export interface GrowEllipsoid {
 
 /** The scalp the roots grow from, and where on it hair grows. */
 export interface GrowScalp extends GrowEllipsoid {
-    /**
-     * The hairline, as the elevation it sits at (degrees above the scalp's middle, negative below) at the forehead, over the ears and at the
-     * nape; between them it runs smoothly. Hair grows above it.
-     */
+    /** Hairline elevation in degrees above the scalp's middle at the forehead, ears and nape; smooth between. */
     hairline?: { front?: number; side?: number; back?: number };
 }
 
@@ -53,9 +43,8 @@ export interface GrowGroup {
     /** How much shorter a strand may be at random: 0.2 has them end anywhere between 80% and 100% of `length`. */
     lengthJitter?: number;
     /**
-     * Where the hair is parted: from the hairline at `azimuth` degrees (0 the middle of the forehead, positive toward +x) back over the top to
-     * the crown at `crown` degrees of elevation on the back of the head (90 the very top). Hair is combed away from the part. Absent: no part,
-     * every strand combed toward `comb`.
+     * The part, from the hairline at `azimuth` degrees (0 mid-forehead, positive toward +x) over the top to `crown`
+     * degrees of elevation at the back (90 the very top). Absent: no part, every strand combed toward `comb`.
      */
     part?: { azimuth?: number; crown?: number };
     /** A direction the hair is combed toward (default straight back, [0, 0, -1]); with a part, mixed in by `combWeight`. */
@@ -81,9 +70,8 @@ export interface GrowGroup {
     /** The share of strands (0 to 1) that stray far more than `frizz` says: the loose hairs round a head. */
     flyaway?: number;
     /**
-     * Where on the scalp this group grows, when not all of it: `azimuth` [from, to] in degrees from the forehead, either side alike (0 the
-     * forehead, 90 over the ears, 180 the nape), and `band` how many degrees above the hairline. Locks framing a face grow from
-     * `{ azimuth: [20, 70], band: 18 }`: the front of the temples, along the hairline.
+     * Where this group grows: `azimuth` [from, to] degrees from the forehead, mirrored (90 the ears, 180 the nape),
+     * and `band` degrees above the hairline. Face-framing locks: `{ azimuth: [20, 70], band: 18 }`.
      */
     region?: { azimuth?: [number, number]; band?: number };
     /** A cut: strands end where they reach this height (`y`), give or take `jitter`. */

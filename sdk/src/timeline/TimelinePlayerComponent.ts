@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TimelinePlayerComponent.ts
- * @brief   What plays a timeline on an entity: the component, and the one rule
- *          for reading its wrap mode.
+ * @brief   The component that plays a timeline on an entity, and the rule for reading its wrap mode.
  *
- * @details Separate from the plugin that advances it because it is DATA — the
- *          plugin, the animator's timeline motion, and the AI conditions all
- *          read this shape, and a component living inside the system that ticks
- *          it makes every other reader depend on that system.
+ * Kept apart from the plugin that ticks it: the animator and AI conditions read this data too, and must not
+ * depend on that system.
  */
 
 import { registeredAssetFields } from '../asset/registeredAssetFields';
@@ -21,33 +18,24 @@ export interface TimelinePlayerData {
     speed: number;
     /** Overrides the wrap mode the CLIP declares; empty means the clip's own. */
     wrapMode: string;
-    /**
-     * Latched true when a Once clip completes; cleared when `playing` is raised
-     * again (which replays from the top). Runtime-observable — don't author it.
-     */
+    /** Latched when a Once clip completes; cleared when `playing` is raised again. Runtime state, not authored. */
     finished: boolean;
-    /**
-     * The names of this player's bindings, and in `bindings` (same order) the entity each is bound to: what a track
-     * whose path starts `@Name` animates. One timeline played by
-     * two players can drive two different characters.
-     */
+    /** Binding names, and in `bindings` (same order) the entity each is bound to: what a track path `@Name` animates. */
     bindingNames: string[];
     bindings: number[];
     /**
-     * The stretch of the timeline this player plays (its playback range): from `rangeStart` seconds to `rangeEnd`;
-     * 0 is the timeline's end. A once timeline finishes at the range's end, a looping one loops within it.
+     * The playback range, `rangeStart` to `rangeEnd` seconds; a `rangeEnd` of 0 is the timeline's end. A once
+     * timeline finishes at the range's end, a looping one loops within it.
      */
     rangeStart: number;
     rangeEnd: number;
-    /** Run on real time rather than the game's: a cutscene or menu animation that plays on while the game is paused
-     *  (Time.scale 0). */
+    /** Runs on real time, so it plays on while the game is paused (Time.scale 0). */
     unscaledTime: boolean;
 }
 
 /**
- * Which wrap mode a playing clip runs under: the CLIP's, unless the player names
- * one to override it with. A string that is not a wrap mode name is a typo, not
- * a choice, and leaves the clip's own mode standing.
+ * The clip's wrap mode unless the player overrides it. A string that is not a wrap mode name is treated as a
+ * typo and leaves the clip's own mode standing.
  */
 export function resolveWrapMode(playerWrapMode: string, assetWrapMode: WrapMode): WrapMode {
     return isWrapModeName(playerWrapMode) ? wrapModeFromName(playerWrapMode) : assetWrapMode;

@@ -2,13 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    store.ts
- * @brief   Where a server keeps what outlives it. One small asynchronous
- *          document store: a key, a JSON value, and a version that every
- *          write moves on by one. The version is what lets two writers find
- *          out about each other — a write that names the version it read is
- *          refused when someone wrote in between — which is the part a
- *          database adapter has to get right; everything above it is the same
- *          over any store.
+ * @brief   A small async document store: key, JSON value, and a version each
+ *          write increments.
+ *
+ * A write naming the version it read is refused if someone wrote in between;
+ * that compare-and-set is the part a database adapter must get right.
  */
 
 /** A stored value and the version it is at (1 after the first write). */
@@ -53,11 +51,9 @@ export interface PersistStore {
     /** Every key starting with `prefix` (all keys without one), in no particular order. */
     keys(prefix?: string): Promise<string[]>;
     /**
-     * Several writes, all or none: every `expectVersion` is checked before
-     * anything is written, and a mismatch anywhere throws {@link PersistConflict}
-     * with nothing changed. Returns each key's new version (0 for a delete).
-     * Optional — a store that cannot do it leaves it out, and what needs it
-     * (`PlayerPersistence.saveTogether`) says so.
+     * Several writes, all or none; any version mismatch throws
+     * {@link PersistConflict} with nothing changed. Returns each key's new
+     * version (0 for a delete). Optional; callers that need it say so.
      */
     transact?(ops: readonly PersistOp[]): Promise<number[]>;
 }

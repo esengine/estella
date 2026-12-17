@@ -4,11 +4,9 @@
  * @file    rigRebind.ts
  * @brief   Changing which bone is which after a rig is bound: a new parent, a whole skeleton from another rig, and what the paths a clip names become.
  *
- * @details A bone has three names. Its index is what a vertex follows and what joint of the mesh it is, and it moves whenever the list is
- *          reordered. Its path (`upper/lower`) is what a clip names it by, and it moves when it or a bone above it is renamed or reparented.
- *          Its `id` never moves: it is what the prefab names the bone's entity by, so what a scene added to one bone (an IK2D, a sword) stays
- *          on that bone through every edit here. Every function in this file keeps vertices where they are in rig space: rebinding
- *          changes what follows what, never what the character looks like at rest.
+ * A bone has three names: its index (vertex weights, mesh joint; changes on reorder), its path (what clips name; changes
+ * on rename or reparent) and its `id` (the prefab entity name; never changes, so scene additions stay on the bone).
+ * Every function here keeps vertices in place in rig space: the rest look never changes.
  */
 import { ensureRigBoneIds, rigBoneId, rigBoneWorlds, type RigBone, type RigSource } from './rigSource';
 
@@ -61,10 +59,8 @@ export function rigParentProblem(rig: RigSource, index: number, parent: number):
 }
 
 /**
- * Hangs a bone (and everything below it) off another, or makes it a root with -1, where it stands now: its place and rotation are
- * re-expressed in the new parent's space, so nothing moves at rest. The list is reordered when the new parent came after it, and the
- * weights with it; ids stay, so the scene keeps what it added to each bone. Returns the bone's index afterwards.
- * Throws on a parent {@link rigParentProblem} refuses.
+ * Hangs a bone and its subtree off another (-1 for a root) without moving it at rest. Reorders the list and weights when
+ * the new parent came after it; ids stay. Returns the bone's new index; throws on a parent {@link rigParentProblem} refuses.
  * @experimental
  */
 export function setRigBoneParent(rig: RigSource, index: number, parent: number): number {
@@ -94,11 +90,9 @@ export interface RigRebindReport {
 }
 
 /**
- * Binds the rig to another skeleton, a list of bones as a `.esrig` holds them, matched by name. The rig's bones become a copy of
- * `skeleton`, ids included, so two rigs bound to one skeleton have entities of the same ids and names and play the same clips.
- * A vertex keeps its weights on every bone that found its namesake. A bone that did not hands them to its nearest ancestor that did,
- * or, with none, to the new bone whose head is closest to its own. Vertices stay where they are in rig space; what moves is the bind
- * pose, so the skin rests where it did against whatever pose the new skeleton rests in.
+ * Binds the rig to another skeleton, matched by bone name; the bones become a copy of `skeleton`, ids included, so rigs
+ * sharing it play the same clips. Weights on an unmatched bone go to its nearest matched ancestor, else to the new bone
+ * whose head is closest. Vertices stay put in rig space; only the bind pose moves.
  * @experimental
  */
 export function rebindRigToSkeleton(rig: RigSource, skeleton: readonly RigBone[]): RigRebindReport {

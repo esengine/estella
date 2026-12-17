@@ -2,17 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    subsystems.ts
- * @brief   Per-App registry of engine subsystem lifecycle + liveness — the
- *          observability seam for "which modules are loaded, ready, stepping, or
- *          errored".
+ * @brief   Per-App registry of subsystem lifecycle and liveness: loaded, ready, stepping or errored.
  *
- * @details Phase (registered → initializing → ready, error terminal) is recorded;
- *          each transition appends a timestamped event for history. Liveness is
- *          derived, not stored: an owned system pets the watchdog via
- *          markStepped() each tick; getStatuses() reports `stepping` while beats
- *          are fresh, `idle` once stale (e.g. physics frozen by playModeOnly in
- *          edit mode) — the load≠run distinction. One registry per realm, never a
- *          shared singleton, so realms report independently.
+ * Phases are recorded; liveness is derived from markStepped() beats at read time, so a loaded but paused
+ * subsystem (physics in edit mode) reads `idle`. One registry per realm, never a shared singleton.
  */
 
 /** Wall clock for beat/age math; degrades to 0 where performance is absent. */
@@ -22,8 +15,7 @@ function nowMs(): number {
         : 0;
 }
 
-/** Beats older than this (ms) read as stopped — bridges a ~33ms fixed step +
- *  editor sampling, yet flips to `idle` promptly on pause. */
+/** Beats older than this (ms) read as stopped: spans a ~33ms fixed step plus editor sampling, yet flips promptly. */
 const STEP_STALE_MS = 400;
 
 /** Bound on retained lifecycle events (a diagnostics tail, not full history). */
@@ -133,8 +125,7 @@ export class SubsystemRegistry {
         this.frameMs_ = atMs;
     }
 
-    /** Pet the watchdog: an owned system ran this frame. Cheap and silent (no
-     *  notify) — liveness is sampled, not pushed. Call once per tick. */
+    /** An owned system ran this frame. Silent: liveness is sampled, not pushed. */
     markStepped(id: string): void {
         const e = this.entries_.get(id);
         if (e) e.lastBeatMs = this.frameMs_ || nowMs();

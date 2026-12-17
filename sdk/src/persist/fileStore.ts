@@ -2,18 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    fileStore.ts
- * @brief   A {@link PersistStore} over a directory, for a server that runs as
- *          one process on one machine. One JSON file per key, replaced whole
- *          by writing a temporary file and renaming it over, so a crash leaves
- *          the old document or the new one and never half of either.
+ * @brief   A {@link PersistStore} over a directory, one JSON file per key.
  *
- *          A transaction is written to a journal first and then applied, so a
- *          crash part-way through is finished when the store is next opened.
- *
- *          Versioned writes are atomic within this process only. Two
- *          processes sharing a directory can overwrite each other; put a
- *          `StoreHub` in front of one store and give the processes a
- *          `RemoteStore` each, or use a database store.
+ * Files are replaced by rename and transactions go through a journal, so a crash
+ * leaves whole documents. Versioned writes are atomic within this process only:
+ * processes sharing a directory need a `StoreHub` or a database store.
  */
 import { checkDistinctKeys, checkVersion, type PersistOp, type PersistStore, type PersistWriteOptions, type StoredDocument } from './store';
 

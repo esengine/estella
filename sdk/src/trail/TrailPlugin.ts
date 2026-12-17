@@ -24,16 +24,13 @@ export class TrailPlugin implements Plugin {
         const api = new TrailAPI(engine, registry);
         app.insertResource(Trail, api);
 
-        // Trail history lives in a C++ side table keyed by entity, not in the
-        // component — drop it on despawn or the recorded points leak.
+        // History lives in a C++ side table keyed by entity: drop it on despawn or it leaks.
         this.offDespawn_.set(app, app.world.onDespawn((entity) => {
             if (app.world.has(entity, TrailRenderer)) api.clear(entity);
         }));
 
-        // Trail point recording is gameplay — frozen in editor edit mode, runs in
-        // play mode / standalone runtime (matches particles/animation/physics).
-        // The FX edit-preview flag is the one authoring exception (env.ts):
-        // with it on, dragging an entity in the viewport draws its trail live.
+        // Gameplay, frozen in edit mode; with the FX edit-preview flag on, dragging
+        // an entity in the viewport draws its trail live.
         app.addSystemToSchedule(Schedule.Update, defineSystem(
             [Res(Time), Res(Trail)],
             (time: TimeData, trail: TrailAPI) => {

@@ -4,24 +4,14 @@
  * @file    moduleHealth.ts
  * @brief   Terminal-abort tracking for the C++/WASM boundary.
  *
- * @details The engine compiles the WASM module with `-fno-exceptions`, so a C++
- *          failure (OOM, failed assert, unreachable) calls `abort()` and tears
- *          the module down permanently — it does NOT surface as a catchable JS
- *          exception. Without tracking, the SDK keeps calling into the corpse,
- *          reading and writing undefined memory.
- *
- *          This module is the error channel for that model: install an
- *          `onAbort` guard that flips a per-module "dead" flag, and have every
- *          boundary call short-circuit with {@link WasmModuleAborted} instead of
- *          invoking a dead module. The flag is terminal — a module never
- *          recovers from abort.
+ * With `-fno-exceptions` a C++ failure calls `abort()` and kills the module for
+ * good, with no JS exception; this flag lets boundary calls throw
+ * {@link WasmModuleAborted} instead of touching undefined memory.
  */
 
 /** Thrown when a boundary call is attempted on a WASM module that has aborted. */
 export class WasmModuleAborted extends Error {
-    /** Where the rejected call originated (for diagnostics). */
     readonly context: string;
-    /** The abort reason reported by the emscripten runtime, if any. */
     readonly reason: string | undefined;
 
     constructor(context: string, reason?: string, cause?: unknown) {
@@ -71,7 +61,6 @@ export function isModuleAborted(module: object | null | undefined): boolean {
     return module ? stateOf(module).aborted : false;
 }
 
-/** Throw {@link WasmModuleAborted} if the module has aborted; otherwise no-op. */
 export function throwIfModuleAborted(module: object | null | undefined, context: string): void {
     if (!module) return;
     const s = stateOf(module);
@@ -80,12 +69,7 @@ export function throwIfModuleAborted(module: object | null | undefined, context:
     }
 }
 
-/**
- * Install a terminal abort guard on a module. The emscripten runtime invokes
- * `Module.onAbort(what)` when it aborts; we flip the dead flag so subsequent
- * boundary calls short-circuit. Any pre-existing `onAbort` is preserved and
- * still called. Idempotent per module.
- */
+/** Hooks `Module.onAbort`, still calling any existing handler. Idempotent per module. */
 export function installAbortGuard(module: object): void {
     const s = stateOf(module);
     if (s.guardInstalled) return;

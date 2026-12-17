@@ -2,10 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    gradient.ts
- * @brief   Color gradient (over particle life) + LUT baking. The editor authors a
- *          gradient (color stops); this bakes it to a fixed RGBA lookup table the
- *          C++ particle sim samples by normalized particle age. Curve math lives
- *          here (TS) only — the runtime just indexes the baked table.
+ * @brief   Color-over-life gradient baked to the RGBA LUT the C++ sim indexes by
+ *          normalized age; the curve math lives only here.
  */
 
 import { GRADIENT_LUT_SIZE } from '../wasm/constants.generated';
@@ -50,11 +48,7 @@ function sampleGradient(sorted: GradientStop[], t: number): Color {
     return last.color;
 }
 
-/**
- * Bake a gradient into an `n`×4 RGBA table sampled uniformly over [0,1]. Returns
- * null for an empty/absent gradient — the caller clears the LUT so the particle
- * sim falls back to start/end + easing.
- */
+/** Null for an empty gradient: the caller clears the LUT so the sim falls back to start/end + easing. */
 export function bakeGradient(gradient: Gradient | null | undefined, n = GRADIENT_LUT_SIZE): Float32Array | null {
     const stops = gradient?.stops;
     if (!stops || stops.length === 0) return null;

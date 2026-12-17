@@ -4,17 +4,8 @@
  * @file    terrainBand2D.ts
  * @brief   A 2D ground drawn along a Spline: a filled body, a lip along its surface, and the chain collider that stands on it.
  *
- *          The lip is one strip all along the surface, or (`edgeMode` By Angle) three by how the surface faces: a top lip where it faces up
- *          (grass on a hill), a side lip on a wall (earth) and an under lip where it faces down (rock on a ceiling), each with its own
- *          image, width and colour.
- *
- * @details An open spline is a ground profile: the fill reaches from the curve down to `depth` below its lowest point, and the lip runs along
- *          the curve. A closed one is a shape (an island, a platform): the fill is what it encloses and the lip runs round the inside of
- *          its rim. Either way the curve is read in the entity's own x, y, the way a sprite is, so moving the entity moves the ground.
- *
- *          The mesh is the entity's own MeshRenderer geometry (so it sorts, batches and saves like any other, and the renderer's texture
- *          and tint apply), rebuilt only when the spline or the band's fields change. The fill's texture coordinates are in world units
- *          over `tile`, so a texture repeats at one size however the curve is drawn.
+ * An open spline is a ground profile filled down to `depth`; a closed one is a filled shape. The mesh is the entity's own
+ * MeshRenderer geometry, rebuilt only when the spline or the band's fields change.
  */
 import type { App } from '../app/app';
 import type { Entity, Vec2 } from '../types';
@@ -170,8 +161,7 @@ export function buildTerrainBand(points: readonly SplinePoint[], closedCurve: bo
     for (const p of fill) push(p.x, p.y, white);
     for (const i of triangulateRing(fill)) indices.push(i);
 
-    // The lips: a strip from each surface point a lip's width into the fill, along the outline's surface side. One lip all along the surface, or by
-    // angle a top, a side and an under, each on the parts of the surface that face that way. One with an image of its own is a mesh apart.
+    // Each lip is a strip a lip's width into the fill; one with an image of its own is a separate mesh.
     const n = outline.length;
     const pieces = closed ? n : n - 1;
     const arcs: number[] = [0];
@@ -226,7 +216,7 @@ export function buildTerrainBand(points: readonly SplinePoint[], closedCurve: bo
             }
             return pair;
         };
-        // One lip all along the surface takes every point in order, as it always has; by angle a lip takes the points its pieces touch.
+        // One lip all along the surface takes every point in order; by angle a lip takes the points its pieces touch.
         if (!byAngle) for (let i = 0; i < n; i++) ends(i);
         const target = separate ? ei : indices;
         for (const i of mine) {

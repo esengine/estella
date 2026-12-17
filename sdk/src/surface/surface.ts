@@ -4,13 +4,9 @@
  * @file    surface.ts
  * @brief   What a point of the world is made of: one question, answered the same for a ray's hit, a footstep and a bullet.
  *
- * @details {@link groundSurfaceAt} takes where something touched and, if it knows, the entity it touched. The entity's own
- *          {@link SurfaceMaterial} answers first; a ground that is painted (terrain) answers by its layers; anything else may register
- *          a resolver. The answer is a physical material (physicalMaterial.ts), so friction, the surface name and the sounds come from
- *          one authored place whichever way it was found.
- *
- *          Materials are files, so the first ask for one starts its load and answers nothing; every later ask answers from memory.
- *          {@link preloadSurfaces} loads every material the scene names, which is what a game does while its level loads.
+ * @details The touched entity's own {@link SurfaceMaterial} answers first, then registered resolvers (a terrain by its layers).
+ *          Materials are files, so the first ask for one starts its load and answers nothing; {@link preloadSurfaces} loads every
+ *          material the scene names while a level loads.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';
@@ -22,7 +18,7 @@ import { parsePhysicalMaterial, type PhysicalMaterialData } from './physicalMate
 
 /** The fields of the `SurfaceMaterial` component. @experimental */
 export interface SurfaceMaterialData {
-    /** The physical material (`.esphysmat`) this entity is made of. */
+    /** A `.esphysmat` reference. */
     material: string;
     enabled: boolean;
     /** On a sprite that is a floor: the covered ground is the ellipse inside the sprite's rectangle, not the whole of it. */
@@ -47,7 +43,6 @@ export const SurfaceMaterial = defineComponent<SurfaceMaterialData>('SurfaceMate
 
 /** A touched point's material, and where the answer came from. @experimental */
 export interface GroundSurface {
-    /** The material's asset reference. */
     ref: string;
     material: PhysicalMaterialData;
     /** The entity whose component or layers named it. */

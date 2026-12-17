@@ -2,33 +2,27 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    records.ts
- * @brief   Records of one shape, over a {@link PersistStore}: each is written
- *          with the schema version of its data, and read back through the
- *          migration chain to the current one — the same contract the client
- *          side's `SaveManager` keeps for save slots, here asynchronous and
- *          versioned per write so a stale copy cannot overwrite a newer one.
+ * @brief   Schema-versioned records of one shape over a {@link PersistStore},
+ *          migrated on read; the server-side counterpart of `SaveManager`.
  */
 import { migrateSaveData, type SaveMigration } from '../scene/saveGame';
 import type { PersistOp, PersistStore } from './store';
 
 /** What is stored under a record's key. */
 export interface RecordEnvelope<T = unknown> {
-    /** The schema version `data` was written at. */
     schema: number;
-    /** Epoch ms of the write. */
+    /** Epoch ms. */
     savedAt: number;
     data: T;
 }
 
 export interface RecordBookOptions {
     store: PersistStore;
-    /** The current schema version of the data. */
     schema: number;
     /** `migrations[n]` upgrades data written at schema n to n + 1. */
     migrations?: Record<number, SaveMigration>;
     /** Prepended to every key, so several books can share a store. Default none. */
     prefix?: string;
-    /** Clock for `savedAt`. Default `Date.now`. */
     now?: () => number;
 }
 

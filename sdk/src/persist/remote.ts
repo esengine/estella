@@ -2,16 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    remote.ts
- * @brief   One store, shared by every server process. `StoreHub` puts any
- *          {@link PersistStore} behind WebSockets; each process talks to it
- *          through a `RemoteStore`, which is a PersistStore itself — so
- *          records, leases, tickets and transactions work across processes
- *          exactly as they do in one, because every versioned write and every
- *          transaction runs where the store is.
+ * @brief   One {@link PersistStore} shared by every server process over WebSockets.
  *
- *          The hub is meant for a private network: it checks a shared secret
- *          at the hello and nothing finer. A store reachable from the
- *          internet wants a database with its own access control instead.
+ * Every versioned write and transaction runs where the store is. The hub checks
+ * only a shared secret at hello: private networks only.
  */
 import type { PlatformSocket } from '../platform/types';
 import { PersistConflict, type PersistOp, type PersistStore, type PersistWriteOptions, type StoredDocument } from './store';
@@ -132,7 +126,6 @@ export class StoreHub {
 export interface RemoteStoreOptions {
     /** A fresh, unopened socket to the hub, each call: `() => createSocket({ url })`. */
     connect: () => PlatformSocket;
-    /** The hub's secret, when it has one. */
     secret?: string;
     /** A call not answered by now fails (whether or not the hub ran it). Default 10 s. */
     timeoutMs?: number;
@@ -158,11 +151,9 @@ interface Pending {
 }
 
 /**
- * A process's side of a StoreHub: a PersistStore whose every call is a round
- * trip. Calls made while the hub is out of reach wait for it (up to
- * `timeoutMs`); a call sent before a drop and not answered is not sent again —
- * it fails, since the hub may have run it, and the caller's versioned write
- * tells on a retry whether it did.
+ * A process's side of a StoreHub. Calls wait out an unreachable hub up to
+ * `timeoutMs`; a call sent before a drop fails rather than being resent, since
+ * the hub may have run it; a versioned retry tells whether it did.
  */
 export class RemoteStore implements PersistStore {
     private readonly options_: RemoteStoreOptions;

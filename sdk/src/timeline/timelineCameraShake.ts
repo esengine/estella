@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    timelineCameraShake.ts
- * @brief   What a timeline's camera shake tracks do to a view at a time: the shake as play draws it, worked out at once.
+ * @brief   The view a timeline's camera shake tracks give at a time, worked out without aging, for scrubbing.
  *
- * @details In play a shake track fires its shakes as the playhead crosses them (TimelineDrive), and the camera rig ages
- *          them frame by frame. A preview that scrubs cannot age anything, so this works out the same view from the
- *          shakes alone: every shake at or before the time, `time - shake.time` seconds into it, from where its track's
- *          entity is. As in play, a track on an entity with a CameraImpulseSource jolts a camera that has a
- *          CameraImpulseListener by its distance, and one on any other entity shakes the view where it is. So a Camera Shake
- *          section shows in the viewport while it is scrubbed.
+ * In play the camera rig ages fired shakes frame by frame; a scrubbing preview cannot, so this sums every shake
+ * at or before the time, `time - shake.time` seconds into it, with the same source/listener rules as play.
  */
 import { TrackType, type TimelineAsset } from './TimelineTypes';
 import type { Entity } from '../types';

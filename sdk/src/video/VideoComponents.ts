@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-// The declarative Video component. It renders through its entity's Sprite (the
-// system writes the live frame texture into it), so a Video needs a Sprite.
+/**
+ * @file    VideoComponents.ts
+ * @brief   The Video component. It draws through its entity's Sprite, which receives the live frame texture.
+ */
 import { defineComponent } from '../ecs/component';
 
 export interface VideoData {

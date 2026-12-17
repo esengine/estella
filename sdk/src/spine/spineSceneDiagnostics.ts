@@ -2,28 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    spineSceneDiagnostics.ts
- * @brief   Why this scene's spine costs what it does, answered from what the
- *          frame already knew.
+ * @brief   Why this scene's spine costs what it does, joined from frame metrics and residency facts.
  *
- * @details Everything here is DERIVED. No counter is added, no clock is read,
- *          and nothing is remembered between calls: a report is the frame
- *          metrics and the residency facts, read at the moment somebody asks.
- *          A diagnostic that kept its own tally would be a second authority
- *          about the same frame, and the first thing to go wrong with one is
- *          that it disagrees with the thing it is explaining.
- *
- *          What makes it worth having is the join. The runtime knows what a
- *          frame paid; the residencies know who was ALLOWED to skip and which
- *          of the two proofs they were missing. Neither answers "why is this
- *          scene expensive" alone — 800 unresolved world poses is a number, and
- *          "150 entities across two assets resolve every frame because nothing
- *          certified their extent" is somewhere to go.
- *
- *          The split between the two blockers is the editorial part, and it is
- *          deliberate: an asset that also carries state across its world pose is
- *          NOT reported as wanting a certificate, because certifying it would
- *          change nothing. Only the assets a promise would actually unlock are
- *          offered as work.
+ * Everything is derived at the moment of asking: no counter, clock or state of
+ * its own, so it can never disagree with the frame it explains.
  */
 import type { SpineVersion } from '../sideModules/registry';
 import type { SpineCullingEnvelope } from './spineBounds';
@@ -34,16 +16,13 @@ import type { SpineAbiCounts, SpineByteCounts, SpineFrameMetrics,
               SpineTimeWindow } from './spineMetrics';
 
 /**
- * One residency as a diagnostic reads it: the two proofs AND what they came to.
- * Kept as three fields rather than the verdict alone, because "this asset is not
- * deferring" is not something anyone can act on and "nothing certified its
- * extent" is.
+ * One residency as a diagnostic reads it: the two proofs and the verdict, so a
+ * report can say which proof is missing.
  */
 export interface SpineResidencyFacts {
     era: string;
-    /** The asset this era is a generation of. */
     pair: SpinePair;
-    /** Its refcount — entities posed by it, disabled ones included. */
+    /** Its refcount: entities posed by it, disabled ones included. */
     entities: number;
     culling: SpineCullingEnvelope;
     requiresContinuousWorldPose: boolean;
@@ -51,10 +30,9 @@ export interface SpineResidencyFacts {
 }
 
 /**
- * The slice of a runtime a report reads, declared HERE rather than taken as a
- * runtime — everything the diagnostic needs is a read, and a view that cannot
- * reach `loadEntity` cannot become a second answer to which runtime poses an
- * entity. That answer is the manager's alone (tools/check-spine-lifetimes).
+ * The read-only slice of a runtime a report needs. It cannot reach `loadEntity`,
+ * so which runtime poses an entity stays the manager's alone
+ * (tools/check-spine-lifetimes.mjs).
  */
 export interface SpineDiagnosticRuntime {
     readonly version: SpineVersion;
@@ -73,13 +51,9 @@ export interface SpineAssetDiagnostic {
     version: SpineVersion;
     /** The era — one generation of one skeleton+atlas pair. */
     era: string;
-    /**
-     * The asset, as the two refs it is made of. Carried rather than split back
-     * out of `era`: a ref can be `@uuid:...` and a path can be `C:/...`, so
-     * anything routing a person to this asset has to be handed the pair.
-     */
+    /** The asset's two refs. Never parsed back out of `era`: refs may contain `:`. */
     pair: SpinePair;
-    /** Entities posed by it, disabled ones included: it is the residency's refcount. */
+    /** The residency's refcount: disabled entities included. */
     entities: number;
     mayDefer: boolean;
     /** What the culling promise amounts to, not the rectangle itself. */
@@ -93,13 +67,12 @@ export interface SpinePoseTotals {
     logicalUpdates: number;
     worldMaterializations: number;
     worldAlreadyCurrent: number;
-    /** Per (entity, CAMERA): a scene drawn by two cameras extracts twice. */
+    /** Per (entity, camera): a scene drawn by two cameras extracts twice. */
     meshExtractions: number;
-    /** Per (entity, CAMERA) too — camera declines, not entities culled. */
+    /** Per (entity, camera): camera declines, not entities culled. */
     renderCulled: number;
 }
 
-/** One phase over the frames behind it. */
 export interface SpineWindowStats {
     last: number;
     p50: number;
@@ -107,11 +80,7 @@ export interface SpineWindowStats {
     max: number;
 }
 
-/**
- * One runtime's recent frames. PER RUNTIME rather than summed, because a
- * percentile does not add: the p95 of two runtimes' totals is not the sum of
- * their p95s, and printing it as one would be a number nobody's frame had.
- */
+/** One runtime's recent frames. Per runtime because percentiles do not add. */
 export interface SpineRuntimeTiming {
     version: SpineVersion;
     /** Completed frames behind these numbers. */
@@ -124,22 +93,20 @@ export interface SpineRuntimeTiming {
 export type SpineFindingCode =
     /** Nothing is counting, so every per-frame number below is zero. */
     | 'not-observing'
-    /** Assets a culling contract would unlock. The one actionable finding. */
+    /** Assets a culling contract would unlock. */
     | 'no-certificate'
     /** Assets no contract can unlock: their world pose carries state. */
     | 'stateful-constraints'
-    /** Deferral is permitted and bought nothing this frame — everything was wanted. */
+    /** Deferral is permitted but everything was wanted this frame. */
     | 'nothing-deferred'
-    /** Deferral is permitted and is paying. */
     | 'deferral-working';
 
 /** A statement about the scene, with the numbers that justify it. Wording lives
  *  in {@link formatSpineDiagnostics}, so a panel can say it its own way. */
 export interface SpineFinding {
     code: SpineFindingCode;
-    /** Entities the finding is about. */
     entities: number;
-    /** The eras it is about, where it is about assets at all. */
+    /** Eras, for findings about assets; otherwise empty. */
     assets: readonly string[];
 }
 
@@ -149,20 +116,14 @@ export interface SpineSceneDiagnostics {
     /** The newest frame any runtime has begun. */
     frame: number;
     entities: number;
-    /**
-     * Enabled entities owing a world pose. Read after the frame's submit — where
-     * a diagnostic is read — this is exactly what the frame did not resolve.
-     */
+    /** Enabled entities owing a world pose; after submit, what the frame did not resolve. */
     worldPoseDebt: number;
     /** Entities whose residency permits owing one at all. */
     deferrable: number;
     assets: SpineAssetDiagnostic[];
-    /** What the frames behind this one cost, per runtime. */
     runtimes: SpineRuntimeTiming[];
     pose: SpinePoseTotals;
-    /** What the frame drew, summed across runtimes. */
     geometry: { meshBatches: number; vertices: number; indices: number };
-    /** Crossings into the modules, and the bytes they moved. */
     abi: SpineAbiCounts;
     bytes: SpineByteCounts;
     /** Milliseconds, summed across runtimes; `readback` covers every camera. */
@@ -184,10 +145,8 @@ function blockersOf(facts: SpineResidencyFacts): SpineDeferralBlocker[] {
 
 /**
  * Read every loaded runtime and say what the scene's spine is doing.
- *
- * `observing` is the manager's, not inferred from whether metrics objects
- * exist: a realm watching a scene that has loaded no runtime yet is observing,
- * and reporting otherwise would send someone to turn on what is already on.
+ * `observing` comes from the manager, not from metrics objects existing: a scene
+ * with no runtime loaded yet can already be observed.
  */
 export function spineSceneDiagnostics(
     runtimes: Iterable<SpineDiagnosticRuntime>, observing: boolean,
@@ -256,7 +215,7 @@ export function spineSceneDiagnostics(
     };
 }
 
-/** Ordered actionable-first: what to go do, before what merely explains. */
+/** Actionable findings first. */
 const FINDING_ORDER: readonly SpineFindingCode[] = [
     'not-observing', 'no-certificate', 'stateful-constraints',
     'nothing-deferred', 'deferral-working',
@@ -269,9 +228,7 @@ function findingsOf(
     const found: SpineFinding[] = [];
     if (!observing) found.push({ code: 'not-observing', entities, assets: [] });
 
-    // Only the assets a promise would actually unlock. One that also carries
-    // state across its world pose stays out of this: certifying it changes
-    // nothing, and offering it as work is offering a dead end.
+    // Only assets a certificate would unlock: certifying a stateful one changes nothing.
     const uncertified = assets.filter(a =>
         a.blockedBy.includes('no-certificate') && !a.blockedBy.includes('stateful-constraints'));
     if (uncertified.length > 0) {
@@ -343,7 +300,6 @@ function sentence(finding: SpineFinding): string {
     }
 }
 
-/** Wrapped to a terminal, since a finding is a sentence and not a field. */
 function wrapped(prefix: string, text: string, width = 78): string[] {
     const indent = ' '.repeat(prefix.length);
     const lines: string[] = [];
@@ -379,8 +335,6 @@ export function formatSpineDiagnostics(d: SpineSceneDiagnostics): string {
         `  crossings ${d.abi.pose} pose, ${d.abi.world} world, ${d.abi.batchData} batch data,`
         + ` ${d.abi.submit} submit`,
     ];
-    // A single frame is a sample; the window is what says whether it was a
-    // typical one, which is the difference between a report and an anecdote.
     for (const t of d.runtimes) {
         lines.push(`  ${t.version.padEnd(9)} ${t.frames} frames — total`
                  + ` p50 ${ms(t.total.p50)}  p95 ${ms(t.total.p95)}  max ${ms(t.total.max)}`);
@@ -397,19 +351,18 @@ export function formatSpineDiagnostics(d: SpineSceneDiagnostics): string {
 }
 
 /**
- * One skeleton an editor poses itself: outside the frame's tick and its submit,
- * driven only by whoever opened it. The batch walk is the SAME one a scene
- * entity's geometry crosses — a preview posed another way draws another thing.
+ * One skeleton an editor poses itself, outside the frame's tick and submit. Its
+ * batch walk is the same one scene entities use, so the preview draws the same.
  */
 export interface SpinePreviewInstance {
     animations(): string[];
     skins(): string[];
-    /** Start `animation` from its beginning, unlooped — the caller owns the clock. */
+    /** Start `animation` from its beginning, unlooped; the caller owns the clock. */
     play(animation: string): void;
     setSkin(skin: string): void;
     advance(dt: number): void;
     duration(animation: string): number;
-    /** What clipping costs in the pose it is standing in. */
+    /** What clipping costs in the current pose. */
     clipBudget(): SpineClipBudget | null;
     forEachMeshBatch(visit: MeshBatchVisitor): void;
     dispose(): void;

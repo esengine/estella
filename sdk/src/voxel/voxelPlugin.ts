@@ -4,10 +4,8 @@
  * @file    voxelPlugin.ts
  * @brief   `VoxelTerrain`: ground that is a volume, so it can hold caves and overhangs, and that can be carved while the game runs.
  *
- * @details Beside the height-field Terrain, not instead of it. Columns of chunks are made round the eye to be drawn and round what moves to be
- *          collided with, by the same owner of chunks the terrain and the plants use. A chunk's skin is an entity of its own holding a
- *          mesh, so only the chunks an edit reached are made again, with the old one kept until the new one is ready. What was changed is
- *          kept by chunk and saved by chunk.
+ * Beside the height-field Terrain, not instead of it. A chunk's skin is an entity of its own, so an edit remakes only the chunks it
+ * reached, keeping the old skin until the new one is ready.
  */
 import type { App, Plugin } from '../app/app';
 import { qualityProfileOf } from '../render/qualityRuntime';
@@ -33,11 +31,11 @@ import { surfaceNets, voxelMesh, type VoxelSurface } from './surfaceNets';
 
 /** The fields of the `VoxelTerrain` component. @experimental */
 export interface VoxelTerrainData {
-    /** The side of a cell, in world units: the finest thing the ground can show. */
+    /** In world units: the finest thing the ground can show. */
     cellSize: number;
-    /** How many cells a chunk has a side: what one edit makes again at the least. */
+    /** Cells a side: what one edit remakes at the least. */
     chunkCells: number;
-    /** How far down and up the volume goes from the entity. It is closed at both ends. */
+    /** From the entity. The volume is closed at both ends. */
     minY: number;
     maxY: number;
     seed: number;
@@ -48,12 +46,9 @@ export interface VoxelTerrainData {
     caveScale: number;
     soilDepth: number;
     oreAmount: number;
-    /** How far from the eye it is drawn, in world units. */
     drawDistance: number;
     castShadows: boolean;
-    /** Whether 3D bodies and characters collide with it. */
     collision: boolean;
-    /** How far round each moving body and character it is built for collision. */
     collisionDistance: number;
     collisionLayer: number;
     friction: number;
@@ -67,7 +62,6 @@ export interface VoxelTerrainData {
     map1: number;
     map2: number;
     map3: number;
-    /** How long one repeat of the pictures is in the world. */
     tile: number;
 }
 
@@ -122,15 +116,15 @@ export const VoxelTerrain: ComponentDef<VoxelTerrainData> = /* @__PURE__ */ defi
 
 /** What a volume is doing. @experimental */
 export interface VoxelTerrainStatus {
-    /** Chunks drawn, the triangles they hold, and the chunks with collision. */
+    /** Chunks drawn, their triangles, and the chunks with collision. */
     drawnChunks: number;
     triangles: number;
     collidingChunks: number;
-    /** Chunks held with their samples, those edited (what a save holds), and those waiting to be made again. */
+    /** Chunks held with their samples, those edited (what a save holds), and those waiting to be remade. */
     heldChunks: number;
     editedChunks: number;
     waitingChunks: number;
-    /** The milliseconds the last chunk took to make again. */
+    /** Milliseconds the last chunk took to remake. */
     lastRebuildMs: number;
 }
 
@@ -163,15 +157,15 @@ interface Built {
     lastRebuildMs: number;
 }
 
-/** What, changed, makes the ground again: not how it looks, or how far it reaches. */
+/** The fields whose change remakes the ground; look and draw distance do not. */
 function signatureOf(d: VoxelTerrainData, at: VoxelPoint, source: VoxelSource | undefined, sources: Map<VoxelSource, number>): string {
     if (source && !sources.has(source)) sources.set(source, sources.size + 1);
     return JSON.stringify([d.cellSize, d.chunkCells, d.minY, d.maxY, d.seed, d.surfaceHeight, d.hillHeight, d.hillScale, d.caveWidth, d.caveScale, d.soilDepth, d.oreAmount, d.material, d.map0, at.x, at.y, at.z, source ? sources.get(source) : 0]);
 }
 
 /**
- * Where a volume is wanted drawn. The game's own eye while it runs; while it is laid out, both the view's eye and what it looks at, since an
- * editor's eye often stands far back from the ground it is looking at, past any distance worth drawing round it.
+ * While editing, both the view's eye and what it looks at: an editor's eye often stands farther from the ground than any distance
+ * worth drawing round it.
  */
 function drawSources(app: App): ChunkSource[] {
     if (app.hasResource(EditorView)) {
@@ -198,20 +192,20 @@ export class VoxelTerrains {
     /** @internal */ readonly sourceIds_ = new Map<VoxelSource, number>();
     private readonly listeners_ = new Set<(event: VoxelEditEvent) => void>();
 
-    /** Sets what the volume is before anyone digs in it, in place of the stock hills. The same place must always get the same answer. */
+    /** Replaces the stock hills. The same place must always get the same answer. */
     setSource(entity: Entity, source: VoxelSource | null): void {
         if (source) this.sources_.set(entity, source);
         else this.sources_.delete(entity);
     }
 
-    /** The volume's own field: made here if the system has not yet got to it, so a game can edit in the frame it spawned it. */
+    /** Made here if the system has not got to it yet, so a game can edit in the frame it spawned it. */
     private fieldOf_(entity: Entity): Built | null {
         return this.ensure_?.(entity) ?? this.built_.get(entity) ?? null;
     }
 
     /** @internal */ ensure_: ((entity: Entity) => Built | null) | null = null;
 
-    /** Changes the volume with a shape. Every chunk the shape reaches is made again, and the collision with it. */
+    /** Every chunk the shape reaches is remade, with its collision. */
     edit(entity: Entity, shape: VoxelShape, op: VoxelOp, options?: VoxelEditOptions): VoxelEditResult | null {
         const built = this.fieldOf_(entity);
         if (!built) return null;
@@ -222,23 +216,22 @@ export class VoxelTerrains {
         return result;
     }
 
-    /** Carves a shape out of the volume. What it answers is how much of each material came out. */
+    /** Answers how much of each material came out. */
     carve(entity: Entity, shape: VoxelShape, options?: VoxelEditOptions): VoxelEditResult | null {
         return this.edit(entity, shape, 'subtract', options);
     }
 
-    /** Fills a shape with a material. */
     fill(entity: Entity, shape: VoxelShape, material = 0, options?: VoxelEditOptions): VoxelEditResult | null {
         return this.edit(entity, shape, 'add', { ...options, material });
     }
 
-    /** Hears every edit that changed something: what a game keeps a navmesh or a quest in step by. Returns how to stop. */
+    /** Every edit that changed something, for keeping a navmesh or a quest in step. Returns how to stop. */
     onEdit(listener: (event: VoxelEditEvent) => void): () => void {
         this.listeners_.add(listener);
         return () => { this.listeners_.delete(listener); };
     }
 
-    /** Where a ray first meets any volume, up to and including the finite, non-negative `maxDistance`. */
+    /** Up to and including the finite, non-negative `maxDistance`. */
     raycast(origin: VoxelPoint, direction: VoxelPoint, maxDistance = 1000): (VoxelHit & { entity: Entity }) | null {
         let best: (VoxelHit & { entity: Entity }) | null = null;
         for (const entity of [...this.built_.keys()]) {
@@ -249,7 +242,7 @@ export class VoxelTerrains {
         return best;
     }
 
-    /** The signed distance at a place: below zero is inside something solid. Null with no such volume. */
+    /** Below zero is solid. Null with no such volume. */
     distanceAt(entity: Entity, at: VoxelPoint): number | null {
         const built = this.fieldOf_(entity);
         if (!built) return null;
@@ -257,7 +250,7 @@ export class VoxelTerrains {
         return built.field.distanceAt(p.x, p.y, p.z);
     }
 
-    /** The material at a place, or -1 in the open. Null with no such volume. */
+    /** -1 in the open. Null with no such volume. */
     materialAt(entity: Entity, at: VoxelPoint): number | null {
         const built = this.fieldOf_(entity);
         if (!built) return null;
@@ -265,12 +258,12 @@ export class VoxelTerrains {
         return built.field.materialAt(p.x, p.y, p.z);
     }
 
-    /** What a save holds: only chunks that were edited, and with `changedOnly` only those changed since the last such call. Plain JSON. */
+    /** Only edited chunks; with `changedOnly`, only those changed since the last such call. Plain JSON. */
     serialize(entity: Entity, changedOnly = false): VoxelFieldData | null {
         return this.fieldOf_(entity)?.field.serialize(changedOnly) ?? null;
     }
 
-    /** Puts a save back; with `merge`, over what is there rather than instead of it. False when it was cut from another grid and nothing changed. */
+    /** With `merge`, over what is there rather than instead. False when the save was cut from another grid. */
     restore(entity: Entity, data: VoxelFieldData, merge = false): boolean {
         const built = this.fieldOf_(entity);
         if (!built) return false;
@@ -281,7 +274,7 @@ export class VoxelTerrains {
         return ok;
     }
 
-    /** Whether the volume round (x, z) is built for collision: what a game waits on before it drops something there. */
+    /** What a game waits on before it drops something at (x, z). */
     collisionReadyAt(entity: Entity, x: number, z: number): boolean {
         const built = this.built_.get(entity);
         if (!built) return false;
@@ -357,7 +350,7 @@ export class VoxelPlugin implements Plugin {
         this.stock_ = 0;
     }
 
-    /** The volume's state: made again when what it is made from has changed. */
+    /** Remade when what it is made from has changed. */
     private ensure(app: App, terrains: VoxelTerrains, entity: Entity): Built | null {
         const world = app.world;
         if (!world.valid(entity) || !world.has(entity, VoxelTerrain) || !world.has(entity, Transform)) return null;
@@ -417,7 +410,7 @@ export class VoxelPlugin implements Plugin {
         return out;
     }
 
-    /** One chunk's skin, and its surface data, or null where nothing passes through. */
+    /** Null where no surface passes through. */
     private skin(built: Built, chunk: VoxelChunk): VoxelSurface | null {
         return chunk.surfaced ? surfaceNets(chunk.distances!, chunk.materials!, built.field.chunkCells, built.field.cellSize) : null;
     }
@@ -466,7 +459,7 @@ export class VoxelPlugin implements Plugin {
         built.collided.add(chunk.key);
     }
 
-    /** The chunks edits reached, for as long as the frame can spare and at least one, so a dig is always seen. */
+    /** As long as the frame can spare, and at least one chunk, so a dig is always seen. */
     private remake(app: App, built: Built): void {
         if (built.waiting.size === 0) return;
         const started = performance.now();

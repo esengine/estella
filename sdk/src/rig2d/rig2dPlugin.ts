@@ -4,12 +4,9 @@
  * @file    rig2dPlugin.ts
  * @brief   Bones as entities, and what bends them after the animation has spoken: IK chains and bone constraints.
  *
- * @details Runs after the animator, the timeline and physics, on the pose they stated, so a foot lands where the ground is whichever
- *          clip is playing. Worlds are walked from the local fields rather than read from `Transform.worldPosition`: those are
- *          composed for the frame's draw and are last frame's here, and each chain has to see what the one before it just did.
- *
- *          A solve starts from the ANIMATED pose. Something a bone holds that this system did not write is the animation's and
- *          becomes the base; what it did write is not, or `weight` would creep towards 1 on a bone no clip touches.
+ * Runs after the animator, the timeline and physics. Worlds are composed from local fields, since `Transform.worldPosition`
+ * is last frame's here and each chain must see what the one before it did. A solve starts from the animated pose: values
+ * this system wrote are not taken as the base, or `weight` would creep towards 1 on a bone no clip touches.
  */
 import type { App, Plugin } from '../app/app';
 import { defineComponent, Parent, Transform } from '../ecs/component';

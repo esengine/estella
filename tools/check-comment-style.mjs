@@ -33,13 +33,8 @@ const SKIP = /(^|\/)(node_modules|dist|build|third_party|\.git)\/|\.generated\.|
  */
 /** Directories whose old comments are already cleaned up, so they are held whole. */
 const CLEAN = [
-    'sdk/src/math/', 'sdk/src/camera/', 'sdk/src/asset/', 'sdk/src/render/',
-    'sdk/src/water/', 'sdk/src/terrain/', 'sdk/src/postprocess/', 'sdk/src/ui/',
-    'sdk/src/ecs/', 'src/esengine/ecs/', 'src/esengine/renderer/',
-    'src/esengine/resource/Shader', 'sdk/src/scene/', 'sdk/src/prefab/',
-    'sdk/src/animation/', 'sdk/src/ai/', 'sdk/src/net/', 'sdk/src/platform/', 'sdk/src/runtime/',
-    'sdk/src/tilemap/', 'sdk/src/image/', 'sdk/src/foliage/', 'sdk/src/worldgen/', 'sdk/src/audio/',
-    'sdk/src/sound/', 'sdk/src/physics/', 'sdk/src/physics3d/', 'sdk/src/residency/', 'sdk/src/gameplay/',
+    'sdk/src/',
+    'src/esengine/ecs/', 'src/esengine/renderer/', 'src/esengine/resource/Shader',
 ];
 
 const MAX_INLINE_LINES = 3;

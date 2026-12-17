@@ -5,29 +5,9 @@
  * @brief   Installs the diagnostics resource and subscribes it to everything
  *          that already knew something had gone wrong.
  *
- * Nothing here is a NEW error channel. The engine has had four for a long time
- * — `app.onError`, `app.onSystemError`, `app.onWasmError`, and the logger — and
- * a fifth would just be a fifth place to remember to look. Three of those are
- * single-slot setters that belong to the GAME: taking one would silently
- * replace whatever the developer had installed, which is a bad trade for a
- * feature whose whole promise is that it does not get in the way.
- *
- * The logger is the one that was already right for this. It has always been a
- * broadcast (`addHandler`), every error the engine raises goes through it —
- * including the system-threw path, which logs before it consults either
- * handler — and adding a listener takes nothing away from anyone. So the bridge
- * is a `LogHandler`, and the game's own error handlers keep working exactly as
- * they did.
- *
- * That leaves the failures that never reach a log because they happen outside
- * the frame, which is why the platform grew three optional subscriptions:
- * uncaught host errors, a lost render context, and OS memory pressure. Each is
- * absent on the platforms that cannot signal it, and absent is fine — what is
- * collected degrades, the API does not.
- *
- * Flushing is driven by a system rather than a timer. A backgrounded tab or a
- * suspended mini-game stops stepping, and a diagnostics batch that kept firing
- * into a frozen host would be reporting from a game that is not running.
+ * The bridge is a log handler: `app.onError` and its siblings are single-slot setters that belong to the game,
+ * while the logger is a broadcast every engine error (system throws included) already goes through. Failures
+ * outside the frame come from optional platform subscriptions, absent where a platform cannot signal them.
  */
 import type { App, Plugin } from '../app/app';
 import { Schedule, defineSystem } from '../ecs/system';
@@ -43,15 +23,12 @@ import { Diagnostics, DiagnosticsAPI, type DiagnosticsOptions } from './Diagnost
 
 export interface DiagnosticsPluginOptions extends DiagnosticsOptions {
     /**
-     * The lowest log level to collect. `Error` by default — a warning is
-     * something the engine handled, and a report full of them buries the one
-     * line that says a texture never loaded. `Warn` is the useful widening when
-     * chasing a specific complaint.
+     * `Error` by default: a warning is something the engine handled, and a report full of them buries the line
+     * that matters. `Warn` is the useful widening when chasing a specific complaint.
      */
     captureLevel?: LogLevel;
 }
 
-/** Bridges the engine's log broadcast into the diagnostics aggregator. */
 class DiagnosticsLogHandler implements LogHandler {
     constructor(
         private readonly api_: DiagnosticsAPI,
@@ -85,8 +62,7 @@ export class DiagnosticsPlugin implements Plugin {
         this.handler_ = new DiagnosticsLogHandler(api, this.options_.captureLevel ?? LogLevel.Error);
         log.addHandler(this.handler_);
 
-        // Shared by both loss paths below so a single loss is reported once,
-        // whichever of them saw it first.
+        // Shared by both loss paths so a single loss is reported once.
         let lastDeviceStatus: number = DeviceStatus.Live;
         const reportLoss = (fallback: string): void => {
             lastDeviceStatus = getDeviceStatus();
@@ -95,18 +71,14 @@ export class DiagnosticsPlugin implements Plugin {
 
         this.unsubscribes_.push(
             platformOnUnhandledError((error) => api.reportError('unhandled', error)),
-            // The event itself names nothing. Handed to the engine first, it
-            // stops submission on this frame and comes back naming the backend,
-            // GPU and driver recorded while they could still be asked.
+            // The event names nothing. Handed to the engine first, it stops submission and comes back naming the
+            // backend, GPU and driver recorded while they could still be asked.
             platformOnContextLost(() => {
                 reportDeviceLost(DeviceLostReason.ContextLost,
                                  'The host reported the rendering context was lost');
                 reportLoss('The rendering context was lost');
             }),
-            // Reported rather than acted on — the residency caches already
-            // subscribe to this and trim themselves. What this adds is the
-            // record, because the process being killed a moment later is the
-            // crash that never gets a report of its own.
+            // Reported, not acted on: the residency caches already trim themselves on it.
             platformOnMemoryWarning(() => api.report({
                 kind: 'memory',
                 message: 'The host warned that memory is running low',
@@ -116,9 +88,8 @@ export class DiagnosticsPlugin implements Plugin {
         app.addSystemToSchedule(Schedule.Last, defineSystem(
             [],
             () => {
-                // The engine notices losses the page never hears about (a GL
-                // error check, a WebGPU callback inside wasm). One integer read
-                // per frame is what gets those into a report.
+                // The engine notices losses the page never hears about (a GL error check, a WebGPU callback
+                // inside wasm).
                 const status = getDeviceStatus();
                 if (status !== lastDeviceStatus) {
                     lastDeviceStatus = status;
@@ -144,8 +115,7 @@ export class DiagnosticsPlugin implements Plugin {
             log.removeHandler(this.handler_);
             this.handler_ = null;
         }
-        // Last chance to deliver: a game closing is exactly when the report of
-        // why it closed is worth having.
+        // A game closing is exactly when the report of why is worth having.
         app.getResource(Diagnostics)?.flush();
     }
 }

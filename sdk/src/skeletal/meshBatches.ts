@@ -4,16 +4,9 @@
  * @file    skeletal/meshBatches.ts
  * @brief   Reading posed geometry back out of a skeletal side module.
  *
- * @details Every such module answers the same four questions — how many batches,
- *          how many vertices, how many indices, give me the bytes — because
- *          SkeletalModule.hpp packs them the same way on the other side. So this
- *          is written against those four rather than against a runtime, and Spine
- *          and DragonBones both hand it their own.
- *
- *          The views handed to the callback point INTO the module's scratch heap
- *          and die when the call returns. That is the point: a consumer copies
- *          those bytes straight into its own heap, and nothing allocates a typed
- *          array per batch per frame.
+ * Written against the readback entry points SkeletalModule.hpp packs, so Spine and
+ * DragonBones share it. Callback views point into the module's scratch heap and die
+ * when the call returns, so nothing allocates a typed array per batch per frame.
  */
 import { withMalloc, withScratch } from '../wasm/wasmScratch';
 import type { SkeletalProbe } from '../spine/spineMetrics';
@@ -49,9 +42,7 @@ const VERTEX_FLOATS = 8;
 
 /**
  * Visit each posed batch. Views are valid only for the duration of each call.
- *
- * `probe` is counted into, never timed into: this loop is per batch per entity,
- * so a clock read here is one per crossing.
+ * `probe` is counted, never timed: a clock read here would be one per batch.
  */
 export function forEachMeshBatch(
     heap: SkeletalHeap,

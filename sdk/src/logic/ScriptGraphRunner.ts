@@ -4,26 +4,10 @@
  * @file    ScriptGraphRunner.ts
  * @brief   The script-graph interpreter — pure, generic, unit-testable.
  *
- * `compileScriptGraph` indexes a graph once per loaded asset; `stepScriptGraph`
- * advances one instance one tick. Semantics:
- *
- *   · EXEC is pushed. An occasion lights an entry node and the white wire is
- *     walked depth-first, so a `flow.sequence` finishes pin 0's whole chain
- *     before pin 1 starts — the order the picture promises.
- *   · DATA is pulled. An input's value is fetched when the node reading it runs,
- *     by evaluating backwards up the wire.
- *   · A pure node is evaluated AT MOST ONCE per activation of the node reading
- *     it, so one wire feeding two pins of the same node is one value. Across
- *     activations it re-evaluates, which is what makes a `flow.while` condition
- *     able to become false.
- *   · Every activation costs a step, and an instance has a budget per tick. A
- *     graph that loops forever stops, names the node, and stays stopped — the
- *     editor runs the play realm in its own process, so "the author will not
- *     draw that" is not a safety story.
- *   · A `graph.call` runs another graph to completion, synchronously, inside
- *     the caller's step. The callee keeps its OWN frame per call site, spends
- *     the CALLER's budget, and is bounded by a call depth — a graph reached
- *     through a cycle stops rather than taking the stack down with it.
+ * Exec is pushed depth-first, so a `flow.sequence` finishes pin 0's chain before pin 1. Data is pulled; a pure
+ * node is evaluated at most once per activation of its reader, and again on the next activation (so a
+ * `flow.while` condition can become false). Each activation costs a step from a per-tick budget: a graph that
+ * loops forever stops, names the node and stays stopped.
  */
 
 import type { AiOutputs, AiParams, AiParamValue, AiRegistry } from '../ai/fsm/registry';
@@ -42,11 +26,10 @@ import {
     type ScriptGraph, type ScriptGraphNode, type ScriptValue, type ScriptValueType,
 } from './types';
 
-/** Node activations one instance may spend in one tick before it is stopped. */
+/** Node activations per instance per tick. */
 export const DEFAULT_STEP_BUDGET = 4096;
 
-/** How deep `graph.call` may nest. A JS stack frame per level, so this is what
- *  stops a graph that calls itself before the engine's own stack does. */
+/** A JS stack frame per level, so this stops a self-calling graph before the engine's own stack does. */
 export const MAX_CALL_DEPTH = 16;
 
 /** A graph indexed for ticking: pins resolved, wires turned into lookups. */
@@ -58,20 +41,14 @@ export interface CompiledScriptGraph {
     execTargets: Map<string, string>;
     /** `${nodeId}\0${inputPort}` → the output feeding it. */
     dataSources: Map<string, { node: string; port: string }>;
-    /** Nodes an input wire reaches for and this build could not make. */
+    /** Inputs wired from a node this build could not make. */
     starvedInputs: Map<string, string[]>;
     starts: string[];
     updates: string[];
     destroys: string[];
-    /** Event type → the `event.on` nodes listening for it. */
     events: Map<string, string[]>;
-    /** What the graph asked for and this build could not give it. */
     problems: string[];
-    /**
-     * The prefabs its `entity.spawn` nodes may spawn, by ref. Filled by whoever
-     * LOADED the graph — spawning is synchronous, so the loading happened then
-     * or it did not happen at all.
-     */
+    /** Filled by whoever loaded the graph: spawning is synchronous, so prefabs load then or not at all. */
     prefabs: Map<string, PreparedPrefab>;
     /** The node a call arrives at, when this graph is one a call can enter. */
     inputNode?: string;
@@ -94,10 +71,8 @@ export function compileScriptGraph(graph: ScriptGraph, catalog: ScriptVerbCatalo
     let outputNode: string | undefined;
 
     for (const node of graph.nodes) {
-        // Two nodes under one id are one node to every lookup here, so the
-        // second silently replaces the first and the wires drawn to either land
-        // on whichever won. Reported rather than resolved: which one the author
-        // meant is not something this can know.
+        // Two nodes under one id collapse into one for every lookup, so the wires to either land on whichever won.
+        // Reported, not resolved: which one the author meant cannot be known here.
         if (nodes.has(node.id)) {
             problems.push(`node ${node.id}: a second node carries this id`);
             continue;
@@ -152,10 +127,8 @@ export function compileScriptGraph(graph: ScriptGraph, catalog: ScriptVerbCatalo
     for (const edge of graph.edges) {
         const from = shapes.get(edge.from);
         const to = shapes.get(edge.to);
-        // An input whose source this build could not make is STARVED, not
-        // empty: the port's zero is a value nobody authored, and handing it on
-        // is how a graph with one unresolved name writes nonsense everywhere
-        // downstream instead of stopping at the hole.
+        // Starved, not empty: handing on the port's zero would write nonsense downstream instead of stopping
+        // at the hole.
         if (!from && to && edge.toPort !== '') {
             const ports = starvedInputs.get(edge.to);
             if (ports) ports.push(edge.toPort); else starvedInputs.set(edge.to, [edge.toPort]);
@@ -181,12 +154,10 @@ export function compileScriptGraph(graph: ScriptGraph, catalog: ScriptVerbCatalo
 }
 
 /**
- * One GRAPH's state inside one instance. The entity's own graph has one; so does
- * each `graph.call` site, for the graph it calls — which is what makes a called
- * graph's variables local to the call rather than shared with its caller.
+ * One graph's state inside one instance. Each `graph.call` site has its own, so a called graph's variables are
+ * local to the call.
  */
 export interface ScriptFrame {
-    /** Graph variables, by name. */
     vars: Map<string, ScriptValue>;
     /** `flow.delay` node id → seconds still to wait. */
     timers: Map<string, number>;
@@ -199,13 +170,12 @@ export interface ScriptFrame {
 /** Per-instance runtime. The component stays serializable; this lives beside it. */
 export interface ScriptRunState extends ScriptFrame {
     started: boolean;
-    /** Set when the budget blew: the instance is done until something reloads it. */
+    /** The budget blew: done until something reloads it. */
     halted: boolean;
     /** Problems already reported, so a bad graph does not reprint every frame. */
     reported: Set<string>;
 }
 
-/** A frame with this graph's variables at their declared defaults. */
 function createFrame(compiled: CompiledScriptGraph): ScriptFrame {
     const vars = new Map<string, ScriptValue>();
     for (const v of compiled.graph.variables ?? []) {
@@ -218,7 +188,6 @@ export function createScriptRunState(compiled: CompiledScriptGraph): ScriptRunSt
     return { ...createFrame(compiled), started: false, halted: false, reported: new Set() };
 }
 
-/** Everything one tick needs that is not the graph or the instance. */
 export interface ScriptTickContext<Ctx> {
     ctx: Ctx;
     bb: Blackboard;
@@ -227,27 +196,18 @@ export interface ScriptTickContext<Ctx> {
     /** Reported once per distinct message per instance. */
     onProblem?: (message: string) => void;
     budget?: number;
-    /**
-     * The world `entity.spawn` spawns into. The runner is generic over its
-     * context so the core stays wasm-free; whoever knows the world hands it in.
-     */
+    /** Handed in so the runner core stays wasm-free. */
     world?: World;
     /** The agent's current scene, looked up when a spawn node runs. */
     sceneForSpawn?: () => Pick<SceneContext, 'adopt'> | null;
-    /**
-     * The graph a `graph.call` names, resolved when the call runs rather than
-     * held on the compiled caller: a graph belongs to the realm that loaded it,
-     * and reloading one must not oblige every graph calling it to rebuild.
-     */
+    /** Resolved when the call runs, so reloading a graph does not oblige every caller to rebuild. */
     resolveGraph?: (ref: string) => CompiledScriptGraph | undefined;
 }
 
-/** One walk of the exec wire: the stack of nodes still to activate. */
 interface Walk {
     stack: string[];
     /** Shared down a call chain, so a callee spends the caller's budget. */
     spend: { steps: number };
-    /** How many calls deep this walk is. */
     depth: number;
 }
 
@@ -255,11 +215,7 @@ function newWalk(): Walk {
     return { stack: [], spend: { steps: 0 }, depth: 0 };
 }
 
-/**
- * Advance one instance one tick: expire delays, then light `event.update`.
- * `event.start` fires on the first tick, before update, so a graph can seed its
- * variables in the same frame it first runs.
- */
+/** `event.start` fires on the first tick, before update, so a graph can seed its variables that frame. */
 export function stepScriptGraph<Ctx>(
     compiled: CompiledScriptGraph,
     run: ScriptRunState,
@@ -274,15 +230,12 @@ export function stepScriptGraph<Ctx>(
     }
     resumeDelays(compiled, run, run, tick, walk);
     for (const id of compiled.updates) {
-        // The entry PUBLISHES its frame: an output port nothing produces reads
-        // as the port's zero, and a graph stepping by a delta of zero never
-        // moves while every node in it runs.
+        // Published, or `dt` reads as the port's zero and the graph never moves.
         run.produced.set(id, { dt: tick.dt });
         ignite(compiled, run, run, tick, walk, id);
     }
 }
 
-/** Run the `event.destroy` entries — the instance's last tick. */
 export function destroyScriptGraph<Ctx>(
     compiled: CompiledScriptGraph,
     run: ScriptRunState,
@@ -294,11 +247,8 @@ export function destroyScriptGraph<Ctx>(
 }
 
 /**
- * Light the `event.on` nodes listening for `type`. `target` and `other` are
- * published on the entry's ports, so a wire can carry who the event came from
- * and who else it named; so is each payload field a node declares, read from
- * `payload` and turned to the type it declares (its zero where the event has
- * no such field, or one that is not a plain value).
+ * `target`, `other` and each payload field a node declares are published on the entry's ports; a missing or
+ * non-plain field reads as the port type's zero.
  */
 export function fireScriptGraphEvent<Ctx>(
     compiled: CompiledScriptGraph,
@@ -346,7 +296,6 @@ function resumeDelays<Ctx>(
     }
 }
 
-/** Run the chain hanging off an entry node's single exec pin. */
 function ignite<Ctx>(
     compiled: CompiledScriptGraph, frame: ScriptFrame, run: ScriptRunState,
     tick: ScriptTickContext<Ctx>, walk: Walk, entryId: string,
@@ -374,7 +323,6 @@ function walkFrom<Ctx>(
     }
 }
 
-/** Run one exec node, pushing whatever it hands control to. */
 function activate<Ctx>(
     compiled: CompiledScriptGraph, frame: ScriptFrame, run: ScriptRunState,
     tick: ScriptTickContext<Ctx>, walk: Walk, id: string,
@@ -382,16 +330,13 @@ function activate<Ctx>(
     const node = compiled.nodes.get(id);
     const shape = compiled.shapes.get(id);
     if (!node || !shape) return;
-    // A node an author wired to something this build could not make does not
-    // run at all, and control stops here: whatever it was going to do, it was
-    // going to do it with a value nobody wrote.
+    // A node with a starved input does not run, and control stops: it would act on a value nobody wrote.
     const starved = compiled.starvedInputs.get(id);
     if (starved) {
         problem(run, tick, `node ${id}: input "${starved[0]}" has no source — not run`);
         return;
     }
-    // One memo per activation: two pins of THIS node fed by one wire see one
-    // value; the next activation asks again, which is how a loop condition moves.
+    // One memo per activation: the next activation asks again, which is how a loop condition moves.
     const memo = new Map<string, ScriptValue>();
     const pull = (port: string): ScriptValue =>
         input(compiled, frame, run, tick, node, shape, port, memo, new Set());
@@ -403,8 +348,7 @@ function activate<Ctx>(
             return;
         }
         case 'flow.sequence': {
-            // Pushed in reverse so pin 0 pops first and its whole chain runs
-            // before pin 1 — depth-first is the promise the picture makes.
+            // Reversed so pin 0 pops first and its whole chain runs before pin 1.
             for (let i = sequenceCount(node) - 1; i >= 0; i--) push(compiled, walk, id, String(i));
             return;
         }
@@ -416,8 +360,7 @@ function activate<Ctx>(
             return;
         }
         case 'flow.delay': {
-            // Re-entering a delay that is already counting leaves it alone: a
-            // restart would be a timer that never expires under a fast caller.
+            // A restart would be a timer that never expires under a fast caller.
             if (frame.timers.has(id)) return;
             const seconds = Number(pull('seconds')) || 0;
             if (seconds > 0) { frame.timers.set(id, seconds); return; }
@@ -449,8 +392,7 @@ function activate<Ctx>(
             return;
         }
         case 'graph.output': {
-            // The values the caller reads. Control stops: what runs next is the
-            // caller's next node, and the call site is what pushes it.
+            // Control stops: the call site pushes the caller's next node.
             const out: Record<string, ScriptValue> = {};
             for (const port of shape.inputs) out[port.name] = pull(port.name);
             frame.produced.set(id, out);
@@ -473,14 +415,12 @@ function activate<Ctx>(
             return;
         }
     }
-    // Any other exec node just passes control on.
     push(compiled, walk, id, THEN);
 }
 
 /**
- * Run the graph a call names, to completion, inside this step. The callee gets
- * its own frame (kept per call site, so its variables survive between calls the
- * way an entity's graph does) and spends the caller's budget.
+ * Runs the callee to completion inside this step. Its frame is kept per call site, so its variables survive
+ * between calls, and it spends the caller's budget.
  */
 function callGraph<Ctx>(
     compiled: CompiledScriptGraph, frame: ScriptFrame, run: ScriptRunState,
@@ -489,8 +429,7 @@ function callGraph<Ctx>(
 ): void {
     const ref = graphCallRef(compiled.nodes.get(id)!);
     const callee = tick.resolveGraph?.(ref);
-    // Control stops rather than passing on: the next node was going to read
-    // outputs nothing produced.
+    // Control stops: the next node would read outputs nothing produced.
     if (!callee) {
         problem(run, tick, `node ${id}: graph "${ref}" is not loaded — not called`);
         return;
@@ -508,8 +447,7 @@ function callGraph<Ctx>(
     let callee_frame = frame.calls.get(id);
     if (!callee_frame) frame.calls.set(id, (callee_frame = createFrame(callee)));
 
-    // The arguments arrive the way an entry's payload does: published on the
-    // node the caller enters at, read back off its ports by whatever is wired.
+    // Arguments arrive like an entry's payload: published on the node the call enters at.
     const args: Record<string, ScriptValue> = {};
     for (const port of shape.inputs) args[port.name] = pull(port.name);
     callee_frame.produced.set(callee.inputNode, args);
@@ -529,7 +467,7 @@ function push(compiled: CompiledScriptGraph, walk: Walk, from: string, pin: stri
     if (next) walk.stack.push(next);
 }
 
-/** The value arriving at one input port: the wire if there is one, else the literal. */
+/** The wire if there is one, else the literal. */
 function input<Ctx>(
     compiled: CompiledScriptGraph, frame: ScriptFrame, run: ScriptRunState,
     tick: ScriptTickContext<Ctx>, node: ScriptGraphNode, shape: ScriptNodeShape, port: string,
@@ -544,7 +482,6 @@ function input<Ctx>(
     return coerceValue(output(compiled, frame, run, tick, source.node, source.port, memo, pulling), type);
 }
 
-/** The value on one output port, evaluating the pure node behind it if needed. */
 function output<Ctx>(
     compiled: CompiledScriptGraph, frame: ScriptFrame, run: ScriptRunState,
     tick: ScriptTickContext<Ctx>, id: string, port: string,
@@ -556,8 +493,7 @@ function output<Ctx>(
     const type: ScriptValueType = shape.outputs.find((p) => p.name === port)?.type ?? 'any';
 
     if (!shape.pure) {
-        // An entry or an effectful node: read what it last handed back. Before it
-        // has run there is nothing, and the port's zero is the honest answer.
+        // An entry or effectful node: what it last handed back, or the port's zero before it has run.
         const produced = frame.produced.get(id);
         const value = produced?.[port];
         return value === undefined ? defaultForType(type) : value;
@@ -573,8 +509,7 @@ function output<Ctx>(
     pulling.add(id);
     const value = evaluatePure(compiled, frame, run, tick, node, shape, memo, pulling);
     pulling.delete(id);
-    // Every output of the node is memoised, not just the one asked for: they came
-    // out of one evaluation and must not disagree.
+    // Every output is memoised: they came out of one evaluation and must not disagree.
     for (const p of shape.outputs) memo.set(key(id, p.name), value[p.name] ?? defaultForType(p.type));
     return memo.get(cell) ?? defaultForType(type);
 }

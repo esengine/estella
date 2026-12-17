@@ -4,17 +4,8 @@
  * @file    curve.ts
  * @brief   A smooth curve through a list of points, measured by the distance along it.
  *
- * @details A centripetal Catmull-Rom curve (it passes through every point and does not loop where they are unevenly spaced) cut into short straight pieces, with the length of each summed, so a place on
- *          the curve is a distance `s` from its start and not a parameter that runs fast where the points are close and slow where
- *          they are far. That is what a river's width and speed, a road's banking or a rail's pace are written against. The points are
- *          in the curve's own space; where it is in the world is its entity's Transform.
- *
- *          Each point carries a width, interpolated along the curve (a river narrows at a rapid, a road widens at a junction), and may
- *          carry what a river reads there: its depth, its velocity (negative runs back toward the start) and how loud it sounds.
- *
- *          How the curve runs from a point to the next is the point's `type`: `curve` (the default, the Catmull-Rom above), `customTangent`
- *          (a cubic that leaves along the point's `leaveTangent` and arrives at the next along its `arriveTangent`, the next point's own
- *          when it has them and the curve's otherwise), `linear` (straight) or `constant` (it holds at the point and steps to the next).
+ * Cut into short straight pieces and summed, so a place is a distance `s` from the start rather than a parameter whose
+ * speed varies with point spacing; widths, river values and rail pace are written against `s`.
  */
 
 import { lerp } from '../math/scalar';
@@ -45,9 +36,7 @@ export type SplinePointValue = 'depth' | 'velocity' | 'audioIntensity';
 
 /** Where on a curve a point is nearest, and how far from it. */
 export interface SplineNearest {
-    /** The distance along the curve. */
     s: number;
-    /** The distance from the query point to the curve. */
     distance: number;
     /** Which side of the curve the point is on: the sign of the xz cross product of the curve's heading and the offset to the point. */
     side: number;
@@ -69,7 +58,6 @@ export class SplineCurve {
     /** depth, velocity and audioIntensity at each piece, NaN where no point carries them. */
     private readonly pv: Record<SplinePointValue, Float64Array>;
     readonly count: number;
-    /** The length of the curve. */
     readonly length: number;
     readonly closed: boolean;
 
@@ -172,7 +160,6 @@ export class SplineCurve {
         return [dx / len, dy / len, dz / len];
     }
 
-    /** The width at distance `s`. */
     width(s: number): number {
         if (this.count === 0) return 0;
         const [i, t] = this.locate(s);
@@ -251,9 +238,8 @@ function segmentAt(p0: SplinePoint, p1: SplinePoint, p2: SplinePoint, p3: Spline
 }
 
 /**
- * The centripetal Catmull-Rom curve between p1 and p2 (`t` 0 to 1), through p0 and p3: its knots are spaced by the square root of the distance
- * between points, which is what keeps it from looping or cusping where the points are close at one end and far at the other, as the
- * uniform one does.
+ * The centripetal Catmull-Rom curve between p1 and p2 (`t` 0 to 1), through p0 and p3. Knots spaced by the square root of
+ * the distance keep it from looping or cusping at uneven spacing, as the uniform one does.
  */
 function centripetal(p0: SplinePoint, p1: SplinePoint, p2: SplinePoint, p3: SplinePoint, t: number): [number, number, number] {
     const knot = (a: SplinePoint, b: SplinePoint): number => Math.max(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) ** 0.5, 1e-4);

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file    profileRecorder.ts — a shipped game recording its own frames.
+ * @file    profileRecorder.ts
+ * @brief   A shipped game recording its own frames.
  */
 import type { App, Plugin } from './app';
 import { Renderer } from '../render/renderer';
@@ -58,9 +59,8 @@ function nativeScopesOf(json: string | undefined): ScopeCost[] {
 }
 
 /**
- * Records frames into a capture the game can hand anywhere. Measures nothing of
- * its own, so a capture cannot disagree with the profiler panel; and chooses no
- * destination — `take()` returns an object, the engine opens no socket.
+ * Records frames into a capture. Measures nothing of its own, so it cannot disagree with the profiler panel,
+ * and sends nothing: `take()` returns an object.
  */
 export class ProfileRecorder {
     private readonly app_: App;
@@ -84,9 +84,8 @@ export class ProfileRecorder {
     }
 
     /**
-     * Begin recording, turning on the instrumentation it reads — both sides of
-     * it, since the C++ scopes are behind their own switch and a capture missing
-     * them looks like an engine that costs nothing rather than one not measured.
+     * Turns on both the JS and C++ instrumentation: a capture missing the C++ scopes would look like an engine
+     * that costs nothing.
      */
     start(): void {
         if (this.recording_) return;
@@ -114,10 +113,7 @@ export class ProfileRecorder {
         this.frames_.length = 0;
     }
 
-    /**
-     * The capture so far. Recording may continue; the frames are copied out, so
-     * the returned document does not change under a reader.
-     */
+    /** The capture so far, copied out so it does not change as recording continues. */
     take(): ProfileCapture {
         return {
             version: PROFILE_CAPTURE_VERSION,
@@ -158,11 +154,7 @@ export class ProfileRecorder {
     }
 }
 
-/**
- * Installs a {@link ProfileRecorder} and hands it to the game. Recording is NOT
- * started: a shipped build pays for the instrumentation only from the moment
- * something asks it to.
- */
+/** Installs a {@link ProfileRecorder} without starting it, so instrumentation costs nothing until asked for. */
 export class ProfileRecorderPlugin implements Plugin {
     readonly name = 'profileRecorder';
     readonly profileDomain = 'diagnostics';

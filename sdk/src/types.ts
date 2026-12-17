@@ -12,69 +12,45 @@ import { ENTITY_INDEX_BITS, ENTITY_GEN_BITS } from './wasm/entityLayout.generate
 // =============================================================================
 
 /**
- * Entity identifier — a packed u32 with layout `[generation(10) | index(22)]`,
- * matching the C++ `Entity` type in `src/esengine/core/Types.hpp`
- * (`PackedId<22, 10>`).
- *
- * The 22-bit index is the slot in the registry (up to 4,194,303 live entities);
- * the 10-bit generation is bumped each time an index is recycled (up to 1,023
- * generations per slot before wrap). Comparing two raw Entity values thus
- * detects stale handles: a handle from a despawned entity will have a
- * different (generation, index) pair than any current live entity that reuses
- * the index, so `rawA !== rawB` reliably distinguishes them.
- *
- * The value is transported across the WASM boundary as a plain u32 and used
- * directly as a Map/Set key on the JS side.
+ * Entity identifier: a packed u32 `[generation(10) | index(22)]`, the C++ `Entity`
+ * in `src/esengine/core/Types.hpp`. The generation is bumped when an index is
+ * recycled, so comparing raw values detects stale handles; the value is used
+ * directly as a Map/Set key.
  *
  * @public
  */
 export type Entity = number;
 
 /**
- * Bit widths of the packed Entity representation, from the C++ `Entity::Layout`
- * that owns them — EHT reads the header, so this is not a second answer. The
- * split is in the ABI layout hash, so a WASM binary and an SDK bundle built from
- * different ones refuse each other rather than decoding each other's handles.
+ * Generated from the C++ `Entity::Layout`. The split is in the ABI layout hash, so a
+ * WASM binary and an SDK bundle built with different ones refuse each other.
  */
 export { ENTITY_INDEX_BITS, ENTITY_GEN_BITS };
-/** Number of representable indices (2^INDEX_BITS) — used for overflow-safe packing. */
 const ENTITY_INDEX_COUNT = 2 ** ENTITY_INDEX_BITS;
 export const ENTITY_INDEX_MASK = ENTITY_INDEX_COUNT - 1;
 export const ENTITY_GEN_MASK = (1 << ENTITY_GEN_BITS) - 1;
 
-/** Index portion (low ENTITY_INDEX_BITS) of an Entity handle. */
 export function entityIndex(e: Entity): number {
-    // `& MASK` is correct even for e > 2^31: the low INDEX_BITS survive the
-    // int32 coercion, and MASK (2^22-1) is well within int32 range.
+    // Correct even for e > 2^31: the low bits survive the int32 coercion.
     return e & ENTITY_INDEX_MASK;
 }
 
-/** Generation portion (high ENTITY_GEN_BITS) of an Entity handle. */
 export function entityGeneration(e: Entity): number {
-    // `>>>` reads e as unsigned 32-bit, so this is correct for the full u32 range.
     return (e >>> ENTITY_INDEX_BITS) & ENTITY_GEN_MASK;
 }
 
-/** Construct an Entity from an index + generation pair. */
 export function makeEntity(index: number, generation: number): Entity {
-    // Build via multiply + `>>> 0` rather than `<<`: `gen << 22` would overflow
-    // int32 (go negative) for high generations. The product is < 2^32, and
-    // `>>> 0` coerces it to the same unsigned value C++ stores in Entity::raw.
+    // Multiply rather than `<<`: `gen << 22` goes negative in int32 for high generations.
     return (((generation & ENTITY_GEN_MASK) * ENTITY_INDEX_COUNT + (index & ENTITY_INDEX_MASK)) >>> 0) as Entity;
 }
 
 /**
- * JS-side invalid-entity sentinel.
- *
- * NOTE: this is `0` for legacy serialization compatibility — scenes written
- * before this packing was documented use `0` to mean "no entity reference".
- * C++ uses `0xFFFFFFFF` as its sentinel; producers/consumers at the WASM
- * boundary must translate between the two. New code should prefer
- * `isValidEntity()` over comparing against this constant directly.
+ * JS-side invalid-entity sentinel. It is `0` because saved scenes use `0` for "no
+ * entity"; C++ uses `0xFFFFFFFF`, so the WASM boundary translates. Prefer
+ * `isValidEntity()`, which rejects both.
  */
 export const INVALID_ENTITY = 0 as Entity;
 
-/** True when the handle is neither the JS nor C++ invalid sentinel. */
 export function isValidEntity(e: Entity): boolean {
     return e !== INVALID_ENTITY && e !== 0xFFFFFFFF;
 }
@@ -104,8 +80,7 @@ export interface Vec2 {
 }
 
 /**
- * A 3D vector. `z` orders drawing within a layer rather than adding depth: the
- * renderer is 2D, and a Transform's z is a sort key.
+ * A 3D vector.
  *
  * @public
  */

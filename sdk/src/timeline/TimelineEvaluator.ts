@@ -2,16 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TimelineEvaluator.ts
- * @brief   Pure-TS timeline sampler — evaluate a TimelineAsset at an absolute
- *          time and apply its property tracks to the world.
+ * @brief   Evaluates a TimelineAsset at an absolute time and applies its property tracks.
  *
- * ONE sample(time) call drives both forward playback (advance the clock, then sample)
- * and editor scrubbing (sample at any T) — so the editor gets "scrub ==
- * evaluate-at-T" for free, with no separate evaluate/apply paths.
- *
- * The sampler is dependency-injected (world / component lookup / child resolution)
- * so it is a pure function: unit-testable without WASM and reusable by both the
- * runtime and the editor preview bridge.
+ * One sample(time) serves playback and editor scrubbing alike. The world, component lookup and child resolution
+ * are injected, so it is testable without WASM.
  */
 
 import { TrackType, WrapMode, type TimelineAsset, type PropertyChannel } from './TimelineTypes';
@@ -61,12 +55,9 @@ export function applyWrapMode(
 type FieldWriter = (data: any, value: number) => void;
 
 /**
- * Per-field writers for animatable paths whose JS shape differs from the raw
- * dot-path, so a generic `setNestedProperty` would corrupt them.
- *
- * `rotation.angle` is the Z turn in radians, and it COMPOSES: the other two axes
- * survive it, so a clip turning a model about Z cannot flatten its pose. The
- * four components are written raw, normalized in {@link finishQuaternions}.
+ * Writers for paths whose JS shape differs from the dot-path, which `setNestedProperty` would corrupt.
+ * `rotation.angle` is the Z turn in radians and composes with the other axes rather than flattening them.
+ * Quaternion components are written raw and normalized in {@link finishQuaternions}.
  */
 const WRITER_OVERRIDES: readonly [string, FieldWriter][] = [
     ['Transform.rotation.angle', (data, v) => {
@@ -117,10 +108,8 @@ const QUATERNION_FIELDS: Record<string, readonly string[]> = {
 };
 
 /**
- * Renormalize any quaternion a track wrote component-wise. Interpolating the
- * four numbers independently lands INSIDE the unit sphere — about 0.92 halfway
- * between two rotations 90° apart — and writing that scales the object.
- * Normalized it traces the arc slerp would, differing only in angular speed.
+ * Component-wise interpolation lands inside the unit sphere (about 0.92 halfway between rotations 90° apart),
+ * which would scale the object. Normalized, it traces slerp's arc at a different angular speed.
  */
 function finishQuaternions(data: any, component: string, touched: Set<string>): void {
     for (const field of QUATERNION_FIELDS[component] ?? []) {
@@ -150,10 +139,8 @@ function applyField(
 // ---------------------------------------------------------------------------
 
 /**
- * Whether a channel states the placement of the entity the clip is played ON —
- * the whole of root motion: a channel aimed at a child poses a bone, one aimed at
- * nothing says where the character travels. Read by both the sampler that leaves
- * these out of the pose and the extractor, so the two cannot disagree.
+ * Whether a channel places the entity the clip plays on (root motion) rather than posing a child. The sampler
+ * that leaves these out of the pose and the extractor both read this, so they cannot disagree.
  */
 export function isRootPlacementChannel(
     childPath: string, component: string, property: string,
@@ -179,11 +166,8 @@ function resetRootPlacement(out: RootPlacement): void {
 }
 
 /**
- * The root placement `asset` states at `time`, into `out`. Over a NEUTRAL base:
- * two of these are only ever subtracted, so the entity's own values would cancel
- * anyway while making the answer depend on where the character stood.
- *
- * False when the clip states no root track — not the same as one holding still.
+ * The root placement `asset` states at `time`, into `out`, over a neutral base: two of these are only ever
+ * subtracted, so the entity's own values would cancel anyway. False when the clip has no root track.
  */
 export function sampleRootPlacement(
     asset: TimelineAsset, time: number, out: RootPlacement,
@@ -228,11 +212,7 @@ export interface SampleOptions {
     skipChannel?: (childPath: string, component: string, property: string) => boolean;
 }
 
-/**
- * Where a sampled track's values land: the world, for standalone playback and
- * the editor preview, or a {@link Pose}, for blending — values already written
- * cannot be weighed against each other. One traversal serves both.
- */
+/** Where sampled values land: the world, or a {@link Pose} for blending, since written values cannot be weighed. */
 export interface SampleSink {
     /** The component data to write into, or null to skip this track. */
     open(entity: Entity, def: AnyComponentDef): Record<string, unknown> | null;
@@ -268,10 +248,8 @@ export function poseSink(pose: Pose, world: PoseWorld): SampleSink {
 }
 
 /**
- * Evaluate every property track at `time` into `sink`. Property tracks only —
- * spine, audio, spriteAnim and activation carry side effects a sink cannot hold.
- * Each track touches one component on one entity, so it opens that component
- * once and folds every channel into a single write.
+ * Property tracks only: spine, audio, spriteAnim and activation carry side effects a sink cannot hold. Each
+ * track opens its one component once and folds every channel into a single write.
  */
 export function sampleTimelineInto(
     asset: TimelineAsset, time: number, rootEntity: Entity,
@@ -313,10 +291,7 @@ export function sampleTimeline(
     return sampleTimelineInto(asset, time, rootEntity, deps, worldSink(deps.world), opts);
 }
 
-/**
- * Evaluate every property track at `time` into `pose`, touching no component.
- * What a motion says, held apart from what the entity becomes.
- */
+/** Evaluates every property track at `time` into `pose`, touching no component. */
 export function sampleTimelineIntoPose(
     asset: TimelineAsset, time: number, rootEntity: Entity,
     deps: SampleDeps, pose: Pose, opts?: SampleOptions,
@@ -324,11 +299,7 @@ export function sampleTimelineIntoPose(
     sampleTimelineInto(asset, time, rootEntity, deps, poseSink(pose, deps.world), opts);
 }
 
-/**
- * Convenience wrapper binding the real SDK component registry + child resolver.
- * The editor preview bridge and the runtime both call this; tests inject mocks
- * into {@link sampleTimeline} directly.
- */
+/** {@link sampleTimeline} bound to the real component registry and child resolver. */
 export function sampleTimelineInWorld(
     asset: TimelineAsset, time: number, world: SampleWorld & Pick<World, 'tryGet'>, rootEntity: Entity, opts?: SampleOptions,
 ): void {

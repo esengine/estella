@@ -5,16 +5,9 @@
  * @brief   Generic immutable ops over a named-state transition graph — the one
  *          core behind fsmGraph.ts and animatorGraph.ts.
  *
- * Both an `.esfsm` and an `.esanimator` are the same shape: a set of named
- * states (each with optional x/y editor layout and outgoing transitions) plus
- * one initial state. Only the field spelling (`initial` vs `initialState`),
- * whether the transition list is optional, and the transition payload differ —
- * and those are supplied per format through a {@link GraphSpec}, so the graph
- * algorithms (add/remove/move/rename state, set-initial, add/remove/update
- * transition, edge flattening) live here once instead of being copied.
- *
- * Every op returns a new definition (never mutating) so the editors drive them
- * through AssetDocument.edit for free undo.
+ * An `.esfsm` and an `.esanimator` share one shape; what differs per format comes
+ * through a {@link GraphSpec}. Every op returns a new definition, never mutating,
+ * so the editors drive them through AssetDocument.edit for free undo.
  */
 
 export interface GraphState {
@@ -34,18 +27,16 @@ export interface GraphEdge<T extends GraphTransition> {
     id: string;
     from: string;
     to: string;
-    /** Index of this transition within `from`'s transition list. */
     index: number;
     transition: T;
 }
 
-/** Per-format adapter: how to read and rebuild a graph's states, initial, and transitions. */
 export interface GraphSpec<TDef, TState extends GraphState, TTransition extends GraphTransition> {
     states(def: TDef): TState[];
     withStates(def: TDef, states: TState[]): TDef;
     initial(def: TDef): string;
     withInitial(def: TDef, name: string): TDef;
-    /** Read a state's outgoing transitions (normalizing an optional list to `[]`). */
+    /** Normalizes an optional list to `[]`. */
     transitions(state: TState): TTransition[];
     withTransitions(state: TState, transitions: TTransition[]): TState;
     makeState(name: string, x: number, y: number): TState;
@@ -103,7 +94,6 @@ export function moveGraphState<D, S extends GraphState, T extends GraphTransitio
     return spec.withStates(def, spec.states(def).map(s => (s.name === name ? { ...s, x, y } : s)));
 }
 
-/** Rename a state, rewiring `initial` and every state transition that targets it. */
 export function renameGraphState<D, S extends GraphState, T extends GraphTransition>(
     spec: GraphSpec<D, S, T>,
     def: D,

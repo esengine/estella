@@ -4,13 +4,8 @@
  * @file    components.ts
  * @brief   What a project AUTHORS about a decal: how squarely it prints.
  *
- * @details One declaration and no policy, on the shape BakedLighting has. The
- *          engine never reads it — the geometry is cut at creation time and drawn
- *          as an ordinary mesh — so it is a TypeScript component.
- *
- *          WHERE it prints is not here: that is the entity's own Transform, whose
- *          unit cube is the box. A decal is placed, turned and sized with the
- *          gizmo every other object uses.
+ * The engine never reads it (the geometry is cut at creation time), so it is a
+ * TypeScript component. Where it prints is the entity's Transform: its unit cube is the box.
  */
 
 import { defineComponent, type ComponentDef } from '../ecs/component';
@@ -18,21 +13,17 @@ import { DEFAULT_FACING_COSINE } from './clip';
 
 /** The fields of the `DecalProjector` component. @experimental */
 export interface DecalProjectorData {
-    /** How far from facing the projector a surface may be and still take the
-     *  decal, as a cosine. 1 accepts only what squarely faces it; 0 accepts
-     *  anything not turned away. */
+    /** How far from facing the projector a surface may be, as a cosine: 1 accepts only
+     *  what squarely faces it, 0 anything not turned away. */
     facing: number;
-    /** What the last cut was OF. Empty until one has run; different from what
-     *  the scene reads as now means the decal is out of date. The baker writes it. */
+    /** What the last cut read, written by the baker; differing from the scene now
+     *  means the decal is out of date. */
     bakedFrom: string;
 }
 
 /**
- * Declares that the entity carrying it prints its material onto what it covers.
- *
- * The result is an ordinary mesh on this same entity's MeshRenderer — so
- * instancing, LOD, culling and picking need to know nothing about decals, and
- * the material's own depth bias is what wins it against the surface.
+ * Declares that the entity carrying it prints its material onto what it covers,
+ * as an ordinary mesh on this entity's MeshRenderer.
  *
  * @experimental
  */

@@ -4,22 +4,10 @@
  * @file    dragonbones/loadDragonBonesScene.ts
  * @brief   Turning DragonBonesAnimation components into posed armatures.
  *
- * @details The counterpart of `spine/loadSpineScene.ts`, and split for the same
- *          reason: the builder runtime and the editor must load a scene's
- *          skeletons by ONE implementation, or the viewport and the shipped game
- *          disagree about what the scene contains.
- *
- *          Two phases, because entity ids do not exist until the scene spawns.
- *          Phase 1 fetches bytes and uploads the atlas page; phase 2 binds them to
- *          entities. The split is what lets the runtime loader interleave the fetch
- *          with everything else it preloads.
- *
- *          Where this differs from Spine is the atlas. A Spine `.atlas` lists its
- *          pages inside itself; a DragonBones `_tex.json` is a JSON object naming
- *          exactly one, in `imagePath`. So there is no page loop here — one image,
- *          resolved against the atlas's AUTHORED directory, because a cook renames
- *          the atlas and the image independently and neither ends up beside the
- *          other by accident.
+ * The one loader the builder runtime and the editor share. {@link loadDragonBonesAssets} fetches bytes and uploads
+ * the atlas page before entities exist; {@link applyDragonBonesEntities} binds them. A `_tex.json`
+ * names one image, resolved against the atlas's authored directory because a cook
+ * renames the atlas and the image independently.
  */
 import type { ESEngineModule } from '../wasm';
 import type { Entity } from '../types';
@@ -39,14 +27,12 @@ import { ownAtlas, bindAtlasTexture, releaseUnusedAtlases } from './atlasOwnersh
 import { dragonBonesAtlasImagePath } from './atlasImagePath';
 
 /** Lazily yields the realm's Basis transcoder, or null where a cook cannot have
- *  produced a compressed page (editor, uncooked dev). Same seam as Spine's. */
+ *  produced a compressed page (editor, uncooked dev). */
 export type TranscoderProvider = () => Promise<BasisTranscoder | null>;
 
 /**
- * The in-place editable props from a DragonBonesAnimation component's data — the
- * SINGLE extraction the scene loader and the editor's live-sync both feed to
- * `setEntityProps`, so a prop added to the component is carried by both paths from
- * one place instead of being hand-listed twice.
+ * The in-place editable props of a DragonBonesAnimation component; the scene
+ * loader and the editor's live-sync both feed this to `setEntityProps`.
  */
 export function dragonBonesEntityProps(d: Record<string, unknown>): {
     skeletonScale: number; flipX: boolean; flipY: boolean; layer: number;
@@ -62,9 +48,8 @@ export function dragonBonesEntityProps(d: Record<string, unknown>): {
         layer: num(d.layer, 0),
         timeScale: num(d.timeScale, 1),
         playing: d.playing !== false,
-        // Opaque white rather than undefined, so CLEARING the field in the editor
-        // resets the tint instead of leaving the last colour applied (setEntityProps
-        // only writes a colour it was given). Same reasoning as spineEntityProps.
+        // Opaque white rather than undefined: setEntityProps only writes a colour it
+        // is given, so clearing the field must still reset the tint.
         color: color && typeof color === 'object'
             ? (color as { r: number; g: number; b: number; a: number })
             : { r: 1, g: 1, b: 1, a: 1 },
@@ -75,8 +60,7 @@ export function dragonBonesEntityProps(d: Record<string, unknown>): {
 export interface DragonBonesAssetInfo {
     skeletonData: Uint8Array | string;
     atlasJson: string;
-    /** The uploaded page's id, or -1 when the image could not be loaded — the
-     *  armature still poses, it just draws untextured, which is visible. */
+    /** The uploaded page's id, or -1 when the image failed; the armature then draws untextured. */
     textureId: number;
 }
 
@@ -90,7 +74,7 @@ function atlasImageName(atlasJson: string): string | undefined {
 }
 
 /**
- * Phase 1 — fetch each pair's skeleton and atlas and upload the atlas image.
+ * Fetch each pair's skeleton and atlas and upload the atlas image.
  * Keyed by the authored pair for {@link applyDragonBonesEntities}.
  */
 export async function loadDragonBonesAssets(
@@ -173,9 +157,8 @@ async function acquireAtlasImage(
 }
 
 /**
- * Phase 2 — for each DragonBonesAnimation entity, parse its pair into the manager
- * (shared per pair, so ten of the same armature parse the file once), bind the
- * uploaded page, and apply the component's armature, props and animation.
+ * For each DragonBonesAnimation entity, parse its pair into the manager
+ * (once per pair), bind the page, and apply the armature, props and animation.
  */
 export function applyDragonBonesEntities(opts: {
     manager: DragonBonesManager;
@@ -239,8 +222,7 @@ export function applyDragonBonesEntities(opts: {
                 if (animation) {
                     const fade = typeof data.fadeInTime === 'number' ? data.fadeInTime : 0;
                     const loop = data.loop !== false;
-                    // fadeInTime is what this component has instead of Spine's mix
-                    // table, so an authored fade belongs to the FIRST play too.
+                    // An authored fade applies to the first play too.
                     if (fade > 0) manager.fadeIn(entity, animation, fade, loop);
                     else manager.play(entity, animation, loop);
                 }
@@ -253,8 +235,7 @@ export function applyDragonBonesEntities(opts: {
 }
 
 /**
- * Combined convenience: discover this scene's DragonBones pairs, load them, and
- * bind them to the spawned entities. What the editor's viewport calls.
+ * Discover, load and bind this scene's DragonBones pairs; the editor viewport's entry.
  */
 export async function loadDragonBonesSceneEntities(opts: {
     module: ESEngineModule | null;

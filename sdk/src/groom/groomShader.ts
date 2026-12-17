@@ -4,12 +4,8 @@
  * @file  groomShader.ts
  * @brief The Strands built-in shader: a groom's curves drawn as ribbons that face the eye, lit along the strand.
  *
- * A strand's mesh is a line of points, each twice (one per edge), with the strand's direction in the normal: the vertex hook moves each
- * copy out to its side, across the strand and square to the eye, by the strand's half width there. The direction stays in the normal so
- * the fragment has it, and lights along it as the Hair shader does (Kajiya-Kay diffuse, two shifted highlights, light through from behind).
- *
- * The shader source lives with the module that installs it, not in the core's list of built-in shaders: a package that does not install
- * the module carries none of it.
+ * The vertex hook pushes each doubled point out across the strand by its half width; the direction stays in the normal
+ * for Kajiya-Kay lighting. The source lives here, not in the core's built-ins, so a package without grooms omits it.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { HASH13_GLSL, PACK_NORMAL_GLSL, STRAND_LOOK_GLSL, VIEW_PLANE_PIXEL_GLSL } from '../render/shaderLib';

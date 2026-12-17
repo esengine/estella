@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  groomMesh.ts — a group's strands as the mesh the Strands shader draws.
+ * @file    groomMesh.ts
+ * @brief   A group's strands as the mesh the Strands shader draws.
  *
- *        Every point is two vertices at the same place, one per edge of the ribbon (uv.x 0 and 1), with how far along its curve it is
- *        in uv.y, the curve's direction there in the normal, and its colour and radius in the vertex colour (the radius as a share of
- *        the group's widest, which the material is told). The shader moves each to its side; here they are still a line.
+ * Each point is two coincident vertices (uv.x 0 and 1) the shader pushes apart: uv.y is the distance along the curve,
+ * the normal its direction, and the vertex colour its colour and radius (as a share of the group's widest).
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import type { CurveSet } from './groomFormat';
@@ -17,8 +17,8 @@ export interface StrandMesh {
 }
 
 /**
- * The strands of `set`, with every position scaled by `scale` (world units a metre). `halfWidth` is the widest the shader will draw a strand
- * to either side, in world units, where it is not the curves' own radius: the bounds reach that far past the line. Null where there are none.
+ * `scale` is world units per metre. `halfWidth` (world units) is the widest the shader draws a strand to either side
+ * when it is not the curves' own radius; the bounds reach that far past the line. Null when there are no strands.
  */
 export function buildStrandMesh(set: CurveSet, scale: number, halfWidth = 0): StrandMesh | null {
     const curves = set.counts.length;

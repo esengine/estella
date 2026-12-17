@@ -5,11 +5,8 @@
  * @brief   Engine infrastructure surface: platform, lifecycle, logging,
  *          diagnostics, timers, entity helpers, networking, screen.
  *
- * These are the "runs under everything else" primitives that a consuming
- * application might touch (logging, timers, platform detection, runtime
- * config) but that are not directly part of the ECS or render pipeline.
- *
- * Re-exported wholesale by `core.ts`.
+ * Primitives under everything else that are not part of the ECS or render
+ * pipeline. Re-exported by `core.ts`.
  */
 
 // =============================================================================
@@ -193,9 +190,10 @@ export {
 // =============================================================================
 
 /**
- * Which optional subsystems this build ships. Diagnostic: a scene needing one
- * that is absent already warns, and this is how a report can name it. Untagged,
- * so it is @experimental — a shape nobody has lived with yet promises nothing.
+ * Which optional subsystems this build ships, so a report can name the one a
+ * scene needed and did not get.
+ *
+ * @experimental
  */
 export { shippedOptionalSubsystems } from './runtime/sceneOptionals';
 

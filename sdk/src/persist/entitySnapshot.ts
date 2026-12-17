@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    entitySnapshot.ts
- * @brief   One entity's state as JSON, and back. Built on the scene format's
- *          own per-entity primitive, so it saves what a scene saves — builtin
- *          and script components alike, out-of-band state such as tilemap
- *          chunks folded in, runtime-only components left out — and restores
- *          through the same loader a scene uses.
+ * @brief   One entity's state as JSON, and back.
+ *
+ * Built on the scene format's per-entity primitive, so it saves exactly what a
+ * scene saves and restores through the same loader.
  */
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';

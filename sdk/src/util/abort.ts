@@ -4,11 +4,8 @@
  * @file    abort.ts
  * @brief   An abort handle that does not assume a browser.
  *
- * @details `AbortController` is a web platform API, not a JavaScript one, and QuickJS
- *          (the engine's native host) does not have it: a system that built one threw
- *          on every tick there. The platform's is used where it exists; elsewhere this
- *          one does the part a maker of chunks reads: `aborted`, `reason`, `onabort`
- *          and listeners, and `throwIfAborted`.
+ * QuickJS (the native host) has no `AbortController`; there this supplies
+ * `aborted`, `reason`, `onabort`, listeners and `throwIfAborted`.
  */
 import { log } from './logger';
 

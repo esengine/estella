@@ -5,8 +5,7 @@
  * @brief   ECS runtime surface: types, components, world, app, systems,
  *          queries, events, commands, resources, input, env.
  *
- * Re-exported wholesale by `core.ts`. External consumers should import
- * from `esengine` (the package root), not from this file directly.
+ * Re-exported by `core.ts`; consumers import from `esengine`, not this file.
  */
 
 // =============================================================================
@@ -79,9 +78,7 @@ export {
     type ComponentData,
     type ComponentMetadata,
     type FieldMeta,
-    // The three shapes ComponentMetadata is BUILT from. Exported because a project
-    // that declares one has to name them, and a frozen signature may only name
-    // types a creator can spell.
+    // ComponentMetadata is built from these; a project declaring one has to name them.
     type AssetRef,
     type AssetFieldMeta,
     type SkeletalFieldMeta,
@@ -423,9 +420,8 @@ export {
     type EventReaderDescriptor,
 } from './ecs/event';
 
-// The per-entity, string-named channel (the other half of the story above:
-// `defineEvent` is the global typed bus, this is "what happened to THIS
-// entity"). `ui/` re-exports the same objects as UIEventQueue / UIEvents.
+// The per-entity, string-named channel, beside the global typed bus `defineEvent`.
+// `ui/` re-exports the same objects as UIEventQueue / UIEvents.
 export {
     EntityEventQueue,
     EntityEvents,
@@ -530,7 +526,7 @@ export {
 /**
  * What a build wrote beside a compiled-systems module: which twins it holds, and
  * the two digests that say what it was built against. A packaged runtime reads
- * one and hands it to `App.installCompiledSystems` (docs/REARCH_AOT.md).
+ * one and hands it to `App.installCompiledSystems`.
  */
 export type { AotManifest, AotModuleConfig, AotSystemDecl } from './ecs/aot/AotSystems';
 export type { AotCallSite, AotCallArg } from './ecs/aot/AotCalls';

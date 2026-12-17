@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-// Browser / Electron video backend. An HTMLVideoElement streams and decodes;
-// on WebGL2 each frame is texImage2D'd straight onto the engine context
-// (zero-copy), else a canvas readback feeds updateTextureSubregion (WebGPU).
+/**
+ * @file    WebVideoBackend.ts
+ * @brief   Browser video backend. An HTMLVideoElement decodes; WebGL2 uploads each frame straight to the engine context,
+ *          WebGPU goes through a canvas readback and updateTextureSubregion.
+ */
 import { TextureContent, type ESEngineModule } from '../wasm';
 import type { PlatformVideoBackend, VideoStreamHandle, VideoStreamOptions } from './PlatformVideoBackend';
 import { createTextureFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
@@ -76,8 +78,6 @@ class WebVideoStreamHandle implements VideoStreamHandle {
         else open();
     }
 
-    // === lifecycle ==========================================================
-
     private onLoadedMetadata_ = (): void => {
         this.width_ = this.video_.videoWidth | 0;
         this.height_ = this.video_.videoHeight | 0;
@@ -118,8 +118,6 @@ class WebVideoStreamHandle implements VideoStreamHandle {
         this.canvas_ = canvas;
         this.ctx_ = canvas.getContext('2d', { willReadFrequently: true });
     }
-
-    // === texture pump =======================================================
 
     pump(module: ESEngineModule | null): void {
         // This backend IS the browser's <video> element, so it only ever runs on a
@@ -177,10 +175,8 @@ class WebVideoStreamHandle implements VideoStreamHandle {
     }
 
     /**
-     * Puts the frame on screen back after a device loss. The whole image, not a
-     * sub-rectangle: the device rebuilt its texture from a description that does
-     * not carry the color space this upload chose, so the storage is respecified
-     * here — a paused video would otherwise come back washed out in linear mode.
+     * Re-uploads the whole frame after a device loss: the rebuilt texture lacks
+     * this upload's color space, so a paused video would come back washed out.
      */
     private refillFrame_(module: ESEngineModule): boolean {
         if (this.disposed_ || !this.texture_) return false;
@@ -224,8 +220,6 @@ class WebVideoStreamHandle implements VideoStreamHandle {
             updateTextureSubregion(module, this.texture_, 0, 0, this.width_, this.height_, pixels);
         }
     }
-
-    // === transport ==========================================================
 
     get textureHandle(): number { return this.texture_; }
     get width(): number { return this.width_; }

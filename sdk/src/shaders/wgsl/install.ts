@@ -8,8 +8,8 @@ import { installWgslTwinSource } from '../../render/material';
 import { withWgslTwin } from './twin';
 
 /**
- * From now on a shader written only in GLSL is given its WGSL as it compiles. An entry that draws through WebGPU calls this: an
- * entry's prologue is a call it makes (see rolldown.config.js), so a module imported for its side effect would be dropped.
+ * Called by an entry that draws through WebGPU: a module imported only for its side effect would be dropped (see
+ * rolldown.config.js).
  */
 export function installWgslTranspiler(): void {
     installWgslTwinSource(withWgslTwin);

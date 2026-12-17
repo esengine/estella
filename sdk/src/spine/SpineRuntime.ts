@@ -2,17 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineRuntime.ts
- * @brief   One loaded Spine version: what it holds, and what it poses.
+ * @brief   One loaded Spine version: its wasm module, the skeletons it parsed, and the entities it poses.
  *
- * @details A runtime is a wasm module of one Spine version plus everything that
- *          lives inside it — the native skeletons it parsed, by ERA, and the
- *          instance each entity is posed by. Its ABI half is a private adapter
- *          (heap, scratch allocation, guarded calls); the two are one lifetime,
- *          which is why they are one object.
- *
- *          It does NOT decide which runtime an entity belongs to. That is the
- *          manager's: a runtime can only see its own entities, so one handed an
- *          entity another is posing has nothing to retire.
+ * Which runtime an entity belongs to is the manager's decision: a runtime only
+ * sees its own entities.
  */
 import type { Entity } from '../types';
 import type { CppRegistry } from '../wasm';
@@ -52,11 +45,7 @@ interface EntityInfo {
     /** Which era of which asset. Entities sharing it share one loaded skeleton. */
     era: string;
 
-    /**
-     * Bumped by anything that changes what a world pose would come out as: an
-     * advance, and any constraint or attachment change that only takes effect
-     * when the world transforms are next resolved.
-     */
+    /** Bumped by an advance and by any constraint or attachment change the next world pose would show. */
     logicalRevision: number;
     /** The revision the world transforms currently reflect. */
     worldRevision: number;
@@ -64,9 +53,8 @@ interface EntityInfo {
     pendingDt: number;
 }
 
-/** One parsed skeleton, and the era it was parsed from. The claim is the
- *  residency's, not each entity's: the refcount already knows when the native
- *  object is no longer needed, and a claim per entity would say it twice. */
+/** One parsed skeleton and the era it came from. The era claim is held once per
+ *  residency, not per entity: the refcount already says when it is unneeded. */
 interface SkeletonResidency {
     skelHandle: number;
     refcount: number;
@@ -75,10 +63,9 @@ interface SkeletonResidency {
     pair: SpinePair;
 
     /**
-     * The two proofs a deferred world pose needs, both settled once when the
-     * residency is made: what the asset promised, and what this runtime says
-     * about its own constraints. Kept as the two FACTS rather than one verdict,
-     * so a diagnostic can say which of them is missing.
+     * The two proofs a deferred world pose needs, settled when the residency is
+     * made. Kept as two facts rather than one verdict so a diagnostic can say
+     * which one is missing.
      */
     culling: SpineCullingEnvelope;
     requiresContinuousWorldPose: boolean;
@@ -86,8 +73,7 @@ interface SkeletonResidency {
 
 /**
  * Whether entities of this residency may be left owing a world pose. Both
- * proofs, and the absence of either is a no — see spineBounds for why an
- * observation is not one of them.
+ * proofs are required; see spineBounds for why an observation is not one.
  */
 export function residencyMayDefer(residency: {
     culling: SpineCullingEnvelope; requiresContinuousWorldPose: boolean;
@@ -101,14 +87,12 @@ export class SpineRuntime {
     private disabledEntities_: Set<Entity> = new Set();
     // era -> the one native skeleton every entity of that era is posed by.
     private skeletons_: Map<string, SkeletonResidency> = new Map();
-    /** Null unless someone asked. The one field every probe is behind. */
+    /** Null unless observing; every probe is behind this one field. */
     private metrics_: SpineFrameMetrics | null = null;
     private readonly poseWindow_ = new SpineTimeWindow();
     private readonly readbackWindow_ = new SpineTimeWindow();
     private readonly totalWindow_ = new SpineTimeWindow();
 
-    /** One runtime per loaded module: the ABI adapter is made here rather than
-     *  handed in, because nothing else has a reason to hold one. */
     constructor(readonly version: SpineVersion, module: SpineWasmModule) {
         this.controller_ = new SpineModuleController(module, wrapSpineModule(module));
     }
@@ -118,9 +102,8 @@ export class SpineRuntime {
     }
 
     loadEntity(entity: Entity, era: SpineEraBinding): boolean {
-        // Commit after success, like the preparation that produced the asset:
-        // what this replaces keeps posing until the new binding exists, so a
-        // skeleton that will not parse costs the entity nothing.
+        // Commit after success: the old binding keeps posing until the new one
+        // exists, so a skeleton that will not parse costs the entity nothing.
         const claimed = this.claimSkeleton_(era);
         if (claimed < 0) return false;
         const instanceId = this.controller_.createInstance(claimed);
@@ -130,27 +113,24 @@ export class SpineRuntime {
             return false;
         }
 
-        // Only now: the old instance and its claim on the era it was posing.
-        // Re-binding to the SAME era claimed it again above, so the skeleton is
-        // never unloaded and re-parsed underneath an entity that stays on it.
+        // Re-binding to the same era claimed it again above, so removing the old
+        // instance never unloads and re-parses the skeleton underneath it.
         const disabled = this.disabledEntities_.has(entity);
         this.removeEntity(entity);
         if (disabled) this.disabledEntities_.add(entity);
         this.entities_.set(entity, {
             skelHandle: claimed, instanceId, era: era.id,
             skeletonScale: 1, flipX: false, flipY: false, layer: 0, timeScale: 1, playing: true,
-            // Equal because creating the instance resolved its setup pose: an
-            // entity that never plays owes nothing and is never re-resolved.
+            // Equal: creating the instance resolved its setup pose.
             logicalRevision: 0, worldRevision: 0, pendingDt: 0,
         });
         return true;
     }
 
     /**
-     * One claim on the era's native skeleton — the loaded one if this runtime has
-     * it, else a fresh parse; -1 when the era cannot be joined or will not parse.
-     * Retained BEFORE anything is parsed from it: what a native skeleton was made
-     * of has to outlive it, and a page freed under it cannot be put back.
+     * One claim on the era's native skeleton, loaded or freshly parsed; -1 when
+     * the era cannot be joined or will not parse. The era is retained before
+     * parsing because its pages must outlive the native skeleton.
      */
     private claimSkeleton_(era: SpineEraBinding): number {
         const shared = this.skeletons_.get(era.id);
@@ -178,12 +158,10 @@ export class SpineRuntime {
                 this.controller_.setAtlasPageTexture(skelHandle, i, tex.glId, tex.w, tex.h);
             }
         }
-        // Asked once, here. A hundred entities of this era share the answer, and
-        // a new generation makes a new residency that asks again — the capability
-        // belongs to the skeleton this handle is, not to the name it came under.
+        // Asked once per residency: the capability belongs to this skeleton, and
+        // a new generation makes a new residency that asks again.
         this.skeletons_.set(era.id, {
             skelHandle, refcount: 1, claim, pair: era.pair,
-            // A binding that carries no envelope promised nothing.
             culling: era.culling ?? { kind: 'unknown' },
             requiresContinuousWorldPose: this.controller_.requiresContinuousWorldPose(skelHandle),
         });
@@ -202,8 +180,7 @@ export class SpineRuntime {
         if (props.layer !== undefined) info.layer = props.layer;
         if (props.timeScale !== undefined) info.timeScale = props.timeScale;
         if (props.playing !== undefined) info.playing = props.playing;
-        // Whole-skeleton tint applied straight to skeleton->color (persists there until
-        // changed; re-applied on every sync so a reload/rebuild restores it).
+        // Re-applied on every sync so a reload restores the tint.
         if (props.color) this.controller_.setSkeletonColor(info.instanceId, props.color.r, props.color.g, props.color.b, props.color.a);
     }
 
@@ -244,9 +221,8 @@ export class SpineRuntime {
     }
 
     /**
-     * The skeleton's bones as drawn this frame, with how the entity places them: the
-     * skeleton's own scale and flips, which the draw applies and a point in skeleton
-     * space has to as well. Null when nothing is loaded or the module predates the call.
+     * The skeleton's bones as drawn this frame, with the scale and flips the draw
+     * applies. Null when nothing is loaded or the module predates the call.
      */
     boneTree(entity: Entity): SkeletalBoneTree | null {
         const info = this.entities_.get(entity);
@@ -255,10 +231,8 @@ export class SpineRuntime {
         return bones ? { bones, scale: info.skeletonScale, flipX: info.flipX, flipY: info.flipY } : null;
     }
 
-    // NOTE: mix durations live on the skeleton's AnimationStateData (C++ takes a
-    // skeletonHandle), so these apply to EVERY entity sharing this asset, not just
-    // `entity`. Crossfade timing is an asset-level property here — pass an entity
-    // only to resolve which asset. (True per-instance mix would need a C++ change.)
+    // Mix durations live on the skeleton's AnimationStateData, so these apply to
+    // every entity sharing the asset; `entity` only picks which asset.
     setDefaultMix(entity: Entity, duration: number): void {
         const info = this.entities_.get(entity);
         if (info) this.controller_.setDefaultMix(info.skelHandle, duration);
@@ -352,10 +326,8 @@ export class SpineRuntime {
     }
 
     /**
-     * Whether the camera in hand would draw this entity, or null where the
-     * question cannot be asked — no certified extent, or a core without the
-     * entry point. Null is not "invisible": an unknown extent makes visibility
-     * unknown, and the only answer a caller may act on is `false`.
+     * Whether the current camera would draw this entity; 'unknown' without a
+     * certified extent or the core entry point. Only 'culled' may remove work.
      */
     private cameraWouldDraw_(
         core: NonNullable<EngineApi>, registry: CppRegistry, entity: Entity, info: EntityInfo,
@@ -382,12 +354,7 @@ export class SpineRuntime {
         });
     }
 
-    /**
-     * Whether this entity's world pose may be left owed when nothing wants it —
-     * both proofs, settled when its residency was made. The scheduler that will
-     * use it does not exist yet; a diagnostic asking why can already read the
-     * two facts off the residency.
-     */
+    /** Whether this entity's world pose may be left owed when nothing wants it. */
     mayDefer(entity: Entity): boolean {
         const info = this.entities_.get(entity);
         const residency = info ? this.skeletons_.get(info.era) : undefined;
@@ -395,10 +362,9 @@ export class SpineRuntime {
     }
 
     /**
-     * Scan this entity's SKELETON — every animation over its whole duration, in
-     * every skin — on a scratch instance, so the entity asking keeps its pose.
-     * An OBSERVATION whatever it finds: authoring proposes contracts from it and
-     * the runtime may never act on it. See spineBounds.
+     * Scan every animation in every skin of this entity's skeleton on a scratch
+     * instance. The result is an observation: authoring may propose a contract
+     * from it, the runtime never acts on it. See spineBounds.
      */
     observedBounds(entity: Entity, sampleStep?: number): SpineCullingEnvelope | null {
         const info = this.entities_.get(entity);
@@ -422,11 +388,8 @@ export class SpineRuntime {
     }
 
     /**
-     * A skeleton posed by nobody but its caller.
-     *
-     * Outside `entities_` on purpose — the map `updateAll` and the submit both
-     * walk — so a preview is never advanced or drawn by the frame. What it gives
-     * back is the same instance and the same batch walk a scene entity gets.
+     * A skeleton posed only by its caller. It stays out of `entities_` so the
+     * frame never advances or draws it.
      */
     openPreview(era: SpineEraBinding): SpinePreviewInstance | null {
         const skelHandle = this.claimSkeleton_(era);
@@ -439,8 +402,7 @@ export class SpineRuntime {
         }
         const controller = this.controller_;
         let open = true;
-        // The same debt an entity carries: advancing moves the LOCAL pose, and
-        // the world transforms are resolved when somebody wants the geometry.
+        // Advancing moves the local pose; the world pose is resolved on demand.
         let pendingDt = 0;
         let owed = true;
         const resolve = (): void => {
@@ -454,9 +416,8 @@ export class SpineRuntime {
             skins: () => (open ? controller.getSkins(instanceId) : []),
             play: (animation) => {
                 if (!open) return;
-                // From the setup pose, every time. Without it a bone this
-                // animation does not key keeps what the last one left, and two
-                // replays of one time are two different poses.
+                // From the setup pose, or bones this animation does not key keep
+                // what the last one left.
                 controller.setToSetupPose(instanceId);
                 controller.play(instanceId, animation, false);
                 pendingDt = 0;
@@ -479,7 +440,6 @@ export class SpineRuntime {
             clipBudget: () => { if (!open) return null; resolve(); return controller.clipBudget(instanceId); },
             forEachMeshBatch: (cb) => {
                 if (!open) return;
-                // Asking for the geometry IS the demand for the world pose.
                 resolve();
                 controller.forEachMeshBatch(instanceId, cb);
             },
@@ -506,11 +466,8 @@ export class SpineRuntime {
     }
 
     /**
-     * Entities owing a world pose, disabled ones aside — those are out of the
-     * frame, so posing every frame would not have resolved them either.
-     *
-     * A STATE and not a tally, which is what makes it exact: read after a
-     * frame's submit it is the world-transform resolves that frame did not do.
+     * Enabled entities owing a world pose. Read after a frame's submit, it is
+     * exactly the world-pose resolves that frame skipped.
      */
     worldPoseDebt(): number {
         let owed = 0;
@@ -522,10 +479,9 @@ export class SpineRuntime {
     }
 
     /**
-     * Resolve this entity's world transforms if they do not already reflect its
-     * local pose; returns whether it had to. The REVISION is the authority, not
-     * the frame — a frame that resolves and then moves an IK target owes another
-     * one, and a frame key would hand the next asker the pose from before it.
+     * Resolve the world transforms if they lag the local pose; returns whether it
+     * had to. Keyed by revision, not frame: moving an IK target after a resolve
+     * in the same frame owes another one.
      */
     ensurePose(entity: Entity): boolean {
         const info = this.entities_.get(entity);
@@ -544,8 +500,7 @@ export class SpineRuntime {
         return true;
     }
 
-    /** What only the world transforms will show — a constraint retargeted, an
-     *  attachment swapped. The local pose is already whatever it was. */
+    /** A change only the world transforms show: a constraint retargeted, an attachment swapped. */
     private poseChanged_(info: EntityInfo): void {
         info.logicalRevision++;
     }
@@ -553,9 +508,8 @@ export class SpineRuntime {
     updateAll(dt: number, isActive?: (entity: Entity) => boolean): void {
         const m = this.metrics_;
         if (m) {
-            // The frame that ends HERE is the only place its readback is whole:
-            // extract runs once per camera and no camera knows it was the last,
-            // so the window is fed the previous frame, once, from the next one.
+            // Extract runs once per camera and none knows it was the last, so the
+            // previous frame's readback is only whole here.
             if (m.frame > 0) {
                 this.poseWindow_.push(m.time.pose);
                 this.readbackWindow_.push(m.time.readback);
@@ -565,11 +519,8 @@ export class SpineRuntime {
         }
         const started = m ? performance.now() : 0;
         for (const [entity, info] of this.entities_) {
-            // Disabled means out of the frame entirely, so it costs no posing
-            // either — the same meaning the DragonBones manager gives it.
             if (this.disabledEntities_.has(entity) || (isActive && !isActive(entity))) continue;
-            // playing=false freezes the pose (skip advance, still submitted);
-            // timeScale scales the advance (update() takes an arbitrary dt).
+            // playing=false freezes the pose; the entity is still submitted.
             if (info.playing) {
                 const step = dt * info.timeScale;
                 this.controller_.advanceAndApply(info.instanceId, step);
@@ -577,9 +528,8 @@ export class SpineRuntime {
                 info.pendingDt += step;
                 if (m) { m.abi.pose++; m.pose.logicalUpdates++; }
             }
-            // Whoever may not defer pays here: a skeleton whose world pose
-            // carries state, or one nothing promised an extent for. The rest
-            // keep the debt until a camera asks.
+            // Skeletons that may not defer resolve now; the rest keep the debt
+            // until a camera asks.
             const residency = this.skeletons_.get(info.era);
             if (!residency || !residencyMayDefer(residency)) this.ensurePose(entity);
         }
@@ -589,65 +539,44 @@ export class SpineRuntime {
         m.residencies = this.skeletons_.size;
     }
 
-    /** @param core whichever engine core is present (see ecs/engineApi.ts) — the
-     *  batches cross through its heap, which is wasm linear memory on the web and the
-     *  host arena on a device. */
+    /** @param core whichever engine core is present; batches cross through its heap
+     *  (wasm memory on the web, the host arena on a device). */
     extractAndSubmitMeshes(core: NonNullable<EngineApi>, registry: CppRegistry,
                            materialOf?: SkeletalMaterialOf, isActive?: (entity: Entity) => boolean): void {
         const m = this.metrics_;
         const started = m ? performance.now() : 0;
         for (const [entity, info] of this.entities_) {
             if (this.disabledEntities_.has(entity) || (isActive && !isActive(entity))) continue;
-            // Only a NO from the renderer, about an extent somebody certified,
-            // removes work. Unknown is not a no: an entity whose extent nobody
-            // promised has unknown visibility and is drawn.
             if (this.cameraWouldDraw_(core, registry, entity, info) === 'culled') {
                 if (m) m.pose.renderCulled++;
                 continue;
             }
-            // The renderer is a consumer of the world pose like any other, and
-            // asks for it the same way — the first camera that wants it pays,
-            // and the rest of this frame's cameras find the debt settled.
+            // The first camera that wants the pose pays; later cameras find it settled.
             this.ensurePose(entity);
             if (m) m.pose.meshExtractions++;
-            // Shared with every skeletal runtime (skeletal/submitMeshes): the core's
-            // entry point takes geometry and a transform, and knows nothing about
-            // what posed them. A false means the core cannot take geometry at all,
-            // so there is no point asking again for the next entity.
+            // False means the core cannot take geometry at all.
             const accepted = submitEntityMeshes(core, registry, entity, info, cb =>
                 this.controller_.forEachMeshBatch(info.instanceId, cb, m ?? undefined),
                                                 materialOf, m ?? undefined);
             if (!accepted) return;
         }
         if (!m) return;
-        // ONE clock pair for the whole pass. What it is made of — discovering
-        // batches, extracting them, copying them across — is counted rather than
-        // timed here; see benchmarks/spine-readback-phases for the split.
-        //
-        // ACCUMULATED, because a frame drawn by two cameras runs this twice: an
-        // assignment here would report the last camera's pass as the frame's.
+        // Accumulated: a frame drawn by two cameras runs this pass twice.
         m.time.readback += performance.now() - started;
         m.time.total = m.time.pose + m.time.readback;
     }
 
-    /**
-     * Start or stop reporting what each frame costs. Off by default and off is
-     * free: every counter and both clock reads are behind this one field, so a
-     * runtime nobody is watching pays a branch per entity and nothing else.
-     */
+    /** Start or stop reporting per-frame cost. Off costs one branch per entity. */
     observe(on: boolean): void {
         this.metrics_ = on ? (this.metrics_ ?? newSpineFrameMetrics()) : null;
     }
 
-    /** The LIVE frame record — the same object every frame, so reading it costs
-     *  nothing and holding it shows the next frame. Null when not observing. */
+    /** The live frame record, reused every frame. Null when not observing. */
     metrics(): SpineFrameMetrics | null {
         return this.metrics_;
     }
 
-    /** The last 120 COMPLETED frames of each timed phase — all three fed at the
-     *  same boundary, so they always describe the same frames. A mean hides the
-     *  frame that missed; these say whether one did. */
+    /** The last 120 completed frames of each timed phase, all fed at the same boundary. */
     windows(): { pose: SpineTimeWindow; readback: SpineTimeWindow; total: SpineTimeWindow } {
         return { pose: this.poseWindow_, readback: this.readbackWindow_, total: this.totalWindow_ };
     }
@@ -661,9 +590,8 @@ export class SpineRuntime {
         this.disabledEntities_.delete(entity);
     }
 
-    /** Drop one reference to an entity's skeleton. At zero the NATIVE object
-     *  goes first and the era it was parsed from after it — the order ownership
-     *  says, not the order today's unload happens to tolerate. */
+    /** Drop one reference to an entity's skeleton; at zero the native object is
+     *  unloaded before its era is released. */
     private releaseSkeleton_(info: EntityInfo): void {
         const shared = this.skeletons_.get(info.era);
         if (!shared) return;
@@ -673,8 +601,7 @@ export class SpineRuntime {
         shared.claim.release();
     }
 
-    /** Give back everything this runtime holds, in the order it holds it:
-     *  instances, then the native skeletons, then the eras they came from. */
+    /** Release instances, then native skeletons, then their eras. */
     dispose(): void {
         for (const info of this.entities_.values()) {
             this.controller_.destroyInstance(info.instanceId);

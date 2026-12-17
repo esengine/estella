@@ -4,9 +4,7 @@
  * @file    placedSpline.ts
  * @brief   A Spline entity's curve where its Transform puts it, measured in world units: what everything that moves along one reads.
  *
- * @details A curve is built from the component's points once and kept until they change, one cache per world. Distances along it are
- *          in world units, the curve's own length times its entity's mean scale, so a speed or a camera's place on a rail means the same
- *          on a scaled spline. A PathFollower and a CameraDolly read the same curve through here.
+ * Distances are the curve's length times the entity's mean scale, so a speed means the same on a scaled spline.
  */
 import { Transform, type TransformData } from '../ecs/component';
 import type { World } from '../ecs/world';
@@ -21,13 +19,11 @@ type Quat = { x: number; y: number; z: number; w: number };
 /** A spline's curve and where it is. */
 export interface PlacedSpline {
     curve: SplineCurve;
-    /** The spline entity's Transform. */
     at: TransformData;
-    /** The spline origin, with the offsets used to draw its hierarchy. */
+    /** The spline origin, with the offsets its hierarchy is drawn at. */
     origin: WorldPoint;
     /** World units per unit of the curve's own space. */
     unit: number;
-    /** The curve's length in world units. */
     length: number;
 }
 

@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    solve.ts
- * @brief   How much light reaches each texel — direct, then what arrives indirectly.
- *
- * The gather reads the atlas the pass before it wrote, so a second round costs
- * what the first did and carries light one surface further. That is the whole
- * reason a bake is worth having: it is the term a real-time renderer here has
- * no way to compute at all.
+ * @brief   Light reaching each texel: direct, then gathered indirect.
  */
 
 import type { Bvh } from './bvh';
@@ -25,17 +20,16 @@ export interface BakeLight {
     intensity: number;
     /** Reach, in world units. Past it a point or spot light contributes nothing. */
     radius?: number;
-    /** How the light ends, as the frame lights it (distanceFalloff): held at full out to `innerRadius`, then ramped to
-     *  `radius` raised to `falloff` (1 = linear) — or, with `metre` set, 1/d² in metres (`metre` world units to one)
-     *  let go over the reach by (1 - (d/r)^4)^2. A bake that disagreed with the frame lit a lamp's room twice over. */
+    /** Falloff matching the frame's distanceFalloff: full to `innerRadius`, then ramped to `radius` by `falloff`
+     *  (1 = linear); with `metre` set, 1/d² in metres windowed by (1 - (d/r)^4)^2. */
     innerRadius?: number;
     falloff?: number;
     metre?: number;
     /** Cosines of the half angles a spot falls off between. */
     innerCos?: number;
     outerCos?: number;
-    /** Directional only: this light is the environment's sun. The bake takes its
-     *  direction and colour from there, and the sky without it. */
+    /** Directional only: this light is the environment's sun, so the bake takes
+     *  its direction and colour from there and the sky without it. */
     followsEnvironmentSun?: boolean;
 }
 
@@ -65,8 +59,7 @@ export interface HitLookup {
     patch: Float32Array;
     /** Albedo per surface, three floats each. */
     albedo: Float32Array;
-    /** Which way each triangle FACES, three floats each. A surface gives off
-     *  light on one side; a ray arriving at the other finds an unlit back. */
+    /** Facing per triangle, three floats each; a ray arriving at the back finds it unlit. */
     triNormal: Float32Array;
     /** Per surface: 1 where both faces are drawn, so both give off light. */
     twoSided: Uint8Array;
@@ -74,10 +67,8 @@ export interface HitLookup {
     coverage: Float32Array;
     /** Whether any surface lets rays through, which costs a nearest-hit walk. */
     cutouts: boolean;
-    /** How far a surface's back may sit and still be passed: half a lumel. A layer
-     *  that close above a surface (a decal, a wet sheen, a duplicate) is finer than
-     *  the atlas can say anything about, and stopping at its back walls the surface
-     *  under it off from the sky. */
+    /** How near a back face may be and still be passed: half a lumel. Stopping at a
+     *  decal's back would wall the surface under it off from the sky. */
     backReach: number;
 }
 
@@ -98,10 +89,9 @@ function mix32(x: number): number {
 }
 
 /**
- * The first triangle along a ray that stops it, or -1; `bvh.hitU/hitV` describe
- * it. A cutout stops a ray with the probability of its coverage, decided by a
- * hash of `seed` and not by chance: a bake that answers differently twice cannot
- * be told from one that answers wrongly once.
+ * The first triangle that stops a ray, or -1; `bvh.hitU/hitV` describe it. A
+ * cutout stops a ray with the probability of its coverage, decided by a hash of
+ * `seed` so the bake is reproducible.
  */
 export function firstHit(bvh: Bvh, lookup: HitLookup,
                          ox: number, oy: number, oz: number,
@@ -136,9 +126,7 @@ function blocked(bvh: Bvh, lookup: HitLookup, ox: number, oy: number, oz: number
 
 export const SHADOW_EPSILON = 1e-3;
 
-/** Cosine-weighted directions over a hemisphere, as a fixed low-discrepancy set.
- *  Fixed and not random: a bake that answers differently twice cannot be told
- *  from one that answers wrongly once. */
+/** Fixed cosine-weighted hemisphere directions; fixed so a bake is reproducible. */
 function hemisphere(samples: number): Float32Array {
     const out = new Float32Array(samples * 3);
     for (let i = 0; i < samples; i++) {
@@ -170,11 +158,8 @@ function frame(nx: number, ny: number, nz: number, out: Float32Array): void {
 }
 
 /**
- * What every light delivers straight to each lumel, with nothing between.
- *
- * Writes irradiance, not colour: the surface's own albedo is applied where the
- * bake is read, so one atlas serves a mesh whose texture changes. The sky is not
- * here: it reaches a lumel past whatever stands in the way, so it is gathered.
+ * Direct light from every light to each lumel. Writes irradiance, not colour:
+ * albedo is applied where the bake is read. The sky is gathered, not solved here.
  */
 export function solveDirect(lumels: LumelField, bvh: Bvh, lookup: HitLookup,
                             lights: readonly BakeLight[], out: Float32Array,
@@ -222,9 +207,8 @@ export function solveDirect(lumels: LumelField, bvh: Bvh, lookup: HitLookup,
 }
 
 /**
- * What reaches each lumel indirectly: the sky where a ray escapes, what the surface
- * it meets gives off where one does not. `atlas` is that off each texel, before its
- * albedo, as the pass before left it. Overwrites `out`.
+ * Indirect light per lumel: the sky where a ray escapes, else what the hit surface
+ * gives off per `atlas` from the previous pass. Overwrites `out`.
  */
 export function solveGather(lumels: LumelField, bvh: Bvh, lookup: HitLookup,
                             atlas: Float32Array, atlasSize: number, samples: number,
@@ -268,12 +252,9 @@ export function solveGather(lumels: LumelField, bvh: Bvh, lookup: HitLookup,
 }
 
 /**
- * What the GEOMETRY along a ray gives off, written into @p out at @p at.
+ * What the geometry along a ray gives off, written into @p out at @p at.
  *
- * @returns false where the ray met nothing: the sky is the caller's to write,
- *          and the two hold different ones — a probe gathers a flat ambient, a
- *          capture points the same ray at the environment. What a SURFACE gives
- *          off is one answer, and the two halves of a bake must not differ on it.
+ * @returns false where the ray met nothing; the caller writes its own sky.
  */
 export function rayRadiance(bvh: Bvh, lookup: HitLookup, atlas: Float32Array, atlasSize: number,
                             fromX: number, fromY: number, fromZ: number,
@@ -281,8 +262,7 @@ export function rayRadiance(bvh: Bvh, lookup: HitLookup, atlas: Float32Array, at
                             out: Float32Array, at = 0, seed = 0): boolean {
     const tri = firstHit(bvh, lookup, fromX, fromY, fromZ, dx, dy, dz, 1e7, 0, seed);
     if (tri < 0) return false;
-    // Geometry with no place in the atlas is black rather than sky: something is
-    // there, and it is unlit.
+    // Geometry outside the atlas is black, not sky: it is there and unlit.
     out[at] = 0; out[at + 1] = 0; out[at + 2] = 0;
     if (!facesRay(lookup, tri, dx, dy, dz)) return true;
     const texel = texelOf(lookup, tri, bvh.hitU, bvh.hitV, atlasSize);

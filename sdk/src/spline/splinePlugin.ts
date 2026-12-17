@@ -4,9 +4,7 @@
  * @file    splinePlugin.ts
  * @brief   The Spline component: a curve through a few points, authored once and read by whatever follows it.
  *
- * @details A `Spline` is data and nothing draws it: a river, a road or a camera rail reads it from the same entity and builds what it needs
- *          (see {@link SplineCurve}). The points are in the entity's own space, so moving or turning the entity moves the whole curve.
- *          The one thing that runs each frame is what follows it: a {@link PathFollower} moves its own entity along the curve of another.
+ * A `Spline` is data and nothing draws it; the per-frame work is a {@link PathFollower} moving along another entity's curve.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -49,10 +47,8 @@ export interface PathFollowerData {
 }
 
 /**
- * Moves its entity along the `Spline` of another: an enemy on a patrol route, a platform on a rail, a camera on a track. It sets the entity's
- * own `position` (and `rotation`, when asked), so a follower sits at the top of the hierarchy. The curve is read through its entity's
- * Transform, so moving, turning or scaling the spline moves the whole route. It advances by the length of the curve, not by its parameter,
- * so it goes at `speed` everywhere on it.
+ * Moves its entity along the `Spline` of another (a patrol route, a rail, a camera track) at `speed` by arc length. It
+ * sets the entity's own `position` (and `rotation`), so a follower sits at the top of the hierarchy.
  *
  * @experimental
  */

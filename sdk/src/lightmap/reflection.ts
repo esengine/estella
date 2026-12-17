@@ -2,14 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    reflection.ts
- * @brief   What a shiny thing standing at a point would SEE — the whole sphere
- *          of it, as a panorama.
+ * @brief   Reflection capture: the whole sphere seen from a point, as a panorama.
  *
- * @details The probe gather with the integral taken out: irradiance asks what
- *          arrives from everywhere at once, a reflection asks what arrives from
- *          each direction separately. Same rays, same surfaces, same answer per
- *          ray — {@link rayRadiance} — so the two halves of one bake cannot
- *          disagree about what a wall gives off.
+ * Rays use {@link rayRadiance}, as the probe gather does, so both agree on what a wall gives off.
  */
 
 import { panoramaDirection } from './panorama';
@@ -35,11 +30,8 @@ export function flatSky(colour: readonly [number, number, number]): SkyRadiance 
 }
 
 /**
- * Captures the sphere seen from `at`, as an equirectangular panorama.
- *
- * The mapping is the environment importer's — centre column +Z, row 0 +Y —
- * because this is handed to that importer's own prefilter. `atlas` is the solved
- * light field by texel, as the probes read it; `sky` answers the rays that leave.
+ * Captures the sphere seen from `at` as an equirectangular panorama, mapped as the
+ * environment importer's prefilter expects (centre column +Z, row 0 +Y).
  */
 export function captureReflection(at: readonly [number, number, number],
                                   bvh: Bvh, lookup: HitLookup,

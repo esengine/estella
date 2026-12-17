@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-// Per-app video service — the imperative face of the video system, exposed as
-// the VideoPlayer resource.
+/**
+ * @file    VideoAPI.ts
+ * @brief   Per-app video service, exposed as the VideoPlayer resource.
+ */
 import type { ESEngineModule } from '../wasm';
 import type { PlatformVideoBackend, VideoStreamHandle, VideoStreamOptions } from './PlatformVideoBackend';
 import { defineResource } from '../ecs/resource';
@@ -115,10 +117,8 @@ export class VideoAPI {
     }
 
     /**
-     * Resolve the cook-demuxed audio-track sibling through the realm's ref
-     * resolver: the cook registers it as `<source path>.m4a` (path refs) or
-     * `<uuid>-audio` (uuid refs). A resolver miss returns the ref unchanged —
-     * treated as "no cooked sibling" so backends fall back to URL derivation.
+     * The cook registers the audio track as `<source path>.m4a` or `<uuid>-audio`.
+     * A resolver miss returns the ref unchanged, meaning no cooked sibling.
      */
     private resolveAudioTrack_(source: string): string | undefined {
         if (!this.refResolver_) return undefined;

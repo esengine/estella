@@ -28,10 +28,9 @@ export {
 // The host as data: spread it to keep everything but the one thing you replace.
 export { wechatProfile } from './platform/wechat';
 
-// A package installs the platform by CALLING this: the call above is a module
-// side effect, and a bundler dropped it — a lean-entry WeChat package booted to
-// "Platform not initialized". Idempotent.
+// A package installs the platform by calling this: a module side effect can be
+// dropped by a bundler. Idempotent.
 export { initWeChatPlatform } from './platform/wechat';
 
-// The package's job workers, for the kinds its export carried: the generated entry calls it after the platform is installed.
+// The generated entry calls it after the platform is installed.
 export { installMiniGameWorkers } from './platform/minigame/workers';

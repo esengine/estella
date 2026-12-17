@@ -4,10 +4,7 @@
  * @file    lights.ts
  * @brief   What a bake makes of one authored Light.
  *
- * @details A document states only what an author touched, so every collector has
- *          to fill the rest in — and two of them filling it in separately is two
- *          answers about a field nobody set. The defaults here are the
- *          component's own, and the reading is one function both doors call.
+ * Fills unset fields with the component's defaults; every collector reads lights through here.
  */
 
 import { LightType } from '../wasm/wasm.generated';
@@ -45,9 +42,7 @@ export function bakeLightForward(q: { x: number; y: number; z: number; w: number
 
 /**
  * One authored Light as the bake takes it, or null where it contributes nothing.
- *
- * An Ambient light is not a fourth kind of lamp: it occupies no slot and aims
- * nowhere, so it comes back as the term every surface receives.
+ * An Ambient light comes back as the term every surface receives, not a lamp.
  */
 export function bakeLightOf(authored: AuthoredLight | undefined,
                             position: readonly [number, number, number],
@@ -61,8 +56,7 @@ export function bakeLightOf(authored: AuthoredLight | undefined,
     const intensity = v.intensity ?? 1;
     if (v.enabled === false || !(intensity > 0)) return null;
 
-    // A linear project lights with the colour linearized, as the frame does; a
-    // bake that took it as written would tint its light apart from the frame's.
+    // A linear project linearizes the colour, as the frame does.
     const channel = (c: number): number => (!linearColor ? c
         : c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
     const rgb: [number, number, number] = [channel(v.color?.r ?? 1), channel(v.color?.g ?? 1),
@@ -81,7 +75,7 @@ export function bakeLightOf(authored: AuthoredLight | undefined,
             color: rgb,
             intensity,
             radius: kind === 'directional' ? undefined : (v.radius ?? 200),
-            // How it ends, as the frame lights it: the bake must agree, or a lamp lights its room twice over.
+            // Falloff must match the frame's.
             ...(kind === 'directional' ? {} : v.inverseSquare
                 ? { metre: worldUnitsPerMeter() }
                 : { innerRadius: v.innerRadius ?? 0, falloff: v.falloff ?? 1 }),

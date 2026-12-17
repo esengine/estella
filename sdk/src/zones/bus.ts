@@ -2,17 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    bus.ts
- * @brief   Messages between server processes. A zone publishes to a topic and
- *          every process subscribed to it hears — a zone's own topic for what
- *          is meant for one of its players, a shared one for what every zone
- *          needs. Delivery is at most once and in order per publisher, as on a
- *          Redis channel: a process not listening at that moment does not hear,
- *          and nothing is stored. What has to arrive however long it takes (mail,
- *          a trade's result) goes in the store; the bus says "look now".
+ * @brief   Publish/subscribe messages between server processes.
  *
- *          `MemoryBus` is for one process; `BusHub` relays between processes
- *          over WebSockets and `RemoteBus` is its client. A Redis or NATS
- *          adapter is the two methods of {@link ZoneBus}.
+ * At most once and in order per publisher, like a Redis channel; nothing is
+ * stored. What must arrive eventually (mail, a trade's result) goes in the store
+ * and the bus only says "look now".
  */
 import type { PlatformSocket } from '../platform/types';
 
@@ -83,10 +77,9 @@ export interface BusHubOptions {
 }
 
 /**
- * The relay: every process connects a RemoteBus to it, and a publish reaches
- * every connection subscribed to the topic (the publisher too, if it is).
- * Hand each accepted server socket to `accept`; the hub owns no listener, TLS
- * or port, which stay the host's.
+ * The relay every RemoteBus connects to; a publish reaches every subscribed
+ * connection, the publisher included. Hand accepted sockets to `accept`; the
+ * listener, TLS and port stay the host's.
  */
 export class BusHub {
     private readonly topics_ = new Map<string, Set<BusHubSocket>>();
@@ -178,7 +171,6 @@ export class RemoteBus implements ZoneBus {
         this.dial_();
     }
 
-    /** Whether the hub is reachable right now. */
     get connected(): boolean {
         return this.open_;
     }

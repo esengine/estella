@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  atlasPages.ts — the single source of truth for a Spine `.atlas`'s page
- *        image names. A spine atlas is a text manifest whose page headers name an
- *        image file (`spineboy.png`) at column 0, each followed by indented
- *        `key: value` property lines. Those page images are the atlas's texture
- *        DEPENDENCIES — resolved relative to the atlas file.
+ * @file    atlasPages.ts
+ * @brief   The one parser of a Spine `.atlas`'s page image names.
  *
- *        Every consumer reads pages through here so the cook's dependency scan
- *        (which decides what ships), the runtime {@link SpineAssetLoader}, and the
- *        scene loader ({@link loadSpineAssets}) agree by construction — a texture
- *        the loader will request is exactly one the cook embedded. Kept a
- *        dependency-free leaf so the Node-side cook can import it too.
+ * The cook's dependency scan and the runtime loaders all read pages here, so a
+ * texture the loader requests is exactly one the cook shipped. Dependency-free so
+ * the Node-side cook can import it.
  */
 
 /** Parse a spine `.atlas`'s page image filenames (relative to the atlas file). */

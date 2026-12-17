@@ -4,15 +4,8 @@
  * @file    utf8.ts
  * @brief   UTF-8 conversion that does not assume a browser.
  *
- * @details `TextEncoder` is a web platform API, not a JavaScript one. The engine
- *          runs on a device inside QuickJS, which does not have it — so SDK code
- *          that reaches for the global works everywhere it was tested and throws
- *          on the one target nobody can test in a unit test. That is how a
- *          skeleton loader shipped in an APK that failed at boot.
- *
- *          So: use the platform's encoder when it exists, because it is faster and
- *          correct, and fall back to doing the arithmetic. The fallback is not a
- *          nicety — on a native host it is the only path.
+ * QuickJS (the native host) has no `TextEncoder`; the arithmetic fallback is the
+ * only path there, so SDK code must not reach for the global directly.
  */
 
 const nativeEncoder: TextEncoder | null =
@@ -25,7 +18,6 @@ export function stripUtf8Bom(text: string): string {
     return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-/** `str` as UTF-8 bytes. */
 export function encodeUtf8(str: string): Uint8Array {
     if (nativeEncoder) return nativeEncoder.encode(str);
 

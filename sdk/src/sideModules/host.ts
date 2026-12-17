@@ -2,14 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    host.ts
- * @brief   The realm-agnostic acquirer for optional native modules.
- *
- * @details One {@link SideModuleHost} per realm answers "give me module X for
- *          this realm", caching the result so repeat callers (e.g. several spine
- *          entities of the same version) share one instance. The host is pure
- *          orchestration: id → descriptor lookup + cache. The realm supplies the
- *          *transport* as an {@link SideModuleInstantiator}; the fetch / embedded
- *          / WeChat transports live in sibling files.
+ * @brief   The realm-agnostic acquirer for optional native modules: one cached
+ *          instance per id, over a realm-supplied {@link SideModuleInstantiator}.
  */
 import { log } from '../util/logger';
 import { instantiateWasmModule } from '../wasm/instantiateModule';
@@ -18,28 +12,18 @@ import { SIDE_MODULES, sideModuleDescriptor, type SideModuleDescriptor, type Sid
 /** The instantiated emscripten module. Consumers cwrap their own `_*` exports. */
 export type SideModule = Record<string, unknown>;
 
-/** Realm-agnostic acquirer for optional native modules. */
 export interface SideModuleHost {
     /** Instantiate `id` for this realm (cached); null if unavailable or it failed. */
     acquire(id: SideModuleId): Promise<SideModule | null>;
     /** The glue and binary `id` is instantiated from, for a worker to instantiate
      *  its own copy; absent where the realm has none to hand over. */
     source?(id: SideModuleId): Promise<SideModuleSource | null>;
-    /**
-     * Tie something to this host's life: a pool of workers that each instantiated
-     * one of its modules. `release` runs once, when the host is disposed — or at
-     * once, if it already has been.
-     */
+    /** Tie something (e.g. a worker pool) to this host's life; runs at once if already disposed. */
     onDispose?(release: () => void): void;
     /**
-     * Let go of everything the host holds: the instances it cached and whatever
-     * was tied to it. Whoever made the host calls this when the realm it served
-     * is over; an App does it on quit for a host it created itself. Idempotent,
-     * and a disposed host answers every later `acquire` with null.
-     *
-     * Nothing else ends these. A worker is never collected while it runs, and
-     * each one holds a WebAssembly memory, so a host dropped without this leaks
-     * them for as long as the page lives.
+     * Release cached instances and tied resources; later `acquire`s answer null.
+     * Required: running workers are never collected and each holds a WebAssembly
+     * memory, so a host dropped without this leaks them for the page's life.
      */
     dispose?(): void;
 }
@@ -55,10 +39,8 @@ export interface SideModuleSource {
 export type SideModuleInstantiator = (descriptor: SideModuleDescriptor, id: SideModuleId) => Promise<SideModule>;
 
 /**
- * Thrown by a transport for a module its realm was never built to carry, rather
- * than one that should be there and would not load. A native host decodes KTX2 in
- * C++ and so has no `basis` to give — reported as a failure, that made every game
- * with a Spine atlas read as a broken boot.
+ * Thrown for a module the realm is not built to carry (a native host has no
+ * `basis`, decoding KTX2 in C++), so it logs as info rather than a broken boot.
  */
 export class SideModuleAbsent extends Error {
     constructor(id: SideModuleId, why: string) {
@@ -70,19 +52,12 @@ export class SideModuleAbsent extends Error {
 /** A later acquire may retry a download the host could not complete. */
 export class SideModuleDownloadError extends Error {}
 
-/**
- * Build a host over a transport. Caches per id (including failures-as-null so a
- * missing artifact isn't refetched every frame). The transport is the only
- * realm-specific part; everything above it — gating, plugin install — is shared.
- */
+/** Caches per id, failures as null too, so a missing artifact is not refetched every frame. */
 export interface SideModuleHostOptions {
     /**
-     * The transport instantiates a WebAssembly binary through the realm's own
-     * `WebAssembly` (the web's fetch and embedded hosts). A native host links its
-     * modules in C++, and a mini-game host instantiates through the vendor's
-     * WXWebAssembly, so neither needs the global, and iOS (QuickJS) and WeChat have
-     * none: asking every host for it turned off physics, Spine and DragonBones on
-     * every iOS build.
+     * The transport uses the global `WebAssembly` (web fetch and embedded hosts).
+     * Native and mini-game hosts must leave it off: iOS (QuickJS) and WeChat have
+     * no such global.
      */
     requiresWebAssembly?: boolean;
 }
@@ -130,9 +105,7 @@ export function createSideModuleHost(instantiate: SideModuleInstantiator, option
                       else log.error('sidemodule', `failed to load "${id}" (${descriptor.file}) — ${howToFix(id, e)}`, e);
                       return null;
                   })
-                // Unknown ids used to be impossible (the type was closed) and so
-                // returned null in silence. Now that a project can name its own,
-                // silence is how a typo becomes "this runtime just doesn't work".
+                // Projects name their own ids, so an unknown one is likely a typo: say so.
                 : (log.warn('sidemodule', `no module named "${id}" is registered — a built-in id, or one `
                     + 'declared in .esengine/modules/<id>/module.json and picked up by the export'),
                    Promise.resolve(null));
@@ -149,15 +122,9 @@ export function isOutOfWasmMemory(error: unknown): boolean {
 }
 
 /**
- * What to do about a module that would not load, which differs by who built it.
- *
- * For an engine module a 404 is almost always a missing local build artifact, so
- * the advice is the build command. For a project's own module the engine has no
- * idea how it is produced — pointing someone at `pnpm build -t rive` would be a
- * command that does not exist — so it says where the export looked instead.
- *
- * Neither applies when the process had no WebAssembly memory left to give: the
- * module is there, and telling someone to rebuild it sends them the wrong way.
+ * Advice for a module that would not load: the build command for an engine
+ * module, where the export looked for a project's own. Out of WebAssembly memory
+ * gets neither, since the module is there.
  */
 function howToFix(id: SideModuleId, error: unknown): string {
     if (error instanceof SideModuleDownloadError) return error.message;
@@ -178,12 +145,9 @@ function howToFix(id: SideModuleId, error: unknown): string {
 export type EmscriptenFactory = (opts: Record<string, unknown>) => Promise<SideModule>;
 
 /**
- * Run an emscripten module factory, handing it the wasm bytes through
- * `instantiateWasm` so the glue never fetches anything itself (the byte source
- * is the realm's concern, already resolved by the caller). emscripten's
- * `instantiateWasm` has no failure channel — a failed async instantiation just
- * never calls back and the factory promise hangs forever — so we race it against
- * a reject gate and surface the error instead.
+ * Run an emscripten factory with the bytes through `instantiateWasm`, so the glue
+ * fetches nothing. That hook has no failure channel (a failed instantiation hangs
+ * the factory promise), so it is raced against a reject gate.
  */
 export function instantiateWithBytes(
     factory: EmscriptenFactory,
@@ -194,12 +158,9 @@ export function instantiateWithBytes(
 }
 
 /**
- * Resolve the module factory out of emscripten glue *text* and instantiate it
- * with `wasmBytes`. Browser realms (fetch + embedded) share this: the glue is
- * run as an ES module via a blob URL (its own scope, no global leakage). A glue
- * with `EXPORT_ES6` exposes the factory as `default`; a `MODULARIZE` glue with a
- * named `EXPORT_NAME` (spine) leaves it module-scoped, so the descriptor's
- * `globalName` tells us to hoist it onto `globalThis` for one tick to retrieve it.
+ * Instantiate emscripten glue text as an ES module via a blob URL. `EXPORT_ES6`
+ * glue exports the factory as `default`; a named `EXPORT_NAME` glue leaves it
+ * module-scoped, so `globalName` hoists it onto `globalThis` for one tick.
  */
 export async function instantiateFromGlueText(
     glueText: string,

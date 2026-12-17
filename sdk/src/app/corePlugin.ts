@@ -38,9 +38,7 @@ export const corePlugin: Plugin = {
         initPostProcessAPI(module);
         initRendererAPI(module);
         initGLDebugAPI(module);
-        // One integer a frame, in the core rather than in whoever drives the
-        // recovery: a host without the asset layer loses its device too, and a
-        // game learns the picture came back from one place either way.
+        // In the core, not the recovery driver: a host without the asset layer loses its device too.
         app.addSystemToSchedule(Schedule.First, defineSystem([], pollDeviceRestored,
                                                             { name: 'DeviceRestoredWatch' }));
     },

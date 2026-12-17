@@ -32,18 +32,17 @@ export interface VoxelNoiseParams {
     seed: number;
     /** Where the ground lies on average, relative to the volume's entity. */
     surfaceHeight: number;
-    /** How far the hills rise and fall from it, and how wide they are, in world units. */
+    /** In world units. */
     hillHeight: number;
     hillScale: number;
-    /** How wide the tunnels are, in world units; 0 has none. */
+    /** In world units; 0 has none. */
     caveWidth: number;
-    /** How far apart the tunnels are, in world units. */
     caveScale: number;
-    /** How deep the soil goes before rock, in world units. */
+    /** In world units. */
     soilDepth: number;
-    /** The share of the rock that is ore, 0 to 1. */
+    /** 0 to 1. */
     oreAmount: number;
-    /** The side of the volume's cells. The corners a vertex reads reach about two cells in, so topsoil thinner than that shows soil through in a pattern. Defaults to 1. */
+    /** The volume's cell size. A vertex reads corners about two cells in, so thinner topsoil shows through in a pattern. Defaults to 1. */
     cellSize?: number;
 }
 
@@ -78,8 +77,8 @@ export function noiseVoxelSource(params: VoxelNoiseParams): VoxelSource {
 }
 
 /**
- * A body under a height field: solid below `heightAt`, so a Terrain's own ground, or any other, can be dug into as a volume. The answer must be
- * the same for the same place, and null where it knows no height is air.
+ * Solid below `heightAt`, so a Terrain's ground can be dug into as a volume. The same place must get the same answer; null height
+ * is air.
  *
  * @experimental
  */

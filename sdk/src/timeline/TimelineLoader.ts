@@ -46,9 +46,7 @@ const MIGRATIONS: [string, string, MigrationFn][] = [
             }
         }
     }],
-    // `rotation.z` named the Z EULER angle, not the quaternion's z component —
-    // the name a 3D rotation channel needs. The angle keeps its meaning under
-    // the name that says so, and a document written before this reads the same.
+    // Before 1.2, `rotation.z` named the Z Euler angle; it now names the quaternion's z component.
     ['1.1', '1.2', (raw: any) => {
         for (const track of raw.tracks ?? []) {
             if (track.type !== TrackType.Property) continue;
@@ -57,7 +55,7 @@ const MIGRATIONS: [string, string, MigrationFn][] = [
             }
         }
     }],
-    // Camera and sequence tracks arrived without changing what an older document means.
+    // 1.3 added camera and sequence tracks; older documents mean the same.
     ['1.2', '1.3', () => undefined],
 ];
 
@@ -125,7 +123,7 @@ function parseTrack(raw: any, readKeys: typeof adoptDecodedKeyframes): Track {
                     time: finite(e.time, 0),
                     clip: typeof e.clip === 'string' ? e.clip : '',
                     volume: finite(e.volume, 1),
-                    // A clip's fields only where it is one, so a moment reads and writes as it always did.
+                    // Clip fields only on a clip, so a moment round-trips without them.
                     ...(finite(e.duration, 0) > 0 ? { duration: finite(e.duration, 0) } : {}),
                     ...(finite(e.clipIn, 0) > 0 ? { clipIn: finite(e.clipIn, 0) } : {}),
                     ...(finite(e.fadeIn, 0) > 0 ? { fadeIn: finite(e.fadeIn, 0) } : {}),

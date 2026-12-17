@@ -4,9 +4,7 @@
  * @file    index.ts
  * @brief   esengine/wgsl — shaders written once, in GLSL, drawn through WebGPU.
  *
- * A shader is written in GLSL; a device that draws through WebGPU needs WGSL. Importing this subpath installs the transpiler that
- * writes a shader's GLSL fragment as WGSL as the shader is compiled, so a host imports it where it draws through WebGPU and nowhere
- * else: a package that only draws through WebGL carries none of it.
+ * Importing this subpath installs the GLSL-to-WGSL transpiler, so a package that only draws through WebGL carries none of it.
  */
 import { installWgslTranspiler } from './install';
 

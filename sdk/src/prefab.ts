@@ -82,8 +82,7 @@ export async function instantiatePrefabWithBindings(world: World, prefab: Prefab
     mount?: Entity, record?: DeferredRecord): Promise<InstantiatePrefabResult & { restoreMountReferences?: () => void }> {
     const attempt = options?.attempt ?? new SceneLoadAttempt(world, prefab.name);
     attempt.assertCurrent();
-    // Accept both current and legacy formats — callers that hand us raw JSON
-    // from disk no longer have to migrate it themselves.
+    // Callers may hand raw JSON from disk in any format version.
     const migratedTop = migratePrefabData(prefab);
     const normalized = migratedTop.data;
 
@@ -151,8 +150,7 @@ export async function instantiatePrefabWithBindings(world: World, prefab: Prefab
     }
 
     const sceneData: SceneData = {
-        // The produced value is a SCENE, so it carries the scene format version —
-        // not the prefab's format version (which `normalized` just migrated).
+        // The produced value is a scene, so it carries the scene format version.
         version: SCENE_FORMAT_VERSION,
         name: normalized.name,
         entities: processed.map(e => ({

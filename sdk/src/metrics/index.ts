@@ -2,11 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   esengine/metrics — what a server process reports about itself: a
- *          registry in the Prometheus text format (and flat JSON), collectors
- *          for the replication server, zones, player records and the process,
- *          the game's own counters, gauges and histograms, and a `/metrics`
- *          request handler.
+ * @brief   esengine/metrics — what a server process reports about itself, in the
+ *          Prometheus text format or flat JSON, with a `/metrics` request handler.
  */
 export {
     MetricsRegistry, metricsHandler,

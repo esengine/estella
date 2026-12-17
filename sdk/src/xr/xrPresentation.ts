@@ -2,17 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    xrPresentation.ts
- * @brief   What an immersive session shows this frame, as the render system reads it: the eyes, the framebuffer, and the
- *          arithmetic that puts an eye where the game's camera stands.
+ * @brief   What an immersive session shows this frame: the eyes, the framebuffer, and the arithmetic that puts an eye
+ *          where the game's camera stands.
  *
- * @details A headset gives each eye its own projection (asymmetric: the lenses are not centred on the eyes) and its own pose,
- *          in metres, relative to where the session began. The game has a camera. The camera is the rig: where the player
- *          stands and which way the play space faces. Each eye is the rig's position and HEADING (yaw only) followed by the
- *          eye's own pose, so a third-person camera tilted down at its target does not tilt the player's horizon with it.
- *          The eye's metres are the world's units through `worldUnitsPerMeter`.
- *
- *          The session itself (immersive.ts) fills this in from the browser; nothing here touches WebXR, so the arithmetic
- *          is tested without a headset.
+ * The camera is the rig; each eye is the rig's position and heading (yaw only) then the eye's own pose, so a camera
+ * tilted at its target does not tilt the player's horizon. Nothing here touches WebXR, so it tests without a headset.
  */
 import type { App } from '../app/app';
 import { invertViewQuat, multiply } from '../math/mat4';
@@ -148,11 +142,8 @@ export function placeEye(rig: XRRig, eye: Pick<XREyeView, 'position' | 'orientat
 }
 
 /**
- * One view that sees everything the eyes see: from the middle of the head, with the union of the eyes' asymmetric fields,
- * measured from `origin` as the renderer is begun. Shadows are planned for it so both eyes read one atlas: per eye, each
- * eye's cascades were the other's stale ones and the atlas was drawn twice a frame and never kept.
- *
- * The eyes are taken to look the same way, as every headset's do; their fields are unioned in the first eye's orientation.
+ * One view from the middle of the head covering both eyes' fields, measured from `origin`. Shadows are planned for it
+ * so both eyes share one atlas drawn once. The fields are unioned in the first eye's orientation.
  */
 export function sharedEyeView(rig: XRRig, eyes: readonly Pick<XREyeView, 'position' | 'orientation' | 'projection'>[], unitsPerMeter: number,
     origin: Vec3Like = { x: 0, y: 0, z: 0 }): Float32Array | null {

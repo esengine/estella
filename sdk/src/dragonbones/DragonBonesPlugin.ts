@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    dragonbones/DragonBonesPlugin.ts
- * @brief   Wires the DragonBones manager into an App: a resource to reach it by,
- *          a tick that advances it, a submit that draws it, and a teardown.
+ * @brief   Wires the DragonBones manager into an App: resource, tick, submit and teardown.
  *
- * @details The module is acquired lazily. Loading it costs a wasm instantiation,
- *          and a project with no DragonBones in it should not pay that — so
- *          nothing is fetched until something asks for the manager, and an app
- *          that never does never touches the side module at all.
+ * The side module is fetched only when something asks for the manager, so a
+ * project without DragonBones never pays the wasm instantiation.
  */
 import type { App, Plugin } from '../app/app';
 import { Schedule } from '../ecs/system';
@@ -47,11 +44,8 @@ export class DragonBonesPlugin implements Plugin {
     }
 
     /**
-     * Load the side module and build the manager, once.
-     *
-     * Concurrent callers share the one in-flight promise: two entities spawning in
-     * the same frame must not instantiate two wasm modules and then disagree about
-     * which one owns their skeletons.
+     * Load the side module and build the manager, once. Concurrent callers share
+     * one in-flight promise so two wasm modules never compete for the skeletons.
      */
     acquire(): Promise<DragonBonesManager | null> {
         if (this.manager_) return Promise.resolve(this.manager_);
@@ -97,17 +91,14 @@ export class DragonBonesPlugin implements Plugin {
         });
         this.offDisconnect_ = app.world.onCoreDisconnect(() => this.resetBindings_());
 
-        // Reads this.manager_ live rather than capturing it, so a manager that
-        // arrives later — which is the normal case, since acquisition is lazy —
-        // is picked up without registering a second callback that double-submits.
+        // Reads this.manager_ live so a lazily acquired manager is picked up
+        // without a second, double-submitting callback.
         this.releaseSubmit_ = addSkeletalSubmit(app, () => this.manager_, (core, registry, include) => {
             this.manager_?.submitMeshes(core, registry, (e) =>
                 (app.world.tryGet(e, DragonBonesAnimation)?.material as number | undefined) ?? 0, include);
         });
 
-        // Carries DragonBonesAnimation.enabled across before advancing — the flag
-        // lives on the component, and nothing else reads it into the manager
-        // (see skeletal/enableSync).
+        // Nothing else carries DragonBonesAnimation.enabled into the manager.
         const updateSystem: SystemDef = {
             _id: Symbol('DragonBonesUpdateSystem'),
             _name: 'DragonBonesUpdateSystem',
@@ -120,15 +111,13 @@ export class DragonBonesPlugin implements Plugin {
                 manager.updateAnimations(time?.delta ?? 0, isActive);
             },
         };
-        // PreUpdate, like Spine: poses have to be current before anything that
-        // reads a bone position or a bounding box runs this frame.
+        // PreUpdate: poses must be current before anything reads a bone or bounds.
         app.addSystemToSchedule(Schedule.PreUpdate, updateSystem);
     }
 
     /**
-     * Drop the despawn subscription and free every skeleton the module holds.
-     * Without it a re-init leaves a listener pointing at a dead manager and the
-     * wasm side keeps armatures nothing can reach.
+     * Drop the despawn subscription and free every skeleton, so a re-init leaves
+     * no listener on a dead manager and no unreachable armatures.
      */
     cleanup(): void {
         this.releaseSubmit_?.();

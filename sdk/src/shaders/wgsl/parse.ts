@@ -4,9 +4,8 @@
  * @file    parse.ts
  * @brief   The GLSL ES 3.00 subset the engine's shaders are written in, as tokens and a tree.
  *
- * A preprocessor line (`#ifdef`, `#else`, ...) is kept as a node of its own wherever a declaration or a statement may stand, so
- * the WGSL written from the tree carries it at the same place: a twin is one body selected by the same symbols, not one body per
- * combination of them.
+ * A preprocessor line is kept as a node wherever a declaration or statement may stand, so a twin is one body selected by the same
+ * symbols, not one body per combination.
  */
 
 export class GlslError extends Error {
@@ -80,11 +79,11 @@ export const BASIC_TYPES = new Set(['void', 'bool', 'int', 'uint', 'float', 'vec
     'sampler3D', 'isampler2D', 'usampler2D', 'sampler2DShadow']);
 
 export interface ParseOptions {
-    /** Read declarations only: a function's body is skipped, and what cannot be read is passed over (an engine header). */
+    /** For an engine header: function bodies are skipped and what cannot be read is passed over. */
     signaturesOnly?: boolean;
 }
 
-/** The tree of a token list; `knownStructs` are the type names declared before it (the engine's). */
+/** `knownStructs` are the type names declared before it (the engine's). */
 export function parse(tokens: Token[], knownStructs: Iterable<string> = [], opts: ParseOptions = {}): { items: Node[]; structs: Set<string> } {
     let i = 0;
     const structs = new Set(knownStructs);
@@ -306,8 +305,8 @@ export function parse(tokens: Token[], knownStructs: Iterable<string> = [], opts
         return { k: 'expr', e, line: t.line };
     }
 
-    /** A struct's or a block's fields. A preprocessor line among them is refused in a shader's own struct (its two shapes cannot be one
-     *  WGSL struct) and passed over in an engine header (read for names only). */
+    /** A preprocessor line among the fields is refused in a shader's own struct (two shapes cannot be one WGSL struct) and
+     *  passed over in an engine header. */
     function fields(strict = false): Node[] {
         const out: Node[] = [];
         while (!is('}')) {

@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    probes.ts
- * @brief   What light arrives at a point in the air, as nine coefficients.
+ * @brief   Light arriving at a point in the air, as nine SH coefficients.
  *
- * @details The bounce's gather, aimed from a point rather than from a surface:
- *          the whole sphere instead of a hemisphere, and no normal to weight by.
- *          It is the same light field the atlas holds, sampled where a thing that
- *          moves can be — which is the one place a lightmap cannot answer.
+ * The bounce gather aimed from a point: the whole sphere, no normal to weight by.
  */
 
 import type { Bvh } from './bvh';
@@ -20,29 +17,25 @@ export interface ProbeGrid {
     /** The world box the probes fill, corner to corner. */
     min: readonly [number, number, number];
     max: readonly [number, number, number];
-    /** Probes along each axis: the FINEST spacing, the one near geometry. */
+    /** Probes along each axis at the finest spacing, the one near geometry. */
     resolution: readonly [number, number, number];
     /**
-     * How many sizes of brick the grid may use (1 = every probe, the dense grid). Above one, a brick of
-     * BRICK_CELLS cells with nothing near it is solved at twice its children's spacing, up to 2^(levels-1) times
-     * the finest: probes go where light changes against something, not into the air between.
+     * Brick sizes the grid may use (1 = dense). Above one, a brick with nothing
+     * near it is solved at twice its children's spacing, up to 2^(levels-1) times the finest.
      */
     levels?: number;
 }
 
-/** Cells a brick spans along each axis at its own spacing; its probes are BRICK_CELLS + 1 a side, the far faces
- *  included, which is how the runtime's atlas stores it (ProbeStore::kBrickCells). */
+/** Cells a brick spans per axis at its own spacing; its probes are BRICK_CELLS + 1
+ *  a side, far faces included, matching ProbeStore::kBrickCells. */
 export const BRICK_CELLS = 4;
 /** Probes a brick carries: (BRICK_CELLS + 1) cubed. */
 export const BRICK_PROBES = (BRICK_CELLS + 1) ** 3;
 
 /**
- * Where a grid's probes are solved, and how the solved list becomes the grid.
- *
- * Dense (`bricks` absent): `positions` is the grid in its order, x fastest — what a version 2 `.esprobes` holds.
- * Sparse: `bricks` is four ints a brick — its first finest-brick cell x, y, z and its span in those cells (1, 2, 4,
- * ...) — and `brickProbes` names, for each of a brick's BRICK_PROBES probes in x-fastest order, the entry of
- * `positions` it reads. Probes two bricks share are solved once.
+ * Where a grid's probes are solved. Dense (no `bricks`): `positions` is the grid,
+ * x fastest. Sparse: four ints per brick (first finest-brick cell xyz, span), and
+ * `brickProbes` maps each brick probe to its `positions` entry; shared probes are solved once.
  */
 export interface ProbeLayout {
     resolution: [number, number, number];
@@ -51,11 +44,7 @@ export interface ProbeLayout {
     brickProbes?: Int32Array;
 }
 
-/**
- * Directions over the whole sphere, as a fixed low-discrepancy set (Fibonacci).
- * Fixed and not random, for the reason the hemisphere's set is: a bake that
- * answers differently twice cannot be told from one that answers wrongly once.
- */
+/** Fixed Fibonacci directions over the sphere; fixed so a bake is reproducible. */
 function sphere(samples: number): Float32Array {
     const out = new Float32Array(samples * 3);
     const golden = Math.PI * (3 - Math.sqrt(5));
@@ -71,11 +60,8 @@ function sphere(samples: number): Float32Array {
 }
 
 /**
- * Where probe `i` of `n` sits along one axis.
- *
- * On the CORNERS — the rule ProbeStore's trilinear read assumes, so a volume's
- * own bounds are covered by its own probes. One probe sits at the middle, which
- * is the value that read takes for the whole axis.
+ * Where probe `i` of `n` sits along one axis: on the corners, as ProbeStore's
+ * trilinear read assumes. A single probe sits at the middle.
  */
 export function probeAt(min: number, max: number, i: number, n: number): number {
     if (n <= 1) return (min + max) * 0.5;
@@ -88,13 +74,10 @@ function cellsFor(resolution: readonly [number, number, number]): [number, numbe
 }
 
 /**
- * Where a grid's probes go. One level is every probe of the grid. More, and the grid is cut into the bricks the
- * runtime reads: starting from bricks 2^(levels-1) finest-brick cells a side, each one that `nearGeometry` says
- * has something in it (its box widened by one finest cell, so a surface just past a face counts) is split into
- * eight of half the span, down to the finest; the rest keep their span and are solved at its spacing.
- *
- * A brick's probe t along an axis sits at finest index `first * BRICK_CELLS + t * span`, clamped to the grid's last
- * probe: past the far edge a brick repeats the edge's probe, as the runtime does for a dense grid.
+ * Where a grid's probes go. Above one level, bricks start 2^(levels-1) cells a
+ * side and split in eight while `nearGeometry` finds something in the box widened by
+ * one cell. A brick probe t sits at finest index `first * BRICK_CELLS + t * span`,
+ * clamped to the last probe, as the runtime does.
  */
 export function planProbes(grid: ProbeGrid,
                            nearGeometry: (min: [number, number, number], max: [number, number, number]) => boolean): ProbeLayout {
@@ -103,8 +86,7 @@ export function planProbes(grid: ProbeGrid,
     const levels = Math.max(1, Math.min(8, Math.floor(grid.levels ?? 1)));
     const leaves: number[] = [];
     if (levels > 1) planLeaves(grid, res, levels, nearGeometry, leaves);
-    // Every brick at the finest span is the dense grid in pieces, and as bricks it carries its shared faces twice:
-    // it is solved and written dense.
+    // All bricks at the finest span is the dense grid with faces duplicated: write it dense.
     let coarse = false;
     for (let i = 3; i < leaves.length; i += 4) if (leaves[i]! > 1) { coarse = true; break; }
     if (!coarse) {
@@ -150,7 +132,7 @@ export function planProbes(grid: ProbeGrid,
     return { resolution: res, positions, bricks, brickProbes };
 }
 
-/** The bricks planProbes keeps, four numbers each (first finest-brick cell xyz, span), into `leaves`. */
+/** Pushes the kept bricks into `leaves`, four numbers each (first cell xyz, span). */
 function planLeaves(grid: ProbeGrid, res: [number, number, number], levels: number,
                     nearGeometry: (min: [number, number, number], max: [number, number, number]) => boolean,
                     leaves: number[]): void {
@@ -190,8 +172,8 @@ function planLeaves(grid: ProbeGrid, res: [number, number, number], levels: numb
 }
 
 /**
- * A solved layout as the grid it describes: dense, the solved list as it is; sparse, each brick's BRICK_PROBES
- * probes laid out in turn (`stride` numbers a probe: 27 for the irradiance, 9 for the sky's visibility).
+ * A solved layout as its grid: dense as is; sparse, each brick's BRICK_PROBES
+ * probes in turn. `stride` is 27 for irradiance, 9 for sky visibility.
  */
 export function gatherBricks(layout: ProbeLayout, solved: Float32Array, stride: number): Float32Array {
     if (!layout.bricks || !layout.brickProbes) return solved;
@@ -203,8 +185,8 @@ export function gatherBricks(layout: ProbeLayout, solved: Float32Array, stride: 
 }
 
 /**
- * What brick `b` of a sparse grid holds at finest-grid point `f` (each axis inside or on its box): its probes at its
- * own spacing, blended trilinearly — the runtime's read (ProbeStore::sampleBricks, the shaders' probeGridIrradiance).
+ * Brick `b` sampled trilinearly at finest-grid point `f`, matching the runtime's
+ * read (ProbeStore::sampleBricks, the shaders' probeGridIrradiance).
  */
 function readBrick(bricks: Int32Array, data: Float32Array, stride: number, b: number, f: readonly number[],
                    out: Float64Array): void {
@@ -227,11 +209,9 @@ function readBrick(bricks: Int32Array, data: Float32Array, stride: number, b: nu
 }
 
 /**
- * Makes a sparse grid's light continuous where bricks of different sizes meet, in place.
- *
- * Each boundary probe takes what the coarsest brick touching that point holds there, settled coarsest first (a span-2
- * face is final before a span-1 face reads it), so a read is continuous across every face, edge and corner. `data`
- * holds BRICK_PROBES probes a brick, `stride` numbers each (27 for the irradiance, 9 for sky visibility).
+ * Makes a sparse grid continuous where brick sizes meet, in place. Each boundary
+ * probe takes the coarsest touching brick's value, settled coarsest first, so reads
+ * are continuous across faces, edges and corners.
  */
 export function stitchBricks(resolution: readonly [number, number, number], bricks: Int32Array, data: Float32Array,
                              stride: number): void {
@@ -260,7 +240,7 @@ export function stitchBricks(resolution: readonly [number, number, number], bric
             f[0] = bricks[b * 4]! * BRICK_CELLS + tx * span;
             f[1] = bricks[b * 4 + 1]! * BRICK_CELLS + ty * span;
             f[2] = bricks[b * 4 + 2]! * BRICK_CELLS + tz * span;
-            // The coarsest brick among the cells this point touches (two along an axis it sits on a cell boundary of).
+            // A point on a cell boundary touches two cells along that axis.
             let coarsest = b;
             for (let corner = 0; corner < 8; corner++) {
                 const c = [0, 0, 0];
@@ -284,17 +264,9 @@ export function stitchBricks(resolution: readonly [number, number, number], bric
 }
 
 /**
- * Nine RGB coefficients per probe, in grid order with x varying fastest.
- *
- * `atlas` is the solved light field indexed by texel — what a surface gives off,
- * before its own albedo. A ray that hits geometry with no place in the atlas
- * returns black rather than the sky: something is there, and it is unlit.
- *
- * With `skyVisibility` (nine floats per probe, zeroed), the sky is NOT gathered: a
- * ray that escapes adds to how much of the sky the probe sees instead, convolved
- * the same way, so the frame can light the probe with whatever sky it has then
- * (sky occlusion). What the sky gave the surfaces the probe sees, their bounce, is
- * still in the atlas and so still in the irradiance.
+ * Nine RGB coefficients per probe, x fastest. `atlas` is the solved light field by
+ * texel. With `skyVisibility`, escaping rays add to sky visibility instead of
+ * gathering the sky; the sky's bounce off surfaces is still in the atlas.
  */
 export function solveProbes(grid: ProbeGrid, bvh: Bvh, lookup: HitLookup,
                             atlas: Float32Array, atlasSize: number, samples: number,
@@ -306,9 +278,8 @@ export function solveProbes(grid: ProbeGrid, bvh: Bvh, lookup: HitLookup,
 }
 
 /**
- * {@link solveProbes} for probes `from` to `to` of a position list (three floats each): nine RGB coefficients per
- * probe into `out` at its index. Each probe writes only its own entries, so any split of the list gives the same
- * answer; a probe's rays are numbered by its index, as the dense grid's always were.
+ * {@link solveProbes} for probes `from` to `to` of a position list. Each probe
+ * writes only its own entries and seeds its rays by its index, so any split gives the same answer.
  */
 export function solveProbesAt(positions: Float64Array, from: number, to: number, bvh: Bvh, lookup: HitLookup,
                               atlas: Float32Array, atlasSize: number, samples: number,
@@ -317,7 +288,6 @@ export function solveProbesAt(positions: Float64Array, from: number, to: number,
     const dirs = sphere(samples);
     const basis = new Float32Array(9);
     const seen = new Float32Array(3);
-    // The Monte-Carlo weight of one direction over the sphere, folded in once.
     const weight = (4 * Math.PI) / samples;
 
     for (let p = from; p < to; p++) {

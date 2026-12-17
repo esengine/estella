@@ -2,19 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    loadSpineScene.ts
- * @brief   Shared spine scene loader. For every SpineAnimation entity in a scene
- *          it fetches the skeleton/atlas/textures through the asset provider and
- *          hands them to the SpineManager — the single spine runtime
- *          implementation — then applies the component's props/skin/animation.
- *          Both the builder runtime loader and the editor scene loader call this,
- *          so spine loads identically on every target instead of being
- *          re-implemented per host.
+ * @brief   The one spine scene loader every host uses: fetch each pair, then bind entities.
  *
- * Two phases are exposed separately so entity ids exist before binding: phase 1
- * ({@link loadSpineAssets}) fetches + decodes assets and detects each version;
- * phase 2 ({@link applySpineEntities}) loads them into the SpineManager after the
- * scene spawns. Every version routes to its side-module backend — there is no
- * native runtime. {@link loadSpineSceneEntities} is the combined convenience.
+ * The two steps are separate so entity ids exist before binding:
+ * {@link loadSpineAssets} runs before the scene spawns, {@link applySpineEntities} after.
  */
 import type { ESEngineModule } from '../wasm';
 import type { Entity } from '../types';
@@ -37,10 +28,8 @@ import { disposeAll } from '../util/disposeAll';
 import { spineCertificatesFrom } from './spineCertificates';
 
 /**
- * The in-place editable spine props from a SpineAnimation component's data — the
- * SINGLE extraction both the scene loader and the editor's live-sync feed to
- * `setEntityProps`, so a new prop (color/timeScale/playing/...) is carried by both
- * paths from one place instead of being hand-listed twice.
+ * The in-place editable props of a SpineAnimation component. Both the scene
+ * loader and the editor's live sync read them here, so a new prop reaches both.
  */
 export function spineEntityProps(d: Record<string, unknown>): {
   skeletonScale: number; flipX: boolean; flipY: boolean; layer: number;
@@ -55,49 +44,43 @@ export function spineEntityProps(d: Record<string, unknown>): {
     layer: num(d.layer, 0),
     timeScale: num(d.timeScale, 1),
     playing: d.playing !== false,
-    // Default to opaque white (spine's no-tint identity) rather than undefined, so
-    // CLEARING the color field resets the native skeleton tint instead of leaving
-    // the last-applied color stuck (setEntityProps only writes a defined color).
+    // Opaque white, not undefined, so clearing the field resets the tint:
+    // setEntityProps only writes a defined color.
     color: color && typeof color === 'object' ? (color as { r: number; g: number; b: number; a: number }) : { r: 1, g: 1, b: 1, a: 1 },
   };
 }
 
-/** Lazily yields the realm's Basis transcoder (KTX2 atlas pages), or null where
- *  compressed textures can't occur (editor, uncooked dev). Same seam as the
- *  TextureLoader's transcoder provider. */
+/** Lazily yields the realm's Basis transcoder for KTX2 atlas pages, or null where
+ *  compressed textures cannot occur (editor, uncooked dev). */
 export type TranscoderProvider = () => Promise<BasisTranscoder | null>;
 
-/** The opaque C++ registry handle SpineManager.loadEntity expects (app.world.getCppRegistry()). */
 type CppRegistry = Parameters<SpineManager['loadEntity']>[2];
 
-/** One prepared pair: the era to bind entities to, the runtime version its
- *  skeleton document names, and — for a preparation nothing else owns — the
- *  claim this phase took, which the caller gives back once the eras are bound. */
+/** One prepared pair: its era, the runtime version its skeleton names, and the
+ *  preparation's own claim, which the caller releases once the eras are bound. */
 export interface SpineAssetInfo {
     version: SpineVersion | null;
     era: SpineEraBinding;
-    /** Null when an owner holds the preparation's claim (the scene's receipt). */
+    /** Null when an owner holds the claim (the scene's receipt). */
     preparation: SpineEraClaim | null;
 }
 
 /**
- * Phase 1 — fetch + decode each spine pair's skeleton/atlas/textures and detect
- * its runtime version. Keyed by the authored pair for {@link applySpineEntities}.
- */
-/**
- * Who prepares the pairs, and who owns what the preparation takes. With one,
- * two scenes of a spine asset share its era — one page upload, one native
- * skeleton — and the receipts are the scene's. Without one the same algorithm
- * runs over a host's own file access, and what it uploads is the host's.
+ * The asset layer that prepares pairs and owns what preparation takes. With one,
+ * scenes of one spine asset share its era (one page upload, one native skeleton);
+ * without one the host's own file access is used and the host owns the uploads.
  */
 export interface SpineAssetOwner {
     assets: Pick<AssetsData, 'acquireSpine'>;
     scope: AssetScope;
 }
 
+/**
+ * Fetch and decode each spine pair and detect its runtime version, keyed by the
+ * authored pair for {@link applySpineEntities}.
+ */
 export async function loadSpineAssets(
-    /** The wasm engine module, or null on a core with no heap — the atlas page upload
-     *  goes through the ResourceManager's byte path there. */
+    /** Null on a core with no heap; atlas pages then upload through the ResourceManager's byte path. */
     module: ESEngineModule | null,
     source: RuntimeAssetSource,
     spineManager: SpineManager | null | undefined,
@@ -169,18 +152,13 @@ async function readSpinePairs(
     return assets;
 }
 
-/**
- * How many preparations this process has run. An id, not state: what it has to
- * be is distinct, so that entities of one preparation share a skeleton and
- * entities of two never do.
- */
+/** Makes each preparation's era id distinct, so two preparations never share a skeleton. */
 let preparations = 0;
 
 /**
- * An era prepared by a host with no asset layer: the same capability the realm's
- * lease provides, over the pages this preparation itself uploaded. The claim it
- * starts with is the preparation's own, given back once the eras are bound —
- * after which the runtimes posing it are the only holders.
+ * An era prepared by a host with no asset layer, over the pages this preparation
+ * uploaded. It starts with the preparation's own claim; once that is released
+ * the runtimes posing it are the only holders.
  */
 function hostEra(
     pair: SpinePair, value: SpineAssetValue, pages: AssetScope,
@@ -204,7 +182,6 @@ function hostEra(
     };
 }
 
-/** A standalone host supplies the documents and a receipt for each atlas page. */
 function hostSpineIo(source: RuntimeAssetSource, atlas: string, page: SpineIO['page']): SpineIO {
     const resolveRef = source.resolveRef ?? ((ref: string) => ref);
     const logical = source.resolveAddress?.(atlas) ?? resolveRef(atlas);
@@ -219,11 +196,7 @@ function hostSpineIo(source: RuntimeAssetSource, atlas: string, page: SpineIO['p
     };
 }
 
-/**
- * Phase 2 — for each SpineAnimation entity, route its loaded asset to the
- * SpineManager (every version loads its side-module backend) and apply the
- * component's props, skin, and animation.
- */
+/** Bind each SpineAnimation entity to its loaded asset and apply props, skin and animation. */
 export async function applySpineEntities(opts: {
     spineManager: SpineManager;
     sceneData: SceneData;
@@ -236,15 +209,11 @@ export async function applySpineEntities(opts: {
     const lifetime = spineManager.bindingLifetime;
 
     for (const sceneEntity of sceneData.entities) {
-        // Prefab instances carry no inline components; skip them (the async loader
-        // expands prefabs before this runs).
+        // Unexpanded prefab instances carry no inline components.
         if (!Array.isArray(sceneEntity.components)) continue;
         for (const comp of sceneEntity.components) {
             const spineDesc = getComponentSkeletalFieldDescriptor(comp.type);
-            // A skeletal pair is not automatically Spine's — DragonBones carries the
-            // same two fields and is applied by its own loader. Without this the
-            // DragonBones pair reaches detectVersion, which reports "no version"
-            // and drops the entity silently rather than saying it was misrouted.
+            // DragonBones carries the same two fields and has its own loader.
             if (!spineDesc || spineDesc.runtime === 'dragonbones' || !comp.data) continue;
             const skelRef = comp.data[spineDesc.skeletonField] as string;
             const atlasRef = comp.data[spineDesc.atlasField] as string;
@@ -271,11 +240,7 @@ export async function applySpineEntities(opts: {
     }
 }
 
-/**
- * Combined convenience: discover spine pairs in the scene, load their assets, and
- * apply them to the spawned entities. For hosts (the editor) driving the 3.8/4.1
- * JS runtimes, where the native virtual-FS ordering doesn't apply.
- */
+/** Discover the scene's spine pairs, load them, and bind the spawned entities. */
 export async function loadSpineSceneEntities(opts: {
     module: ESEngineModule | null;
     source: RuntimeAssetSource;

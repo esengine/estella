@@ -2,25 +2,25 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    meshSdfFormat.ts
- * @brief   `.esmeshsdf`: a mesh's baked signed distance field, and how to read one (docs/GI_LUMEN_DESIGN.md, 3.1).
+ * @brief   `.esmeshsdf`: a mesh's baked signed distance field, and how to read one (docs/GI_LUMEN_DESIGN.md).
  *
- * @details The baker is the pipeline's (pipeline/src/assets/meshSdf.ts); the runtime reads it here. Distances are in the mesh's own
- *          units, negative inside, already grown by `inflate` so a wall thinner than a cell is still a body.
+ * Baked by pipeline/src/assets/meshSdf.ts. Distances are in mesh units, negative inside, already grown by `inflate` so a wall
+ * thinner than a cell is still a body.
  */
 
 export interface MeshSdf {
     dims: [number, number, number];
-    /** Edge of one cell, in mesh units. */
+    /** In mesh units. */
     cell: number;
-    /** The world-space position of the first cell's CORNER; cell (i, j, k) is centred at `origin + (i + 0.5, j + 0.5, k + 0.5) * cell`. */
+    /** The first cell's corner, in mesh space; cell (i, j, k) is centred at `origin + (i + 0.5, j + 0.5, k + 0.5) * cell`. */
     origin: [number, number, number];
-    /** Signed distance per cell, x fastest, in mesh units. */
+    /** X fastest. */
     distance: Float32Array;
-    /** The growth already applied, in mesh units. */
+    /** The growth already applied. */
     inflate: number;
     /**
-     * Set for a box centred on the origin: its half extents. The distance is then the box's own, exact at any point, and `distance` is not
-     * read. A sampled field of a wall is only as thin as its cells, and a cell sized for the largest box of a scene loses every thin one.
+     * Half extents of a box centred on the origin, whose exact distance replaces `distance`. A sampled field is only as thin as its
+     * cells, and a cell sized for a scene's largest box loses every thin one.
      */
     box?: readonly [number, number, number];
 }
@@ -80,8 +80,7 @@ export function decodeMeshSdf(bytes: Uint8Array): MeshSdf {
     return { dims, cell, origin, distance, inflate };
 }
 
-/**
-/** The box the surface of a field lies in: round the cells that read within their own half diagonal of it. Worked out once a field. */
+/** Round the cells within their own half diagonal of the surface. Worked out once a field. */
 const surfaceBoxes = new WeakMap<Float32Array, { min: [number, number, number]; max: [number, number, number] }>();
 function surfaceBox(sdf: MeshSdf): { min: [number, number, number]; max: [number, number, number] } {
     let box = surfaceBoxes.get(sdf.distance);
@@ -102,10 +101,8 @@ function surfaceBox(sdf: MeshSdf): { min: [number, number, number]; max: [number
 }
 
 /**
- * The field's value at a point: trilinear between cell centres inside the grid. Beyond its edge, the most that is sure: what the edge
- * value and the way to the grid make as two sides of a right angle (the surface is in the grid, whose nearest point to this one the edge
- * point is), or the way to the box the surface lies in. Their sum, which it was, is farther than the surface may be (3 cells and 3 make
- * 4.2, not 6), and a trace that steps the sum goes through a sheet.
+ * Trilinear inside the grid. Beyond its edge, the edge value and the distance to the grid are two sides of a right angle, or the
+ * distance to the surface box if larger. Their plain sum overshoots the surface, and a trace stepping it goes through a sheet.
  */
 export function sampleMeshSdf(sdf: MeshSdf, point: readonly [number, number, number]): number {
     if (sdf.box) {

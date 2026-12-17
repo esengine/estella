@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    components.ts
- * @brief   What a project AUTHORS about its baked light: how finely, and of what.
+ * @brief   The authored bake settings of a scene, and the fingerprint of its last bake.
  *
- * @details One declaration and no policy, on the shape StreamedWorld has. The
- *          engine never reads it — a bake is a creation-time act — so it is a
- *          TypeScript component: what it carries are the knobs a baker takes and
- *          the fingerprint of the last bake, which is how anything downstream
- *          knows the scene has moved on since.
+ * A TypeScript component: the engine never reads it, since baking happens at authoring time.
  */
 
 import { defineComponent, type ComponentDef } from '../ecs/component';
@@ -18,35 +14,27 @@ import { BAKE_DEFAULTS } from './bake';
 export interface BakedLightingData {
     /** Side of the square atlas, in texels. */
     atlasSize: number;
-    /** How finely a surface is lit, in texels per world unit. A world unit here
-     *  is a design pixel, so a room is hundreds of them across. */
+    /** Texels per world unit; a unit is a design pixel. */
     texelsPerUnit: number;
     /** How many times light is allowed to reflect. Zero is direct light only. */
     bounces: number;
     /** Rays each lumel gathers per bounce. */
     samples: number;
-    /** Directions each probe gathers — over the whole sphere, so this buys less
-     *  per ray than a lumel's hemisphere does. */
+    /** Directions each probe gathers, over the whole sphere. */
     probeSamples: number;
-    /** Bake the probes without the sky and with how much of it each sees, so the sky the frame has
-     *  (a live Sky Atmosphere, a weather) lights them through it: a room stays dark under any sky. */
+    /** Bake probes without the sky, plus how much sky each sees, so the frame's live sky lights them. */
     skyOcclusion: boolean;
-    /** Sizes of brick a probe volume may use. 1 solves a probe at every spacing; 2 to 4 keep the spacing only near
-     *  geometry and leave the air between at 2, 4 or 8 times it, as bricks the runtime reads the same way. */
+    /** Brick sizes a probe volume may use: 1 is dense; 2 to 4 keep the spacing only near geometry and
+     *  space the air at 2, 4 or 8 times it. */
     probeLevels: number;
-    /** What the last bake was OF. Empty until one has run; different from what
-     *  the scene fingerprints to now means the light is out of date. The baker
-     *  writes it — not `readonly`, which means "the engine computes this and the
-     *  editor must not project it into the World", and this is neither. */
+    /** Fingerprint of what the last bake was of; empty until one runs. A mismatch means
+     *  the light is stale. Not `readonly`: the baker writes it, not the engine. */
     bakedFrom: string;
 }
 
 /**
- * Declares how the scene carrying it is lit, and what its light was baked from.
- *
- * Presence is not the switch — a scene with nothing to light bakes to nothing
- * either way. It exists so the knobs have one home rather than one per door, and
- * so "out of date" can be asked without re-running the bake to find out.
+ * Declares how the scene is baked and what its light was baked from. Presence is
+ * not a switch; it gives the settings one home and makes staleness checkable.
  *
  * @experimental
  */

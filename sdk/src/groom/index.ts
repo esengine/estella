@@ -15,7 +15,7 @@ export { buildGroomCards, cardsMaterialProperties, strandColours, type GroomCard
 export { buildStrandMesh, type StrandMesh } from './groomMesh';
 export { STRANDS_SHADER_TEMPLATE } from './groomShader';
 
-// Importing this subpath INSTALLS grooms — see tilemap/index.ts.
+// Importing this subpath installs grooms into the build.
 import { registerGroomSupport } from './groomSupport';
 
 registerGroomSupport();

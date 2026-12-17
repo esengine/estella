@@ -2,54 +2,40 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    spineMetrics.ts
- * @brief   What one runtime's frame cost, as facts rather than a number.
+ * @brief   What one runtime's frame cost, per runtime rather than per entity.
  *
- * @details Fine-grained is COUNTED, coarse-grained is TIMED. A clock read beside
- *          each of the eleven crossings an entity makes is eleven thousand clock
- *          reads at a thousand entities — the observer becoming the thing worth
- *          observing. So the counts are exact and free, and the timers are two
- *          per runtime per frame.
- *
- *          Which is why `readback` is one phase here and not four. Splitting it
- *          into discover / extract / transfer needs a clock at every batch
- *          boundary; that experiment lives in benchmarks/spine-readback-phases,
- *          where paying for it changes nothing anyone ships.
- *
- *          Aggregated per RUNTIME, never per entity: the unit anything is done
- *          about — a batch ABI, a shared buffer, a version that misbehaves — is
- *          one loaded Spine version, and a map keyed by entity would allocate
- *          per entity to say so.
+ * Fine-grained work is counted, coarse phases are timed: a clock read per ABI
+ * crossing would cost more than what it measures. So `readback` is one timed
+ * phase; sdk/benchmarks/spine-readback-phases.bench.ts splits it.
  */
 
 /**
- * What one skeleton's clipping costs, in work rather than time. Three facts and
- * not one score, because they do not grow alike: `rawVertices` prices OPENING a
- * region and rises faster than itself, `edgeWork` prices the cut and is linear
- * in triangles x edges, amplification is what clipping hands the stages after.
+ * What one skeleton's clipping costs, in work rather than time. Kept as separate
+ * facts because they grow differently: `rawVertices` prices opening a region,
+ * `edgeWork` the cut (triangles x edges), amplification what later stages get.
  */
 export interface SpineClipBudget {
-    /** The polygon as authored. Fixed by the attachment, not by the pose. */
+    /** The polygon as authored; fixed by the attachment, not the pose. */
     rawVertices: number;
     /** Convex pieces it decomposed into. More than one means concave. */
     pieces: number;
-    /** Edges across those pieces — what a cut is actually charged per triangle. */
+    /** Edges across those pieces: what a cut is charged per triangle. */
     effectiveEdges: number;
 
-    /** Triangles that reached the region at all. */
     candidateTriangles: number;
-    /** …whose bounds could not meet it. */
+    /** Candidates whose bounds could not meet the region. */
     rejectedTriangles: number;
-    /** …that were wholly inside a convex one and passed through untouched. */
+    /** Candidates wholly inside a convex region, passed through untouched. */
     bypassedTriangles: number;
-    /** …that the cut actually ran on. The only ones a budget is charged for. */
+    /** Candidates the cut actually ran on; the only ones charged. */
     chargedTriangles: number;
-    /** Σ charged triangles x the edges of the region charging them. */
+    /** Sum of charged triangles x the edges of the region charging them. */
     edgeWork: number;
 
     inputVertices: number;
     outputVertices: number;
     outputTriangles: number;
-    /** Sharing the cut destroyed: it rebuilds every triangle's own vertices. */
+    /** The cut rebuilds every triangle's own vertices, so shared vertices are lost. */
     vertexAmplification: number;
     triangleAmplification: number;
 }
@@ -57,7 +43,7 @@ export interface SpineClipBudget {
 /** Every crossing a frame made into the module, by what it asked for. */
 export interface SpineAbiCounts {
     pose: number;
-    /** Crossings that resolved world transforms — the other half of a pose. */
+    /** Crossings that resolved world transforms. */
     world: number;
     batchCount: number;
     vertexCount: number;
@@ -69,7 +55,6 @@ export interface SpineAbiCounts {
     submit: number;
 }
 
-/** Bytes moved, which no call count can stand in for. */
 export interface SpineByteCounts {
     /** Read out of the module's heap by the walk. */
     wasmRead: number;
@@ -79,15 +64,10 @@ export interface SpineByteCounts {
     scratchAllocated: number;
 }
 
-/** One runtime's frame. Mutated in place — a frame that allocates to say what a
- *  frame cost is measuring itself. */
 /**
  * A frame's posing, as what was asked for rather than what was called.
- *
- * Each counts ONE thing. `renderCulled` is per (entity, CAMERA): an entity four
- * cameras declined was declined four times and owes one world pose, so it is not
- * a count of deferrals and is not reported as one — that would need somewhere
- * that knows the frame ended, and there is no such place yet.
+ * `renderCulled` counts per (entity, camera), so it is not a count of deferred
+ * world poses.
  */
 export interface SpinePoseCounts {
     logicalUpdates: number;
@@ -97,6 +77,7 @@ export interface SpinePoseCounts {
     renderCulled: number;
 }
 
+/** One runtime's frame, mutated in place so measuring allocates nothing. */
 export interface SpineFrameMetrics {
     frame: number;
     entities: number;
@@ -105,11 +86,9 @@ export interface SpineFrameMetrics {
     vertices: number;
     indices: number;
     abi: SpineAbiCounts;
-    /** What the frame's poses were made of, in demand rather than in calls. */
     pose: SpinePoseCounts;
     bytes: SpineByteCounts;
-    /** Milliseconds. `readback` is the whole extract+submit pass; see the file
-     *  note for why it is not four numbers. */
+    /** Milliseconds. `readback` is the whole extract+submit pass. */
     time: { pose: number; readback: number; total: number };
 }
 
@@ -135,8 +114,7 @@ export function beginSpineFrame(m: SpineFrameMetrics): void {
     m.time.pose = 0; m.time.readback = 0; m.time.total = 0;
 }
 
-/** What a frame reports as it goes: counters only, incremented at the call sites
- *  that make the crossings. Shared with every skeletal runtime — the walk is. */
+/** Counters incremented where the crossings happen; shared by every skeletal runtime. */
 export interface SkeletalProbe {
     meshBatches: number;
     vertices: number;
@@ -145,8 +123,7 @@ export interface SkeletalProbe {
     bytes: SpineByteCounts;
 }
 
-/** The last N frames of one number, and what they were. A mean hides the frame
- *  that missed: four at 4ms and one at 9ms averages to a budget nobody blew. */
+/** The last N frames of one number, kept whole because a mean hides the frame that missed. */
 export class SpineTimeWindow {
     private samples_: Float64Array;
     private count_ = 0;
@@ -168,8 +145,7 @@ export class SpineTimeWindow {
         return this.count_;
     }
 
-    /** last / mean / p50 / p95 / max over the window. Allocates one object per
-     *  CALL, which is a diagnostic reading its own answer, not a frame. */
+    /** Allocates one object per call; meant for diagnostics, not per frame. */
     stats(): { last: number; mean: number; p50: number; p95: number; max: number } {
         if (this.count_ === 0) return { last: 0, mean: 0, p50: 0, p95: 0, max: 0 };
         const sorted = this.scratch_.subarray(0, this.count_);

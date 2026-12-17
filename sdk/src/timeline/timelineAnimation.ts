@@ -4,21 +4,10 @@
  * @file    timelineAnimation.ts
  * @brief   Animation tracks: skeletal clips on a rig, blended into each other and over the rig's own animation.
  *
- * @details A clip plays an animation (an `.estimeline` of joint
- *          curves) on the track's rig. Where two clips overlap, the overlap is a crossfade: the earlier fades out as the
- *          later fades in, their weights summing to one. Where a clip has nothing before or after it, its ease in and
- *          out blend it with what the rig is doing anyway (its Animator), and at full weight the track decides the pose.
  *
- *          Outside its span a clip can go on (extrapolation): before the first clip and after each one,
- *          until the next, it holds, loops, ping-pongs or continues its animation where asked.
- *
- *          Several tracks on one rig are layers, in track order (as the Animator's layers are): the
- *          first meets the rig's own pose, each later one leans what is under it toward its own pose (override) or adds
- *          what its clips move beyond their first frame (additive), by its weight, and only on the joints its mask
- *          admits. Each clip is sampled into a pose, never written directly; the layers are composed and the result
- *          written once. The rig's own pose is its Animator's for this frame where it has one (the timeline runs after
- *          the Animator), and otherwise its rest pose: what each joint held before a track first moved it. What it
- *          holds now would be the track's own last frame, and an ease in would close in on itself.
+ * Tracks on one rig are layers in track order. Each clip is sampled into a pose and the layers are composed and
+ * written once. The base is the Animator's pose for this frame where there is one, else the rest pose (what each
+ * joint held before a track first moved it): the current pose would be the track's own last frame.
  */
 import { TrackType, type AnimationClipItem, type AnimationExtrapolation, type AnimationTrack, type TimelineAsset } from './TimelineTypes';
 import { isRootPlacementChannel, sampleTimelineIntoPose, type RootPlacement, type SampleDeps } from './TimelineEvaluator';
@@ -84,10 +73,7 @@ export function clipLocalTime(clip: AnimationClipItem, time: number, length: num
     return Math.min(t, length);
 }
 
-/**
- * Track time `time`, outside `clip`'s span, mapped into it as `mode` fills the time around the clip: held at the nearer
- * end, looped, ping-ponged, or (continue) left as it is for the animation to carry on.
- */
+/** Maps track time outside `clip`'s span into it as `mode` says; `continue` leaves it for the animation to carry on. */
 export function extrapolatedTime(clip: AnimationClipItem, time: number, mode: AnimationExtrapolation): number {
     const d = clip.duration, off = time - clip.start;
     if (d <= 0) return clip.start;
@@ -103,11 +89,9 @@ export function extrapolatedTime(clip: AnimationClipItem, time: number, mode: An
 }
 
 /**
- * The clips of `track` that count at `time`, with their weights: ramps over the ease in and out, or over the overlap
- * with a neighbour, which makes the overlap a crossfade. Where no clip plays, the one before fills the time with its
- * post-extrapolation (the track's `hold` is every clip's hold), and before the first clip its pre-extrapolation, at
- * full weight; the ease on an end that is extrapolated is not used. `lengthOf` gives a clip's animation length (for
- * looping and holding), 0 when unknown.
+ * The clips of `track` that count at `time`, with weights ramped over eases or over a neighbour overlap (a crossfade).
+ * Gaps are filled at full weight by extrapolation (the track's `hold` is every clip's hold), and the ease on an
+ * extrapolated end is not used. `lengthOf` gives a clip's animation length, 0 when unknown.
  */
 export function animationClipWeights(
     track: AnimationTrack, time: number, lengthOf: (clip: AnimationClipItem) => number,
@@ -170,10 +154,8 @@ function reachOf(track: AnimationTrack, rig: Entity, deps: SampleDeps): MaskReac
 }
 
 /**
- * Samples every animation track of `asset` at `time` onto its rig below `root`: each track's clips as
- * {@link animationClipWeights} says, the tracks on one rig composed as layers in track order over what the rig holds
- * now. `lookup` finds a clip's animation by its ref (a playing timeline's own lookup). Writes nothing where no clip
- * counts.
+ * Samples every animation track of `asset` at `time` onto its rig below `root`, composing a rig's tracks as layers.
+ * `lookup` finds a clip's animation by ref. Writes nothing where no clip counts.
  */
 export function sampleAnimationTracks(
     asset: TimelineAsset, time: number, root: Entity, deps: SampleDeps,

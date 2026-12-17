@@ -24,12 +24,12 @@ import type { MeshSdf } from './meshSdfFormat';
 export interface GIInstance {
     sdf: MeshSdf;
     cards: MeshCards;
-    /** Column-major 4x4, local to world: rotation, translation and one uniform scale. */
+    /** Column-major 4x4: rotation, translation and one uniform scale. */
     worldFromLocal: ArrayLike<number>;
 }
 
 export interface GILight {
-    /** Unit vector toward the sun. */
+    /** Toward the sun. */
     toLight: readonly [number, number, number];
     radiance: readonly [number, number, number];
 }
@@ -50,8 +50,8 @@ export const GI_HEADER_FLOATS = 40 + GI_MAX_LIGHTS * GI_LIGHT_FLOATS + 1;
 export const GI_INSTANCE_FLOATS = 96;
 
 /**
- * A box of the given size centred on the origin, as a distance field and as cards, without any mesh: what a primitive is to the GI.
- * Its distance is the box's own (`MeshSdf.box`), exact and not grown: a level of the scene's field grows what is thinner than its cell.
+ * A primitive box as a distance field and cards, with no mesh. Its distance is exact and not grown: a level of the scene's field
+ * grows what is thinner than its cell.
  */
 export function analyticBox(size: readonly [number, number, number], colour: readonly [number, number, number], cardCell: number, maxResolution = 24, emissive: readonly [number, number, number] = [0, 0, 0]): GIInstance['sdf'] & { cards: MeshCards } {
     const h = size.map((s) => s / 2) as [number, number, number];
@@ -77,7 +77,7 @@ export function analyticBox(size: readonly [number, number, number], colour: rea
 
 const scaleOf = (m: ArrayLike<number>): number => Math.hypot(m[0]!, m[1]!, m[2]!);
 
-/** What a pack of a field left behind: the packed array and the version of each level it holds (see `Level.version`). */
+/** The packed array and the version of each level it holds (see `Level.version`). */
 const packCache = new WeakMap<GlobalSdf, { packed: Float32Array; versions: number[] }>();
 
 export interface PackOptions {
@@ -86,14 +86,10 @@ export interface PackOptions {
     bias?: number;
     /** Point and spot lights, up to GI_MAX_LIGHTS. */
     lights?: readonly PointLight[];
-    /**
-     * A field to pack as it stands (levels that follow the camera, composed by the caller); without one the instances are composed into a
-     * single window that holds them all.
-     */
+    /** Packed as it stands; without one the instances are composed into a single window that holds them all. */
     sdf?: GlobalSdf;
 }
 
-/** The bounds of the instances' cards in the world. */
 export function instanceBounds(instances: readonly GIInstance[]): { min: number[]; max: number[] } {
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     for (const inst of instances) {
@@ -109,7 +105,6 @@ export function instanceBounds(instances: readonly GIInstance[]): { min: number[
     return { min, max };
 }
 
-/** Composes the instances into a distance field (one window that holds them all, or the caller's) and lays everything out for the engine. */
 export function packGPUScene(instances: readonly GIInstance[], light: GILight | null, options: PackOptions = {}): GPUScene | null {
     if (instances.length === 0) return null;
     const dim = options.dim ?? 128;
@@ -117,7 +112,6 @@ export function packGPUScene(instances: readonly GIInstance[], light: GILight | 
     const extent = Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!);
     let sdf = options.sdf;
     if (!sdf) {
-        // The window covers the instances' boxes: the cell is the one that fits them, with the border a trace needs.
         const cell = (extent * 1.15) / (dim - 4);
         sdf = new GlobalSdf([{ dim, cell }]);
         sdf.setCenter([(min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2, (min[2]! + max[2]!) / 2]);
@@ -135,7 +129,7 @@ export function packGPUScene(instances: readonly GIInstance[], light: GILight | 
     instances.forEach((inst, i) => {
         const m = inst.worldFromLocal, scale = scaleOf(m), b = i * GI_INSTANCE_FLOATS, { cards } = inst;
         for (let k = 0; k < 16; k++) instanceData[b + k] = m[k]!;
-        // World to local = (R^T (p - t)) / scale, with R = the matrix's columns over the scale.
+        // World to local = (R^T (p - t)) / scale.
         for (let row = 0; row < 3; row++) {
             for (let col = 0; col < 3; col++) instanceData[b + 16 + row * 4 + col] = m[row * 4 + col]! / (scale * scale);
             instanceData[b + 16 + row * 4 + 3] = -(m[row * 4]! * m[12]! + m[row * 4 + 1]! * m[13]! + m[row * 4 + 2]! * m[14]!) / (scale * scale);
@@ -167,8 +161,8 @@ export function packGPUScene(instances: readonly GIInstance[], light: GILight | 
         });
     });
 
-    // A ray starts off its surface by more than the instances' own fields are grown (a body is half a cell of ITS mesh fatter than it is), or it
-    // starts inside the body it left; and a card is forgiven by about as much. This is the meshes' cell, not the clipmap's.
+    // A ray starts off its surface by more than the instances' own fields are grown, or it starts inside the body it left. This
+    // is the meshes' cell, not the clipmap's.
     const growth = Math.max(...instances.map((inst) => inst.sdf.inflate), 0);
     const bias = options.bias ?? Math.max(cell * 1.6, growth * 1.8, 0.5);
     const tolerance = Math.max(cell * 3, growth * 3.5);
@@ -182,9 +176,8 @@ export function packGPUScene(instances: readonly GIInstance[], light: GILight | 
     set(18, ...(options.sky ?? [0, 0, 0]), 0.25);
     set(22, levels.length);
     set(GI_HEADER_FLOATS - 1, growth);
-    // The field of every level, each followed by its owner words, level 0 first (so the header's offsets for it are 0 and dim^3). A level is
-    // copied into the packed array only if it changed since the last pack of this field: a camera that moves rebuilds the finest level
-    // nearly every step and the others once in a long while, and the copy is 10 MB a level.
+    // Each level followed by its owner words, level 0 first. A level is copied only if it changed since the last pack: a moving
+    // camera rebuilds the finest level nearly every step and the others rarely, and the copy is 10 MB a level.
     let floats = 0;
     for (const l of levels) floats += l.storage.length;
     let cache = packCache.get(sdf);

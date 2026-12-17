@@ -3,7 +3,5 @@
 import { uiPlugin } from '../ui/ui-plugin';
 import type { Plugin } from './app';
 
-// The ten hand-ordered UI concept plugins are now composed into
-// one declarative `uiPlugin`. The concept plugins remain individually exported
-// (from their modules) for granular wiring.
+// The concept plugins stay exported from their own modules for granular wiring.
 export const uiPlugins: Plugin[] = [uiPlugin];

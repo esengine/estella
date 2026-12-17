@@ -4,10 +4,6 @@
  * @file    timeDilation.ts
  * @brief   Slow motion and fast forward, kept as a component a Time Dilation track keys.
  *
- * @details A `TimeDilation` on any entity scales how fast the game's time runs (`Time.scale`); a timeline keys its
- *          `scale` on an ordinary property track for a slow-motion beat, a script sets it for a bullet-time power. Several
- *          multiply. They multiply the scale the GAME sets, never replace it: a game paused at 0 stays paused through a
- *          slow-motion beat, and its own scale comes back whole when the dilation ends.
  */
 import type { App } from '../app/app';
 import { defineComponent, registerComponent } from '../ecs/component';
@@ -27,8 +23,9 @@ export const TimeDilation = /* @__PURE__ */ defineComponent<TimeDilationData>('T
 });
 
 /**
- * Keeps `Time.scale` at the game's own scale times every dilation's. The game's scale is whatever `Time.scale` was
- * last set to by anything but this: told apart from this system's own write by remembering that write.
+ * Keeps `Time.scale` at the game's own scale times every `TimeDilation`'s, so a game paused at 0 stays paused
+ * and its scale comes back whole when the dilation ends. The game's scale is the last value anything but this
+ * system wrote, told apart by remembering this system's own write.
  */
 export function installTimeDilation(app: App): void {
     registerComponent('TimeDilation', TimeDilation);

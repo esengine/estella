@@ -4,22 +4,10 @@
  * @file  previewApp.ts
  * @brief A world of its own on the same engine, to make a picture of one thing in.
  *
- * A prefab thumbnail is the prefab as a scene would show it — laid out, its text
- * shaped, its meshes and sprites drawn — and none of that may touch the world being
- * edited: no entity in its outliner, no draw in its viewport, no reference held by
- * its scene. So the prefab is instantiated in a second App on the same wasm module,
- * stepped by hand, and drawn through the engine's own collect into the preview
- * target ({@link renderPreviewWorld}).
- *
- * What the second App leaves out is the point of it:
- *   * no renderer init, no `corePlugin`: the render facades are the module's and
- *     already up; `corePlugin`'s cleanup would shut them down under the editor.
- *   * no `cameraPlugin`: its render system is the only thing that draws a world into
- *     the frame, so without it nothing here can reach the editor's viewport.
- *   * no input, interaction, behaviour or safe-area plugins: they keep app-wide
- *     singletons (the UI event bus, scroll containers) a second build would take over.
- *   * no asset plugin: the caller's `Assets` is installed, so a texture or font the
- *     editor already loaded is the one drawn here.
+ * A thumbnail must not touch the edited world, so the prefab is built in a second App on the same wasm module,
+ * stepped by hand and drawn into the preview target. That App leaves out `corePlugin` (its cleanup would shut
+ * the shared renderer down), `cameraPlugin` (so nothing reaches the editor viewport), plugins with app-wide
+ * singletons (input, interaction, safe area), and the asset plugin (the editor's `Assets` is reused).
  *
  * @experimental Pre-1.0 editor surface.
  */
@@ -67,9 +55,8 @@ export interface PreviewAppOptions {
 }
 
 /**
- * Make the preview App. Long-lived: build it once and reuse it, {@link clearPreviewWorld}
- * between pictures — building the text and layout plugins per thumbnail would cost more
- * than the picture.
+ * Build once and reuse, with {@link clearPreviewWorld} between pictures: building the text and layout plugins
+ * per thumbnail costs more than the picture.
  * @experimental
  */
 export function createPreviewApp(module: ESEngineModule, options: PreviewAppOptions): App {
@@ -80,14 +67,12 @@ export function createPreviewApp(module: ESEngineModule, options: PreviewAppOpti
             app.connectCpp(registry, module, { strict: true, ownedRegistry: true });
             installAssets(app, options.assets);
             if (options.localization) app.insertResource(Localization, options.localization);
-            // Fresh buffers: the defaults' matrices are arrays, and an App that
-            // spread them would write the editor's UI camera every frame.
+            // Fresh buffers: spreading the defaults' matrix arrays would write the editor's UI camera every frame.
             app.insertResource(UICameraInfo, { ...DEFAULT_UI_CAMERA_INFO, viewProjection: new Float32Array(16) });
             app.insertResource(ScreenLayout, screenLayoutRect(null, options.design.width, options.design.height));
             app.insertResource(ScreenOverlay, defaultScreenOverlay());
-            // A pipeline nothing runs: the plugins that only lay out what a host can draw
-            // (text above all) look for one, and the camera render that would run it is
-            // the plugin left out above.
+            // A pipeline nothing runs: layout plugins (text above all) look for one, and the camera plugin that
+            // would run it is left out.
             app.setPipeline(new RenderPipeline());
             for (const plugin of [uiLayoutPlugin, uiMaskPlugin, contentRectPlugin, rectAnchorsPlugin,
                 textPlugin, inlineImagePlugin, uiRenderOrderPlugin, meshRendererPlugin]) {
@@ -97,8 +82,7 @@ export function createPreviewApp(module: ESEngineModule, options: PreviewAppOpti
             if (importedScene) app.addPlugin(importedScene);
         });
     } finally {
-        // The layout plugin binds the module-wide UI helpers to the registry it
-        // builds on; the editor's app keeps them.
+        // The layout plugin would rebind the module-wide UI helpers; the editor's app keeps them.
         restoreHelpers();
     }
 }
@@ -135,10 +119,8 @@ function fitFraming({ minX, minY, maxX, maxY }: EntityBoxBounds, aspect: number,
 }
 
 /**
- * Frame @p entities for a @p w × @p h picture, the way the asset previews are framed:
- * Screen content fits the overlay in layout pixels, while world content uses an
- * off-axis view (or @p orbit) when it includes a mesh, and head-on otherwise.
- * Null for an invalid output size or when nothing visible among them has an extent.
+ * Frames @p entities for a @p w × @p h picture: screen content in layout pixels, world content off-axis (or by
+ * @p orbit) when it includes a mesh, else head-on. Null for an invalid size or nothing visible with an extent.
  * @experimental
  */
 export function framePreview(app: App, entities: readonly Entity[], w: number, h: number,
@@ -209,8 +191,8 @@ export function framePreview(app: App, entities: readonly Entity[], w: number, h
 }
 
 /**
- * Point the preview app's text and screen UI at the picture about to be made, so
- * glyphs are shaped for its scale. Step the app after this and before drawing.
+ * Points the preview's text and screen UI at the next picture so glyphs are shaped for its scale. Step the app
+ * after this and before drawing.
  * @experimental
  */
 export function aimPreviewWorld(app: App, framing: PreviewFraming, w: number, h: number): void {
@@ -232,12 +214,9 @@ export function aimPreviewWorld(app: App, framing: PreviewFraming, w: number, h:
 }
 
 /**
- * Draw the preview world into the preview target and read it back: a camera's
- * view through `framing.world`, then its screen-space UI through `framing.screen`.
- * `studio` lights it with the editor's studio rig at its defaults (what a world with
- * no light of its own needs to be seen at all); otherwise it is lit by its own lights.
- * Either way the viewport's current lighting is not consulted. Null when the engine
- * has no such entry or drew nothing.
+ * Draws the world through `framing.world`, then screen UI through `framing.screen`, and reads it back. `studio`
+ * lights it with the editor's default studio rig, else its own lights; never the viewport's. Null when the
+ * engine lacks the entry or drew nothing.
  * @experimental
  */
 export function renderPreviewWorld(

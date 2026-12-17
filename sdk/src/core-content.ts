@@ -5,12 +5,8 @@
  * @brief   Content surface: scenes, prefabs, assets, animation, audio,
  *          particles, tilemap, physics types.
  *
- * "Content" == data that flows in through the editor + loaders (scenes,
- * prefabs, asset files, anim clips, audio, tilemap source) and the
- * matching runtime APIs. Physics is included because the plugin types
- * are part of the scene/component data surface.
- *
- * Re-exported wholesale by `core.ts`.
+ * Data that flows in through the editor and loaders, with its runtime APIs. Physics
+ * is here because its plugin types are part of the scene data. Re-exported by `core.ts`.
  */
 
 // =============================================================================
@@ -123,13 +119,10 @@ export { LiveBindings, type LiveBindingsData } from './hotUpdateRebind';
 
 export { setTextureBudget, setRetainedBudget, getResourceStats, trimTextureCache, type ResourceStats } from './wasm/resourceManager';
 
-/** A texture whose content is a canvas SOMETHING ELSE draws on, re-taken on
- *  demand — the seam a service outside the engine needs to put another
- *  runtime's pixels (an open data context, a host overlay) on a quad. */
 /**
  * The `.esmesh` read/write door. Public because writing one is what an importer
  * does — a glTF cook, a plugin's own format — and reading one has to agree with
- * it exactly. `@beta`.
+ * it exactly.
  *
  * @beta
  */
@@ -140,7 +133,7 @@ export {
 } from './asset/meshFormat';
 /**
  * A skinned mesh made ready for the GPU skinning path: the influence limit, chunks for a skin past one draw's bones, and
- * a byte per joint index and weight. What an importer runs before writing a skinned `.esmesh`. `@beta`.
+ * a byte per joint index and weight. What an importer runs before writing a skinned `.esmesh`.
  *
  * @beta
  */
@@ -224,7 +217,7 @@ export {
 } from './lightmap';
 /**
  * Stock geometry a `builtin:<id>` mesh ref names. Public because the editor's
- * pickers and Create menu are built from this list. `@beta`.
+ * pickers and Create menu are built from this list.
  *
  * @beta
  */
@@ -233,6 +226,8 @@ export {
     type BuiltinMeshTemplate,
 } from './asset/builtinMeshes';
 export { AssetScope, type AssetLease } from './asset/AssetLease';
+/** A texture whose content is a canvas something else draws on, re-taken on demand:
+ *  how a service outside the engine puts another runtime's pixels on a quad. */
 export { createCanvasTexture, type CanvasTexture } from './asset/canvasTexture';
 export { textureRecipeStats, type TextureRecipeStats } from './asset/textureRecipe';
 export {

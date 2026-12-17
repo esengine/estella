@@ -41,8 +41,8 @@ export function spawnRig(world: World, rig: RigSource, opts: { mesh: number; tex
 }
 
 /**
- * A rig as a prefab, which is how it reaches a scene: saving again changes every instance, and what a scene adds to one (an IK2D, a clip) stays.
- * `mesh` and `texture` are asset refs. Same shape as {@link spawnRig}.
+ * A rig as a prefab, the shape {@link spawnRig} makes; `mesh` and `texture` are asset refs. Re-saving updates every
+ * instance and keeps what a scene added to it.
  * @experimental
  */
 export function rigPrefab(rig: RigSource, name: string, mesh: string, texture: string): { version: string; name: string; rootEntityId: string; entities: Record<string, unknown>[] } {

@@ -4,16 +4,10 @@
  * @file    timelineSpawns.ts
  * @brief   Spawn tracks: entities a timeline makes from a prefab for as long as the playhead is inside a clip.
  *
- * @details A spawn clip names a prefab and what to call what
- *          it makes; while the playhead is inside the clip an instance exists, under the entity the track names, and
- *          when the playhead leaves it (or the timeline is stopped, or its player goes) the instance is taken away. The
- *          instance is named, so the timeline's other tracks address it by that name like any child: a dragon a cut
- *          scene brings in is animated, moved and filmed by the same tracks as one placed in the scene.
  *
- *          Each frame the instances a player should have are compared with the ones it has, as audio clips are. The
- *          loader prepares a saved timeline's prefabs with its scene settings. A code timeline or editor preview
- *          prepares them per player. A ready instance appears before other tracks address it on that frame.
- *          An asynchronous spawn is kept only while its original clip is still active.
+ * The instance is named, so other tracks address it like any child. Each frame a player's instances are
+ * reconciled with the clips, as audio voices are; a ready instance appears before other tracks address it that
+ * frame, and an asynchronous spawn is kept only while its original clip is still active.
  */
 import { TrackType, timelineSpawnPrefabRefs, type PublishedTimeline, type SpawnClip, type TimelineAsset } from './TimelineTypes';
 import type { PreparedPrefab } from '../prefab/preparedPrefab';
@@ -130,7 +124,7 @@ export class TimelineSpawns {
         this.live_.delete(player);
     }
 
-    /** Takes away every instance of `player` and lets go of what was prepared for it: the player or its timeline went. */
+    /** Also releases what was prepared for `player`: for when the player or its timeline is gone. */
     forget(player: Entity, spawner: TimelineSpawner | null): void {
         this.stop(player, spawner);
         this.releasePreparations(player);
@@ -146,7 +140,6 @@ export class TimelineSpawns {
         disposeAll(prepared, p => p?.release());
     }
 
-    /** Forgets every player. */
     stopAll(spawner: TimelineSpawner | null): void {
         for (const player of [...this.live_.keys(), ...this.prepared_.keys()]) this.forget(player, spawner);
     }

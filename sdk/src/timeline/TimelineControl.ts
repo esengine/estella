@@ -6,11 +6,9 @@ import { createTimelineState, type TimelineState } from './TimelineDrive';
 import { WrapMode, playableTimeline, type PublishedTimeline, type TimelineAsset } from './TimelineTypes';
 
 /**
- * @internal How the api reaches the `TimelinePlayer` component flags. Injected
- * by `TimelinePlugin` (which owns both sides, avoiding a module cycle). The
- * component flags are the authoritative playback channel — the per-frame system
- * reconciles them into {@link TimelineState} — so play/pause/stop must write
- * through to them or they would be overwritten on the next tick.
+ * @internal Writes the `TimelinePlayer` play flags; injected by `TimelinePlugin` to avoid a module cycle.
+ * The flags are authoritative (the per-frame system reconciles them into {@link TimelineState}), so
+ * play/pause/stop write through to them or the next tick overwrites the change.
  */
 export interface PlayerFlagChannel {
     /** Raise `playing` (replays from the top when the clip is finished). */
@@ -22,14 +20,9 @@ export interface PlayerFlagChannel {
 }
 
 /**
- * Per-App timeline playback control. Holds this App's per-entity playback state
- * and is published as the {@link Timeline} resource; game code drives playback via
- * `app.getResource(Timeline)`.
- *
- * The timeline runtime is pure TS now — there is no
- * C++ handle or wasm module here. `TimelinePlugin` advances each entity's
- * {@link TimelineState} every frame; these methods flip/seek that state and
- * write the play flags through to the entity's `TimelinePlayer` component.
+ * Per-App timeline playback control, published as the {@link Timeline} resource. `TimelinePlugin` advances each
+ * entity's {@link TimelineState} every frame; these methods flip or seek that state and write the play flags
+ * through to the entity's `TimelinePlayer`.
  */
 export class TimelineAPI {
     private readonly playable_ = new WeakMap<TimelineAsset | PublishedTimeline, Partial<PublishedTimeline> & { asset: TimelineAsset }>();
@@ -40,11 +33,8 @@ export class TimelineAPI {
     constructor(private readonly flags_: PlayerFlagChannel | null = null) {}
 
     /**
-     * Register a timeline built in code under `name`, so a `TimelinePlayer`
-     * whose `timeline` is that name plays it like an authored one.
-     *
-     * Per app, like every other code registration: a name registered here is
-     * this app's, and it wins over an asset of the same name.
+     * Registers a timeline built in code under `name`, so a `TimelinePlayer` naming it plays it like an
+     * authored one. The registration is this app's and wins over an asset of the same name.
      */
     registerAsset(name: string, asset: TimelineAsset): void {
         this.codeAssets_.set(name, asset);
@@ -78,7 +68,7 @@ export class TimelineAPI {
         return playable;
     }
 
-    /** @internal Plugin ensures (creating if needed) the per-entity playback state. */
+    /** @internal */
     ensureState(entity: Entity, wrapMode: WrapMode, speed: number): TimelineState {
         let s = this.states_.get(entity);
         if (!s) {
@@ -92,7 +82,7 @@ export class TimelineAPI {
         return this.states_.get(entity);
     }
 
-    /** @internal Forget an entity's state (on despawn). */
+    /** @internal Called on despawn. */
     removeState(entity: Entity): void {
         this.states_.delete(entity);
     }

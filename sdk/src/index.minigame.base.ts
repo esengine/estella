@@ -6,11 +6,8 @@
  *          `index.minigame` is this plus every one of them; `index.minigame.lean`
  *          is this alone, for a package that imports back what its project uses.
  *
- *          For a vendor the engine does not ship (or one you are bringing up
- *          yourself).
- *
- *          Unlike `esengine/wechat`, this entry does NOT auto-install a
- *          platform: there is no host until you name one. Boot shape:
+ *          For a vendor the engine does not ship. It installs no platform: there
+ *          is no host until you name one. Boot shape:
  *
  *            import {
  *              installMiniGamePlatform, initMiniGameRuntime,
@@ -27,23 +24,19 @@
  *              sceneNames, firstScene, sideModuleFactories,
  *            });
  *
- *          The profile is DATA. Audio, sockets, video, fs, fetch, canvas, input,
- *          storage and subpackages all come from the normalized host global, so
- *          a vendor whose API matches WeChat's shape and whose wasm is standard
- *          `WebAssembly` writes no methods at all. Override `instantiateWasm`
- *          only if the host insists on its own loader (as WeChat does).
+ *          The profile is data: everything comes from the normalized host global,
+ *          so a vendor with WeChat's API shape and standard `WebAssembly` writes no
+ *          methods. Override `instantiateWasm` only for a host with its own loader.
  *
  * @beta    Pre-1.0: the profile contract may still gain fields as vendors beyond
  *          WeChat are brought up against real devices.
  */
-// No setPlatform here — the game calls installMiniGamePlatform(profile) at boot, and
-// what registers the engine's components is `installMiniGameEntry()`, called by each
-// entry built on this (index.minigame, index.minigame.lean).
+// The engine's components are registered by `installMiniGameEntry()`, which each
+// entry built on this calls.
 
 export * from './core';
 export * from './runtime/webAppFactory';
 
-// The family platform: describe the host as data, install, done.
 export { MiniGamePlatformAdapter, installMiniGamePlatform } from './platform/minigame';
 // The package's job workers, for the kinds its export carried: the generated entry calls it after the platform is installed.
 export { installMiniGameWorkers } from './platform/minigame/workers';
@@ -64,11 +57,9 @@ export type {
     MiniGameSocketTask,
 } from './platform/minigame';
 
-// The boot the exporter's generated game.js calls.
 export { initMiniGameRuntime, type MiniGameRuntimeConfig } from './runtime/miniGameRuntime';
 
-// The family backends, exported so a profile can wrap or replace one rather than
-// write it from scratch — with what a replacement is handed at construction.
+// Exported so a profile can wrap or replace one rather than write it from scratch.
 export type { VideoBackendContext } from './video/PlatformVideoBackend';
 export { MiniGameAudioBackend } from './audio/MiniGameAudioBackend';
 export { MiniGameSocket } from './net/MiniGameSocket';

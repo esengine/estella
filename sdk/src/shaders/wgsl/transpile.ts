@@ -4,9 +4,8 @@
  * @file    transpile.ts
  * @brief   A shader's own GLSL fragment, written as the WGSL twin the engine assembles behind its injected WGSL header.
  *
- * The same body under the same `#ifdef`s, reading `mc.` for its params, `VSOut` for its varyings, and the engine's WGSL
- * functions by name. Every construct it does not know how to write is an error naming the line, never a guess: a shader the
- * transpiler cannot write keeps whatever twin it was given, and says why.
+ * The same body under the same `#ifdef`s. Every construct it does not know how to write is an error naming the line, never a
+ * guess: a shader the transpiler cannot write keeps whatever twin it was given, and says why.
  */
 import type { DomainApi, EngineShaderApi, ParamQualifier } from './api';
 import { GlslError, lex, parse, type Node } from './parse';
@@ -32,7 +31,7 @@ const isVec = (t: string): boolean => VEC.test(t);
 const isMat = (t: string): boolean => MAT.test(t);
 const isSampler = (t: string): boolean => /^[iu]?sampler/.test(t);
 
-/** WGSL's keywords and reserved words, and its builtins GLSL does not reserve: a GLSL name among them is written with a `_`. */
+/** WGSL's reserved words and builtins GLSL does not reserve: a GLSL name among them is written with a `_`. */
 const RESERVED = new Set(('alias break case const const_assert continue continuing default diagnostic discard else enable false fn for if let loop ' +
     'override requires return struct switch true var while NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await ' +
     'become binding_array cast catch class co_await co_return co_yield coherent column_major common compile compile_fragment concept const_cast ' +
@@ -55,10 +54,8 @@ const ENTRY_BINDINGS = new Set(['es_v', 'es_front', 'es_in', 'es_ff', 'es_main',
 const NUMBERED_BINDING = /^(?:t|s|es_t)\d+$/;
 
 /**
- * An engine function whose GLSL writes `out` parameters returns them in WGSL as a struct with the parameters' names: the call
- * becomes the WGSL call and one write per field. What a function does with an `inout` is in neither signature: the ones here
- * ADD to it (a light adds its share) and their WGSL returns the share alone, so the write is `+=`. An `inout` of a function
- * not listed is refused rather than guessed.
+ * What a function does with an `inout` is in neither signature: the ones here add to it (a light adds its share) and their WGSL
+ * returns the share alone, so the write is `+=`. An `inout` of a function not listed is refused rather than guessed.
  */
 const ACCUMULATES_INOUT = new Set(['shadeLight']);
 
@@ -90,7 +87,7 @@ interface Env {
     uniformBindings: ReadonlySet<string>;
     params: Map<string, string>;
     varyings: Map<string, string>;
-    /** The engine's own samplers by GLSL name, as the twin names them (by unit). */
+    /** By GLSL name, as the twin names them (by unit). */
     samplers: Map<string, SamplerPair>;
     arity: Record<string, number>;
     returnFields: Record<string, string[]>;
@@ -123,7 +120,7 @@ function envOf(api: EngineShaderApi, source: string): Env {
     };
 }
 
-/** A sampler as WGSL has it: a texture, and the sampler under it (none for a depth texture, which is read by texel). */
+/** No sampler for a depth texture, which is read by texel. */
 function samplerOf(name: string, glslType: string): SamplerPair {
     return { tex: name, smp: `${name}_s`, kind: glslType === 'sampler2DArray' ? 'array' : '2d' };
 }
@@ -146,8 +143,8 @@ class Scope {
 }
 
 /**
- * The WGSL twin of a shader's GLSL fragment section, for the engine to assemble behind its WGSL header (a `#pragma fragment wgsl`
- * body). `api` is the engine's header as engineApi.generated.ts reads it. Throws a GlslError naming what it cannot write.
+ * Returns a `#pragma fragment wgsl` body. `api` is the engine's header as engineApi.generated.ts reads it. Throws a GlslError
+ * naming what it cannot write.
  */
 export function transpileFragment(source: string, api: EngineShaderApi): string {
     const sections = [...source.matchAll(/^#pragma fragment[ \t]*\r?\n([\s\S]*?)^#pragma end/gm)];
@@ -159,9 +156,8 @@ export function transpileFragment(source: string, api: EngineShaderApi): string 
 }
 
 /**
- * The WGSL of a material's vertex hook (`#pragma vertexoffset`): its functions, `esMaterialVertex` among them, as the engine's
- * WGSL vertex stage calls them (`esMaterialVertex(&local, &localNormal, uv)`, the material block as `mc`). A vertex stage has no
- * derivatives: a texture is read at level 0, as GLSL reads one there.
+ * The engine's vertex stage calls `esMaterialVertex(&local, &localNormal, uv)`. A vertex stage has no derivatives: a texture is
+ * read at level 0, as GLSL reads one there.
  */
 export function transpileVertexHook(source: string, api: EngineShaderApi): string {
     const sections = [...source.matchAll(/^#pragma vertexoffset[ \t]*\r?\n([\s\S]*?)^#pragma end/gm)];
@@ -244,8 +240,7 @@ class Emitter {
         for (const [name, list] of this.fns) list.forEach((f, i) => { f.wname = name === 'main' ? 'es_main' : this.bindingName(list.length > 1 ? `${name}_${i}` : name); });
         if (this.stage === 'fragment' && !this.fns.has('main')) this.err('a fragment section without main()');
         if (this.stage === 'vertex') {
-            // The engine's vertex stage calls the hook with pointers to the vertex and its normal and the uv by value; anything else is a
-            // hook it cannot call.
+            // Any other signature is a hook the engine's vertex stage cannot call.
             const hook = this.fns.get('esMaterialVertex');
             const p = hook?.length === 1 ? hook[0]!.params : null;
             if (!p || p.length !== 3 || !p[0].quals.includes('inout') || !p[1].quals.includes('inout') || p[2].quals.includes('out') || p[2].quals.includes('inout')) {
@@ -277,7 +272,7 @@ class Emitter {
             if (prior && prior.type !== o.type) this.err(`output '${o.name}' is declared as ${prior.type} and as ${o.type}`);
             if (!prior) declared.push(o);
         }
-        // Declared once, at the top, whatever branch declared them: the body writes them under conditions of its own.
+        // Declared once at the top: the body writes them under conditions of its own.
         const outputs = declared.map((o) => `var<private> ${this.bindingName(o.name)} : ${this.wType(o.type)};`);
         return dropEmptyConditionals([...this.helpers.values(), ...outputs, ...out].join('\n'));
     }
@@ -392,7 +387,7 @@ class Emitter {
         return DERIVATIVE.test(text) ? `@diagnostic(off, derivative_uniformity)\n${text}` : text;
     }
 
-    /** The argument positions a call of `name` writes: the source's own out/inout parameters, a bridged engine function's outs. */
+    /** The source's own out/inout parameters, or a bridged engine function's outs. */
     private writtenArgs(name: string): Set<number> {
         const own = this.fns.get(name);
         if (own) return new Set(own.flatMap((f) => f.params.map((p, i) => (p.quals.includes('out') || p.quals.includes('inout') ? i : -1))).filter((i) => i >= 0));
@@ -475,7 +470,7 @@ class Emitter {
         return out;
     }
 
-    /** A statement with no `;` or indent (a for loop's start or step). */
+    /** For a for loop's start or step. */
     private simpleStmt(e: Node, scope: Scope, line?: number): string {
         const lines = this.exprStmt(e, scope, '', line);
         if (lines.length !== 1) this.err('this cannot be a for loop\'s step', line);
@@ -676,7 +671,7 @@ class Emitter {
         return { code: `${wrapBin(a.code)} ${op} ${wrapBin(b.code)}`, type, abstract: a.abstract && b.abstract };
     }
 
-    /** Two operands made the same scalar type (a literal takes the other's); vector and scalar may mix where `mixedOk`. */
+    /** A literal takes the other operand's type; vector and scalar may mix where `mixedOk`. */
     private unify(a: Val, b: Val, line?: number, mixedOk = false): [Val, Val] {
         const sa = scalarOf(a.type), sb = scalarOf(b.type);
         if (sa !== sb) {
@@ -691,7 +686,7 @@ class Emitter {
         return [a, b];
     }
 
-    /** `x` as a value of `type`: a literal or a scalar spreads or converts; anything else must already be it. */
+    /** A literal or a scalar spreads or converts; anything else must already be `type`. */
     private convert(x: Val, type: string, line?: number, array?: number | null): Val {
         if (array || x.type === type || !type || type === 'void') return x;
         const n = comps(type), s = scalarOf(type);
@@ -711,7 +706,7 @@ class Emitter {
         return this.err(`${x.type} where ${type} is wanted`, line);
     }
 
-    /** GLSL's mod (floored), which WGSL's `%` is not (truncated): one helper per width, written once. */
+    /** GLSL's mod is floored; WGSL's `%` truncates. One helper per width, written once. */
     private modHelper(t: string): string {
         const name = `es_mod${comps(t)}`;
         if (!this.helpers.has(name)) {
@@ -913,7 +908,7 @@ class Emitter {
         }
     }
 
-    /** The depth at a uv: the texel under it, clamped to the texture (what a nearest-filtered GLSL read returns). Written once. */
+    /** The texel under the uv, clamped, as a nearest-filtered GLSL read returns. Written once. */
     private depthHelper(): string {
         const name = 'es_depthAt';
         if (!this.helpers.has(name)) {
@@ -938,7 +933,7 @@ class Emitter {
         return { code: `${f.wname}(${out.join(', ')})`, type: f.ret };
     }
 
-    /** `&x` for an out argument: a variable, a field or an element of one; a pointer parameter passes on as itself. */
+    /** A pointer parameter passes on as itself. */
     private address(a: Node, scope: Scope, line?: number): string {
         const lv = this.lvalue(a, scope);
         if (lv.swizzle) this.err('a swizzle as an out argument is not supported', line);
@@ -1042,7 +1037,7 @@ class Emitter {
     }
 }
 
-/** Names a function body writes: assigned, incremented, or handed to a parameter that writes it. */
+/** Assigned, incremented, or handed to a parameter that writes it. */
 function assignedNames(body: Node, writtenArgs: (name: string) => Set<number>): Set<string> {
     const out = new Set<string>();
     const root = (e: Node | null): string | null => {
@@ -1099,10 +1094,7 @@ function strip(code: string): string {
     return code.slice(1, -1);
 }
 
-/**
- * Whether `code` is one primary term — a literal, a name, a call, a parenthesised group — with any member or index after it, so
- * it needs no parentheses as an operand. `f(a) + g(b)` is not: its first group closes before the end.
- */
+/** One primary term with any member or index after it. `f(a) + g(b)` is not: its first group closes before the end. */
 function isAtom(code: string): boolean {
     if (/^\d[\w.]*(?:[eE][+-]?\d+)?[uf]?$/.test(code)) return true;
     let i = 0;
@@ -1132,7 +1124,7 @@ function isAtom(code: string): boolean {
 const wrap = (code: string): string => (isAtom(code) ? code : `(${code})`);
 const wrapBin = (code: string): string => (isAtom(code) || /^-[\w.]+$/.test(code) ? code : `(${code})`);
 
-/** `#ifdef X` / `#else` / `#endif` groups left with nothing in them, gone, and an empty `#else` with them. */
+/** Drops empty `#ifdef` groups, and empty `#else` branches with them. */
 export function dropEmptyConditionals(text: string): string {
     let prev: string;
     do {

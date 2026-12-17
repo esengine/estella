@@ -40,10 +40,8 @@ function validateInto(
         const value = data[field];
         if (field.startsWith('_') && field !== '__proto__') continue;
         if (!hasOwn(defaults, field)) {
-            // Unknown members are an error only at the TOP level (a stray key names
-            // a field that will silently never apply). Nested objects legally carry
-            // extra keys — e.g. colors read back from wasm keep ghost x/y/z/w
-            // members beside r/g/b/a — so those pass.
+            // Unknown members fail only at the top level; nested objects legally
+            // carry extras (colors read back from wasm keep ghost x/y/z/w).
             if (!prefix) {
                 errors.push({
                     field,
@@ -64,11 +62,8 @@ function validateInto(
         const actualType = valueType === 'object' && Array.isArray(value) ? 'array' : valueType;
 
         if (expectedType !== actualType) {
-            // Asset-ref fields carry two legal shapes: a portable string ref
-            // ("@uuid:…", or "" for none) in serialized/model data, and a numeric
-            // runtime handle (0 for none). A string↔number mismatch on one denotes
-            // the same asset (or its absence), so it is not an error. (Asset refs
-            // are top-level fields; the rule never applies at depth.)
+            // Asset refs are a string ref ("@uuid:…"/"") or a runtime handle (0), so
+            // a string/number mismatch is not an error. Top-level fields only.
             if (
                 !prefix &&
                 isAssetField(assetFields, field) &&
@@ -110,9 +105,7 @@ function isAssetField(fields: AssetFields | undefined, name: string): boolean {
     return false;
 }
 
-/** A component's asset-ref field names — pass to {@link validateComponentData} so
- *  those fields validate leniently: a portable string ref ("@uuid:…"/"") and a
- *  numeric runtime handle (0) both denote the same asset (or its absence). */
+/** A component's asset-ref field names, which {@link validateComponentData} validates leniently. */
 export function assetFieldNames(component: { assetFields?: readonly { field: string }[] }): ReadonlySet<string> {
     return new Set((component.assetFields ?? []).map((a) => a.field));
 }

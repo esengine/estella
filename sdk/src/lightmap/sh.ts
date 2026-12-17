@@ -4,9 +4,7 @@
  * @file    sh.ts
  * @brief   Nine coefficients: the shader's `shIrradiance` and its inverse.
  *
- * @details Two things produce these — a panorama import and a probe solve — and
- *          one expression reads them back. The scales here are the shader's own,
- *          so what a bake writes is what a fragment reconstructs.
+ * The scales are the shader's own, so what a bake writes is what a fragment reconstructs.
  */
 
 /** The nine real SH basis scales, in the usual l/m order. */
@@ -17,11 +15,8 @@ export const SH_BASIS_SCALE = [
 ] as const;
 
 /**
- * Ramamoorthi & Hanrahan's cosine-lobe convolution, over π.
- *
- * The division is what makes a constant field come back as itself — a uniform
- * radiance c integrates to πc — so these land where the flat ambient term sits,
- * as the value that multiplies albedo.
+ * Ramamoorthi & Hanrahan's cosine-lobe convolution, over π, so a uniform radiance
+ * comes back as itself, like the flat ambient term that multiplies albedo.
  */
 export const SH_COSINE_BAND = [1, 2 / 3, 2 / 3, 2 / 3, 0.25, 0.25, 0.25, 0.25, 0.25] as const;
 
@@ -50,8 +45,7 @@ export function convolveCosineScalar(coefficients: Float32Array, at = 0): void {
     for (let i = 0; i < 9; i++) coefficients[at + i]! *= SH_COSINE_BAND[i];
 }
 
-/** Evaluate nine RGB coefficients at `d` — the shader's reconstruction, in
- *  TypeScript, so a test can state what a pixel should be. */
+/** The shader's reconstruction of nine RGB coefficients at `d`. */
 export function evalIrradianceSH(coefficients: ArrayLike<number>,
                                  dx: number, dy: number, dz: number,
                                  at = 0): [number, number, number] {

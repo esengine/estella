@@ -42,7 +42,7 @@ export interface SpineWasmModule {
     _spine_getMeshBatchData(instanceId: number, batchIndex: number,
         outVerticesPtr: number, outIndicesPtr: number,
         outTextureIdPtr: number, outBlendModePtr: number): void;
-    /** Toggle clip-region processing (default on) — perf escape hatch for clip-free scenes. */
+    /** Clip-region processing, on by default; off saves time in clip-free scenes. */
     _spine_setClippingEnabled(enabled: number): void;
 
     _spine_setDefaultMix(skeletonHandle: number, duration: number): void;
@@ -97,17 +97,16 @@ export interface SpineWrappedAPI {
     createInstance(skeletonHandle: number): number;
     destroyInstance(instanceId: number): void;
     playAnimation(instanceId: number, name: string, loop: boolean, track: number): boolean;
-    /** Back to the data's own starting pose, tracks cleared — what a replay starts from. */
+    /** Back to the setup pose with tracks cleared. */
     setToSetupPose(instanceId: number): void;
     addAnimation(instanceId: number, name: string, loop: boolean, delay: number, track: number): boolean;
     setSkin(instanceId: number, name: string): void;
     update(instanceId: number, dt: number): void;
 
     /**
-     * The two halves {@link update} is made of. Advancing is what an animation
-     * MEANS — track time, mixing, events, attachments — and materializing is
-     * where those local transforms become world ones. Only the second is worth
-     * skipping, and only where {@link requiresContinuousWorldPose} says it may be.
+     * The two halves of {@link update}: advancing (track time, mixing, events,
+     * attachments) and materializing local transforms into world ones. Only the
+     * second may be skipped, and only where {@link requiresContinuousWorldPose} allows.
      */
     advanceAndApply(instanceId: number, dt: number): void;
     materializeWorldPose(instanceId: number, dt: number): void;
@@ -118,12 +117,12 @@ export interface SpineWrappedAPI {
     getSkins(instanceId: number): string;
     getBonePosition(instanceId: number, bone: string, outXPtr: number, outYPtr: number): boolean;
     getBoneRotation(instanceId: number, bone: string): number;
-    /** Bone names in skeleton order, a parent before its children; absent on a module built before the call existed. */
+    /** Bone names in skeleton order, parents first; absent on older modules. */
     getBones?(instanceId: number): string;
     /** Five floats a bone — parent index (-1 for a root), x, y, degrees, length — into `outPtr`; returns the count written. */
     getBonePoses?(instanceId: number, outPtr: number, capacity: number): number;
     getBounds(instanceId: number, outXPtr: number, outYPtr: number, outWPtr: number, outHPtr: number): void;
-    /** The skeleton's authored extent — answerable without an instance or a pose. */
+    /** The skeleton's authored extent; needs no instance or pose. */
     getSkeletonBounds(skeletonHandle: number, outXPtr: number, outYPtr: number, outWPtr: number, outHPtr: number): number;
     getMeshBatchCount(instanceId: number): number;
     getMeshBatchColorPremultiplied?(instanceId: number, batchIndex: number): number;
@@ -156,9 +155,8 @@ export interface SpineWrappedAPI {
     setPathConstraintMix(instanceId: number, name: string, position: number, spacing: number, rotate: number, x: number, y: number): boolean;
 
     /**
-     * BENCHMARK ONLY — run the extraction to `stage` and report what the walk
-     * did (see benchmarks/spine-extract-stages). Nothing on a frame path calls
-     * these: a frame's crossings are asserted in tests/spine-extract-stages.
+     * Benchmark only (sdk/benchmarks/spine-extract-stages.bench.ts): run the
+     * extraction to `stage` and report what the walk did. No frame path calls these.
      */
     probeExtract(instanceId: number, stage: number, useCollector: number): number;
     probeCounts(out: number): void;
@@ -166,10 +164,7 @@ export interface SpineWrappedAPI {
     probeClipStart(instanceId: number, stage: number): number;
     probeClipStartCounts(out: number): void;
 
-    /**
-     * What one instance's clipping costs this pose, in work rather than time.
-     * Poses and extracts, so it is a diagnostic call and not a frame reading.
-     */
+    /** One instance's clipping cost this pose. Poses and extracts, so diagnostics only. */
     clipBudget(instanceId: number, out: number): number;
     probeStorage(out: number): void;
     probePose(instanceId: number, dt: number, stage: number): number;

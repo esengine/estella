@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-// Wires the video system into an App: builds the backend, exposes VideoPlayer,
-// and runs one play-mode system that streams each Video onto its renderable.
+/**
+ * @file    VideoPlugin.ts
+ * @brief   Video plugin: builds the backend, exposes VideoPlayer and streams each Video onto its Sprite in play mode.
+ */
 import type { App, Plugin } from '../app/app';
 import type { Entity } from '../types';
 import type { World } from '../ecs/world';
@@ -21,10 +23,8 @@ import { log } from '../util/logger';
 
 const UI_VISUAL_IMAGE = 2; // UIVisualType.Image — samples the texture
 
-// Drive the entity's renderable sibling (Sprite / UIVisual / MeshRenderer) from the
-// current frame. Builtin get() is a snapshot copy, so mutations need world.insert;
-// the handle is stable, so we write back only on change. Returns false if the
-// entity has no renderable to show the video on.
+// Builtin get() is a snapshot copy, so mutations need world.insert; the handle is
+// stable, so it is written back only on change.
 function driveRenderable(world: World, entity: Entity, handle: VideoStreamHandle, video: VideoData): boolean {
     const tex = handle.textureHandle;
 
@@ -76,9 +76,6 @@ export class VideoPlugin implements Plugin {
     build(app: App): void {
         this.cleanup(app);
         // createVideoBackend is optional; fall back to the silent Null backend.
-        // The context's getters are lazy so the wasm backend resolves the
-        // side-module host / audio service per stream (they may attach to the
-        // app after plugins build).
         const backend = getPlatform().createVideoBackend?.({
             sideModules: () => app.sideModules,
             audio: () => {

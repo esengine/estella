@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    fingerprint.ts
- * @brief   What a bake was OF, as one short string.
+ * @brief   What a bake was of, as one short string.
  *
- * @details Two collectors fill in the same shape — one from a document, one from
- *          a world — and the rule for reducing it lives here, so they cannot
- *          disagree about whether a scene has changed since it was lit. Order
- *          does not count: the two walk their sources differently, and a scene
- *          whose entities were reordered is the same scene to light.
+ * The document and world collectors both reduce through here, so they agree on
+ * staleness. Entity order does not count.
  */
 
 import type { BakeLight } from './solve';
@@ -41,8 +38,7 @@ export interface BakeInputs {
         halfExtents: readonly [number, number, number];
         spacing: number;
     }>;
-    /** Where each reflection probe stands. A capture is a function of the POINT,
-     *  so that is the whole of what one contributes to a bake. */
+    /** Where each reflection probe stands; a capture depends only on its point. */
     reflections?: ReadonlyArray<readonly [number, number, number]>;
     ambient?: readonly [number, number, number];
     options?: BakeOptions;
@@ -53,11 +49,8 @@ const nums = (v: ArrayLike<number> | undefined): string =>
     (v === undefined ? '' : Array.from(v).join(','));
 
 /**
- * The fingerprint of one bake's inputs.
- *
- * Every value a bake reads reaches this; nothing else does. A mesh is named by
- * its PATH rather than its bytes — a reimport that changes the geometry changes
- * the file, and the gate that rebakes byte for byte is what answers for that.
+ * The fingerprint of one bake's inputs: every value a bake reads and nothing else.
+ * Meshes are named by path, not bytes.
  */
 export function bakeFingerprint(inputs: BakeInputs): string {
     const opts = { ...BAKE_DEFAULTS, ...inputs.options };
@@ -80,7 +73,7 @@ export function bakeFingerprint(inputs: BakeInputs): string {
     lines.sort();
     lines.push(`o|${opts.atlasSize}|${opts.texelsPerUnit}|${opts.bounces}|${opts.samples}`
         + `|${opts.probeSamples}|${opts.dilate}|${nums(inputs.ambient ?? opts.ambient)}`
-        // Only where it is on: a scene that never asked for it keeps the fingerprint its last bake wrote.
+        // Appended only when set, so scenes that never use them keep their fingerprint.
         + (opts.skyOcclusion ? '|skyOcclusion' : '')
         + (opts.probeLevels > 1 ? `|probeLevels=${opts.probeLevels}` : ''));
     const text = lines.join('\n');

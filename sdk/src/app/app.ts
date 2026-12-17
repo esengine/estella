@@ -72,20 +72,16 @@ export interface Plugin {
     dependencies?: PluginDependency[];
     before?: string[];
     after?: string[];
-    /** Cost domain the profiler files this plugin's systems under. Defaults to
-     *  `name`; declare it where the two differ, as `camera` producing `render`. */
+    /** Profiler cost domain for this plugin's systems; defaults to `name` (`camera` declares `render`). */
     profileDomain?: string;
     /**
-     * The components this plugin's work is about: while no entity has any of them,
-     * its systems are not run — a game that never places water pays nothing for the
-     * water plugin each frame. They keep running for one frame after the last one
-     * goes, so a plugin can release what it held. Absent: always run.
+     * While no entity has any of these components, the plugin's systems are skipped. They run one frame past the
+     * last one going, so the plugin can release what it held. Absent: always run.
      */
     activeWhen?: readonly AnyComponentDef[];
     build(app: App): void;
     finish?(app: App): void;
-    /** Releases acquired resources on quit or a failed build; must tolerate a
-     * partially completed build. */
+    /** Releases acquired resources on quit or a failed build; must tolerate a partial build. */
     cleanup?(app?: App): void;
 }
 
@@ -96,9 +92,8 @@ export interface Plugin {
 export type { RunCondition };
 
 /**
- * Where the loop's frames come from when not the page's own animation frames: an immersive XR session's, which a headset
- * paces (72, 90, 120 Hz) and which are the only frames whose pictures it shows. `request` asks for the next and answers a
- * handle `cancel` takes back. @experimental
+ * A frame source other than the page's animation frames: an immersive XR session's, the only frames a headset
+ * shows. `request` returns a handle `cancel` takes back. @experimental
  */
 export interface FrameSource {
     request(step: (time: number) => void): number;
@@ -112,26 +107,17 @@ export interface FrameCosts {
 }
 
 /**
- * @experimental What the loop's own clock read for one completed frame. The one
- * place frame time is measured: the profiler, the debug channel and the quality
- * controller all take it from here instead of each keeping a clock.
+ * @experimental The loop's clock readings for one completed frame: the one place frame time is measured, for
+ * the profiler, the debug channel and the quality controller alike.
  */
 export interface FrameTiming {
     /** Counts completed frames, so a reader can tell a new one from the last. */
     seq: number;
     /** Interval since the previous frame, before simulation speed or delta clamping. */
     frameMs: number;
-    /**
-     * How long this frame's own run took, first system to last; -1 where there is
-     * no clock. What is left of `frameMs` is time the loop waited for its next
-     * turn, so a frame that came late with this inside the budget was not held up
-     * by its systems.
-     */
+    /** First system to last; -1 without a clock. The rest of `frameMs` is the loop waiting for its turn. */
     busyMs: number;
-    /**
-     * Animation frames the loop passed over before this one because the GPU had not finished the last; their time is in
-     * `frameMs` and in no system's.
-     */
+    /** Animation frames passed over waiting for the GPU; their time is in `frameMs` and in no system's. */
     gpuSkips: number;
 }
 
@@ -160,25 +146,18 @@ interface SystemEntry {
     runBefore?: string[];
     runAfter?: string[];
     runIf?: RunCondition;
-    /** The subsystem (owning plugin name) this system belongs to — pets that
-     *  subsystem's liveness watchdog when it runs (observability). */
+    /** The owning plugin's name; running the system pets that subsystem's liveness watchdog. */
     subsystem?: string;
-    /** Came through the project bundle's pending-systems drain — the set hot
-     *  reload may swap. "No owning subsystem" is NOT that set: engine systems
-     *  registered lazily outside a plugin build (the physics event bridge, the
-     *  hot-update rebind) carry no subsystem either, and mistaking them for
-     *  user systems vetoed every hot swap in any project that had physics. */
+    /**
+     * Came through the project bundle's drain: the set hot reload may swap. Not the same as having no subsystem:
+     * engine systems added lazily outside a plugin build (the physics event bridge) have none either.
+     */
     fromBundle?: boolean;
     /** Cost domain, from the building plugin or the door it came through. */
     domain: string;
 }
 
-/**
- * How a rejected schedule reads back to whoever wrote it. The two mistakes that
- * get here look nothing alike in the source and identically at runtime, so the
- * message has to tell them apart: a member that does not exist arrives as
- * `undefined`, and swapped arguments arrive as the system itself.
- */
+/** Tells the two mistakes apart: a missing Schedule member arrives as `undefined`, swapped arguments as the system. */
 function describeSchedule(value: unknown): string {
     if (value === undefined) return 'undefined (no such Schedule member?)';
     if (value === null) return 'null';
@@ -200,8 +179,7 @@ const CAP_JITTER_MS = 1;
  * finished frame late; one skip keeps it at half the display's rate at worst, a fence that never answers included.
  */
 const GPU_WAIT_MAX_SKIPS = 1;
-/** One turn of the task queue: what workers and timers queued meanwhile runs before it resolves. Not a timer, which a hidden page
- *  throttles to a second. */
+/** One task-queue turn, so queued worker and timer work runs first. Not a timer, which a hidden page throttles to 1 s. */
 function yieldToTasks(): Promise<void> {
     return new Promise((resolve) => {
         if (typeof MessageChannel !== 'function') { setTimeout(resolve, 0); return; }
@@ -216,9 +194,7 @@ export class App {
     private readonly resources_: ResourceStorage;
     private readonly systems_ = new Map<Schedule, SystemEntry[]>();
     private runner_: SystemRunner | null = null;
-    /** Whether the once-per-app boot work has run. Not `runner_ !== null`: a
-     *  compiled-systems install needs the runner BEFORE the first tick, and
-     *  reading the boot from its existence would then skip that work forever. */
+    /** Not `runner_ !== null`: a compiled-systems install creates the runner before the first tick. */
     private booted_ = false;
     /** The compiled twins a build installed, or null where it made none. */
     private aot_: AotRuntime | null = null;
@@ -250,10 +226,8 @@ export class App {
     private fixedAccumulator_ = 0;
     private maxDeltaTime_ = 0.25;
     private maxFixedSteps_ = 8;
-    // Spiral-of-death guard: cap wall time spent on fixed-step catch-up per frame.
-    // A sim too heavy to run real-time (e.g. thousands of bodies) then degrades to
-    // slow motion instead of freezing — the frame stays responsive. The first step
-    // always runs (the check is after a step), so the sim always advances.
+    // Spiral-of-death guard: caps fixed-step catch-up per frame, so a sim too heavy for real time slows down
+    // instead of freezing. The check follows a step, so the sim always advances.
     private fixedStepBudgetMs_ = 8;
     private targetFrameInterval_ = 0;
     private nextCapFrameAt_ = 0;
@@ -271,8 +245,7 @@ export class App {
     private readonly installedPluginNames_ = new Set<string>();
     // Per-App (per-realm) so isolated realms never alias; not a shared resource default.
     private readonly subsystems_ = new SubsystemRegistry();
-    /** The plugin currently in build(), so systems it adds inherit its name for
-     *  liveness reporting. Null outside a build. */
+    /** The plugin currently in build(), whose name its systems inherit. Null outside a build. */
     private buildingPlugin_: string | null = null;
     /** The cost domain of that plugin, which is its name unless it declared one. */
     private buildingDomain_: string | null = null;
@@ -280,8 +253,7 @@ export class App {
     /** Registration undo actions for the current build; nested builds own theirs. */
     private buildRollback_: Array<() => void> | null = null;
     private addingBundleSystems_ = false;
-    // The realm's acquirer for optional native modules (physics, spine). Set once
-    // at app creation; physics/spine self-gate off it. Null in headless/test apps.
+    // Null in headless and test apps; physics and spine gate themselves off it.
     private sideModules_: SideModuleHost | null = null;
     /** This App made the host, so quitting disposes it; one handed in is its maker's to end. */
     private ownsSideModules_ = false;
@@ -294,10 +266,7 @@ export class App {
     private system_error_handler_: ((error: Error, systemName?: string) => 'continue' | 'pause') | null = null;
     private statsEnabled_ = false;
     private phaseTimings_: Map<string, number> | null = null;
-    // Sub-frame CPU scopes inside a single system (e.g. the render system's
-    // resolveCameras / submit split) — the JS-side sibling of the engine's C++
-    // ES_PROFILE_SCOPE. Null unless stats are on; same per-frame lifecycle as
-    // phaseTimings_ (cleared at tick start, read after the tick).
+    // Sub-frame CPU scopes inside a system, the JS sibling of ES_PROFILE_SCOPE. Null unless stats are on.
     private frameScopes_: Map<string, ScopeCost> | null = null;
     /** The system being run, so a scope opened inside one is filed under it. */
     private currentSystem_ = '';
@@ -332,25 +301,17 @@ export class App {
         return this.installed_plugins_.find((p): p is T => p instanceof ctor);
     }
 
-    /** Subsystem lifecycle registry ("which modules loaded/ready/stepping/errored").
-     *  Named plugins auto-register in {@link addPlugin}; async plugins (physics)
-     *  drive their own initializing→ready/error transitions. */
+    /** Named plugins register in {@link addPlugin}; async plugins (physics) drive their own transitions. */
     get subsystems(): SubsystemRegistry {
         return this.subsystems_;
     }
 
-    /** The realm's optional-native-module acquirer (physics, spine). Physics and
-     *  spine pull their wasm from here, so a realm wires its transport once
-     *  (fetch / inlined / WeChat) and every subsystem follows. */
+    /** Where physics and spine fetch their wasm, so a realm wires its transport once. */
     get sideModules(): SideModuleHost | null {
         return this.sideModules_;
     }
 
-    /**
-     * `owned` says the host was made for this App alone: quitting then disposes
-     * it, with the workers and module instances tied to it. A host shared with
-     * anything else is left as it is, and whoever made it disposes it.
-     */
+    /** `owned`: the host was made for this App alone, so quitting disposes it; otherwise its maker does. */
     setSideModules(host: SideModuleHost, options?: { owned?: boolean }): void {
         this.sideModules_ = host;
         this.ownsSideModules_ = options?.owned === true;
@@ -408,8 +369,7 @@ export class App {
             ? { components: plugin.activeWhen, frame: -1, open: true, present: true } : null;
         try {
             plugin.build(this);
-            // Sync plugin: live once build() returns → promote. An async plugin
-            // (physics) already moved itself off `registered`, so this skips it.
+            // A sync plugin is ready once build() returns; an async one already left `registered`.
             if (plugin.name && this.subsystems_.phaseOf(plugin.name) === 'registered') {
                 this.subsystems_.transition(plugin.name, 'ready');
             }
@@ -460,21 +420,6 @@ export class App {
     // Systems
     // =========================================================================
 
-    /**
-     * The entry list for `schedule`, or a refusal that says what was wrong.
-     *
-     * Every valid schedule gets its list in the constructor, so a miss means the
-     * caller passed something that is not a Schedule — a member that does not
-     * exist (`Schedule.LateUpdate` evaluates to `undefined`), or the two
-     * arguments the wrong way round. Neither is caught before it runs: the
-     * editor and the mini-game exporters bundle project code with esbuild, which
-     * strips types without checking them, so a registration TypeScript would
-     * have rejected reaches the App intact.
-     *
-     * It used to be `systems_.get(schedule)!`, which turned both into "Cannot
-     * read properties of undefined (reading 'push')" thrown from inside a
-     * minified bundle, naming neither the system nor the value.
-     */
     /** Whether a plugin's systems run this frame: some entity has one of its components, or had last frame. */
     private gateOpen_(gate: ActivityGate): boolean {
         const frame = this.hasResource(Time) ? this.getResource(Time).frameCount : 0;
@@ -482,9 +427,7 @@ export class App {
         const world = this.world;
         let present = false;
         for (const c of gate.components) {
-            // A cached query: unchanged structure answers without walking anything.
-            // A core that cannot answer for the component (compiled out) is not a
-            // reason to stop the plugin: it runs as it did before there was a gate.
+            // A cached query. A core that compiled the component out keeps the plugin running, ungated.
             try {
                 if (world.queryEntities([c]).length > 0) { present = true; break; }
             } catch {
@@ -503,6 +446,10 @@ export class App {
         return this.addingBundleSystems_ ? DOMAIN_SCRIPTS : DOMAIN_UNATTRIBUTED;
     }
 
+    /**
+     * A miss means a non-Schedule: a missing member (`undefined`) or swapped arguments. esbuild bundles project
+     * code without type checking, so these reach the App and must fail with a message naming both.
+     */
     private scheduleBucket_(schedule: Schedule, systemName: string): SystemEntry[] {
         const bucket = this.systems_.get(schedule);
         if (bucket) return bucket;
@@ -518,18 +465,15 @@ export class App {
     }
 
     /**
-     * Register `system` onto `schedule`, adding ordering to its declared edges.
-     * `profileDomain` attributes systems registered after an async plugin build
-     * returns; otherwise the current build context supplies it.
+     * Registers `system` onto `schedule` with extra ordering. `profileDomain` attributes systems registered after
+     * an async plugin build returns; otherwise the current build supplies it.
      */
     addSystemToSchedule(
         schedule: Schedule,
         system: SystemDef,
         options?: {
             runBefore?: string[]; runAfter?: string[]; runIf?: RunCondition; profileDomain?: string;
-            /** This system alone, gated as Plugin.activeWhen gates a whole plugin: skipped while no
-             *  entity has any of these, and run one frame past the last. Takes precedence over the
-             *  building plugin's gate. */
+            /** Gates this system as Plugin.activeWhen gates a plugin; overrides the building plugin's gate. */
             activeWhen?: readonly AnyComponentDef[];
         }
     ): this {
@@ -577,19 +521,15 @@ export class App {
     }
 
     /**
-     * Register systems drained from the PROJECT BUNDLE, marking them as the set
-     * hot reload may swap. The bundle drain is the one boundary that separates
-     * user-authored systems from everything the engine registers — plugin
-     * builds tag themselves, but lazily-added engine systems are told apart
-     * from user code only by which door they came through.
+     * Registers systems drained from the project bundle, marking them as the set hot reload may swap: the drain
+     * is the only boundary between user systems and lazily added engine ones.
      * @internal
      */
     addBundleSystems(entries: ReadonlyArray<{ schedule: number; system: SystemDef | SystemSet }>): this {
         this.addingBundleSystems_ = true;
         try {
             for (const e of entries) {
-                // A set expands to its members here, so everything downstream —
-                // hot reload included — still sees a flat list of user systems.
+                // Expanded here, so hot reload still sees a flat list of user systems.
                 if ((e.system as SystemSet)._kind === 'set') {
                     this.addSystemSetToSchedule(e.schedule as Schedule, e.system as SystemSet);
                 } else {
@@ -607,17 +547,9 @@ export class App {
     }
 
     /**
-     * Hot-swap the project's (user-authored) system function bodies in place, keeping
-     * the live World/Registry/entities — the state-preserving hot-reload fast path
-     * (RC10 P3). `incoming` is the freshly re-imported bundle's drained systems.
-     *
-     * Returns false when the structure changed — a user system was added, removed, or
-     * renamed, or a schedule's user-system count differs — because the running systems
-     * then no longer line up with the new code, so the caller must full-reload instead.
-     * Builtin/plugin systems (those with an owning subsystem) are never touched. The
-     * match validates fully before mutating, so a rejected swap leaves the scheduler
-     * untouched (no torn half-swap). Component identity is stable by name (see
-     * component.ts), so the new functions' queries resolve to the live storage.
+     * Swaps user system bodies in place, keeping the live World, from the re-imported bundle's `incoming` systems.
+     * Returns false, changing nothing, when a user system was added, removed or renamed; the caller then reloads
+     * fully. Plugin systems are never touched, and components resolve by name, so queries hit the live storage.
      */
     hotSwapSystems(incoming: ReadonlyArray<{ schedule: number; system: SystemDef }>): boolean {
         const bySchedule = new Map<Schedule, SystemDef[]>();
@@ -629,15 +561,8 @@ export class App {
         const userEntries = (s: Schedule): SystemEntry[] =>
             (this.systems_.get(s) ?? []).filter((entry) => entry.fromBundle === true);
 
-        // Startup is exempt from matching in both directions: its entries are
-        // CONSUMED when they run (flushStartupSystems truncates the list), so the
-        // live side is always empty while a re-imported bundle always queues them
-        // again — requiring a match would veto hot swap for every project that
-        // uses addStartupSystem. There is nothing to swap either way: a startup
-        // body can only run on a cold start, so an edited one takes effect on the
-        // next full reload, which is the only time it could.
-        // Each rejection names the mismatch: "the structure changed" alone reads
-        // as a hot reload that arbitrarily lost the World.
+        // Startup is exempt: its live list is consumed when it runs while a re-import queues it again, and a
+        // startup body only runs on a cold start anyway. Each rejection names the mismatch.
         for (const [schedule, defs] of bySchedule) {
             if (schedule === Schedule.Startup) continue;
             const live = userEntries(schedule);
@@ -674,19 +599,14 @@ export class App {
         return true;
     }
 
-    /** A live (scoped) system name and a re-imported raw name refer to the same system
-     *  if the live one is an explicit name that matches, or both are auto-named (the
-     *  live `System_N` placeholder ⇔ an unnamed re-import). */
+    /** Same system when the explicit names match, or both are auto-named (live `System_N`, unnamed re-import). */
     private static systemNamesCompatible(liveName: string, rawName: string): boolean {
         return /^System_\d+$/.test(liveName) ? rawName === '' : rawName === liveName;
     }
 
     /**
-     * Register every system in `set` onto `schedule`. Each member gets the set's
-     * `runIf`, and the set's `runBefore` / `runAfter` edges on top of any it
-     * declared itself; members keep the order they were listed in. Other systems
-     * may reference the set's name in their own ordering, and the scheduler
-     * expands those references to every member.
+     * Each member gets the set's `runIf` and edges on top of its own, in listed order. Other systems may order
+     * against the set's name, which expands to every member.
      */
     addSystemSetToSchedule(schedule: Schedule, set: SystemSet): this {
         const members: string[] = [];
@@ -699,8 +619,7 @@ export class App {
             const setCondition = set._runIf;
             const runIf: RunCondition | undefined = setCondition ? (() => setCondition()) : undefined;
 
-            // Use the scoped system name the App would generate so ordering
-            // lookups match. Mirrors addSystemToSchedule's naming path.
+            // The scoped name addSystemToSchedule would generate, so ordering lookups match.
             const scoped = rescopeSystem(sys, name);
             this.registerSystemEntry_(schedule, sys._id, {
                 system: scoped,
@@ -725,7 +644,7 @@ export class App {
         return this;
     }
 
-    /** Shortcut for `addSystemSetToSchedule(Schedule.Update, set)`. */
+    /** `addSystemSetToSchedule(Schedule.Update, set)`. */
     addSystemSet(set: SystemSet): this {
         return this.addSystemSetToSchedule(Schedule.Update, set);
     }
@@ -754,13 +673,9 @@ export class App {
     // =========================================================================
 
     /**
-     * Bind the app to an engine core. Part of the embedding contract, which is
-     * `esengine/wasm` — a host builds the module and calls this; a game is
-     * handed an App that is already connected.
-     * `ownedRegistry` transfers a newly constructed instance to this App after
-     * the connection guards pass; failed verification releases it too. Omit
-     * it for a registry whose lifetime belongs to the embedding host.
-     *
+     * Binds the app to an engine core; a host (`esengine/wasm`) calls this before handing the App to a game.
+     * `ownedRegistry` transfers ownership of a new instance, released on failure too; omit it when the host
+     * owns the registry.
      * @internal
      */
     connectCpp(
@@ -772,9 +687,7 @@ export class App {
         if (this.ownedCppRegistry_ && this.ownedCppRegistry_ !== cppRegistry) {
             throw new Error('Quit the App before replacing its owned registry');
         }
-        // Factories transfer their newly constructed embind instance here.
-        // External connections borrow by default. A failed connection must
-        // release the transferred instance, preserving the original diagnostic.
+        // A failed connection releases a transferred instance, keeping the original diagnostic.
         try { this.world_.connectCpp(cppRegistry, module, options); }
         catch (error) {
             if (options?.ownedRegistry && this.ownedCppRegistry_ !== cppRegistry) {
@@ -837,11 +750,8 @@ export class App {
     }
 
     /**
-     * Run the compiled twins a build produced instead of the systems' closures.
-     * Call it BEFORE the world has any pooled component: the rows must be in the
-     * memory the module reads. Refuses rather than degrades — a module built for
-     * other offsets reads a different field, which is not an error.
-     *
+     * Runs a build's compiled twins instead of the closures. Call before any component is pooled, so rows live in
+     * the memory the module reads. Refuses a mismatch: wrong offsets read another field silently.
      * @experimental
      */
     async useCompiledSystems(opts: {
@@ -912,11 +822,8 @@ export class App {
     }
 
     /**
-     * Which systems this App is running compiled, and how many twin calls have
-     * happened. `installed` without `calls` rising means the module loaded and
-     * nothing dispatched to it — which no differential can report, because the
-     * closure it replaced computes the same answer.
-     *
+     * `installed` without `calls` rising means the module loaded but nothing dispatched to it, which no
+     * differential test can see.
      * @experimental
      */
     get compiledSystems(): { readonly installed: readonly string[]; readonly calls: number } {
@@ -986,24 +893,21 @@ export class App {
     setTargetFrameRate(fps: number): void {
         this.targetFrameInterval_ = fps > 0 ? 1000 / fps : 0;
         this.nextCapFrameAt_ = 0;
-        // A native host steps the app from its own display-driven loop, not from mainLoop above, so the cap
-        // is the host's to hold (and to tell the OS, so the panel settles on a rate the game can keep).
+        // A native host runs its own display loop, so it holds the cap and tells the OS.
         (globalThis as { es_setTargetFrameRate?: (fps: number) => void }).es_setTargetFrameRate?.(fps > 0 ? fps : 0);
     }
 
     /**
-     * Whether the loop starts a frame only once the GPU has finished the one before, passing over at most one animation
-     * frame. Off by default: it costs frame rate when the GPU is behind (`FrameTiming.gpuSkips` counts it). On keeps frames
-     * from queueing ahead of the GPU, which shows as input arriving late. A native host and a headset pace their own frames.
+     * Starts a frame only once the GPU finished the last, skipping at most one animation frame. Off by default:
+     * it costs frame rate when the GPU is behind, but on it stops frames queueing ahead, which delays input.
      */
     setWaitForGpu(on: boolean): void {
         this.waitForGpu_ = on;
     }
 
     /**
-     * Keep simulating while the page is hidden (behind other windows, minimized, or never shown, as an editor
-     * driven by automation). A browser stops `requestAnimationFrame` for a hidden document: a shipped game wants
-     * that, an editor's Play does not. While hidden the loop runs on a timer at the frame cap (60 fps when uncapped).
+     * Keeps simulating while the page is hidden, where a browser stops `requestAnimationFrame`; an editor's Play
+     * wants this, a shipped game does not. Hidden, the loop runs on a timer at the frame cap (60 fps uncapped).
      */
     setRunInBackground(on: boolean): void {
         this.runInBackground_ = on;
@@ -1023,10 +927,9 @@ export class App {
     }
 
     /**
-     * Takes the loop's frames from `source` (an immersive XR session's) instead of the page's animation frames, or back
-     * from the page with null. The frame queued from the old source is taken back and the next is asked of the new one,
-     * so no frame is drawn twice or lost in between. While a source drives the loop the page's visibility is not asked:
-     * a browser may call the page hidden while the headset shows it. @experimental
+     * Takes frames from `source` (an XR session) instead of the page, or the page again with null, without a
+     * frame drawn twice or lost. Page visibility is ignored meanwhile: the page may be hidden while the headset
+     * shows it. @experimental
      */
     setFrameSource(source: FrameSource | null): void {
         if (this.frameSource_ === source) return;
@@ -1035,7 +938,7 @@ export class App {
         if (this.running_) this.queueLoopFrame_();
     }
 
-    /** Takes back the frame the loop has asked for, from whichever of the timer, the page or a source it was asked. */
+    /** Cancels the queued frame wherever it was asked: timer, page or source. */
     private cancelQueuedFrame_(): void {
         if (this.queuedFrame_ !== null) {
             if (this.queuedSource_) this.queuedSource_.cancel(this.queuedFrame_);
@@ -1089,12 +992,7 @@ export class App {
         return this.steppedFrames_;
     }
 
-    /**
-     * Sub-frame CPU scopes recorded this frame via {@link measureFrameScope} —
-     * the finer breakdown within a single system, keyed by scope name. Null when
-     * stats aren't enabled. Sibling of {@link getSystemTimings} /
-     * {@link getPhaseTimings}; surfaces as the profiler's `js.*` rows.
-     */
+    /** This frame's {@link measureFrameScope} scopes by name (the profiler's `js.*` rows). Null when stats are off. */
     getFrameScopes(): ReadonlyMap<string, number> | null {
         if (!this.frameScopes_) return null;
         const flat = new Map<string, number>();
@@ -1102,11 +1000,7 @@ export class App {
         return flat;
     }
 
-    /**
-     * This frame's costs with the attribution a profile tree needs: which domain
-     * owns each system, which system each scope ran inside. Null when stats are
-     * off. Feed to `buildFrameProfile`, which is where the tree is derived.
-     */
+    /** This frame's costs with domain and parent attribution, for `buildFrameProfile`. Null when stats are off. */
     getFrameCosts(): FrameCosts | null {
         if (!this.frameScopes_) return null;
         const timings = this.runner_?.getTimings();
@@ -1129,14 +1023,9 @@ export class App {
     }
 
     /**
-     * Time `fn` as a named sub-frame scope (accumulated if the name repeats in a
-     * frame). A no-op passthrough when stats are off, so shipped games pay only a
-     * single branch. Use it to split a heavy system into attributable pieces.
-     *
-     * `remainder: 'wait'` declares that whatever time is left under this scope
-     * once its native scopes are subtracted is CPU blocked, not work — the
-     * swapchain block a GPU submit absorbs, or an await. The profiler keeps such
-     * time out of every cost total instead of reporting it as a hotspot.
+     * Times `fn` as a named sub-frame scope, accumulated per frame; a passthrough when stats are off.
+     * `remainder: 'wait'` marks the time left after native scopes as blocking (a swapchain wait, an await),
+     * which the profiler keeps out of cost totals.
      */
     measureFrameScope<T>(name: string, fn: () => T, options?: { remainder?: ScopeRemainder }): T {
         const scopes = this.frameScopes_;
@@ -1160,13 +1049,7 @@ export class App {
         }
     }
 
-    /**
-     * Observe the end of every frame, once its systems have run and its timings
-     * are final. Returns a disposer.
-     *
-     * A broadcast, not a slot: a recorder and a game's own budget alarm both
-     * watch without either taking the hook from the other.
-     */
+    /** Called at each frame's end with final timings; a broadcast, so watchers do not displace each other. */
     onFrameEnd(fn: (dtMs: number) => void): () => void {
         this.frameObservers_ = [...this.frameObservers_, fn];
         return () => {
@@ -1202,9 +1085,8 @@ export class App {
     }
 
     getResourceByName(name: string): unknown | undefined {
-        // The storage learns a name on INSERT; a declared one `get` materialises
-        // at its default, which is what an interpreted system reads on its first
-        // frame. Without this the AOT handshake refused a resource that was there.
+        // The storage learns a name on insert, yet `get` materialises a declared one at its default, which an
+        // interpreted system reads; the AOT handshake must see it too.
         const def = builtinResource(name) ?? this.resources_.getByName(name) ?? declaredResource(name);
         return def ? this.resources_.get(def) : undefined;
     }
@@ -1218,11 +1100,7 @@ export class App {
         return this.resources_.getRegisteredNames();
     }
 
-    /**
-     * Every resource this app holds, as `[name, value]` — what an inspector
-     * shows. Includes the slots only a read has materialised, which
-     * {@link getRegisteredResourceNames} (insert-only) does not.
-     */
+    /** Every `[name, value]`, including slots only a read materialised, unlike {@link getRegisteredResourceNames}. */
     getResourceEntries(): Array<[string, unknown]> {
         return this.resources_.entries();
     }
@@ -1245,20 +1123,14 @@ export class App {
     // Compiled systems (AOT)
     // =========================================================================
 
-    /**
-     * How many compiled twins this App runs. Zero unless a build installed some,
-     * which is the whole of the mode policy — and the one number that tells a
-     * shipped AOT build apart from a shipped interpreted one from outside.
-     */
+    /** Zero unless a build installed twins: what tells a shipped AOT build from an interpreted one. */
     get compiledSystemCount(): number {
         return this.aot_?.systems.size ?? 0;
     }
 
     /**
-     * Install the compiled twins a build produced, and answer how many
-     * (docs/REARCH_AOT.md §9). Call it BEFORE any component exists — a twin reads
-     * rows in the ENGINE's memory, and refuses rather than move rows already
-     * allocated elsewhere, or trust a module built for other offsets.
+     * Installs a build's compiled twins and returns how many. Call before any component exists: a twin reads rows
+     * in the engine's memory and refuses rows allocated elsewhere or a module built for other offsets.
      */
     async installCompiledSystems(
         source: string | BufferSource, manifest: AotManifest,
@@ -1268,9 +1140,7 @@ export class App {
         try {
             const epoch = installation.epoch;
             this.checkCompiledInstallEpoch_(epoch);
-            // Which road is a fact about the HOST, not about the caller: a host
-            // that loads a library packs the rows itself, and an address there is a
-            // pointer nothing here can hold.
+            // The host decides the road: a library-loading host packs the rows itself.
             const native = this.installNative_(source, manifest);
             if (native !== null) return native;
             const wasm = source;
@@ -1280,10 +1150,8 @@ export class App {
                     + 'system reads the memory of one');
             }
             const memory = module.wasmMemory;
-            // An engine built as plain JavaScript (wasm2js, for a host without
-            // WebAssembly) has an ArrayBuffer where the Memory would be, and a
-            // compiled system is a wasm module that cannot import it. Not an error:
-            // every system keeps running interpreted, which is the no-cliff rule.
+            // A wasm2js engine has an ArrayBuffer, not a Memory, which a twin cannot import. Not an error: every
+            // system keeps running interpreted.
             if (memory && (typeof WebAssembly === 'undefined' || !(memory instanceof WebAssembly.Memory))) {
                 log.info('runtime', 'AOT: this engine runs without WebAssembly, so its compiled systems stay interpreted');
                 return 0;
@@ -1292,9 +1160,7 @@ export class App {
                 throw new Error('installCompiledSystems: this engine artifact does not export '
                     + "'wasmMemory', so there is no memory for the module to import — rebuild the engine");
             }
-            // Read through to the module rather than captured: emscripten REPLACES
-            // the heap view when the heap grows, and a snapshot taken here would be
-            // detached by the first allocation that grows it.
+            // Read through, not captured: emscripten replaces the heap view when the heap grows.
             const host: AotHost = {
                 allocatorIdentity: module,
                 memory,
@@ -1308,11 +1174,7 @@ export class App {
         }
     }
 
-    /**
-     * The same, where the host loads a library. Null when this is not such a
-     * host, which is every host but a native one — and then the caller falls
-     * through to the module road above.
-     */
+    /** The same, for a native host that loads a library; null on every other host. */
     private installNative_(module: string | BufferSource, manifest: AotManifest): number | null {
         if (typeof module !== 'string') return null;
         const bindings = nativeAotBindings();
@@ -1347,10 +1209,8 @@ export class App {
     async tick(delta: number): Promise<void> {
         if (this.isExecutionHeld()) return;
         const epoch = this.executionEpoch_;
-        // One frame at a time. A frame awaits between its schedules, so a tick started while the loop's frame (or another tick's)
-        // is between two of them ran its schedules among that frame's: two renderer frames open at once, and the engine's heap
-        // was written over (an editor driven by tools while its own loop ran died with every system out of bounds). A tick asked
-        // for while a frame is in flight runs after it; more asked for meanwhile are that one, not a burst of frames to catch up.
+        // One frame at a time: a frame awaits between schedules, and interleaving two opens two renderer frames and
+        // corrupts the heap. Ticks asked for meanwhile collapse into one that runs after the frame in flight.
         if (this.frameInFlight_) {
             if (this.queuedTick_) return this.queuedTick_;
             const queued = (async () => {
@@ -1430,20 +1290,9 @@ export class App {
     }
 
     /**
-     * Advance exactly `frames` frames of exactly `dt` seconds, with the rAF loop held
-     * off for the duration — "let the game run a bit", made reproducible.
-     *
-     * The loop it replaces is wall-clock and browser-scheduled: a backgrounded tab is
-     * throttled to about one frame a second, so an observer that steps by waiting sees
-     * a frozen game and concludes the game is broken. Worse, there was no other door —
-     * a driver that needed the next 30 frames of simulation had to reach for
-     * `runFrame_`, and reaching for a private method is a thing that keeps working
-     * until the day it doesn't.
-     *
-     * A PAUSED app still steps here: advancing frame by frame is exactly what stepping
-     * a paused game means. The pause (and the loop) are restored afterwards, with the
-     * clock re-based so the first resumed frame is not handed the whole excursion as
-     * its delta.
+     * Advances exactly `frames` frames of `dt` seconds with the rAF loop held off, reproducibly even in a
+     * throttled background tab. A paused app still steps; the pause and loop are restored afterwards, with the
+     * clock re-based so the first resumed frame does not get the whole excursion as its delta.
      */
     async stepFrames(frames = 1, dt = 1 / 60): Promise<void> {
         if (this.isExecutionHeld()) return;
@@ -1460,9 +1309,8 @@ export class App {
             for (let i = 0; i < frames; i++) {
                 if (this.isExecutionHeld() || executionEpoch !== this.executionEpoch_) break;
                 this.step_pending_ = true; await this.tick(dt);
-                // A frame a tool steps is a frame of a game running: what it handed to a worker answers between frames, as it does
-                // in one. Awaited on microtasks alone, a stepped run never let a worker's reply in, so the water's bake stood still
-                // and every plant waiting on it with it, however many frames were stepped.
+                // A task-queue turn between frames lets worker replies in, as in a running game; microtasks alone
+                // would stall worker-backed work (the water bake) however many frames were stepped.
                 if (i + 1 < frames) await yieldToTasks();
             }
         } finally {
@@ -1474,9 +1322,8 @@ export class App {
                 && (version === this.loopVersion_ || executionEpoch !== this.executionEpoch_)) {
                 this.lastTime_ = platformNow();
                 this.running_ = true;
-                // Resumed on the next animation frame, not by starting one here:
-                // a frame begun inside this call's own microtask drain swallows
-                // the input edge a caller injects the moment it returns.
+                // Resumed on the next animation frame: one begun in this call's microtask drain would swallow the
+                // input edge a caller injects on return.
                 if (!this.isExecutionHeld()) {
                     if (typeof requestAnimationFrame === 'function') this.queueLoopFrame_();
                     else void this.mainLoop();
@@ -1558,13 +1405,10 @@ export class App {
             return;
         }
 
-        // The frame clock is the rAF timestamp — the vsync being drawn for — not
-        // callback entry, whose jitter would enter delta twice and judder motion.
-        // A host that passes no timestamp keeps the old measurement.
+        // The rAF timestamp (the vsync drawn for), not callback entry, whose jitter would judder motion.
         const currentTime = typeof rafTime === 'number' && rafTime > 0 ? rafTime : platformNow();
 
-        // For a game that asks (setWaitForGpu): while the GPU is still on the last frame, starting another only queues it
-        // behind, and the picture shows input that much later. The frame that runs covers the wait.
+        // setWaitForGpu: a frame started while the GPU is busy only queues behind it, delaying input.
         const paced = this.frameSource_ !== null;
         // Not under a frame source (a headset): it paces its own frames, and one passed on is a frame it shows nothing new in.
         if (this.waitForGpu_ && !paced && this.gpuSkips_ < GPU_WAIT_MAX_SKIPS && Renderer.framePending()) {
@@ -1574,15 +1418,11 @@ export class App {
         }
         const deltaMs = currentTime - this.lastTime_;
 
-        // A cadence, not a minimum gap: a cap of two vsyncs measured frame to frame
-        // loses to jitter half the time and waits a third (30 fps on 60 Hz ran at 24).
+        // A cadence, not a minimum gap: a gap measured frame to frame loses to jitter (30 fps on 60 Hz ran at 24).
         if (this.targetFrameInterval_ > 0 && !paced) {
             const early = this.nextCapFrameAt_ - currentTime;
-            // The next frame is never due more than one interval ahead on one clock. Further than that, the clock is
-            // not the one the cadence was set on: the first frame runs off platformNow() and the rest off the
-            // animation frame's timestamp, and a mini-game host counts those from different moments (the time of
-            // day against the time since launch). Waiting for a time that clock never reaches held every frame
-            // after the first.
+            // Due more than one interval ahead means another clock: a mini-game host counts platformNow() and rAF
+            // timestamps from different origins, and waiting for that time would hold every later frame.
             const otherClock = early > this.targetFrameInterval_ + CAP_JITTER_MS;
             if (early > CAP_JITTER_MS && !otherClock) {
                 this.queueLoopFrame_();
@@ -1596,9 +1436,7 @@ export class App {
 
         this.lastTime_ = currentTime;
 
-        // Never negative: two clocks with different origins meet on the first frame
-        // after run()/stepFrames seeds lastTime_ from platformNow(), and time running
-        // backwards is worse than a frame that stands still.
+        // Never negative: the first frame after run()/stepFrames can meet two clocks with different origins.
         const rawDelta = Math.max(0, Math.min(deltaMs / 1000, this.maxDeltaTime_));
         const delta = rawDelta * this.play_speed_;
 
@@ -1606,7 +1444,7 @@ export class App {
         this.boot_();
         await this.flushStartupSystems_();
         if (!this.running_ || this.isExecutionHeld() || version !== this.loopVersion_) return;
-        // A tick a tool or a driver asked for is mid-frame: this one waits for the next animation frame rather than run beside it.
+        // A tick a tool asked for is mid-frame: wait for the next animation frame rather than run beside it.
         if (this.frameInFlight_) {
             this.queueLoopFrame_();
             return;
@@ -1624,12 +1462,8 @@ export class App {
     private life_: AbortHandle = createAbort();
 
     /**
-     * Aborted when this App quits. Work that outlives a call (a scene load, a
-     * runtime bring-up, a fetch) takes it at the start and stops where it finds
-     * it aborted, rather than carrying on into an App that has already been
-     * released: a runtime still loading when its game was stopped otherwise went
-     * on to start the loop, the sound and all, on an App nothing held any more.
-     * An App used again after quit gets a fresh signal.
+     * Aborted when this App quits, so long work (a scene load, a fetch) stops instead of carrying on into a
+     * released App. An App used again after quit gets a fresh signal.
      */
     get signal(): AbortSignal {
         return this.life_.signal;
@@ -1703,14 +1537,8 @@ export class App {
         this.runner_ = null;
         this.booted_ = false;
         this.aot_ = null;
-        // Tear down the C++ engine context too: previously quit() only cleared
-        // JS state and dropped the module reference, so the EstellaContext was
-        // never shut down — it leaked its GPU subsystems + WebGL context, and a
-        // later init silently reused the stale (still-"initialized") singleton.
-        // shutdownRenderer is null-safe (no-op if no renderer was initialized).
-        // `keepRenderer` skips it: hot-reload rebuilds the App but reuses the live
-        // module + GL + renderer (EstellaContext::shutdown destroys the WebGL
-        // context), so only a full quit tears the renderer down.
+        // Shut the C++ context down, or it leaks its GPU subsystems and a later init reuses a stale singleton.
+        // `keepRenderer` skips it: hot reload rebuilds the App over the live module and renderer.
         if (!options?.keepRenderer) {
             this.module_?.shutdownRenderer?.();
             this.module_ = null;
@@ -1721,18 +1549,11 @@ export class App {
     // Internal
     // =========================================================================
 
-    /**
-     * The runner, made on demand. Making one is free and decides nothing — what
-     * has to happen exactly once before a frame is in `boot_`, so a caller that
-     * needs the runner early (a compiled-systems install) does not consume the
-     * boot by asking.
-     */
+    /** Made on demand; once-per-app work lives in `boot_`, so an early caller does not consume the boot. */
     private ensureRunner_(): SystemRunner {
         if (!this.runner_) {
             this.runner_ = new SystemRunner(this.world_, this.resources_, this.eventRegistry_);
-            // Twins prepared before there was a runner. `useCompiledSystems` can be
-            // called on a fresh App, and its `runner_?.useAot` would drop them for
-            // good — a compiled build that silently runs its closures instead.
+            // Twins installed on a fresh App, before there was a runner to take them.
             if (this.aot_) {
                 this.runner_.useAot(this.aot_);
             }
@@ -1743,11 +1564,7 @@ export class App {
         return this.runner_;
     }
 
-    /**
-     * The clock, before anything asks for it. Installing compiled systems is one
-     * such thing and it runs BEFORE the first frame: a twin declaring `Res(Time)`
-     * is refused outright if this App cannot yet say what Time's fields are.
-     */
+    /** Before the first frame, since a compiled twin declaring `Res(Time)` is refused if Time does not exist yet. */
     private ensureSpeculation_(): void {
         if (this.resources_.has(Speculation)) return;
         this.resources_.insert(Speculation, new SpeculationInstance(this.world, this.resources_, this.eventRegistry_));
@@ -1759,8 +1576,7 @@ export class App {
         this.ensureSpeculation_();
     }
 
-    /** Once per app, on the way into the first frame: the clock every system
-     *  reads, and the plugins' last chance to add one. */
+    /** Once per app, entering the first frame: the clock, and the plugins' last chance to add systems. */
     private boot_(): void {
         this.ensureRunner_();
         if (this.booted_) return;
@@ -1795,24 +1611,19 @@ export class App {
             await this.runSchedule(Schedule.First, executionEpoch);
             if (!current()) return;
 
-            // The SCALED delta, so Time.scale = 0 stops the fixed steps too —
-            // otherwise physics would keep stepping through a paused world.
+            // The scaled delta, so Time.scale = 0 stops fixed steps (and physics) too.
             this.fixedAccumulator_ += this.resources_.get(Time).delta;
             let fixedSteps = 0;
-            // Fixed steps read the input edge mirrors (which persist across frames
-            // until a step consumes them) so a press on a sub-timestep frame isn't
-            // lost and a catch-up frame doesn't replay it. Null when no input plugin
-            // is installed (headless / bare App).
+            // Edge mirrors persist until a fixed step consumes them, so a press is neither lost on a short frame
+            // nor replayed on a catch-up one. Null without an input plugin.
             const input = this.resources_.has(Input) ? this.resources_.get(Input) : null;
-            // Direct performance.now() (not platformNow) so the budget guard needs
-            // no platform init (unit tests call tick() without it) and degrades to a
-            // no-op where performance is absent — the maxFixedSteps cap still applies.
+            // performance.now(), not platformNow, so the guard needs no platform init; without it the step cap
+            // still applies.
             const perf = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance : null;
             const fixedStart = perf ? perf.now() : 0;
             while (this.fixedAccumulator_ >= this.fixedTimestep_ && fixedSteps < this.maxFixedSteps_) {
                 this.fixedAccumulator_ -= this.fixedTimestep_;
-                // Every system inside one fixed step sees the same tick number
-                // (1-based) — the simulation time axis netcode stamps packets with.
+                // One 1-based tick number per fixed step: the time axis netcode stamps packets with.
                 this.resources_.get(Time).fixedTick++;
                 input?.beginFixedStep();
                 await this.runSchedule(Schedule.FixedPreUpdate, executionEpoch);
@@ -1821,18 +1632,14 @@ export class App {
                 input?.endFixedStep();
                 if (!current()) return;
                 fixedSteps++;
-                // Stop catching up once this frame's fixed steps blow the time
-                // budget — drop the backlog below so we don't spiral.
+                // Over the time budget: stop catching up.
                 if (perf && perf.now() - fixedStart >= this.fixedStepBudgetMs_) break;
             }
-            // Hit the step cap or the time budget with a step still pending → the
-            // sim can't keep real-time; drop the backlog so the accumulator can't
-            // grow unbounded (graceful slow motion instead of a death spiral).
+            // Still behind after the cap or budget: drop the backlog so the accumulator cannot grow unbounded.
             if (this.fixedAccumulator_ >= this.fixedTimestep_) {
                 this.fixedAccumulator_ = 0;
             }
-            // Remainder fraction into the current fixed step — render-time systems
-            // (physics interpolation) lerp prev→current by this for smooth motion.
+            // Fraction into the current fixed step, for render-time interpolation.
             this.resources_.get(Time).fixedAlpha =
                 this.fixedTimestep_ > 0 ? this.fixedAccumulator_ / this.fixedTimestep_ : 0;
 
@@ -1949,10 +1756,8 @@ export class App {
     }
 
     /**
-     * Expands an ordering name to the indices it refers to — a system, or every
-     * member of a set that is also in this schedule. A name matching neither
-     * resolves to nothing, which is how ordering against a system that was never
-     * registered stays a no-op rather than an error.
+     * Expands an ordering name to a system or every member of a set in this schedule. An unknown name resolves to
+     * nothing, so ordering against an unregistered system is a no-op.
      */
     private resolverFor(systems: readonly SystemEntry[]): ResolveTargets {
         const nameToIndex = new Map<string, number>();
@@ -1974,9 +1779,7 @@ export class App {
     }
 
     /**
-     * Pairs of systems in `schedule` that touch the same data with nothing
-     * saying which runs first, so their order is whatever registration and the
-     * sort happened to produce.
+     * Pairs in `schedule` that touch the same data with nothing deciding which runs first.
      *
      * @beta
      */
@@ -1986,9 +1789,7 @@ export class App {
     }
 
     /**
-     * `schedule` grouped into batches that could run at the same time — how much
-     * of it is inherently sequential. A measurement: the schedule starts systems
-     * in sorted order, overlapping only what awaits. See {@link parallelBatches}.
+     * `schedule` grouped into batches that could run at the same time. See {@link parallelBatches}.
      *
      * @beta
      */
@@ -2004,9 +1805,7 @@ export class App {
 
         const resolveTargets = this.resolverFor(systems);
 
-        // `adj[i]` lists indices that must run *before* system `i` — the same
-        // edges the ambiguity check reads, so what orders a schedule and what
-        // judges its order can never be two answers.
+        // `adj[i]` lists what runs before `i`: the same edges the ambiguity check reads.
         const adj = dependencyEdges(systems, resolveTargets);
 
         // DFS topological sort with path-aware cycle reporting.
@@ -2074,9 +1873,7 @@ export class App {
 
         const t0 = this.phaseTimings_ ? performance.now() : 0;
 
-        // Systems that returned a promise and have not settled. A synchronous
-        // system runs to completion the moment it starts, so this is empty for a
-        // schedule of synchronous systems and the loop below is the old one.
+        // Systems whose promise has not settled; always empty for synchronous systems.
         const inflight: InflightSystem[] = [];
         const settle = async (): Promise<void> => {
             const waiting = inflight.map((f) => f.done);
@@ -2092,9 +1889,8 @@ export class App {
             if (entry.runIf && !entry.runIf()) { if (schedule === Schedule.Startup) entry.startupInvoked = true; continue; }
             if (entry.gate && schedule !== Schedule.Startup && !this.gateOpen_(entry.gate)) continue;
 
-            // Where the declarations are spent rather than reported: a system
-            // starts beside an unfinished one only when it neither depends on it
-            // nor touches what it touches — undeclared conflicts with everything.
+            // A system starts beside an unfinished one only if it neither depends on it nor shares access;
+            // undeclared access conflicts with everything.
             if (inflight.length > 0) {
                 const dependsOn = this.dependenciesFor(schedule, systems)[i];
                 const access = accessOf(entry.system);
@@ -2125,8 +1921,7 @@ export class App {
             } catch (e) {
                 this.reportSystemError(e, entry.system._name);
             } finally {
-                // Only meaningful for the synchronous stretch: a system parked at
-                // an await has no claim on it while someone else runs.
+                // Only for the synchronous stretch: a system parked at an await has no claim on it.
                 this.currentSystem_ = '';
             }
         }
@@ -2140,11 +1935,8 @@ export class App {
     }
 
     /**
-     * What must finish before each system of `systems` may start, transitively.
-     *
-     * Ordering edges are a stronger statement than access: two systems that touch
-     * nothing in common may still have been ordered on purpose, and starting the
-     * second beside the first would silently ignore that.
+     * What must finish before each system may start, transitively. Ordering edges count even between systems
+     * sharing no data: they may be ordered on purpose.
      */
     private dependenciesFor(schedule: Schedule, systems: readonly SystemEntry[]): Set<number>[] {
         let deps = this.dependencyCache_.get(schedule);
@@ -2160,11 +1952,7 @@ export class App {
         if (entry.subsystem) this.subsystems_.markStepped(entry.subsystem);
     }
 
-    /**
-     * Report one system's failure. Pausing stops the schedule from STARTING
-     * anything else; what is already in flight still has to be waited for, since
-     * a promise cannot be taken back.
-     */
+    /** Reports one system's failure. Pausing stops new starts; systems already in flight are still awaited. */
     private reportSystemError(e: unknown, name: string): void {
         log.error('app', `System "${name}" threw an error`, e);
         if (this.error_handler_) {
@@ -2196,32 +1984,21 @@ export class App {
 // =============================================================================
 
 /**
- * How the host provides the render surface the C++ renderer binds to — the single
- * seam every platform's renderer init flows through:
- *   - `gl-context`: an emscripten-registered WebGL2 context handle (web/desktop/WeChat).
- *   - `webgpu`: the host acquired a GPUDevice (navigator.gpu) and passed it as the
- *     module factory's `preinitializedWebGPUDevice` before instantiation; the engine
- *     owns the swapchain, resolving the canvas via `canvasSelector` (default '#canvas',
- *     via document.querySelector — so the canvas must be in the DOM).
- *   - `default`: the module resolves its own surface (module.initRenderer()).
- *
- * Native (wasm-on-JSC, no DOM): the host injects the device AND an already-built
- * CAMetalLayer/ANativeWindow surface, so `{ kind: 'webgpu' }` omits `canvasSelector`
- * and must not reach the '#canvas' fallback.
+ * How the host provides the render surface: `gl-context` (an emscripten WebGL2 handle), `webgpu` (a device passed
+ * as `preinitializedWebGPUDevice`; the canvas from `canvasSelector`, default '#canvas', must be in the DOM; a
+ * native host also injects its surface and omits the selector), or `default` (module.initRenderer()).
  */
 export type RenderSurfaceSource =
     | {
         readonly kind: 'gl-context';
         readonly handle: number;
-        /** The context is WeChat's EmscriptenGLX one, whose GL calls the linked
-         *  library issues natively rather than through the JS glue. */
+        /** WeChat's EmscriptenGLX context, whose GL calls the library issues natively, not through the JS glue. */
         readonly glx?: boolean;
     }
     | {
         readonly kind: 'webgpu';
         readonly canvasSelector?: string;
-        /** Configure the swapchain so the engine can read its own frames back
-         *  (`captureFrame`). Fixed at surface configuration, hence here. */
+        /** Lets `captureFrame` read frames back; fixed when the surface is configured. */
         readonly readback?: boolean;
     }
     | { readonly kind: 'threaded-webgl2' | 'threaded-webgpu' }
@@ -2229,69 +2006,42 @@ export type RenderSurfaceSource =
 
 export interface WebAppOptions {
     getViewportSize?: () => { width: number; height: number };
-    /**
-     * How the host provides the render surface (WebGL2 context handle / WebGPU
-     * device + swapchain / headless default). See {@link RenderSurfaceSource}.
-     * Omitted ⇒ `{ kind: 'default' }` (module.initRenderer resolves its own).
-     */
+    /** See {@link RenderSurfaceSource}; omitted is `{ kind: 'default' }`. */
     renderSurface?: RenderSurfaceSource;
     plugins?: Plugin[];
-    /** The realm's optional-native-module acquirer; set before plugins build so
-     *  SpinePlugin (and later physics) can pull from it. See {@link App.sideModules}. */
+    /** Set before plugins build so Spine and physics can pull from it. See {@link App.sideModules}. */
     sideModules?: SideModuleHost;
     /** `sideModules` was made for this App alone, so quitting disposes it. See {@link App.setSideModules}. */
     ownsSideModules?: boolean;
-    /**
-     * Bitmask of render layers (bits 0..31) that sort by world Y within the
-     * layer — top-down occlusion (lower on screen draws on top). Project-level
-     * setting (Project Settings → Rendering); change later via Renderer.setYSortLayers.
-     */
+    /** Render layers (bits 0..31) sorted by world Y, lower on screen on top. Later: Renderer.setYSortLayers. */
     ySortLayers?: number;
     /**
-     * Bitmask of render layers (bits 0..31) that resolve by real depth instead of
-     * painter's order — the 2.5D opt-in. Opaque draws in such a layer write the
-     * depth buffer and sort front-to-back; blended ones test without writing and
-     * stay back-to-front. A layer that also y-sorts keeps y-sorting.
-     * Project-level setting (Project Settings → Rendering).
+     * Render layers (bits 0..31) resolved by real depth instead of painter's order, the 2.5D opt-in. Opaque draws
+     * write depth front-to-back; blended ones test without writing, back-to-front. A y-sorted layer keeps y-sorting.
      */
     depthLayers?: number;
     /**
-     * Project color space (Project Settings → Rendering). 'linear' renders in
-     * linear light: sRGB decode on sample, linear blending in sRGB-format
-     * intermediates, and an explicit linear→sRGB encode in the final blit.
-     * Must be declared at app creation — shaders compile against it.
+     * 'linear' decodes sRGB on sample, blends linearly and encodes in the final blit. Fixed at app creation, since
+     * shaders compile against it.
      */
     colorSpace?: 'gamma' | 'linear';
     /**
-     * Final display curve, also available in Project Settings under Rendering.
-     * For a backlit 3D scene, pair `colorSpace: 'linear'` with `outputTransform: 'neutral'`
-     * to retain detail in bright skies. Both `neutral` and `aces` capture the frame
-     * even with an empty effect stack. See {@link OutputTransform}.
+     * Final display curve. Pair `colorSpace: 'linear'` with `'neutral'` to keep detail in bright skies. `neutral`
+     * and `aces` capture the frame even with an empty effect stack. See {@link OutputTransform}.
      */
     outputTransform?: OutputTransform;
-    /**
-     * Scene-target multisampling (Project Settings → Rendering). 1 turns it off;
-     * 4 is the default and what a browser gives its own drawing buffer. The
-     * device clamps it, so this is what the project WANTS, not what it gets.
-     */
+    /** Scene-target MSAA samples requested; 1 is off, 4 the default. The device may clamp it. */
     msaaSamples?: number;
     /** The compute skin cache (Project Settings > Rendering > Skinning); absent is on, every mesh, 128 MB. */
     skinCache?: SkinCacheConfig;
     /** Allow eligible GPU compute passes to overlap rendering. Defaults to false. */
     asyncCompute?: boolean;
     quality?: QualityConfig;
-    /**
-     * Seed the engine's randomness so this run reproduces — a replay, a bug
-     * report, a pixel assertion. Absent, every run differs, which is what a
-     * player wants of particles.
-     */
+    /** Seeds the engine's randomness so a run reproduces (replays, pixel assertions). Absent, every run differs. */
     randomSeed?: number;
     /**
-     * Project camera fit (Project Settings → Display). When set with a real
-     * scaleMode (≥ 0), the MAIN scene camera letterboxes this design resolution
-     * into the actual aspect regardless of any UI Canvas; omitted / scaleMode = -1
-     * keeps the legacy behavior (Canvas fit when present, else raw orthoSize). See
-     * {@link ScreenScaling}.
+     * With a scaleMode ≥ 0, the main camera letterboxes this design resolution regardless of any UI Canvas;
+     * omitted or -1 keeps Canvas fit, else raw orthoSize. See {@link ScreenScaling}.
      */
     screenFit?: ScreenScalingData;
 }
@@ -2299,8 +2049,7 @@ export interface WebAppOptions {
 /** The graphics API a web app's renderer draws through, as a connected device reports it. */
 export type GraphicsPath = 'WebGPU' | 'WebGL2' | 'EmscriptenGLX';
 export { graphicsPathFor, graphicsPathOf, setAppSurfaceSize, surfaceSizeOf } from './surface';
-/** Construct an App over a host-owned engine. All factories unwind the plugins and ECS
- *  resources they installed if a later construction step throws. @internal */
+/** An App over a host-owned engine; factories unwind what they installed if a later step throws. @internal */
 export function constructApp(build: (app: App) => void): App {
     const app = App.new();
     const life = app.signal;
@@ -2315,9 +2064,7 @@ export function constructApp(build: (app: App) => void): App {
 }
 
 export function createWebApp(module: ESEngineModule, options?: WebAppOptions): App {
-    // Restore any engine components a prior project hot-reload's clearUserComponents
-    // wiped, so the scene about to load can still resolve them (no-op before the SDK
-    // entry snapshots the baseline — e.g. in unit tests that never load it).
+    // Restore engine components a prior hot reload's clearUserComponents wiped, so the scene can resolve them.
     seedEngineComponents();
     return constructApp(app => {
         if (options?.sideModules) app.setSideModules(options.sideModules, { owned: options.ownsSideModules });
@@ -2332,8 +2079,7 @@ export function createWebApp(module: ESEngineModule, options?: WebAppOptions): A
         switch (surface.kind) {
             case 'webgpu': {
                 const size = options?.getViewportSize?.() ?? { width: 800, height: 600 };
-                // The canvas' own preference: configuring anything else makes the
-                // browser copy the whole frame on every present.
+                // Any other format makes the browser copy the whole frame on every present.
                 const preferBGRA = (navigator as unknown as {
                     gpu?: { getPreferredCanvasFormat?(): string };
                 }).gpu?.getPreferredCanvasFormat?.() === 'bgra8unorm';
@@ -2387,9 +2133,7 @@ export function createWebApp(module: ESEngineModule, options?: WebAppOptions): A
 }
 
 /**
- * Install a {@link Plugin} from a project bundle — the module-level twin of
- * {@link App.addPlugin}, and the door a plugin PACKAGE is installed through: a
- * bundle is imported before an App exists.
+ * The module-level twin of {@link App.addPlugin}, for plugin packages: a bundle is imported before an App exists.
  *
  * @experimental
  */
@@ -2398,9 +2142,8 @@ export function addPlugin(plugin: Plugin): void {
 }
 
 /**
- * Take a loaded project's module-level declarations and keep them in a plugin.
- * A host that evaluates its project once can install this plugin on every new App.
- * Each App installs the captured systems into its own schedules.
+ * Captures a loaded project's module-level declarations in a plugin, so a host that evaluates the project once
+ * can install it on every new App.
  * @experimental
  */
 export function captureProjectRegistrations(): Plugin {
@@ -2409,8 +2152,7 @@ export function captureProjectRegistrations(): Plugin {
     const systems = context.drainPendingSystems();
     return {
         build(app) {
-            // A plugin can queue more declarations while it builds. Only the ones
-            // added in this synchronous install belong to this game.
+            // Only declarations queued during this synchronous install belong to this game.
             const active = getDefaultContext();
             const firstPlugin = active.pendingPlugins.length;
             const firstSystem = active.pendingSystems.length;
@@ -2430,9 +2172,8 @@ export function captureProjectRegistrations(): Plugin {
 }
 
 /**
- * Install everything a project bundle registered at module level. One door, so a
- * host cannot drain half of it — plugins first, because a project's own system
- * may read a resource one of them inserts.
+ * Installs everything a project bundle registered at module level, plugins first, since a project system may
+ * read a resource one inserts.
  *
  * @experimental
  */

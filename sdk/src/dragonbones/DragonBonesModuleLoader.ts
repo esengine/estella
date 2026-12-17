@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    dragonbones/DragonBonesModuleLoader.ts
- * @brief   cwrap the DragonBones side module's exports once, so the controller
- *          calls typed functions instead of re-stating signatures per call.
+ * @brief   Typed cwrap bindings for the DragonBones side module's exports.
  */
 import type { SkeletalHeap } from '../skeletal/meshBatches';
 
@@ -42,7 +41,7 @@ export interface DragonBonesWrappedAPI {
         verticesPtr: number, indicesPtr: number, textureIdPtr: number, blendModePtr: number,
     ): void;
     getBounds(instanceId: number, xPtr: number, yPtr: number, wPtr: number, hPtr: number): void;
-    /** Bone names in armature order; absent on a module built before the call existed. */
+    /** Bone names in armature order; absent on an older module. */
     getBones?(instanceId: number): string;
     /** Five floats a bone — parent index (-1 for a root), x, y, degrees, length — into `outPtr`; returns the count. */
     getBonePoses?(instanceId: number, outPtr: number, capacity: number): number;

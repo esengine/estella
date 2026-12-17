@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    probeFile.ts
- * @brief   The `.esprobes` file: one writer and one reader, so the editor's bake, the CLI's and the runtime agree on
- *          the bytes.
+ * @brief   The `.esprobes` file: the one writer and reader the editor, CLI and runtime share.
  *
- * Version 2 is binary: a grid is hundreds to thousands of probes, 27 numbers each, and as JSON text it was about 263
- * bytes a probe where this is 54. The numbers are half floats, which is what the runtime keeps them in on the GPU
- * anyway (ProbeStore's atlas is RGBA16F).
+ * Coefficients are half floats, as ProbeStore's RGBA16F atlas keeps them anyway.
  *
  *   offset  size  what
  *   0       4     'ESPV'
@@ -17,31 +14,27 @@
  *   20      2*27n the irradiance: nine RGB coefficients per probe, x fastest then y then z
  *   ...     2*9n  the sky's visibility, nine coefficients per probe, when flag bit 0 is set
  *
- * Version 3 is a SPARSE grid (lightmap/probes planProbes): the header as above, the resolution being the finest
- * grid's, then
+ * Version 3 is a sparse grid (planProbes): the same header with the finest resolution, then
  *
  *   20      4     bricks, b
  *   24      16b   per brick: its first finest-brick cell x, y, z and its span in those cells (u32 each)
  *   ...     2*27n the irradiance, n = b * 125: each brick's (BRICK_CELLS+1)^3 probes, x fastest, brick after brick
  *   ...     2*9n  the sky's visibility, when flag bit 0 is set
  *
- * A grid with no bricks is written as version 2, so a dense bake reads as it did. Little-endian throughout.
- * Version 1, the JSON document, is still read: every grid baked before version 2 is one.
+ * A grid with no bricks is written as version 2. Little-endian throughout. Version 1 (JSON) is still read.
  */
 
 /** A solved grid: what a bake produces and what a load hands the engine. */
 export interface ProbeVolumeDocument {
-    /** The version the file was written as; a document about to be written carries the one it will be. */
+    /** The version the file was, or will be, written as. */
     version: number;
-    /** Probes along x, y and z. */
     resolution: [number, number, number];
     /** Nine RGB coefficients per probe, x fastest then y then z. */
     irradiance: ArrayLike<number>;
-    /** Baked with sky occlusion: nine coefficients per probe of how much of the sky each sees, and the irradiance
-     *  then holds the lights alone. Absent otherwise (the irradiance holds the sky as it was). */
+    /** With sky occlusion: nine sky-visibility coefficients per probe, and the irradiance holds the lights alone. */
     skyVisibility?: ArrayLike<number>;
-    /** A sparse grid: four ints a brick (first finest-brick cell x, y, z and its span), and the irradiance and sky
-     *  visibility then hold PROBES_PER_BRICK probes a brick, in turn. Absent for a dense grid. */
+    /** Sparse grid only: four ints per brick (first finest-brick cell xyz, span); the irradiance and sky
+     *  visibility then hold PROBES_PER_BRICK probes per brick in turn. */
     bricks?: ArrayLike<number>;
 }
 
@@ -142,10 +135,7 @@ export function isBinaryProbeFile(bytes: Uint8Array): boolean {
     return bytes.length >= 4 && MAGIC.every((b, i) => bytes[i] === b);
 }
 
-/**
- * A grid from a file's bytes: version 2 as written above, or version 1's JSON. A version this build does not know is
- * refused by name rather than read as whatever its bytes happen to look like.
- */
+/** A grid from a file's bytes, binary or version 1 JSON. An unknown version is refused by name. */
 export function decodeProbeFile(bytes: Uint8Array, where = '.esprobes'): ProbeVolumeDocument {
     if (isBinaryProbeFile(bytes)) {
         if (bytes.length < HEADER_BYTES) throw new Error(`${where}: ${bytes.length} bytes is shorter than its header`);

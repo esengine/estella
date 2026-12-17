@@ -27,9 +27,8 @@ export interface TouchPoint {
 }
 
 /**
- * Standard-mapping gamepad buttons (W3C "standard gamepad"). Positional names
- * (SDL / Steam Input convention) avoid device assumptions; Xbox / PlayStation
- * face labels are noted for reference.
+ * Standard-mapping gamepad buttons (W3C "standard gamepad"), named by position
+ * (SDL / Steam Input convention) with Xbox · PlayStation labels alongside.
  *
  * @public
  */
@@ -63,9 +62,8 @@ export enum GamepadAxis {
 }
 
 /**
- * The buttons of a VR controller, in the WebXR `xr-standard` layout every headset browser reports: index finger, middle
- * finger, a touchpad (older controllers), the thumbstick's click, and the two face buttons (A and B on the right hand, X and
- * Y on the left). A controller without one reads it as never pressed.
+ * The buttons of a VR controller, in the WebXR `xr-standard` layout every headset browser reports. A controller
+ * without one reads it as never pressed.
  * @experimental
  */
 export enum XRButton {
@@ -90,23 +88,23 @@ export enum XRAxis {
 /** Which hand holds a VR controller. @experimental */
 export type XRHandedness = 'left' | 'right';
 
-/** The first gamepad index the VR controllers take: far past any a browser numbers its pads with. */
+/** Far past any index a browser numbers its pads with. */
 const XR_PAD_BASE = 1000;
 
 /**
- * The gamepad index of the VR controller in `hand` (1000 left, 1001 right): every gamepad query and binding reaches it there,
- * `GpButton(XRButton.Trigger, xrPadIndex('right'))` among them. @experimental
+ * The gamepad index of the VR controller in `hand`: every gamepad query and binding reaches it there, e.g.
+ * `GpButton(XRButton.Trigger, xrPadIndex('right'))`. @experimental
  */
 export function xrPadIndex(hand: XRHandedness): number {
     return XR_PAD_BASE + (hand === 'left' ? 0 : 1);
 }
 
-/** Whether a gamepad index is a VR controller's. @experimental */
+/** @experimental */
 export function isXRPadIndex(index: number): boolean {
     return index === XR_PAD_BASE || index === XR_PAD_BASE + 1;
 }
 
-/** @internal Per-gamepad runtime state — current + previous frame, for edges. */
+/** @internal */
 interface PadState {
     connected: boolean;
     buttons: number[];
@@ -130,7 +128,7 @@ export class InputState {
     keysReleased = new Set<string>();
     mouseX = 0;
     mouseY = 0;
-    /** How far the pointer moved this frame, summed over its events: what a locked pointer has instead of a position. Cleared at the end of the frame. */
+    /** Summed over this frame's events: what a locked pointer has instead of a position. */
     mouseDeltaX = 0;
     mouseDeltaY = 0;
     mouseButtons = new Set<number>();
@@ -144,13 +142,11 @@ export class InputState {
 
     touches = new Map<number, TouchPoint>();
     touchesStarted = new Map<number, TouchPoint>();
-    /** Fingers lifted this frame, at the position they lifted AT — a release is
-     *  hit-tested where it happened, and the live `touches` no longer hold it. */
+    /** At the position each finger lifted at: a release is hit-tested where it happened. */
     touchesEnded = new Map<number, TouchPoint>();
 
-    // Fixed-timestep edge mirrors: render edges clear once per frame, but FixedUpdate runs 0..n steps a frame, so a
-    // fixed system reading them drops or doubles presses. These fill with the render edges and clear per step
-    // (endFixedStep): a press reaches exactly one fixed step, and edge queries read these while a step runs.
+    // FixedUpdate runs 0..n steps a frame, so reading the per-frame edges would drop or double presses. These mirrors
+    // fill with the render edges and clear per step: a press reaches exactly one fixed step.
     keysPressedFixed = new Set<string>();
     keysReleasedFixed = new Set<string>();
     mouseButtonsPressedFixed = new Set<number>();
@@ -173,7 +169,7 @@ export class InputState {
         return { x: this.mouseX, y: this.mouseY };
     }
 
-    /** How far the pointer moved this frame. Zero where the host does not say (a mini game has no pointer to lock). */
+    /** Zero where the host does not say (a mini game has no pointer to lock). */
     getMouseDelta(): { x: number; y: number } {
         return { x: this.mouseDeltaX, y: this.mouseDeltaY };
     }
@@ -190,11 +186,9 @@ export class InputState {
         return (this.fixedContext_ ? this.mouseButtonsReleasedFixed : this.mouseButtonsReleased).has(button);
     }
 
-    // — Edge intake (called by the platform binding for every raw event) —
-    // Centralised here so the render and fixed mirrors can never drift apart.
+    // Edge intake for every raw event, in one place so the render and fixed mirrors cannot drift apart.
 
-    /** Record a key-down. The pressed edge only fires on the transition, so a
-     *  browser's auto-repeat keydown for a held key doesn't re-trigger it. */
+    /** The pressed edge fires only on the transition, so auto-repeat keydowns do not re-trigger it. */
     noteKeyDown(code: string): void {
         recordTabModifiers(this, code);
         if (!this.keysDown.has(code)) {
@@ -258,8 +252,7 @@ export class InputState {
         return this.touches.size;
     }
 
-    /** The live point is updated in place until release or cancellation. A new
-     * contact gets a new object even when the host immediately reuses its id.
+    /** The live point is updated in place; a new contact gets a new object even when the host reuses its id.
      * Pass a press from getTouchesStarted() to match only that contact this frame. */
     getTouch(id: number, press?: TouchPoint): TouchPoint | null {
         if (press && this.touchesStarted.get(id) !== press) return null;
@@ -270,18 +263,15 @@ export class InputState {
         return this.touches.has(id);
     }
 
-    /** Fingers that went down this frame. */
     getTouchesStarted(): TouchPoint[] {
         return [...touchPresses(this)];
     }
 
-    /** Fingers that came up this frame, at the position they came up at. */
     getTouchesEnded(): TouchPoint[] {
         return [...touchReleases(this)];
     }
 
-    /** This frame's release of a captured live point or a same-frame press.
-     * A cancellation or a different contact with the same id returns null. */
+    /** Null for a cancellation or a different contact with the same id. */
     getTouchEnd(contact: TouchPoint): TouchPoint | null {
         if (!this.touchesEnded.has(contact.id)) return null;
         for (const end of touchReleases(this)) {
@@ -298,31 +288,22 @@ export class InputState {
         appendTouchEdge(this.touchesEnded, point);
     }
 
-    // — Multi-touch —
-    /**
-     * Whether several fingers are handled at once. On (the default), every touch
-     * reaches the UI and the game. Off, one finger at a time does: the first to
-     * go down is the touch until it lifts, and a finger pressed meanwhile is
-     * ignored for its whole life, by the UI and the game alike, so a second
-     * finger cannot press a button or move a joystick under the first.
-     */
-    /** What the game set with {@link setMultiTouch}, or null to follow the project (RuntimeConfig.multiTouch). */
+    /** Null follows the project (RuntimeConfig.multiTouch). */
     private multiTouch_: boolean | null = null;
-    /** Single-touch mode: the finger being handled, or null when none is down. */
     private soleTouch_: number | null = null;
-    /** Single-touch mode: fingers ignored until they lift. */
     private ignoredTouches_ = new Set<number>();
 
-    /** On unless the project turned it off (Project Settings → Runtime) or the game did. */
+    /**
+     * Off, one finger at a time is handled: the first down is the touch until it lifts, and a finger pressed
+     * meanwhile is ignored for its whole life by the UI and the game alike.
+     */
     isMultiTouchEnabled(): boolean {
         return this.multiTouch_ ?? RuntimeConfig.multiTouch;
     }
 
     /**
-     * Handle several fingers at once, or one. Turning it off while several are
-     * down keeps the first that went down and cancels the rest, as the platform
-     * cancelling them would: their touches end with no release edge, and a UI
-     * control they were pressing lets go without a click.
+     * Turning it off while several fingers are down keeps the first and cancels the rest as the platform would:
+     * no release edge, and a UI control they pressed lets go without a click.
      */
     setMultiTouch(enabled: boolean): void {
         const was = this.isMultiTouchEnabled();
@@ -361,23 +342,18 @@ export class InputState {
         return false;
     }
 
-    /** @internal Every finger is gone (focus lost, the app hidden). */
+    /** @internal Focus lost or the app hidden. */
     forgetTouches(): void {
         this.soleTouch_ = null;
         this.ignoredTouches_.clear();
     }
 
-    // — Virtual (an on-screen control, or anything else that decides to be input) —
-    /**
-     * Named 2D values a game writes itself — an on-screen control, the only
-     * input a touch device has. Named rather than a screen rectangle, so what
-     * is touched and what is read stay one object when the layout moves.
-     */
+    // Named 2D values a game writes itself, such as an on-screen control. Named rather than a screen rectangle, so
+    // what is touched and what is read stay one object when the layout moves.
     private virtual_ = new Map<string, Vec2>();
     private virtualSources_ = new Map<object, { id: string; x: number; y: number }>();
 
-    /** Set a named virtual input; held until overwritten, so stopping means
-     *  writing zero. `y` defaults to 0 for button/1D use. */
+    /** Held until overwritten, so stopping means writing zero. */
     setVirtual(id: string, x: number, y = 0): void {
         const v = this.virtual_.get(id);
         if (v) { v.x = x; v.y = y; } else this.virtual_.set(id, { x, y });
@@ -406,58 +382,55 @@ export class InputState {
     /** @internal Host cancellation releases managed controls, leaving manual values to their writer. */
     cancelVirtualSources(): void { this.virtualSources_.clear(); }
 
-    /** Drop every virtual input — used when a control layer is torn down. */
     clearVirtual(): void {
         this.virtual_.clear();
         this.virtualSources_.clear();
     }
 
-    // — Gamepad (polled each frame; edges via current/prev diff, not events) —
-    /** Per-index pad state; an index persists across disconnect so a reconnect resumes. */
+    // Gamepads are polled each frame; edges come from the current/previous diff, not events.
+    /** An index persists across disconnect so a reconnect resumes. */
     gamepads = new Map<number, PadState>();
-    /** Analog buttons (e.g. triggers) count as "down" at/above this value. */
+    /** Analog buttons (e.g. triggers) count as down at or above this value. */
     gamepadButtonThreshold = 0.5;
     /** Axis magnitudes below this read as 0 (rest-position stick jitter). */
     gamepadDeadzone = 0.15;
 
-    // — VR controllers (set each headset frame by the session) —
-    // They are gamepads at two indices of their own ({@link xrPadIndex}), so every gamepad query, binding and rebind reaches
-    // them; these methods read them by hand. Their layout is `xr-standard`, not the standard one: query them with XRButton.
+    // VR controllers are gamepads at their own indices ({@link xrPadIndex}), set each headset frame by the session.
+    // Their layout is `xr-standard`, not the standard one: query them with XRButton.
 
-    /** Whether the controller in `hand` is tracked now. @experimental */
+    /** @experimental */
     isXRControllerConnected(hand: XRHandedness): boolean {
         return this.isGamepadConnected(xrPadIndex(hand));
     }
 
-    /** Whether `button` on the controller in `hand` is held down (an analog one at or past {@link gamepadButtonThreshold}). @experimental */
+    /** An analog button is down at or past {@link gamepadButtonThreshold}. @experimental */
     isXRButtonDown(button: XRButton, hand: XRHandedness): boolean {
         return this.isGamepadButtonDown(button, xrPadIndex(hand));
     }
 
-    /** Whether `button` went down this frame. @experimental */
+    /** @experimental */
     isXRButtonPressed(button: XRButton, hand: XRHandedness): boolean {
         return this.isGamepadButtonPressed(button, xrPadIndex(hand));
     }
 
-    /** Whether `button` came up this frame. @experimental */
+    /** @experimental */
     isXRButtonReleased(button: XRButton, hand: XRHandedness): boolean {
         return this.isGamepadButtonReleased(button, xrPadIndex(hand));
     }
 
-    /** How far `button` is pressed, 0..1 (a trigger is analog; a face button is 0 or 1). @experimental */
+    /** 0..1: a trigger is analog, a face button is 0 or 1. @experimental */
     getXRButtonValue(button: XRButton, hand: XRHandedness): number {
         return this.getGamepadButtonValue(button, xrPadIndex(hand));
     }
 
-    /** An axis of the controller in `hand`, with the gamepad dead zone applied. @experimental */
+    /** With the gamepad dead zone applied. @experimental */
     getXRAxis(axis: XRAxis, hand: XRHandedness): number {
         return this.getGamepadAxis(axis, xrPadIndex(hand));
     }
 
     /**
-     * This headset frame's controllers, into their gamepad indices: the previous values become the ones edges are measured
-     * from, and a hand not in `controllers` reads as disconnected. The XR session calls it once a frame; an empty list when it
-     * ends. @experimental
+     * Called by the XR session once a headset frame (an empty list when it ends). A hand not in `controllers`
+     * reads as disconnected. @experimental
      */
     updateXRControllers(controllers: ReadonlyArray<{ hand: string; buttons: number[]; axes: number[] }>): void {
         const seen = new Set<number>();
@@ -473,7 +446,7 @@ export class InputState {
         }
     }
 
-    /** Indices of currently-connected gamepads. */
+    /** Indices of connected gamepads. */
     getGamepads(): number[] {
         const out: number[] = [];
         for (const [i, p] of this.gamepads) if (p.connected) out.push(i);
@@ -503,12 +476,12 @@ export class InputState {
         return (p.buttons[button] ?? 0) < t && (p.prevButtons[button] ?? 0) >= t;
     }
 
-    /** Raw analog value of a button in [0,1] (triggers; 0/1 for digital buttons). */
+    /** In [0,1]; 0 or 1 for digital buttons. */
     getGamepadButtonValue(button: number, pad = 0): number {
         return this.connectedPad_(pad)?.buttons[button] ?? 0;
     }
 
-    /** Signed axis value in [-1,1], with the deadzone applied. */
+    /** In [-1,1], with the deadzone applied. */
     getGamepadAxis(axis: number, pad = 0): number {
         const p = this.connectedPad_(pad);
         if (!p) return 0;
@@ -521,23 +494,18 @@ export class InputState {
         return p?.connected ? p : undefined;
     }
 
-    /** True when the pointer is over an interactive UI element this frame (set each
-     *  frame by the UI interaction system). Gameplay checks this to ignore input
-     *  the UI handled — e.g. don't fire a weapon when clicking a HUD button.
-     *  True while the pointer is over a UI node that takes it. */
+    /** Set each frame by the UI interaction system while the pointer is over a UI node that takes it. Gameplay
+     *  checks it to ignore input the UI handled, e.g. a click on a HUD button. */
     pointerOverUI = false;
 
     isPointerOverUI(): boolean {
         return this.pointerOverUI;
     }
 
-    /** Ingest this frame's snapshots: shift current→prev (edge detection) then
-     *  store new values. Pads absent from `snapshots` are marked disconnected. */
     /**
-     * Pads supplied by the HOST rather than by the hardware — a test harness, a
-     * driver, the editor's agent. They outrank the poll at the same index: the
-     * poll runs every frame, so anything merely written into {@link gamepads}
-     * is gone before a system reads it.
+     * A pad supplied by the host (a test harness, the editor's agent) rather than the hardware. It outranks the
+     * poll at its index: the poll runs every frame, so anything written into {@link gamepads} is gone before a
+     * system reads it.
      *
      * @beta
      */
@@ -567,10 +535,10 @@ export class InputState {
         pad.connected = true;
     }
 
+    /** Pads absent from `snapshots` are marked disconnected. */
     updateGamepads(snapshots: GamepadSnapshot[]): void {
-        // An injected pad REPLACES the polled one at its index; a polled pad at
-        // an index nobody injected is untouched, so handing the game a
-        // controller does not blind it to one somebody plugged in.
+        // An injected pad replaces only the polled one at its own index, so handing the game a controller does not
+        // blind it to one somebody plugged in.
         const merged = this.injected_.size === 0 ? snapshots : [
             ...snapshots.filter((s) => !this.injected_.has(s.index)),
             ...this.injected_.values(),
@@ -609,17 +577,13 @@ export class InputState {
         clearTouchEdges(this.touchesEnded);
     }
 
-    /** Enter a fixed-timestep step: keyboard/mouse edge queries now read the fixed
-     *  mirrors. Called by App before each FixedUpdate step. */
+    /** Called by App before each FixedUpdate step: edge queries read the fixed mirrors until endFixedStep. */
     beginFixedStep(): void {
         this.fixedContext_ = true;
         beginFixedActionEdges(this);
     }
 
-    /** Leave a fixed step: drop the consumed edges (so a later step this frame
-     *  doesn't see them again) and restore the render context. Edges that arrived
-     *  on a frame with no fixed step are never cleared here, so they survive to the
-     *  next frame's first step instead of being lost. */
+    /** Drops the consumed edges. Edges from a frame with no fixed step survive to the next frame's first step. */
     endFixedStep(): void {
         endFixedActionEdges(this);
         this.keysPressedFixed.clear();
@@ -704,18 +668,9 @@ export function setInputExecutionHeld(state: InputState, owner: object, held: bo
 }
 
 /**
- * The callbacks a platform's raw events arrive through — routed past the UI
- * first, then recorded on `state`.
- *
- * Named and exported because the platform binding is not the only caller that
- * should exist. A harness driving a running game has to be able to deliver a
- * click, and the only faithful way to do that is through the same funnel the
- * real event uses: a synthetic DOM event carries no usable `offsetX`, and
- * poking `mouseX` and `mouseButtonsPressed` by hand skips the router, so UI
- * that should have swallowed the click never sees it and gameplay behind a
- * button reacts to presses the player never made.
- *
- * One implementation, so the injected event and the real one cannot diverge.
+ * The callbacks a platform's raw events arrive through: routed past the UI first, then recorded on `state`.
+ * Exported so a harness delivers input through the same funnel; poking `mouseX` or `mouseButtonsPressed` by
+ * hand skips the router, and gameplay behind a button reacts to presses the UI should have swallowed.
  */
 export function inputEventCallbacks(state: InputState): InputEventCallbacks {
     const finishTouch = (id: number, consumed: boolean): void => {
@@ -750,10 +705,7 @@ export function inputEventCallbacks(state: InputState): InputEventCallbacks {
             if (executionOwners.has(state)) return;
             // Summed before anything can consume the move: a look that follows the pointer is not a click UI should swallow.
             if (dx !== undefined && dy !== undefined && Number.isFinite(dx) && Number.isFinite(dy)) { state.mouseDeltaX += dx; state.mouseDeltaY += dy; }
-            // Pointer position tracks the cursor even when consumed so
-            // gameplay code that reads `getMousePosition()` (e.g. HUD
-            // cursor rendering) doesn't freeze while the editor is
-            // dragging a gizmo.
+            // Tracked even when consumed, so a HUD cursor does not freeze while the editor drags a gizmo.
             state.mouseX = x;
             state.mouseY = y;
             inputRouter.dispatchPointerMove(x, y);
@@ -906,9 +858,8 @@ export class InputPlugin implements Plugin {
             platform.bindInputEvents(callbacks, this.target_ ?? renderCanvasOf(app));
         });
 
-        // Gamepads are polled (no DOM events). Web supplies pollGamepads; platforms
-        // without it (WeChat, headless) skip gamepad input. Runs in First so the
-        // freshest pad state is up before any gameplay / action-map system reads it.
+        // Platforms without pollGamepads (WeChat, headless) have no gamepad input. First, so pad state is fresh
+        // before any gameplay or action-map system reads it.
         if (platform.pollGamepads) {
             const poll = platform.pollGamepads.bind(platform);
             app.addSystemToSchedule(Schedule.First, defineSystem([], () => {

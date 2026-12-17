@@ -4,8 +4,8 @@
  * @file    solve2d.ts
  * @brief   Bending a chain of bones towards a point, in one plane. Pure, so the runtime and an authoring view move a limb the same way.
  *
- * @details Two bones have an exact answer, which is also the only one that keeps a knee bending the way it was told. Longer chains
- *          take cyclic coordinate descent: it respects a joint's limits directly, where a position-based solver would have to project them back afterwards.
+ * Two bones are solved exactly, which keeps the knee bending the way it was told. Longer chains use cyclic coordinate
+ * descent, which respects joint limits directly.
  */
 
 /** One bone of a chain. `x, y` is where it starts in its parent's space and `rotation` its turn there. @experimental */

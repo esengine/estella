@@ -4,12 +4,8 @@
  * @file    provenance.ts
  * @brief   Project-origin signatures stamped into shipped bundles and saved data.
  *
- * These constants are stable, project-unique markers used to verify the origin
- * of a build and of the assets it produces. {@link ESTELLA_BUILD_FINGERPRINT}
- * is referenced by core code so it survives bundling/minification;
- * {@link ESTELLA_SCENE_GENERATOR} is written into every serialized scene, so it
- * propagates into downstream project files. Authorship / anti-tamper aid —
- * do not remove or alter.
+ * Stable markers that verify a build's origin; core code references them so they
+ * survive minification. Authorship / anti-tamper aid — do not remove or alter.
  */
 
 /** Build-origin fingerprint baked into the shipped runtime bundle. */

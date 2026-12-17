@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    world.ts
- * @brief   The entities of a world that outlive the process: mark one
- *          `Persistent` and it is written to the store under its key, and a
- *          server that starts again restores it — onto the entity with that
- *          key if the scene already has one, as a new entity if not.
+ * @brief   World entities marked `Persistent`, saved under their key and
+ *          restored when the server starts again.
  *
- *          Writes are by difference: a flush serializes every persistent
- *          entity, compares it with what it last wrote, and writes only the
- *          ones that changed, so flushing often costs little when little moves.
+ * A flush writes only entities whose JSON changed, so flushing often is cheap.
  */
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
@@ -34,7 +30,6 @@ export function ensurePersistComponentsRegistered(): void {
 
 export interface WorldPersistenceOptions extends EntitySnapshotOptions {
     store: PersistStore;
-    /** Current schema version of a saved entity. */
     schema: number;
     /** `migrations[n]` upgrades an entity snapshot written at schema n to n + 1. */
     migrations?: Record<number, SaveMigration>;

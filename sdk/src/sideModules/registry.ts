@@ -3,15 +3,8 @@
 /**
  * @file    registry.ts
  * @brief   The single source of truth mapping an optional native module to its
- *          shipped artifacts and emscripten glue convention.
- *
- * @details Estella's optional native subsystems (physics, the per-version spine
- *          runtimes, …) ship as standalone emscripten modules — a `<file>.js`
- *          glue plus a `<file>.wasm`. They are acquired uniformly through a
- *          {@link SideModuleHost}; only the *transport* (fetch / inlined base64 /
- *          WeChat factory) differs per realm. This table is what every transport
- *          and the exporters agree on, so a module can never be referenced by one
- *          and shipped under a different name by another.
+ *          shipped artifacts and emscripten glue convention, shared by every
+ *          transport and exporter.
  */
 import { log } from '../util/logger';
 
@@ -23,19 +16,10 @@ export type BuiltinSideModuleId =
     'physics' | 'physics3d' | 'physics3d:physx' | 'basis' | 'videodec' | 'dragonbones' | `spine:${SpineVersion}`;
 
 /**
- * Identifies an optional native module across every realm and transport.
- *
- * OPEN, like `ExportPlatform` and `MiniGameVendor`: the built-ins are named for
- * completion, but a project can drop its own module in `.esengine/modules/<id>/`
- * and that id flows through acquisition, the export and every transport exactly
- * like a built-in one. Nothing here branches on the value — it is identity.
- *
- * This is what lets a third-party runtime (a vector-animation player, another
- * physics engine) be a MODULE rather than something a game has to fetch and
- * instantiate for itself. Doing it by hand works on the web and falls apart
- * everywhere else: a mini-game has no `fetch` and needs its binary staged into
- * the package, and a playable needs it inlined as base64. Those are the
- * transports below, and they are the whole reason to be in this table.
+ * Identifies an optional native module. Open: a project module in
+ * `.esengine/modules/<id>/` flows through acquisition, export and every
+ * transport like a built-in, so third-party runtimes get mini-game staging and
+ * playable inlining for free. Nothing branches on the value.
  */
 export type SideModuleId = BuiltinSideModuleId | (string & {});
 
@@ -43,10 +27,8 @@ export interface SideModuleDescriptor {
     /** Artifact base name: the glue is `<file>.js`, the binary `<file>.wasm`. */
     file: string;
     /**
-     * Global the emscripten glue assigns its factory to (`MODULARIZE` +
-     * `EXPORT_NAME`). When absent the glue is an ES6 module whose `default`
-     * export IS the factory. This is the only thing that varies between the
-     * physics glue (ES6 default) and the spine glue (named global) loaders.
+     * Global the glue assigns its factory to (`MODULARIZE` + `EXPORT_NAME`).
+     * Absent: the glue is an ES6 module whose `default` is the factory.
      */
     globalName?: string;
 }
@@ -95,13 +77,9 @@ export function spineModuleId(version: SpineVersion): SideModuleId {
 const projectModules = new Map<string, SideModuleDescriptor>();
 
 /**
- * Declare a module the engine did not build.
- *
- * Called by the runtime from the packaged game's config (which the export writes
- * from `.esengine/modules/`), so a game never registers by hand — but it is
- * public, because a host embedding the engine may know its modules some other
- * way. Registering an id the engine owns is refused: `physics` meaning two
- * different binaries depending on load order is not a capability.
+ * Declare a module the engine did not build. The runtime calls it from the
+ * packaged config; public for embedding hosts. Engine-owned ids are refused so
+ * an id never means two binaries depending on load order.
  */
 export function registerSideModule(id: string, descriptor: SideModuleDescriptor): void {
     if (id in SIDE_MODULES) {

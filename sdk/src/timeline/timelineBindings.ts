@@ -4,19 +4,15 @@
  * @file    timelineBindings.ts
  * @brief   A track's target, by path below the timeline's root or through one of the player's bindings.
  *
- * @details A track names what it animates by a name path below the entity playing the timeline. A path that starts
- *          `@Name` names a BINDING instead: the entity the playing `TimelinePlayer` binds `Name` to, anywhere in the
- *          scene, with the rest of the path (`@Hero/Arm`) below it. So
- *          one timeline, played by two players, drives two different characters, and a cutscene can move
- *          things that are not its children. Every track resolves its target through here, so every kind of track
- *          can be bound.
+ *
+ * A path starting `@Name` names the entity the playing `TimelinePlayer` binds `Name` to, anywhere in the scene,
+ * so one timeline drives different characters per player. Every track kind resolves its target here.
  */
 import { resolveChildEntity } from '../ecs/childPath';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import { TimelinePlayer, type TimelinePlayerData } from './TimelinePlayerComponent';
 
-/** Whether a track path goes through a binding. */
 export const isBoundPath = (path: string): boolean => path.startsWith('@');
 
 /** A bound path's binding name and the path below the bound entity: `@Hero/Arm` → `Hero`, `Arm`. */

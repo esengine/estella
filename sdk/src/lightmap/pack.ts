@@ -2,11 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    pack.ts
- * @brief   Charts into a square: by their outlines, or as rectangles along a skyline when there are too many to rasterise.
+ * @brief   Packs charts into a square by outline, or as skyline rectangles when there are too many.
  *
- * The charts arrive already scaled, because a lightmap wants ONE world-to-texel
- * ratio across the whole atlas: a chart shrunk to make it fit would be lit at a
- * different resolution from the wall beside it, and the seam shows.
+ * Charts arrive pre-scaled by one shared ratio; the packer never shrinks one alone.
  */
 
 export interface PackedRect {
@@ -55,12 +53,7 @@ function place(line: Segment[], x: number, y: number, width: number, height: num
     }
 }
 
-/**
- * Places every rectangle inside a square of side `extent`, or returns null.
- *
- * Null is the caller's signal to scale the whole set down and try again — which
- * is the only way to keep one ratio for all of them.
- */
+/** Places every rectangle in a square of side `extent`; null tells the caller to scale the whole set down. */
 export function packSkyline(sizes: ReadonlyArray<readonly [number, number]>,
                             extent: number): PackedRect[] | null {
     const order = sizes.map((_, i) => i)
@@ -72,8 +65,7 @@ export function packSkyline(sizes: ReadonlyArray<readonly [number, number]>,
         const [w, h] = sizes[i];
         let best: { x: number; y: number; rotated: boolean } | null = null;
         for (let s = 0; s < line.length; s++) {
-            // Both orientations: a tall chart laid on its side often drops into a
-            // gap the upright one has to start a new row for.
+            // Both orientations: a rotated chart often fits a gap the upright one cannot.
             for (const [rw, rh, rotated] of [[w, h, false], [h, w, true]] as const) {
                 const y = supportHeight(line, s, line[s].x, rw, extent);
                 if (y < 0 || y + rh > extent) continue;
@@ -111,7 +103,6 @@ function markTriangle(mask: Uint8Array, w: number, h: number, t: ArrayLike<numbe
         let lo = Infinity, hi = -Infinity;
         for (let e = 0; e < 3; e++) {
             const [ax, ay, bx, by] = [xs[e]!, ys[e]!, xs[(e + 1) % 3]!, ys[(e + 1) % 3]!];
-            // The piece of this edge inside the row.
             const [y0, y1] = [Math.max(Math.min(ay, by), row), Math.min(Math.max(ay, by), row + 1)];
             if (y0 > y1) continue;
             const dy = by - ay;
@@ -172,10 +163,10 @@ function chartMask(chart: ChartOutline, scale: number, pad: number, rotated: boo
 }
 
 /**
- * Places charts by the cells they really cover, so a small one can sit in the bite of a large one, as a rectangle
- * around that large one could never let it. Null if they do not all fit at this scale.
+ * Places charts by the cells they cover, so a small one can sit in a large one's
+ * bite. Null if they do not all fit at this scale.
  *
- * @param scale Chart units to one unit of the square. As in {@link packSkyline} it is one number for all of them.
+ * @param scale Chart units to one unit of the square, shared by all charts.
  * @param grid  Cells along a side.
  * @param pad   Cells to keep clear around every chart.
  */
@@ -190,7 +181,7 @@ export function packOutlines(charts: readonly ChartOutline[], scale: number, gri
 
     const fits = (m: { cells: Int32Array }, x: number, y: number): boolean => {
         const { cells } = m;
-        // A coarse pass first: a wrong place is nearly always found out by the first few cells it samples.
+        // A coarse pass first: a bad place nearly always fails within its first few cells.
         const stride = cells.length > 512 ? 32 : 2;
         for (let i = 0; i < cells.length; i += stride) if (used[(y + cells[i + 1]!) * grid + x + cells[i]!]) return false;
         if (stride > 2) for (let i = 0; i < cells.length; i += 2) if (used[(y + cells[i + 1]!) * grid + x + cells[i]!]) return false;

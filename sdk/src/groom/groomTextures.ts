@@ -1,21 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  groomTextures.ts — textures made from a groom's strands: a follicle mask, and the strands textures hair cards are drawn with.
+ * @file    groomTextures.ts
+ * @brief   Textures from a groom's strands: a follicle mask for skin, and strands textures for hair cards.
  *
- *        - The FOLLICLE MASK is a small distance field round every root, at the root's UV, in one colour channel per groom: a skin
- *          material reads it to darken or tint the scalp where hair grows, so the hair and the skin under it meet without a seam.
- *        - The STRANDS TEXTURES are the strands laid onto a mesh's UVs: each point of a strand is found on the mesh (the nearest
- *          surface within the trace distance, outside it, inside it or either), and the strands are drawn there as the mesh's
- *          texels see them. Four pictures: Depth (how far from the surface the nearest strand is, 0 on it, 1 at the trace distance),
- *          Coverage (how much of a texel strands cover), Tangent (the strand's direction in the mesh's tangent space, as a normal map
- *          writes one) and Attribute (R how far along, averaged over the strands a texel holds; G a value per strand and B, A the root UV, of the nearest). A hair-card
- *          or hair-shell mesh drawn with them looks like the groom from a distance, for far LODs and for devices that cannot draw strands.
- *
- *        Finding strands on the mesh is a nearest-point query per strand point, against a bounding-volume tree of the mesh's
- *        triangles: an answer the CPU gives at once from the mesh it already holds. Drawing them into the texels is rasterising
- *        hundreds of thousands of thin quads with blending, which is what the GPU is for: it is done there, by the engine's own
- *        immediate draw into render targets, and read back.
+ * Strand points are found on the mesh by a CPU nearest-point query against a BVH of its triangles; the hundreds of
+ * thousands of thin blended quads are then rasterised on the GPU into render targets and read back.
  */
 import { MeshChannel, MeshChannelType, type MeshData } from '../asset/meshFormat';
 import { Draw } from '../render/draw';
@@ -267,9 +257,9 @@ export interface StrandsProjectionOptions {
 export interface ProjectedStrands {
     count: number;
     /**
-     * {@link SEGMENT_FLOATS} per segment: u0, v0, u1, v1, its half width in UV, how much of that width it covers (0..1; a strand
-     * narrower than a texel is drawn a texel wide at that share, and never less than {@link MIN_TEXEL_COVERAGE}), depth (0..1 of the trace distance), tangent x, y, z (-1..1), how far
-     * along its strand (0..1), the strand's own value (0..1), and its root's UV.
+     * {@link SEGMENT_FLOATS} per segment: u0, v0, u1, v1, half width in UV, coverage share (0..1, at least
+     * {@link MIN_TEXEL_COVERAGE}), depth (0..1 of the trace distance), tangent xyz (-1..1), distance along the
+     * strand (0..1), the strand's own value (0..1), and its root UV.
      */
     data: Float32Array;
 }
@@ -277,9 +267,8 @@ export interface ProjectedStrands {
 export const SEGMENT_FLOATS = 14;
 
 /**
- * The least a strand covers of a texel it crosses. A texel of the textures is seen from where a card is drawn, far enough that it
- * holds many strands: one strand alone shows (above a cut-out of a third), two crossing it fill it. At its own width a strand is a
- * few hundredths of a texel, and a card baked that way is nearly clear.
+ * The least a strand covers of a texel it crosses: at its true width a strand is a few hundredths of a texel and a
+ * card baked that way is nearly clear. One strand shows above a one-third cut-out; two fill the texel.
  */
 export const MIN_TEXEL_COVERAGE = 0.5;
 
@@ -433,7 +422,10 @@ async function readTarget(module: ESEngineModule, target: RenderTextureHandle): 
 
 const pow2 = (n: number): number => 2 ** Math.round(Math.log2(Math.min(8192, Math.max(16, n))));
 
-/** The four strands textures, drawn on the GPU at `resolution` (rounded to a power of two). */
+/**
+ * Depth (nearest strand's distance from the surface), Coverage, Tangent (tangent space, as a normal map) and
+ * Attribute (R distance along; G strand value and BA root UV of the nearest), at `resolution` rounded to a power of two.
+ */
 export async function bakeStrandsTextures(module: ESEngineModule, projected: ProjectedStrands, resolution: number):
 Promise<{ depth: BakedTexture; coverage: BakedTexture; tangent: BakedTexture; attribute: BakedTexture }> {
     const size = pow2(resolution);
@@ -452,9 +444,8 @@ Promise<{ depth: BakedTexture; coverage: BakedTexture; tangent: BakedTexture; at
         const tangent = await readTarget(module, target);
         drawSegments(target, d, order, BlendMode.None, (s, at, c) => c.set([s[at + 10]!, s[at + 11]!, s[at + 12]!, s[at + 13]!]), [0, 0, 0, 0]);
         const attribute = await readTarget(module, target);
-        // How far along the strand is the average of every strand crossing a texel, each by the share of it it covers: the nearest
-        // strand to a card is most often near its root, where all of them gather, and a texel shaded by that one alone is a root.
-        // Summed in two channels (t times its weight, and the weight) a sixteenth at a time, and divided here.
+        // Distance along is averaged over every strand crossing a texel, weighted by coverage: the nearest strand alone
+        // is usually near its root. Summed as t*weight and weight a sixteenth at a time, divided here.
         drawSegments(target, d, order, BlendMode.PmaAdditive, (s, at, c) => { const w = s[at + 5]! / ALONG_STEPS; c.set([s[at + 10]! * w, w, 0, 1]); }, [0, 0, 0, 1]);
         const along = await readTarget(module, target);
         for (let i = 0; i < along.rgba.length; i += 4) {

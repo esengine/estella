@@ -3,9 +3,8 @@
 /**
  * @file  esengine/skeletal-animation — the animator graph and grip poses.
  *
- * Importing this is what installs them on a lean entry. The names are also
- * exported from `esengine` itself, so a script that imports them from there
- * reaches the same code; what the subpath adds is the installation.
+ * The names are also exported from `esengine`; importing this subpath is what
+ * installs them on a lean entry.
  */
 export {
     Animator, AnimatorController, AnimatorControllerAPI,

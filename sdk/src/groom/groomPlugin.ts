@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  groomPlugin.ts — the `Groom` component: hair or fur as strands, drawn from a `.esgroom`.
+ * @file    groomPlugin.ts
+ * @brief   The `Groom` component: hair or fur strands drawn from a `.esgroom`.
  *
- *        Each group of the groom is a child entity of its own, made here and never saved: a MeshRenderer of the group's strands with an
- *        instance of its material, to which the group's settings are written (width, root and tip scale, shadow density, the narrowest it
- *        is drawn). Editing the groom file, or the curves it names, remakes them.
+ * Each group is an unsaved child entity with a MeshRenderer and a material instance carrying the group's settings;
+ * editing the groom or curves file remakes them.
  */
 import type { App, Plugin } from '../app/app';
 import type { Entity } from '../types';
@@ -66,7 +66,7 @@ export function besideFile(from: string, path: string): string {
 }
 
 /**
- * The curves a groom draws: grown from its `grow` parameters where it has them, read from its curves file (beside `path`) where not.
+ * Grown from the groom's `grow` parameters where it has them, else read from its curves file beside `path`.
  * @experimental
  */
 export async function loadGroomCurves(doc: GroomDocument, path: string, fetchBinary: (path: string) => Promise<ArrayBuffer | Uint8Array>): Promise<GroomCurves> {
@@ -121,8 +121,7 @@ export class GroomRes {
 }
 
 /**
- * A material of the stock Strands shader, which a group with no material of its own draws an instance of. The caller owns it
- * (`Material.release`). An editor previewing a groom makes its own, as the Groom component does.
+ * A stock Strands material, for groups with no material of their own. The caller owns it (`Material.release`).
  * @experimental
  */
 export async function createStrandsMaterial(assets: AssetsApi): Promise<number> {
@@ -186,8 +185,7 @@ async function build(app: App, res: GroomRes, entity: Entity, path: string, key:
     const scale = worldUnitsPerMeter();
     const bounds = boundsOf(curves);
     const held: Built = { key, children: [], meshes: [], materials: [], cards: null, lod: null };
-    // With cards, the levels are entities: an LODGroup on a child of the groom chooses, in the renderer, per view, and every strand
-    // group (level 0) and the cards (level 1) name it, with the sphere the strands fill.
+    // With cards, an LODGroup on a child chooses per view in the renderer; strand groups are level 0, cards level 1.
     const lodGroup = cardsMesh && cardsMaterial && doc.cards ? getComponent('LODGroup') : undefined;
     const lodMember = lodGroup ? getComponent('LODMember') : undefined;
     const member = (level: number): Record<string, unknown> | null => (lodMember && held.lod !== null ? {
@@ -222,7 +220,7 @@ async function build(app: App, res: GroomRes, entity: Entity, path: string, key:
         if (material === 0) continue;
         held.materials.push(material);
         for (const [name, value] of Object.entries(groupUniforms(s, strands.maxRadius, scale))) Material.setUniform(material, name, value);
-        // Curves that carry their own colours are that colour: the stock material's root and tip colours are for curves that carry none.
+        // The stock root and tip colours are only for curves that carry no colours of their own.
         if (group.strands.colors && source === stock) {
             Material.setUniform(material, 'u_rootColor', [1, 1, 1, 1]);
             Material.setUniform(material, 'u_tipColor', [1, 1, 1, 1]);
@@ -265,7 +263,7 @@ export class GroomPlugin implements Plugin {
         const res = new GroomRes();
         app.insertResource(GroomResource, res);
         app.world.onDespawn((entity) => letGo(app, res, entity));
-        // A groom read from its files draws with shaders nothing has asked for yet: a warm-up waits for the ones still being read.
+        // A groom's shaders may not be requested yet, so a warm-up waits for the ones still being read.
         holdShaderWarmup(app, () => res.loading_.size);
         let listening = false;
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {

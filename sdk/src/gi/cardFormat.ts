@@ -2,19 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    cardFormat.ts
- * @brief   `.esmeshcards`: the six axis views of a mesh the surface cache lights (docs/GI_LUMEN_DESIGN.md, 3.3).
+ * @brief   `.esmeshcards`: the six axis views of a mesh the surface cache lights (docs/GI_LUMEN_DESIGN.md).
  *
- * @details A card is an orthographic view of the mesh from outside along one of +-x, +-y, +-z: for each pixel the nearest surface that
- *          faces the viewer, as its depth from the mesh's bounding box, its normal, its colour and what it emits. The pixel grid
- *          spans the box face, so a card says nothing about where the mesh stands in the world: the instance's transform does.
- *
- *          A mesh with something behind its outer surface has six more, the INNER cards, one behind each of the six: the FARTHEST
- *          surface that faces the same viewer, where that is not the nearest. Seen from +x outside, the farthest face of a room that
- *          looks back at the viewer is the inner face of its -x wall; without these a room that is one mesh has no card for any wall
- *          a ray inside it meets. Card 6 + f is drawn as card f is, depth from the same box face, so it is read the same way.
- *
- *          Face order is +x, -x, +y, -y, +z, -z (`CARD_AXES`), then the inner six in that order. The two axes a card's pixels run along are the other two, in order
- *          (for +-x: y then z; for +-y: x then z; for +-z: x then y); pixel (i, j) is centred at box min + (i + 0.5, j + 0.5) * cell there.
+ * A card is an orthographic view from outside along one of +-x, +-y, +-z: per pixel, the nearest surface facing the viewer, with its
+ * depth from the bounding box face. A mesh with something behind its outer surface has six inner cards, holding the farthest facing
+ * surface; without them a one-mesh room has no card for any wall a ray inside it meets. Face order is +x, -x, +y, -y, +z, -z, then
+ * the inner six. Pixels run along the other two axes in order; pixel (i, j) is centred at box min + (i + 0.5, j + 0.5) * cell.
  */
 
 export interface MeshCard {
@@ -33,10 +26,10 @@ export interface MeshCard {
 export interface MeshCards {
     aabbMin: [number, number, number];
     aabbMax: [number, number, number];
-    /** World size of one pixel the card was baked at. */
+    /** Pixel size the card was baked at. */
     cell: number;
     emissiveScale: number;
-    /** +x, -x, +y, -y, +z, -z; then, where the mesh has them, the six inner cards in the same order (see the file's header). */
+    /** The six, then the six inner cards where the mesh has them. */
     cards: MeshCard[];
 }
 
@@ -48,9 +41,7 @@ export const CARD_AXES: ReadonlyArray<{ axis: number; sign: 1 | -1; u: number; v
     { axis: 2, sign: 1, u: 0, v: 1 }, { axis: 2, sign: -1, u: 0, v: 1 },
 ];
 
-/** The most cards a mesh has: the six and the six behind them. */
 export const MESH_CARD_FACES = 12;
-/** The axis, side and pixel axes of card `face`, outer or inner. */
 export function cardAxes(face: number): { axis: number; sign: 1 | -1; u: number; v: number } {
     return CARD_AXES[face % 6]!;
 }
@@ -109,7 +100,7 @@ export function decodeMeshCards(bytes: Uint8Array): MeshCards {
     return { aabbMin, aabbMax, cell, emissiveScale, cards };
 }
 
-/** The card pixel of face `face` that a local-space point falls in, or null outside the box; with the depth of that point from the card's plane. */
+/** Null outside the box; with the point's depth from the card's plane. */
 export function cardPixel(m: MeshCards, face: number, p: readonly [number, number, number]): { x: number; y: number; depth: number } | null {
     const { axis, sign, u, v } = cardAxes(face), card = m.cards[face]!;
     const extent = m.aabbMax[axis]! - m.aabbMin[axis]!;

@@ -1669,9 +1669,8 @@ volumes: readonly { center: readonly [number, number, number]; halfExtents: read
 ```
 | { kind: 'direct'; out: Float32Array }
     | { kind: 'gather'; atlas: Float32Array; out: Float32Array }
-    /** Probes at `positions` (three doubles each) gathering the solved light field `atlas`: 27 coefficients each
-     *  into `out`, and with sky occlusion nine of how much sky each sees into `skyVisibility` (the sky then not
-     *  gathered). */
+    /** Probes at `positions` gather `atlas` into 27 coefficients each; with sky
+     *  occlusion the sky is not gathered and nine visibility coefficients go to `skyVisibility`. */
     | { kind: 'probes'; atlas: Float32Array; positions: Float64Array; samples: number;
         out: Float32Array; skyVisibility: Float32Array | null }
 ```
@@ -4032,19 +4031,13 @@ stack: string | undefined
 ## DiagnosticKind — type @experimental
 ```
 | 'engine'
-    /** Reached the host with nobody catching it: `window.onerror`,
-     *  `unhandledrejection`, `wx.onError`. Usually game code outside a system —
-     *  a callback, a promise, a timer. */
+    /** Reached the host uncaught: `window.onerror`, `unhandledrejection`, `wx.onError`. */
     | 'unhandled'
-    /** The GPU took the context away (backgrounded, driver reset, too many
-     *  contexts). The frame after this one draws nothing. */
+    /** The frame after this one draws nothing. */
     | 'context-lost'
-    /** The OS says memory is running out. Not yet a failure — it is the warning
-     *  that arrives before the process is killed, which is the crash no report
-     *  ever gets sent for. */
+    /** The warning before the OS kills the process, the crash no report is ever sent for. */
     | 'memory'
-    /** The game itself called `Diagnostics.report` — a failed purchase, a save
-     *  that would not write, whatever it considers worth knowing. */
+    /** The game itself called `Diagnostics.report`. */
     | 'game'
 ```
 
@@ -10543,15 +10536,13 @@ triangles: number
 | {
         readonly kind: 'gl-context';
         readonly handle: number;
-        /** The context is WeChat's EmscriptenGLX one, whose GL calls the linked
-         *  library issues natively rather than through the JS glue. */
+        /** WeChat's EmscriptenGLX context, whose GL calls the library issues natively, not through the JS glue. */
         readonly glx?: boolean;
     }
     | {
         readonly kind: 'webgpu';
         readonly canvasSelector?: string;
-        /** Configure the swapchain so the engine can read its own frames back
-         *  (`captureFrame`). Fixed at surface configuration, hence here. */
+        /** Lets `captureFrame` read frames back; fixed when the surface is configured. */
         readonly readback?: boolean;
     }
     | { readonly kind: 'threaded-webgl2' | 'threaded-webgpu' }

@@ -4,25 +4,10 @@
  * @file    eventBinding.ts
  * @brief   EventBinding — an authored wire from an entity event to a named action.
  *
- * The data form of `events.on(entity, 'click', …)`: a serializable component
- * whose rows say "when THIS entity sees `click`, run the action named
- * `ui.setPage` on `target`". It is deliberately a *wire*, not a program — there
- * are no expressions, no branches, no scripts in the data. Anything with logic
- * in it points at an action name, and a name can resolve to a whole `.esfsm`
- * (via `fsm.fire`), which is where the engine already has a visual logic editor.
- *
- * Everything here reuses a seam that already exists rather than inventing a
- * parallel one:
- *   · the event side is the entity event channel widgets already emit into
- *     ({@link EntityEventQueue}) — bubbling included, so a row on a panel hears
- *     its buttons;
- *   · the action side is the SAME `aiRegistry` that `.esfsm` state hooks and
- *     `.esbt` leaves resolve against, so one `registerAction` shows up in all
- *     three places and the editor palettes need no new source;
- *   · the target side resolves by NAME, nearest-first (self → subtree →
- *     ancestors' subtrees), mirroring how `UIGear` finds its controller.
- *     Nearest-wins is what keeps two instances of the same prefab from wiring
- *     into each other.
+ * The data form of `events.on(entity, 'click', …)`. Deliberately a wire, not a
+ * program: no expressions or branches in the data; logic lives behind an action
+ * name, which can fire a whole `.esfsm` (`fsm.fire`). Actions come from the same
+ * `aiRegistry` that `.esfsm` and `.esbt` use, so one `registerAction` serves all three.
  */
 import { defineComponent, Children, Name, Parent } from './ecs/component';
 import type { ChildrenData, NameData, ParentData } from './ecs/component';
@@ -49,7 +34,6 @@ import { ensureBuiltinAiRegistrations } from './ai/builtins';
  * `.esfsm`/`.esbt` carry it.
  */
 export interface EventBindingRow {
-    /** Event type to listen for on this entity, e.g. `'click'`. */
     event: string;
     /**
      * Name of the entity the action runs on. Empty/omitted = the entity that
@@ -57,12 +41,10 @@ export interface EventBindingRow {
      * prefab instance finds that instance's copy.
      */
     target?: string;
-    /** Registered action name (`aiRegistry`), e.g. `'ui.setPage'`. */
     action: string;
     /**
      * The action's argument in canonical string form, e.g. `'tabs:settings'`.
-     * Rows authored before the action declared its parameters keep this and
-     * still run — the registry projects between the two forms.
+     * The registry projects between it and `params`, so rows carrying only this still run.
      */
     arg?: string;
     /**
@@ -70,7 +52,7 @@ export interface EventBindingRow {
      * 'settings'}`. Present when the action declares parameters; wins over `arg`.
      */
     params?: Record<string, AiParamValue>;
-    /** Registered condition name that must pass for the row to run. */
+    /** Registered condition that must pass for the row to run. */
     guard?: string;
     /** Run at most once, then stay inert until the scene reloads. */
     once?: boolean;
@@ -87,12 +69,9 @@ export const EventBinding = defineComponent<EventBindingData>('EventBinding', {
 });
 
 /**
- * The entity named `name`, searched nearest-first from `from`: `from` itself,
- * then its subtree, then each ancestor's subtree (skipping the branch already
- * searched), and finally the world-wide name index as a fallback for scenes
- * with no shared root. Returns null when nothing matches.
- *
- * Exported for tests and for editor-side parity checks.
+ * The entity named `name`, searched nearest-first from `from`: itself, its subtree,
+ * then each ancestor's subtree, then the world-wide name index. Nearest-wins keeps
+ * two instances of one prefab from wiring into each other.
  */
 export function resolveBindingTarget(world: World, from: Entity, name: string): Entity | null {
     if (!name) return from;
@@ -118,7 +97,6 @@ function nameOf(world: World, entity: Entity): string {
     return world.has(entity, Name) ? (world.get(entity, Name) as NameData).value : '';
 }
 
-/** Depth-first search of `root`'s subtree (root included), skipping one branch. */
 function findInSubtree(world: World, root: Entity, name: string, skip: Entity | null): Entity | null {
     if (root === skip || !world.valid(root)) return null;
     if (nameOf(world, root) === name) return root;
@@ -134,35 +112,30 @@ function findInSubtree(world: World, root: Entity, name: string, skip: Entity | 
 export interface EventBindingHost {
     world: World;
     events: EntityEventQueue;
-    /** The blackboard actions read/write for `entity` (shared with the FSM layer). */
+    /** Shared with the FSM layer. */
     blackboardOf(entity: Entity): Blackboard;
-    /** Deferred structural ops for the action context; null outside a frame. */
+    /** Null outside a frame. */
     commands(): CommandsInstance | null;
-    /** Current frame delta, for actions that care. */
     dt(): number;
-    /** Runtime input, for the leaves that read it. A host with no devices — a
-     *  test, a server — omits it and the leaves read nothing pressed. */
+    /** A host with no devices (a test, a server) omits it and leaves read nothing pressed. */
     input?(): InputState;
 }
 
 export interface EventBindingRuntime {
-    /** Re-subscribe to exactly the set of event types the scene now authors. */
+    /** Re-subscribes to exactly the event types the scene now authors. */
     sync(): void;
-    /** Drop every subscription and the `once` ledger. */
     dispose(): void;
 }
 
 /**
- * Runs authored rows when their event fires. Subscribes ONE global handler per
- * distinct authored event type rather than one per (entity, event): rows can
- * then be edited live — the editor rewrites the component and the next event
- * reads the new data — and bubbling still reaches an ancestor's rows, because a
- * bubbled event dispatches with `currentTarget` set to that ancestor.
+ * Runs authored rows when their event fires. One global handler per authored
+ * event type, not per (entity, event), so rows can be edited live; bubbling still
+ * reaches an ancestor's rows through `currentTarget`.
  */
 export function createEventBindingRuntime(host: EventBindingHost): EventBindingRuntime {
     const { world, events } = host;
     const subscriptions = new Map<string, Unsubscribe>();
-    /** Entity:row pairs already spent, for `once`. */
+    // Entity:row pairs already spent, for `once`.
     const fired = new Set<string>();
 
     const runRow = (self: Entity, row: EventBindingRow): void => {
@@ -219,9 +192,7 @@ export function createEventBindingRuntime(host: EventBindingHost): EventBindingR
     };
 
     return {
-        // Keep the subscribed type set equal to the union of authored types.
-        // Cheap (a set compare over a handful of components) and it makes rows
-        // added at runtime — a spawned prefab, an editor edit — live next frame.
+        // Runs every frame: cheap, and rows added at runtime go live next frame.
         sync(): void {
             const wanted = new Set<string>();
             for (const entity of world.getEntitiesWithComponents([EventBinding])) {
@@ -263,9 +234,8 @@ export class EventBindingPlugin implements Plugin {
         // trigger or game code can emit), so it must not depend on who built first.
         const events = ensureEntityEvents(app);
 
-        // Blackboards are shared with the FSM layer when it is present, so a
-        // `fsm.fire` from a click lands in the very blackboard the entity's
-        // StateMachineAgent reads — the click → state-machine hand-off.
+        // Shared with the FSM layer when present, so a `fsm.fire` from a click
+        // lands in the blackboard the entity's StateMachineAgent reads.
         const localBoards = new Map<Entity, Blackboard>();
         world.onDespawn((e: Entity) => localBoards.delete(e));
 
@@ -312,12 +282,9 @@ export class EventBindingPlugin implements Plugin {
 }
 
 /**
- * Actions that only make sense once events can drive them. Registered with the
- * same idempotent, game-wins policy as the other builtins.
- *
- * `fsm.fire` is the escape hatch that keeps the wire from growing into a
- * language: a click fires a trigger, and the entity's `.esfsm` — the actual
- * visual logic editor — decides what that means.
+ * Actions that only make sense once events can drive them, registered idempotently
+ * with the game's own registrations winning. `fsm.fire` keeps the wire from growing
+ * into a language: a click fires a trigger and the entity's `.esfsm` decides.
  */
 export function ensureEventBindingActions(): void {
     if (!aiRegistry.hasAction('fsm.fire')) {

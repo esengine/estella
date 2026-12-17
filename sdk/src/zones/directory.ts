@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    directory.ts
- * @brief   Which zone servers are up, where to reach them, and how full they
- *          are. Every zone writes its own entry on a heartbeat; anyone reads the
- *          list. An entry not refreshed within its time to live is a zone that
- *          is gone — no process has to say so, which is what a crash cannot.
+ * @brief   Which zone servers are up, where to reach them, and how full they are.
  *
- *          Kept in a {@link PersistStore}, so a store shared between machines
- *          (a database adapter) is a directory shared between them.
+ * Each zone refreshes its own entry on a heartbeat; an entry past its time to
+ * live is a gone zone, so a crash needs nobody to report it.
  */
 import type { PersistStore } from '../persist/store';
 
@@ -16,17 +13,15 @@ import type { PersistStore } from '../persist/store';
 export interface ZoneInfo {
     /** Unique among zones: `'forest'`, `'forest#2'`, `'dungeon-7f3a'`. */
     id: string;
-    /** What a client dials to reach it. */
     address: string;
     /** Free-form grouping: a map name, a line of a map, an instance kind. */
     kind?: string;
-    /** Players it holds now. */
     players: number;
     /** Most players it takes; `pick` skips a full zone. */
     capacity?: number;
     /** Shutting down (`ZoneHost.drain`): up, but taking nobody new. `pick` skips it. */
     draining?: boolean;
-    /** Epoch ms of its last heartbeat. */
+    /** Epoch ms. */
     seenAt: number;
 }
 
@@ -61,15 +56,14 @@ export class ZoneDirectory {
         await this.store_.put<ZoneInfo>(this.prefix_ + zone.id, { ...zone, seenAt: this.now_() });
     }
 
-    /** Take a zone's entry away now, for a clean shutdown. */
+    /** For a clean shutdown. */
     async withdraw(zoneId: string): Promise<void> {
         await this.store_.delete(this.prefix_ + zoneId);
     }
 
     /**
-     * One live zone, or null when it is unknown or has gone quiet. `maxAgeMs`
-     * asks for a tighter bound than the time to live — a zone about to be
-     * trusted with a player should have been heard from very recently.
+     * One live zone, or null. `maxAgeMs` is a tighter bound than the time to
+     * live: a zone about to be trusted with a player should be heard from recently.
      */
     async get(zoneId: string, maxAgeMs = this.ttlMs_): Promise<ZoneInfo | null> {
         const doc = await this.store_.get<ZoneInfo>(this.prefix_ + zoneId);

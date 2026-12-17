@@ -2,20 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    screenProbes.ts
- * @brief   A probe: the light that arrives at a surface point from every direction of its hemisphere (docs/GI_LUMEN_DESIGN.md, 3.4).
+ * @brief   A probe: the light that arrives at a surface point from every direction of its hemisphere (docs/GI_LUMEN_DESIGN.md).
  *
- * @details A probe is an 8 x 8 octahedral map of rays. Each ray is traced through the scene distance field; where it stops, the surface
- *          cache says what that surface gives out (the cache's `lookup`), and where it leaves the field the sky says. The map is then
- *          integrated against any normal: that is what makes one probe serve the pixels around it, whose normals differ a little from
- *          the probe's own.
- *
- *          The rays of a probe are the hemisphere about its normal, but not evenly: a square of the octahedral map covers 1 / r^3 of the
- *          sphere, r being its distance on the octahedron, which is 3 * sqrt(3) times more at the middle of a face (a diagonal) than at a
- *          corner (an axis). Each ray carries that as its weight w_i (`octahedralWeight`, 1 on average), and the diffuse light for a normal
- *          n is `2/N * sum(w_i * L_i * max(n.d_i, 0))` in the engine's units (irradiance over pi, which a diffuse surface multiplies by
- *          albedo). Counted alike, the rays along the axes were heard three times too loud.
- *
- *          This is the CPU reference of the pass the GPU runs per 8 x 8 tile of the picture.
+ * An 8 x 8 octahedral map of rays traced through the scene distance field, answered by the surface cache or the sky, then integrated
+ * against any nearby normal. Octahedral squares cover unequal solid angles, so each ray carries a weight (`octahedralWeight`, 1 on
+ * average) and the diffuse light is `2/N * sum(w_i * L_i * max(n.d_i, 0))`. This is the CPU reference of the GPU pass.
  */
 import type { GlobalSdf } from './globalSdf';
 import type { SurfaceCache } from './surfaceCache';
@@ -27,25 +18,24 @@ export interface ProbeScene {
     cache: SurfaceCache;
     /** Radiance of a ray that leaves the field without hitting anything. */
     sky?: (dir: readonly [number, number, number]) => readonly [number, number, number];
-    /** How far a ray looks. */
     range: number;
-    /** How far off the surface a ray starts: must clear the growth of the distance field. */
+    /** Must clear the growth of the distance field. */
     bias: number;
-    /** How far from a hit point a card pixel may be and still be that surface. */
+    /** How far from a hit point a card pixel may be and still count as that surface. */
     tolerance: number;
 }
 
 export interface Probe {
     position: [number, number, number];
     normal: [number, number, number];
-    /** PROBE_SIZE^2 unit directions (hemisphere about the normal) and the radiance that came along each. */
+    /** PROBE_SIZE^2 unit directions about the normal and the radiance along each. */
     directions: Float32Array;
     radiance: Float32Array;
-    /** How much of the sphere each ray stands for, against the mean (`octahedralWeight`). */
+    /** See `octahedralWeight`. */
     weights: Float32Array;
 }
 
-/** The unit vector an octahedral map holds at (u, v) in [0, 1)^2 (Cigolle et al. 2014). */
+/** (u, v) in [0, 1)^2 (Cigolle et al. 2014). */
 export function octahedralDecode(u: number, v: number): [number, number, number] {
     const x = u * 2 - 1, y = v * 2 - 1;
     let z = 1 - Math.abs(x) - Math.abs(y), px = x, py = y;
@@ -54,7 +44,7 @@ export function octahedralDecode(u: number, v: number): [number, number, number]
     return [px / l, py / l, z / l];
 }
 
-/** The solid angle a ray drawn at (u, v) of the map stands for, over the mean: 1 / (pi r^3), r the point's distance on the octahedron. */
+/** Solid angle over the mean: 1 / (pi r^3), r the point's distance on the octahedron. */
 export function octahedralWeight(u: number, v: number): number {
     const x = u * 2 - 1, y = v * 2 - 1;
     let z = 1 - Math.abs(x) - Math.abs(y), px = x, py = y;
@@ -70,7 +60,7 @@ function hash(a: number, b: number, c: number): number {
     return (h >>> 0) / 4294967296;
 }
 
-/** Traces a probe at a surface point. `frame` varies the jitter inside each octahedral cell so successive frames cover the hemisphere. */
+/** `frame` varies the jitter inside each octahedral cell so successive frames cover the hemisphere. */
 export function tracePoint(scene: ProbeScene, position: readonly [number, number, number], normal: readonly [number, number, number], frame = 0, seed = 0): Probe {
     const n = PROBE_SIZE * PROBE_SIZE, directions = new Float32Array(n * 3), radiance = new Float32Array(n * 3), weights = new Float32Array(n);
     const origin: [number, number, number] = [position[0] + normal[0] * scene.bias, position[1] + normal[1] * scene.bias, position[2] + normal[2] * scene.bias];
@@ -89,10 +79,10 @@ export function tracePoint(scene: ProbeScene, position: readonly [number, number
         let r: readonly [number, number, number] | null;
         if (t === null) {
             r = scene.sky ? scene.sky(d) : [0, 0, 0];
-            // A ray that left the field's window without reaching `range` has not met a surface either; the sky is all it can see.
+            // A ray that left the field's window has not met a surface either.
         } else if (t < 1e-3) {
-            // The ray starts inside the field's body (a pixel in the corner of two walls, whose offset point is in one of them): it sees
-            // nothing of the room, and a lookup from inside a wall would answer with whichever face of it the ray's direction picks.
+            // The ray starts inside a body (a pixel in the corner of two walls): a lookup from inside a wall would answer with
+            // whichever face the ray's direction picks.
             r = [0, 0, 0];
         } else {
             const hit: [number, number, number] = [origin[0] + d[0] * t, origin[1] + d[1] * t, origin[2] + d[2] * t];
@@ -103,7 +93,7 @@ export function tracePoint(scene: ProbeScene, position: readonly [number, number
     return { position: [...position], normal: [...normal], directions, radiance, weights };
 }
 
-/** The light a diffuse surface facing `normal` takes from the probe, in the engine's units (to be multiplied by albedo). */
+/** To be multiplied by albedo. */
 export function probeIrradiance(probe: Probe, normal: readonly [number, number, number]): [number, number, number] {
     const n = PROBE_SIZE * PROBE_SIZE, sum = [0, 0, 0];
     for (let k = 0; k < n; k++) {
@@ -114,10 +104,7 @@ export function probeIrradiance(probe: Probe, normal: readonly [number, number, 
     return [(2 * sum[0]!) / n, (2 * sum[1]!) / n, (2 * sum[2]!) / n];
 }
 
-/**
- * Many bounces by iteration: each round relights the cache with the indirect light the previous round's cache gives, so round k holds
- * the first k bounces. The cache's `light` is handed the probe integral as its indirect term.
- */
+/** Round k relights the cache with the previous round's indirect light, so it holds the first k bounces. */
 export function solveBounces(scene: ProbeScene, lightOptions: Parameters<SurfaceCache['light']>[0], bounces: number): void {
     scene.cache.light({ ...lightOptions, indirect: undefined });
     for (let b = 0; b < bounces; b++) {

@@ -21,15 +21,12 @@ import type { ESEngineModule } from './wasm';
 
 setPlatform(nodeAdapter);
 
-// Register every engine component (COMPONENT_META) so scenes never silently drop
-// a component that exists in the engine but lacks a typed const.
+// Registered up front so a scene never silently drops a component that lacks a typed const.
 ensureBuiltinComponentsRegistered();
 ensureBuiltinAiRegistrations();
 markEngineComponentBaseline();
 
 export * from './core';
-// Installs every optional subsystem on the apps this entry builds; a lean entry
-// does not call it and ships without their code.
 import { installOptionalPlugins } from './runtime/optionalPlugins';
 
 installOptionalPlugins();
@@ -39,9 +36,8 @@ export { createPrefabRootResolver, createStreamedWorldDetector } from './residen
 export { startSocketWorker, type SocketWorker, type SocketWorkerOptions, type WorkerSocketTransport } from './net/socketWorker';
 
 /**
- * Load the engine wasm module from a directory holding the web build
- * artifacts (esengine.js + esengine.wasm) — the emscripten glue runs natively
- * under Node. `dir` is filesystem-relative to the process cwd.
+ * Load the engine wasm module from a directory holding the web build (esengine.js
+ * and esengine.wasm), relative to the process cwd.
  *
  * @beta Pre-1.0: the node/headless entry is young; the loading shape may change.
  */

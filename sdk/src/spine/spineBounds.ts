@@ -2,32 +2,14 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    spineBounds.ts
- * @brief   Three different things that all look like a rectangle.
+ * @brief   Setup, observed and certified skeleton extents; only certified may skip a world pose.
  *
- * @details Skipping a world pose for something off camera is only safe if the
- *          "off camera" was decided without one, and the extent that decides it
- *          has to be one nothing can leave. Three kinds, and only one of them is
- *          allowed to answer that:
- *
- *          SETUP is what the skeleton was authored at. A fact about the data,
- *          and animations reach outside it.
- *
- *          OBSERVED is what a scan saw: every animation, every skin, sampled.
- *          Useful to look at and to propose, and it is not a proof — a mix of
- *          two animations is not the union of their extents, runtime code can
- *          move a bone the export never did, and an extreme between two samples
- *          is simply not seen. It may never authorise a skip.
- *
- *          CERTIFIED is somebody promising that nothing leaves this rectangle.
- *          A contract, not a measurement, which is why its only source is
- *          explicit. A scan can suggest one; accepting it is the promise.
- *
- *          Everything here is in the skeleton's own space. A certificate
- *          belongs to an era, which entities share; where one of them stands is
- *          not part of it.
+ * Setup is what the skeleton was authored at; animations reach outside it.
+ * Observed is a sampled scan: mixes, runtime bone edits and extremes between
+ * samples escape it, so it never authorises a skip. Certified is an explicit
+ * promise that no pose leaves the rectangle. All are in skeleton space.
  */
 
-/** A rectangle in the skeleton's own space. */
 export interface SpineAABB {
     minX: number;
     minY: number;
@@ -43,11 +25,8 @@ export interface SpineScanCoverage {
 }
 
 /**
- * The extent culling is allowed to trust, and how much that is worth.
- *
- * `observed` carries the era it was scanned from and retires with it: what one
- * generation's bytes did is no promise about the next. A certificate is about
- * the asset, so it carries no era at all.
+ * The extent culling may trust, and how far. `observed` carries the era it was
+ * scanned from and retires with it; a certificate is about the asset and carries none.
  */
 export type SpineCullingEnvelope =
     | { kind: 'certified'; bounds: SpineAABB; source: 'explicit' }
@@ -57,7 +36,6 @@ export type SpineCullingEnvelope =
     }
     | { kind: 'unknown' };
 
-/** The narrow slice of a controller a scan needs. */
 export interface SpineBoundsSource {
     createInstance(skeletonHandle: number): number;
     destroyInstance(instanceId: number): void;
@@ -83,16 +61,14 @@ function union(into: SpineAABB, box: { x: number; y: number; width: number; heig
     };
 }
 
-/** What the skeleton was authored at. A fact, never an authority. */
+/** Never an authority over culling. */
 export function setupBounds(source: SpineBoundsSource, skeletonHandle: number): SpineAABB | null {
     return source.skeletonBounds(skeletonHandle);
 }
 
 /**
- * Every animation, at `sampleStep` through its whole duration, in every skin.
- *
- * On its own scratch instance, so the entities using this skeleton keep the
- * pose they were in. The result is `observed`, and stays that whatever it finds.
+ * Sample every animation in every skin at `sampleStep`, on a scratch instance
+ * so the skeleton's entities keep their pose. The result is always `observed`.
  */
 export function scanObservedBounds(
     source: SpineBoundsSource, skeletonHandle: number, era: string,
@@ -136,30 +112,22 @@ export function scanObservedBounds(
 }
 
 /**
- * Somebody promising that no pose of this skeleton leaves `bounds`.
- *
- * The only way to make a certificate, and it takes a rectangle rather than
- * another envelope: an observation cannot be upgraded into a promise by passing
- * it through a function, only by somebody deciding to make one.
+ * Promise that no pose leaves `bounds`. The only way to make a certificate; it
+ * takes a rectangle, not an envelope, so an observation is never silently upgraded.
  */
 export function certifyBounds(bounds: SpineAABB): SpineCullingEnvelope {
     return { kind: 'certified', bounds: { ...bounds }, source: 'explicit' };
 }
 
-/**
- * The envelope as it stands for `era`. An observation of another generation is
- * not one of this one, and comes back unknown rather than being trusted.
- */
+/** The envelope as it stands for `era`: an observation of another generation is unknown. */
 export function envelopeFor(envelope: SpineCullingEnvelope, era: string): SpineCullingEnvelope {
     if (envelope.kind !== 'observed') return envelope;
     return envelope.era === era ? envelope : { kind: 'unknown' };
 }
 
 /**
- * Whether this entity's world pose may be left unresolved when nothing can see
- * it. Two independent proofs, and the absence of either is a no: the runtime
- * saying its constraints carry no state across a pose, and an envelope somebody
- * certified. Anything else materialises, which costs time and cannot be wrong.
+ * Whether a world pose may be left unresolved when nothing can see it. Needs
+ * both proofs: constraints that carry no state across poses, and a certified envelope.
  */
 export function mayDeferWorldPose(
     envelope: SpineCullingEnvelope, requiresContinuousWorldPose: boolean,
@@ -170,11 +138,7 @@ export function mayDeferWorldPose(
 /** A 2D affine transform, row-major `[a, b, c, d, tx, ty]`. */
 export type SpineAffine = readonly [number, number, number, number, number, number];
 
-/**
- * The local rectangle in world space, still conservative: all four corners are
- * transformed and re-bounded, because under rotation the corners of the result
- * are not the transformed corners of the input.
- */
+/** The local rectangle in world space, re-bounded from all four corners so it stays conservative under rotation. */
 export function worldBounds(local: SpineAABB, transform: SpineAffine): SpineAABB {
     const [a, b, c, d, tx, ty] = transform;
     const corners: Array<[number, number]> = [
@@ -193,7 +157,6 @@ export function worldBounds(local: SpineAABB, transform: SpineAffine): SpineAABB
     return out;
 }
 
-/** Whether `outer` contains `inner`, which is what "did not leave it" means. */
 export function contains(outer: SpineAABB, inner: SpineAABB): boolean {
     return inner.minX >= outer.minX && inner.minY >= outer.minY
         && inner.maxX <= outer.maxX && inner.maxY <= outer.maxY;

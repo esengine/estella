@@ -60,24 +60,19 @@ export const RuntimeConfig = {
      */
     terrainPagesOnWorkers: true,
     /**
-     * Whether a heightmap terrain's pages are drawn by the GPU straight into its atlases, where the renderer can: a page is then a
-     * couple of small draws, where it was a millisecond or two of sampling on a worker or the main thread and an upload. Off makes
-     * every page on the CPU, as a ground no shader can read (noise, a provider's, one a world paints) always is.
+     * Whether a heightmap terrain's pages are drawn by the GPU straight into its atlases, where the renderer can. Off makes every
+     * page on the CPU, as a ground no shader can read (noise, a provider's, one a world paints) always is.
      */
     terrainPagesOnGpu: true,
     /**
-     * Resident GPU-texture byte budget (see setTextureBudget). Released-but-
-     * budgeted textures stay resident as an evictable LRU cache, so re-entering
-     * a scene (or streaming an area back in) revives them instead of
-     * re-fetching + re-decoding. 0 turns the cache off (free at refcount 0).
+     * Resident GPU-texture byte budget (see setTextureBudget). Released textures stay as an
+     * evictable LRU cache, so re-entering a scene revives them instead of re-fetching and
+     * re-decoding. 0 turns the cache off.
      */
     textureCacheBudget: 64 * 1024 * 1024,
     /**
-     * Decoded audio-buffer byte budget — the audio mirror of
-     * textureCacheBudget. Released buffers stay as an evictable warm cache
-     * (instantly playable, revived without re-fetch + re-decode) and the
-     * oldest are dropped past this budget. Read live by AudioAPI, so changes
-     * apply without re-init. 0 turns the warm cache off.
+     * Decoded audio-buffer byte budget, the audio mirror of textureCacheBudget. Read live
+     * by AudioAPI, so changes apply without re-init. 0 turns the warm cache off.
      */
     audioCacheBudget: 32 * 1024 * 1024,
     /**
@@ -221,7 +216,7 @@ export function applyBuildRuntimeConfig(
     }
     // Always written: a realm booted again must not keep the wait of the project before it.
     RuntimeConfig.textBitmapSettle = config.textBitmapSettle ?? RUNTIME_BUILD_DEFAULTS.textBitmapSettle;
-    // Written only when off, so absence is on: a realm booted again must not keep a false from before.
+    // Absence is on, and always written: a realm booted again must not keep a false from before.
     RuntimeConfig.multiTouch = config.multiTouch ?? true;
     RuntimeConfig.terrainPagesOnWorkers = config.terrainPagesOnWorkers ?? true;
     RuntimeConfig.terrainPagesOnGpu = config.terrainPagesOnGpu ?? true;
@@ -242,8 +237,7 @@ export function applyBuildRuntimeConfig(
     }
     if (config.textureCacheBudget !== undefined) {
         RuntimeConfig.textureCacheBudget = config.textureCacheBudget;
-        // This runs after app creation, where corePlugin already applied the
-        // default budget — push the configured value through to the pool.
+        // corePlugin already applied the default budget at app creation.
         if (getResourceManager()) setTextureBudget(config.textureCacheBudget);
     }
     if (config.retainedBudget !== undefined) {
@@ -251,7 +245,7 @@ export function applyBuildRuntimeConfig(
         if (getResourceManager()) setRetainedBudget(config.retainedBudget);
     }
     if (config.audioCacheBudget !== undefined) {
-        // AudioAPI reads this live at every budget check — no push needed.
+        // AudioAPI reads this live; no push needed.
         RuntimeConfig.audioCacheBudget = config.audioCacheBudget;
     }
     for (const key of Object.keys(LOADING_DEFAULTS) as (keyof typeof LOADING_DEFAULTS)[]) RuntimeConfig[key] = config[key] ?? LOADING_DEFAULTS[key];

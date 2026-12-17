@@ -5,15 +5,9 @@
  * @brief   The engine's own value vocabulary — maths, comparison, logic, reading
  *          the world — registered as ordinary names.
  *
- * Deliberately not built into the interpreter: an addition node reaches the
- * graph through the same door a project's own `registerValue` does, so there is
- * no privileged set to imitate. Namespaced to stay clear of game names, and a
- * name already present is never overwritten, so game code wins whatever the
- * registration order was.
- *
- * Everything here is `pure`: it answers a question and changes nothing. That is
- * also what keeps it out of the FSM and behaviour-tree palettes, where a name
- * that changes nothing would be a hook that does nothing.
+ * Registered through the same door as a project's `registerValue`. A name already present is never
+ * overwritten, so game code wins whatever the order. Values are `pure`, which also keeps them out of the FSM and
+ * behaviour-tree palettes.
  */
 
 import { aiRegistry, type AiContext } from '../ai/fsm/AiContext';
@@ -46,17 +40,13 @@ function value(
     });
 }
 
-/**
- * Register the engine's built-in graph vocabulary. Idempotent (and safe after an
- * `aiRegistry.clear()`): each name registers only if absent.
- */
+/** Idempotent, and safe after `aiRegistry.clear()`: each name registers only if absent. */
 export function ensureBuiltinScriptNodes(): void {
     value('math.add', [N('a'), N('b')], OUT_N, (_c, p, out) => { out.result = num(p.a) + num(p.b); });
     value('math.subtract', [N('a'), N('b')], OUT_N, (_c, p, out) => { out.result = num(p.a) - num(p.b); });
     value('math.multiply', [N('a'), N('b')], OUT_N, (_c, p, out) => { out.result = num(p.a) * num(p.b); });
     value('math.divide', [N('a'), N('b')], OUT_N, (_c, p, out) => {
-        // Division by zero is an authoring mistake with no right answer; zero at
-        // least keeps the rest of the graph running on a number.
+        // Zero keeps the rest of the graph running on a number.
         const b = num(p.b);
         out.result = b === 0 ? 0 : num(p.a) / b;
     });
@@ -70,8 +60,7 @@ export function ensureBuiltinScriptNodes(): void {
         const t = num(p.t);
         out.result = num(p.a) + (num(p.b) - num(p.a)) * t;
     });
-    // A fresh number per activation of the node reading it — the memo makes one
-    // wire one value, which is the only guarantee a random node can honour.
+    // A fresh number per activation of the node reading it.
     value('math.random', [N('min'), N('max')], OUT_N, (_c, p, out) => {
         const min = num(p.min);
         const max = num(p.max);
@@ -90,9 +79,8 @@ export function ensureBuiltinScriptNodes(): void {
         [{ name: 'a', type: 'string' }, { name: 'b', type: 'string' }], OUT_S,
         (_c, p, out) => { out.result = str(p.a) + str(p.b); });
 
-    // The read half of `property.set`, and the same addressing. Numbers come
-    // back as numbers and everything else as its string, so one node serves
-    // every field; `entity` 0 is the one this graph rides on.
+    // The read half of `property.set`. Non-numbers come back as strings, so one node serves every field;
+    // `entity` 0 is the one this graph rides on.
     value('property.get',
         [
             { name: 'path', type: 'string', tooltip: 'Component.field, e.g. Transform.position.x' },
@@ -106,23 +94,17 @@ export function ensureBuiltinScriptNodes(): void {
             out.value = typeof raw === 'number' ? raw : Number(raw) || 0;
             out.text = str(raw);
         },
-        // Which component it reads is the first segment of the authored path;
-        // with no readable path it admits it cannot say.
+        // The component is the path's first segment; with no readable path it cannot say.
         { opaque: true },
     );
 
     value('entity.self', [], [{ name: 'entity', type: 'entity' }],
         (ctx, _p, out) => { out.entity = ctx.entity as number; });
 
-    // — Input. A leaf that cannot see the keyboard is a leaf no game logic can
-    //   be written in; every authored surface reads the same InputState a
-    //   `defineBehavior` does. —
     value('input.down', [{ name: 'key', type: 'string', tooltip: 'KeyboardEvent.code, e.g. ArrowLeft' }], OUT_B,
         (ctx, p, out) => { out.result = ctx.input.isKeyDown(str(p.key)); }, {});
     value('input.pressed', [{ name: 'key', type: 'string' }], OUT_B,
         (ctx, p, out) => { out.result = ctx.input.isKeyPressed(str(p.key)); }, {});
-    // The 1-D axis a character moves along: two keys, one number, so a graph
-    // spends one node on "left or right" instead of a branch per direction.
     value('input.axis',
         [{ name: 'negative', type: 'string' }, { name: 'positive', type: 'string' }], OUT_N,
         (ctx, p, out) => {
@@ -135,8 +117,6 @@ export function ensureBuiltinScriptNodes(): void {
             out.x = m.x; out.y = m.y;
         }, {});
 
-    // — Other entities. A game is entities acting on each other, and a graph
-    //   that can only reach the one it rides on cannot express that. —
     value('entity.byName', [{ name: 'name', type: 'string' }], [{ name: 'entity', type: 'entity' }],
         (ctx, p, out) => { out.entity = findByName(ctx, str(p.name)) as number; }, { reads: [Name._name] });
 
@@ -151,8 +131,7 @@ export function ensureBuiltinScriptNodes(): void {
         });
     }
 
-    // An effectful name, so it carries an exec pin and sequences like any other
-    // statement — a log line that ran "somewhere in the data" would be useless.
+    // An action, so it carries an exec pin and sequences like a statement.
     if (!aiRegistry.hasAction('debug.log')) {
         aiRegistry.registerAction('debug.log', {
             params: [{ name: 'message', type: 'string' }],
@@ -162,8 +141,7 @@ export function ensureBuiltinScriptNodes(): void {
     }
 }
 
-/** The nearest entity carrying `name`, or 0. The world's own index — the same
- *  answer `findEntityByName` gives every other caller. */
+/** The world's own index, the same answer `findEntityByName` gives, or 0. */
 function findByName(ctx: AiContext, name: string): Entity {
     if (!name) return 0 as Entity;
     return (ctx.world.findEntityByName(name) ?? 0) as Entity;

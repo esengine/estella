@@ -4,18 +4,8 @@
  * @file    listeners.ts
  * @brief   Host event listeners, counted — because nothing else can count them.
  *
- * @details `addEventListener` is write-only: having called it, there is no way
- *          to ask a target what is attached to it. So a plugin that subscribes
- *          to `resize` on install and forgets to detach on cleanup leaks one
- *          listener per Play/Stop, every one of them still firing, and no
- *          instrument in the engine or the browser will say so. It shows up as
- *          "the editor got slow after lunch".
- *
- *          Subscribing through {@link addTrackedListener} makes the total
- *          readable, which is all the resource census needs: the count is
- *          conserved across a Play/Stop round trip, so drift IS the bug report.
- *          The disposer it returns is idempotent, so a cleanup path that runs
- *          twice cannot push the count below what is really attached.
+ * A target cannot list its listeners, so a leaked one per Play/Stop is invisible.
+ * The resource census reads this count: drift across Play/Stop is the leak.
  */
 
 type Target = {
@@ -31,8 +21,8 @@ export function liveDomListeners(): number {
 }
 
 /**
- * `target.addEventListener`, plus the bookkeeping. Returns the detach — call it
- * instead of `removeEventListener` so the count stays honest.
+ * Returns an idempotent detach; call it instead of `removeEventListener` so the
+ * count stays honest.
  */
 export function addTrackedListener<E>(
     target: Target,

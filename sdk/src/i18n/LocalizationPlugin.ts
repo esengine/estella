@@ -54,10 +54,9 @@ export class LocalizationPlugin implements Plugin {
         const tables = this.opts.tables;
         if (tables && tables.length > 0) {
             startupTables.set(loc, [...tables]);
-            // Startup runs after every plugin build, so the Assets resource is
-            // there regardless of install order. Loads are fire-and-forget —
-            // the resolve system re-flows bound text the frame a table lands —
-            // but a failed table is a shipped-content error: log it loud.
+            // Startup runs after every plugin build, so Assets exists. Loads are
+            // fire-and-forget (bound text re-flows when a table lands), but a
+            // failed table is a shipped-content error.
             app.addSystemToSchedule(Schedule.Startup, defineSystem([], () => {
                 if (!app.hasResource(Assets)) {
                     log.error('i18n', `LocalizationPlugin: 'tables' needs the AssetPlugin — ${tables.length} table(s) not loaded`);

@@ -4,16 +4,9 @@
  * @file    dragonbones/DragonBonesManager.ts
  * @brief   Entities, their armature instances, and the skeletons they share.
  *
- * @details ONE class, where Spine has two. Its Manager exists to route an entity
- *          to the backend for ITS Spine version, because five vendored runtimes
- *          ship side by side. DragonBones' format is frozen and there is one
- *          runtime, so that routing layer would have nothing to route — mirroring
- *          the split here would be importing someone else's constraint.
- *
- *          Skeletons are shared and refcounted. Ten entities of the same armature
- *          parse the file once and hold one atlas between them; the last one out
- *          unloads it. An entity given no asset key gets its own, which is the
- *          honest fallback for a caller that cannot say when two are the same.
+ * One class where Spine has a manager and runtimes: DragonBones has one runtime,
+ * so there is no version routing. Skeletons are refcounted per asset key; an
+ * entity with no key gets its own.
  */
 import type { Entity } from '../types';
 import { submitEntityMeshes, type SkeletalMaterialOf, type SkeletalSubmitCore } from '../skeletal/submitMeshes';
@@ -32,9 +25,8 @@ interface EntityInfo {
     layer: number;
     timeScale: number;
     /**
-     * False freezes the pose: the armature stops advancing but is still drawn.
-     * Distinct from {@link DragonBonesManager.setEnabled}, which removes it from
-     * the frame entirely — a paused character is still on screen.
+     * False freezes the pose but still draws it, unlike
+     * {@link DragonBonesManager.setEnabled}, which removes it from the frame.
      */
     playing: boolean;
     /** Set when the skeleton is shared; absent means this entity owns its own. */
@@ -162,18 +154,15 @@ export class DragonBonesManager {
         return this.entities_.has(entity);
     }
 
-    /** The entities that currently have an armature bound — what a per-frame pass
-     *  over "everything DragonBones draws" iterates, without asking the World. */
+    /** The entities that currently have an armature bound. */
     boundEntities(): Iterable<Entity> {
         return this.entities_.keys();
     }
 
     /**
      * A disabled entity keeps its instance but stops advancing and drawing.
-     *
-     * Also driven by `DragonBonesAnimation.enabled` — the plugin carries that field
-     * across on its edges (skeletal/enableSync), so writing the component wins at
-     * the moment it is written and this call holds between such writes.
+     * `DragonBonesAnimation.enabled` also drives this on its edges
+     * (skeletal/enableSync), so this call holds until the component next changes.
      */
     setEnabled(entity: Entity, enabled: boolean): void {
         if (this.disabled_.has(entity) === !enabled) return;
@@ -191,17 +180,14 @@ export class DragonBonesManager {
         if (!info) return;
         const { timeScale, color, ...rest } = props;
         Object.assign(info, rest);
-        // Neither of these is a field to assign: the module owns the clock and the
-        // tint, so it has to be told rather than remembered.
+        // The module owns the clock and the tint, so it is told rather than remembered.
         if (timeScale !== undefined) this.setTimeScale(entity, timeScale);
         if (color) this.setColor(entity, color.r, color.g, color.b, color.a);
     }
 
     /**
-     * Tint the whole armature. Multiplied onto each slot's authored colour, so
-     * opaque white is not "no tint applied" but "the tint that changes nothing" —
-     * which is why clearing the field in the editor restores the original rather
-     * than leaving the last colour stuck.
+     * Tint the whole armature, multiplied onto each slot's authored colour.
+     * Opaque white restores the original colours.
      */
     setColor(entity: Entity, r: number, g: number, b: number, a: number): void {
         const info = this.entities_.get(entity);
@@ -215,7 +201,7 @@ export class DragonBonesManager {
         return info ? this.controller_.play(info.instanceId, animation, loop) : false;
     }
 
-    /** Crossfade in, which is where DragonBones puts what Spine keeps in a table. */
+    /** DragonBones crossfades per play, where Spine keeps a mix table. */
     fadeIn(entity: Entity, animation: string, fadeSeconds: number, loop = true): boolean {
         const info = this.entities_.get(entity);
         return info ? this.controller_.fadeIn(info.instanceId, animation, fadeSeconds, loop) : false;
@@ -257,8 +243,7 @@ export class DragonBonesManager {
     updateAnimations(dt: number, isActive?: (entity: Entity) => boolean): void {
         for (const [entity, info] of this.entities_) {
             if (this.disabled_.has(entity) || (isActive && !isActive(entity))) continue;
-            // Paused armatures fall through to submitMeshes, which still draws the
-            // pose they are holding.
+            // Paused armatures still reach submitMeshes, which draws the held pose.
             if (!info.playing) continue;
             this.controller_.update(info.instanceId, dt);
         }
@@ -268,8 +253,7 @@ export class DragonBonesManager {
     submitMeshes(core: SkeletalSubmitCore, registry: unknown, materialOf?: SkeletalMaterialOf, isActive?: (entity: Entity) => boolean): void {
         for (const [entity, info] of this.entities_) {
             if (this.disabled_.has(entity) || (isActive && !isActive(entity))) continue;
-            // False means the core cannot take geometry at all, so asking again for
-            // the next entity would only repeat the same check.
+            // False means the core cannot take geometry at all.
             const accepted = submitEntityMeshes(core, registry, entity, info, cb =>
                 this.controller_.forEachMeshBatch(info.instanceId, cb), materialOf);
             if (!accepted) return;
@@ -278,7 +262,7 @@ export class DragonBonesManager {
 
     // — Teardown —————————————————————————————————————————————————————————————
 
-    /** Drop every instance and skeleton. Idempotent, so a second call is a no-op. */
+    /** Drop every instance and skeleton. Idempotent. */
     dispose(): void {
         ++this.lifetime_;
         for (const info of this.entities_.values()) {

@@ -4,9 +4,7 @@
  * @file    ScriptGraphAgent.ts
  * @brief   ScriptGraphAgent component + the compiled-graph store.
  *
- * The authorable half: which graph to run (a registered name or a `.esgraph`
- * asset key). Mirrors StateMachineAgent — an entity carries the reference and
- * the plugin does the ticking, so the component stays serializable.
+ * The entity carries the reference and the plugin does the ticking, so the component stays serializable.
  */
 
 import { registeredAssetFields } from '../asset/registeredAssetFields';
@@ -30,10 +28,8 @@ export const ScriptGraphAgent = defineComponent<ScriptGraphAgentData>('ScriptGra
 });
 
 /**
- * Compile against the shared registry, having first put the engine's own verbs
- * in it: the compile happens at asset prepare, which can precede any plugin's
- * build. `signatures` is what the graphs THIS one calls declare — a verb is a
- * process-wide registration, a called graph an asset of the realm.
+ * Installs the engine's own verbs first: the compile happens at asset prepare, which can precede any plugin's
+ * build. `signatures` is what the graphs this one calls declare.
  */
 export function compileAgainstRegistry(
     graph: ScriptGraph,
@@ -44,19 +40,14 @@ export function compileAgainstRegistry(
     const catalog = scriptCatalog(aiRegistry, signatures);
     return compileScriptGraph(graph, {
         ...catalog,
-        // A graph registered in CODE answers for itself, so two of them can call
-        // each other without a loader in the picture.
+        // Graphs registered in code answer for themselves, so two can call each other without a loader.
         graphSignature: (ref) => catalog.graphSignature(ref) ?? storedSignature(ref),
     });
 }
 
-/**
- * Graphs a game registered in CODE, process-wide. A `.esgraph` does not land
- * here — it belongs to the realm that loaded it, which a lookup asks first.
- */
+/** Process-wide. A `.esgraph` does not land here: it belongs to the realm that loaded it, asked first. */
 const graphStore = new Map<string, CompiledScriptGraph>();
 
-/** Register (compile) a graph under `key` — the code half of the registry. */
 export function registerScriptGraph(key: string, graph: ScriptGraph): CompiledScriptGraph {
     const compiled = compileAgainstRegistry(graph);
     graphStore.set(key, compiled);
@@ -67,18 +58,17 @@ export function getScriptGraph(key: string): CompiledScriptGraph | undefined {
     return graphStore.get(key);
 }
 
-/** The signature of a graph registered in code, for one calling it. */
 function storedSignature(ref: string): ScriptGraphSignature | null {
     const compiled = graphStore.get(ref);
     return compiled ? signatureOf(compiled.graph) : null;
 }
 
-/** Every registered graph — what the schedule reads to learn this system's reach. */
+/** What the schedule reads to learn this system's reach. */
 export function allScriptGraphs(): Iterable<CompiledScriptGraph> {
     return graphStore.values();
 }
 
-/** Drop all registered graphs (tests / hot-reload). */
+/** For tests and hot reload. */
 export function clearScriptGraphStore(): void {
     graphStore.clear();
 }

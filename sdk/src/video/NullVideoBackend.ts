@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-// Silent no-op video backend — headless Node and the fallback when a platform
-// has no video capability. textureHandle stays 0; DOM-free.
+/**
+ * @file    NullVideoBackend.ts
+ * @brief   Silent no-op video backend for headless Node and platforms without video; textureHandle stays 0.
+ */
 import type { PlatformVideoBackend, VideoStreamHandle, VideoStreamOptions } from './PlatformVideoBackend';
 
 let nextId_ = 1;

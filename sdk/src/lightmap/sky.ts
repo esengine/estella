@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    sky.ts
- * @brief   The sky a gather sees, as data: a bake that runs on several threads
- *          hands each one the description, and a closure cannot cross.
+ * @brief   The sky a gather sees, as data that can cross to bake threads, unlike a closure.
  */
 
 import type { SkyRadiance } from './reflection';
@@ -17,9 +16,8 @@ export type SkySpec =
     | { kind: 'sh'; irradiance: readonly number[]; yaw: number; tint: readonly [number, number, number] };
 
 /**
- * The radiance along each direction whose cosine-weighted mean over an open
- * hemisphere is the spec's irradiance there: the coefficients unconvolved, so an
- * uncovered floor gathers exactly what the frame would light it with.
+ * Radiance whose cosine-weighted hemisphere mean is the spec's irradiance (the
+ * coefficients unconvolved), so an open floor gathers what the frame lights it with.
  */
 export function skyRadiance(spec: SkySpec): SkyRadiance {
     if (spec.kind === 'flat') {

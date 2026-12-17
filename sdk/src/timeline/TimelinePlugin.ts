@@ -81,8 +81,7 @@ class TimelinePlaybackSystem {
             if (director) setTimelineShot(director, entity, null);
         };
 
-        // The api's play/pause/stop write through to the component flags (the
-        // authoritative channel this system reconciles from — see PlayerFlagChannel).
+        // play/pause/stop write through to the component flags; see PlayerFlagChannel.
         const setFlags = (entity: Entity, playing: boolean, clearFinished: boolean): void => {
             if (!world.has(entity, TimelinePlayer)) return;
             const player = world.get(entity, TimelinePlayer) as TimelinePlayerData;
@@ -106,9 +105,7 @@ class TimelinePlaybackSystem {
             (ref, entity) => appRegistryAsset<PublishedTimeline>(app, 'timeline', ref, entity),
         );
 
-        // Let an animator state play a timeline. Guarded rather than assumed:
-        // the animation plugin is registered before this one in every plugin set,
-        // and a build without it still plays timelines through TimelinePlayer.
+        // Guarded: a build without the animation plugin still plays timelines through TimelinePlayer.
         if (app.hasResource(AnimatorController)) {
             app.getResource(AnimatorController).registerMotionDriver(
                 TIMELINE_MOTION, createTimelineMotionDriver(app.getResource(Timeline), {
@@ -166,12 +163,9 @@ class TimelinePlaybackSystem {
             }
         };
 
-        // The timeline runs entirely in TS: a per-entity clock, the shared evaluator and edge-detected event dispatch;
-        // property writes land via world.set (the editor preview's path). Slow motion a timeline keys (a Time Dilation
-        // track) is a component, so a script can use it too.
+        // Slow motion a timeline keys is a component, so a script can use it too.
         installTimeDilation(app);
-        // Signals reach the entity events too, so a visual script, a state machine or an event binding on the track's
-        // entity (or on the player, where they bubble to) reacts to `timeline:<name>`.
+        // Signals are also sent as `timeline:<name>` entity events on the track's entity, bubbling to the player.
         const entityEvents = ensureEntityEvents(app);
         app.addEvent(TimelineEvent);
         app.addEvent(TimelinePlayback);
@@ -194,9 +188,8 @@ class TimelinePlaybackSystem {
                     const player = world.tryGet(entity, TimelinePlayer);
                     if (!player) continue;
                     current = entity;
-                    // A code registration first, then this app's realm — by the
-                    // ref the component carries, since the slot answers to that
-                    // spelling as well as to the path it resolved to.
+                    // A code registration first, then this app's realm, by the ref the component carries: the slot
+                    // answers to that spelling as well as to the resolved path.
                     const published = player.timeline && tl.playback(player.timeline, entity);
                     if (!published) {
                         if (director) setTimelineShot(director, entity, null);
@@ -303,10 +296,7 @@ export const timelinePlugin = /* @__PURE__ */ new TimelinePlugin();
 /** The entity event a timeline signal (a marker or an event named `name`) is sent as: `timeline:<name>`. */
 export const timelineSignalType = (name: string): string => `timeline:${name}`;
 
-/**
- * What a `timeline:<name>` entity event carries: the signal, the player that crossed it, and (as `other`, the field a
- * visual script's On Event reads) the player again.
- */
+/** The payload of a `timeline:<name>` entity event; `other` repeats the player for a visual script's On Event. */
 export interface TimelineSignalEventData {
     kind: 'event' | 'marker';
     name: string;

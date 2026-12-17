@@ -4,22 +4,9 @@
  * @file    inputRouter.ts
  * @brief   Chain-of-responsibility input routing (editor → UI → game)
  *
- * The platform layer delivers raw events (key, pointer, wheel, touch) into
- * the SDK. Before those events land in the `InputState` that gameplay code
- * polls, they pass through the router's tier-1 (editor) and tier-2 (UI)
- * handlers. Either tier can return `true` from a callback to consume the
- * event; consumed events do not propagate to later tiers. Consumed releases
- * silently clear previously held gameplay state without adding release edges.
- *
- * Tier-3 (game) is implicit — it is the InputState resource itself. Code
- * that calls `state.isKeyDown(...)` / `state.isMouseButtonDown(...)` sees
- * only events that no upstream handler claimed.
- *
- * Chain-of-responsibility (rather than a boolean editor-is-active flag)
- * lets a tool consume only the events it actually cares about: a marquee
- * drag claims mouse-move while pressed but lets wheel scroll through to
- * the viewport camera; a modal dialog consumes Escape but ignores the
- * arrow keys.
+ * The game tier is the InputState resource itself: it sees only events no handler consumed. Consumed releases
+ * clear held gameplay state without release edges. Per-event consumption (rather than an editor-is-active flag)
+ * lets a marquee drag claim pointer moves while the wheel still reaches the viewport camera.
  */
 
 // =============================================================================
@@ -35,11 +22,7 @@ export interface Modifiers {
 
 const NO_MODS: Modifiers = Object.freeze({ shift: false, ctrl: false, alt: false, meta: false });
 
-/**
- * An input handler. All methods are optional; return `true` to consume an
- * event (stops propagation to later tiers and to InputState), `false` /
- * `void` to let it fall through.
- */
+/** Return `true` to consume an event (stops later tiers and InputState); anything else falls through. */
 export interface InputHandler {
     onKeyDown?(code: string, mods: Modifiers): boolean | void;
     onKeyUp?(code: string, mods: Modifiers): boolean | void;
@@ -62,7 +45,7 @@ export class InputRouter {
     private uiHandler_: InputHandler | null = null;
     private mods_: Modifiers = NO_MODS;
 
-    /** Registers the editor-tier handler and returns an unregister thunk. */
+    /** Returns an unregister thunk. */
     setEditorHandler(handler: InputHandler | null): () => void {
         this.editorHandler_ = handler;
         return () => {
@@ -70,7 +53,7 @@ export class InputRouter {
         };
     }
 
-    /** Registers the UI-tier handler and returns an unregister thunk. */
+    /** Returns an unregister thunk. */
     setUIHandler(handler: InputHandler | null): () => void {
         this.uiHandler_ = handler;
         return () => {
@@ -85,8 +68,6 @@ export class InputRouter {
     /** Clear cancelled key chords without delivering input to handlers. */
     resetModifiers(): void { this.mods_ = NO_MODS; }
 
-    // ── Dispatch (called by InputPlugin) ────────────────────────────────
-
     dispatchKeyDown(code: string): boolean {
         this.updateModsFromKey(code, true);
         return (
@@ -99,9 +80,7 @@ export class InputRouter {
         const consumed =
             invokeBool(asHandlerFn(this.editorHandler_?.onKeyUp), this.editorHandler_, code, this.mods_) ||
             invokeBool(asHandlerFn(this.uiHandler_?.onKeyUp), this.uiHandler_, code, this.mods_);
-        // Update mods AFTER dispatch so handlers see the modifier as still-held
-        // on the key-up edge that released it — matches DOM `event.shiftKey`
-        // semantics for keyup events.
+        // After dispatch, so handlers see the modifier still held on its own key-up, as DOM keyup events do.
         this.updateModsFromKey(code, false);
         return consumed;
     }
@@ -162,8 +141,6 @@ export class InputRouter {
         );
     }
 
-    // ── Internal ────────────────────────────────────────────────────────
-
     private updateModsFromKey(code: string, pressed: boolean): void {
         let { shift, ctrl, alt, meta } = this.mods_;
         if (code === 'ShiftLeft' || code === 'ShiftRight') shift = pressed;
@@ -176,19 +153,14 @@ export class InputRouter {
     }
 }
 
-// A module-level singleton parallels the existing `inputPlugin` singleton:
-// editors attach their handler once at startup regardless of how many Apps
-// may exist. Tests that need isolation can construct their own InputRouter.
+// Editors attach their handler once at startup regardless of how many Apps exist.
 export const inputRouter = new InputRouter();
 
 // =============================================================================
 // Helpers
 // =============================================================================
 
-// Invoke a handler callback with the supplied args. Returns true iff the
-// handler explicitly returned `true` (the "I consumed it" signal). A
-// handler that returns undefined / false / throws is treated as not
-// consuming — broken handlers should not stop dispatch.
+// A handler that throws counts as not consuming: a broken handler must not stop dispatch.
 function invokeBool(
     fn: ((...args: unknown[]) => boolean | void) | undefined,
     thisArg: unknown,
@@ -202,11 +174,7 @@ function invokeBool(
     }
 }
 
-// Cast helper — each InputHandler method has its own concrete signature,
-// but from the dispatch loop we treat them uniformly. The type system
-// can't infer this across heterogeneous methods, so we cast at the call
-// site. The cast is safe because the method's own parameters line up
-// with the args we pass.
+// Safe: each call site passes exactly the method's own parameters.
 type HandlerFn = ((...args: unknown[]) => boolean | void) | undefined;
 function asHandlerFn(fn: unknown): HandlerFn {
     return fn as HandlerFn;

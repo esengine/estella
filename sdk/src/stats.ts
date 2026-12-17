@@ -221,9 +221,7 @@ export class StatsPlugin implements Plugin {
 
                 overlay?.update(stats);
             },
-            // It holds the World to count entities, which is not component access
-            // at all: an empty claim is the honest one, and it keeps the overlay
-            // out of every other system's conflict set.
+            // The World only counts entities, which is not component access.
             { name: STATS_COLLECT_SYSTEM_NAME, touches: {} }
         );
 

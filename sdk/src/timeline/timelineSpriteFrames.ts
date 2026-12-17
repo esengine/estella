@@ -44,8 +44,7 @@ export function sampleTimelineSpriteFrames(
     accepts: (entity: Entity) => boolean, layers: readonly SequenceLayer[] = [],
 ): Map<Entity, TimelineSpriteFrame> {
     const samples = new Map<Entity, TimelineSpriteFrame>();
-    // A nested clip can be instanced on many targets. Its timing belongs to the
-    // frame list, while its texture publication still belongs to each layer.
+    // A nested clip can be instanced on many targets: timing belongs to the frame list, textures to each layer.
     const timings = layers.length ? new Map<AnimFramesTrack['frames'], { time: number; frame: number }>() : undefined;
     const sample = (source: TimelineAsset, targetRoot: Entity, localTime: number, layer?: SequenceLayer) => {
         for (const track of source.tracks ?? []) {

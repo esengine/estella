@@ -4,19 +4,8 @@
  * @file    immersive.ts
  * @brief   An immersive VR session on the web: entering it, driving the game's frames from it, and leaving it.
  *
- * @details WebXR gives an immersive session three things the page does not otherwise have: frames of its own (the headset's
- *          rate, and the only frames it shows), a framebuffer of its own (an `XRWebGLLayer`'s, both eyes side by side), and
- *          a pose for each eye every frame. Entering hands all three to the engine: the App's loop is driven by the session's
- *          frames (`App.setFrameSource`), the screen's frames are drawn into the layer (`Renderer.setScreenTarget`), and each
- *          frame's eyes are published for the render system to draw (xrPresentation.ts). Leaving, by the player, by the
- *          headset or by `exitVR`, gives all three back.
- *
- *          The layer is a WebGL one, so VR needs the WebGL2 renderer on the page's own thread: a WebGPU build or a threaded
- *          one has no context here to give the session, and `enterVR` says so instead of presenting nothing.
- *
- *          A frame is shown only if it is drawn inside the session's frame callback. The App draws in the same task as the
- *          callback when its systems answer at once; one that awaits something slower makes that frame late, and it is
- *          counted (`missedFrames`) rather than shown.
+ * The layer is WebGL, so VR needs the WebGL2 renderer on the page's thread. A frame shows only if drawn inside the
+ * session's frame callback; a system that awaits past it makes the frame late, counted in `missedFrames`.
  */
 import type { App } from '../app/app';
 import { Renderer } from '../render/renderer';
@@ -99,9 +88,8 @@ const running = new WeakMap<App, Running>();
 /** What `enterVR` may be told. */
 export interface EnterVROptions {
     /**
-     * Where the session's origin is. `local` (the default) puts it where the head was when the session began, so the
-     * player's eyes start where the game's camera stands. `local-floor` puts it on the floor under them, for a camera placed
-     * on the ground the player stands on.
+     * `local` (default): the head's starting point, so the eyes start at the camera. `local-floor`: the floor under it,
+     * for a camera placed on the ground.
      */
     referenceSpace?: 'local' | 'local-floor';
 }
@@ -236,7 +224,6 @@ export async function exitVR(app: App): Promise<void> {
     }
 }
 
-/** Whether the app presents in a headset now. */
 export function inVR(app: App): boolean {
     return xrPresentation(app) !== null;
 }

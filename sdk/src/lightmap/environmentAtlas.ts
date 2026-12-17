@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    environmentAtlas.ts
- * @brief   A panorama of radiance → what an environment is to the renderer: nine irradiance coefficients and one
- *          prefiltered octahedral reflection atlas (RGBM, mips stacked downward).
+ * @brief   Radiance panorama to nine irradiance coefficients and a prefiltered octahedral RGBM reflection atlas.
  *
- * @details The importer runs this over an `.hdr` once (pipeline/environmentImport) and the sky lights the scene
- *          from it at run time (postprocess/skyEnvironment): one implementation, so a baked sky and a live one
- *          are the same numbers through the same basis.
+ * Shared by the `.hdr` importer and the live sky, so a baked sky and a live one give the same numbers.
  */
 import { shBasis, convolveCosine } from './sh';
 import { panoramaDirection, panoramaUV } from './panorama';
@@ -42,9 +39,8 @@ export function samplePanorama(env: Panorama, dx: number, dy: number, dz: number
     }
 }
 
-/** Octahedral unit square → direction, with +Y at the centre. Values slightly
- *  outside [0,1] stay continuous, which is what makes the atlas' border texels
- *  the neighbours a bilinear tap expects. */
+/** Octahedral unit square to direction, +Y at the centre. Continuous slightly
+ *  outside [0,1], so border texels hold what a bilinear tap expects. */
 export function octDecode(u: number, v: number): [number, number, number] {
     const fx = u * 2 - 1;
     const fz = v * 2 - 1;
@@ -78,9 +74,8 @@ export function octEncode(dx: number, dy: number, dz: number): [number, number] 
 }
 
 /**
- * Project the panorama onto nine RGB coefficients, convolved with the clamped
- * cosine lobe and divided by π — the same nine a probe solve produces, through
- * the same basis, because one expression in the shader reads them both.
+ * Nine RGB coefficients, cosine-convolved and divided by π: the same form a probe
+ * solve produces, since one shader expression reads both.
  */
 export function projectIrradianceSH(env: Panorama): Float32Array {
     const coefficients = new Float32Array(27);
@@ -107,9 +102,8 @@ export function projectIrradianceSH(env: Panorama): Float32Array {
     return coefficients;
 }
 
-/** The atlas' pixel size, and where each mip's face begins in it. Mips stack
- *  downward, every face ringed by one texel so a bilinear tap at the edge of one
- *  never reaches into the next. */
+/** The atlas size and each mip face's origin. Mips stack downward, each face
+ *  ringed by one texel so bilinear taps never reach the next. */
 export function atlasLayout(faceSize: number, mipCount: number): {
     width: number; height: number; offsets: number[];
 } {
@@ -151,10 +145,8 @@ function prefilterTaps(roughness: number, samples: number): Float64Array {
 }
 
 /**
- * GGX-importance-sample the panorama around `N`, the standard prefilter with
- * V = N. That approximation drops the stretched grazing highlight, which is the
- * price every runtime prefilter pays; the split-sum term the shader applies on
- * top is derived under the same assumption, so the two agree.
+ * GGX importance sampling around `N` with V = N. That drops the stretched grazing
+ * highlight, but the shader's split-sum term assumes the same, so the two agree.
  */
 function prefilterDirection(env: Panorama, taps: Float64Array | null,
                             nx: number, ny: number, nz: number,
@@ -198,8 +190,7 @@ function prefilterDirection(env: Panorama, taps: Float64Array | null,
     }
 }
 
-/** RGBM, gamma-2 in the colour channels: an 8-bit encoding whose channels each
- *  interpolate the way the GPU is about to interpolate them. */
+/** RGBM with gamma 2 in the colour channels. */
 export function encodeRgbm(r: number, g: number, b: number, maxRange: number,
                            out: Uint8Array, at: number): void {
     const sr = Math.sqrt(Math.max(0, r) / maxRange);
@@ -231,8 +222,7 @@ export function prefilterOctahedral(env: Panorama, faceSize: number, mipCount: n
     for (let mip = 0; mip < mipCount; mip++) {
         const size = faceSize >> mip;
         const roughness = mipCount > 1 ? mip / (mipCount - 1) : 0;
-        // Fewer texels to fill as the lobe widens, so the sample count can climb
-        // without the cost doing the same.
+        // Smaller mips have fewer texels, so samples can climb at flat cost.
         const samples = mip === 0 ? 1 : Math.min(256, 64 << mip);
         const taps = roughness > 0 ? prefilterTaps(roughness, samples) : null;
         for (let y = -1; y <= size; y++) {

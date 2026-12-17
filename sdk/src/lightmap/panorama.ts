@@ -4,9 +4,8 @@
  * @file    panorama.ts
  * @brief   Where an equirectangular panorama's texels look, seen from inside it.
  *
- * The centre column is +Z and row 0 is +Y; u grows toward -X, the right of a
- * viewer facing +Z, so a panorama reads as its photographer saw it rather than
- * mirrored. sky.esshader draws with the same mapping, written out in GLSL and WGSL.
+ * Centre column +Z, row 0 +Y; u grows toward -X so the panorama is not mirrored.
+ * sky.esshader uses the same mapping.
  */
 
 /** The unit direction texel coordinates (u, v) in [0, 1] look along. */

@@ -4,11 +4,8 @@
  * @file    effectLifetime.ts
  * @brief   A one-shot effect that removes itself: the entity and everything under it go once it has run its course.
  *
- * @details An explosion spawned where a fireball hits plays once, and then its emitters sit empty and its light dark, an
- *          entity per hit for as long as the game runs, unless something removes them. The game knows when it spawned one,
- *          not when it is over; the effect does. Counted in the game's own time from when the entity first runs, so a paused
- *          game or a slowed one keeps it as long as its particles take, and only in a running game: the editor never deletes
- *          an entity of the scene being edited.
+ * Counted in game time from the entity's first run, so pause and slow motion keep it alive, and only in a running
+ * game: the editor never deletes an entity of the scene being edited.
  */
 import { defineComponent, type ComponentDef } from '../ecs/component';
 

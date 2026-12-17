@@ -4,11 +4,7 @@
  * @file    core-render.ts
  * @brief   Rendering + graphics surface.
  *
- * Draw / Material / Geometry / PostProcess / Renderer APIs, render-pipeline
- * composition, render textures, frame capture, filters, graphics primitives,
- * texture parameters, and camera utilities.
- *
- * Re-exported wholesale by `core.ts`.
+ * Re-exported by `core.ts`.
  */
 
 // =============================================================================
@@ -279,12 +275,6 @@ export {
 } from './render/renderer';
 
 /**
- * What the engine drew, from the backend that drew it — so a capture is not the
- * display's opinion of the frame.
- *
- * @beta Pre-1.0: the frame-advance callback may become a schedule hook.
- */
-/**
  * What a WebGPU device has to be created with for the engine to use everything
  * it ships — compressed textures above all.
  *
@@ -308,6 +298,12 @@ export {
     type WebGPUBootResult,
 } from './render/webgpuBoot';
 
+/**
+ * What the engine drew, from the backend that drew it — so a capture is not the
+ * display's opinion of the frame.
+ *
+ * @beta Pre-1.0: the frame-advance callback may become a schedule hook.
+ */
 export {
     captureFramePixels,
     canCaptureFramePixels,

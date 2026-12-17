@@ -4,26 +4,19 @@
  * @file    clip.ts
  * @brief   The geometry a decal IS: the receiving surface, cut to the projector's box.
  *
- * @details A decal is not a sticker floating in front of a wall — it is the wall,
- *          drawn again with the decal's material and won on depth by the bias that
- *          material carries. So what a projector produces is the receiver's own
- *          triangles, clipped to the box and given the box's coordinates as UVs.
- *
- *          Cut and not discarded per pixel: the result is ordinary geometry, which
- *          is the whole reason a decal here needs no pass, no depth read and no
- *          G-buffer, and is lit and shadowed exactly as the surface under it.
+ * A decal is the wall drawn again with the decal's material, winning on depth by
+ * its material's bias: the receiver's own triangles, clipped to the box, with the
+ * box's coordinates as UVs. Being ordinary geometry, it needs no pass, depth read
+ * or G-buffer, and is lit and shadowed exactly as the surface under it.
  */
 
 /** A point in the projector's own space: the unit cube from -0.5 to 0.5. */
 export interface ClipVertex {
-    /** Position, projector-local. */
     p: [number, number, number];
-    /** Normal, projector-local — carried through so the cut geometry lights
-     *  like the surface it was cut from rather than like the box. */
+    /** Carried through so the cut geometry lights like its surface, not like the box. */
     n: [number, number, number];
 }
 
-/** One triangle of a receiver, already in the projector's space. */
 export type ClipTriangle = [ClipVertex, ClipVertex, ClipVertex];
 
 /**
@@ -33,7 +26,6 @@ export type ClipTriangle = [ClipVertex, ClipVertex, ClipVertex];
  */
 export const DEFAULT_FACING_COSINE = 0.2;
 
-/** The six half-spaces of the unit cube, as `axis` and which side keeps. */
 const PLANES: ReadonlyArray<{ axis: 0 | 1 | 2; sign: 1 | -1 }> = [
     { axis: 0, sign: 1 }, { axis: 0, sign: -1 },
     { axis: 1, sign: 1 }, { axis: 1, sign: -1 },
@@ -42,11 +34,9 @@ const PLANES: ReadonlyArray<{ axis: 0 | 1 | 2; sign: 1 | -1 }> = [
 ];
 
 /**
- * How close to a face of the box a vertex may be and still count as on it.
- *
- * A projector placed so its box ENDS at the surface puts every receiver vertex
- * exactly on a face, where the last bit of the transform decides it: a floor at
- * y=0 came out ±6e-16 either side, and half the decal was clipped away.
+ * How close to a face of the box a vertex may be and still count as on it. A box
+ * that ends at the surface puts every receiver vertex on a face, where rounding
+ * in the transform would otherwise clip half the decal away.
  */
 export const CLIP_EPSILON = 1e-5;
 
@@ -63,11 +53,7 @@ function lerpVertex(a: ClipVertex, b: ClipVertex, t: number): ClipVertex {
     };
 }
 
-/**
- * Sutherland-Hodgman against one half-space. A convex polygon stays convex and
- * stays one polygon, which is why the box is clipped plane by plane rather than
- * by a general boolean.
- */
+/** Sutherland-Hodgman against one half-space: a convex polygon stays one convex polygon. */
 function clipToPlane(poly: ClipVertex[], axis: 0 | 1 | 2, sign: 1 | -1): ClipVertex[] {
     if (poly.length === 0) return poly;
     const out: ClipVertex[] = [];
@@ -77,9 +63,8 @@ function clipToPlane(poly: ClipVertex[], axis: 0 | 1 | 2, sign: 1 | -1): ClipVer
         const dc = inside(cur, axis, sign);
         const dn = inside(next, axis, sign);
         if (dc >= 0) out.push(cur);
-        // STRICTLY straddling, both ends off the plane: an end ON it is its own
-        // crossing and is already in `out` (or will be next turn), and adding it
-        // twice is a duplicate the fan turns into a zero-area triangle.
+        // Strictly straddling only: an end on the plane is already in `out`, and
+        // adding it twice makes a zero-area triangle in the fan.
         if ((dc > 0 && dn < 0) || (dc < 0 && dn > 0)) {
             const t = dc / (dc - dn);
             out.push(lerpVertex(cur, next, t));
@@ -88,34 +73,25 @@ function clipToPlane(poly: ClipVertex[], axis: 0 | 1 | 2, sign: 1 | -1): ClipVer
     return out;
 }
 
-/**
- * Twice a triangle's area, in the box's own units. Squared-free and 3D, since a
- * cut polygon is tilted in general.
- */
+/** Twice a triangle's area, in 3D since a cut polygon is tilted in general. */
 function area2(t: ClipTriangle): number {
     const ux = t[1].p[0] - t[0].p[0], uy = t[1].p[1] - t[0].p[1], uz = t[1].p[2] - t[0].p[2];
     const wx = t[2].p[0] - t[0].p[0], wy = t[2].p[1] - t[0].p[1], wz = t[2].p[2] - t[0].p[2];
     return Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
 }
 
-/** Below this a fanned triangle is a sliver the cut invented, not geometry. The
- *  box is one unit across, so this is a trillionth of what a whole decal is. */
+/** Below this a fanned triangle is a sliver the cut invented (the box is one unit across). */
 const AREA_EPSILON = 1e-12;
 
-/** Whether the triangle faces the projector closely enough to take the decal. */
 function faces(tri: ClipTriangle, minCosine: number): boolean {
-    // The average of the corner normals, against the projector's own -Z: a decal
-    // projects ALONG -Z, so a surface it can print on has a normal opposing it.
+    // A decal projects along -Z, so a surface it can print on has a normal opposing it.
     const nz = (tri[0].n[2] + tri[1].n[2] + tri[2].n[2]) / 3;
     return nz >= minCosine;
 }
 
 /**
- * The receiver triangles, cut to the box.
- *
- * Returns triangles in the same projector space, fanned from each clipped
- * polygon. A triangle wholly outside contributes nothing; one wholly inside
- * comes back unchanged, which is the common case for small geometry.
+ * The receiver triangles, cut to the box and fanned from each clipped polygon,
+ * in the same projector space. A triangle wholly inside comes back unchanged.
  */
 export function clipToProjector(
     triangles: readonly ClipTriangle[],
@@ -131,9 +107,7 @@ export function clipToProjector(
         }
         for (let i = 2; i < poly.length; ++i) {
             const fan: ClipTriangle = [poly[0]!, poly[i - 1]!, poly[i]!];
-            // A triangle with no area covers no pixel, and the cut makes them.
-            // Dropped here so a decal's vertex count is what it draws, not what
-            // the cut happened to produce.
+            // Dropped so a decal's vertex count is what it draws.
             if (area2(fan) > AREA_EPSILON) out.push(fan);
         }
     }

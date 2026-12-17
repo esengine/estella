@@ -2,13 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    fetchHost.ts
- * @brief   The web/editor transport: fetch a side module's `<file>.js` glue and
- *          `<file>.wasm` from a base URL (the directory esengine.wasm is served
- *          from) and instantiate it. Used by the editor edit/play realms and the
- *          exported web/desktop game — anywhere the artifacts sit next to the
- *          engine and can be fetched. The glue text is fetched (not bare-imported)
- *          so privileged custom schemes (`estella://`, `game://`) that refuse
- *          cross-origin module imports still work.
+ * @brief   The web/editor transport: fetch a side module's glue and wasm from the
+ *          directory esengine.wasm is served from.
+ *
+ * The glue is fetched as text, not imported, because custom schemes (`estella://`,
+ * `game://`) refuse cross-origin module imports.
  */
 import { createSideModuleHost, instantiateFromGlueText, type SideModuleHost, type SideModuleSource } from './host';
 import { sideModuleDescriptor, type SideModuleDescriptor, type SideModuleId } from './registry';

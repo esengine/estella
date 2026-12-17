@@ -11,11 +11,9 @@ export interface TextureDimensions {
 }
 
 /**
- * The C++ ResourceManager is an embind object reached via
- * `module.getResourceManager()`, not a module itself — it owns no heap or
- * onAbort. Guard its method calls with the main module as the abort authority
- * (proxying the embind instance is safe: methods are invoked with the real
- * instance as `this`, and HEAP/$$ pass straight through).
+ * The ResourceManager is an embind object with no heap or onAbort, so the main
+ * module is its abort authority. Proxying it is safe: methods run with the real
+ * instance as `this`.
  */
 class ResourceManagerBridge extends WasmBridge<CppResourceManager> {
     protected readonly label = 'resourceManager';
@@ -59,17 +57,9 @@ export function requireResourceManager(): CppResourceManager {
 }
 
 /**
- * Set the resident GPU-texture byte budget. When resident bytes exceed this,
- * the C++ ResourcePool evicts least-recently-used unreferenced textures. `0`
- * disables caching — a texture frees the moment its refcount hits zero.
- * Negative / fractional inputs are clamped to a non-negative integer.
- *
- * The engine applies `RuntimeConfig.textureCacheBudget` at startup, so scene
- * switches keep recently-used textures warm by default; call this (or set
- * `textureCacheBudget` in the build config) to size it for your game.
- *
- * This is the single game-facing surface over the C++ budget; there is no
- * parallel TS-side budget to drift from it.
+ * Resident GPU-texture byte budget; above it the pool evicts least recently used
+ * unreferenced textures. `0` frees a texture as soon as its refcount hits zero.
+ * Applied from `RuntimeConfig.textureCacheBudget` at startup.
  */
 export function setTextureBudget(bytes: number): void {
     requireResourceManager().setTextureBudget(Math.max(0, Math.floor(bytes)));
@@ -102,24 +92,15 @@ export interface ResourceStats {
     retainedBytes: number;
 }
 
-/**
- * Snapshot of GPU resource usage from the C++ ResourceManager — the
- * observability side of the texture budget: watch `textureBytes` against
- * `textureBudget` and `textureEvictableCount` to size the warm cache.
- * Returns null when the resource manager isn't initialized (or a test mock
- * doesn't model stats).
- */
+/** GPU resource usage, for sizing the texture budget; null when the resource manager is not initialized. */
 export function getResourceStats(): ResourceStats | null {
     if (!rm_ || typeof rm_.getResourceStats !== 'function') return null;
     return rm_.getResourceStats();
 }
 
 /**
- * Free every evictable cached texture now (memory pressure). Held textures
- * and the budget are untouched; the warm cache refills as textures are
- * released afterwards. The engine calls this on OS memory warnings — call it
- * yourself before a known memory spike (e.g. a huge one-off allocation).
- * Returns the number of textures freed (0 when uninitialized / mocked).
+ * Free every evictable cached texture; held textures and the budget stay. The
+ * engine calls it on OS memory warnings. Returns how many were freed.
  */
 export function trimTextureCache(): number {
     if (!rm_ || typeof rm_.trimTextureCache !== 'function') return 0;

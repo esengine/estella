@@ -35,13 +35,9 @@ export interface SpineEventsData {
 export const SpineEvents = defineResource<SpineEventsData>({ events: [] }, 'SpineEvents');
 
 /**
- * Public runtime spine API. Present once the app has a {@link SpineManager}
- * (a realm with the spine side-module). Read it with `Res(Spine)` to control
- * playback — `setAnimation` / `setSkin` / `setMixDuration` / `getAnimations` / etc.
- */
-/**
- * Spine playback, as `Res(Spine)` hands it over. Reached through the
- * `esengine/spine` entry, since the runtime is a side module a project opts into.
+ * Spine playback, as `Res(Spine)` hands it over; present once the app has a
+ * {@link SpineManager}. Reached through the `esengine/spine` entry, since the
+ * runtime is a side module a project opts into.
  *
  * @beta
  */
@@ -68,12 +64,10 @@ export class SpinePlugin implements Plugin {
     private despawnUnsub_: (() => void) | null = null;
     private offDisconnect_: (() => void) | null = null;
     private releaseSubmit_: (() => void) | null = null;
-    /** Carries SpineAnimation.enabled into the manager (see skeletal/enableSync). */
     private readonly enableMirror_ = new SkeletalEnableMirror(SpineAnimation);
 
-    /** Pass an explicit manager for headless/tests; otherwise the plugin builds
-     *  one in {@link build} from the app's {@link App.sideModules} host (the realm
-     *  decides the transport — fetch / inlined / WeChat). */
+    /** Pass a manager for headless runs and tests; otherwise {@link build} makes
+     *  one from the app's {@link App.sideModules} host. */
     constructor(manager?: SpineManager) {
         this.spineManager_ = manager ?? null;
     }
@@ -97,13 +91,10 @@ export class SpinePlugin implements Plugin {
         }
     }
 
-    // Register the mesh-submit callback exactly once — it reads this.spineManager_
-    // live, so build and a later setSpineManager (a manager swap) share one
-    // callback instead of stacking a second that double-submits every frame.
+    // Registered once and reads this.spineManager_ live, so a manager swap does
+    // not stack a second callback that double-submits.
     private wireSubmit_(app: App): void {
         if (this.releaseSubmit_) return;
-        // Twice a frame: the cameras' skeletons, then a screen Canvas' in the overlay,
-        // where they paint by their place in its tree (skeletal/submitDomains).
         this.releaseSubmit_ = addSkeletalSubmit(app, () => this.spineManager_, (core, registry, include) => {
             this.spineManager_?.submitMeshes(registry, (e: Entity) =>
                 (app.world.tryGet(e, SpineAnimation)?.material as number | undefined) ?? 0, include, core);
@@ -113,8 +104,6 @@ export class SpinePlugin implements Plugin {
     build(app: App): void {
         this.app_ = app;
         const isActive = (e: Entity) => app.world.isEntityActive(e);
-        // The core the mesh batches are submitted through: the wasm module on the
-        // web, the native host's bindings on a device.
         const coreModule = engineApi(app);
 
         if (!this.spineManager_ && app.sideModules && coreModule) {
@@ -143,10 +132,6 @@ export class SpinePlugin implements Plugin {
         });
         this.offDisconnect_ = app.world.onCoreDisconnect(() => this.resetBindings_());
 
-        // Per-frame spine tick: carry SpineAnimation.enabled across into the
-        // manager (see skeletal/enableSync), advance every loaded side-module
-        // backend (one per version), and publish their events. Each backend
-        // advances only its own entities; there is no native runtime to tick.
         const spineUpdateSystem: SystemDef = {
             _id: Symbol('SpineUpdateSystem'),
             _name: 'SpineUpdateSystem',
@@ -169,12 +154,7 @@ export class SpinePlugin implements Plugin {
         }
     }
 
-    /**
-     * Wire the spine manager into the Animator as its Spine driver, so
-     * spine-targeting Animator states drive skeletal animations. Runs after all
-     * plugins build (the AnimatorController resource exists by then if the
-     * AnimationPlugin is installed).
-     */
+    /** Runs after every plugin has built, when AnimatorController exists if installed. */
     finish(app: App): void {
         this.wireAnimatorDriver_(app);
     }
@@ -185,11 +165,8 @@ export class SpinePlugin implements Plugin {
         }
     }
 
-    /**
-     * Drop the world.onDespawn subscription and dispose the spine manager's
-     * native backends. Without this, a re-init left a stale despawn listener
-     * pointing at a dead manager and leaked the wasm-side spine resources.
-     */
+    /** Unsubscribes and disposes the native backends, so a re-init leaves no
+     *  listener on a dead manager and leaks no wasm-side resources. */
     cleanup(): void {
         this.releaseSubmit_?.();
         this.releaseSubmit_ = null;

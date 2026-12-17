@@ -4,13 +4,6 @@
  * @file    wasm.ts
  * @brief   WASM module type definitions
  */
-
-// SPDX-License-Identifier: Apache-2.0
-// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/**
-* @file    wasm.ts
-* @brief   WASM module type definitions
-*/
 import type { Entity } from './types';
 import type { PlatformCanvas } from './platform/types';
 import type { NativeEngineApi } from './ecs/bridge/nativeEngineApi.generated';
@@ -21,15 +14,12 @@ import type { Registry as GeneratedRegistry } from './wasm/wasm.generated';
 // =============================================================================
 
 /**
- * A JS-owned C++ EstellaContext instance. Created
- * via `new module.EstellaContext()`, destroyed via `.delete()` — like Registry.
- * Owns one engine's GPU + logic subsystems; `setActiveContext` selects which one
- * the bindings route through.
+ * A JS-owned C++ EstellaContext: one engine's GPU and logic subsystems, freed with
+ * `.delete()` like Registry. `setActiveContext` selects which one the bindings route through.
  */
 export interface CppEngineContext {
-    /** Initialize GPU subsystems against a WebGL context handle. Returns success. */
     init(webglContextHandle: number): boolean;
-    /** Tear down all subsystems + the WebGL context. */
+    /** Tears down the subsystems and the WebGL context. */
     shutdown(): void;
     isInitialized(): boolean;
     /** Free the underlying C++ instance (embind ownership). */
@@ -39,9 +29,8 @@ export interface CppEngineContext {
 export interface CppRegistry extends GeneratedRegistry {
     delete(): void;
     removeParent(entity: Entity): void;
-    /** Every pool's version in one number, where the core binds it on the
-     *  registry itself. The web module answers the same question as a free
-     *  function; absent on a core built before either existed. */
+    /** Every pool's version in one number, where the core binds it on the registry
+     *  itself; the web module answers it as the free function `registryLayoutEpoch`. */
     layoutEpoch?(): number;
 
     [key: string]: Function | undefined;
@@ -88,32 +77,30 @@ export interface CppResourceManager {
     createTextureEx(width: number, height: number, pixels: number, pixelsLen: number, format: number, flipY: boolean, filterMode: number, wrapMode: number, content: TextureContent): number;
     /**
      * A 2D texture array of `layers` RGBA8 layers, `pixelsLen` bytes back to back; `filterMode` and `wrapMode` are
-     * {@link createTextureEx}'s codes. Absent on an older wasm build.
+     * {@link createTextureEx}'s codes.
      */
     createTextureArray?(width: number, height: number, layers: number, pixels: number, pixelsLen: number, format: number, filterMode: number, wrapMode: number, content: TextureContent): number;
-    /**
-     * Module-free texture upload: take the RGBA bytes directly instead of a wasm
-     * heap pointer. Present ONLY on the native ResourceManager (embedded Dawn, no
-     * wasm heap to marshal into); the wasm embind object does not implement it, so
-     * the upload helpers fall through to the heap path and web stays byte-identical.
-     * `filterMode`/`wrapMode` mirror {@link createTextureEx}'s codes (optional). */
     /** {@link createTextureArray} without a wasm heap: the layers back to back as bytes. Present only on the native ResourceManager. */
     createTextureArrayFromBytes?(width: number, height: number, layers: number, pixels: Uint8Array, format: number, filterMode: number, wrapMode: number, content: TextureContent): number;
+    /**
+     * Texture upload from RGBA bytes instead of a wasm heap pointer. Present only on the native
+     * ResourceManager (no wasm heap there); on web the upload helpers take the heap path.
+     * `filterMode`/`wrapMode` are {@link createTextureEx}'s codes.
+     */
     createTextureFromBytes?(width: number, height: number, pixels: Uint8Array, format: number, flipY: boolean, content: TextureContent, filterMode?: number, wrapMode?: number): number;
     /** Transcode and upload KTX2 natively. A positive `maxEdge` selects a smaller authored base when available.
      *  Passing false for `mipmaps` uploads only the selected level.
      *  `format` is the uploaded GfxCompressedFormat ordinal, negative for decoded RGBA.
-     *  `blockRefused` reports a supported format whose block size did not fit the image.
-     *  Older hosts may omit the format and the reason. */
+     *  `blockRefused` reports a supported format whose block size did not fit the image. */
     createTextureFromKTX2?(bytes: Uint8Array, srgb: boolean, mipmaps?: boolean, maxEdge?: number, content?: TextureContent): {
         handle: number; width: number; height: number;
         format?: number; blockRefused?: boolean;
     } | null;
     /** Whether the ACTIVE backend samples this compressed format (the C++
-     *  `GfxCompressedFormat` ordinal). Absent on an older wasm build. */
+     *  `GfxCompressedFormat` ordinal). */
     supportsCompressedFormat?(format: number): boolean;
     /** Uploads pre-transcoded blocks (level 0 first) as one compressed texture,
-     *  whichever backend is running. Absent on an older wasm build. */
+     *  whichever backend is running. */
     createCompressedTexture?(width: number, height: number, format: number,
                              dataPtr: number, dataLen: number, mipLevels: number,
                              content: TextureContent): number;
@@ -131,7 +118,7 @@ export interface CppResourceManager {
     /**
      * The textures the device is waiting for content for, one
      * `handle|content|path` per line; `content` is the {@link TextureContent}
-     * that refills it. Optional: absent on an older wasm build.
+     * that refills it.
      */
     texturesAwaitingReupload?(): string;
     /** Give up on an owed texture's content: it keeps blank storage. */
@@ -140,16 +127,15 @@ export interface CppResourceManager {
     restoreTextureContent?(handle: number): void;
     /**
      * Move a freshly loaded texture's pixels behind an owed handle; the source
-     * is left empty for its release. Optional: absent on an older wasm build.
+     * is left empty for its release.
      */
     adoptTextureContent?(target: number, source: number): boolean;
     /**
      * Replayable meshes still owed their geometry, as comma-separated handle
      * ids. No path travels with them: the asset layer holds the provenance.
-     * Optional: absent on an older wasm build.
      */
     meshesAwaitingRemat?(): string;
-    /** Every live mesh as `handle:realized`. Optional: absent on an older wasm build. */
+    /** Every live mesh as `handle:realized`. */
     meshRealizations?(): string;
     getTextureGLId(handle: number): number;
     /** Changes when the device receives new texture pixels or sampling parameters. Zero for an unknown handle. */
@@ -165,12 +151,12 @@ export interface CppResourceManager {
     releaseShader(handle: number): void;
     getShaderRefCount(handle: number): number;
     setTextureMetadata(handle: number, left: number, right: number, top: number, bottom: number): void;
-    /** One of @p count corners of the outline a whole-picture sprite of the texture is drawn as; absent on an older core. */
+    /** One of @p count corners of the outline a whole-picture sprite of the texture is drawn as. */
     setTextureOutlinePoint?(handle: number, index: number, count: number, u: number, v: number): void;
     updateTextureSubregion(handle: number, x: number, y: number, width: number, height: number, pixels: number, pixelsLen: number): boolean | void;
     registerTextureWithPath(handle: number, path: string): void;
     setTextureBudget(bytes: number): void;
-    /** Optional: the native core does not wire it. */
+    /** The native core does not wire it. */
     setRetainedBudget?(bytes: number): void;
     acquireTextureByPath(path: string): number;
     invalidateTexturePath(path: string): boolean;
@@ -232,20 +218,18 @@ type TilemapBindings = Pick<NativeEngineApi, Exclude<TilemapCalls, ScopedTilemap
         ? (registry: CppRegistry, ...args: A) => R : never;
 };
 
+/** Optional members are absent on builds (an older wasm, the native core) that do not carry them. */
 export interface ESEngineModule extends TilemapBindings {
     /** Canvas supplied by the host when instantiating the module. */
     readonly canvas?: PlatformCanvas;
     Registry: new () => CppRegistry;
-    /** JS-newable engine context. */
     EstellaContext: new () => CppEngineContext;
     HEAPU8: Uint8Array;
     HEAPU32: Uint32Array;
     HEAPF32: Float32Array;
     /**
-     * The module's own linear memory, which a compiled system module IMPORTS
-     * rather than owning a second (docs/REARCH_AOT.md §6.1) — and only a
-     * `Memory` can be imported, a heap view's `buffer` cannot become one again.
-     * Optional because an artifact built before the link flag carries none.
+     * The module's own linear memory, which a compiled system module imports rather
+     * than owning a second; only a `Memory` can be imported, not a heap view's `buffer`.
      */
     wasmMemory?: WebAssembly.Memory;
 
@@ -303,7 +287,6 @@ export interface ESEngineModule extends TilemapBindings {
     /**
      * Whether the GPU device can still be drawn to: 0 live, 1 lost, 2 recovering,
      * 3 dead. Reports live before a renderer exists — there is nothing to lose yet.
-     * Optional: an older wasm build does not carry it.
      */
     deviceStatus?(): number;
     /** One-line loss report naming backend, GPU, driver and reason; empty while live. */
@@ -349,41 +332,39 @@ export interface ESEngineModule extends TilemapBindings {
     /**
      * Give a mesh its cluster hierarchy: `clusterCount` 48-byte records (first index, index count, ten floats of
      * bounds) and the indices of every level, the mesh's own first. Returns 1, or 0 where the engine refused it and
-     * the mesh stays drawn whole. Optional: absent on an older wasm build, which draws every mesh whole.
+     * the mesh stays drawn whole.
      */
     mesh_setClusters?(meshHandle: number, clustersPtr: number, clusterCount: number,
                       indexPtr: number, indexCount: number): number;
     /**
      * A mesh drawn from `sourceHandle`'s vertices through `indexCount` u32 triangle indices of its own, numbering the
      * source's vertices; it follows the source when that is realized again. Returns its handle (give it back with
-     * mesh_release), or 0 where refused. Optional: an older wasm build has none.
+     * mesh_release), or 0 where refused.
      */
     mesh_createBorrowing?(sourceHandle: number, indexPtr: number, indexCount: number): number;
     /**
      * Give a skinned mesh the chunks it is drawn in: `chunkCount` records of three u32 (first index, index count, bones
-     * named) and every chunk's bones as u16. Returns 1, or 0 where the engine refused them. Optional: an older wasm build
-     * has no chunks, and a mesh past one draw's bones is drawn static there.
+     * named) and every chunk's bones as u16. Returns 1, or 0 where the engine refused them. Without chunks a mesh
+     * past one draw's bones is drawn static.
      */
     mesh_setSkinChunks?(meshHandle: number, chunksPtr: number, chunkCount: number, bonesPtr: number, boneCount: number): number;
     /**
      * The renderer's program-readiness epoch. Advanced whenever programs that
      * WERE ready go cold, so a readiness record carrying an older one is naming
      * programs that may no longer exist and has to be re-derived.
-     * Optional: absent on an older wasm build.
      */
     renderer_programEpoch?(): number;
     /**
      * Which generation of the GPU device is current, advanced by every successful
      * rebuild. Never part of a readiness claim — the guard that says the claim
      * was derived and readied on ONE device.
-     * Optional: absent on an older wasm build.
      */
     renderer_deviceGeneration?(): number;
     /**
      * Ready the mesh programs a prepared cell requires, from its decoded document
      * — no entity of it need exist, which is what preparing means. Eleven words
      * out: claim-valid, four counts, the requirement digest, its epoch, and the
-     * device generation that witnessed it. Optional: absent on an older wasm.
+     * device generation that witnessed it.
      */
     engine_prepareMeshPrograms?(rowsPtr: number, count: number, outPtr: number): void;
     /** Release a mesh and the buffers it owns. */
@@ -398,7 +379,7 @@ export interface ESEngineModule extends TilemapBindings {
                         mipCount: number, maxRange: number, columns: number): number;
     /** Release an environment; its atlas is an ordinary texture and outlives it. */
     environment_release?(environmentHandle: number): void;
-    /** How much of the ground's bounce a face turned from the sun loses under this environment, 0..1. Optional: an older build has none. */
+    /** How much of the ground's bounce a face turned from the sun loses under this environment, 0..1. */
     environment_setGroundShade?(environmentHandle: number, shade: number): void;
     environment_setGroundUp?(environmentHandle: number, x: number, y: number, z: number): void;
     environment_setSky?(environmentHandle: number, skyHandle: number): void;
@@ -421,7 +402,6 @@ export interface ESEngineModule extends TilemapBindings {
                                shPtr: number): number;
     probe_volume_getResolution?(volumeHandle: number, outPtr: number): boolean;
     probe_volume_getBricks?(volumeHandle: number, outPtr: number, maxBricks: number): number;
-    /** Release a probe volume. */
     probe_volume_release?(volumeHandle: number): void;
     /** Nine floats per probe of how much of the sky each sees (a bake with sky occlusion). */
     probe_volume_setSkyVisibility?(volumeHandle: number, visibilityPtr: number): void;
@@ -460,10 +440,6 @@ export interface ESEngineModule extends TilemapBindings {
     ui_setContentSize?(registry: CppRegistry, entity: number, width: number, height: number): void;
 
     /**
-     * Geometry posed by a skeletal runtime (Spine, DragonBones): x,y,u,v,r,g,b,a per
-     * vertex, drawn as `entity`'s, with `materialId` resolved as a Sprite's is.
-     */
-    /**
      * Whether the camera being rendered right now would draw this entity's
      * geometry at the local extent it promises to stay inside. The frame's own
      * frustum and culling mask — a fact, not a permission.
@@ -472,6 +448,10 @@ export interface ESEngineModule extends TilemapBindings {
         registry: CppRegistry, entity: number, layer: number,
         minX: number, minY: number, maxX: number, maxY: number, outVisiblePtr: number): void;
 
+    /**
+     * Geometry posed by a skeletal runtime (Spine, DragonBones): x,y,u,v,r,g,b,a per
+     * vertex, drawn as `entity`'s, with `materialId` resolved as a Sprite's is.
+     */
     renderer_submitSkeletalBatchByEntity?(
         registry: CppRegistry,
         verticesPtr: number, vertexCount: number,
@@ -552,12 +532,9 @@ export interface ESEngineModule extends TilemapBindings {
      */
     meshInstances_set?(registry: CppRegistry, entity: number, dataPtr: number, count: number): void;
 
-    // Material API. Materials are engine-side data: the SDK compiles a shader
-    // here, then pushes the resolved render state (flags pack depthTest bit 0,
-    // depthWrite bit 1, CullMode bits 2-3) and the param values. Reached through
-    // the generated engine surface rather than this interface (see material.ts),
-    // which is what makes them work on a device too; declared here because embind
-    // registers them by hand for the web.
+    // Material API: flags pack depthTest bit 0, depthWrite bit 1, CullMode bits 2-3.
+    // Called through the generated engine surface (material.ts) so they work on a
+    // device too; declared here because embind registers them by hand for the web.
     material_compileEsshader(source: string, featuresCsv: string): number;
     material_define(materialId: number, shaderHandle: number, blendMode: number, flags: number, depthBias: number): void;
     material_setUniform(materialId: number, name: string, arity: number,
@@ -595,7 +572,7 @@ export interface ESEngineModule extends TilemapBindings {
     draw_triangles(positionsPtr: number, vertexCount: number, colorsPtr: number, indicesPtr: number, indexCount: number,
                    r: number, g: number, b: number, a: number,
                    xx: number, xy: number, yx: number, yy: number, tx: number, ty: number): void;
-    /** A shape put on the GPU once; 0 when there is nothing to keep. Absent on an engine built before it. */
+    /** A shape put on the GPU once; 0 when there is nothing to keep. */
     draw_createTriangleMesh?(positionsPtr: number, vertexCount: number, colorsPtr: number, indicesPtr: number, indexCount: number): number;
     draw_destroyTriangleMesh?(id: number): void;
     /** A mesh from draw_createTriangleMesh, moved and tinted on the GPU: one instance record a copy. */
@@ -673,11 +650,10 @@ export interface ESEngineModule extends TilemapBindings {
     postprocess_end(): void;
     postprocess_isInitialized(): boolean;
     postprocess_setBypass(bypass: boolean): void;
-    /** The curve the chain applies on the way out: 0 = none, 1 = ACES filmic.
-     *  Absent on an engine built before the output transform existed. */
+    /** The curve the chain applies on the way out: 0 = none, 1 = ACES filmic. */
     postprocess_setOutputTransform?(transform: number): void;
     postprocess_setViewExposure?(ev: number): void;
-    /** A graded look the last pass applies to the picture as the display shows it. Absent on an engine built before there was one. */
+    /** A graded look the last pass applies to the picture as the display shows it. */
     postprocess_setDisplayLut?(textureHandle: number, amount: number): void;
     postprocess_clearPasses(): void;
     postprocess_setOutputViewport(x: number, y: number, w: number, h: number): void;
@@ -715,19 +691,17 @@ export interface ESEngineModule extends TilemapBindings {
     };
     /** Acknowledge that set: it starts again. */
     transform_takeChanges?(): void;
-    /** Permute component storage to the given entity order — see World.applyEntityOrder.
-     *  Optional: an older core still answers every other renderer entry point. */
+    /** Permute component storage to the given entity order — see World.applyEntityOrder. */
     renderer_setEntityDrawOrder?(registry: CppRegistry, entitiesPtr: number, count: number): void;
     renderer_begin(matrixPtr: number, targetHandle: number, clearFlags: number,
                    r: number, g: number, b: number, a: number,
                    clearX: number, clearY: number, clearW: number, clearH: number): void;
     renderer_flush(): void;
     renderer_end(): void;
-    /** Closes the frame — per FRAME, not per camera. Optional: an older core
-     *  released the surface at every camera's end and answers nothing here. */
+    /** Closes the frame — per FRAME, not per camera. */
     renderer_endFrame?(): void;
-    /** The frame's screen-space overlay. Optional as a set: a core without them
-     *  has no screen pass, and screen UI stays world content. */
+    /** The frame's screen-space overlay. A core without these has no screen pass,
+     *  and screen UI stays world content. */
     renderer_beginScreenOverlay?(projectionPtr: number, vpX: number, vpY: number,
                                  vpW: number, vpH: number): void;
     renderer_submitScreenOverlay?(registry: CppRegistry): void;
@@ -795,13 +769,13 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_getTargetDepthTexture(handle: number): number;
     /**
      * Bytes malloc has handed out and not got back — the exact C++ leak signal
-     * for the resource census. Optional: older engine builds do not carry it.
+     * for the resource census.
      */
     es_getMallocBytes?(): number;
     renderer_getDrawCalls(): number;
-    /** Every draw the GPU was asked for in the last frame, every pass included. Optional: older engine builds do not carry it. */
+    /** Every draw the GPU was asked for in the last frame, every pass included. */
     renderer_getGpuDrawCalls?(): number;
-    /** Hand an entity's Impostor the atlas it draws from (0 takes it away). Optional: older engine builds do not carry it. */
+    /** Hand an entity's Impostor the atlas it draws from (0 takes it away). */
     renderer_setImpostorAtlas?(entity: number, texture: number, frames: number): void;
     /** What size each texture was asked for since the last call, as `handle:side` pairs; texture streaming reads it. */
     renderer_takeTextureWants?(): string;
@@ -809,7 +783,6 @@ export interface ESEngineModule extends TilemapBindings {
      * GPU objects the device has created and not destroyed, for the resource
      * census. Null when no device is initialized — a census must record those
      * counters as ABSENT, since zero would read as "everything was freed".
-     * Optional: older engine builds do not carry it.
      */
     renderer_getLiveObjects?(): GfxLiveObjects | null;
     renderer_getTriangles(): number;
@@ -978,10 +951,10 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_setPreviewOrbit?(yawDegrees: number, pitchDegrees: number): void;
     /** Scene draws the last frame left out because a program they use was still compiling. */
     renderer_getDrawsWaitingForProgram?(): number;
-    /** The project's skin cache: on (1) or off, behaviour (0 inclusive, 1 exclusive), memory in megabytes. */
     renderer_setAsyncComputeEnabled?(enabled: boolean): void;
     renderer_getAsyncComputeEnabled?(): boolean;
     renderer_supportsAsyncCompute?(): boolean;
+    /** The project's skin cache: on (1) or off, behaviour (0 inclusive, 1 exclusive), memory in megabytes. */
     renderer_setSkinCache?(enabled: number, behavior: number, maxMegabytes: number): void;
     /** 0 active, 1 meshes held, 2 bytes held, 3 refused this frame, 4 posed this frame, 5 draws this frame that read a posed copy. */
     renderer_getSkinCacheStat?(which: number): number;
@@ -1002,7 +975,7 @@ export interface ESEngineModule extends TilemapBindings {
                      originX: number, originY: number, originZ: number,
                      dirX: number, dirY: number, dirZ: number): void;
     /** The hit test with a ray per domain: world content answers the first,
-     *  screen UI the second. Optional — an older core has one domain. */
+     *  screen UI the second. */
     uiHitTest_updateDomains?(registry: CppRegistry,
                              worldOriginX: number, worldOriginY: number, worldOriginZ: number,
                              worldDirX: number, worldDirY: number, worldDirZ: number,
@@ -1060,7 +1033,7 @@ export interface ESEngineModule extends TilemapBindings {
     // Pointer-based component access
     getTransformPtr(registry: CppRegistry, entity: number): number;
     getSpritePtr(registry: CppRegistry, entity: number): number;
-    /** Optional fast access; older Web cores retain the component-getter fallback. */
+    /** Without it, callers fall back to the component getter. */
     getUINodePtr?(registry: CppRegistry, entity: number): number;
     getVelocityPtr(registry: CppRegistry, entity: number): number;
     getCameraPtr(registry: CppRegistry, entity: number): number;

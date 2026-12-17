@@ -4,21 +4,10 @@
  * @file    pluginSets.ts
  * @brief   Which plugins make up a runtime, in one place.
  *
- * @details There are three shapes: the web app (everything), a headless one (the
- *          simulation, nothing to be seen) and a native one (everything, over the
- *          native core). They used to keep three separate lists, and a plugin added
- *          to the web stack quietly skipped the other two — which is how a device
- *          ended up running a game's logic but none of its tilemaps, particles,
- *          trails, meshes or post-process volumes.
  *
- *          So the web stack is defined here as simulation + presentation, and every
- *          factory takes the part it wants. `sdk/tests/plugin-sets.test.ts` pins the
- *          three against each other.
- *
- *          Presentation plugins reach the engine through `engineApi(app)`, so they
- *          are core-agnostic: each one runs against the wasm module or the native
- *          host's bindings, and says so when the core it got compiled its subsystem
- *          out. Internal: the factories are the public surface, not the lists.
+ * Web (everything), headless (simulation only) and native (everything, over the native core) all take their part
+ * of simulation + presentation from here, so a plugin added to one cannot skip the others;
+ * `sdk/tests/plugin-sets.test.ts` pins them. Presentation plugins are core-agnostic via `engineApi(app)`.
  */
 import type { Plugin } from './app';
 import { animationPlugin } from '../animation';
@@ -41,15 +30,9 @@ import { servicesPlugin } from '../services';
 import { diagnosticsPlugin } from '../diagnostics';
 
 /**
- * The simulation: timers/lifecycle, gameplay AI, audio (silent on a host with no
- * device), replication, and platform services (ads/share — unavailable on a host
- * with no such surface, and gameplay code gates on `Ads.available` the same way
- * audio degrades). What an authoritative server runs.
- *
- * Diagnostics is FIRST, and that position is the point: it starts listening
- * before anything else builds, so a plugin that fails on the way up is recorded
- * rather than being the one failure the reporter was installed too late to see.
- * It sends nothing anywhere until a game installs a sink.
+ * The simulation, what an authoritative server runs. Audio and services degrade on a host without them.
+ * Diagnostics comes first so a plugin that fails while building is recorded; it sends nothing until a game
+ * installs a sink.
  */
 export const simulationBasePlugins = (): Plugin[] => [
     diagnosticsPlugin,
@@ -65,9 +48,8 @@ export const presentationBasePlugins = (): Plugin[] => [
 ];
 
 /**
- * The order the stack is built in, by plugin name. Build order decides resource
- * insertion and per-schedule system order, and a plugin may arrive from a base
- * set or from `entryPlugins()` — so the order is declared, not positional.
+ * Build order by plugin name. It decides resource insertion and per-schedule system order, and plugins arrive
+ * from base sets and `entryPlugins()`, so it is declared rather than positional.
  */
 export const PLUGIN_BUILD_ORDER: readonly string[] = [
     'Diagnostics', 'timer', 'velocity', 'lifecycle', 'animation', 'skeletalAnimation', 'audio', 'video',
@@ -77,10 +59,7 @@ export const PLUGIN_BUILD_ORDER: readonly string[] = [
     'services',
 ];
 
-/**
- * `plugins`, in {@link PLUGIN_BUILD_ORDER}. A name the order does not mention
- * keeps its place relative to the others, after everything it does.
- */
+/** `plugins` in {@link PLUGIN_BUILD_ORDER}; unlisted names go last, keeping their relative order. */
 export function inBuildOrder(plugins: readonly Plugin[]): Plugin[] {
     const rank = (p: Plugin): number => {
         const i = p.name === undefined ? -1 : PLUGIN_BUILD_ORDER.indexOf(p.name);
@@ -89,11 +68,7 @@ export function inBuildOrder(plugins: readonly Plugin[]): Plugin[] {
     return plugins.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map(({ p }) => p);
 }
 
-/**
- * The full stack, in the order the web factory has always built it (build order
- * decides resource insertion and per-schedule system order, so it is preserved
- * exactly rather than derived by concatenation).
- */
+/** The full web stack, listed explicitly rather than concatenated because build order matters. */
 export const webBasePlugins = (): Plugin[] => [
     diagnosticsPlugin,
     timerPlugin, velocityPlugin, lifecyclePlugin, animationPlugin, audioPlugin, videoPlugin,

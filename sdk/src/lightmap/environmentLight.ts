@@ -4,13 +4,9 @@
  * @file    environmentLight.ts
  * @brief   Which Ambient light is a scene's environment.
  *
- * @details The frame decides this in RenderFrameLights.cpp: the first active Light that is
- *          enabled, has intensity, is Ambient and names an environment the registry
- *          holds. A bake has to take the same light's sky, and an editor has to say
- *          which light that is and why the others lose — three readers of one rule,
- *          so the document-side reading is this one function, beside `bakeLightOf`
- *          which fills defaults the same way. The C++ rule is the authority; this
- *          mirrors it over a scene document, so a change to one is a change to both.
+ * Mirrors RenderFrameLights.cpp over a scene document: the first active, enabled
+ * Ambient Light with intensity whose environment the registry holds. The C++ rule
+ * is the authority; change both together.
  */
 
 import { COMPONENT_META } from './metaAccess';
@@ -54,8 +50,7 @@ function field<T>(authored: Record<string, unknown>, defaults: Record<string, un
 /**
  * Every Ambient light in a scene, in document order.
  *
- * @param exists Whether the project holds the asset a light names. The frame cannot
- *        use an environment it cannot load, and it moves on to the next light.
+ * @param exists Whether the project holds the asset a light names; the frame skips one it cannot load.
  */
 export function sceneAmbientLights(entities: readonly EnvironmentLightEntity[],
                                    exists: (ref: string) => boolean): SceneAmbientLight[] {
@@ -137,7 +132,6 @@ export function carriesEnvironment(light: SceneAmbientLight): boolean {
 
 /**
  * The light whose environment the frame uses, and the lights that name one but lose to it.
- * Nothing is removed from the scene to settle it: a shadowed light is kept, and said so.
  */
 export function sceneEnvironment(lights: readonly SceneAmbientLight[]):
     { effective: SceneAmbientLight | null; shadowed: SceneAmbientLight[] } {

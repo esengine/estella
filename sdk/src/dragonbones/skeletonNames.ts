@@ -4,14 +4,8 @@
  * @file    dragonbones/skeletonNames.ts
  * @brief   The armature and animation names a `_ske.json` declares.
  *
- * @details Read here rather than asked of the module, for the reason the Spine
- *          atlas's page names are (see spine/atlasPages): naming what is in a file
- *          is not posing a skeleton, and making an inspector dropdown wait on a
- *          wasm instantiation buys nothing.
- *
- *          A `.dbbin` is binary and yields nothing — which is not an error. Every
- *          reader of this is expected to work without it, and the editor's field
- *          simply stays free text.
+ * Read from the JSON so an inspector dropdown need not wait on a wasm module.
+ * A binary `.dbbin` yields no names; callers then fall back to free text.
  */
 
 export interface DragonBonesArmatureNames {
@@ -29,11 +23,7 @@ const nameOf = (v: unknown): string | null =>
         ? (v as { name: string }).name
         : null;
 
-/**
- * Armatures and their animations, in file order. Anything unreadable — binary
- * data, a truncated download, a file that is simply not this format — is no names
- * rather than a throw: a caller asking what is inside can always be told nothing.
- */
+/** Armatures and their animations, in file order. Anything unreadable yields no names, never a throw. */
 export function parseDragonBonesNames(source: string | object): DragonBonesArmatureNames[] {
     let doc: unknown = source;
     if (typeof source === 'string') {

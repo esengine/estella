@@ -4,12 +4,10 @@
  * @file    skeletal/submitDomains.ts
  * @brief   Where a skeletal runtime submits its posed meshes: the cameras, and the screen overlay.
  *
- * @details A skeleton under a screen-space Canvas is UI: the screen overlay draws it, in
- *          its place in the Canvas' tree, and no camera does (the core partitions the two
- *          collects the same way — RenderFrame::submitSkeletalBatch). So each runtime
- *          submits twice a frame, each time only what that pass owns: the cameras get the
- *          world's skeletons, the overlay the screen's. Asking first keeps a skeleton from
- *          being posed into the heap for a pass that would drop it.
+ *
+ * A skeleton under a screen-space Canvas is UI: the overlay draws it and no camera
+ * does (as RenderFrame::submitSkeletalBatch partitions). Each pass submits only what
+ * it owns, so no skeleton is posed for a pass that would drop it.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';

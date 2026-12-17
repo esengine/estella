@@ -4,16 +4,13 @@
  * @file    field.ts
  * @brief   The ground as a volume: a signed distance at every point of a grid, cut into chunks, that can be carved and filled.
  *
- * @details Below zero is solid. A height field has one answer per column, so it cannot hold a cave or an overhang; this has one per point.
- *          A chunk keeps its own copy of a margin one sample wide round it, so that it can be meshed alone and two chunks still agree where
- *          they meet. Only what was edited has to be kept: the rest is the source's answer, made again when it is next needed, which is what
- *          lets a world without end cost what the player changed in it. Distances are stored in a byte, clamped to a few cells: a
- *          surface needs to know its distance only close by.
+ * Below zero is solid. A chunk keeps a copy of a one-sample margin round it, so it can be meshed alone and neighbours still agree.
+ * Only edits are kept; the rest is the source's answer, remade when needed, so an endless world costs what the player changed.
+ * Distances are a byte, clamped to a few cells: a surface needs its distance only close by.
  */
 
 import { lerp } from '../math/scalar';
 
-/** How many layers of material a volume has. */
 export const VOXEL_MATERIALS = 4;
 
 /** How many cells a stored distance reaches. */
@@ -21,19 +18,19 @@ const RANGE_CELLS = 4;
 
 /** What a place in the volume is. @experimental */
 export interface VoxelSample {
-    /** How far to the surface, in world units: below zero is solid. Near the surface it should be about true; far from it, only the sign counts. */
+    /** In world units, below zero solid. Near the surface it should be about true; far from it, only the sign counts. */
     distance: number;
-    /** Which of the volume's materials it is, 0 to 3. */
+    /** 0 to 3. */
     material: number;
 }
 
-/** Says what is at a place, relative to the volume's entity, into `out`. The same place must always get the same answer. @experimental */
+/** Relative to the volume's entity. The same place must always get the same answer. @experimental */
 export type VoxelSource = (x: number, y: number, z: number, out: VoxelSample) => void;
 
 /** @experimental */
 export interface VoxelPoint { x: number; y: number; z: number }
 
-/** A shape to carve with or fill by, in the coordinates of the field. @experimental */
+/** In the coordinates of the field. @experimental */
 export type VoxelShape =
     | { kind: 'sphere'; center: VoxelPoint; radius: number }
     | { kind: 'box'; center: VoxelPoint; halfExtents: VoxelPoint }
@@ -44,21 +41,20 @@ export type VoxelOp = 'subtract' | 'add' | 'paint';
 
 /** @experimental */
 export interface VoxelEditOptions {
-    /** What `add` fills with and `paint` paints. Defaults to 0. */
+    /** Used by `add` and `paint`. Defaults to 0. */
     material?: number;
-    /** How far the shape's edge melts into what it meets, in world units. 0 keeps it sharp. */
+    /** In world units. 0 keeps the edge sharp. */
     smooth?: number;
-    /** Materials this edit cannot change, by a function of the material: stone a pick cannot break. */
+    /** Materials this edit cannot change, such as stone a pick cannot break. */
     keep?: (material: number) => boolean;
 }
 
 /** What an edit did. @experimental */
 export interface VoxelEditResult {
-    /** The volume taken out of each material, in cubic world units: what a miner carries away. */
+    /** Per material, in cubic world units: what a miner carries away. */
     removed: number[];
-    /** The volume added, in cubic world units. */
+    /** In cubic world units. */
     added: number;
-    /** How many chunks changed. */
     chunks: number;
 }
 
@@ -70,12 +66,12 @@ export interface VoxelHit {
     material: number;
 }
 
-/** A volume's changes, as a save stores them, chunk by chunk. Plain JSON. @experimental */
+/** Plain JSON. @experimental */
 export interface VoxelFieldData {
     version: 1;
     cellSize: number;
     chunkCells: number;
-    /** By `cx,cy,cz`: its distances and materials, run-length coded, in base64. */
+    /** By `cx,cy,cz`: distances and materials, run-length coded, in base64. */
     chunks: Record<string, string>;
 }
 
@@ -85,7 +81,7 @@ export interface VoxelFieldOptions {
     minY: number;
     maxY: number;
     source: VoxelSource;
-    /** How many chunks nothing edited are held once read, so a ray or a dig does not ask the source again. Defaults to 64. */
+    /** Unedited chunks held once read, so a ray or a dig does not ask the source again. Defaults to 64. */
     cached?: number;
 }
 
@@ -98,7 +94,7 @@ export interface VoxelChunk {
     distances: Int8Array | null;
     materials: Uint8Array | null;
     edited: boolean;
-    /** Whether any sample is solid and any is not. Known once it has been read. */
+    /** Whether the surface passes through. Known once read. */
     surfaced: boolean;
     revision: number;
     savedRevision: number;
@@ -168,7 +164,7 @@ function fromBase64(text: string): Uint8Array | null {
     return out;
 }
 
-/** Runs of (count 1..255, byte). Below ground and in the air a chunk is long runs, and a save is mostly these. */
+/** Runs of (count 1..255, byte). Below ground and in the air a chunk is long runs. */
 function runLength(input: Uint8Array, out: number[]): void {
     for (let i = 0; i < input.length;) {
         let run = 1;
@@ -220,7 +216,7 @@ export class VoxelField {
         this.cached_ = options.cached ?? 64;
     }
 
-    /** The chunk, holding its samples. Asks the source when nothing holds them. */
+    /** Asks the source when nothing holds the samples. */
     chunk(cx: number, cy: number, cz: number): VoxelChunk {
         const key = chunkKey(cx, cy, cz);
         let chunk = this.chunks_.get(key);
@@ -260,7 +256,7 @@ export class VoxelField {
         chunk.surfaced = solid > 0 && solid < i;
     }
 
-    /** Lets go of what the source can make again, oldest first, past the number to hold. What `keep` names stays and is not counted: asking the source again is what a dig must not wait on. */
+    /** Oldest first. What `keep` names stays and is not counted: a dig must not wait on asking the source again. */
     trim(keep?: (chunk: VoxelChunk) => boolean): void {
         const free = [...this.chunks_.values()].filter((c) => !c.edited && c.distances && !keep?.(c));
         if (free.length <= this.cached_) return;
@@ -270,14 +266,13 @@ export class VoxelField {
         }
     }
 
-    /** The chunks changed since this was last asked. */
     takeDirty(): VoxelChunk[] {
         const out = [...this.dirty_];
         this.dirty_.clear();
         return out;
     }
 
-    /** Carves, fills or paints with a shape. Everything it reaches, the margins of the chunks round it included, changes together. */
+    /** Everything the shape reaches, neighbouring chunks' margins included, changes together. */
     apply(shape: VoxelShape, op: VoxelOp, options: VoxelEditOptions = {}): VoxelEditResult {
         const cell = this.cellSize, n = this.chunkCells, s = this.side;
         const k = Math.max(options.smooth ?? 0, 0);
@@ -358,7 +353,7 @@ export class VoxelField {
         return chunk.distances![(gx - cx * n + 1) + (gy - cy * n + 1) * s + (gz - cz * n + 1) * s * s]! * (this.range_ / 127);
     }
 
-    /** The signed distance at a place, read between the samples. */
+    /** Interpolated between the samples. */
     distanceAt(x: number, y: number, z: number): number {
         const cell = this.cellSize;
         const fx = x / cell, fy = y / cell, fz = z / cell;
@@ -383,7 +378,7 @@ export class VoxelField {
         return lerp(lerp(row(0, 0), row(1, 0), ty), lerp(row(0, 1), row(1, 1), ty), tz);
     }
 
-    /** The material of the deepest solid sample round a place, or -1 where all round it is air. */
+    /** The deepest solid sample round a place, or -1 where all round it is air. */
     materialAt(x: number, y: number, z: number): number {
         const cell = this.cellSize, n = this.chunkCells, s = this.side;
         const gx = Math.floor(x / cell), gy = Math.floor(y / cell), gz = Math.floor(z / cell);
@@ -400,7 +395,7 @@ export class VoxelField {
         return best;
     }
 
-    /** Where a ray first meets something solid, up to and including the finite, non-negative `maxDistance`. Direction need not be unit length. */
+    /** Up to and including the finite, non-negative `maxDistance`. Direction need not be unit length. */
     raycast(origin: VoxelPoint, direction: VoxelPoint, maxDistance: number): VoxelHit | null {
         if (!Number.isFinite(maxDistance) || maxDistance < 0
             || !Number.isFinite(origin.x) || !Number.isFinite(origin.y) || !Number.isFinite(origin.z)) return null;
@@ -444,7 +439,7 @@ export class VoxelField {
         return { point: { x, y, z }, normal: { x: nx / len, y: ny / len, z: nz / len }, distance: t, material: Math.max(0, material) };
     }
 
-    /** What the save holds: every chunk edited, or only those changed since the last call that asked for `changedOnly`. */
+    /** With `changedOnly`, only chunks changed since the last such call. */
     serialize(changedOnly = false): VoxelFieldData {
         const chunks: Record<string, string> = {};
         for (const chunk of this.chunks_.values()) {
@@ -459,8 +454,8 @@ export class VoxelField {
     }
 
     /**
-     * Puts saved chunks back over the volume. With `merge` those not named stay as they are; otherwise they go back to the source. A save cut from another grid cannot
-     * be read and changes nothing: false. A chunk that cannot be read is left as it was, and named in `skipped`.
+     * With `merge` chunks not named stay; otherwise they go back to the source. A save cut from another grid changes nothing and
+     * returns false. A chunk that cannot be read is left as it was and named in `skipped`.
      */
     restore(data: VoxelFieldData, merge = false, skipped?: string[]): boolean {
         if (data?.version !== 1 || data.cellSize !== this.cellSize || data.chunkCells !== this.chunkCells) return false;

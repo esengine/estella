@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineController.ts
- * @brief   Spine animation control for the modular Spine WASM module
+ * @brief   Typed calls into one Spine side module, guarded against aborts.
  */
 
 import type { Vec2 } from '../types';
@@ -55,10 +55,8 @@ export class SpineModuleController {
 
     constructor(raw: SpineWasmModule, api: SpineWrappedAPI) {
         this.raw_ = raw;
-        // Guard the API call surface; the raw side module is the abort authority
-        // (it owns onAbort + the heap). Every `this.api_.*` call below is now
-        // abort-safe with no per-call change; `this.raw_` stays raw for the heap
-        // reads and withScratch allocations that must run even after an abort.
+        // Every `this.api_` call is abort-guarded; `this.raw_` stays raw for heap
+        // reads and scratch allocations that must still run after an abort.
         this.bridge_.connect(api, raw);
         this.api_ = this.bridge_.module;
     }
@@ -117,10 +115,7 @@ export class SpineModuleController {
 
     destroyInstance(instanceId: number): void {
         this.api_.destroyInstance(instanceId);
-        // Listeners are keyed by ENTITY, not instanceId — the entity-removal path
-        // clears them via removeAllListeners(entity). Deleting by instanceId here
-        // was a no-op at best and could evict a different entity's listeners when
-        // an instanceId happened to equal an entity id.
+        // Listeners are keyed by entity, not instance id; entity removal clears them.
     }
 
     // =========================================================================
@@ -128,11 +123,8 @@ export class SpineModuleController {
     // =========================================================================
 
     /**
-     * Back to where the skeleton's data says it starts, every track cleared.
-     *
-     * The one state a replay is reproducible from: `play` resets nothing, so a
-     * bone the next animation does not key keeps whatever the last pose left it
-     * at, and seeking twice to one time gives two poses.
+     * Reset to the setup pose with every track cleared: the only state a replay
+     * is reproducible from, since `play` resets nothing.
      */
     setToSetupPose(instanceId: number): void {
         this.api_.setToSetupPose(instanceId);
@@ -201,9 +193,8 @@ export class SpineModuleController {
     }
 
     /**
-     * The skeleton as a tree in the pose the instance is in: each bone's name, parent
-     * (-1 for a root), where it starts, the way it points in degrees and how long it is,
-     * in skeleton space. Null from a module built before the call existed. @experimental
+     * The bones in the instance's current pose, in skeleton space; parent -1 is a
+     * root. Null from a module built before the call existed. @experimental
      */
     getBoneTree(instanceId: number): SkeletalBone[] | null {
         const api = this.api_;
@@ -232,11 +223,8 @@ export class SpineModuleController {
     }
 
     /**
-     * What this instance's clipping costs the engine in the pose it is in, as
-     * work rather than time: a coefficient measured on one machine and compiler
-     * stops being true, and the three quantities below do not.
-     *
-     * `null` where the runtime cannot answer — 2.1 and 4.3 have no counted walk.
+     * What clipping costs in the current pose, counted as work rather than timed,
+     * so it holds across machines. Null for runtimes without a counted walk (2.1, 4.3).
      */
     clipBudget(instanceId: number): SpineClipBudget | null {
         return withMalloc(this.raw_, 11 * 4, (ptr) => {
@@ -265,13 +253,12 @@ export class SpineModuleController {
         });
     }
 
-    /** The animation clock onto the bones' LOCAL transforms — see spineBounds
-     *  and the runtime's ensurePose for why this is not the whole pose. */
+    /** Advance and apply onto the bones' local transforms only; world transforms
+     *  come from materializeWorldPose. */
     advanceAndApply(instanceId: number, dt: number): void {
         this.api_.advanceAndApply(instanceId, dt);
     }
 
-    /** The world transforms the local pose implies. */
     materializeWorldPose(instanceId: number, dt: number): void {
         this.api_.materializeWorldPose(instanceId, dt);
     }
@@ -286,8 +273,8 @@ export class SpineModuleController {
         return !!this.api_.requiresContinuousWorldPose(skeletonHandle);
     }
 
-    /** What the skeleton was AUTHORED at, in its own space — no instance, no
-     *  pose, and never an authority over culling. See spineBounds. */
+    /** The skeleton's authored bounds in its own space; never an authority over
+     *  culling. See spineBounds. */
     skeletonBounds(skeletonHandle: number): SpineAABB | null {
         return withMalloc(this.raw_, 16, (ptr) => {
             if (!this.api_.getSkeletonBounds(skeletonHandle, ptr, ptr + 4, ptr + 8, ptr + 12)) return null;
@@ -319,13 +306,7 @@ export class SpineModuleController {
 
     /**
      * Iterate this instance's mesh batches. The views point into wasm scratch and
-     * are valid only for the duration of each call, so a consumer copies straight
-     * into its own heap and nothing allocates a typed array per batch per frame.
-     *
-     * The walk itself is shared with every other skeletal module (see
-     * skeletal/meshBatches) — the four readback entry points are packed the same
-     * way on the C++ side, so reading them differently per runtime would be two
-     * copies of one contract.
+     * are valid only during each callback, so consumers copy straight out.
      */
     forEachMeshBatch(instanceId: number, cb: MeshBatchVisitor, probe?: SkeletalProbe): void {
         forEachMeshBatch(this.raw_, this.api_, instanceId, cb, probe);
@@ -371,9 +352,8 @@ export class SpineModuleController {
         return !!this.api_.setSlotColor(instanceId, slotName, r, g, b, a);
     }
 
-    /** Whole-skeleton tint, multiplied into every vertex — backs SpineAnimation.color.
-     *  Optional-chained: a spine wasm without this export (a realm still on an older
-     *  module — the SDK can lead the wasm) degrades to a no-op instead of crashing. */
+    /** Whole-skeleton tint behind SpineAnimation.color. A no-op on an older module
+     *  without the export, since the SDK can lead the wasm. */
     setSkeletonColor(instanceId: number, r: number, g: number, b: number, a: number): boolean {
         return !!this.api_.setSkeletonColor?.(instanceId, r, g, b, a);
     }
@@ -456,9 +436,4 @@ export class SpineModuleController {
         return !!this.api_.setPathConstraintMix(instanceId, name,
             mix.position, mix.spacing, mix.mixRotate, mix.mixX, mix.mixY);
     }
-
-    // =========================================================================
-    // Listeners
-    // =========================================================================
-
 }

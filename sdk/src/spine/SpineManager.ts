@@ -20,10 +20,9 @@ import type { SpineVersion } from '../sideModules/registry';
 export type { SpineVersion };
 
 /**
- * Which runtime reads a given skeleton's version string, newest prefix first. A
- * release Estella vendors no runtime for maps onto the one that reads its format:
- * 3.7 and older data loads on the 3.8 runtime. Anything unmatched is a version we
- * cannot honestly claim to play, so detection fails rather than guessing.
+ * Which runtime reads a skeleton's version string, newest prefix first. 3.7 and
+ * older load on the 3.8 runtime; anything unmatched fails detection rather than
+ * guessing.
  */
 const VERSION_PREFIXES: ReadonlyArray<readonly [string, SpineVersion]> = [
     ['4.3', '4.3'],
@@ -49,9 +48,8 @@ export class SpineManager {
     private lifetime_ = 0;
     /** @internal Identifies pending work belonging to the current set of runtimes. */
     get bindingLifetime(): number { return this.lifetime_; }
-    /** Which runtime poses each entity. The authority for that is HERE: a
-     *  runtime can only see its own entities, so one handed an entity another is
-     *  posing cannot retire the binding it replaces. */
+    /** Which runtime poses each entity. Kept here because a runtime only sees its
+     *  own entities and cannot retire a binding held by another. */
     private bindings_: Map<Entity, SpineRuntime> = new Map();
     private readonly disabledEntities_ = new Set<Entity>();
     private bindingRevision_ = 0;
@@ -61,7 +59,6 @@ export class SpineManager {
     private observing_ = false;
 
     constructor(
-        /** Whichever engine core is present (see ecs/engineApi.ts). */
         coreModule: NonNullable<EngineApi>,
         moduleFactories: Map<SpineVersion, SpineModuleFactory>,
     ) {
@@ -82,8 +79,7 @@ export class SpineManager {
 
     async loadEntity(
         entity: Entity,
-        /** The prepared era and the right to keep it alive — indivisible, so a
-         *  runtime can never be given one generation's id with another's claim. */
+        /** The era and its claim travel together, so an id never meets another generation's claim. */
         era: SpineEraBinding,
         _registry: CppRegistry,
     ): Promise<SpineVersion | null> {
@@ -94,9 +90,7 @@ export class SpineManager {
 
         if (!version) return null;
 
-        // Every version loads into its per-version side-module backend; there is
-        // no native runtime fallback. A missing factory for `version` fails the
-        // load (logged below) — spine is strictly pay-for-use.
+        // No native fallback: a version without a side-module factory fails the load.
         const request = Symbol();
         this.pendingBindings_.set(entity, request);
         const runtime = await this.ensureRuntime(version);
@@ -110,14 +104,12 @@ export class SpineManager {
         const previous = this.bindings_.get(entity);
         const ok = runtime.loadEntity(entity, era);
         if (!ok) {
-            // Commit after success all the way up: the entity keeps the binding
-            // it had, in whichever runtime that was.
+            // The entity keeps the binding it had.
             log.error('spine', `Failed to load entity ${entity} into the ${version} runtime`);
             return null;
         }
-        // A move BETWEEN runtimes: the one it went to removed nothing, because
-        // it never had this entity. Left behind, the old instance is posed and
-        // submitted every frame and no despawn ever reaches it.
+        // On a move between runtimes the new one removed nothing; the old
+        // instance would otherwise keep posing with no despawn reaching it.
         if (previous && previous !== runtime) previous.removeEntity(entity);
         this.bindings_.set(entity, runtime);
         ++this.bindingRevision_;
@@ -139,8 +131,7 @@ export class SpineManager {
         }
     }
 
-    /** The entities that currently have a skeleton bound — what a per-frame pass
-     *  over "everything spine draws" iterates, without asking the World. */
+    /** Entities with a skeleton bound, for per-frame passes that skip the World query. */
     boundEntities(): Iterable<Entity> {
         return this.bindings_.keys();
     }
@@ -152,11 +143,7 @@ export class SpineManager {
         this.disabledEntities_.delete(entity);
     }
 
-    /**
-     * Tear down every loaded runtime, freeing the native skeletons / atlases
-     * each holds. Idempotent — clearing the maps makes a second call a no-op.
-     * The ONE teardown door: `shutdown()` was a second name for this.
-     */
+    /** Tear down every loaded runtime and its native skeletons. Idempotent. */
     dispose(): void {
         ++this.lifetime_;
         this.pendingBindings_.clear();
@@ -178,19 +165,15 @@ export class SpineManager {
         return this.runtimes_.has(version);
     }
 
-    /**
-     * Start or stop reporting what frames cost, on every runtime this app has
-     * and every one it loads later. Off by default.
-     */
+    /** Start or stop reporting frame cost on every runtime, including ones loaded later. */
     observe(on: boolean): void {
         this.observing_ = on;
         for (const runtime of this.runtimes_.values()) runtime.observe(on);
     }
 
     /**
-     * Open a skeleton for an editor to pose itself, outside this manager's
-     * bindings: it is never advanced by `updateAnimations` and never drawn by
-     * `submitMeshes`. Null when the era's version has no runtime here.
+     * Open a skeleton for an editor to pose itself; the frame never advances or
+     * draws it. Null when the era's version has no runtime here.
      */
     async openPreview(era: SpineEraBinding): Promise<SpinePreviewInstance | null> {
         const { skelData } = era.value;
@@ -203,16 +186,11 @@ export class SpineManager {
         return runtime && lifetime === this.lifetime_ ? runtime.openPreview(era) : null;
     }
 
-    /** Whether anything is counting. */
     get observing(): boolean {
         return this.observing_;
     }
 
-    /**
-     * Why this scene's spine costs what it does — the frame's numbers joined to
-     * the per-asset reason each of them was paid. Derived on the spot from what
-     * the runtimes already know; see spineSceneDiagnostics.
-     */
+    /** Why this scene's spine costs what it does: frame numbers joined to per-asset reasons. */
     diagnostics(): SpineSceneDiagnostics {
         return spineSceneDiagnostics(this.runtimes_.values(), this.observing_);
     }
@@ -236,10 +214,7 @@ export class SpineManager {
         return this.runtimeOf_(entity)?.getBounds(entity) ?? null;
     }
 
-    /**
-     * What a scan of this entity's skeleton saw — an OBSERVATION, for authoring
-     * to propose a culling contract from. Never an authority: see spineBounds.
-     */
+    /** What a scan of the skeleton saw: an observation for authoring, never an authority (see spineBounds). */
     observedBounds(entity: Entity, sampleStep?: number): SpineCullingEnvelope | null {
         return this.runtimeOf_(entity)?.observedBounds(entity, sampleStep) ?? null;
     }
@@ -325,13 +300,9 @@ export class SpineManager {
     }
 
     /**
-     * Take an entity out of the frame, or put it back: a disabled entity keeps its
-     * instance but stops posing and drawing. Distinct from `playing: false`, which
-     * freezes the pose and keeps showing it.
-     *
-     * Also driven by `SpineAnimation.enabled` — the plugin carries that field
-     * across on its edges (skeletal/enableSync), so writing the component wins at
-     * the moment it is written and this call holds between such writes.
+     * A disabled entity keeps its instance but stops posing and drawing, unlike
+     * `playing: false`, which freezes and still draws. A write to
+     * `SpineAnimation.enabled` overrides this call (skeletal/enableSync).
      */
     setEnabled(entity: Entity, enabled: boolean): void {
         const backend = this.runtimeOf_(entity);

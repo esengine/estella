@@ -22,8 +22,7 @@ interface SurfaceRef { deref(): BoundSurface | undefined }
 const WeakSurface = (globalThis as { WeakRef?: new (surface: BoundSurface) => SurfaceRef }).WeakRef;
 const liveSurfaces: SurfaceRef[] = [];
 
-/** An unscoped call uses the newest live renderer. Keeping the lookup alive
- *  must not retain an abandoned browser App or its WebGL context. */
+/** An unscoped call uses the newest live renderer; the lookup must not retain an abandoned App or its context. */
 export function currentRenderSurface(): BoundSurface | undefined {
     while (liveSurfaces.length) {
         const surface = liveSurfaces[liveSurfaces.length - 1].deref();
@@ -80,9 +79,9 @@ export function renderSurfaceContentRect(app: App): DOMRectReadOnly | undefined 
     const canvas = surface?.canvas;
     if (!surface || !canvas || !('localName' in canvas) || canvas.localName !== 'canvas') return undefined;
     const element = canvas as PlatformCanvas & HTMLCanvasElement;
-    // A mini-game canvas can call itself a canvas and carry an ownerDocument with no window behind it (WeChat's wx.createCanvas): no
-    // owner, no box to watch, and the caller measures by the device pixel ratio. Asked before the cache, where an absent layout's owner
-    // and an absent window were equal and the box of no layout was read, every frame (esengine/estella#251).
+    // A mini-game canvas (WeChat's wx.createCanvas) can carry an ownerDocument with no window: no box to watch,
+    // so the caller measures by device pixel ratio. Checked before the cache, which would match two absent
+    // windows and read a missing layout every frame (esengine/estella#251).
     const owner = element.ownerDocument?.defaultView;
     if (!owner) {
         surface.layout?.observer?.disconnect();

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file    profileCapture.ts — recorded frames as a portable document.
+ * @file    profileCapture.ts
+ * @brief   Recorded frames as a portable document.
  */
 import type { QualityReport } from '../render/quality';
 import {
@@ -27,11 +28,7 @@ export interface CaptureSource {
     label?: string;
 }
 
-/**
- * One frame, in the terms the profile model reads. Deliberately the same
- * vocabulary a live frame is measured in, so a capture needs no translation
- * and no reader can drift from what the panel shows.
- */
+/** One frame, in the same terms a live frame is measured in, so a capture cannot drift from the panel. */
 export interface CapturedFrame {
     quality?: QualityReport;
     id: number;
@@ -57,8 +54,7 @@ export interface CapturedFrame {
     editor?: {
         ms: number;
         phases: Record<string, number>;
-        /** Brackets INSIDE a phase above, already counted by it. Optional: a
-         *  capture written before they existed simply has none. */
+        /** Brackets inside a phase above, already counted by it. Optional in older captures. */
         parts?: Record<string, number>;
     };
 }
@@ -121,11 +117,7 @@ function meanOf(frames: readonly CapturedFrame[], pick: (f: CapturedFrame) => nu
     return total / frames.length;
 }
 
-/**
- * Summarize frames the way every reader wants them: the live window an agent
- * asks for, an imported file, and a report a shipped build hands back all go
- * through here, so none of them can compute a different fps from the same frames.
- */
+/** Every reader (live window, imported file, shipped-build report) summarizes here, so none computes a different fps. */
 export function summarizeFrames(frames: readonly CapturedFrame[], budgetMs = 1000 / 60): CaptureSummary {
     const dts = frames.map((f) => f.dtMs);
     const p50 = percentile(dts, 50);
@@ -166,11 +158,7 @@ export function summarizeCapture(capture: ProfileCapture): CaptureSummary {
     return summarizeFrames(capture.frames, capture.budgetMs);
 }
 
-/**
- * Read a capture from JSON, or say what is wrong with it. Returns a refusal
- * rather than throwing so a UI can show the reason: a file picked by hand is
- * the one input guaranteed to sometimes be the wrong file.
- */
+/** Returns a refusal rather than throwing, so a UI can show why a hand-picked file is wrong. */
 export function parseProfileCapture(text: string): { capture: ProfileCapture } | { error: string } {
     let raw: unknown;
     try {

@@ -4,13 +4,8 @@
  * @file    surfaceImpact.ts
  * @brief   A body that strikes things makes the sound and the effect of what it struck, on its own.
  *
- * @details `SurfaceImpact` goes on the body that does the striking: a bullet, a thrown crate, a hammer head. When the physics world
- *          says it met something hard enough, the struck thing's material gives its impact sound and its impact effect, at the
- *          contact and turned onto the surface it hit. What is struck needs a `SurfaceMaterial` (or to be a painted terrain); a thing
- *          that says nothing makes no sound and shows nothing.
- *
- *          Both bodies may carry it: each then strikes the other. A pair makes one impact a `cooldown`, so a body that rattles on a
- *          floor does not make a sound every step.
+ * @details `SurfaceImpact` goes on the striking body; the struck thing's material (a `SurfaceMaterial` or a painted terrain) gives
+ *          the sound and effect. Both bodies may carry it. A pair makes one impact a `cooldown`, so a rattle is not a drumroll.
  */
 import type { App } from '../app/app';
 import type { Entity, Vec3 } from '../types';
@@ -27,11 +22,8 @@ export interface SurfaceImpactData {
     enabled: boolean;
     /** The speed, in world units a second, the body must be closing on what it struck to make an impact; slower is a touch. */
     minSpeed: number;
-    /** Seconds before the same pair makes another impact. */
     cooldown: number;
-    /** Play the struck material's impact sound. */
     sound: boolean;
-    /** Spawn the struck material's impact effect. */
     effect: boolean;
 }
 
@@ -65,7 +57,7 @@ interface Meeting {
 
 const lastImpact = new WeakMap<App, Map<string, number>>();
 
-/** Make the impacts the meetings call for; how many were made. */
+/** Returns how many impacts were made. */
 function strike(app: App, meetings: Iterable<Meeting>): number {
     const world = app.world;
     const clock = app.hasResource(Time) ? app.getResource(Time).elapsed : 0;

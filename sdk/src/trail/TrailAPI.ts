@@ -7,11 +7,8 @@ import type { Entity } from '../types';
 import { defineResource } from '../ecs/resource';
 
 /**
- * Per-app motion-trail API. Wraps the C++ registry-scoped trail system so two App
- * instances (e.g. editor tabs) drive independent trails without cross-talk.
- *
- * Consumed as a resource: declare `Res(Trail)` as a system param, or grab it with
- * `app.getResource(Trail)` outside ECS code.
+ * Per-app motion-trail API over the registry-scoped C++ trail system, so two Apps
+ * (e.g. editor tabs) drive independent trails. Consumed as the `Trail` resource.
  */
 export class TrailAPI {
     private readonly module_: NonNullable<EngineApi>;
@@ -35,5 +32,4 @@ export class TrailAPI {
     }
 }
 
-/** Resource handle for the per-app trail API. */
 export const Trail = defineResource<TrailAPI>(null!, 'Trail');

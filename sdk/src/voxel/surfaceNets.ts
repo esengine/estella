@@ -4,10 +4,8 @@
  * @file    surfaceNets.ts
  * @brief   The skin of one chunk of a volume: Naive Surface Nets over its samples.
  *
- * @details One vertex for each cell the surface passes through, at the mean of where it crosses that cell's edges, and one quad for each
- *          grid edge it crosses. An edge belongs to the chunk its first sample is in, so no quad is made twice; a vertex and its normal are
- *          worked out from the eight corners of its cell alone, and those corners are in both chunks' samples at a border, so the two
- *          agree exactly and no crack can open between them, however the chunks were edited.
+ * An edge belongs to the chunk its first sample is in, so no quad is made twice. A vertex and its normal come from its cell's eight
+ * corners alone, which both chunks hold at a border, so the two agree exactly and no crack opens however the chunks were edited.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 
@@ -32,7 +30,7 @@ function growVertices(): void {
     const w = new Uint8Array(weights.length * 2); w.set(weights); weights = w;
 }
 
-/** The skin of a chunk of `cells` a side, with samples from -1 to `cells`; null where the surface does not pass. */
+/** Samples run from -1 to `cells`; null where the surface does not pass. */
 export function surfaceNets(distances: Int8Array, materials: Uint8Array, cells: number, cellSize: number): VoxelSurface | null {
     const s = cells + 2, s2 = s * s, c = cells + 1;
     if (cellVertex.length < c * c * c) cellVertex = new Int32Array(c * c * c);
@@ -119,7 +117,6 @@ export function surfaceNets(distances: Int8Array, materials: Uint8Array, cells: 
     };
 }
 
-/** A skin as geometry for the engine. */
 export function voxelMesh(surface: VoxelSurface): MeshData {
     const { channels, vertexStride } = packChannels([
         { semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 },

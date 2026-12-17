@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  Systems whose order nobody decided.
+ * @file    ambiguity.ts
+ * @brief   Conflicting systems whose order nobody decided.
  *
- *        A schedule runs its systems in topological order, and for two systems
- *        with no edge between them that order falls out of registration and a
- *        depth-first walk. That is fine while they touch different data. When
- *        one writes what the other reads, the result depends on which happened
- *        to come first — so adding a third system, or moving a plugin in the
- *        build list, can change what the game does with nothing to point at.
- *
- *        Naming those pairs is also the prerequisite for ever running them at
- *        the same time: a pair that must not be reordered cannot be a batch.
+ * Without an edge, two systems run in an order that falls out of registration, so adding a system or moving a
+ * plugin can silently change the result when one writes what the other reads.
  */
 import type { SystemDef } from '../ecs/system';
 import { accessOf, conflicts, conflictBetween, type SystemAccess } from './access';
@@ -61,11 +55,8 @@ export interface Ambiguity {
 }
 
 /**
- * Everything that must run before each index, transitively.
- *
- * Exported because the schedule needs it for a second reason: a system may only
- * start beside an unfinished one if it does not depend on it, and "depends on"
- * has to include the edge it inherited rather than declared.
+ * Everything that must run before each index, transitively. The schedule also uses it to decide whether a system
+ * may start beside an unfinished one, which must count inherited edges too.
  */
 export function ancestors(edges: readonly number[][]): Set<number>[] {
     const out: Set<number>[] = edges.map(() => new Set<number>());
@@ -85,12 +76,7 @@ export function ancestors(edges: readonly number[][]): Set<number>[] {
     return out;
 }
 
-/**
- * Every pair of systems in one schedule that conflicts and is unordered.
- *
- * Reported in registration order and deduplicated, so a schedule's ambiguities
- * are a stable list something can be held to.
- */
+/** Every conflicting, unordered pair, deduplicated and in registration order so the list is stable. */
 export function detectAmbiguities(
     systems: readonly OrderedSystem[],
     resolveTargets: ResolveTargets,
@@ -116,13 +102,8 @@ export function detectAmbiguities(
 }
 
 /**
- * Systems grouped into batches that could run at the same time: a batch is free
- * of conflicts within itself and its dependencies are met by the batches before
- * it.
- *
- * A measurement, not the plan: the schedule starts systems in sorted order and
- * overlaps by this same rule, which shows on the clock only where a system
- * awaits — a synchronous one finishes before the next can start.
+ * Systems grouped into conflict-free batches whose dependencies the earlier batches meet. A measurement, not the
+ * plan: the schedule overlaps by the same rule, which only shows where a system awaits.
  */
 export function parallelBatches(
     systems: readonly OrderedSystem[],
@@ -142,8 +123,7 @@ export function parallelBatches(
             if (batch.some((k) => conflicts(access[i], access[k]))) continue;
             batch.push(i);
         }
-        // A cycle in the edges would leave nothing runnable; the sort reports
-        // that with the path, so here it only has to stop.
+        // A cycle leaves nothing runnable; the sort reports it with the path, so this only stops.
         if (batch.length === 0) break;
         for (const i of batch) placed[i] = batches.length;
         batches.push(batch);

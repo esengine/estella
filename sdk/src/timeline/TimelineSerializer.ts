@@ -2,14 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TimelineSerializer.ts
- * @brief   Serialize an in-memory TimelineAsset back to .estimeline JSON — the
- *          inverse of TimelineLoader.parseTimelineAsset.
+ * @brief   Writes a TimelineAsset back to .estimeline JSON, the inverse of TimelineLoader.parseTimelineAsset.
  *
- * The runtime previously only LOADED timelines; authoring (the Sequencer editor)
- * needs to write them back. Field names and the wrapMode
- * string encoding mirror the loader exactly so parse(serialize(x)) round-trips —
- * notably AnimFrames tracks persist under the on-disk key `animFrames` (the loader
- * reads `raw.animFrames` into the in-memory `frames`).
+ * Field names and the wrapMode encoding mirror the loader exactly so parse(serialize(x)) round-trips.
  */
 
 import { wrapModeToName, TrackType, TIMELINE_FORMAT_VERSION, type TimelineAsset, type Track } from './TimelineTypes';
@@ -17,7 +12,7 @@ import { wrapModeToName, TrackType, TIMELINE_FORMAT_VERSION, type TimelineAsset,
 function serializeTrack(track: Track): Record<string, unknown> {
     const base = {
         type: track.type, name: track.name, childPath: track.childPath,
-        // Written only when set, so a timeline that uses none of them reads as it always did.
+        // Written only when set, so a timeline using none of them serializes unchanged.
         ...(track.muted ? { muted: true } : {}),
         ...(track.locked ? { locked: true } : {}),
         ...(track.group ? { group: track.group } : {}),
@@ -78,7 +73,7 @@ function serializeTrack(track: Track): Record<string, unknown> {
     }
 }
 
-/** Serialize to a plain JSON-ready object (the `.estimeline` document shape). */
+/** The `.estimeline` document as a plain JSON-ready object. */
 export function serializeTimelineAsset(asset: TimelineAsset): Record<string, unknown> {
     return {
         version: TIMELINE_FORMAT_VERSION,
@@ -89,7 +84,6 @@ export function serializeTimelineAsset(asset: TimelineAsset): Record<string, unk
     };
 }
 
-/** Serialize to a pretty-printed JSON string for writing to disk. */
 export function serializeTimelineToJson(asset: TimelineAsset, indent = 2): string {
     return JSON.stringify(serializeTimelineAsset(asset), null, indent);
 }

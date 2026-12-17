@@ -2,12 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    bvh.ts
- * @brief   What a ray hits, and how far away — the question a bake asks millions
- *          of times and nothing else here answers.
+ * @brief   Ray-triangle BVH for the bake.
  *
- * Flat typed arrays throughout, and a traversal that allocates nothing: a bake
- * of one room is tens of millions of these, and an object per ray is the whole
- * cost of the pass.
+ * Flat typed arrays and an allocation-free traversal: a bake casts tens of
+ * millions of rays, and an object per ray would dominate the pass.
  */
 
 /** Triangles as `9 * count` floats: three world-space corners each. */
@@ -23,17 +21,15 @@ const INNER = -1;
 export class Bvh {
     /** Six floats per node: min xyz, max xyz. */
     private readonly bounds: Float32Array;
-    /** Two ints per node: a leaf's first triangle or an inner node's LEFT child
-     *  (the right is the one after it), then the triangle count — {@link INNER}
-     *  for an inner node. */
+    /** Two ints per node: a leaf's first triangle or an inner node's left child
+     *  (right is next), then the triangle count, {@link INNER} for an inner node. */
     private readonly node: Int32Array;
     /** Triangle indices, reordered so a leaf's are contiguous. */
     private readonly order: Int32Array;
     private readonly tris: TriangleSoup;
     private used = 0;
     private depth = 0;
-    /** Sized to the tree: a walk leaves one waiting sibling per level, and a
-     *  fixed stack drops the deepest ones without a word. */
+    /** Sized to the tree depth; a fixed stack would silently drop the deepest siblings. */
     private readonly stack: Int32Array;
 
     constructor(tris: TriangleSoup) {
@@ -69,8 +65,7 @@ export class Bvh {
         }
     }
 
-    /** Split on the widest axis at the centroid midpoint — cheap, and a bake
-     *  builds this once per scene while it traverses it for hours. */
+    /** Split on the widest axis at the centroid midpoint; built once per bake. */
     private build(node: number, from: number, to: number, depth: number): void {
         if (depth > this.depth) this.depth = depth;
         this.bound(node, from, to);
@@ -93,14 +88,12 @@ export class Bvh {
             if (this.centroid(i, axis) < mid) i++;
             else { const tmp = this.order[i]; this.order[i] = this.order[j]; this.order[j] = tmp; j--; }
         }
-        // Every centroid on one side of the midpoint: split down the middle
-        // instead, or the recursion never shrinks.
+        // All centroids on one side: split by count, or the recursion never shrinks.
         let split = i;
         if (split === from || split === to) split = (from + to) >> 1;
 
-        // The two children are allocated together, so ONE index names both: the
-        // left, and the right beside it. `node + 1` is the left only for the root —
-        // building a left subtree allocates everything under it first.
+        // Children are allocated as a pair, so one index names both. `node + 1` is
+        // not the left child in general: the left subtree allocates first.
         const left = this.used++;
         const right = this.used++;
         this.node[node * 2] = left;
@@ -109,21 +102,13 @@ export class Bvh {
         this.build(right, split, to, depth + 1);
     }
 
-    /**
-     * Whether anything blocks the segment from `origin` to `origin + dir * far`.
-     *
-     * A shadow ray wants the first blocker, not the nearest one, so this stops at
-     * the first hit — which is most of what a bake asks and the cheapest to answer.
-     */
+    /** Whether anything blocks the segment `origin` to `origin + dir * far`; stops at the first hit. */
     occluded(ox: number, oy: number, oz: number,
              dx: number, dy: number, dz: number, far: number, epsilon: number): boolean {
         return this.trace(ox, oy, oz, dx, dy, dz, far, epsilon, true) >= 0;
     }
 
-    /**
-     * Whether any triangle's bounds reach into the box. Conservative (a triangle's box, not the triangle), which is
-     * what deciding where light is worth sampling finely asks: near geometry, not exactly on it.
-     */
+    /** Whether any triangle's bounding box reaches into the box (conservative). */
     overlaps(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
         if (this.tris.count === 0) return false;
         let sp = 0;
@@ -162,8 +147,7 @@ export class Bvh {
 
     /** Distance to the last {@link hit}; meaningless before one. */
     hitDistance = 0;
-    /** Barycentric coordinates of the last {@link hit}, as `u` and `v` on corners
-     *  two and three — corner one takes `1 - u - v`. */
+    /** Barycentrics of the last {@link hit} on corners two and three; corner one takes `1 - u - v`. */
     hitU = 0;
     hitV = 0;
 
@@ -174,8 +158,7 @@ export class Bvh {
         let bestT = far;
         let sp = 0;
         this.stack[sp++] = 0;
-        // A tree is walked once per node at most; past that the walk is going in
-        // circles, and a bake that hangs says less than one that throws.
+        // More steps than nodes means a cycle: throw rather than hang.
         let visits = 0;
         while (sp > 0) {
             if (++visits > this.used) throw new Error('Bvh: the walk revisited a node — the tree is malformed');
@@ -202,8 +185,7 @@ export class Bvh {
                 const t = this.intersect(tri, ox, oy, oz, dx, dy, dz, epsilon, bestT);
                 if (t < 0) continue;
                 if (anyHit) { this.hitDistance = t; return tri; }
-                // A tie goes to the lower index, so the answer is the geometry's and
-                // not the order a tree happens to visit coincident triangles in.
+                // Ties go to the lower index, independent of visit order.
                 if (t === bestT && (best < 0 || tri > best)) continue;
                 bestT = t; best = tri;
                 this.hitU = this.lastU; this.hitV = this.lastV;
@@ -216,8 +198,7 @@ export class Bvh {
     private lastU = 0;
     private lastV = 0;
 
-    /** Möller-Trumbore, both faces: a bake lights what is there, and a wall
-     *  modelled inside out still occludes the room. */
+    /** Möller-Trumbore, both faces: an inside-out wall still occludes. */
     private intersect(tri: number, ox: number, oy: number, oz: number,
                       dx: number, dy: number, dz: number, epsilon: number, far: number): number {
         const p = this.tris.positions;

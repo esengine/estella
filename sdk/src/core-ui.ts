@@ -6,14 +6,8 @@ export { canvasRootEntities } from './ui/core/canvas-roots';
  * @brief   The stable UI surface promoted into the top-level `esengine`
  *          namespace (text, UINode box visuals, interaction, layout, theme).
  *
- * This is the curated *public* UI API. The complete UI module surface — which
- * also includes low-level text/atlas internals and engine-internal composition
- * glue (e.g. `EntityStateMap`, `ensureComponent`) — lives in
- * `./ui` and is imported module-directly by the SDK code that needs it. Those
- * internals are intentionally NOT re-exported here, so the public `esengine`
- * namespace stays a stable, intentional surface.
- *
- * Re-exported wholesale by `core.ts`.
+ * The curated public UI API; internals such as `EntityStateMap` stay in `./ui`
+ * and are deliberately not re-exported. Re-exported by `core.ts`.
  */
 
 export {
@@ -157,8 +151,7 @@ export {
 
 // ─── Controllers + Gears (shared UI state) ───────────────────────────────────
 // A UIController is a named enum of pages scoped to a UI root; UIGears bind a
-// component field to per-page values (snap or tween). The curated authoring
-// surface — components, the page-control helpers, and the gear builder.
+// component field to per-page values (snap or tween).
 export {
     UIController,
     UIGear,
@@ -182,9 +175,7 @@ export {
 } from './ui';
 
 // ─── UI code-composition surface ─────────────────────────────────────────────
-// Promoted so UI can be built in code, not just authored in the editor:
-// flexbox config, dimension helpers, node/visual/text builders, and the widget
-// factories.
+// So UI can be built in code, not just authored in the editor.
 export {
     // Dimensions
     px,

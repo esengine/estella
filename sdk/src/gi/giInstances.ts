@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * The instances of the dynamic GI's scene, from what a scene's renderers are. Apart from the system that feeds the engine (dynamicGISystem.ts)
- * so that it stands on nothing but the GI's own data: the pipeline's tests build a scene with it, and they are compiled without the App.
+ * @file    giInstances.ts
+ * @brief   The dynamic GI's scene instances, from a scene's renderers.
+ *
+ * Apart from dynamicGISystem.ts so the pipeline's tests, compiled without the App, can build a scene with it.
  */
 import { analyticBox, type GIInstance } from './gpuScene';
 import type { MeshSdf } from './meshSdfFormat';
 import type { MeshCards } from './cardFormat';
 
-/** Where a renderer stands: the world pose of its Transform, by shape (a `TransformData` is one). */
+/** A `TransformData` is one. */
 export interface GIPose {
     worldPosition: { x: number; y: number; z: number };
     worldRotation: { x: number; y: number; z: number; w: number };
@@ -27,22 +29,20 @@ function matrixOf(t: GIPose, scale = 1): number[] {
     ];
 }
 
-/** What the system reads of one MeshRenderer: enough to place it in the GI scene. */
 export interface GIEntry {
     mesh: number;
     transform: GIPose;
     colour: readonly [number, number, number];
     emissive: readonly [number, number, number];
-    /** Lookup key for the complete bake bound to this mesh. An analytic cube needs none. */
+    /** The complete bake bound to this mesh. An analytic cube needs none. */
     path: string | null;
 }
 
 export interface GISidecars { sdf: MeshSdf; cards: MeshCards }
 
 /**
- * The instances of the GI scene from the renderers: a built-in cube is a box of its world scale (with its colour and emission); any other
- * mesh uses its bound distance field and surface cards when it has both and is scaled the same along every axis (a distance field
- * does not survive a stretch). Everything else is not in the GI scene.
+ * A built-in cube is a box of its world scale; any other mesh needs its bound field and cards and a uniform scale (a distance field
+ * does not survive a stretch). Everything else is left out.
  */
 function poseKey(e: GIEntry): string {
     const s = e.transform.worldScale, p = e.transform.worldPosition, q = e.transform.worldRotation;
@@ -50,9 +50,8 @@ function poseKey(e: GIEntry): string {
 }
 
 /**
- * What `buildInstances` would make of the entries, as a string, without making it. The system asks this every frame and builds only when it
- * changes: building is the distance fields and cards of every box, which is milliseconds on a desktop and tens on a phone, and a scene that
- * has not moved should cost a string compare and not that.
+ * Asked every frame; building runs only when it changes, since building costs tens of milliseconds on a phone and a still scene
+ * should cost a string compare.
  */
 export function instanceKey(entries: readonly GIEntry[], cube: number, sidecars: (path: string) => GISidecars | null): string {
     let key = '';
@@ -72,7 +71,7 @@ export function instanceKey(entries: readonly GIEntry[], cube: number, sidecars:
 /** The most pixels along a side of a box's card, and the card pixels the boxes of a scene share between them. */
 const BOX_CARD_RESOLUTION = 24, BOX_CARD_PIXELS = 4096;
 
-/** The pixels the six cards of a box of `size` hold at a pixel of `cell` (analyticBox lays them out so). */
+/** As analyticBox lays them out. */
 function boxCardPixels(size: readonly number[], cell: number): number {
     const px = Math.max(cell, Math.max(...size) / BOX_CARD_RESOLUTION);
     const along = size.map((s) => Math.max(1, Math.min(BOX_CARD_RESOLUTION, Math.ceil(s / px))));
@@ -80,9 +79,8 @@ function boxCardPixels(size: readonly number[], cell: number): number {
 }
 
 /**
- * The size of a card pixel for a scene's boxes: the finest one world length that keeps them all within BOX_CARD_PIXELS, found by halving.
- * One length for all, so a wall and the crate against it are lit at the same grain; and set by the total, not by the largest box, so one
- * wide ground under a room does not leave the room's walls a few pixels each.
+ * The finest pixel size keeping all boxes within BOX_CARD_PIXELS. One size for all, so a wall and the crate against it are lit at the
+ * same grain; set by the total, not the largest box, so a wide ground does not leave the room's walls a few pixels each.
  */
 export function boxCardCell(sizes: readonly (readonly number[])[]): number {
     if (sizes.length === 0) return 1;
@@ -118,4 +116,4 @@ export function buildInstances(entries: readonly GIEntry[], cube: number, sideca
     return { instances, key };
 }
 
-/** The settings of the first enabled `dynamicGI` effect of the volumes, or null when there is none. */
+/** The first enabled `dynamicGI` effect's settings, or null. */

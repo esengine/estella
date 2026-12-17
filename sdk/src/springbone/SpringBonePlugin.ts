@@ -10,15 +10,14 @@ import { engineApi } from '../ecs/bridge/engineApi';
 import { SpringBoneRes, SpringBoneAPI } from './SpringBoneAPI';
 
 /**
- * Runs the spring-bone chains after the frame's animation has posed the skeleton (animators write in Update; this is PostUpdate)
- * and before it is drawn. Frozen in editor edit mode like the rest of gameplay, so a chain never swings while it is being authored;
- * the FX preview flag is the one exception (env.ts).
+ * Runs spring-bone chains in PostUpdate, after animators pose the skeleton in
+ * Update. Frozen in editor edit mode except under FX preview.
  */
 export class SpringBonePlugin implements Plugin {
     name = 'springBone';
 
     build(app: App): void {
-        // `?? {}`: an app with no engine core (a test, a pure-logic host) still gets the resource, and every call through it no-ops.
+        // Without an engine core (a test) the resource still exists and every call no-ops.
         const engine = engineApi(app) ?? {};
         const registry = app.world.getCppRegistry() as CppRegistry;
         app.insertResource(SpringBoneRes, new SpringBoneAPI(engine, registry));

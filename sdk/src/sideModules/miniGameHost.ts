@@ -2,13 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    miniGameHost.ts
- * @brief   The mini-game side-module transport. Mini-game hosts have no `fetch`,
- *          no blob URLs and no dynamic `import()` — JS is pulled in with
- *          `require()` and the wasm binary is instantiated from a package path.
- *          So the generated `game.js` requires each side module's glue and hands
- *          the factories in here; this host instantiates them by file path
- *          through the platform shim, which is where the per-vendor WASM
- *          divergence already lives.
+ * @brief   The mini-game side-module transport.
+ *
+ * Mini-game hosts lack `fetch`, blob URLs and `import()`: the generated `game.js`
+ * `require`s each glue and this instantiates by package path through the shim.
  */
 import { platformInstantiateWasm, platformLoadSubpackage } from '../platform';
 import { createSideModuleHost, SideModuleDownloadError, type EmscriptenFactory, type SideModuleHost } from './host';

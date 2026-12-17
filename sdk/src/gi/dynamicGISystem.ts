@@ -4,13 +4,9 @@
  * @file    dynamicGISystem.ts
  * @brief   Feeds the dynamic GI the scene (docs/GI_LUMEN_DESIGN.md): the instances in the world, composed and handed to the engine when they change.
  *
- * @details Runs only while a PostProcessVolume carries an enabled `dynamicGI` effect. A MeshRenderer whose mesh is the built-in cube is a box of
- *          its world scale, with its colour and the emissive colour of its material, and needs no baked file (analyticBox). Any other mesh is the
- *          distance field and surface cards bound to it (the `dynamicGI` import setting), placed with the entity's transform; a
- *          mesh without them is not in the GI's scene. The sun is the first enabled directional light.
- *
- *          Composition is JavaScript work on the cells the instances touch and runs when the scene changes (a key of the instances'
- *          transforms, colours and emission, and the sun), not every frame.
+ * Runs only while a PostProcessVolume carries an enabled `dynamicGI` effect. The built-in cube is an analytic box; any other mesh
+ * needs the distance field and cards its `dynamicGI` import setting bakes, or it is not in the GI's scene. Composition runs when the
+ * scene changes, not every frame.
  */
 import type { App } from '../app/app';
 import { defineSystem } from '../ecs/system';
@@ -46,7 +42,6 @@ function dynamicGIEffect(volumes: Iterable<[Entity, PostProcessVolumeData]>): { 
     return null;
 }
 
-/** A point or spot light of the scene, as the GI lights with it. */
 export function pointLightOf(l: LightData, t: TransformData): PointLight | null {
     if (!l.enabled || l.intensity <= 0 || (l.type !== LightType.Point && l.type !== LightType.Spot) || l.radius <= 0) return null;
     const q = t.worldRotation, p = t.worldPosition;
@@ -60,7 +55,6 @@ export function pointLightOf(l: LightData, t: TransformData): PointLight | null 
     return light;
 }
 
-/** The emissive colour of a material, black where it has none. */
 export function emissiveOf(material: number): [number, number, number] {
     if (material === 0) return [0, 0, 0];
     const v = Material.getUniform(material as never, 'u_emissive') as unknown;
@@ -71,11 +65,8 @@ export function emissiveOf(material: number): [number, number, number] {
 }
 
 /**
- * Gives the engine a packed scene, and records what the rebuild behind it cost (for tools/gi/measure-camera-move.mjs): the milliseconds of the
- * boxes, of the field and of the pack, then the hand-over's own. Said to the device log every 8 rebuilds, where that is the only place to read it.
- *
- * The first time, and after a scene change, the whole of it goes. After a camera move only the levels that were rebuilt do (10 MB a level, and the
- * finest is nearly all there is to send), by the range of the field they fill: the engine leaves the cards and the light on them alone.
+ * Records what the rebuild cost for tools/gi/measure-camera-move.mjs, and logs it every 8 rebuilds for devices. After a camera
+ * move only the rebuilt levels are sent (10 MB a level); the engine leaves the cards and their light alone.
  */
 function sendScene(m: NonNullable<ReturnType<typeof marshallingCore>>, field: { sdf: GlobalSdf; sent: number[] | null }, scene: GPUScene,
     full: boolean, [instancesMs, fieldMs, packMs]: [number, number, number]): boolean {
@@ -116,9 +107,8 @@ function sendScene(m: NonNullable<ReturnType<typeof marshallingCore>>, field: { 
 
 const HIGHEST_LEVEL = qualitySettingDefaults('high');
 const AUTHORED_FIELD_SIZE = 128;
-/** The finest cell of the field that follows the camera where the effect names no size (see `oneFieldCell`). */
+/** Where the effect names no size (see `oneFieldCell`). */
 const AUTO_CELL_METRES = 0.1;
-/** The cell of one field of `dim` cells a side over a scene `extent` across, with the border a trace needs. */
 export function oneFieldCell(extent: number, dim: number): number {
     return (extent * 1.15) / (dim - 4);
 }
@@ -128,10 +118,10 @@ export function dynamicGISystem(app: App) {
     let owner: AssetsData | null = null, generation = 0;
     let cubeLease: AssetLease<{ handle: number }> | null = null;
     const bakes = new MeshGIBakes();
-    // The field that follows the camera, kept between frames so that a camera that moves rebuilds only the slabs that came into view.
+    // Kept between frames so a moving camera rebuilds only the slabs that came into view.
     let field: { sdf: GlobalSdf; sceneKey: string; cell: number; dim: number; sent: number[] | null } | null = null;
     let built: { sceneKey: string; instances: GIInstance[]; extent: number } | null = null;
-    // A camera that moved while the field is still being rebuilt for the last move: what is waiting to be packed and sent when it is done.
+    // Waiting to be packed and sent once the rebuild for the last camera move is done.
     let waiting: { instances: GIInstance[]; light: GILight | null; lights: PointLight[]; work: number; full: boolean; build: number } | null = null;
     const core = () => marshallingCore(app.wasmModule ?? nativeEngineApi());
     const withdraw = (): void => {
@@ -154,8 +144,7 @@ export function dynamicGISystem(app: App) {
         [Query(MeshRenderer, Transform), Query(Light, Transform), Query(PostProcessVolume), Query(Camera, Transform)],
         (meshes: Iterable<[Entity, MeshRendererData, TransformData]>, lights: Iterable<[Entity, LightData, TransformData]>,
          volumes: Iterable<[Entity, PostProcessVolumeData]>, cameras: Iterable<[Entity, CameraData, TransformData]>) => {
-            // The work counters of the last frame, for a cost gate (tools/gi/check-gi-cost.mjs) and for anyone profiling: where the work is is the engine's,
-            // what it costs is the device's.
+            // For the cost gate (tools/gi/check-gi-cost.mjs) and for profiling.
             (globalThis as { __estellaGIStats?: () => number[] | null }).__estellaGIStats ??= () => {
                 const core = marshallingCore(app.wasmModule ?? nativeEngineApi());
                 if (!core?.postprocess_giStats) return null;
@@ -217,15 +206,15 @@ export function dynamicGISystem(app: App) {
             const instancesKey = instanceKey(entries, cube, p => bakes.get(p));
             if (!instancesKey) { withdraw(); return; }
             const sceneKey = instancesKey + '#' + bakes.revision;
-            // The boxes are built when the scene changes, not when only the eye did: a camera that walks changes the key every few steps.
+            // Built when the scene changes, not when only the eye did.
             if (!built || built.sceneKey !== sceneKey) {
                 const made = buildInstances(entries, cube, p => bakes.get(p)).instances;
                 const { min, max } = made.length > 0 ? instanceBounds(made) : { min: [0, 0, 0], max: [0, 0, 0] };
                 built = { sceneKey, instances: made, extent: Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) };
             }
-            // A cell size asks for the field that follows the eye: three levels, each four times the last, around the camera. Without one the
-            // field is a single window that holds the whole scene, where that is no coarser than the following field would be at AUTO_CELL_METRES;
-            // a scene larger than that (some 12 m at 128 cells) is followed at that size, or a room in it is traced through cells wider than its walls.
+            // A cell size asks for three camera-following levels, each four times the last. Without one a single window holds the
+            // scene, unless that would be coarser than AUTO_CELL_METRES (past some 12 m at 128 cells): then it follows at that size,
+            // or a room is traced through cells wider than its walls.
             const coarser = AUTHORED_FIELD_SIZE / dim;
             const autoCell = AUTO_CELL_METRES * worldUnitsPerMeter();
             const cellSize = effect.cellSize > 0 ? effect.cellSize : oneFieldCell(built.extent, dim) > autoCell * coarser ? autoCell : 0;
@@ -233,8 +222,8 @@ export function dynamicGISystem(app: App) {
             const snap = following ? cellSize * coarser * 8 : 1;
             const eyeKey = following ? eye!.map((v) => Math.floor(v / snap)).join(',') : '';
             const key = (light ? `${light.toLight.join(',')}|${light.radiance.join(',')}` : 'dark') + sceneKey + '#' + lightKey + '#' + cellSize + '#' + dim + eyeKey;
-            // The rebuild a camera move asked for goes on a few milliseconds a frame, and is handed to the engine when it is whole: until then
-            // the engine traces the field as it was, which is a window a little behind the eye and nothing worse.
+            // Rebuilt a few milliseconds a frame and handed over when whole; until then the engine traces a window a little behind
+            // the eye.
             if (field?.sceneKey === sceneKey && waiting) {
                 const ts = performance.now();
                 const finished = field.sdf.step(waiting.full ? budget * 4 : budget);
@@ -257,7 +246,7 @@ export function dynamicGISystem(app: App) {
             if (instances.length === 0) return;
             const cell = following ? cellSize * coarser : 0;
             if (!field || field.sceneKey !== sceneKey || field.cell !== cell || field.dim !== dim) {
-                // A scene the field has not seen: a new field, over the frames that follow, and the whole of it sent when it is done.
+                // A new scene: a new field, built over the frames that follow.
                 let sdf: GlobalSdf;
                 if (following) {
                     sdf = new GlobalSdf([{ dim, cell }, { dim, cell: cell * 4 }, { dim, cell: cell * 16 }]);
@@ -273,7 +262,7 @@ export function dynamicGISystem(app: App) {
                 waiting = { instances, light, lights: point.slice(0, 8), work: 0, full: true, build: performance.now() - t0 };
                 return;
             }
-            // The same scene: the eye moved (queue the slabs that came into view), or only the light did (nothing to queue). Either way it is sent when whole.
+            // The same scene: the eye moved (queue the new slabs) or only the light did. Either way it is sent when whole.
             if (following) field.sdf.setCenter(eye!, true);
             waiting = { instances, light, lights: point.slice(0, 8), work: waiting?.work ?? 0, full: waiting?.full ?? false, build: 0 };
         },

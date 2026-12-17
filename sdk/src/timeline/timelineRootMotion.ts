@@ -2,23 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    timelineRootMotion.ts
- * @brief   Root motion on an animation track: the rig travels as its clips walk, each clip going on from where the one
- *          before left it.
+ * @brief   Root motion on an animation track: the rig travels as its clips walk, each going on from where the last left it.
  *
- * @details An animation track with root motion. A clip's root
- *          track (its `Transform` position and rotation at the clip's own root) says where the character goes, not
- *          where it stands: with the track's `rootMotion` on, that track is left out of the pose and the rig is moved
- *          by how far the clip's root has gone since the clip began. What moves the rig is each clip's
- *          motion scaled by its weight: two walk clips in a row walk twice as far, a looping clip goes on travelling
- *          lap after lap, a clip easing in starts the rig off slowly and one easing out brings it to a stop where it
- *          got to, a crossfade blends the two clips' steps, and after the last clip the rig stays where it got to.
- *          A clip's post-extrapolation carries on its motion: a loop keeps walking, ping-pong walks back and forth,
- *          continue plays on in its animation, hold stands still.
- *
- *          The placement is worked out from the clips alone at every time asked (never accumulated frame by frame), so
- *          scrubbing, seeking and looping the timeline put the rig in the same place every time: the stretches where
- *          one clip plays at full weight are taken in one step, and only eases and crossfades are summed in short
- *          steps. It starts from the rig's own placement before the track first moved it.
+ * With `rootMotion` on, a clip's root track is left out of the pose and moves the rig instead, scaled by the clip's
+ * weight. The placement is recomputed from the clips at every time asked, never accumulated per frame, so scrubbing
+ * and seeking land the rig in the same place; only eases and crossfades are summed in short steps.
  */
 import type { AnimationClipItem, AnimationExtrapolation, AnimationTrack, TimelineAsset } from './TimelineTypes';
 import { createRootPlacement, sampleRootPlacement, type RootPlacement } from './TimelineEvaluator';

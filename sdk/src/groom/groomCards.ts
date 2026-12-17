@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  groomCards.ts — hair cards made from a groom: a ribbon along each guide, for the strands textures to be baked onto.
+ * @file    groomCards.ts
+ * @brief   Hair cards from a groom: a ribbon along each guide, for strand textures to be baked onto.
  *
- *        A card follows its guide from root to tip, as wide as a lock, turned to face out from the head (across the strand and square
- *        to the line from the head's middle), narrowing toward the tip. Every card has a cell of its own in the UV square, its width
- *        across u and its length down v (the root at the top), the cells laid out so each is as tall against its width as the cards
- *        are long against theirs allows. Baking the strands textures onto these cards (trace both ways, a reach of about the space
- *        between two cards) and drawing them with the Hair material the bake writes is a groom drawn as cards: a far level of detail,
- *        or hair for a device that does not draw strands.
+ * Each card faces out from the head's middle and has its own UV cell (width across u, root at the top of v). Drawn
+ * with the baked Hair material, they are the groom's far level of detail, or hair where strands are not drawn.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import type { CurveSet, GroomCurves, GroomGroupSettings } from './groomFormat';
@@ -57,7 +54,7 @@ function spinesOf(curves: GroomCurves, groups: number[] | undefined, maxCards: n
     return out;
 }
 
-/** Cards along a groom's guides, as a mesh in the scene's units: positions, normals (out of the card's face) and a UV cell a card. */
+/** Cards along a groom's guides, as a mesh in the scene's units, normals out of each card's face. */
 export function buildGroomCards(curves: GroomCurves, opts: GroomCardsOptions = {}): MeshData {
     const width = opts.width ?? 0.025, tipShare = opts.tipWidth ?? 0.5, segs = Math.max(1, Math.round(opts.segments ?? 12));
     const scale = opts.unitsPerMeter ?? 100;
@@ -180,10 +177,8 @@ export function strandColours(curves: GroomCurves, groups?: number[]): { root: n
 const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 /**
- * What a Hair material drawing a groom's cards sets, so the cards look like the strands they stand in for: lit as strands are
- * (u_strandNormal 1: the shared strand look, and the Strands shader's own defaults for every lobe, for light through the hair and for
- * the darkening toward the root), shadowed with the density the groom's strands are, in their colours (the tip's as the tint, the
- * root's as a share of it), and cut from the baked coverage. Textures not included.
+ * Hair material properties that make cards match the strands they replace: the Strands shader's lighting defaults
+ * (u_strandNormal 1), the strands' shadow density and colours (tip as tint, root as a share of it). No textures.
  */
 export function cardsMaterialProperties(curves: GroomCurves, settings: GroomGroupSettings, unitsPerMeter: number, groups?: number[]): Record<string, unknown> {
     const strands = STRANDS_SHADER_TEMPLATE.defaults as Record<string, unknown>;

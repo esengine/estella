@@ -2,10 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   The unified acquirer for Estella's optional native modules (physics,
- *          the per-version spine runtimes). One {@link SideModuleHost} per realm;
- *          the transport (fetch / inlined base64 / WeChat factory) is the only
- *          thing that differs. Physics and spine self-gate off `app.sideModules`.
+ * @brief   The acquirer for Estella's optional native modules, one
+ *          {@link SideModuleHost} per realm.
  */
 export {
     SIDE_MODULES,

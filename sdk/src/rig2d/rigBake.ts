@@ -4,8 +4,8 @@
  * @file    rigBake.ts
  * @brief   What a scene draws of a rig: its `.esmesh`, and the skin that same geometry takes in a preview.
  *
- * @details One mesh, the parts laid down in draw order: a blended mesh draws in index order, so that order IS how a limb goes behind
- *          the body, and the whole character is one draw. Joint i of the mesh is bone i of the rig, so what binds it is the order of the bones.
+ * One mesh, one draw: parts are laid down in draw order because a blended mesh draws in index order. Joint i of the
+ * mesh is bone i of the rig.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { rigVertex } from './rigMesh';
@@ -97,8 +97,7 @@ export function bakeRig(rig: RigSource): MeshData {
 }
 
 /**
- * Where every vertex of one part lands, flat `[x, y, ...]` in rig space, by the same sum the shader does: deform first, then skin.
- * What an authoring view draws, so what it shows is what the game will.
+ * Where every vertex of one part lands, flat `[x, y, ...]` in rig space, by the shader's sum: deform first, then skin.
  * @experimental
  */
 export function skinRigPart(rig: RigSource, partIndex: number, posed: readonly RigBoneWorld[], deformWeights?: ArrayLike<number>): Float32Array {

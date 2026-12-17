@@ -4,19 +4,16 @@
  * @file    censusTypes.ts
  * @brief   The census vocabulary, apart from the registry that collects it.
  *
- * @details A probe lives in the subsystem it measures — the ECS one in ecs/, the
- *          renderer's next to the renderer — and each needs these types to
- *          declare itself. Were they in census.ts, every subsystem would take a
- *          value import of the registry to get a type, and the registry imports
- *          nothing on purpose so that anything can register with it.
+ * Probes live in the subsystems they measure; keeping the types here spares each a value import of the registry.
  */
 import type { App } from '../app/app';
 import type { World } from '../ecs/world';
 import type { ESEngineModule } from '../wasm';
 
 /**
- * How a counter is allowed to behave over a long run. See census.ts for why the
- * distinction is the whole design and not bookkeeping.
+ * How a counter may behave over a long run; only conserved counters are asserted to return to baseline. `conserved`:
+ * identical across spawn/destroy cycles (entities, bodies, GL objects). `bounded`: may plateau, must not grow per
+ * cycle (pools, caches). `trend`: noisy (heaps), judged on slope against a budget. `info`: recorded, never asserted.
  */
 export type CensusTier = 'conserved' | 'bounded' | 'trend' | 'info';
 
@@ -29,10 +26,8 @@ export interface CensusEntry {
 }
 
 /**
- * What a probe is given to read. Every field is optional and a probe must cope
- * with any of them missing: a census is taken from a bare World in a unit test,
- * from a full App in the editor, and from a running game where the wasm module
- * is reachable but the App is behind a realm boundary.
+ * A probe must cope with any field missing: a census is taken from a bare World in a unit test, a full App in
+ * the editor, and a running game whose App is behind a realm boundary.
  */
 export interface CensusContext {
     readonly app?: App;

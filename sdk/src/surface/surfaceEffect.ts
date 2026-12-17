@@ -4,10 +4,8 @@
  * @file    surfaceEffect.ts
  * @brief   What a touched point shows: its material's footstep or impact effect, spawned where it was touched.
  *
- * @details An effect is a prefab, the engine's way of composing things: a particle burst, a bullet-hole quad, a light, a sound, all
- *          in one. Its local +Y axis is turned onto the surface normal, so sparks spray off the surface and a flat mesh lies on it.
- *          Give its root an `EffectLifetime` so it cleans itself up. The prefab is prepared once, on the first touch that wants it, and
- *          spawns on the frame it is ready; every touch after that spawns on the line that asked.
+ * @details An effect is a prefab whose local +Y is turned onto the surface normal; give its root an `EffectLifetime` so it cleans
+ *          itself up. The prefab is prepared on the first touch that wants it; later touches spawn at once.
  */
 import type { App } from '../app/app';
 import type { Entity, Vec3 } from '../types';
@@ -19,7 +17,6 @@ import { groundSurfaceAt, type GroundSurface } from './surface';
 import type { PhysicalMaterialData } from './physicalMaterial';
 import { playMaterialSound } from './surfaceSound';
 
-/** Which of a material's two effects. */
 export type SurfaceEffectKind = 'footstep' | 'impact';
 
 const UP: Vec3 = { x: 0, y: 1, z: 0 };

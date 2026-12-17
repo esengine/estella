@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  groomSupport.ts — what a build that ships grooms tells the core.
- *
- * A call, not a file's side effect — see tilemap/tilemapSupport.ts.
+ * @file    groomSupport.ts
+ * @brief   Registers the Strands shader and groom plugin for builds that ship grooms.
  */
 import { addEntryPlugin } from '../runtime/entryPlugins';
 import { registerBuiltinShaderTemplate } from '../render/builtinShaders';

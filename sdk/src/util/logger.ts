@@ -29,11 +29,9 @@ export class ConsoleLogHandler implements LogHandler {
         const time = new Date(entry.timestamp).toISOString().substring(11, 23);
         const levelStr = LogLevel[entry.level].toUpperCase().padEnd(5);
 
-        // One formatted string as the first arg so existing console-based
-        // test spies (and simple substring checks) see the whole message.
-        // Error instances go through as a separate second arg so the
-        // console can render their stack trace natively — JSON.stringify
-        // on an Error loses the stack, and on cyclic structures throws.
+        // One formatted string first, so console spies see the whole message;
+        // Errors go as a second arg so the console renders their stack, which
+        // JSON.stringify would lose.
         let line = `[${time}] [${levelStr}] [${entry.category}] ${entry.message}`;
         let errorArg: Error | undefined;
 
@@ -42,10 +40,8 @@ export class ConsoleLogHandler implements LogHandler {
             if (entry.data instanceof Error) {
                 errorArg = entry.data;
             } else if (errLike && (typeof errLike.stack === 'string' || typeof errLike.message === 'string')) {
-                // An error thrown in another JS context (WeChat sub-context,
-                // iframe realm) fails instanceof Error but still carries
-                // message/stack — JSON.stringify would render it as `{}`
-                // (Error props are non-enumerable).
+                // An error from another realm fails instanceof Error, and its
+                // non-enumerable props would stringify as `{}`.
                 line += ` ${String(errLike.stack ?? errLike.message)}`;
             } else {
                 try {
@@ -145,11 +141,8 @@ export class Logger {
 const defaultLogger = new Logger();
 
 /**
- * Default logger singleton. Prefer this over `console.*` inside the SDK
- * so consumers can install a handler (e.g. an editor log panel) and
- * receive structured `LogEntry`s with category + level.
- *
- * Usage: `import { log } from './logger'; log.warn('physics', 'foo', err);`
+ * Prefer this over `console.*` inside the SDK, so consumers can install a
+ * handler (e.g. an editor log panel) and receive structured `LogEntry`s.
  */
 export const log = defaultLogger;
 

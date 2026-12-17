@@ -12,8 +12,7 @@ export type { DragonBonesEntityOptions } from './DragonBonesManager';
 export { DragonBonesPlugin, dragonBonesPlugin, DragonBones } from './DragonBonesPlugin';
 export { parseDragonBonesNames } from './skeletonNames';
 export type { DragonBonesArmatureNames } from './skeletonNames';
-// Shared scene loader — the editor binds a scene's armatures through the same
-// single implementation the builder runtime uses (see ./loadDragonBonesScene).
+// The editor and the builder runtime load scene armatures through this one loader.
 export {
     loadDragonBonesSceneEntities,
     loadDragonBonesAssets,

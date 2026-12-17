@@ -2,17 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    skeletal/submitMeshes.ts
- * @brief   Handing one entity's posed geometry to the engine core.
+ * @brief   Handing one entity's posed geometry to the engine core, for any skeletal runtime.
  *
- * @details One entry point serves every skeletal runtime: it takes vertices,
- *          indices, a texture, a blend mode, an entity, a scale, two flips and a
- *          layer, and nothing in that list knows what posed them.
- *
- *          The copy is the delicate part. A module's batch bytes live in ITS heap,
- *          and the core reads from the CORE's — so each batch is copied into an
- *          engine-side scratch arena and submitted while the source view is still
- *          live. Nothing intermediate is allocated, and nothing is cached between
- *          frames.
+ * Batch bytes live in the module's heap and the core reads its own, so each batch is
+ * copied into a core scratch arena and submitted while the source view is live.
  */
 import { withScratch } from '../wasm/wasmScratch';
 import type { Entity } from '../types';
@@ -28,10 +21,8 @@ export interface SkeletalSubmitProps {
 }
 
 /**
- * The material a skeleton is drawn with, as the engine knows it (0 = none).
- * Read per frame from the entity's own component rather than mirrored into the
- * manager: a material handle is whatever the component says this frame, and a
- * copy kept beside the pose would answer with the previous one.
+ * The material a skeleton is drawn with (0 = none). Read from the component each
+ * frame rather than mirrored into the manager, where it would go stale.
  */
 export type SkeletalMaterialOf = (entity: Entity) => number;
 
@@ -62,10 +53,8 @@ export interface SkeletalSubmitCore {
 export type MeshBatchWalker = (cb: MeshBatchVisitor) => void;
 
 /**
- * Copy each posed batch into the core's heap and submit it for `entity`.
- *
- * Returns false when the core cannot accept geometry at all (no submit export, no
- * heap) — the caller stops rather than repeating the check per entity.
+ * Copy each posed batch into the core's heap and submit it for `entity`. Returns
+ * false when the core cannot accept geometry at all (no submit export, no heap).
  */
 export function submitEntityMeshes(
     core: SkeletalSubmitCore,

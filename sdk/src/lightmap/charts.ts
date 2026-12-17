@@ -2,11 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    charts.ts
- * @brief   Triangles in, flat pieces out — the first half of a lightmap unwrap.
- *
- * A bake is read through a UV set where no two surfaces share a texel, which the
- * UV set the art is wrapped in deliberately violates. Here the surface is cut
- * into charts that are nearly flat, and each is projected onto its own plane.
+ * @brief   Cuts a surface into nearly flat charts, each with its own projection plane.
  */
 
 /** One triangle of the source, by vertex index. */
@@ -29,11 +25,8 @@ const dot = (a: Float32Array, i: number, b: Float32Array, j: number): number =>
     a[i] * b[j] + a[i + 1] * b[j + 1] + a[i + 2] * b[j + 2];
 
 /**
- * Welds vertices by POSITION, returning a representative index per vertex.
- *
- * Adjacency has to be geometric: an importer already splits a vertex wherever a
- * normal or a UV is discontinuous, so two triangles sharing an edge of the model
- * usually share no vertex index at all. Quantising is what makes them meet.
+ * Welds vertices by position, returning a representative index per vertex.
+ * Importers split vertices at normal and UV seams, so adjacency must be geometric.
  */
 export function weldByPosition(positions: Float32Array, vertexCount: number,
                                epsilon: number): Int32Array {
@@ -66,8 +59,7 @@ function edgeMap(tris: Tri[], rep: Int32Array): Map<number, number[]> {
     const edges = new Map<number, number[]>();
     const add = (u: number, v: number, t: number): void => {
         const lo = Math.min(u, v), hi = Math.max(u, v);
-        // A pair key rather than a string: this runs once per edge of every model
-        // imported, and 2^26 vertices is past what the format can index anyway.
+        // A numeric pair key, not a string; 2^26 vertices is past what the format indexes.
         const key = lo * 67108864 + hi;
         const at = edges.get(key);
         if (at) at.push(t); else edges.set(key, [t]);
@@ -82,11 +74,10 @@ function edgeMap(tris: Tri[], rep: Int32Array): Map<number, number[]> {
 }
 
 /**
- * Cuts the surface into nearly-flat charts and gives each a projection basis.
+ * Cuts the surface into nearly flat charts and gives each a projection basis.
  *
- * @param maxAngleCos Cosine of the widest angle two neighbours may differ by and
- *        still be one chart. Flatter charts project with less stretch and pack
- *        worse; this is the whole of that trade.
+ * @param maxAngleCos Cosine of the widest angle within one chart. Flatter charts
+ *        stretch less and pack worse.
  */
 export function buildCharts(positions: Float32Array, tris: Tri[], rep: Int32Array,
                             maxAngleCos: number): ChartSet {
@@ -95,9 +86,7 @@ export function buildCharts(positions: Float32Array, tris: Tri[], rep: Int32Arra
     const degenerate = new Uint8Array(count);
     for (let i = 0; i < count; i++) {
         const len = faceNormal(positions, tris[i], normals, i * 3);
-        // A triangle with no area has no normal to grow a chart along, and no
-        // texels to light either. It joins whatever claims it and is projected
-        // with that chart's basis.
+        // A zero-area triangle has no normal; it joins whichever chart claims it.
         if (len < 1e-12) { degenerate[i] = 1; continue; }
         normals[i * 3] /= len; normals[i * 3 + 1] /= len; normals[i * 3 + 2] /= len;
     }
@@ -131,9 +120,8 @@ export function buildCharts(positions: Float32Array, tris: Tri[], rep: Int32Arra
         const id = charts++;
         seeds.push(start);
         chartOf[start] = id;
-        // Grown against the SEED's normal, not each neighbour's: comparing to the
-        // neighbour lets a chart walk around a cylinder one small step at a time
-        // and come back facing away from where it started.
+        // Compared to the seed's normal, not the neighbour's, or a chart could
+        // creep around a cylinder in small steps.
         const queue = [start];
         while (queue.length > 0) {
             const t = queue.pop() as number;
@@ -159,8 +147,7 @@ export function buildCharts(positions: Float32Array, tris: Tri[], rep: Int32Arra
         let len = Math.hypot(nx, ny, nz);
         if (len < 1e-9) { nx = 0; ny = 0; nz = 1; len = 1; }
         nx /= len; ny /= len; nz /= len;
-        // Any axis not parallel to the normal gives a tangent; the least of the
-        // three components is the one that cannot be.
+        // The axis of the smallest normal component cannot be parallel to it.
         const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
         const up = ax <= ay && ax <= az ? [1, 0, 0] : ay <= az ? [0, 1, 0] : [0, 0, 1];
         let tx = up[1] * nz - up[2] * ny;

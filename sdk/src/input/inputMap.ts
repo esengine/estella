@@ -3,13 +3,6 @@
 /**
  * @file    inputMap.ts
  * @brief   defineInputMap — named input actions over raw input.
- *
- * Decouples gameplay from physical keys: declare named actions ("Jump", "Move")
- * with one or more device-agnostic bindings (keyboard / mouse / gamepad, plus
- * composites), then query them by name. The binding model is plain serializable
- * data (the rebinding + persistence format), and the whole thing rides the
- * existing resource/system model — evaluation reads the raw `Input` resource
- * independently for render frames and fixed simulation steps.
  */
 import { Schedule, defineSystem, addSystemToSchedule } from '../ecs/system';
 import { Res } from '../ecs/resource';
@@ -21,12 +14,11 @@ import { actionEdges, type ActionEdge } from './actionEdges';
 import { clamp } from '../math/scalar';
 
 // =============================================================================
-// Binding model (plain, serializable — also the rebind / persistence format)
+// Binding model
 // =============================================================================
 
 /**
- * One physical source for an action. Plain serializable data on purpose: this is
- * also the rebind and persistence format, so what a player remaps is the same
+ * One physical source for an action. Plain serializable data on purpose: what a player remaps is the same
  * shape a `.inputmap` asset ships.
  *
  * @public
@@ -42,17 +34,14 @@ export type Binding =
     | { kind: 'virtual'; id: string };
 
 /**
- * How an action's bindings combine: a digital `button`, a signed 1D `axis`, or a
- * 2D `axis2d`. It decides which query answers — `pressed`/`down` for a button,
- * `value` for an axis, `axis2d` for the last.
+ * How an action's bindings combine; it decides which query answers (`pressed`/`down`, `value`, `axis2d`).
  *
  * @public
  */
 export type ActionType = 'button' | 'axis' | 'axis2d';
 
 /**
- * A named action: what kind of value it produces and every source that feeds it.
- * Bindings are alternatives, not a chord — whichever is strongest this frame wins.
+ * Bindings are alternatives, not a chord.
  *
  * @public
  */
@@ -62,9 +51,7 @@ export interface ActionDef {
 }
 
 /**
- * The serialized form of a whole map — the content of an `.inputmap` asset.
- * Data-driven input: author/ship this JSON, then {@link loadInputMapAsset}.
- * `version` is the asset format's, so an older file stays readable.
+ * The content of an `.inputmap` asset; see {@link loadInputMapAsset}.
  *
  * @public
  */
@@ -96,7 +83,7 @@ function isAssetBinding(binding: unknown): binding is Binding {
     }
 }
 
-/** Validate a decoded input map before editing or registering it. Legacy maps without a version use version 1. @experimental */
+/** A map without a version reads as version 1. @experimental */
 export function parseInputMapAsset(raw: unknown): InputMapAsset {
     if (!isRecord(raw) || !isRecord(raw.actions)) throw new Error('Input map must contain an actions object');
     if (raw.version !== undefined && raw.version !== INPUT_MAP_ASSET_VERSION) throw new Error('Unsupported input map version');
@@ -109,71 +96,55 @@ export function parseInputMapAsset(raw: unknown): InputMapAsset {
     return (raw.version === undefined ? { ...raw, version: INPUT_MAP_ASSET_VERSION } : raw) as unknown as InputMapAsset;
 }
 
-// — Binding constructors (Capitalized, matching the engine DSL: Query/Mut/With) —
-/** A keyboard key, by `KeyboardEvent.code` — physical position, not the character
- *  it types, so WASD stays WASD on AZERTY.
+/** By `KeyboardEvent.code`: physical position, so WASD stays WASD on AZERTY.
  *  @public */
 export const Key = (code: string): Binding => ({ kind: 'key', code });
-/** A mouse button, by the DOM numbering (0 = left, 1 = middle, 2 = right) — and
- *  those three by name, so `MouseButton.Left` reads the same in a binding
- *  (`MouseButton(MouseButton.Left)`) and in a direct query
- *  (`input.isMouseButtonDown(MouseButton.Left)`). Before the names existed
- *  `MouseButton.Left` was undefined, and a query with it was never true.
+/** By DOM numbering; `MouseButton.Left` also works in a direct query (`input.isMouseButtonDown`).
  *  @public */
 export const MouseButton = Object.assign(
     (button: number): Binding => ({ kind: 'mouse', button }),
     { Left: 0, Middle: 1, Right: 2 } as const,
 );
-/** A gamepad button — see {@link GamepadButton}. `pad` defaults to the first one.
+/** See {@link GamepadButton}. `pad` defaults to the first one.
  *  @public */
 export const GpButton = (button: number, pad?: number): Binding => ({ kind: 'gpButton', button, pad });
-/** A gamepad axis — see {@link GamepadAxis}. `scale` multiplies the reading, so
- *  `-1` inverts a stick axis that points the other way.
+/** See {@link GamepadAxis}. A `scale` of -1 inverts an axis.
  *  @public */
 export const GpAxis = (axis: number, pad?: number, scale?: number): Binding => ({ kind: 'gpAxis', axis, pad, scale });
-/** Two keys → a signed 1D axis (neg = -1, pos = +1).
- *  @public */
+/** @public */
 export const Keys1D = (neg: string, pos: string): Binding => ({ kind: 'keys1d', neg, pos });
-/** Four keys → a 2D axis (up = +y, right = +x).
+/** Up is +y, right is +x.
  *  @public */
 export const Keys2D = (up: string, down: string, left: string, right: string): Binding =>
     ({ kind: 'keys2d', up, down, left, right });
-/** A gamepad stick → a 2D axis (up = +y; the raw Y axis is inverted to match Keys2D).
+/** Up is +y: the raw Y axis is inverted to match Keys2D.
  *  @public */
 export const Stick = (stick: 'left' | 'right', pad?: number): Binding => ({ kind: 'stick', stick, pad });
 
-/**
- * A VR controller's button in `hand`: `XrButton(XRButton.Trigger, 'right')`. The controllers are gamepads at indices of their
- * own, so this is a gamepad button binding there. @experimental
- */
+/** A gamepad button binding at the controller's own index. @experimental */
 export const XrButton = (button: XRButton, hand: XRHandedness): Binding => GpButton(button, xrPadIndex(hand));
 
 /**
- * A VR controller's thumbstick in `hand`, as an axis2d source: pushed away from the player is +y. Its stick is on the axes
- * a standard gamepad's right stick is, so this is that stick at the controller's index. @experimental
+ * Pushed away from the player is +y. The thumbstick sits on a standard gamepad's right-stick axes, so this is
+ * that stick at the controller's index. @experimental
  */
 export const XrStick = (hand: XRHandedness): Binding => Stick('right', xrPadIndex(hand));
 /**
- * A named value the game writes itself (`Input.setVirtual`) — an on-screen
- * stick or button, which is the only input a touch device has. Works as a
- * scalar or a 2D source, so one kind covers both.
+ * A named value the game writes itself (`Input.setVirtual`), such as an on-screen stick. Works as a scalar or a
+ * 2D source.
  *
  * @public
  */
 export const Virtual = (id: string): Binding => ({ kind: 'virtual', id });
 
-// — Action constructors —
-/** A digital action, read with `pressed`/`down`/`released`. Alternatives use the
- *  strongest value; an analog source counts as down past half its range.
- *  A complete keyboard/mouse tap between samples sets both edge flags while
- *  leaving `down` false and the sampled value at zero.
+/** Alternatives use the strongest value. A complete keyboard/mouse tap between samples sets both edge flags
+ *  while leaving `down` false.
  *  @public */
 export const Button = (...bindings: Binding[]): ActionDef => ({ type: 'button', bindings });
-/** A signed 1D action in [-1, 1], read with `value`.
+/** Bindings sum, clamped to [-1, 1].
  *  @public */
 export const Axis1D = (...bindings: Binding[]): ActionDef => ({ type: 'axis', bindings });
-/** A 2D action, read with `axis2d`. Diagonals are not normalised — the vector is
- *  what the sources produced.
+/** Bindings sum; a vector longer than 1 is scaled back to length 1.
  *  @public */
 export const Axis2D = (...bindings: Binding[]): ActionDef => ({ type: 'axis2d', bindings });
 
@@ -181,7 +152,6 @@ export const Axis2D = (...bindings: Binding[]): ActionDef => ({ type: 'axis2d', 
 // Evaluation
 // =============================================================================
 
-/** An action reads as "down" once its magnitude reaches this (digital + analog). */
 const DOWN_THRESHOLD = 0.5;
 
 
@@ -189,8 +159,8 @@ interface ActionState {
     tapSequence: number;
     pendingPressed: boolean;
     pendingReleased: boolean;
-    value: number;   // button: [0,1]; axis: [-1,1]; axis2d: magnitude [0,1]
-    vec: Vec2;       // axis2d direction; scalar actions put value in x
+    value: number;   // axis2d: magnitude
+    vec: Vec2;       // scalar actions put value in x
     down: boolean;
     pressed: boolean;
     released: boolean;
@@ -267,7 +237,7 @@ function evalScalar(b: Binding, input: InputState): number {
         case 'keys1d': return (input.isKeyDown(b.pos) ? 1 : 0) - (input.isKeyDown(b.neg) ? 1 : 0);
         case 'gpAxis': return input.getGamepadAxis(b.axis, b.pad ?? 0) * (b.scale ?? 1);
         case 'virtual': return input.getVirtual(b.id).x;
-        default: return 0; // keys2d / stick are 2D sources — no scalar contribution
+        default: return 0;
     }
 }
 
@@ -281,7 +251,6 @@ function evalVec(b: Binding, input: InputState): Vec2 {
             const pad = b.pad ?? 0;
             const xAxis = b.stick === 'left' ? GamepadAxis.LeftX : GamepadAxis.RightX;
             const yAxis = b.stick === 'left' ? GamepadAxis.LeftY : GamepadAxis.RightY;
-            // Gamepad Y is +down; invert so up = +y (matches Keys2D).
             return { x: input.getGamepadAxis(xAxis, pad), y: -input.getGamepadAxis(yAxis, pad) };
         }
         case 'virtual': {
@@ -298,8 +267,7 @@ function evalVec(b: Binding, input: InputState): Vec2 {
 // =============================================================================
 
 /**
- * Which device families an interactive rebind listens to. Mouse is OFF by default
- * (so the click that started the rebind isn't captured).
+ * Mouse is off by default, so the click that started the rebind is not captured.
  *
  * @public
  */
@@ -315,9 +283,8 @@ interface PendingListen {
 }
 
 /**
- * A live set of named actions, as {@link defineInputMap} answers it. Query it by
- * name from a system. Every read within a render frame or fixed simulation step
- * sees the same values; edges reach each cadence independently, once.
+ * Every read within a render frame or fixed simulation step sees the same values; edges reach each cadence
+ * independently, once.
  *
  * @public
  */
@@ -337,9 +304,7 @@ export class InputMap {
         }
     }
 
-    /** @internal Recompute the active cadence. Render evaluation also buffers
-     *  edges for the next fixed step; complete physical taps survive between
-     *  samples alongside the normal held-state transitions. */
+    /** @internal Render evaluation also buffers edges for the next fixed step. */
     evaluate(input: InputState): void {
         const edges = actionEdges(input);
         const tapOwner = edges.owner;
@@ -397,8 +362,8 @@ export class InputMap {
 
             st.down = Math.abs(st.value) >= DOWN_THRESHOLD;
             st.pressed = st.down && !prevDown;
-            // Host cancellation clears the old hold without delivering its release. The
-            // event queue was cleared at cancellation, so any edges here are fresh input.
+            // Host cancellation drops the old hold without a release; the event queue was cleared with it, so any
+            // edges here are fresh input.
             st.released = !cancelled && !st.down && prevDown;
             if (cancelled) st.pendingPressed = st.pendingReleased = false;
             if (def.type === 'button' && edges.eventsByCode.size && st.tapSequence !== edges.sequence) {
@@ -406,12 +371,10 @@ export class InputMap {
                 st.pressed ||= !!(observed & 1);
                 st.released ||= !!(observed & 2);
             }
-            // A held alternative absorbs taps too, so releasing it cannot replay
-            // an earlier pulse. Each map owns its watermark independently.
+            // A held alternative absorbs taps too, so releasing it cannot replay an earlier pulse.
             st.tapSequence = edges.sequence;
             if (buffer) {
-                // Constant space per action even if no simulation step runs for
-                // many render frames. Raw frame events can be cleared normally.
+                // Constant space per action even when no fixed step runs for many frames.
                 st.pendingPressed ||= st.pressed;
                 st.pendingReleased ||= st.released;
             } else if (states === this.fixedState_) {
@@ -426,35 +389,31 @@ export class InputMap {
         return this.tapOwner_?.fixed ? this.fixedState_ : this.state_;
     }
 
-    // — Query —
     down(name: string): boolean { return this.readStates_().get(name)?.down ?? false; }
     pressed(name: string): boolean { return this.readStates_().get(name)?.pressed ?? false; }
     released(name: string): boolean { return this.readStates_().get(name)?.released ?? false; }
-    /** Scalar value: button [0,1], axis [-1,1], axis2d the magnitude [0,1]. */
+    /** Button [0,1], axis [-1,1], axis2d the magnitude [0,1]. */
     value(name: string): number { return this.readStates_().get(name)?.value ?? 0; }
-    /** 2D value (axis2d); scalar actions return {value, 0}. A fresh object each call. */
+    /** Scalar actions return {value, 0}. A fresh object each call. */
     axis2d(name: string): Vec2 {
         const v = this.readStates_().get(name)?.vec;
         return v ? { x: v.x, y: v.y } : { x: 0, y: 0 };
     }
     actions(): string[] { return [...this.defs_.keys()]; }
 
-    // — Rebinding + persistence (the binding model is the serialization format) —
     getBindings(name: string): Binding[] { return this.defs_.get(name)?.bindings.map((b) => ({ ...b })) ?? []; }
-    /** Replace an action's bindings (no-op for an unknown action). */
+    /** No-op for an unknown action. */
     setBindings(name: string, bindings: Binding[]): void {
         const def = this.defs_.get(name);
         if (def) def.bindings = bindings.map((b) => ({ ...b }));
     }
-    /** Serialize current bindings (persist via Storage). */
+    /** Bindings only, for rebind persistence; {@link toAsset} has the full map. */
     toJSON(): Record<string, Binding[]> {
         const out: Record<string, Binding[]> = {};
         for (const [name, def] of this.defs_) out[name] = def.bindings.map((b) => ({ ...b }));
         return out;
     }
 
-    /** Serialize the FULL map (action types + bindings) — an `.inputmap` asset's
-     *  content. (vs {@link toJSON}, which is bindings-only for rebind persistence.) */
     toAsset(): InputMapAsset {
         const actions: Record<string, ActionDef> = {};
         for (const [name, def] of this.defs_) {
@@ -462,18 +421,15 @@ export class InputMap {
         }
         return { version: INPUT_MAP_ASSET_VERSION, actions };
     }
-    /** Override bindings for actions that EXIST in this map (unknown names ignored,
-     *  so stale saved data for a removed action never resurrects it). */
+    /** Unknown names are ignored, so saved data for a removed action never resurrects it. */
     loadJSON(data: Record<string, Binding[]>): void {
         for (const [name, bindings] of Object.entries(data)) {
             if (this.defs_.has(name) && Array.isArray(bindings)) this.setBindings(name, bindings);
         }
     }
 
-    // — Persistence (platform Storage) —
-    /** Save current bindings under `key`. */
     save(key: string): void { Storage.setJSON(key, this.toJSON()); }
-    /** Apply bindings previously {@link save}d under `key`; returns true if found. */
+    /** Returns false when nothing was saved under `key`. */
     load(key: string): boolean {
         const data = Storage.getJSON<Record<string, Binding[]>>(key);
         if (!data) return false;
@@ -481,21 +437,19 @@ export class InputMap {
         return true;
     }
 
-    // — Interactive rebinding ("press any input") —
-    /** Resolve with the next physical input the user presses (or null if cancelled /
-     *  superseded by another listen). Drives a rebind UI — the evaluation system
-     *  feeds it each frame, so the map must be installed and the app running. */
+    /** Resolves with the next pressed input, or null if cancelled or superseded. The evaluation system feeds
+     *  it each frame, so the map must be installed and the app running. */
     listenForBinding(opts?: ListenOptions): Promise<Binding | null> {
         this.cancelListen();
         return new Promise((resolve) => { this.pendingListen_ = { resolve, opts: opts ?? {} }; });
     }
-    /** Capture the next input and (re)bind it to `name` (replaces, or appends when `append`). */
+    /** Replaces the bindings, or appends when `append`. */
     async rebind(name: string, opts?: ListenOptions & { append?: boolean }): Promise<Binding | null> {
         const b = await this.listenForBinding(opts);
         if (b) this.setBindings(name, opts?.append ? [...this.getBindings(name), b] : [b]);
         return b;
     }
-    /** Cancel a pending {@link listenForBinding} (resolves it with null). */
+    /** Resolves a pending {@link listenForBinding} with null. */
     cancelListen(): void {
         const p = this.pendingListen_;
         if (p) { this.pendingListen_ = null; p.resolve(null); }
@@ -511,9 +465,7 @@ export class InputMap {
         }
     }
 
-    /** First newly-pressed input this frame, as a Binding (keyboard + gamepad by
-     *  default; mouse opt-in). Axis sources aren't captured — rebinding targets
-     *  discrete inputs. */
+    /** Axis sources are not captured: rebinding targets discrete inputs. */
     private scanBinding_(input: InputState, opts: ListenOptions): Binding | null {
         if (opts.keyboard !== false) {
             for (const code of input.keysPressed) return Key(code);
@@ -533,8 +485,7 @@ export class InputMap {
 }
 
 /**
- * Define a named-action input map and register render/fixed evaluation systems.
- * Returns the live map — import it and query by name from any system.
+ * Registers render and fixed evaluation systems and returns the live map.
  *
  * @example
  * export const Game = defineInputMap({ Jump: Button(Key('Space'), GpButton(GamepadButton.South)) });
@@ -548,7 +499,7 @@ export function defineInputMap(actions: Record<string, ActionDef>): InputMap {
         Schedule.FixedPreUpdate,
         defineSystem([Res(Input)], (input) => map.evaluate(input), { name: 'InputMapFixedEval' }),
     );
-    // PreUpdate: after gamepad poll (First) + always-current event input, before gameplay (Update).
+    // After the gamepad poll (First) and UI input, before gameplay (Update).
     addSystemToSchedule(
         Schedule.PreUpdate,
         defineSystem([Res(Input)], (input) => map.evaluate(input), { name: 'InputMapEval', runAfter: [SystemLabel.UIInteraction, SystemLabel.VirtualControls] }),
@@ -557,10 +508,8 @@ export function defineInputMap(actions: Record<string, ActionDef>): InputMap {
 }
 
 /**
- * Build a live InputMap from a loaded `.inputmap` asset (data-driven input —
- * fetch / import the JSON, then call this). Registers the evaluation system, same
- * as {@link defineInputMap}. Not frozen: no project we certify releases against
- * loads a map from an asset, so nothing holds this signature up.
+ * Registers the evaluation systems like {@link defineInputMap}. Not frozen: no certified project loads a map
+ * from an asset.
  */
 export function loadInputMapAsset(asset: InputMapAsset): InputMap {
     return defineInputMap(parseInputMapAsset(asset).actions);

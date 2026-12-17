@@ -1,18 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  What is wrong with an authored document, said the same way for all of
- *        them.
+ * @file  diagnostics.ts
+ * @brief What is wrong with an authored document, said the same way for scenes and prefabs.
  *
- *        A scene and a prefab are the same shape of thing — entities with ids,
- *        a parent/children topology, components, references between them — and
- *        break in the same ways. The checks that find those breaks belong to
- *        neither format: they take a view of the document and return findings,
- *        so every gate that reads one (editor open, runtime load, cook, CI)
- *        judges by the same rules.
- *
- *        Pure and total: nothing here throws. The caller decides what a finding
- *        costs.
+ * The checks belong to neither format, so every gate that reads a document (editor open, runtime
+ * load, cook, CI) judges by the same rules. Nothing here throws; the caller decides what a finding costs.
  */
 import { getComponent } from '../ecs/component';
 import { entityRefPath } from '../ecs/entityRefField';
@@ -30,9 +23,7 @@ export interface DocumentDiagnostic {
     /** Stable machine code (kebab-case), e.g. `duplicate-id`, `parent-cycle`. */
     code: string;
     severity: DocumentDiagnosticSeverity;
-    /** One-line human-readable explanation. */
     message: string;
-    /** The entity the problem is on, when applicable. */
     entityId?: DocumentEntityId;
     /** The component type / `Comp.field` / metadata key involved, when applicable. */
     field?: string;
@@ -73,9 +64,8 @@ export function createChildLookup<Id extends DocumentEntityId>(): (children: rea
 }
 
 /**
- * Ids are unique, and no entity carries the same component twice. A repeated id
- * is the finding nothing downstream can work around: a loader keying by id keeps
- * whichever came last, and every reference to it lands elsewhere in silence.
+ * Ids are unique, and no entity carries the same component twice. A loader keying
+ * by id keeps whichever came last, so references land elsewhere in silence.
  * Returns the id→node index the later passes read.
  */
 export function checkDocumentIds(

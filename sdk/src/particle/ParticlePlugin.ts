@@ -35,10 +35,8 @@ export class ParticlePlugin implements Plugin {
         this.cleanup(app);
         const cleanups: Array<() => void> = [];
         this.cleanups_.set(app, cleanups);
-        // Whichever core is present; a core built without ES_ENABLE_PARTICLES simply
-        // answers no particle_* entry point, which the API already tolerates.
-        // `?? {}`: an app with no engine core (a test, a pure-logic host) still gets
-        // the resource, and every call through it no-ops.
+        // A core without ES_ENABLE_PARTICLES lacks particle_* entry points, which the
+        // API tolerates; `?? {}` lets an app with no core get a no-op resource.
         const engine = engineApi(app) ?? {};
         const registry = app.world.getCppRegistry() as CppRegistry;
         const api = new ParticleAPI(engine, registry, particleQueryResolver(app), () => app.pipeline?.demand.request());
@@ -99,9 +97,8 @@ export class ParticlePlugin implements Plugin {
             },
         }));
 
-        // Particle advance is gameplay — frozen in editor edit mode, runs in
-        // play mode / standalone runtime (matches animation/physics/timeline).
-        // The FX edit-preview flag is the one authoring exception (env.ts).
+        // Frozen in editor edit mode like other gameplay; the FX edit-preview flag
+        // is the one exception (env.ts).
         app.addSystemToSchedule(Schedule.Update, defineSystem(
             [Res(Time), Res(Particle), EventWriter(ParticleCollisionEvent)],
             (time: TimeData, particle: ParticleAPI, events: EventWriterInstance<ParticleCollisionEventPayload>) => {

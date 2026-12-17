@@ -4,18 +4,10 @@
  * @file    timelineMotion.ts
  * @brief   The `timeline` motion kind: an animator state driving an `.estimeline`.
  *
- * @details This is what lets one animator graph animate a skinned model. A
- *          skeletal clip IS a timeline - property tracks writing each joint
- *          entity's Transform - so this driver samples the same asset with the
- *          same evaluator, and what it produces is a pose rather than a write.
- *          The path from joint Transform to MeshSkin is unchanged: the animator
- *          adds no second owner of a bone pose.
  *
- *          It does not touch TimelinePlayer. That component carries a clip's own
- *          clock for standalone playback, and one clock cannot serve two clips
- *          at once - which crossfade needs. The animator keeps the time and
- *          hands it in; TimelinePlayer stays what a timeline plays on when no
- *          animator is involved.
+ * A skeletal clip is a timeline of joint Transform tracks, so this samples it with the same evaluator into a pose,
+ * adding no second owner of a bone pose. It ignores TimelinePlayer: one clock cannot serve the two clips a
+ * crossfade needs, so the animator keeps the time and hands it in.
  */
 
 import type {
@@ -45,24 +37,19 @@ function wrapOf(motion: AnimatorClipMotion, asset: TimelineAsset): WrapMode {
 const speedOf = (motion: AnimatorClipMotion): number => Math.max(motion.speed ?? 1, 1e-4);
 
 /**
- * What the pose must not state while the animator is taking the root track as
- * displacement. Not a filter the animator passes in: which channels those are is
- * the evaluator's own answer, and the extractor reads the same one.
+ * Channels the pose leaves out while the animator takes the root track as displacement. The evaluator decides
+ * which they are, and the extractor reads the same answer.
  */
 const WITHOUT_ROOT: SampleOptions = { skipChannel: isRootPlacementChannel };
 
-/**
- * The driver, over the app's own {@link TimelineAPI}: which clip a name resolves
- * to is per App, so this is built per App rather than being a module value.
- */
+/** Built per App, over its own {@link TimelineAPI}, because which clip a name resolves to is per App. */
 export interface TimelineMotionEffects {
     /** Resolve lazily: a module may be installed after the timeline plugin. Per App. */
     particle?: () => Pick<ParticleAPI, 'play' | 'stop' | 'reset'> | null;
 }
 
 export function createTimelineMotionDriver(timeline: TimelineAPI, effects: TimelineMotionEffects = {}): MotionDriver<AnimatorClipMotion> {
-    // Two placements, reused: extraction runs per animated entity per frame, and
-    // one of these per call is an allocation the steady state does not need.
+    // Reused: extraction runs per animated entity per frame.
     const before = createRootPlacement();
     const after = createRootPlacement();
 
@@ -75,9 +62,7 @@ export function createTimelineMotionDriver(timeline: TimelineAPI, effects: Timel
         );
     };
 
-    // One deps record, re-aimed per call. The sampler asks it for the world and
-    // the child resolver; both are the same for every entity in a frame except
-    // the world reference, which the context supplies.
+    // One deps record, re-aimed per call at the context's world.
     const deps: SampleDeps = {
         world: null!,
         getComponent,
@@ -90,9 +75,8 @@ export function createTimelineMotionDriver(timeline: TimelineAPI, effects: Timel
             if (!asset) return false;
             const local = applyWrapMode(time * speedOf(motion), asset.duration, wrapOf(motion, asset));
             deps.world = ctx.world;
-            // Through the animator's resolver: a rig with an avatar spells its
-            // joints its own way, and a driver reaching for childPath directly
-            // would drive the joints of whoever exported the clip.
+            // Through the animator's resolver: a rig with an avatar names its joints its own way, and childPath
+            // alone would drive the joints of whoever exported the clip.
             deps.resolveChild = ctx.resolveJoint;
             sampleTimelineIntoPose(
                 asset, local.time, ctx.entity, deps, pose,
@@ -130,9 +114,8 @@ export function createTimelineMotionDriver(timeline: TimelineAPI, effects: Timel
         },
 
         /**
-         * The clip's own displacement over the span, summed run by run: a lap
-         * boundary is a jump in clip time and a difference across it would read
-         * as the character teleporting back to where the clip starts.
+         * The clip's displacement over the span, summed run by run: a difference across a lap boundary would
+         * teleport the character back to where the clip starts.
          */
         rootMotion(
             ctx: MotionContext, motion: AnimatorClipMotion,

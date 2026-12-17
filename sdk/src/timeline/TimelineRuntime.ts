@@ -4,19 +4,13 @@ import { getComponent, SpineAnimation } from '../ecs/component';
 import { SpriteAnimator } from '../animation/SpriteAnimator';
 import { setEntityActive, isEntityActive } from '../ecs/entityUtils';
 import { resolvePropertyTarget } from '../ecs/propertyPath';
-// Straight from the generated enum module (the C++ ES_ENUM is the single source), not
-// via the UI barrel: this file is core runtime and must not pull the UI module in.
+// From the generated enum module, not the UI barrel: core runtime must not pull the UI module in.
 import { UIDisplay } from '../wasm/wasm.generated';
 import type { ParticleAPI } from '../particle/ParticleAPI';
 import type { AudioAPI } from '../audio/Audio';
 import type { Entity } from '../types';
 
-/**
- * Shared timeline runtime helpers. The timeline is a
- * pure-TS runtime now (see TimelineDrive); this module holds the pieces shared by
- * the drive and the editor: child-entity resolution, nested-path writes, and the
- * event dispatcher.
- */
+/** Pieces the timeline drive and the editor share: child-entity resolution, nested-path writes, event dispatch. */
 
 export const TimelineEventType = {
     SpinePlay: 0,
@@ -87,11 +81,10 @@ export function applyTimelineEvent(
             break;
         }
         case TimelineEventType.ActivationSet: {
-            // ActivationSet fires every frame the track is evaluated; only WRITE when the state actually flips, or
-            // change-detection is dirtied (and the reconciler re-projects) 60x a second for a steady value.
+            // ActivationSet fires every evaluated frame; write only on a flip, or change detection re-projects a
+            // steady value every frame.
             const active = intParam !== 0;
-            // A UI node has no `enabled`: `display` is its show/hide, and the only one that takes the subtree with it,
-            // which is what an activation track means when it switches a whole widget off (a closed chest, a badge).
+            // A UI node has no `enabled`: `display` is the show/hide that takes its subtree with it.
             const UINode = getComponent('UINode');
             if (UINode && world.has(entity, UINode)) {
                 const current = world.get(entity, UINode);
@@ -101,8 +94,7 @@ export function applyTimelineEvent(
                 }
                 break;
             }
-            // Anything else is switched on and off whole, its subtree with it, as an
-            // activation track does: a mesh, a light, a character and its sword, not only a 2D renderer's own flag.
+            // Anything else is switched on and off whole, subtree included, not only a 2D renderer's own flag.
             if (typeof world.valid === 'function' && world.valid(entity) && isEntityActive(world, entity) !== active) {
                 setEntityActive(world, entity, active);
             }

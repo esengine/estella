@@ -4,13 +4,8 @@
  * @file    ads.ts
  * @brief   Rewarded / interstitial ads as an engine service.
  *
- * The platform supplies the ad (wx/tt on mini-game hosts, the mock provider in
- * the editor and in tests); this layer supplies what every game otherwise
- * hand-rolls around `wx.createRewardedVideoAd` and usually gets subtly wrong:
- * the game CLOCK pauses while an ad covers the screen (a rewarded video must
- * not cost the player their run) and the audio DEVICE suspends without touching
- * any volume the user set — both restored however the ad ends, including in
- * error paths. `showRewarded` resolves with whether the reward was earned.
+ * While an ad shows, the game clock pauses and the audio device suspends without
+ * touching user volume; both are restored however the ad ends.
  */
 import { defineResource } from '../ecs/resource';
 import { platformCreateRewardedAd, platformCreateInterstitialAd, platformCanCreateAds } from '../platform';
@@ -19,9 +14,8 @@ import { log } from '../util/logger';
 import type { Takeover } from './takeover';
 
 /**
- * A drop-in ad source for hosts that have none: the editor's play mode, unit
- * tests, a web dev build. `create*` mirrors the platform factories so one seam
- * serves both; {@link createMockAdProvider} is the standard implementation.
+ * An ad source for hosts that have none (editor Play, tests, web dev builds).
+ * `create*` mirrors the platform factories so one seam serves both.
  */
 export interface AdProvider {
     createRewardedAd(adUnitId: string): PlatformRewardedAd;
@@ -29,17 +23,13 @@ export interface AdProvider {
 }
 
 export interface MockAdProviderOptions {
-    /** How long the pretend ad stays "on screen" (ms). Default 600 — long
-     *  enough that a broken pause/resume would be seen, short enough to iterate. */
+    /** Pretend playback in ms. Default 600: long enough to see a broken pause/resume. */
     durationMs?: number;
-    /** What `showRewarded` reports. Default true; set false to exercise the
-     *  player-abandoned path. */
+    /** What `showRewarded` reports. Default true; false exercises the abandoned path. */
     completed?: boolean;
 }
 
-/** The mock ad source: resolves after a short pretend playback. The pause /
- *  audio-suspend ceremony still runs for real, so the editor exercises the
- *  exact frames a device would. */
+/** The pause and audio suspend still run for real, so the editor exercises the frames a device would. */
 export function createMockAdProvider(options: MockAdProviderOptions = {}): AdProvider {
     const duration = options.durationMs ?? 600;
     const completed = options.completed ?? true;
@@ -72,15 +62,12 @@ export class AdsAPI {
     private readonly interstitials_ = new Map<string, PlatformInterstitialAd>();
     private showing_ = false;
 
-    /** @param takeover The app-wide pause/silence ceremony. Shared rather than
-     *  private: a store overlay opening during an ad is one covered game, not two
-     *  (see services/takeover.ts). */
+    /** @param takeover Shared, so a store overlay opening during an ad is one covered game, not two. */
     constructor(takeover: Takeover) {
         this.takeover_ = takeover;
     }
 
-    /** Whether SOME ad source exists here — the platform's or an installed
-     *  provider. False is what a menu reads to hide its "watch ad" button. */
+    /** Whether the platform or an installed provider supplies ads. */
     get available(): boolean {
         return this.provider_ !== null || platformCanCreateAds();
     }
@@ -90,29 +77,22 @@ export class AdsAPI {
         return this.showing_;
     }
 
-    /**
-     * Install (or clear with null) an {@link AdProvider} that answers INSTEAD of
-     * the platform. The editor's play mode installs the mock; a native shell
-     * with a mediation SDK installs a real one. Clearing drops cached units.
-     */
+    /** An {@link AdProvider} that answers instead of the platform; null clears it and drops cached units. */
     setProvider(provider: AdProvider | null): void {
         this.provider_ = provider;
         this.dropCachedUnits_();
     }
 
-    /** Warm a rewarded unit so `showRewarded` has a fill ready. Best-effort:
-     *  a preload failure only means show() pays the load. */
+    /** Best-effort: a preload failure only means show() pays the load. */
     preloadRewarded(adUnitId: string): Promise<void> {
         const ad = this.rewardedUnit_(adUnitId);
         return ad ? ad.preload().catch(() => {}) : Promise.resolve();
     }
 
     /**
-     * Show a rewarded video and resolve with whether the reward was earned —
-     * after the ad closed and the game is running again. Rejects when this
-     * platform has no ad source (check {@link available} first) or the host
-     * genuinely has no fill, or another ad is showing; the game state is restored
-     * in every path. Overlapping requests are rejected without queuing an ad.
+     * Resolves with whether the reward was earned, once the game runs again.
+     * Rejects with no ad source, no fill, or another ad showing (not queued);
+     * game state is restored in every path.
      */
     showRewarded(adUnitId: string): Promise<PlatformRewardedAdResult> {
         if (this.showing_) return Promise.reject(new Error(AdsAPI.ALREADY_SHOWING));
@@ -135,8 +115,7 @@ export class AdsAPI {
     private static readonly NO_SOURCE =
         'no ad source on this platform — check Ads.available, or install a provider (the editor installs a mock in play mode)';
 
-    /** An ad covers the game exactly as a store overlay does; `showing` stays an
-     *  ADS question, which is why the flag is still here. */
+    /** Separate from the takeover: `showing` answers for ads only, not store overlays. */
     private async withTakeover_<T>(show: () => Promise<T>): Promise<T> {
         this.showing_ = true;
         try {

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file    frameProfile.ts — the per-frame cost model every profiler view reads.
+ * @file    frameProfile.ts
+ * @brief   The per-frame cost model every profiler view reads.
  */
 import type { QueryCost } from '../ecs/query';
 
@@ -78,10 +79,8 @@ export interface FrameProfile {
 const EPS_MS = 0.05;
 
 /**
- * Average a window of frames into one profile, per frame. A node is divided by
- * the whole window, not by the frames it appeared in: dividing by its own
- * appearances would report an every-fourth-frame system four times too dear.
- * Obeys the same sums a single frame does.
+ * Averages a window of frames into one per-frame profile obeying the same sums. A node is divided by the whole
+ * window, not its own appearances, or an every-fourth-frame system would read four times too dear.
  */
 export function meanFrameProfile(profiles: readonly FrameProfile[]): FrameProfile {
     if (profiles.length === 0) {
@@ -165,17 +164,14 @@ function byMsDesc(a: ProfileNode, b: ProfileNode): number {
     return b.ms - a.ms;
 }
 
-/** The native mesh collector also publishes work counts in its scope packet.
- * These are quantities, including in existing captures, never milliseconds. */
+/** Work counts the native mesh collector publishes in its scope packet: quantities, never milliseconds. */
 export function isNativeProfileCounter(name: string): boolean {
     return /^render\.collect\.mesh\.(scene|depth|motion|other)\.(walks|visits)$/.test(name);
 }
 
 /**
- * Fold one frame's flat measurements into the tree the profiler renders.
- *
- * Pure, so the live editor view, an imported capture and the agent all derive
- * the same numbers from the same rule rather than each rounding their own way.
+ * Folds one frame's flat measurements into the profiler tree. Pure, so the live view, an imported capture and
+ * the agent all derive the same numbers.
  */
 export function buildFrameProfile(input: FrameProfileInput): FrameProfile {
     const nativeByDomain = new Map<string, ScopeCost[]>();

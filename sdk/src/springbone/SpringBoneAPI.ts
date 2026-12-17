@@ -8,41 +8,36 @@ import { defineResource } from '../ecs/resource';
 
 /** One simulated point of a chain. */
 export interface SpringBoneParticle {
-    /** Where the simulation has it, in world units. */
+    /** Simulated position, in world units. */
     position: [number, number, number];
     /** Where the animation puts it. */
     pose: [number, number, number];
-    /** The index of its parent particle, -1 for the chain's root. */
+    /** -1 for the chain's root. */
     parent: number;
 }
 
 /**
- * Per-app secondary-motion API. Wraps the C++ registry-scoped spring-bone system, so two App instances (editor tabs) simulate
- * independent chains.
- *
- * Consumed as a resource: declare `Res(SpringBone)` as a system param, or grab it with `app.getResource(SpringBone)`.
+ * Per-app spring-bone API over the registry-scoped C++ system, so two Apps (editor
+ * tabs) simulate independent chains. Reach it with `Res(SpringBoneRes)` or
+ * `app.getResource(SpringBoneRes)`.
  */
 export class SpringBoneAPI {
     private readonly module_: NonNullable<EngineApi>;
     private readonly registry_: CppRegistry;
 
-    /** @param module whichever engine core is present (see ecs/engineApi.ts). */
     constructor(module: NonNullable<EngineApi>, registry: CppRegistry) {
         this.module_ = module;
         this.registry_ = registry;
     }
 
-    /** Advance every chain: step the springs toward the pose the animation gave, then turn the bones to match. */
+    /** Step every chain's springs toward the animated pose, then turn the bones to match. */
     update(dt: number): void {
-        // The update composes world transforms from the write stamps, so what scripts wrote reaches the engine first.
+        // The update composes world transforms from write stamps; flush script writes first.
         flushEngineStamps(this.registry_);
         this.module_.springbone_update?.(this.registry_, dt);
     }
 
-    /**
-     * A chain as the engine has it now, for an editor to draw: each particle's simulated position, the position the animation gives it, and
-     * its parent's index (-1 for the root). Empty when the chain has not been stepped yet.
-     */
+    /** A chain's particles as the engine has them now, for an editor to draw. Empty before the first step. */
     snapshot(root: Entity): SpringBoneParticle[] {
         const count = this.module_.springbone_snapshot?.(this.registry_, root as number) ?? 0;
         if (!count) return [];
@@ -63,16 +58,15 @@ export class SpringBoneAPI {
         return out;
     }
 
-    /** Give a chain's bones back as the animation had them and forget its state: what ends a preview in an editor. */
+    /** Restore a chain's animated bones and forget its state, as an editor preview ends. */
     release(root: Entity): void {
         this.module_.springbone_release?.(this.registry_, root as number);
     }
 
-    /** Put a chain back at its animated pose on its next frame: a teleport, a respawn, a pose set by hand. */
+    /** Snap a chain to its animated pose next frame (a teleport, a respawn). */
     reset(root: Entity): void {
         this.module_.springbone_reset?.(this.registry_, root as number);
     }
 }
 
-/** Resource handle for the per-app spring-bone API. */
 export const SpringBoneRes = defineResource<SpringBoneAPI>(null!, 'SpringBone');

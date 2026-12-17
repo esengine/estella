@@ -14,10 +14,8 @@ export type EditorAssetType =
 export interface AssetTypeEntry {
     extensions: string[];
     /**
-     * Full lower-case name endings claiming this type, checked BEFORE extensions
-     * because they are the more specific claim. For a format whose files are told
-     * apart by convention rather than suffix — DragonBones ships `_ske.json`
-     * beside `_tex.json`, and `.json` alone cannot see the difference.
+     * Lower-case name endings claiming this type, checked before extensions: DragonBones
+     * ships `_ske.json` beside `_tex.json`, and `.json` alone cannot tell them apart.
      */
     suffixes?: string[];
     contentType: AssetContentType;
@@ -28,55 +26,40 @@ export interface AssetTypeEntry {
 
 const ASSET_TYPE_REGISTRY: readonly AssetTypeEntry[] = [
     { extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'], contentType: 'image', editorType: 'texture', wechatPackInclude: false, hasTransitiveDeps: false },
-    // GPU-compressed texture container (Basis/KTX2). Decoded straight to a
-    // compressed GPU format at runtime; large, so it stays out of the WeChat
-    // main package (remote CDN, content-addressed).
-    // wechatPackInclude: WeChat's fs denies package reads of unlisted custom
-    // extensions — KTX2 textures are fs-read (transcoded), not image-decoded.
+    // KTX2 is fs-read and transcoded, not image-decoded, and WeChat's fs denies
+    // package reads of unlisted custom extensions: hence wechatPackInclude.
     { extensions: ['ktx2'], contentType: 'binary', editorType: 'texture', wechatPackInclude: true, hasTransitiveDeps: false },
     // A picture's source, drawn into a texture where it is loaded (asset/textureRecipe.ts).
     { extensions: ['esimage'], contentType: 'json', editorType: 'texture', wechatPackInclude: true, hasTransitiveDeps: false },
     // A sound's or a piece of music's source, named where a clip goes: a clip to whatever loads it (see asset/audioRecipe.ts).
     { extensions: ['essound', 'esmusic'], contentType: 'json', editorType: 'audio', wechatPackInclude: true, hasTransitiveDeps: false },
     { extensions: ['mp3', 'wav', 'ogg', 'aac', 'flac', 'm4a', 'webm'], contentType: 'audio', editorType: 'audio', wechatPackInclude: false, hasTransitiveDeps: false },
-    // Video container, streamed + decoded by the video system (HTMLVideoElement
-    // on web). `webm` stays with audio above to avoid the ambiguity; a .webm
-    // video is disambiguated by its `.meta` type. Cooked/copied as binary.
+    // `webm` stays with audio above; a .webm video is told apart by its `.meta` type.
     { extensions: ['mp4', 'm4v', 'mov'], contentType: 'binary', editorType: 'video', wechatPackInclude: false, hasTransitiveDeps: false },
-    // MPEG-1 video for the wasm decode path (WeChat / headless). `.esv` is the
-    // cook's codec-tagged output; `.mpg` an authored source. fs-read by the
-    // decoder, so packaged WeChat reads need the pack-include whitelist.
+    // MPEG-1 for the wasm decode path (WeChat / headless): `.esv` is the cook's output,
+    // `.mpg` an authored source. Fs-read by the decoder, so it needs the pack whitelist.
     { extensions: ['mpg', 'mpeg', 'esv'], contentType: 'binary', editorType: 'video', wechatPackInclude: true, hasTransitiveDeps: false },
     { extensions: ['esmaterial'], contentType: 'json', editorType: 'material', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['esshader'], contentType: 'text', editorType: 'shader', wechatPackInclude: false, hasTransitiveDeps: false },
     { extensions: ['atlas'], contentType: 'text', editorType: 'spine-atlas', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['skel'], contentType: 'binary', editorType: 'spine-skeleton', wechatPackInclude: true, hasTransitiveDeps: true },
-    // DragonBones. The atlas has transitive deps — its `imagePath` names a PNG no
-    // component references, so without that flag the cook ships the atlas and culls
-    // the image it points at, and the export 404s a texture at runtime.
+    // A DragonBones atlas's `imagePath` names a PNG no component references; without
+    // hasTransitiveDeps the cook culls that image and the export 404s it at runtime.
     { extensions: ['dbbin'], suffixes: ['_ske.json'], contentType: 'binary', editorType: 'dragonbones-skeleton', wechatPackInclude: true, hasTransitiveDeps: false },
     { extensions: [], suffixes: ['_tex.json'], contentType: 'text', editorType: 'dragonbones-atlas', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['json'], contentType: 'json', editorType: 'json', wechatPackInclude: false, hasTransitiveDeps: false },
-    // Input map (defineInputMap / loadInputMapAsset) — data-driven key/gamepad bindings.
     { extensions: ['inputmap'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: false },
     { extensions: ['bmfont'], contentType: 'json', editorType: 'bitmap-font', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['fnt'], contentType: 'text', editorType: 'bitmap-font', wechatPackInclude: true, hasTransitiveDeps: true },
-    // Outline fonts a game SHIPS (Text.font). Unlike a bitmap font these have no
-    // page texture, so no transitive deps — the file IS the asset, handed whole
-    // to the platform's text stack.
+    // Outline fonts have no page texture: the file is the whole asset.
     { extensions: ['ttf', 'otf', 'woff', 'woff2'], contentType: 'binary', editorType: 'font', wechatPackInclude: true, hasTransitiveDeps: false },
     { extensions: ['esprefab'], contentType: 'json', editorType: 'prefab', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['esscene'], contentType: 'json', editorType: 'scene', wechatPackInclude: false, hasTransitiveDeps: false },
-    // GPU geometry (MeshAssetLoader). Its own channel table makes it
-    // self-describing, so it names no other asset; the source it was imported
-    // from (.gltf/.glb/.fbx) is not shipped and is deliberately absent here.
+    // The source a mesh was imported from (.gltf/.glb/.fbx) is not shipped, so it is absent here.
     { extensions: ['esmesh'], contentType: 'binary', editorType: 'mesh', wechatPackInclude: true, hasTransitiveDeps: false },
     { extensions: ['esanim'], contentType: 'json', editorType: 'anim-clip', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['tmj'], contentType: 'json', editorType: 'tilemap', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['tsj'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: true },
-    // Tileset palette (TilesetAssetLoader). Fs-read as JSON at runtime — so it
-    // needs the WeChat pack whitelist — and it references an atlas texture by
-    // @uuid (transitive dep).
     { extensions: ['estileset'], contentType: 'json', editorType: 'tileset', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['estimeline'], contentType: 'json', editorType: 'timeline', wechatPackInclude: true, hasTransitiveDeps: true },
     { extensions: ['esaudioevent'], contentType: 'json', editorType: 'sound-event', wechatPackInclude: true, hasTransitiveDeps: true },
@@ -91,21 +74,13 @@ const ASSET_TYPE_REGISTRY: readonly AssetTypeEntry[] = [
     { extensions: ['esterrain'], contentType: 'json', editorType: 'terrain-tiles', wechatPackInclude: true, hasTransitiveDeps: true },
     // One locale per file. The asset registry publishes its entries into the app's catalog.
     { extensions: ['eslocale'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: false },
-    // State machine (registerFsm / FsmAssetLoader) — data-driven FSM definition.
     { extensions: ['esfsm'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: false },
-    // Animation controller (AnimatorControllerDef) — data-driven sprite-anim state machine.
     { extensions: ['esanimator'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: false },
-    // Behavior tree (registerBt / BtAssetLoader) — data-driven BT definition.
     { extensions: ['esbt'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: false },
-    // Script graph (registerScriptGraph / ScriptGraphAssetLoader) — visual logic.
     { extensions: ['esgraph'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: false },
-    // Prefiltered environment: nine irradiance coefficients inline, plus the path
-    // of the octahedral atlas they were baked beside — hence the transitive dep,
-    // without which the cook ships the document and culls the image it is half of.
+    // A prefiltered environment names the atlas it was baked beside, hence the transitive dep.
     { extensions: ['esenv'], contentType: 'json', editorType: 'json', wechatPackInclude: true, hasTransitiveDeps: true },
-    // Baked probe grid: the same nine coefficients an `.esenv` carries, at every
-    // point of a grid instead of once. No transitive dep — a volume names no image.
-    // Binary since version 2 (lightmap/probeFile); a version 1 grid is JSON and loads the same way, as bytes.
+    // A baked probe grid names no image. Version 1 grids are JSON and still load as bytes (lightmap/probeFile).
     { extensions: ['esprobes'], contentType: 'binary', editorType: 'unknown', wechatPackInclude: true, hasTransitiveDeps: false },
     // A groom (groom/groomFormat.ts): per group, the settings authored in the engine, and the path of the curves file that is its
     // geometry — hence the transitive dep. The curves are fs-read as bytes, so both need the WeChat pack whitelist.
@@ -169,9 +144,8 @@ for (const entry of ASSET_TYPE_REGISTRY) {
 
 /**
  * A host whose packer refuses a custom suffix takes the file under `.bin`
- * (exportMiniGame's restage). What it IS is still whatever the real suffix says,
- * so read through that wrapper — but only when a known extension is under it, or
- * a file genuinely named `foo.bin` would read as one with no extension at all.
+ * (exportMiniGame's restage); read through that wrapper, but only when a known
+ * extension is under it, or a real `foo.bin` would read as having none.
  */
 function extractExtension(extensionOrPath: string): string {
     const lower = extensionOrPath.toLowerCase();
@@ -189,8 +163,7 @@ function extractExtension(extensionOrPath: string): string {
 
 /**
  * A path with the restage `.bin` wrapper removed, when it wraps an extension this
- * registry knows. Readers that care about a specific format ask this rather than
- * spelling both paths — one place learns what a restaged file looks like.
+ * registry knows, so readers need not spell both paths.
  */
 export function unwrapRestagedPath(path: string): string {
     const lower = path.toLowerCase();
@@ -202,9 +175,8 @@ export function unwrapRestagedPath(path: string): string {
 }
 
 export function getAssetTypeEntry(extensionOrPath: string): AssetTypeEntry | undefined {
-    // Suffix first: `foo_ske.json` is a DragonBones skeleton, and letting `.json`
-    // answer would classify it as whatever that extension maps to.
-    const lower = extensionOrPath.toLowerCase();
+    const lower
+ = extensionOrPath.toLowerCase();
     for (const entry of ASSET_TYPE_REGISTRY) {
         if (entry.suffixes?.some((s) => lower.endsWith(s))) return entry;
     }

@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    hotReload.ts
- * @brief   State-preserving hot-reload support (RC10 P3): collect a project bundle's
- *          re-registrations in isolation so the editor can decide hot-swap vs reload.
+ * @brief   State-preserving hot reload: collect a project bundle's re-registrations
+ *          in isolation so the editor can decide hot-swap vs reload.
  */
 import { AppContext, getDefaultContext, setDefaultContext, type PendingSystemEntry } from './ecs/context';
 import { declareAsEngineComponentsAsync, getUserComponentFingerprint, seedEngineComponents } from './ecs/component';
@@ -16,9 +16,8 @@ export function engineModulesOf(bundle: string): string[] {
 }
 
 /**
- * Loads the engine's modules that a project bundle imports, before the bundle itself is evaluated, and counts the components they declare as the
- * engine's. Evaluated as a dependency of the bundle they were taken for the project's own: clearing the project's components took them away, and the
- * module, loaded once and for all, never declared them again. The second Play of a game then had no component of any module only its scripts import.
+ * Loads the engine's modules a project bundle imports, before the bundle, and counts their components as the engine's. Loaded as the
+ * bundle's dependency they would count as the project's, be cleared with them, and never be declared again by the cached module.
  * Call it each time, after the project's components are cleared. A module that cannot be loaded is left for the bundle to fail on.
  */
 export async function loadEngineModulesOf(bundle: string, load: (module: string) => Promise<unknown>): Promise<void> {
@@ -34,22 +33,16 @@ export interface ProbedRegistrations {
 }
 
 /**
- * Run `register` (a project-bundle re-import) inside a throwaway {@link AppContext}, so
- * its `defineComponent` / `addSystem` populate an isolated registry instead of the live
- * one — and return what it registered. The live context is always restored, even on
- * throw. The caller compares `fingerprint` to the live one (`getUserComponentFingerprint`
- * before calling) to choose hot-swap (unchanged → keep the World) vs full-reload, and
- * feeds `pending` to `App.hotSwapSystems`. Component identity is interned by name (see
- * component.ts), so the probe's component defs share the live `_id`s — the re-imported
- * systems' queries resolve to the live storage. See docs/REARCH_HOT_RELOAD.md.
+ * Run `register` (a project-bundle re-import) inside a throwaway {@link AppContext} and
+ * return what it registered. The caller compares `fingerprint` with the live one to choose
+ * hot-swap (unchanged: keep the World) or a full reload. Components are interned by name,
+ * so the re-imported systems' queries resolve to the live storage.
  */
 export async function probeRegistrations(register: () => Promise<void>): Promise<ProbedRegistrations> {
     const live = getDefaultContext();
     const probe = new AppContext();
-    // The re-imported bundle only re-runs the PROJECT's registrations (the cached
-    // esengine module does not), so seed the engine baseline first — otherwise the
-    // probe fingerprint would omit every SDK component and never match live, so the
-    // hot-swap fast path could never engage.
+    // The re-import re-runs only the project's registrations (the esengine module is
+    // cached), so without the engine baseline the fingerprint could never match live.
     seedEngineComponents(probe.componentRegistry);
     setDefaultContext(probe);
     try {

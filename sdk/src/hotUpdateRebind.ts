@@ -2,28 +2,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    hotUpdateRebind.ts
- * @brief   Built-in live-binding coordinator — makes a new generation transparent
- *          to game code. When applyUpdate / invalidate ends an asset's era this
- *          reloads the ref (now resolved to the fresh content) and moves every
- *          live binding of it onto the new one, so a scene that references an
- *          asset by @uuid updates on screen with ZERO game code.
+ * @brief   Live-binding coordinator: when an asset's era ends, reloads the ref and
+ *          moves every live binding of it onto the new content, with no game code.
  *
- *          A RECEIPT never changes generation: whoever holds one keeps the era
- *          they acquired until they release it. A live BINDING is the other
- *          thing — a field that names an asset and follows what that name means
- *          now — and it is the only thing migrated here.
- *
- *          Each loader declares how its fields bind. The coordinator migrates
- *          stored handles. A field that reads a registry or file by name
- *          keeps its authored reference.
- *
- *          It is a transaction coordinator, not an owner: which fields hold the
- *          asset comes from `component.assetFields` (liveAssetBindings.ts), and
- *          one replacement is acquired per sampling mode, and each scope still holding
- *          the asset receives its own receipt (liveAssetRebind.ts).
- *
- *          Registered once per App (initRuntime). State lives in this closure —
- *          per install, not module-global — so realms don't share queues.
+ *          A receipt never changes generation: its holder keeps the era it acquired.
+ *          Only live bindings (fields that follow what a name means now) move. Fields
+ *          come from `component.assetFields` (liveAssetBindings.ts); state is per
+ *          install, so realms don't share queues.
  */
 import type { App } from './app/app';
 import type { World } from './ecs/world';
@@ -52,9 +37,8 @@ function firstBindingUse(world: World, { type, oldValue }: BindingChange): Surfa
 }
 
 /**
- * The second barrier of an update. `Assets.applyUpdate` resolves when the ASSET
- * graph has caught up; the bindings that read it move on a frame, so a paused
- * app converges when it resumes and this is how to wait for that.
+ * The second barrier of an update: `Assets.applyUpdate` resolves when the asset
+ * graph has caught up, and the bindings that read it move on a frame after.
  *
  * @beta
  */
@@ -64,8 +48,7 @@ export interface LiveBindingsData {
     settled(): Promise<void>;
 }
 
-/** The per-App live-binding coordinator, for a game or host that has to know
- *  when the world has caught up with an update.
+/** The per-App live-binding coordinator.
  *
  * @beta
  */
@@ -111,8 +94,7 @@ export function installHotUpdateRebind(app: App, assets: Assets): LiveBindingsDa
     }
 
     assets.onInvalidate((event) => {
-        // The type vocabulary is one: what a loader answers to is what a field
-        // declares. A ref-bound asset reports one too, and has nothing to move.
+        // A loader's type is a field's type. A ref-bound asset has nothing to move.
         const type = event.type as AssetFieldType;
         if (!assets.handleBoundTypes().includes(type)) return;
         const oldValue = boundValueIn(event.oldValue);

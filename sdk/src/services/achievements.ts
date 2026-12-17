@@ -5,28 +5,15 @@
  * @brief   Achievements and stats as an engine service — one API, whichever
  *          store the game is in.
  *
- * A store's achievement service is a NOTIFICATION on top of state the game
- * already owns: "the player has done this". So unlike ads, this always works —
- * without a platform behind it the unlock is recorded locally, which is the same
- * data a game's own achievements screen reads. {@link available} says whether a
- * STORE will also hear about it, which is what a UI reads to decide between
- * letting the platform draw its toast and drawing its own.
- *
- * ★ Unknown ids are the failure this file is shaped around. On a store, unlocking
- * an id the backend does not have does nothing at all and reports nothing — the
- * achievement simply never fires, and it is a player who finds out. So the game's
- * ids are declared (Project Settings → Packaging → Achievements), and an unlock
- * outside that set is an error the moment it happens.
+ * Unlocks always record locally; a store only adds a notification. Stores
+ * silently ignore unknown ids, so ids are declared (Project Settings → Packaging
+ * → Achievements) and an unlock outside that set is an immediate error.
  */
 import { defineResource } from '../ecs/resource';
 import { Storage } from '../util/storage';
 import { log } from '../util/logger';
 
-/**
- * What a platform answers. The same shape as {@link AdProvider} and
- * {@link LeaderboardProvider}: the engine orchestrates, the provider does the
- * platform's half, and the editor installs one to rehearse without a store.
- */
+/** The platform's half; same shape as {@link AdProvider} and {@link LeaderboardProvider}. */
 export interface AchievementProvider {
     /** Whether a real store is behind this, rather than a local stand-in. Decides
      *  {@link AchievementsAPI.available}. */
@@ -38,8 +25,7 @@ export interface AchievementProvider {
     /** Push everything set since the last call. Stores batch; a local provider
      *  has already persisted and answers immediately. */
     store(): Promise<void>;
-    /** Clear every achievement and stat. A development affordance — no shipped
-     *  game calls it, and stores treat it as a test-only operation. */
+    /** Development only; stores treat it as a test operation. */
     reset(): Promise<void>;
 }
 
@@ -51,11 +37,8 @@ interface LocalState {
 }
 
 /**
- * The stand-in every platform without a store gets, and what Play rehearses on.
- *
- * It persists — an achievement that forgets itself on restart rehearses nothing —
- * through {@link Storage}, which on desktop is the directory a store's cloud save
- * syncs.
+ * The stand-in for platforms without a store, and what Play rehearses on. It
+ * persists through {@link Storage}, so a restart does not forget unlocks.
  */
 export function createLocalAchievements(): AchievementProvider {
     const read = (): LocalState => {
@@ -94,31 +77,25 @@ export class AchievementsAPI {
     private provider_: AchievementProvider = createLocalAchievements();
     private known_: readonly string[] | null = null;
 
-    /** Whether a STORE is behind this. False still records unlocks — it means the
-     *  platform will not draw its own notification, so a game that wants one
-     *  should draw it. */
+    /** Whether a store is behind this. False still records unlocks, but the
+     *  platform draws no notification, so the game should. */
     get available(): boolean {
         return this.provider_.platformBacked;
     }
 
-    /** The ids this game declares, from the project's packaging settings. Absent
-     *  ⇒ nothing is checked, which is what an older project gets. */
+    /** The ids this game declares, from the packaging settings. Absent: nothing is checked. */
     setKnown(ids: readonly string[] | null): void {
         this.known_ = ids && ids.length > 0 ? [...ids] : null;
     }
 
-    /** Install (or restore the local default with null) the provider that answers
-     *  for this platform. */
+    /** Null restores the local default. */
     setProvider(provider: AchievementProvider | null): void {
         this.provider_ = provider ?? createLocalAchievements();
     }
 
     /**
-     * Unlock @p id. Idempotent: re-unlocking is what a game does every time it
-     * re-checks a condition, and no store treats it as an event.
-     *
-     * An id outside the declared set is REFUSED, not forwarded — a store would
-     * accept it and do nothing.
+     * Unlock @p id. Idempotent, so a game may re-unlock whenever it re-checks a
+     * condition. An undeclared id is refused, not forwarded.
      */
     async unlock(id: string): Promise<void> {
         if (!this.check_(id)) return;
@@ -144,7 +121,7 @@ export class AchievementsAPI {
         return this.provider_.store();
     }
 
-    /** Development only: clear everything. */
+    /** Development only. */
     reset(): Promise<void> {
         return this.provider_.reset();
     }

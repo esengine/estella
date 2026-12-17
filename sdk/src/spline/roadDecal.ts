@@ -4,11 +4,8 @@
  * @file    roadDecal.ts
  * @brief   A road, a track or a stain laid along a Spline and over the ground, its edges fading into what it lies on.
  *
- * @details A decal is cut from meshes, and a terrain is no mesh: it is drawn from height pages, coarser with distance. So this asks
- *          the ground where it is, row by row across the curve, and draws the strip as the entity's own MeshRenderer, so a material
- *          on it can be anything. Its colour's alpha falls to nothing at both edges, so the seam with the ground is a gradient and
- *          not a line. It is made again when the spline, its fields or the ground change. The terrain module is optional and asked by
- *          name: with none, the strip lies along the curve as drawn.
+ * A terrain is height pages, not a mesh a decal could be cut from, so the strip samples the ground row by row and draws
+ * as the entity's own MeshRenderer. The terrain module is optional; without one the strip follows the curve.
  */
 import type { App } from '../app/app';
 import type { Entity, Vec3 } from '../types';

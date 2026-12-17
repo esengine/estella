@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Localization.ts
- * @brief   String localization (pure TypeScript). A per-App catalog registry +
- *          `t(key, params)` with `{placeholder}` interpolation and pluggable
- *          plural rules. Deliberately free of `Intl` so it behaves identically
- *          on web and WeChat (which lacks full Intl); supply a PluralSelector
- *          per locale for languages whose rules differ from the default.
+ * @brief   String localization: per-App catalogs and `t(key, params)`.
+ *
+ * Free of `Intl` so web and WeChat (no full Intl) behave alike; languages with
+ * other plural rules supply a PluralSelector.
  */
 
 import { defineResource } from '../ecs/resource';
@@ -51,11 +50,7 @@ export function selectPluralForm(forms: PluralForms, count: number, selector: Pl
     return forms[category] ?? forms.other;
 }
 
-/**
- * Per-App localization service: catalogs keyed by locale, an active locale + a
- * fallback, and `t()` resolution (active → fallback → the key itself). Published
- * as the {@link Localization} resource; read it as `app.getResource(Localization)`.
- */
+/** Resolves `t()` active locale, then fallback, then the key itself. */
 export class LocalizationAPI {
     private readonly catalogs = new LocaleCatalogs((locale, previous) => {
         if (locale === undefined || locale === this.locale_ || locale === this.fallback_
@@ -95,7 +90,7 @@ export class LocalizationAPI {
         this.selectors.set(locale, selector);
     }
 
-    /** Locales that have a catalog, in insertion order. */
+    /** Insertion order. */
     availableLocales(): string[] {
         return this.catalogs.locales();
     }
@@ -107,9 +102,8 @@ export class LocalizationAPI {
     }
 
     /**
-     * Translate `key`, interpolating `{params}`. A pluralized entry selects a
-     * form from `params.count` (default 0). Unknown keys return the key itself
-     * (a visible, greppable fallback) rather than throwing.
+     * A pluralized entry selects its form from `params.count` (default 0). An
+     * unknown key returns itself, visible and greppable, rather than throwing.
      */
     t(key: string, params?: TParams): string {
         if (params === undefined) {
@@ -155,21 +149,10 @@ export function selectSystemLocale(service: LocalizationAPI, language: () => str
     if (match) service.setLocale(match);
 }
 
-/**
- * Per-App localization resource, published by `LocalizationPlugin`. Read as
- * `app.getResource(Localization)`.
- */
+/** Published by `LocalizationPlugin`. */
 export const Localization = defineResource<LocalizationAPI>(null!, 'Localization');
 
-// =============================================================================
-// String-table asset (`.eslocale`)
-// =============================================================================
-
-/**
- * The serialized shape of a `.eslocale` asset — ONE locale's catalog, shipped
- * as data (via `Assets.loadLocaleTable`) instead of baked into code. Ship one
- * file per locale so a game loads only the languages it needs.
- */
+/** A `.eslocale` asset: one locale's catalog, so a game loads only the languages it needs. */
 export interface LocaleTableAsset {
     version: number;
     /** BCP-47-ish tag the entries register under (e.g. 'en', 'zh-CN'). */
@@ -217,9 +200,8 @@ export function parseLocaleTable(text: string, path: string): LocaleTableAsset {
     for (const [key, entry] of Object.entries(table.entries)) {
         if (typeof entry === 'string') continue;
         if (typeof entry === 'object' && entry !== null && typeof (entry as PluralForms).other === 'string') {
-            // Every PROVIDED plural form must be a string template too, not just
-            // `other` — a non-string form (e.g. a stray number) passes here but
-            // throws later in interpolate when that category is selected.
+            // Check every provided form, or a non-string one throws later in
+            // interpolate when its category is selected.
             let bad: string | null = null;
             for (const [cat, v] of Object.entries(entry as unknown as Record<string, unknown>)) {
                 if (typeof v !== 'string') { bad = cat; break; }

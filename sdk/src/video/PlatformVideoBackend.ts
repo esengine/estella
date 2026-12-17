@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-// Platform-neutral video contract. A backend turns a source ref into a live
-// decode exposing an engine texture handle, refreshed each frame.
+/**
+ * @file    PlatformVideoBackend.ts
+ * @brief   Platform-neutral video contract: a source ref becomes a live decode with an engine texture refreshed each frame.
+ */
 import type { ESEngineModule } from '../wasm';
 import type { Backend } from '../asset/Backend';
 
@@ -44,10 +46,8 @@ export interface VideoStreamOptions {
     muted?: boolean;
     volume?: number;
     playbackRate?: number;
-    /** Resolved URL of the cook-demuxed audio-track sibling, when the realm's
-     *  manifest knows one (content-addressed staging renames files, so it can't
-     *  be derived from the video URL). Backends without out-of-band audio
-     *  (HTMLVideoElement) ignore it. */
+    /** Resolved URL of the cooked audio-track sibling, from the manifest:
+     *  content-addressed staging renames files, so it cannot be derived. */
     audioTrackUrl?: string;
 }
 
@@ -58,14 +58,11 @@ export interface PlatformVideoBackend {
 }
 
 /**
- * What the app hands a platform's backend factory. Both accessors are lazy —
- * the side-module host and the audio service may attach to the app after
- * plugins build, so backends resolve them per stream, not at construction.
+ * What the app hands a backend factory. Accessors are lazy: the side-module host
+ * and audio service may attach after plugins build, so resolve them per stream.
  */
 export interface VideoBackendContext {
     sideModules(): import('../sideModules/host').SideModuleHost | null;
-    /** The app's audio service, when the audio plugin is installed. The wasm
-     *  backend plays the cook-demuxed `.m4a` audio track through it and slaves
-     *  the video clock to the track's playhead. */
+    /** The wasm backend plays the cooked `.m4a` track through it and slaves the video clock to it. */
     audio?(): import('../audio/Audio').AudioAPI | null;
 }

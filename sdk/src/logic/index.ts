@@ -4,10 +4,8 @@
  * @file    index.ts
  * @brief   Script graph barrel — the `.esgraph` authoring form of a behaviour.
  *
- * The core is pure and wasm-free (types, pins, interpreter), the way the FSM and
- * behaviour-tree cores are, so the editor can compile a graph to validate it
- * without an engine. The verbs a graph calls are the `aiRegistry` names — this
- * layer adds no second vocabulary.
+ * The core is wasm-free, so the editor can compile a graph to validate it without an engine. The verbs a graph
+ * calls are the `aiRegistry` names.
  */
 
 export {

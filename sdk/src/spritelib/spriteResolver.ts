@@ -4,13 +4,9 @@
  * @file    spriteResolver.ts
  * @brief   Draws a sprite with the picture a sprite library names for a category and a label.
  *
- * @details `SpriteResolver` goes on an entity with a `Sprite`. It names a library, a category and a label, and the sprite is given that
- *          label's texture (and the rectangle of it, for a picture cut from a sheet). Change the label and the picture changes; give the
- *          entity another library with the same names and the same character wears another look.
- *
- *          The resolver owns the sprite's texture and uv while it names a picture it can find. A name it cannot find leaves the sprite as it
- *          is, and says so once. Do not put it on a sprite that a `SpriteAnimator` plays: the two would each write the texture; a clip that
- *          should wear a library's look names the picture of its sheet instead (see `sheet.picture` of an `.esanim`).
+ * @details The resolver owns the sprite's texture and uv while it names a picture it can find; a name it cannot find leaves the sprite
+ *          as it is and says so once. Do not combine it with a `SpriteAnimator`, which also writes the texture: a clip that should wear a
+ *          library's look names the picture of its sheet instead (`sheet.picture` of an `.esanim`).
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';
@@ -21,7 +17,7 @@ import { releaseSpriteLibraries, spriteLibraryPicture } from './libraryPictures'
 
 /** The fields of the `SpriteResolver` component. @experimental */
 export interface SpriteResolverData {
-    /** The sprite library (`.esspritelib`) the pictures come from. */
+    /** A `.esspritelib` reference. */
     library: string;
     category: string;
     label: string;

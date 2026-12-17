@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineBridge.ts
- * @brief   Spine's bridges to its two WASM surfaces.
- *
- * @details Each spine version runs in its own standalone side module
- *          (3.8 / 4.1 / 4.2), guarded through {@link WasmBridge} so every call
- *          inherits the terminal-abort guard. (There is no native spine runtime
- *          in the core module any more — spine is fully side-module.)
+ * @brief   The guarded bridge to a version-specific Spine side module.
  */
 
 import { WasmBridge } from '../wasm/WasmBridge';

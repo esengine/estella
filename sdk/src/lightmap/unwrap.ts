@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    unwrap.ts
- * @brief   A second UV set for a mesh that has none — the whole unwrap, in order.
+ * @brief   Lightmap UV unwrap: chart, project, scale by one ratio, pack, split seam vertices.
  *
- * Cut into flat charts, project each onto its own plane, scale them all by ONE
- * ratio, pack, split the vertices the cuts run through. A bake is read through
- * the result, so what it must guarantee is that no two surfaces share a texel —
- * which is exactly what the UV set the art is wrapped in does not.
+ * The guarantee is that no two surfaces share a texel, which art UVs do not give.
  */
 
 import { MeshChannel, MeshChannelType, type MeshData, type MeshChannelDesc } from '../asset/meshFormat';
@@ -17,22 +14,17 @@ import { packOutlines, packSkyline, type ChartOutline, type PackedRect } from '.
 export interface UnwrapOptions {
     /** Widest angle two neighbouring faces may differ by and stay one chart. */
     maxChartAngleDegrees?: number;
-    /** Texels of empty space kept around every chart, at {@link atlasSize}. Two is
-     *  the least that stops a bilinear tap reading the chart next door. */
+    /** Empty texels around every chart at {@link atlasSize}; two keeps bilinear taps off neighbours. */
     paddingTexels?: number;
-    /** The atlas size the padding is reckoned against. Not stored anywhere: a UV
-     *  set is resolution-independent, and this only fixes what "two texels" means. */
+    /** The atlas size padding is measured against; not stored. */
     atlasSize?: number;
 }
 
 export interface UnwrapResult {
-    /** The mesh with a `TexCoord1` channel. Has MORE vertices than the input
-     *  wherever a chart boundary runs through one — a vertex on a seam holds a
-     *  different lightmap UV for each side of it. */
+    /** The mesh with a `TexCoord1` channel; seam vertices are split, one per chart. */
     mesh: MeshData;
     charts: number;
-    /** Fraction of the unit square the triangles cover. What is left is the price
-     *  of packing charts, and of the padding that keeps them apart. */
+    /** Fraction of the unit square the triangles cover. */
     coverage: number;
 }
 
@@ -77,11 +69,8 @@ function weldEpsilon(mesh: MeshData): number {
 }
 
 /**
- * Gives `mesh` a lightmap UV set, splitting vertices where charts meet.
- *
- * Every per-vertex datum follows its vertex, morph deltas included, so the result
- * is the same mesh — drawn, skinned and shaped identically — that now also
- * carries somewhere to read a bake from.
+ * Gives `mesh` a lightmap UV set, splitting vertices where charts meet. Every
+ * per-vertex datum, morph deltas included, follows its vertex.
  */
 export function unwrapLightmapUV(mesh: MeshData, options: UnwrapOptions = {}): UnwrapResult {
     const opts = { ...DEFAULTS, ...options };
@@ -94,9 +83,7 @@ export function unwrapLightmapUV(mesh: MeshData, options: UnwrapOptions = {}): U
     const maxCos = Math.cos((opts.maxChartAngleDegrees * Math.PI) / 180);
     const charts = buildCharts(positions, tris, rep, maxCos);
 
-    // Project every corner into its chart's plane. Held per (triangle, corner)
-    // rather than per vertex: a vertex on a seam belongs to more than one chart
-    // and has a different answer in each.
+    // Per (triangle, corner), not per vertex: a seam vertex has a UV in each chart.
     const cornerU = new Float32Array(tris.length * 3);
     const cornerV = new Float32Array(tris.length * 3);
     const lo = new Float32Array(charts.count * 2).fill(Infinity);
@@ -148,9 +135,8 @@ export function unwrapLightmapUV(mesh: MeshData, options: UnwrapOptions = {}): U
         return laid && laid.map((box) => ({ ...box, x: box.x + pad, y: box.y + pad }));
     };
 
-    // ONE ratio for every chart, the largest that fits. A chart scaled on its own would be lit at a different
-    // resolution from the surface it joins, and the seam is where that shows. No layout can fill more than the
-    // whole square, so that is where the search starts, and it shrinks until something fits.
+    // One ratio for every chart, the largest that fits, so seams join at one resolution. The search starts
+    // at a full square and shrinks until something fits.
     let scale = area > 0 ? Math.sqrt(1 / area) : 1;
     let placed: PackedRect[] | null = null;
     let tooBig = scale;
@@ -159,7 +145,7 @@ export function unwrapLightmapUV(mesh: MeshData, options: UnwrapOptions = {}): U
         if (!placed) { tooBig = scale; scale *= SHRINK; }
     }
     if (!placed) throw new Error('unwrapLightmapUV: charts do not fit even at 0.1% of their size');
-    // Then toward the last size that did not: the room a first fit leaves is what this is all for.
+    // Then bisect toward the last size that did not fit.
     let fits = scale;
     for (let step = 0; step < REFINE_STEPS && tooBig > fits; step++) {
         const middle = Math.sqrt(fits * tooBig);

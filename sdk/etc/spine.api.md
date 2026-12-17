@@ -182,13 +182,12 @@ entities: number
 ## SpineFindingCode — type @experimental
 ```
 | 'not-observing'
-    /** Assets a culling contract would unlock. The one actionable finding. */
+    /** Assets a culling contract would unlock. */
     | 'no-certificate'
     /** Assets no contract can unlock: their world pose carries state. */
     | 'stateful-constraints'
-    /** Deferral is permitted and bought nothing this frame — everything was wanted. */
+    /** Deferral is permitted but everything was wanted this frame. */
     | 'nothing-deferred'
-    /** Deferral is permitted and is paying. */
     | 'deferral-working'
 ```
 

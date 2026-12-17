@@ -4,9 +4,7 @@
  * @file    physicalMaterial.ts
  * @brief   The physical material asset (`.esphysmat`): what a body is made of, as physics and as sound.
  *
- * @details One asset answers every "what is this made of" question: how it grips and bounces (physics), what kind of ground it is
- *          (`surface`, a name a game branches on), and what stepping or striking it sounds like. A terrain layer names one, and so
- *          does a {@link SurfaceMaterial} on any entity, so the answer to "what did that ray hit" has one author.
+ * @details A terrain layer names one, and so does a {@link SurfaceMaterial} on any entity, so "what did that ray hit" has one author.
  */
 
 /** What a physical material file holds, with every field resolved. @experimental */
@@ -39,8 +37,8 @@ function text(value: unknown, limit: number): string {
 }
 
 /**
- * A physical material read from untrusted JSON. A file with no usable friction and restitution is no material and throws; the rest
- * are optional and absent means empty, so a file written before surfaces existed still reads. @experimental
+ * A physical material read from untrusted JSON. A file with no usable friction and restitution is no material and throws; every
+ * other field is optional and absent means empty. @experimental
  */
 export function parsePhysicalMaterial(raw: unknown): PhysicalMaterialData {
     const m = raw as Partial<Record<keyof PhysicalMaterialData, unknown>> | null;

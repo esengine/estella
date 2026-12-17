@@ -2,20 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    players.ts
- * @brief   Each present player's record, loaded when they arrive and written
- *          back when they leave, on a timer while they stay, and on shutdown.
+ * @brief   Each present player's record, loaded on arrival and written back on
+ *          leaving, on a timer, and on shutdown.
  *
- *          It is driven the way the replication server is read: hand it the
- *          players present now, every tick, and it starts loading the new ones
- *          and saves and lets go of the ones that left. Nothing here knows what
- *          a record holds — the game's data, an entity snapshot, both.
- *
- *          Writes to one player happen in order, and a load waits for that
- *          player's write still in flight: a player who leaves and comes
- *          straight back reads what they left with, not what they had before.
- *          A write names the version it read, so a record someone else wrote
- *          in between (another server process) is never overwritten: the
- *          write fails with `PersistConflict` and `onError` hears about it.
+ * One player's operations run in order, so a player who leaves and comes straight
+ * back reads what they left with. Writes are versioned: a record another process
+ * wrote meanwhile is never overwritten; the write fails with `PersistConflict`.
  */
 import type { SaveMigration } from '../scene/saveGame';
 import { RecordBook } from './records';
@@ -23,7 +15,6 @@ import type { PersistStore } from './store';
 
 export interface PlayerPersistenceOptions<T> {
     store: PersistStore;
-    /** Current schema version of the record. */
     schema: number;
     /** `migrations[n]` upgrades a record written at schema n to n + 1. */
     migrations?: Record<number, SaveMigration>;
@@ -37,7 +28,6 @@ export interface PlayerPersistenceOptions<T> {
     retryMs?: number;
     /** A load or save that failed. The record stays in memory; a conflict means someone else's write is newer. */
     onError?(playerId: string, error: unknown, during: 'load' | 'save'): void;
-    /** Clock. Default `Date.now`. */
     now?: () => number;
 }
 
@@ -76,7 +66,6 @@ export class PlayerPersistence<T> {
         return this.options_.autosaveMs ?? 60_000;
     }
 
-    /** Store operations started and not yet finished. */
     get pendingOperations(): number {
         return this.inFlight_;
     }
@@ -114,14 +103,12 @@ export class PlayerPersistence<T> {
         return entry?.state === 'ready' ? entry.data : undefined;
     }
 
-    /** Replace a ready player's record. */
     set(playerId: string, data: T): void {
         const entry = this.requireReady_(playerId);
         entry.data = data;
         entry.dirty = true;
     }
 
-    /** Say a ready player's record changed, so the next save writes it. */
     markDirty(playerId: string): void {
         this.requireReady_(playerId).dirty = true;
     }
@@ -148,8 +135,6 @@ export class PlayerPersistence<T> {
         await Promise.all([...this.queue_.values()]);
     }
 
-    // -- internals ------------------------------------------------------------
-
     private requireReady_(playerId: string): Entry<T> {
         const entry = this.entries_.get(playerId);
         if (entry?.state !== 'ready') throw new Error(`[persist] player "${playerId}" is not loaded`);
@@ -157,13 +142,10 @@ export class PlayerPersistence<T> {
     }
 
     /**
-     * Write several players' records as one: all of them, or none. For what
-     * must not half-happen — a trade between two players, a gift that leaves
-     * one inventory for another. Each record is written as it is now, against
-     * the version it was loaded at; if anyone else wrote one of them meanwhile,
-     * nothing is written and this rejects with `PersistConflict` (the records
-     * stay changed in memory and dirty, for the game to undo or retry). Every
-     * player must be loaded here, and the store must do transactions.
+     * Write several players' records all or none, e.g. a trade. If anyone wrote
+     * one meanwhile, nothing is written and this rejects with `PersistConflict`;
+     * the records stay dirty for the game to undo or retry. Needs every player
+     * loaded here and a store that does transactions.
      */
     saveTogether(playerIds: readonly string[]): Promise<void> {
         const entries = playerIds.map((id) => this.requireReady_(id));

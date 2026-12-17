@@ -13,12 +13,8 @@ function collisionCap(key: keyof ParticleCollisionBudget, value: number): number
 }
 
 /**
- * Per-app particle API. Wraps the C++ registry-scoped particle system
- * so two App instances (e.g. editor tabs previewing different scenes)
- * can drive independent simulations without cross-talk.
- *
- * Consumed as a resource: declare `Res(Particle)` as a system param, or
- * grab it with `app.getResource(Particle)` outside ECS code.
+ * Per-app particle API over the registry-scoped C++ system, so two Apps (e.g.
+ * editor tabs) simulate independently. Read as `Res(Particle)`.
  */
 export class ParticleAPI {
     private readonly module_: NonNullable<EngineApi>;
@@ -94,10 +90,9 @@ export class ParticleAPI {
     }
 
     /**
-     * Spawn `count` of `entity`'s particles at a world point, now — an impact's sparks, a muzzle's flash — without moving
-     * the emitter or replaying it. The emitter's own settings make them; its shape's +Y (a
-     * cone's or hemisphere's axis) points along `options.normal` when given, else as the entity is turned, and
-     * `options.velocity` is added to each. CPU-simulated emitters only. Returns how many were spawned.
+     * Spawn `count` of `entity`'s particles at a world point without moving or replaying the emitter. Its shape's +Y
+     * follows `options.normal` when given, else the entity; `options.velocity` is added to each. CPU emitters only.
+     * Returns how many were spawned.
      */
     emitAt(entity: Entity, count: number, position: { x: number; y: number; z: number },
            options: { normal?: { x: number; y: number; z: number }; velocity?: { x: number; y: number; z: number } } = {}): number {
@@ -112,17 +107,12 @@ export class ParticleAPI {
         return this.bindings_.aliveCount?.(entity as number) ?? 0;
     }
 
-    /**
-     * Upload an entity's baked color-over-life LUT (an N×4 RGBA Float32Array) so
-     * the sim samples it instead of start/end + easing; pass null to clear. The
-     * data is copied into the wasm heap for the call, then freed.
-     */
+    /** An N×4 RGBA color-over-life LUT the sim samples instead of start/end + easing; null clears. */
     setColorLut(entity: Entity, lut: Float32Array | null): void {
         this.uploadLut(this.bindings_.colorLut, entity, lut, 4);
     }
 
-    /** Upload an entity's baked size-over-life multiplier LUT (an N-scalar
-     *  Float32Array), or null to clear. */
+    /** An N-scalar size-over-life multiplier LUT; null clears. */
     setSizeLut(entity: Entity, lut: Float32Array | null): void {
         this.uploadLut(this.bindings_.sizeLut, entity, lut, 1);
     }
@@ -145,10 +135,8 @@ export class ParticleAPI {
         this.uploadLut(this.bindings_.bursts, entity, lut, 2);
     }
 
-    // Copy a Float32Array into the core's heap and hand its offset + element count
-    // (length / `stride`) to the C++ setter, then free; null/empty clears. The heap
-    // is wasm linear memory on the web and the host's arena on a device — the same
-    // call either way (see ecs/nativeHeap.ts).
+    // Copies into the core's heap (wasm memory or the native host's arena) for the
+    // call; null or empty clears.
     private uploadLut(
         fn: ((entity: number, ptr: number, count: number) => void) | undefined,
         entity: Entity,

@@ -11,9 +11,7 @@ export function setWasmErrorHandler(handler: WasmErrorHandler | null): void {
 }
 
 export function handleWasmError(error: unknown, context: string): void {
-    // A module abort is terminal and unrecoverable — never swallow it into a
-    // default value. Rethrow so it propagates out of every catch-and-continue
-    // site (the module is dead; continuing would call into a corpse).
+    // A module abort is terminal: never swallow it into a default value.
     if (error instanceof WasmModuleAborted) {
         throw error;
     }

@@ -4,15 +4,10 @@
  * @file    breakable.ts
  * @brief   A thing that breaks: drawn whole until it is struck, and its pieces let go after.
  *
- * Nothing is cut when it breaks. The pieces were cut beforehand (a model's `fracture` step writes them as a prefab,
- * each a mesh about its own middle with a body and a hull), and they fit together into the thing with no gap. Raising
- * `broken` hides the whole, puts the pieces where it stood and throws each one out from where it was struck; lowering
- * it takes the pieces away and shows the whole again, which is the flag contract `AudioSource.playing` keeps: a script,
- * a graph node and the inspector all write the same switch.
- *
- * It needs no physics to swap one for the other. The 3D world, where a game has one, says how a body is pushed
- * ({@link bindBodyPusher}); a game without one has pieces that appear in place and stay there, and this file pulls
- * no solver into its bundle.
+ * Nothing is cut when it breaks: a model's `fracture` step writes the pieces as a prefab beforehand. Raising `broken`
+ * swaps the whole for its pieces and throws them out from where it was struck; lowering it swaps back (the flag contract
+ * `AudioSource.playing` keeps). No solver is pulled in: a 3D world pushes bodies through {@link bindBodyPusher}, and
+ * without one the pieces appear in place.
  */
 import type { App, Plugin } from '../app/app';
 import type { Entity, Vec3 } from '../types';
@@ -52,10 +47,9 @@ export interface BreakableData {
     /** Seconds the pieces last before they are taken away. 0 keeps them. */
     lifetime: number;
     /**
-     * A hit at least this hard breaks it: the speed at which the two came together times the mass they met with, in
-     * kilograms by world units a second. A 1 kg stone landing at 10 m/s, in a scene of 100 units to the metre, is
-     * 1000; a pebble of 50 g at the same speed is 50. A thing that falls meets the floor with its own mass. 0 breaks it
-     * only when `broken` is raised. It needs a collider of its own to be hit at all.
+     * A hit at least this hard breaks it: closing speed times the mass met, in kilograms by world units a second (a 1 kg
+     * stone at 10 m/s, at 100 units to the metre, is 1000). 0 breaks it only when `broken` is raised. It needs a collider
+     * of its own to be hit at all.
      */
     breakImpulse: number;
     enabled: boolean;
@@ -115,7 +109,7 @@ export function reportContact(a: Entity, b: Entity, impulse: number, point: Vec3
 }
 
 interface Broken {
-    /** Still waiting for its prefab: nothing is shown as broken until the pieces are there to show. */
+    /** Nothing is shown as broken until the pieces are there to show. */
     loading: boolean;
     root: Entity | null;
     age: number;
@@ -136,7 +130,6 @@ export function burstVelocity(piece: Vec3, origin: Vec3, speed: number): Vec3 {
 
 export class BreakablePlugin implements Plugin {
     name = 'breakable';
-    /** Each app this was built into hears hits through its own sink, taken away when that app ends. */
     private readonly sinks_ = new Map<App, ContactSink>();
 
     cleanup(app?: App): void {

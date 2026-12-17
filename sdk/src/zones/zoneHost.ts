@@ -2,16 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    zoneHost.ts
- * @brief   One zone server's side of a world split over processes: it is
- *          listed in the directory, holds the leases of the players it has,
- *          loads and saves their records, and sends them to other zones.
+ * @brief   One zone server's side of a world split over processes.
  *
- *          A transfer is an order of steps, and the order is the guarantee:
- *          the record is written, then the lease is handed to the destination,
- *          then a ticket is issued, and only then is the client told where to
- *          go. The destination redeems the ticket, so it can only be reached
- *          after the record it will load is the one just written, and the
- *          lease means no zone but the destination writes that record again.
+ * A transfer's order is its guarantee: record written, lease handed over,
+ * ticket issued, client told. The destination is reachable only after the
+ * record it loads is written, and the lease stops any other zone rewriting it.
  */
 import { ReplicationRedirect, type ReplicationServer, type ReplicationHelloInfo, type ReplicationPlayer } from '../net/replication/server';
 import type { PersistStore } from '../persist/store';
@@ -66,25 +61,19 @@ export interface ZoneHostOptions {
     /** Where a player goes when nothing else says: a new player, or one whose zone and its kind are all gone. */
     home?: string;
     /**
-     * Messages between zones: what is sent to a player in another zone, a kick
-     * there, and what every zone hears. Without it a zone reaches only its own
-     * players. A `MemoryBus` for zones in one process, a `RemoteBus` to a
-     * `BusHub` across processes.
+     * Messages between zones. Without it a zone reaches only its own players.
+     * A `MemoryBus` in one process, a `RemoteBus` to a `BusHub` across processes.
      */
     bus?: ZoneBus;
     /**
-     * Where a player who logs in here belongs. Called for every login that is
-     * not a transfer, with where they were last; return a zone id (or `{ zone,
-     * arrival }`) to send them there, or null to keep them here. Default
-     * {@link defaultZoneRoute}: back to their last zone if it is up, else the
-     * emptiest zone of its kind, else `home`, else here. Override it for what
-     * only the game knows — a dungeon instance that is gone, a party to keep
-     * together — and call `ctx.defaultRoute()` for the rest.
+     * Where a player who logs in here (not by transfer) belongs: a zone id or
+     * `{ zone, arrival }` to send them there, null to keep them here. Default
+     * {@link defaultZoneRoute}. Override for what only the game knows (a gone
+     * dungeon instance, a party) and call `ctx.defaultRoute()` for the rest.
      */
     route?: ZoneRoute;
 }
 
-/** What a route is asked with. */
 export interface ZoneRouteContext {
     playerId: string;
     /** Where the player was last (the zone, its kind, and whether that lease is still live); null for a new player. */
@@ -96,13 +85,11 @@ export interface ZoneRouteContext {
     /** How recently a zone must have heartbeat to count as up. */
     freshMs: number;
     /**
-     * Why the player is being placed: a `login` here, or a `drain` — this zone
-     * is shutting down and must send everyone it holds somewhere else (a route
-     * that returns here or null for a drain leaves the player to be kicked at
-     * the deadline).
+     * A `login` here, or a `drain` of this zone. For a drain, returning here or
+     * null leaves the player to be kicked at the deadline.
      */
     reason: 'login' | 'drain';
-    /** The default answer, for a route that only overrides some cases. */
+    /** For a route that only overrides some cases. */
     defaultRoute(): Promise<ZoneRouteResult>;
 }
 
@@ -133,7 +120,6 @@ export type ZoneRoute = (ctx: ZoneRouteContext) => ZoneRouteResult | Promise<Zon
  */
 export async function defaultZoneRoute(ctx: ZoneRouteContext): Promise<ZoneRouteResult> {
     const { last, here, home, directory, freshMs } = ctx;
-    /** Up, and taking players: heartbeating within `freshMs` and not draining. */
     const open = async (id: string): Promise<boolean> => {
         const z = await directory.get(id, freshMs);
         return z !== null && !z.draining;
@@ -141,7 +127,6 @@ export async function defaultZoneRoute(ctx: ZoneRouteContext): Promise<ZoneRoute
     const homeElsewhere = async (): Promise<ZoneRouteResult> =>
         home !== undefined && home !== here && await open(home) ? home : null;
     if (ctx.reason === 'drain') {
-        // Somewhere else of the same kind, else home.
         if (last?.kind !== undefined) {
             const line = await directory.pick(last.kind, freshMs);
             if (line && line.id !== here) return line.id;
@@ -234,11 +219,9 @@ export class ZoneHost<A = unknown> {
     }
 
     /**
-     * Send a game message to a player wherever they are: here, it goes to their
-     * client (`ReplicationClient.onMessage`) unless `onPlayerMessage` handles it;
-     * in another zone, over the bus to that zone, which does the same. A player
-     * who moved on while it travelled is followed one zone further. Resolves
-     * whether the player was online anywhere; delivery is at most once.
+     * Send a game message to a player in any zone; `onPlayerMessage` handlers
+     * take it before the client. A player who moved on meanwhile is followed one
+     * zone further. Resolves whether they were online anywhere; at most once.
      */
     async sendToPlayer(playerId: string, type: string, data?: unknown): Promise<boolean> {
         if (this.deliver_(playerId, type, data)) return true;
@@ -285,7 +268,6 @@ export class ZoneHost<A = unknown> {
         return () => { set!.delete(handler); };
     }
 
-    /** A message for a player, if they are connected here. */
     private deliver_(playerId: string, type: string, data: unknown): boolean {
         const server = this.server_;
         if (!server || this.leaving_.has(playerId)) return false;
@@ -373,15 +355,9 @@ export class ZoneHost<A = unknown> {
     }
 
     /**
-     * Hand to `startServer`. A hello with a transfer ticket is admitted as the
-     * player the ticket names. Any other is a login, and any zone takes one:
-     * the game's `authenticate` says who it is, and then
-     *
-     * - a player online in another zone that is up is sent there, which takes
-     *   them over from their older connection;
-     * - a player held by a zone that has stopped heartbeating is taken from it;
-     * - the route says where they belong, and they are sent there with a
-     *   ticket, or kept here.
+     * Hand to `startServer`. A hello with a ticket is admitted as its player.
+     * A login online in a live zone is redirected there; one held by a dead zone
+     * is taken over; otherwise the route decides where it goes.
      */
     readonly authenticate = async (credentials: unknown, hello: ReplicationHelloInfo): Promise<ReplicationPlayer> => {
         const here = this.zoneId;
@@ -442,7 +418,6 @@ export class ZoneHost<A = unknown> {
         return { playerId };
     };
 
-    /** Ask the route where a player goes, as a zone and arrival, or null for here. */
     private async route_(playerId: string, last: PlayerLease | null, reason: 'login' | 'drain'): Promise<{ zone: string; arrival?: unknown } | null> {
         const ctx: ZoneRouteContext = {
             playerId, last, here: this.zoneId, home: this.options_.home, directory: this.directory,
@@ -463,11 +438,7 @@ export class ZoneHost<A = unknown> {
         }
     }
 
-    /**
-     * What the ticket that brought this player here said about their arrival,
-     * taken once: the game reads it when it places them. Undefined for a player
-     * who logged in rather than arrived.
-     */
+    /** The arrival data of the ticket that brought this player, taken once; undefined after a login. */
     takeArrival(playerId: string): A | undefined {
         const a = this.arrivals_.get(playerId);
         this.arrivals_.delete(playerId);
@@ -519,11 +490,9 @@ export class ZoneHost<A = unknown> {
     }
 
     /**
-     * Send a connected player to zone `toZone`, to arrive with `arrival`. Write
-     * what the player's record should hold first (`players.set`); this saves
-     * it, hands the lease over, issues the ticket, and tells the client. Throws,
-     * leaving the player here, when the destination is not up or the lease
-     * cannot move.
+     * Send a connected player to `toZone`. Write their record (`players.set`)
+     * first. Throws, leaving the player here, when the destination is not up
+     * or the lease cannot move.
      */
     async transfer(connectionId: number, toZone: string, arrival?: A): Promise<void> {
         const server = this.requireServer_();
@@ -565,20 +534,15 @@ export class ZoneHost<A = unknown> {
         }
     }
 
-    /** Whether `drain` has begun. */
     get draining(): boolean {
         return this.draining_;
     }
 
     /**
-     * Shut this zone down without dropping anyone: for a rolling update, or to
-     * take a line away. The zone is marked draining at once — no route, `pick`
-     * or transfer sends anyone here, and a login here is sent on — and every
-     * player it holds is transferred where the route says (`reason: 'drain'`;
-     * by default another live zone of this kind, else `home`), a few at a time.
-     * Players nothing can be found for, or whose transfer keeps failing, are
-     * kicked at `deadlineMs`. Then `stop()`: records written, leases freed, the
-     * zone off the directory. Keep calling `tick()` until it resolves.
+     * Shut down without dropping anyone. Marked draining at once so nothing is
+     * sent here; held players are transferred where the route says (`reason:
+     * 'drain'`), the rest kicked at `deadlineMs`, then `stop()`. Keep calling
+     * `tick()` until it resolves.
      */
     async drain(options: ZoneDrainOptions = {}): Promise<ZoneDrainReport> {
         const server = this.requireServer_();

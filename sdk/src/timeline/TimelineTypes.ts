@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { PreparedPrefab } from '../prefab/preparedPrefab';
-/**
- * The `.estimeline` format version. What the serializer stamps and what the
- * loader migrates up to: two constants would let a document be written at a
- * version its own reader thinks needs migrating.
- */
+/** The `.estimeline` format version, both what the serializer stamps and what the loader migrates up to. */
 export const TIMELINE_FORMAT_VERSION = '1.3';
 
 export const WrapMode = {
@@ -16,10 +12,8 @@ export const WrapMode = {
 
 export type WrapMode = (typeof WrapMode)[keyof typeof WrapMode];
 
-// Single source for the wrapMode ↔ on-disk-string mapping, shared by the loader,
-// the plugin, and the serializer so the three can't drift. Written as literals (the
-// values of WrapMode above): a member read or a computed key keeps the table in a
-// package that never plays a timeline, as a bundler cannot tell it is pure.
+// The one wrapMode to on-disk string table. Written as literals: a member read or computed key keeps the
+// table in a package that never plays a timeline, as a bundler cannot tell it is pure.
 const WRAP_MODE_BY_NAME: Record<string, WrapMode> = { once: 0, loop: 1, pingPong: 2 };
 
 const WRAP_MODE_NAMES: Record<WrapMode, string> = { 0: 'once', 1: 'loop', 2: 'pingPong' };
@@ -30,13 +24,12 @@ export function wrapModeFromName(value: string | undefined): WrapMode {
     return WRAP_MODE_BY_NAME[value] ?? WrapMode.Once;
 }
 
-/** Whether `value` is a wrap mode name at all — what tells an OVERRIDE from a
- *  typo, where decoding to `Once` would look like a deliberate choice. */
+/** Tells an override from a typo, which decoding to `Once` would make look deliberate. */
 export function isWrapModeName(value: string | undefined): boolean {
     return !!value && value in WRAP_MODE_BY_NAME;
 }
 
-/** Encode a wrapMode to its on-disk string (inverse of {@link wrapModeFromName}). */
+/** Inverse of {@link wrapModeFromName}. */
 export function wrapModeToName(mode: WrapMode): string {
     return WRAP_MODE_NAMES[mode] ?? 'once';
 }
@@ -60,9 +53,7 @@ export const TrackType = {
 
 export type TrackType = (typeof TrackType)[keyof typeof TrackType];
 
-// A channel's keys are the engine's ONE curve shape — see math/keyframes. Re-exported
-// rather than restated: a timeline that spelled its own would drift from what the
-// particle system and the editor's curve view sample.
+// Re-exported, not restated: the particle system and the editor's curve view sample the same key shape.
 import { InterpType, type Keyframe } from '../math/keyframes';
 export { InterpType, type Keyframe };
 
@@ -117,10 +108,8 @@ export interface ParticleTrack extends TrackBase {
 }
 
 /**
- * A sound on an audio track. Without a `duration` it is a moment: the whole sound, fired once as the playhead crosses
- * `time`. With one it is a clip: heard while the playhead is inside it, from
- * `clipIn` seconds into the sound, faded in and out, looped to fill it if asked, paused with the timeline and stopped
- * at its end, and joined at the right place when the playhead lands inside it.
+ * A sound on an audio track. Without a `duration` it fires once as the playhead crosses `time`; with one it is a
+ * clip, heard while the playhead is inside it and joined at the right place when the playhead lands inside.
  */
 export interface AudioEvent {
     time: number;
@@ -167,10 +156,8 @@ export interface CustomEvent {
     name: string;
     payload: Record<string, unknown>;
     /**
-     * Seconds of clip time the event stays open from `time`: a window (an attack's
-     * active frames, a combo's input window) that an animator reports while its
-     * playhead is inside it. The event is still posted once at `time`. Absent or 0,
-     * it is a moment and nothing more.
+     * Seconds the event stays open from `time`: a window (an attack's active frames) an animator reports while its
+     * playhead is inside. The event is still posted once at `time`. Absent or 0, a moment only.
      */
     duration?: number;
 }
@@ -191,9 +178,8 @@ export interface AnimFramesTrack extends TrackBase {
 }
 
 /**
- * One shot: the camera that is the view for `duration` seconds from `start`.
- * Shots that touch cut; shots that overlap blend over the overlap, with this shot's `curve` (a
- * BlendCurve) shaping the later one's arrival.
+ * The camera that is the view for `duration` seconds from `start`. Touching shots cut; overlapping shots blend
+ * over the overlap, the later one's `curve` (a BlendCurve) shaping its arrival.
  */
 export interface CameraClip {
     start: number;
@@ -227,10 +213,7 @@ export interface SequenceTrack extends TrackBase {
     clips: SequenceClip[];
 }
 
-/**
- * One animation clip on an animation track: a skeletal animation (an `.estimeline` of joint curves, as a model import
- * writes them) played on the track's rig from `start` for `duration` seconds.
- */
+/** A skeletal animation (an `.estimeline` of joint curves) played on the track's rig from `start` for `duration`. */
 export interface AnimationClipItem {
     start: number;
     duration: number;
@@ -241,8 +224,7 @@ export interface AnimationClipItem {
     speed: number;
     /** Repeat the animation to fill the clip instead of holding its last frame. */
     loop: boolean;
-    /** Seconds the clip takes to blend in from what the rig was doing, and to blend back out. Where two clips overlap,
-     *  the overlap is the crossfade instead. */
+    /** Seconds to blend in and back out; where two clips overlap, the overlap is the crossfade instead. */
     easeIn: number;
     easeOut: number;
     /** What the clip plays before it starts, when it is the track's first; absent is none. */
@@ -252,9 +234,8 @@ export interface AnimationClipItem {
 }
 
 /**
- * How a clip fills time outside itself: `none` leaves the rig to its own animation,
- * `hold` keeps the clip's end frame, `loop` and `pingPong` repeat the clip's span forwards or back and forth, and
- * `continue` keeps playing its animation on (looping it or holding its last frame as the clip's Loop says).
+ * How a clip fills time outside itself. `none` leaves the rig to its own animation; `continue` plays its animation
+ * on, looping or holding as the clip's Loop says.
  */
 export type AnimationExtrapolation = 'none' | 'hold' | 'loop' | 'pingPong' | 'continue';
 
@@ -262,9 +243,8 @@ export type AnimationExtrapolation = 'none' | 'hold' | 'loop' | 'pingPong' | 'co
 export type AnimationTrackBlend = 'override' | 'additive';
 
 /**
- * Skeletal animation over time on one rig: clips that blend
- * into each other where they overlap, and over the rig's own animation (its Animator) where they ease in or out. At full
- * weight the track decides the pose.
+ * Skeletal animation on one rig: clips blend into each other where they overlap, and over the rig's Animator
+ * where they ease in or out.
  */
 export interface AnimationTrack extends TrackBase {
     type: typeof TrackType.Animation;
@@ -272,23 +252,15 @@ export interface AnimationTrack extends TrackBase {
     /** Keep the last clip's final pose after it ends, instead of handing the rig back. */
     hold: boolean;
     /**
-     * How this track meets the animation tracks before it on the same rig: `override` (the default) leans their pose
-     * toward its own, `additive` adds what its clips move beyond their own first frame. The first track on a rig meets
-     * the rig's own animation.
+     * `override` (default) leans the earlier tracks' pose toward its own; `additive` adds what its clips move beyond
+     * their first frame. The first track on a rig meets the rig's own animation.
      */
     blend?: AnimationTrackBlend;
     /** How much of the track there is, 0 to 1; absent is 1. */
     weight?: number;
-    /**
-     * Move the rig by its clips' root motion: each clip's root track says how far
-     * the character travels, from where the clip before left it, instead of where it stands. Off, a clip's root track
-     * poses the rig like any joint.
-     */
+    /** Moves the rig by its clips' root tracks instead of posing them; off, a root track poses the rig like any joint. */
     rootMotion?: boolean;
-    /**
-     * The parts of the rig the track may move (a mask): paths below the rig, each the subtree
-     * under it, '' the whole rig. Absent moves all of it; an empty list moves nothing.
-     */
+    /** Mask: subtrees below the rig the track may move, '' the whole rig. Absent moves all; empty moves nothing. */
     mask?: string[];
 }
 
@@ -302,10 +274,7 @@ export interface SpawnClip {
     name: string;
 }
 
-/**
- * Entities a timeline brings in for a while: each clip makes its
- * prefab under the track's entity when the playhead enters it and takes it away when the playhead leaves.
- */
+/** Each clip makes its prefab under the track's entity while the playhead is inside it. */
 export interface SpawnTrack extends TrackBase {
     type: typeof TrackType.Spawn;
     clips: SpawnClip[];
@@ -319,9 +288,8 @@ export interface CameraShakeItem {
 }
 
 /**
- * Camera shakes at moments (a camera impulse fired from a timeline): as the playhead
- * crosses one, an impulse is fired from the track's entity when it has a CameraImpulseSource, felt by the listening
- * cameras by their distance; otherwise the view in use is shaken where it is.
+ * As the playhead crosses a shake, an impulse fires from the track's entity if it has a CameraImpulseSource,
+ * felt by listening cameras by distance; otherwise the current view is shaken.
  */
 export interface CameraShakeTrack extends TrackBase {
     type: typeof TrackType.CameraShake;
@@ -359,9 +327,8 @@ export interface PublishedTimeline {
 }
 
 /**
- * The timeline as it plays: without its muted tracks and muted property channels. Every player reads a timeline
- * through this (a TimelinePlayer, an animator state, a nested sequence, the editor's preview), so a mute is honoured
- * wherever the timeline plays. The asset itself when nothing is muted.
+ * The timeline without its muted tracks and channels. Every player reads through this, so a mute holds wherever
+ * the timeline plays. Returns the asset itself when nothing is muted.
  */
 export function playableTimeline(asset: TimelineAsset): TimelineAsset {
     let any = false;

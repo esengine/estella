@@ -2,21 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    WasmVideoBackend.ts
- * @brief   The engine-owned software video backend (videodec side module).
+ * @brief   The engine-owned software video backend (pl_mpeg MPEG-1 in the
+ *          videodec side module).
  *
- * @details pl_mpeg decodes MPEG-1 (.esv/.mpg) to RGBA, uploaded through the same
- *          pathless texture pump as every other backend. Runs wherever the
- *          engine's wasm runs — the guaranteed path on platforms without a
- *          reliable native decoder (WeChat, headless) — and owns the clock, so
- *          seek/currentTime/duration/rate all work uniformly.
- *
- *          Audio: the cook demuxes the source's audio track into an `.m4a`
- *          sibling played through the audio pipeline (bus-routed, so
- *          mixer/ducking apply). When a track exists and the stream is audible,
- *          IT is the clock — the video decodes toward the track's playhead —
- *          since audio glitches are far more audible than a video frame
- *          arriving late. Muted streams, silent videos, and a track that ends
- *          before the last frame all drive on the engine wall clock instead.
+ * An audible stream with a cooked `.m4a` track uses the track as its clock, since
+ * audio glitches are more audible than a late frame; otherwise the engine clock drives.
  */
 import { TextureContent, type ESEngineModule } from '../wasm';
 import type { PlatformVideoBackend, VideoBackendContext, VideoStreamHandle, VideoStreamOptions } from './PlatformVideoBackend';
@@ -32,8 +22,7 @@ import { log } from '../util/logger';
 
 let nextId_ = 1;
 
-/** The subset of the emscripten `videodec` module instance we call into.
- *  Mirrors VideoModuleEntry.cpp. */
+/** Mirrors VideoModuleEntry.cpp. */
 export interface VideoWasmModule {
     _es_video_open(ptr: number, len: number): number;
     _es_video_close(handle: number): void;
@@ -53,7 +42,6 @@ export interface VideoWasmModule {
     readonly HEAPU8: Uint8Array;
 }
 
-/** What the wasm stream needs from its backend (module + optional audio). */
 interface WasmStreamDeps {
     acquire(): Promise<SideModule | null>;
     audio(): AudioAPI | null;
@@ -66,15 +54,11 @@ const MAX_PUMP_DT = 0.25;
 // An audio clock this far BEHIND the video is a loop wrap or backward seek —
 // exact-seek the video instead of waiting for the clock to catch up.
 const CLOCK_BACK_JUMP = 0.25;
-// Bus the audio track routes through (created on demand under master).
 const VIDEO_AUDIO_BUS = 'video';
 
 /**
- * Fallback derivation of the cooked `.m4a` audio-track sibling from a resolved
- * video URL, used only when the source didn't resolve one through the manifest
- * (VideoAPI passes `audioTrackUrl` when it did). One function owns the whole
- * convention: strip the WeChat `.esv → .esv.bin` restaging suffix, then a
- * wasm-decodable extension gains `.m4a`. Null = no sibling to probe.
+ * The cooked `.m4a` sibling of a video URL, when the manifest gave none. Strips
+ * the WeChat `.esv.bin` restaging suffix, then appends `.m4a`. Null: nothing to probe.
  */
 function deriveAudioSiblingUrl(url: string): string | null {
     const base = url.replace(/\.bin$/i, '');
@@ -181,9 +165,7 @@ class WasmVideoStreamHandle implements VideoStreamHandle {
             }
 
             this.audioApi_ = deps.audio();
-            // Manifest-resolved track URL wins (content-addressed staging renames
-            // files, so URL surgery can't find it); URL derivation is the fallback
-            // for direct/hand-placed sources.
+            // The manifest's URL wins: content-addressed staging renames files.
             if (this.audioApi_) this.audioUrl_ = options.audioTrackUrl ?? deriveAudioSiblingUrl(url);
             // Muted streams don't spin up an audio channel just to be a clock —
             // the track attaches on the first unmute instead.
@@ -206,8 +188,6 @@ class WasmVideoStreamHandle implements VideoStreamHandle {
         return platform.readFile(url);
     }
 
-    // === audio track ========================================================
-
     /** (Re)start the audio-track sibling at `offset` seconds. A missing track
      *  resolves to null once and disables further probes (engine clock drives). */
     private async startAudio_(offset: number): Promise<void> {
@@ -220,10 +200,8 @@ class WasmVideoStreamHandle implements VideoStreamHandle {
         const gen = ++this.audioGen_;
         this.audioPendingGen_ = gen;
         try {
-            // A silent video has no cooked sibling — check local paths first so
-            // the expected miss stays silent (the audio backend logs a load
-            // failure as an error). Remote URLs can't be probed cheaply;
-            // playTrack's null return covers them.
+            // Probe local paths first so a silent video's expected miss is not
+            // logged as an audio load error; remote URLs rely on playTrack's null.
             if (!/^https?:\/\//.test(url) && !(await getPlatform().fileExists(url))) {
                 if (gen === this.audioGen_) this.audioUrl_ = null;
                 return;
@@ -272,8 +250,6 @@ class WasmVideoStreamHandle implements VideoStreamHandle {
             this.audio_ = null;
         }
     }
-
-    // === texture pump =======================================================
 
     pump(module: ESEngineModule | null): void {
         const video = this.mod_;
@@ -349,8 +325,6 @@ class WasmVideoStreamHandle implements VideoStreamHandle {
                                video.HEAPU8.subarray(this.framePtr_, this.framePtr_ + this.frameBytes_));
         return true;
     }
-
-    // === transport ==========================================================
 
     get textureHandle(): number { return this.texture_; }
     get width(): number { return this.width_; }

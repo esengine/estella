@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TimelineDrive.ts
- * @brief   Pure-TS per-frame timeline runtime — the replacement for the C++
- *          TimelineSystem::advance.
+ * @brief   Per-frame timeline runtime: advances each entity's clock, samples property tracks, fires events.
  *
- * Holds a per-entity playback clock and, each frame: advances time (speed + wrap),
- * samples property tracks (via the shared evaluator), and edge-detects event-track
- * triggers through the shared {@link applyTimelineEvent}. Event windows use the
- * same playhead runs as animator motions, including loop seams and ping-pong
- * turns; a folded sample time alone cannot preserve playback direction.
+ * Events use the same playhead runs as animator motions; a folded sample time alone loses the direction at
+ * loop seams and ping-pong turns.
  */
 
 import { sampleAnimationTracks } from './timelineAnimation';
@@ -22,11 +18,11 @@ import type { ParticleAPI } from '../particle/ParticleAPI';
 import type { AudioAPI } from '../audio/Audio';
 import type { Entity } from '../types';
 
-/** Per-entity playback state (replaces the C++ Instance clock). */
+/** Per-entity playback state. */
 export interface TimelineState {
     time: number;
     prevTime: number;
-    /** Unfolded playback time. Optional for callers constructing older state records. */
+    /** Unfolded playback time within the range. Optional so callers can build a state record without it. */
     phase?: number;
     /** Whether the entry instant has already been dispatched. */
     started?: boolean;
@@ -39,10 +35,7 @@ export interface TimelineState {
     spineClipIndices: Record<number, number>;
     /** The timelines playing inside this one, by `SequenceLayer.key`: where each was last step, for edge detection. */
     nested: Record<string, { time: number; phase?: number; spineClipIndices: Record<number, number> }>;
-    /**
-     * The stretch of the timeline played (its playback range): from `rangeStart`, ending (or looping) at `rangeEnd`;
-     * 0 is the timeline's own end. Absent, the whole timeline.
-     */
+    /** The playback range; a `rangeEnd` of 0 is the timeline's own end. Absent, the whole timeline. */
     rangeStart?: number;
     rangeEnd?: number;
     /** How many times a looping or ping-pong timeline has come round, counted as it plays. */
@@ -61,14 +54,11 @@ export interface FiredEvent {
     str: string; // animation / clip path
 }
 
-/**
- * Edge-detect event-track triggers over playback runs. Mutates `state.spineClipIndices`.
- */
+/** Edge-detects event-track triggers over playback runs. Mutates `state.spineClipIndices`. */
 export function detectTimelineEvents(
     asset: TimelineAsset, state: TimelineState,
     resolveChild: (root: Entity, childPath: string) => Entity | null, root: Entity,
-    // Legacy tuples describe forward-only intervals; explicit runs also describe
-    // a ping-pong return and whether this is the clip's entry instant.
+    // Tuples are forward-only intervals; runs also carry a ping-pong return and the entry instant.
     // Level tracks (Spine, Activation) read `state.time` directly and ignore this.
     segments: ReadonlyArray<readonly [number, number] | PlayheadRun> = [[state.prevTime, state.time]],
     // A clip crossed between samples contributes only its instantaneous cues.
@@ -222,11 +212,8 @@ function currentSample(state: TimelineState, ctx: AdvanceContext): () => boolean
 // ---------------------------------------------------------------------------
 
 /**
- * The control surface of the `TimelinePlayer` component (structural, so this
- * module needs no import from the plugin). The component flags are the single
- * playback channel — the editor, game code, and AI actions all speak through
- * them; the per-frame system reconciles them with {@link TimelineState} via the
- * two functions below.
+ * The `TimelinePlayer` flags, structurally typed to avoid importing the plugin. They are the single playback
+ * channel for the editor, game code and AI actions; the two functions below reconcile them with {@link TimelineState}.
  */
 export interface TimelinePlayerFlags {
     playing: boolean;
@@ -234,10 +221,8 @@ export interface TimelinePlayerFlags {
 }
 
 /**
- * Pre-advance half of the flag contract: component → state. Raising `playing`
- * while `finished` is latched replays the clip from the top (the only way a
- * completed Once clip can run again — its clock is parked at the end). Returns
- * true when the component was mutated (`finished` cleared) and needs a write-back.
+ * Pre-advance, component to state. Raising `playing` while `finished` is latched replays the clip from the top,
+ * the only way a completed Once clip runs again. True when `finished` was cleared and needs a write-back.
  */
 export function applyPlayerFlags(flags: TimelinePlayerFlags, state: TimelineState): boolean {
     let changed = false;
@@ -256,10 +241,8 @@ export function applyPlayerFlags(flags: TimelinePlayerFlags, state: TimelineStat
 }
 
 /**
- * Post-advance half: state → component. A clip that just hit its Once end
- * clears `playing` and latches `finished` (read by the `timeline.finished` AI
- * condition and observable in the inspector); a stop from any other source only
- * clears `playing`. Returns true when the component needs a write-back.
+ * Post-advance, state to component. A clip that just hit its Once end clears `playing` and latches `finished`
+ * (read by the `timeline.finished` AI condition); any other stop only clears `playing`. True when it needs a write-back.
  */
 export function latchPlayerFinish(
     flags: TimelinePlayerFlags, state: TimelineState, justFinished: boolean,
@@ -272,11 +255,7 @@ export function latchPlayerFinish(
     return false;
 }
 
-/**
- * Advance one entity's timeline by `dt`. Mirrors TimelineSystem::advance: clock +
- * wrap, sample property tracks, edge-detect + dispatch events. Returns true when
- * the clip just stopped (Once reached its end), so the caller can flip `playing`.
- */
+/** Advances one entity's timeline by `dt`. True when a Once clip just reached its end, so the caller can flip `playing`. */
 export function advanceTimelineTS(
     asset: TimelineAsset, root: Entity, state: TimelineState, dt: number, ctx: AdvanceContext,
 ): boolean {
@@ -302,8 +281,8 @@ export function advanceTimelineTS(
     const to = (state.rangeEnd ?? 0) > from ? Math.min(state.rangeEnd!, asset.duration) : asset.duration;
     const span = Math.max(0, to - from);
     let phase = state.phase ?? state.time - from;
-    // Preserve the existing writable `time` control surface for callers that seek
-    // through the state record rather than TimelineAPI.setTime; a time outside the range starts it from its top.
+    // Callers may seek by writing `state.time` rather than through TimelineAPI.setTime; a time outside the
+    // range starts it from its top.
     if (state.time < from - 1e-9 || state.time > to + 1e-9) phase = 0;
     else if (from + applyWrapMode(phase, span, state.wrapMode).time !== state.time) phase = state.time - from;
     state.prevTime = state.time;

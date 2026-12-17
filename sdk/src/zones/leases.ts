@@ -2,20 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    leases.ts
- * @brief   Which zone a player is in, as one fact every zone agrees on. A zone
- *          holds a player's lease while the player is there, renews it while
- *          they stay, and gives it up — or hands it to another zone — when
- *          they leave. Everything is a versioned write, so two zones racing for
- *          one player cannot both win, and a lease nobody renews runs out: a
- *          zone that crashes frees its players after `ttlMs`, or sooner when
- *          another zone sees it has stopped heartbeating and takes them over.
+ * @brief   Which zone a player is in, as one fact every zone agrees on.
  *
- *          A released lease is kept, expired, as where the player was last:
- *          the zone and its kind are what a login is routed by.
- *
- *          Clocks matter here: expiry compares a holder's write time against
- *          the reader's clock, so zones that share leases need clocks within a
- *          small fraction of `ttlMs` of each other (NTP does this).
+ * Every write is versioned, so two zones racing for a player cannot both win; an
+ * unrenewed lease runs out. Expiry compares the holder's write time with the
+ * reader's clock, so zones need clocks within a small fraction of `ttlMs` (NTP).
  */
 import { PersistConflict, type PersistStore } from '../persist/store';
 
@@ -101,12 +92,9 @@ export class PlayerLeases {
     }
 
     /**
-     * Take the player from `fromZone` whatever its lease says — for a zone that
-     * has stopped heartbeating and will not release them. Only if `fromZone`
-     * still holds them (a versioned write): if anyone else took them meanwhile,
-     * {@link LeaseHeld}. Should the old zone come back, its next renewal finds
-     * the lease gone and lets the player go; its record writes are refused by
-     * their own versions.
+     * Take the player from a zone that stopped heartbeating, only if `fromZone`
+     * still holds them; else {@link LeaseHeld}. Should that zone come back, its
+     * next renewal finds the lease gone and its record writes fail their versions.
      */
     takeOver(playerId: string, fromZone: string, toZone: string, kind?: string): Promise<PlayerLease> {
         return this.write_(playerId, (current) => {
@@ -118,11 +106,9 @@ export class PlayerLeases {
     }
 
     /**
-     * Give the player to `toZone`, from `fromZone` which must hold them now. The
-     * destination finds the lease already its own when the player arrives. With
-     * `arrivalMs` the handed-over lease lasts only that long, until the
-     * destination renews it on arrival: should the player never get there (the
-     * destination died), they are free again after `arrivalMs`, not `ttlMs`.
+     * Give the player to `toZone`; `fromZone` must hold them. With `arrivalMs`
+     * the lease lasts only that long until the destination renews it, so a player
+     * who never arrives (destination died) is free after `arrivalMs`, not `ttlMs`.
      */
     handOff(playerId: string, fromZone: string, toZone: string, arrivalMs?: number, kind?: string): Promise<PlayerLease> {
         return this.write_(playerId, (current) => {
@@ -135,7 +121,7 @@ export class PlayerLeases {
 
     /**
      * Let the player go, if this zone still holds them. The lease is kept,
-     * expired, as where they were last. Returns whether this zone held them.
+     * expired, as where they were last: logins are routed by it.
      */
     async release(playerId: string, zoneId: string): Promise<boolean> {
         const key = this.prefix_ + playerId;

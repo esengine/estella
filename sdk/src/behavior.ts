@@ -4,11 +4,9 @@
  * @file    behavior.ts
  * @brief   defineBehavior — per-entity scripted behavior, compiled to one ECS system.
  *
- * The authoring sugar for the gameplay loop: a behavior is a `defineComponent`
- * (its `state`, attachable + tunable per-entity in the editor Details panel) plus
- * an auto-registered system that drives `start` / `update` / `destroy` for every
- * entity carrying that component. There is no second runtime — it desugars
- * entirely onto the existing ECS-system model (REARCH_GAMEPLAY.md §2.2).
+ * A behavior is a `defineComponent` (its `state`, tunable per entity in the editor)
+ * plus a system that drives `start` / `update` / `destroy` for every entity carrying
+ * it. There is no second runtime: it desugars onto ordinary ECS systems.
  */
 import type { Entity } from './types';
 import {
@@ -26,45 +24,35 @@ import { Input, type InputState } from './input/input';
 import type { World } from './ecs/world';
 
 /**
- * The per-entity handle passed to a behavior's lifecycle hooks. `self` is the
- * behavior's own component data — mutate it freely, the change persists. The
- * object is REUSED across entities and frames (zero per-entity allocation): do
- * not retain it past the hook call; copy what you need.
+ * The per-entity handle passed to a behavior's lifecycle hooks. The object is
+ * reused across entities and frames: do not retain it past the hook call.
  */
 export interface BehaviorContext<S extends object> {
-    /** The entity this behavior instance is attached to. */
     readonly entity: Entity;
-    /** This behavior's own component data — mutate freely (persists). */
+    /** This behavior's own component data; mutations persist. */
     readonly self: S;
-    /** Frame timing (`delta` seconds, `elapsed`, …). */
     readonly time: TimeData;
-    /** Runtime input (keyboard / mouse / touch). */
     readonly input: InputState;
-    /** Deferred structural ops (spawn / despawn / insert) — safe mid-iteration. */
+    /** Deferred structural ops, safe mid-iteration. */
     readonly commands: CommandsInstance;
-    /** The world, for cross-entity access. */
     readonly world: World;
     /**
-     * Read another component on THIS entity.
-     *
-     * For a script component this IS the stored object, so mutating it sticks.
-     * For an ENGINE component (Transform, Sprite, RigidBody2D — anything C++-backed)
-     * it is a copy decoded out of the wasm heap: mutating it changes nothing.
-     * Read it, change it, and hand it back through {@link set}.
+     * Read another component on this entity. A script component is the stored object, so mutating it sticks; an
+     * engine component (Transform, Sprite, anything C++-backed) is a copy out of the wasm heap, so change it and hand
+     * it back through {@link set}.
      */
     get<C extends AnyComponentDef>(component: C): ComponentData<C>;
     /** Write another component on THIS entity — how an engine component is changed. */
     set<C extends AnyComponentDef>(component: C, data: ComponentData<C>): void;
-    /** Whether THIS entity has `component`. */
     has(component: AnyComponentDef): boolean;
 }
 
 export interface BehaviorDef<S extends object> {
-    /** Per-entity state → a `defineComponent`, editable in the Details panel. */
+    /** Per-entity state, becomes a `defineComponent`. */
     state?: S;
-    /** Schedule the lifecycle system runs in (default `Schedule.Update`). */
+    /** Defaults to `Schedule.Update`. */
     schedule?: Schedule;
-    /** Field-presentation metadata for `state` (ranges, enums, …), forwarded to the component. */
+    /** Field metadata for `state`, forwarded to the component. */
     metadata?: ComponentMetadata;
     /**
      * The components this behaviour reaches for through `ctx.get`/`ctx.set`, by
@@ -72,15 +60,14 @@ export interface BehaviorDef<S extends object> {
      * schedule assumes anything, and this conflicts with every other system.
      */
     touches?: SystemTouches;
-    /** Run once, the frame the behavior's component first appears on an entity. */
+    /** Runs the frame the component first appears on an entity. */
     start?(ctx: BehaviorContext<S>): void;
-    /** Run every frame for each entity carrying the behavior. `dt` == `ctx.time.delta`. */
+    /** `dt` is `ctx.time.delta`. */
     update?(ctx: BehaviorContext<S>, dt: number): void;
-    /** Run once when the component is removed OR the entity is despawned. */
+    /** Runs once when the component is removed OR the entity is despawned. */
     destroy?(ctx: BehaviorContext<S>): void;
 }
 
-/** Internal: the mutable backing of the reused {@link BehaviorContext}. */
 interface MutableContext<S extends object> {
     entity: Entity;
     self: S;
@@ -94,37 +81,22 @@ interface MutableContext<S extends object> {
 }
 
 /**
- * Define a per-entity behavior. Returns the backing {@link ComponentDef} (so you
- * can spawn/insert it from code), and registers the lifecycle system as a side
- * effect.
- *
- * @example
- * export const Patrol = defineBehavior('Patrol', {
- *   state: { speed: 60 },
- *   update(ctx, dt) {
- *     const t = ctx.get(Transform);          // a copy — Transform is C++-backed
- *     t.position.x += ctx.self.speed * dt;
- *     ctx.set(Transform, t);                 // …so hand it back
- *   },
- * });
+ * Define a per-entity behavior. Returns the backing {@link ComponentDef} and registers the lifecycle system as a side
+ * effect. In `update(ctx, dt)`, `ctx.get(Transform)` is a copy: change it, then `ctx.set(Transform, t)`.
  */
 export function defineBehavior<S extends object>(name: string, def: BehaviorDef<S>): ComponentDef<S> {
     const Comp = defineComponent<S>(name, (def.state ?? ({} as S)), def.metadata);
     const schedule = def.schedule ?? Schedule.Update;
 
-    // Lifecycle is presence-diffed against the live query, NOT tick-based removed
-    // detection: a behavior system that runs before whoever despawns would miss a
-    // same-tick removal. Instead `destroy` fires the frame an entity drops out of
-    // the query (component removed OR entity despawned) — order-independent.
-    // `started` is per-system-instance state, rebuilt fresh on hot-reload, so a
-    // reload re-runs `start` (matching the fast-restart semantics).
+    // Presence-diffed against the live query, not tick-based removal detection,
+    // which misses a same-tick removal when this runs before the despawner.
+    // `started` is rebuilt on hot reload, so a reload re-runs `start`.
     const started = new Set<Entity>();
     const seen = new Set<Entity>();
     const lastData = def.destroy ? new Map<Entity, S>() : null;
     const gone: Entity[] = [];
 
-    // One reused context; methods close over `ctx` (not `this`) so they survive
-    // destructuring (`const { get } = ctx`).
+    // Methods close over `ctx`, not `this`, so they survive destructuring.
     const ctx: MutableContext<S> = {
         entity: 0 as Entity,
         self: null as unknown as S,
@@ -175,9 +147,8 @@ export function defineBehavior<S extends object>(name: string, def: BehaviorDef<
         },
         {
             name: `Behavior:${name}`,
-            // Undeclared is opaque ON PURPOSE, and said rather than left out: the
-            // body is a project's code, and the schedule must not assume that
-            // silence means it touches nothing.
+            // Opaque on purpose: the schedule must not read silence from project
+            // code as touching nothing.
             touches: def.touches ?? { opaque: true },
         },
     );
