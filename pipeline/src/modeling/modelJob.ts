@@ -29,19 +29,22 @@ export type ModelJobReply =
      */
     | { ok: false; error: string; step?: number | null; stepId?: string | null; op?: string | null; unavailable?: true };
 
-async function normalOf(baked: BakedModel, job: Extract<ModelJob, { kind: 'bake' }>): Promise<NormalMap | null> {
+async function normalOf(baked: BakedModel, job: Extract<ModelJob, { kind: 'bake' }>, say: (text: string) => void): Promise<NormalMap | null> {
     if (!baked.detail) return null;
+    say('model normal map: shading');
     const jobs = Math.max(1, job.jobs ?? 1);
     const start = startNormalBake(baked);
     await shadeAcross(start, jobs);
     const plan = start.plan();
     const cache = job.cacheDir && job.stem ? openProbeCache(job.cacheDir, job.stem, baked.detail.size, plan.probes) : null;
+    say('model normal map: probing the dense surface');
     await runBakeAcross(plan, jobs);
     cache?.save();
     return plan.finish();
 }
 
-export async function runModelJob(job: ModelJob): Promise<ModelJobReply> {
+/** `say` hears how far the job is, for whoever is waiting on it. */
+export async function runModelJob(job: ModelJob, say: (text: string) => void = () => {}): Promise<ModelJobReply> {
     try {
         const source = validateModelSource(job.source);
         if (needsPreparing(source.steps)) {
@@ -51,14 +54,14 @@ export async function runModelJob(job: ModelJob): Promise<ModelJobReply> {
                 return { ok: false, error: e instanceof Error ? e.message : String(e), unavailable: true };
             }
         }
-        const baked = bakeModel(source);
+        const baked = bakeModel(source, (index, total, op) => say(`model step ${index + 1}/${total}: ${op}`));
         if (job.kind === 'report') return { ok: true, report: baked.report };
         if (job.kind === 'views') {
             // A fractured model is looked at as its pieces.
             const shown = baked.cut ? { ...baked, poly: baked.cut.poly, triangles: baked.cut.triangles } : baked;
             return { ok: true, sheet: renderRigSheet(shown, source.animations ?? [], job.options ?? {}) };
         }
-        return { ok: true, products: modelProductsOf(baked, await normalOf(baked, job)) };
+        return { ok: true, products: modelProductsOf(baked, await normalOf(baked, job, say)) };
     } catch (e) {
         if (e instanceof ModelBuildError) return { ok: false, error: e.message, step: e.stepIndex, stepId: e.stepId, op: e.op };
         return { ok: false, error: e instanceof Error ? e.message : String(e) };

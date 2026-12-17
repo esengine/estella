@@ -424,11 +424,11 @@ export function modelMaterialDoc(source: ModelSource, cullBackfaces: boolean, ma
 }
 
 /** Validates, builds and bakes @p raw. Throws a ModelBuildError naming the step that failed; writes nothing, so a failure leaves nothing half made. */
-export function bakeModel(raw: unknown): BakedModel {
+export function bakeModel(raw: unknown, onStep?: (index: number, total: number, op: string) => void): BakedModel {
     // The plain steps: the report counts them, and a step's own fields are read back by its index among them.
     const asWritten = validateModelSource(raw);
     const source = expandModelSource(asWritten);
-    const built = buildPolyMesh(source);
+    const built = buildPolyMesh(source, onStep);
     const { steps, high, notes } = built;
     // A fractured model is two things: its pieces, which the report and the views are of, and the model before the cut,
     // which is what is drawn until it breaks.

@@ -775,8 +775,8 @@ export interface ModelBuild {
     stains?: StainParams[];
 }
 
-/** Runs the steps in order. A step that cannot run throws a {@link ModelBuildError} naming it. */
-export function buildPolyMesh(written: ModelSource): ModelBuild {
+/** Runs the steps in order. A step that cannot run throws a {@link ModelBuildError} naming it. `onStep` hears each as it starts. */
+export function buildPolyMesh(written: ModelSource, onStep?: (index: number, total: number, op: string) => void): ModelBuild {
     const source = expandModelSource(written);
     let mesh: PolyMesh = { positions: [], faces: [] };
     const steps: PlainStepReport[] = [];
@@ -791,6 +791,7 @@ export function buildPolyMesh(written: ModelSource): ModelBuild {
     const stains: { params: StainParams; step: ModelStep; index: number }[] = [];
     source.steps.forEach((step, index) => {
         const { id, op, ...params } = step;
+        onStep?.(index, source.steps.length, op);
         if (op === 'stain' && params.texel === true) {
             try {
                 if (!bake?.color && !bake?.surface) throw new Error('a `texel` stain is laid on a map: give the source a normalBake with `color` or `surface`');
