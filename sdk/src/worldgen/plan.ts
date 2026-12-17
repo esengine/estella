@@ -2,21 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    plan.ts
- * @brief   Where everything in a world stands: biomes from the fields, groups from the recipes, layer by layer, the same whatever is
- *          asked first.
+ * @brief   Where everything in a world stands: biomes from the fields, groups from the recipes, layer by layer.
  *
- * @details Every answer is a function of the world position, the seed and the rules, so a chunk placed before its neighbour and one
- *          placed after it agree, and a server and a client agree.
- *
- *            - Each layer has one candidate a cell of a grid `spacing` apart, jittered, with a priority drawn for it. A candidate takes
- *              a biome by the weights there (so a border mixes), a recipe of that biome by its density, and must have ground, not be
- *              too steep or under water, not be kept out by a zone, and keep clear of the footprints of the layers before it.
- *            - Of two candidates of a layer whose groups would overlap, the one with the higher priority stands. Each candidate looks
- *              only at its neighbours, so nothing depends on the order chunks are made in.
- *            - A group's members are placed round its anchor and checked the same way; a member that cannot stand is left out.
- *            - A group belongs to the chunk its anchor stands in, members and all, so a group across a chunk's edge is neither cut nor
- *              placed twice.
- *            - Ids are made of the layer, the grid cell, the recipe and the member, with their versions: never a position in a list.
+ * Every answer is a function of position, seed and rules, so chunks agree whatever order they are made in, and so do server
+ * and client. Each layer has one jittered candidate per grid cell; of overlapping candidates the higher priority stands,
+ * judged only against neighbours. A group belongs to its anchor's chunk, and ids are built from layer, cell, recipe and
+ * member, never a list position.
  */
 import { worldgenLimits } from '../worldgenLimits';
 import { Environment, fbm, hash01, hashString, type FieldValues, type PlacementRead } from './fields';

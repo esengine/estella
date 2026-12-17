@@ -2,25 +2,21 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    worldConfig.ts
- * @brief   The project's say in how its 3D physics world is made (Project Settings → Physics → 3D).
+ * @brief   Project settings for the 3D physics world (Project Settings → Physics → 3D).
  *
- * Types and one pure function only: the scene loader reads this without pulling the 3D physics code in.
+ * Types and pure functions only, so the scene loader can read it without pulling in 3D physics.
  */
 import type { Vec3 } from '../types';
 import type { Physics3DConfig } from './Physics3DSystem';
 
 export interface Physics3DWorldConfig {
-    /**
-     * Scene units in one metre. 100 (the default): a unit is a centimetre. 1: a unit is a metre, as glTF and most imported
-     * 3D scenes are. The solver works in metres, so this is what makes a 1.8-unit character in a metre scene 1.8 m tall
-     * rather than 1.8 cm, and keeps its gravity at 9.81 m/s² rather than 9.81 units/s².
-     */
+    /** Scene units per metre: 100 (default) makes a unit a centimetre, 1 a metre as in glTF. The solver works in metres. */
     unitsPerMeter: number;
-    /** Metres per second squared, whatever the scene unit is. */
+    /** m/s^2, whatever the scene unit. */
     gravity: Vec3;
-    /** Collision passes per fixed step: more keeps fast bodies from tunnelling, at their cost. */
+    /** Per fixed step; more prevents tunnelling at a cost. */
     collisionSteps: number;
-    /** Bodies the world is sized for; the solver refuses one past it. */
+    /** The solver refuses bodies past this. */
     maxBodies: number;
     /** 0 = the backend's own (Jolt 10 / PhysX 1). */
     velocityIterations: number;
@@ -42,7 +38,7 @@ export const DEFAULT_PHYSICS3D_WORLD: Physics3DWorldConfig = {
     bounceThreshold: 0,
 };
 
-/** The plugin config a project's 3D world settings ask for; only what is valid and set. */
+/** Only valid, set values are carried over. */
 export function physics3DPluginConfigOf(world: Partial<Physics3DWorldConfig> | undefined): Partial<Physics3DConfig> {
     const out: Partial<Physics3DConfig> = {};
     if (!world) return out;
@@ -61,10 +57,7 @@ export function physics3DPluginConfigOf(world: Partial<Physics3DWorldConfig> | u
     return out;
 }
 
-/**
- * Everything the 3D world is made with: the project's 3D world settings, plus the two a game has only one of —
- * the fixed step and the collision matrix — taken from the project's physics settings, as 2D takes them.
- */
+/** Adds the fixed step and collision matrix, which are shared with 2D, from the project's physics settings. */
 export function physics3DInstallConfig(world: Partial<Physics3DWorldConfig> | undefined,
                                        shared: { fixedTimestep?: number; collisionLayerMasks?: number[] } | undefined): Partial<Physics3DConfig> {
     const out = physics3DPluginConfigOf(world);

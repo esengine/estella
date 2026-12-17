@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** @file Swing/twist and per-axis constraints, authored in a body's local frame. */
+/**
+ * @file    AdvancedJoint3D.ts
+ * @brief   Swing/twist and six-axis joints, authored in a body's local frame.
+ */
 import { defineComponent, type FieldMeta } from '../ecs/component';
 import type { Vec3 } from '../types';
 
@@ -18,9 +21,9 @@ interface JointFrame3D {
     maxMotorTorque: number;
     collideConnected: boolean;
     enabled: boolean;
-    /** The force it gives way at, in newtons: past it the joint is taken out of the world and `enabled` lowered. 0 never. */
+    /** Newtons; past it the joint breaks and `enabled` is lowered. 0 never breaks. */
     breakForce: number;
-    /** The twist it gives way at, in newton metres. 0 never. */
+    /** Newton metres. 0 never breaks. */
     breakTorque: number;
 }
 
@@ -133,7 +136,7 @@ export function joint3DSettingsError(d: SwingTwistJoint3DData | SixDOFJoint3DDat
     return null;
 }
 
-/** Constraint frame/settings changes rebuild; changing motors does not reset the reference pose. */
+/** A change in this signature rebuilds the joint; motor changes are excluded so they keep the reference pose. */
 export function advancedJointSettings(d: SwingTwistJoint3DData | SixDOFJoint3DData): string {
     const { enableMotor: _enable, angularVelocity: _angular, maxMotorTorque: _torque, ...rest } = d;
     if ('linearVelocity' in rest) {

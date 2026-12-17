@@ -16,8 +16,7 @@ import type { AudioLoadType } from './PlatformAudioBackend';
 /** A clip at least this long streams when the importer says `auto`. */
 export const AUTO_STREAM_SECONDS = 30;
 
-/** A compressed file of unknown length this big streams under `auto` — what 30 seconds of a
- *  typical 128 kbps file weighs, rounded up to leave the short effects alone. */
+/** A file of unknown length this big streams under `auto`: about 30 s at 128 kbps, rounded up. */
 const UNKNOWN_LENGTH_STREAM_BYTES = 600 * 1024;
 
 /** The PCM a decoded clip costs: what `bytes` would report if it were decoded, and what streaming saves. */

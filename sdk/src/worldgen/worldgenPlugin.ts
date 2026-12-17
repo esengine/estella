@@ -5,17 +5,9 @@
  * @brief   A generated world in the scene: a `WorldGen` names the game's rules, `WorldZone`s plan it, and what the rules place is
  *          published in chunks round the streaming sources.
  *
- * @details One plan (plan.ts) a WorldGen, read from the terrain's surface and the water, and laid over by the world's changes
- *          (diffs.ts) before anything is shown. Each of the rules' layers is a layer of procedural chunks (residency/chunks.ts), so
- *          it is made nearest first within the frame's budget, let go past its `drawDistance`, and made again with its old chunk kept
- *          until then when the ground or the water changes; a zone or a change touches only the chunks it reaches.
- *
- *            - Plant parts use shared geometry and per-instance LOD; other decoration is merged per mesh and material in a chunk.
- *            - What a game interacts with is an entity of its own, carrying a `PlacedObject` with its placement id and kind, so the
- *              game can find it, act on it and record what it did (`diffs.remove(id)` when it is felled).
- *            - The ground is painted by the biomes, when the WorldGen says so.
- *
- *          A server without a renderer makes the plan and the interactive entities, and nothing that is only drawn.
+ * Each rules layer is a layer of procedural chunks (residency/chunks.ts); a zone or a player change remakes only the chunks it
+ * reaches. Interactive placements are entities carrying a `PlacedObject`. A server without a renderer makes the plan and the
+ * interactive entities, and nothing that is only drawn.
  */
 import type { PlanetLake } from '../terrain/planetProvider';
 import { REFERENCE_UNITS_PER_METER, worldUnitsPerMeter } from '../ecs/worldUnits';
@@ -380,10 +372,9 @@ export class WorldGens {
     }
 }
 
-/** The resource the plugin installs. @experimental */
 /**
- * How many chunks at most span a layer's draw distance. A chunk is a set of draws the renderer looks at one by one each frame, whether or
- * not it is in view, so a layer drawn a kilometre out in chunks of eighty metres was hundreds of sets a frame for a handful of plants each.
+ * How many chunks at most span a layer's draw distance. The renderer visits every chunk's draws each frame, in view or not, so
+ * small chunks over a long reach would be hundreds of sets a frame for a handful of plants each. @experimental
  */
 export const CHUNKS_PER_REACH = 6;
 
@@ -982,10 +973,8 @@ export class WorldGenPlugin implements Plugin {
 
     /** Asks the pool for a square of a face's plan: the plan is sent with the first question a worker is asked of it, and named after that. */
     private awayOf(pool: JobPool, built: BuiltWorld, unit: FaceUnit, facts: PlanetFacts): NonNullable<Unit['away']> {
-        // The squares of a face are spread over the workers by where they are, as a plane's are, so neighbours share a worker and the ground it has
-        // read: a face on one worker laid a place out a square at a time while the others stood idle. A worker is sent the plan with the first square it
-        // is asked of it.
-        // Among the workers that are not the ground's: the planet's pages have the others to themselves (workerLane).
+        // Squares are spread over the workers by where they are, so neighbours share a worker and the ground it has read. Only
+        // workers outside the ground's lane are used: the planet's pages have those to themselves (workerLane).
         const workerAt = (x: number, z: number): number =>
             workerLane(pool, (Math.floor(x / 2048) * 73856093) ^ (Math.floor(z / 2048) * 19349663) ^ (unit.face.face * 83492791), false);
         return (layer, far, x0, z0, x1, z1) => {

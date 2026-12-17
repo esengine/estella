@@ -19,11 +19,7 @@ import { SoundEvents, SoundEventPlayback } from './SoundEventPlayback';
 import { disposeAll } from '../util/disposeAll';
 import { SoundEventSourceController } from './SoundEventSource';
 
-/**
- * The voice a source currently has, and the clip it is a play OF. A source whose
- * clip changed is no longer described by the sound in flight, and telling them
- * apart is what lets one AudioSource play a second sound.
- */
+/** A source's current voice and the clip it plays; a changed clip means a new voice. */
 interface ActiveVoice {
     handle: AudioHandle;
     completedNaturally: boolean;
@@ -32,9 +28,9 @@ interface ActiveVoice {
     pitch: number;
     loop: boolean;
     spatial: boolean;
-    /** How far up it is, 0..1: below 1 while it comes in or goes out. What the voice is given is the source's volume times this. */
+    /** 0..1, multiplied onto the source's volume; below 1 while fading in or out. */
     fade: number;
-    /** Its source lowered `playing` and it is going down over the source's fadeOut; it stops at nothing. */
+    /** Fading out over the source's fadeOut after `playing` was lowered; stops at 0. */
     leaving: boolean;
 }
 
@@ -99,8 +95,6 @@ export class AudioPlugin implements Plugin {
         const executionOwner = {};
         const offExecution = app.onExecutionChange(held => setAudioHostSuspended(audio, executionOwner, held));
 
-        // OS memory pressure → drop the decoded-buffer warm cache. Held
-        // buffers keep playing; re-fetch cost returns only for evicted ones.
         const offMemoryWarning = platformOnMemoryWarning(() => {
             const freed = audio.trimBufferCache();
             if (freed > 0) log.info('audio', `memory warning: trimmed ${freed} cached buffer(s)`);
@@ -147,9 +141,8 @@ export class AudioPlugin implements Plugin {
                     if (!playMode) {
                         eventSources.reset();
                         if (wasPlayMode) {
-                            // Stop ends what the session was sounding, as quitting the App does: a
-                            // looping clip or a score left on here played on in the edit world with
-                            // nothing in it able to reach it again.
+                            // Leaving Play ends every sound, or a loop would play on in the edit world
+                            // with nothing able to reach it.
                             this.stopSources_(state);
                             audioAPI.stopAll();
                             spatialListenerWarned = false;
@@ -159,16 +152,13 @@ export class AudioPlugin implements Plugin {
                     }
                     wasPlayMode = true;
 
-                    // Volume ramps ride the frame, not the browser's rAF: a device
-                    // has no such global, and a fade should pause with the game.
                     audioAPI.updateFades(time.delta);
                     audioAPI.updateDucking();
 
                     const world = app.world;
 
                     let listenerAt: Vec3 = { x: 0, y: 0, z: 0 };
-                    // Which way is the listener's right, for the stereo image. Its own,
-                    // not the world's: turn the camera and the room turns with it.
+                    // The listener's own right, not the world's: turn the camera and the stereo image turns.
                     let listenerRight: Vec3 = { x: 1, y: 0, z: 0 };
                     let hasListener = false;
                     const listeners = world.getEntitiesWithComponents([AudioListener, WorldTransform]);
@@ -193,18 +183,14 @@ export class AudioPlugin implements Plugin {
                         const id = entity as number;
 
                         if (!source.enabled) {
-                            // Switching a source off has to silence the voice it
-                            // already has: dropping the handle alone leaves a sound
-                            // playing that nothing can reach any more.
+                            // Dropping the handle alone would leave a sound nothing can reach.
                             stopVoice(id);
                             continue;
                         }
                         if (!source.clip) continue;
                         liveEntities.add(id);
 
-                        // playOnAwake is one trigger expressed through the switch
-                        // everything else reads, so a scene that starts a sound and
-                        // an FSM hook that starts one take the same path.
+                        // playOnAwake raises `playing`, so it takes the same path as any other trigger.
                         let playing = source.playing;
                         if (source.playOnAwake && !playedEntities.has(id)) {
                             playedEntities.add(id);
@@ -215,9 +201,6 @@ export class AudioPlugin implements Plugin {
                         }
 
                         let voice = activeSourceHandles.get(id);
-                        // A source that names a different clip now is not the one
-                        // this voice is playing, so the voice goes and the raised
-                        // flag plays what the source says today.
                         if (voice && voice.clip !== source.clip) {
                             stopVoice(id);
                             voice = undefined;
@@ -226,9 +209,7 @@ export class AudioPlugin implements Plugin {
                         if (playing && !voice && backend.isReady) {
                             const buffer = audioAPI.getBufferHandle(source.clip);
                             if (buffer) {
-                                // Through the API, not straight at the backend: the
-                                // voice cap and the soft bus gain are decided there,
-                                // and a sound outside that door gets neither.
+                                // Through the API, not the backend: the voice cap and soft bus gain live there.
                                 const voice: ActiveVoice = {
                                     clip: source.clip,
                                     volume: source.volume,
@@ -236,7 +217,6 @@ export class AudioPlugin implements Plugin {
                                     loop: source.loop,
                                     spatial: source.spatial,
                                     completedNaturally: false,
-                                    // Up from nothing where the source asks to come in over a time.
                                     fade: source.fadeIn > 0 ? 0 : 1,
                                     leaving: false,
                                     handle: audioAPI.playBuffer(buffer, {
@@ -254,15 +234,11 @@ export class AudioPlugin implements Plugin {
                                     previousEnd?.call(voice.handle);
                                 };
                                 activeSourceHandles.set(id, voice);
-                                // Whoever raised the flag is asking for this clip
-                                // from the top, so the latch from the last one goes.
                                 if (source.finished) {
                                     world.update(entity, AudioSource, draft => { draft.finished = false; });
                                 }
                             } else if (!unplayableClips.has(source.clip)) {
-                                // A source asking to play has already said so;
-                                // demanding a preload call beside it is a component
-                                // that silently does nothing. Unplayed until it lands.
+                                // Load the clip here rather than demand a separate preload; it plays once loaded.
                                 if (!loadingClips.has(source.clip)) {
                                     const clip = source.clip;
                                     loadingClips.add(clip);
@@ -275,13 +251,10 @@ export class AudioPlugin implements Plugin {
                                 }
                             }
                         } else if (!playing && voice) {
-                            // Lowered: it goes at once, or down over the time the source gives and then goes.
                             if (source.fadeOut > 0 && voice.handle.isPlaying && voice.fade > 0) voice.leaving = true;
                             else stopVoice(id);
                         } else if (playing && voice && !voice.handle.isPlaying) {
-                            // The voice is no longer active. Lowering the flag here is
-                            // what makes it readable as "is this sounding" rather
-                            // than "was it ever asked to sound".
+                            // Lowering the flag keeps `playing` meaning "is this sounding".
                             activeSourceHandles.delete(id);
                             world.update(entity, AudioSource, draft => {
                                 draft.playing = false;
@@ -292,7 +265,7 @@ export class AudioPlugin implements Plugin {
                         let sounding = activeSourceHandles.get(id);
                         let faded = false;
                         if (sounding) {
-                            // Raised again while it was going out: it turns round from where it is.
+                            // Raised again mid fade-out: fade back in from the current level.
                             if (playing && sounding.leaving) sounding.leaving = false;
                             const before = sounding.fade;
                             if (sounding.leaving) sounding.fade = Math.max(0, sounding.fade - time.delta / source.fadeOut);
@@ -340,9 +313,7 @@ export class AudioPlugin implements Plugin {
                         }
                     }
 
-                    // Sources the pass above did not reach at all. Their voices are
-                    // STOPPED, not just forgotten: a dropped handle is a sound
-                    // nothing can reach any more.
+                    // Voices of sources the pass did not reach are stopped, not just forgotten.
                     for (const entityId of activeSourceHandles.keys()) {
                         if (!liveEntities.has(entityId)) stopVoice(entityId);
                     }

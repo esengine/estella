@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   `esengine/sound`: sounds and music made from their sources, in the editor that bakes them and on the device that plays them.
+ * @brief   `esengine/sound`: sounds and music rendered from their sources, in the editor and on the device.
  *
- * @details Importing this module installs the maker of audio recipes (see asset/audioRecipe.ts): a clip named by its `.essound` or
- *          `.esmusic` is then made where it is loaded, and the package carries the source in place of the samples.
+ * Importing it installs the audio recipe maker: an `.essound` or `.esmusic` clip is rendered where it is loaded,
+ * so the package carries the source instead of the samples.
  */
 import { makeSound, soundNeeds, type SoundJob } from './soundWorker';
 import { SOUND_WORKER_SOURCE } from './soundWorkerBundle.generated';
@@ -19,14 +19,11 @@ export * from './musicRender';
 export { fft } from './fft';
 export { makeSound, soundNeeds, type SoundJob } from './soundWorker';
 
-/**
- * How the synthesis sounds, as a name. Bump it whenever the same source would come out as other samples: a clip made by an earlier
- * run is kept under it, and an old one would otherwise be played for the new.
- */
+/** Bump whenever the same source would render other samples: cached clips are keyed by it. */
 export const SOUND_RENDER_REVISION = '4';
 
 let jobs: Jobs<SoundJob, ArrayBuffer> | undefined;
-/** A piece of music is seconds of work and a sound a fraction of one: each has a worker, so a step is never made behind a theme. */
+/** Music takes seconds and a sound a fraction of one; separate workers keep a footstep from queueing behind a theme. */
 const MUSIC_WORKER = 0, SOUND_WORKER = 1;
 const SAMPLE_DECODE_RATE = 44100;
 
@@ -36,9 +33,8 @@ const isWav = (bytes: ArrayBuffer): boolean => {
 };
 
 /**
- * A sample a recipe plays, as the `.wav` the synthesis reads. A package may carry it compressed (the cook encodes a clip whose import
- * settings allow it); the host decodes that here, where there is an audio context to do it, and what cannot be decoded goes on as it is
- * for the synthesis to refuse by name.
+ * A recipe's sample as the `.wav` the synthesis reads. A package may carry it compressed; it is decoded here, where an
+ * audio context exists, and what cannot be decoded passes through for the synthesis to reject by name.
  */
 async function asWav(bytes: ArrayBuffer): Promise<ArrayBuffer> {
     if (isWav(bytes) || typeof OfflineAudioContext === 'undefined') return bytes;
@@ -62,8 +58,7 @@ async function asWav(bytes: ArrayBuffer): Promise<ArrayBuffer> {
     return out.buffer;
 }
 
-// Made on a worker where the host has workers, so a game goes on drawing frames while its music is played out; here, a clip per turn of
-// the frame's budget, where it has none or once they have failed (a recipe is still a clip then, a slower one to load).
+// Rendered on a worker so the game keeps drawing; without workers (or after they fail) it runs here, one clip per frame budget.
 const MAKER: AudioRecipeMaker = {
     revision: SOUND_RENDER_REVISION,
     needs: soundNeeds,
@@ -75,7 +70,7 @@ const MAKER: AudioRecipeMaker = {
     },
 };
 
-/** Installs the maker of audio recipes: what importing this module does, and a way back for whoever took it out. */
+/** Importing the module already does this; call it to reinstall after something replaced the maker. */
 export function installAudioRecipes(): void {
     setAudioRecipeMaker(MAKER);
 }

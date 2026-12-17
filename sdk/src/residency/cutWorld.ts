@@ -2,15 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    cutWorld.ts
- * @brief   One authored world, cut — the entry both hosts of a streamed world go
- *          through.
+ * @brief   Cuts an authored world; the single entry for both the cook and Play.
  *
- * @details A cook writes the result to files and a play realm keeps it in memory,
- *          and that is the ONLY difference between them: same partition, same
- *          manifest, same cell names, same paths. Two hosts assembling their own
- *          manifests is how a world comes to mean one thing in the editor and
- *          another in the package — the failure this module exists to make
- *          impossible, because there is nowhere left to disagree.
+ * The cook writes the result to files and Play keeps it in memory; partition, manifest, names and paths are
+ * identical, so the editor and the package cannot disagree about a world.
  */
 
 import {
@@ -27,42 +22,37 @@ import { cloneComponentData } from '../prefab/clone';
 import { RuntimeConfig } from '../defaults';
 import { runWithConcurrency } from '../util/runWithConcurrency';
 
-/** Where cooked world content goes, package-relative. */
+/** Package-relative. */
 export const WORLD_DIR = 'world';
 
-/** A package-relative file stem shared by a world's documents and meshes. Escape the marker too so names stay distinct. */
+/** Shared by a world's documents and meshes. The `~` marker is escaped too, so names stay distinct. */
 export function worldFileStem(name: string): string {
     const stem = name.replace(/[^\p{L}\p{N}_.-]/gu, char => `~${char.codePointAt(0)!.toString(16)}~`);
     return `${WORLD_DIR}/${stem}`;
 }
 
 /**
- * Where a cell's document ships. A realm that delivers cells from memory never
- * fetches this, but it carries the same value: two manifests that differ in a
- * field one side ignores are still two manifests, and nothing would catch it.
+ * Play never fetches this path but still records it, so both hosts' manifests stay identical.
  */
 export function cellDocumentPath(cellName: string): string {
     return `${worldFileStem(cellName)}.json`;
 }
 
-/** Where a world's manifest ships, package-relative. */
 export function worldManifestPath(sceneName: string): string {
     return `${worldFileStem(sceneName)}.world.json`;
 }
 
-/** An authored world, cut into what ships and what arrives. @experimental */
+/** @experimental */
 export interface CutWorld {
-    /** What residency is told about the world — byte-identical on both hosts. */
+    /** Byte-identical on both hosts. */
     manifest: WorldManifest;
     /** The entry scene as it now boots: everything residency never removes. */
     persistent: SceneData;
-    /** Cell name → its document, for a host that delivers cells from memory. */
+    /** Cell name to document, for a host delivering cells from memory. */
     documents: Map<string, SceneData>;
     /**
-     * Why this world cannot be cut. A hard reference across a residency boundary
-     * is one: shipping it produces a handle that dangles the first time a player
-     * walks away. Non-empty means refuse — in a build AND in Play, because a
-     * world the editor agreed to run is one the author will ship.
+     * Non-empty means refuse, in a build and in Play alike (what the editor runs, the author ships). A hard
+     * reference across a residency boundary is one: it dangles once the player walks away.
      */
     errors: readonly string[];
     warnings: readonly string[];
@@ -70,10 +60,7 @@ export interface CutWorld {
     streamedWorld?: Readonly<Record<string, unknown>>;
 }
 
-/**
- * Cut `scene`, or answer null when it never declared itself a streamed world —
- * which is every scene that came before this and every small one that stays whole.
- */
+/** Null when `scene` does not declare a streamed world. */
 export function cutWorld(
     scene: SceneData, sceneName: string, options: PartitionOptions,
 ): CutWorld | null {
@@ -108,7 +95,7 @@ export function cutWorld(
     };
 }
 
-/** The shape of a `.esprefab` this reads — only the root's placement. */
+/** The parts of a `.esprefab` needed for the root's placement. */
 interface PrefabDocument {
     rootEntityId?: string;
     basePrefab?: string;
@@ -116,7 +103,7 @@ interface PrefabDocument {
     entities?: Array<Pick<PrefabEntityData, 'prefabEntityId'> & Partial<Pick<PrefabEntityData, 'components' | 'nestedPrefab'>>>;
 }
 
-/** Where a prefab asset's root sits, from its document. Null if it has no root. */
+/** Null if the document has no root. */
 export function prefabRootOf(document: unknown): PrefabRoot | null {
     const root = authoredPrefabRoot(document as PrefabDocument | null);
     if (!root) return null;
@@ -145,11 +132,8 @@ function rootPlacement(rootId: string, authored: PrefabEntityData['components'] 
 }
 
 /**
- * Read every prefab `scene` instances, and answer where each one's root sits.
- *
- * A synchronous lookup, resolved up front, because the partition is pure and one
- * that could await inside it would not be. Both hosts come through here; they
- * differ only in how the bytes are fetched.
+ * Resolves every prefab `scene` instances up front into a synchronous lookup, keeping the partition pure. Both hosts
+ * use it; they differ only in how bytes are fetched.
  */
 export function resolvePrefabRoots(scene: SceneData, read: PrefabReader): Promise<PrefabRootLookup> {
     return resolveRoots(scene, read);
@@ -159,8 +143,7 @@ type PrefabReader = (ref: string) => Promise<unknown | null>;
 type PrefabRootLookup = (ref: string) => PrefabRoot | null;
 
 /**
- * Resolve prefab roots across the scenes of a world cook. Create one resolver per cook:
- * successful placements are reused, and missing prefabs are retried on the next scene.
+ * One resolver per cook: successful placements are reused across scenes, missing prefabs are retried.
  * @experimental
  */
 export function createPrefabRootResolver(read: PrefabReader): (scene: SceneData) => Promise<PrefabRootLookup> {
@@ -184,8 +167,7 @@ async function resolveRoots(
     for (const entry of (scene.entities ?? []) as unknown as Array<{ prefab?: string }>) {
         if (typeof entry.prefab === 'string') refs.add(entry.prefab);
     }
-    // The cook and Play share the same preload limit and the same in-flight
-    // document cache within each scene, including reads started while expanding variants.
+    // Cook and Play share the preload limit and the per-scene in-flight document cache, variants included.
     await runWithConcurrency(Array.from(refs, ref => async () => {
         const cached = placements?.get(ref);
         if (cached) {
@@ -224,8 +206,7 @@ async function resolveRoots(
         if (placement) placements?.set(ref, placement);
     }), RuntimeConfig.preloadConcurrency);
     const lookup = (ref: string) => roots.get(ref) ?? null;
-    // Target checks can stop at an already known declaration. Otherwise only
-    // the prefab sources can tell us whether a mounted subtree declares one.
+    // Target checks stop at a known declaration; otherwise only prefab sources say whether a subtree declares one.
     if (roots.size && (includeBounds || !streamedWorldDeclaration(scene, lookup))) {
         await runWithConcurrency(Array.from(roots, ([ref, root]) => async () => {
             if (root) roots.set(ref, await preparePrefabProjection(root, () => readSource(ref)));

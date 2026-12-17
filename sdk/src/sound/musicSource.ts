@@ -4,14 +4,9 @@
  * @file  musicSource.ts — a piece of music as what it is made of: instruments, the patterns they play, and the order
  *        the patterns come in.
  *
- *        An instrument is the layers of a sound (soundSource.ts), written as it sounds at A above middle C; a note
- *        strikes it at another pitch for as long as the note lasts. A pattern is a few bars, each track a line of
- *        steps. A step is a degree of the key and not a pitch in Hz, so a line written without accidentals cannot
- *        leave the key, and a track that follows the bar's chord cannot leave the chord's scale either. What is saved
- *        is this description; the `.wav` a game plays is made from it.
- *
- *        Layers make sounds that are plainly made. An instrument that has to pass for a real one is recordings of it:
- *        a few notes of a piano or a section of strings, each played back faster or slower for the notes round it.
+ *        An instrument is sound layers (soundSource.ts) written at A440, or recordings of a few notes; a note strikes
+ *        it at another pitch. A step is a degree of the key, not Hz, so a line without accidentals cannot leave the
+ *        key. The description is saved and the `.wav` is rendered from it.
  */
 import { validateSoundSource, type SoundLayer } from './soundSource';
 
@@ -20,10 +15,8 @@ export const MUSIC_SOURCE_VERSION = 1;
 export const MAX_MUSIC_SECONDS = 240;
 
 /**
- * Semitones above the tonic of each of a scale's degrees. Most have seven. The five-note scales have five, and a line
- * written in one of them cannot touch the two notes it leaves out, which is the whole of their sound: `pentatonic`
- * and `pentatonicMinor` by their Western names, and the five Chinese modes, each the same five notes begun from
- * another of them, gong (do), shang (re), jue (mi), zhi (sol) and yu (la).
+ * Semitones above the tonic for each degree. The five-note scales are `pentatonic`, `pentatonicMinor` and the five
+ * Chinese modes: gong (do), shang (re), jue (mi), zhi (sol) and yu (la), the same five notes from another start.
  */
 export const SCALES = {
     pentatonic: [0, 2, 4, 7, 9],
@@ -57,9 +50,8 @@ export interface MusicSample {
     /** For a note held longer than the recording: true goes round its steady middle, [from, to] round those seconds of it. A piano dies of itself and has none. */
     loop?: boolean | readonly [number, number];
     /**
-     * How hard it was played. A step marked `?` is played from a "soft" recording and one marked `!` from a "loud"
-     * one, where the instrument has them: a piano struck hard is brighter, not only louder, and turning a soft
-     * recording up does not make it so. Left out, it is "normal".
+     * How hard it was played. A step marked `?` uses a "soft" recording and `!` a "loud" one where they exist: a
+     * piano struck hard is brighter, not only louder. Default "normal".
      */
     dynamic?: (typeof DYNAMICS)[number];
     /** Hundredths of a semitone the recording is sharp (above 0) or flat of its note, -100..100, which is taken out as it is played. */
@@ -88,35 +80,26 @@ export interface MusicInstrument {
     /** Its degrees count from the root of the bar's chord: 1 is the root, 3 the third, 5 the fifth, whatever the chord. A bass or a pad that follows is written once and moves with the chords. */
     follow?: boolean;
     /**
-     * A scale of its own, on the piece's tonic, that its line is written in: a tune in the five notes of `yu` over a
-     * piece in `minor`, whose chords and bass have all seven. That is how the style is made, a tune that cannot
-     * touch the two notes the harmony under it is free to use. Not for an instrument that follows the chords, whose
-     * degrees are counted from them.
+     * Its own scale on the piece's tonic, e.g. a tune in `yu` over a piece in `minor` whose chords use all seven
+     * notes. Not for an instrument that follows the chords.
      */
     scale?: ScaleName;
     /** Seconds a held note takes to die after it is let go. Default 0.08. */
     release?: number;
     /**
-     * Nothing of it below this many Hz. Every instrument but the bass and the kick has a bottom it does not need,
-     * the thump of a piano's frame, the rumble under a string section, and all of them together are the mud a mix
-     * drowns in: 120 to 200 for what plays in the middle, 300 and up for what plays high.
+     * Nothing of it below this many Hz. Everything but bass and kick has lows it does not need, which together
+     * muddy a mix: 120 to 200 for mid instruments, 300 and up for high ones.
      */
     lowcut?: number;
     /** Nothing of it above this many Hz: what should sit behind the rest is duller than what is in front. */
     highcut?: number;
     /**
-     * A line played in one breath. Where one note of its line runs straight into the next, with no silence between
-     * and the next not marked `!`, the next is not struck afresh: it comes in under the one before over this many
-     * seconds (true is 0.07) while that one goes out, and a recording is taken from past its attack. This is a bow
-     * that does not leave the string and a breath that is not taken again; without it every note of a violin or a
-     * flute begins from nothing and a tune is a row of separate notes. Chords are struck as they were.
+     * Where a note runs straight into the next (no silence, next not marked `!`), the next crossfades in over this
+     * many seconds (true is 0.07) instead of being struck, a recording entering past its attack. A violin or flute
+     * line needs it to be one phrase rather than separate notes. Chords are unaffected.
      */
     legato?: boolean | number;
-    /**
-     * The sustaining pedal, held down through each bar and changed on the bar line: every note rings on to the end
-     * of its bar however short it is written, so the notes of a broken chord pile up into the chord and one bar
-     * runs into the next. A piano without it is dry and its chords are apart.
-     */
+    /** Sustain pedal changed on each bar line: every note rings to the end of its bar, so broken chords pile up. */
     pedal?: boolean;
     /** How much of it goes to the room, 0..1. Default 0.3; a bass or a kick wants 0. */
     reverb?: number;
@@ -129,10 +112,8 @@ export interface MusicPattern {
     /** The chord of each bar, as the degree its root is on: [1, 6, 3, 7]. Fewer than the bars come round again. Only instruments that `follow` hear them. */
     chords?: readonly number[];
     /**
-     * How loud each bar begins, for an instrument or for `all` of them, 1 being as written: `{ lead: [0.6, 0.8, 1,
-     * 0.7] }`. Between one bar's number and the next the loudness moves evenly, which is a crescendo or a
-     * diminuendo; one number more than there are bars is where the last bar ends. A phrase that is all one loudness
-     * is not heard as a phrase.
+     * Loudness at each bar's start, per instrument or `all`, 1 as written: `{ lead: [0.6, 0.8, 1, 0.7] }`. It moves
+     * evenly between bars; one extra number sets where the last bar ends.
      */
     dynamics?: Readonly<Record<string, readonly number[]>>;
     /**
@@ -171,10 +152,8 @@ export interface MusicSource {
      */
     loop?: boolean;
     /**
-     * How many of the song's first parts are an introduction: heard once, after which the rest goes round. The file
-     * is still one file; what rings past its end comes in where the introduction ends, and the reply gives that place
-     * as `loopStart`, which the game hands to playBGM or sets on the AudioSource. This is where a build belongs
-     * that a loop cannot hold: two instruments growing to all of them, once.
+     * How many leading song parts are an introduction, heard once before the rest loops. Still one file: the reply
+     * gives `loopStart`, which the game passes to playBGM or sets on the AudioSource.
      */
     intro?: number;
     /** Seconds over which it comes up from nothing at its start. A loop comes round to its start again and again, so only a piece that ends has one; a game fades a loop in as it starts it. */
@@ -186,15 +165,13 @@ export interface MusicSource {
     /** The room it is all in: `size` 0..1, `mix` 0..1. */
     reverb?: { size?: number; mix?: number };
     /**
-     * Time that gives: each pattern is a phrase that begins a little held back, moves on through its middle and
-     * eases off to its end, by up to this share of 8% of the tempo, 0..1. Every instrument moves together and a
-     * pattern is as long as it was. 0.3 is a player breathing; 1 is a romantic one. Not for what is danced to.
+     * Each pattern starts held back, pushes through its middle and eases off, by up to this share of 8% of the
+     * tempo, 0..1; pattern length is unchanged. 0.3 is a player breathing, 1 romantic. Not for dance music.
      */
     rubato?: number;
     /**
-     * What is done to the whole once it is summed. `compress` 0..1 holds the loud moments down so the quiet ones
-     * come up and the instruments are heard as one thing and not several (0.3 to 0.5 for most pieces); `low` and
-     * `high` are decibels more or less below 110 Hz and above 7 kHz, -12..12.
+     * Applied to the summed mix. `compress` 0..1 glues the instruments together (0.3 to 0.5 for most pieces); `low`
+     * and `high` are dB of shelf below 110 Hz and above 7 kHz, -12..12.
      */
     master?: { compress?: number; low?: number; high?: number };
     /** How loud the loudest moment is, 1 being full. Default 0.9. */

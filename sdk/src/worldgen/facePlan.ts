@@ -4,9 +4,7 @@
  * @file    facePlan.ts
  * @brief   The plan of one face of a planet's world, made the same way on the main thread and on a worker.
  *
- * @details A face's plan is a function of the rules, the seed, the world's name, the sea, the face's zones and what the planet's provider says. Where it is made
- *          is not part of that: the main thread makes it for painting the ground, a worker makes it to place what grows, and the two must agree, so there is
- *          one place that makes it.
+ * The main thread makes it to paint the ground and a worker to place what grows; the two must agree, so one function makes it.
  */
 import { lakeDepthAt, type PlanetLake } from '../terrain/planetProvider';
 import { Environment } from './fields';
@@ -50,9 +48,8 @@ export function makeFacePlan(face: PlanetFace, i: FacePlanInputs): { plan: World
     const env = new Environment({
         seed: i.seed, noise: i.rules.noise, providerFields: fields, fields: i.rules.fields,
         ...face.environment(),
-        // The sea stands at a height, so the water over a point is how far it is below it (negative on land, by how far above).
+        // Negative on land, by how far above the water. A lake's depth wins over the sea's within its shore.
         waterDepth: (x, z, y) => {
-            // The sea's depth, or a lake's over it: within a lake's shore, how deep it is or (on an island, the shore) how far over it.
             const sea = i.seaLevel - y;
             return i.lakes?.length ? Math.max(sea, lakeDepthAt(i.lakes, i.radius ?? 0, face.directionAt(x, z), y)) : sea;
         },

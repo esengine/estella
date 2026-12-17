@@ -2,10 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    soundWorker.ts
- * @brief   A sound or a piece of music made from its source, and the thread that does it away from the game's.
+ * @brief   Renders a sound or music source, on a job-pool worker or in place where the host has none.
  *
- * @details A piece of music is seconds of work for a minute of sound: made on the game's thread it is a frame that long. The same
- *          function runs here, on a job-pool worker, and in place where a host has no workers.
+ * A minute of music takes seconds to render, which on the game thread would be one frame that long.
  */
 import { validateMusicSource, musicSampleFiles, type MusicSource } from './musicSource';
 import { renderMusic } from './musicRender';
@@ -15,9 +14,9 @@ import { soundSampleFiles, validateSoundSource, type SoundSource } from './sound
 export interface SoundJob {
     /** The text of the `.essound` or `.esmusic`. */
     source: string;
-    /** Its project path, which says which of the two it is. */
+    /** Project path; its extension says which of the two it is. */
     path: string;
-    /** The recordings it plays, by project path, as the bytes of their files. */
+    /** Recordings it plays, file bytes by project path. */
     files: Record<string, ArrayBuffer>;
 }
 
@@ -38,7 +37,7 @@ export function soundNeeds(source: string, path: string): string[] {
     return [...files];
 }
 
-/** The clip of a source, as the bytes of a 16-bit `.wav`. A sound with variants is its first: the others are the sound event's. */
+/** A 16-bit `.wav`. A sound with variants renders its first; the others belong to the sound event. */
 export function makeSound(job: SoundJob): ArrayBuffer {
     const given: Record<string, SoundRecording> = {};
     for (const [file, bytes] of Object.entries(job.files)) {

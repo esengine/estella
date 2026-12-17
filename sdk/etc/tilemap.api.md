@@ -602,11 +602,9 @@ version: string
 ## TilesetCollision — type @experimental
 ```
 TileCollisionShape & {
-    /** One-way (jump-through) platform: contacts from behind this normal pass through. */
+    /** Contacts from behind this normal pass through. */
     oneWay?: { nx: number; ny: number };
-    /** Non-solid trigger volume (fires events, no physical response). */
     sensor?: boolean;
-    /** Physics material overrides (absent = engine defaults). */
     density?: number;
     friction?: number;
     restitution?: number;

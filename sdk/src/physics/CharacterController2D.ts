@@ -2,23 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    CharacterController2D.ts
- * @brief   Kinematic character controller on top
- *          of Box2D v3's native kinematic mover.
+ * @brief   Kinematic 2D character controller component, plus a pure move-and-slide resolver.
  *
- * The controller reads the entity's own collider, derives a capsule mover from it,
- * and advances one step via `Physics2DAPI.moveCharacter` — Box2D's `b2World_CollideMover`
- * + `b2SolvePlanes`, which collides the capsule into contact *planes* and solves a
- * depenetrating slide. That resolves a character resting on the ground with valid
- * normals (a generic shape cast reports the resting contact as a zero-normal
- * fraction-0 hit and wedges). It writes the resolved pose to `Transform`; if the
- * entity also carries a Kinematic `RigidBody2D`, `PhysicsStepSystem` then pushes that
- * Transform into Box2D so dynamic bodies see the character.
- *
- * `moveAndSlide` below is the earlier pure JS resolver, kept as a standalone utility
- * (and for its tests); the live system uses the native mover.
- *
- * Units: `velocity`/positions are world pixels (matching `Transform`); collider
- * dimensions are meters and are scaled to pixels via `Physics2DAPI.getPixelsPerUnit()`.
+ * The system moves a capsule with Box2D's plane solver (`b2World_CollideMover` + `b2SolvePlanes`): a plain
+ * shape cast reports a resting contact as a zero-normal hit and wedges. `moveAndSlide` is a standalone
+ * JS resolver the system does not use. Velocities and positions are world pixels, as in `Transform`.
  */
 import type { Entity, Vec2 } from '../types';
 import { defineComponent } from '../ecs/component';
@@ -27,65 +15,58 @@ import { defineComponent } from '../ecs/component';
 // Component
 // =============================================================================
 
-/** The fields of the `CharacterController2D` component, whose tier this shape carries.
- *  @beta */
+/** @beta */
 export interface CharacterController2DData {
-    /** Desired velocity in world pixels/second; set it from gameplay each step. */
+    /** Pixels/second; set from gameplay each step. */
     velocity: Vec2;
-    /** Up direction for floor/ceiling classification (opposes gravity). */
+    /** Opposes gravity; classifies floor and ceiling. */
     up: Vec2;
-    /** Max walkable slope, measured from `up` (radians). Steeper = wall. */
+    /** Radians from `up`; steeper is a wall. */
     floorMaxAngle: number;
-    /** Slide iterations per move (corners need more than one). */
+    /** Corners need more than one. */
     maxSlides: number;
-    /** Gap kept from surfaces (pixels) so the body doesn't stick/jitter. */
+    /** Pixels kept from surfaces so the body does not stick or jitter. */
     skinWidth: number;
-    /** Down-probe length (pixels) to stay glued to floors on slopes/stairs; 0 = off. */
+    /** Pixels of downward probe that keep it on slopes and stairs; 0 is off. */
     snapLength: number;
-    /** When false, a ceiling hit stops the remaining move instead of sliding along it. */
+    /** False: a ceiling hit stops the remaining move. */
     slideOnCeiling: boolean;
-    /** Collision layers that block the character. */
     maskBits: number;
-    /** The highest ledge it walks up without jumping (pixels); 0 = only what its rounded foot rides over. */
+    /** Pixels; 0 is only what the rounded foot rides over. */
     stepHeight: number;
-    /** Stand still on a walkable slope, and walk it without being slowed or sped by gravity. */
+    /** Gravity neither slides it down nor changes its speed on a walkable slope. */
     stopOnSlope: boolean;
-    /** Keep the speed asked for along a slope, rather than the speed across the ground. */
+    /** The requested speed is along the slope, not across the ground. */
     constantSlopeSpeed: boolean;
-    /** A slope past `floorMaxAngle` is a wall to walk into, and it slides down it. Off, it walks straight up. */
+    /** A slope past `floorMaxAngle` acts as a wall it slides down. Off, it walks straight up. */
     blockSteepSlopes: boolean;
-    /** Move with what it stands on. */
     followPlatform: boolean;
-    /** How it meets dynamic bodies: a {@link CharacterDynamicBodies}. */
+    /** {@link CharacterDynamicBodies} */
     dynamicBodies: number;
-    /** Push: the most force it pushes with, in Newtons, as physics measures it. */
+    /** Newtons, for the Push mode. */
     pushForce: number;
-    /** Pass through one-way platforms while this is on. */
+    /** Passes through one-way platforms while on. */
     dropThrough: boolean;
 
-    /** Output: touched a surface classified as floor this move. */
+    // Outputs, written each move.
     isOnFloor: boolean;
-    /** Output: touched a surface classified as wall this move. */
     isOnWall: boolean;
-    /** Output: touched a surface classified as ceiling this move. */
     isOnCeiling: boolean;
-    /** Output: normal of the last floor touched (zero when airborne). */
+    /** Zero when airborne. */
     floorNormal: Vec2;
-    /** Output: actual displacement / dt after collisions (pixels/second). */
+    /** Displacement / dt after collisions, pixels/second. */
     realVelocity: Vec2;
-    /** Output: the entity it stands on; 0 when airborne. */
+    /** 0 when airborne. */
     floorEntity: Entity;
-    /** Output: the velocity of what it stands on (pixels/second). */
+    /** Pixels/second. */
     floorVelocity: Vec2;
 }
 
 /** How a character meets dynamic bodies. @experimental */
 export const CharacterDynamicBodies = {
-    /** They stop it, and stay where they are. */
     Block: 0,
-    /** They stop it, and it pushes them with up to `pushForce`. */
+    /** Blocked, and pushes them with up to `pushForce`. */
     Push: 1,
-    /** It passes through. */
     Ignore: 2,
 } as const;
 
@@ -98,7 +79,7 @@ export const CharacterDynamicBodies = {
 export const CharacterController2D = defineComponent<CharacterController2DData>('CharacterController2D', {
     velocity: { x: 0, y: 0 },
     up: { x: 0, y: 1 },
-    floorMaxAngle: 0.785398, // 45°
+    floorMaxAngle: 0.785398,
     maxSlides: 4,
     skinWidth: 1,
     snapLength: 0,
@@ -152,21 +133,17 @@ export const CharacterController2D = defineComponent<CharacterController2DData>(
 });
 
 // =============================================================================
-// move-and-slide core (pure — injectable cast, no wasm/world dependency)
+// Move-and-slide (pure: injectable cast, no wasm or world)
 // =============================================================================
 
-/** Nearest blocking hit along a sweep: surface `n*` and the `[0,1]` sweep fraction. */
+/** `fraction` is 0..1 along the sweep. */
 export interface SlideHit {
     nx: number;
     ny: number;
     fraction: number;
 }
 
-/**
- * Sweep the character shape from `(ox,oy)` by `(dx,dy)` (pixels) and return the
- * nearest hit that blocks it, or `null` for a clear path. Self-collision and the
- * mask filter are the caller's responsibility.
- */
+/** Pixels; null for a clear path. The caller filters self-collision and the mask. */
 export type SlideCast = (ox: number, oy: number, dx: number, dy: number) => SlideHit | null;
 
 export interface MoveAndSlideParams {
@@ -200,11 +177,7 @@ export interface MoveAndSlideResult {
 
 const EPS = 1e-6;
 
-/**
- * Resolve one move: advance toward the first contact, classify the surface, then
- * project the leftover motion (and velocity) onto it and repeat. Velocity is slid
- * by the same projections so a grounded body's downward gravity doesn't accumulate.
- */
+/** Velocity is slid by the same projections as motion, so a grounded body's gravity does not accumulate. */
 export function moveAndSlide(p: MoveAndSlideParams, cast: SlideCast): MoveAndSlideResult {
     let x = p.startX, y = p.startY;
     let mx = p.motionX, my = p.motionY;
@@ -248,8 +221,7 @@ export function moveAndSlide(p: MoveAndSlideParams, cast: SlideCast): MoveAndSli
         if (onCeiling && !p.slideOnCeiling) break;
     }
 
-    // Floor snap: keep a grounded body glued to descending ground (stairs/slopes)
-    // so it doesn't launch off ledges. Skip while moving up (a jump must leave).
+    // Floor snap keeps a grounded body on descending ground; skipped while moving up so jumps leave.
     if (p.snapLength > 0 && p.wasOnFloor && !onFloor) {
         const velUp = vx * ux + vy * uy;
         if (velUp <= EPS) {

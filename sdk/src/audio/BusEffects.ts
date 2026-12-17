@@ -2,10 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    BusEffects.ts
- * @brief   Declarative per-bus DSP inserts — the serializable effect vocabulary
- *          and its WebAudio realization. Defs are pure data (the project audio
- *          config and the editor Mixer speak the same shape); non-WebAudio
- *          backends never see them (AudioAPI gates on a live mixer).
+ * @brief   Serializable per-bus DSP inserts and their WebAudio realization.
  */
 
 import { clamp01 } from '../math/scalar';
@@ -48,11 +45,7 @@ export interface EffectNodes {
 }
 
 
-/**
- * Procedural impulse response: stereo noise with an exponential decay tail.
- * Good-enough room ambience with zero asset dependencies; a convolution IR
- * asset can slot in later without changing the def shape.
- */
+/** Procedural impulse response: stereo noise with a decaying tail, so reverb needs no asset. */
 export function makeImpulseResponse(context: BaseAudioContext, seconds: number, decay: number): AudioBuffer {
     const rate = context.sampleRate;
     const length = Math.max(1, Math.floor(rate * Math.max(0.05, seconds)));
@@ -106,7 +99,6 @@ function buildCompressor(context: BaseAudioContext, def: CompressorEffectDef): E
     return { input: node, output: node };
 }
 
-/** Realize one effect def as a WebAudio sub-graph. */
 export function buildEffectNodes(context: BaseAudioContext, def: BusEffectDef): EffectNodes {
     switch (def.type) {
         case 'filter': return buildFilter(context, def);

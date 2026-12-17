@@ -2,11 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AudioProjectConfig.ts
- * @brief   Project-declared mixer state (project.esproject `features.audio`):
- *          bus volumes, custom buses, insert chains, duck rules. The runtime
- *          applies it at boot; the editor Mixer edits the same shape. On
- *          backends without a WebAudio graph every step degrades to a no-op
- *          through the AudioAPI guards.
+ * @brief   Project-declared audio state (project.esproject `features.audio`), applied at boot and edited by the editor Mixer.
  */
 
 import type { AudioAPI } from './Audio';
@@ -27,19 +23,14 @@ export interface AudioBusDecl {
 
 export interface AudioProjectConfig {
     buses?: AudioBusDecl[];
-    /** How many voices may sound at once before `priority` decides which is
-     *  dropped. 0 or less means no cap. */
+    /** Voices that sound at once before `priority` drops one; 0 or less means no cap. */
     maxVoices?: number;
     /**
-     * Clips whose import settings ask for something other than `auto`, by project-relative path:
-     * `streaming` plays one from its compressed file, `decompress` decodes it at load. Written by the
-     * editor and the exporter from the assets' import settings, never by hand in the project file.
+     * Non-`auto` import load types by project-relative path: `streaming` plays from the compressed file,
+     * `decompress` decodes at load. Written by the editor and exporter, never by hand.
      */
     loadTypes?: Record<string, Exclude<AudioLoadType, 'auto'>>;
-    /**
-     * Clips the exporter re-encoded, by project-relative path: how long each really is and the silence the encoding
-     * put before it, in seconds. Written by the exporter only; a project played from its own files has none.
-     */
+    /** Clips the exporter re-encoded, by path: real length and leading encoder silence, in seconds. Exporter only. */
     encoded?: Record<string, { seconds: number; lead: number }>;
 }
 
@@ -95,13 +86,11 @@ export function parseAudioProjectConfig(raw: unknown): AudioProjectConfig {
 }
 
 /**
- * Apply the declared mixer state: create missing buses, then set volume /
- * mute / effects / duck per declaration. Full-state semantics — a declared
- * bus with no `duck` clears any prior rule, so the editor can re-apply live.
+ * Full-state: a declared bus with no `duck` or `effects` clears its old ones, so the editor can re-apply live.
+ * Without a mixer graph the bus list is skipped.
  */
 export function applyAudioProjectConfig(audio: AudioAPI, config: AudioProjectConfig | undefined): void {
-    // Before the buses: the cap is the API's own and applies on every backend,
-    // while the loop below returns early where there is no mixer graph.
+    // Before the buses: these apply on every backend, and the loop returns early without a mixer graph.
     if (config?.maxVoices !== undefined) audio.setMaxVoices(config.maxVoices);
     if (config?.loadTypes !== undefined) audio.setLoadTypes(config.loadTypes);
     if (config?.encoded !== undefined) audio.setEncodedClips(config.encoded);

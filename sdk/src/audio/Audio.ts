@@ -72,21 +72,12 @@ export interface AudioBufferStats {
 }
 
 /**
- * Per-app audio API. Each `App` owns an `AudioAPI` instance (created by
- * `AudioPlugin.build()`), exposed via the `Audio` resource.
- *
- * Consumed as a resource: declare `Res(Audio)` as a system param or
- * grab it with `app.getResource(Audio)` outside ECS code.
- */
-/** A playing voice this API owns the volume of: base × bus gain × fade. */
-/**
  * How many voices sound at once before `priority` decides. Beyond a couple of
  * dozen a listener hears loudness, not sounds, and a phone pays for every one.
  */
 const DEFAULT_MAX_VOICES = 32;
 
-/** The answer to "play this" when the pool is full and this voice lost: a handle
- *  that behaves like one whose sound already ended, so no caller special-cases it. */
+/** A lost voice's handle: it behaves like a sound that already ended, so no caller special-cases it. */
 function silentHandle(): AudioHandle {
     return {
         id: 0,
@@ -98,6 +89,7 @@ function silentHandle(): AudioHandle {
     };
 }
 
+/** A playing voice this API owns the volume of: base × bus gain × fade. */
 interface SoftVoice {
     handle: AudioHandle;
     publicHandle?: AudioHandle;
@@ -108,13 +100,10 @@ interface SoftVoice {
     fade: number;
     /** What this voice is worth when the pool is full — higher survives. */
     priority: number;
-    /** Play order. A counter, not a clock: "older" has to be answered the same
-     *  way twice for a test to pin the rule down, and two voices started in one
-     *  frame share a timestamp. */
+    /** Play order. A counter, not a clock: two voices started in one frame share a timestamp. */
     seq: number;
 }
 
-/** One volume ramp in flight: a linear interpolation the frame loop advances. */
 interface Fade {
     voice: SoftVoice;
     /** Fade FACTORS (0..1), multiplied onto the voice's base volume. */
@@ -127,9 +116,8 @@ interface Fade {
 }
 
 /**
- * A piece of music playing as its layers: each a clip of the same length, begun on the same sample and going round
- * together, each with a level of its own that can be brought up or down while it plays. The drums come in when the
- * fight starts and the melody goes when the player is hiding, and it is one piece of music throughout.
+ * A piece of music playing as its layers: clips of the same length, begun on the same sample and looping
+ * together, each with its own level that can be brought up or down while it plays.
  */
 export interface MusicLayers {
     readonly names: readonly string[];
@@ -150,9 +138,9 @@ export interface MusicLayers {
 
 export interface MusicLayersConfig {
     /**
-     * The whole piece as one clip, played where the layers cannot be kept in step. Layers that drift are worse than no
-     * layers: a mini-game plays each clip through a player of its own, and so does a clip played from its compressed
-     * file. Without it the layers are started one after another there, and a warning says so.
+     * The whole piece as one clip, played where the layers cannot be kept in step (a mini-game, a clip played
+     * from its compressed file): layers that drift are worse than none. Without it the layers start one after
+     * another there, with a warning.
      */
     mix?: string;
     volume?: number;
@@ -164,7 +152,6 @@ export interface MusicLayersConfig {
     loopStart?: number;
 }
 
-/** The layers of the music that is playing. */
 interface LayerGroup {
     names: string[];
     voices: Map<string, AudioHandle>;
@@ -179,14 +166,17 @@ interface LayerGroup {
 }
 
 /**
- * How a clip made from a recipe is loaded: decoded whole. What was made is a plain .wav under a path that names no recording, so the
- * length rule that plays a long file from a media element would hand it bytes with no type to go by; and a loop that is decoded
- * comes round on the sample, which a piece of music made to loop is for.
+ * A recipe clip is decoded whole: it is a plain .wav under a path that names no recording, so streaming it from a
+ * media element would hand over bytes with no type, and a decoded loop comes round on the sample.
  */
 const RECIPE_LOAD: AudioLoadOptions = { loadType: 'decompress' };
 
 type AudioFile = { url: string; address: string; prepareFile?: Backend['prepareFile']; readRecipeSample?: (ref: string) => Promise<ArrayBuffer> };
 
+/**
+ * Per-app audio API. Each `App` owns one (created by `AudioPlugin.build()`), exposed as the `Audio` resource:
+ * `Res(Audio)` in a system, `app.getResource(Audio)` outside ECS code.
+ */
 export class AudioAPI {
     private readonly voiceStates_ = new WeakMap<AudioHandle, SoftVoice>();
     private readonly playbackStops_ = new Set<(generation: number) => void>();
@@ -213,31 +203,22 @@ export class AudioAPI {
     private bgmRequest_ = 0;
     private playbackEpoch_ = 0;
     private bgmVolume_ = 1.0;
-    /** Volume ramps in flight, advanced by {@link updateFades} from the frame
-     *  loop — NOT by requestAnimationFrame, which is a browser global a device
-     *  does not have (and which would keep ramping while the game is paused). */
+    /** Advanced by {@link updateFades} from the frame loop, not requestAnimationFrame: a device has no RAF,
+     *  and RAF would keep ramping while the game is paused. */
     private readonly fades_: Fade[] = [];
 
     /**
-     * Bus volume / mute for a backend with no mixer GRAPH (a device, WeChat):
-     * the mixer's gain nodes are one way to apply a bus, not the meaning of one,
-     * so where there are no nodes the gain is folded into each voice instead —
-     * at play, and again on every voice already playing when a bus changes. The
-     * mixer stays authoritative wherever it exists.
+     * Bus volume / mute for a backend with no mixer graph (a device, WeChat): the gain is folded into each
+     * voice at play, and again on every playing voice when a bus changes. The mixer stays authoritative
+     * wherever it exists.
      */
     private readonly softBuses_ = new Map<string, { volume: number; muted: boolean }>();
-    /** Voices whose volume this API computes: base × bus gain × fade. */
     private softVoices_: SoftVoice[] = [];
-    /**
-     * How many voices may sound at once. There has to be a ceiling for
-     * `priority` to mean anything: without one nothing is ever dropped, and the
-     * field only describes an ordering that never happens.
-     */
+    /** Without a ceiling `priority` never drops anything. */
     private maxVoices_ = DEFAULT_MAX_VOICES;
     private voiceSeq_ = 0;
-    // Handles mid fade-out. A cancelled fade RAF never reaches its handle.stop(),
-    // so a rapid crossfade would orphan the outgoing track (playing forever) —
-    // {@link cancelFades_} stops these when it tears the animations down.
+    // A cancelled fade never reaches its handle.stop(), so a rapid crossfade would orphan the
+    // outgoing track; {@link cancelFades_} stops these.
     private readonly fadingOut_ = new Set<AudioHandle>();
     private disposed_ = false;
     private suspended_ = false;
@@ -254,9 +235,7 @@ export class AudioAPI {
         hostSuspensions.set(this, { owners: new Set(), sync: () => this.syncHostSuspension_() });
     }
 
-    /** What this platform's backend needs in order to play a clip — asked by the
-     *  asset loader, so a `url` backend is not made to wait on a fetch whose
-     *  bytes it then drops. See {@link AudioDelivery}. */
+    /** Asked by the asset loader, so a `url` backend does not wait on a fetch whose bytes it drops. */
     get delivery(): AudioDelivery {
         return this.backend_.delivery;
     }
@@ -265,10 +244,8 @@ export class AudioAPI {
     // Buffer residency (held → evictable → evicted)
     // =========================================================================
 
-    /** The effective warm-cache byte budget: an explicit override, else the
-     *  live `RuntimeConfig.audioCacheBudget` (so build-config changes apply
-     *  without plumbing). 0 disables the warm cache — a buffer is freed the
-     *  moment its refCount reaches 0. */
+    /** The warm-cache byte budget: the override, else the live `RuntimeConfig.audioCacheBudget`.
+     *  0 disables the warm cache: a buffer is freed when its refCount reaches 0. */
     get bufferBudget(): number {
         return this.bufferBudgetOverride_ ?? RuntimeConfig.audioCacheBudget;
     }
@@ -280,8 +257,7 @@ export class AudioAPI {
     }
 
     /**
-     * Pin a cached buffer: refCount + 1 (reviving an evictable entry back to
-     * held). Returns false on a miss — the caller must load and re-acquire.
+     * Pin a cached buffer, reviving an evictable entry. False on a miss: load and retain again.
      * Every retain needs a matching {@link releaseBuffer}.
      */
     retainBuffer(url: string): boolean {
@@ -292,12 +268,7 @@ export class AudioAPI {
         return true;
     }
 
-    /**
-     * Unpin a buffer. At refCount 0 it becomes an evictable warm-cache entry
-     * (bounded by {@link bufferBudget}) — still instantly playable and
-     * revivable by {@link retainBuffer} — or is freed outright when the
-     * budget is 0.
-     */
+    /** At refCount 0 the buffer becomes an evictable warm-cache entry, still playable, or is freed when the budget is 0. */
     releaseBuffer(url: string): void {
         const entry = this.bufferCache_.get(url);
         if (!entry || entry.refCount === 0) return;
@@ -342,11 +313,7 @@ export class AudioAPI {
             ?? (this.bufferSources_.has(ref) ? ref : undefined);
     }
 
-    /**
-     * Free every evictable warm-cache buffer now (memory pressure). Held
-     * buffers and the budget are untouched; the cache refills as buffers are
-     * released afterwards. Returns the number of unique decoded buffers freed.
-     */
+    /** Free every evictable buffer now (memory pressure); held buffers stay. Returns the unique decoded buffers freed. */
     trimBufferCache(): number {
         let freed = 0;
         for (const url of [...this.evictOrder_]) {
@@ -357,18 +324,16 @@ export class AudioAPI {
     }
 
     /**
-     * How each clip the importer was told about is held. Keyed by the clip's project-relative path, the way
-     * the asset loader and `play` address it; anything absent is `auto`. A clip already loaded keeps how it
-     * was loaded until it is reloaded.
+     * Importer load types keyed by project-relative path; anything absent is `auto`. A clip already loaded
+     * keeps its load type until it is reloaded.
      */
     setLoadTypes(types: Readonly<Record<string, AudioLoadType>> | null): void {
         this.loadTypes_ = new Map(Object.entries(types ?? {}).map(([path, type]) => [normalizeClipPath(path), type]));
     }
 
     /**
-     * What the exporter's encoding did to each clip, keyed as {@link setLoadTypes} is. A clip named here is played
-     * from past the silence encoding put before it and ended or looped at its real length. A clip already loaded
-     * keeps how it was loaded.
+     * The exporter's encoder padding per clip, keyed as {@link setLoadTypes}. A clip named here plays from past
+     * the leading silence and ends or loops at its real length. A clip already loaded keeps how it was loaded.
      */
     setEncodedClips(clips: Readonly<Record<string, AudioClipTrim>> | null): void {
         this.encoded_ = new Map(Object.entries(clips ?? {}).map(([path, trim]) => [normalizeClipPath(path), { ...trim }]));
@@ -384,7 +349,6 @@ export class AudioAPI {
         return loadType || trim ? { ...(loadType ? { loadType } : {}), ...(trim ? { trim } : {}) } : undefined;
     }
 
-    /** Buffer residency counters — the observability side of the budget. */
     getBufferStats(): AudioBufferStats {
         const seen = new Set<SharedAudioBuffer>();
         let streamedCount = 0;
@@ -404,11 +368,8 @@ export class AudioAPI {
         };
     }
 
-    /** Register a decoded buffer as an evictable warm-cache entry. The budget
-     *  is enforced against the OLD warm entries before the new one joins the
-     *  eviction pool — mirroring the C++ pool's add(), where a just-created
-     *  resource can't be the one evicted to make room for itself (a caller
-     *  about to pin or play it would find it already gone). */
+    /** The budget is enforced against the old warm entries before the new one joins the eviction pool: a
+     *  caller about to pin or play it would otherwise find it already gone. */
     private insertEntry_(url: string, handle: AudioBufferHandle, source: SharedAudioBuffer): void {
         const entry: BufferEntry = { handle, source, refCount: 0 };
         this.bufferCache_.set(url, entry);
@@ -423,9 +384,8 @@ export class AudioAPI {
     }
 
     /**
-     * A clip that is larger than the whole budget cannot be kept warm: making room for it empties the cache,
-     * and the next clip to load evicts it in turn, so it is decoded again every time it is played. Nothing
-     * about that is visible from the game — the sound just starts late, or not at all — so it is said once.
+     * A clip larger than the whole budget is evicted by the next load and decoded again on every play. The
+     * game only hears a late start, so it is warned about once.
      */
     private reportOversize_(url: string, handle: AudioBufferHandle): void {
         const bytes = handle.bytes ?? 0;
@@ -438,8 +398,7 @@ export class AudioAPI {
             + "Set its import to 'streaming', or raise the budget");
     }
 
-    /** Cache lookup for playback: refreshes the LRU position of an evictable
-     *  entry so frequently-played warm sounds aren't the first to go. */
+    /** Refreshes an evictable entry's LRU position, so frequently played sounds are not the first to go. */
     private lookupBuffer_(url: string): AudioBufferHandle | undefined {
         const entry = this.bufferCache_.get(url);
         if (!entry) return undefined;
@@ -481,8 +440,7 @@ export class AudioAPI {
         return !!handle;
     }
 
-    /** Evict oldest warm-cache entries until resident bytes fit the budget.
-     *  Held (refCount > 0) entries are never evicted. */
+    /** Evicts oldest warm entries until resident bytes fit; held entries are never evicted. */
     private enforceBudget_(newest?: string): void {
         const budget = this.bufferBudget;
         if (budget === 0) return;
@@ -498,12 +456,9 @@ export class AudioAPI {
     }
 
     /**
-     * Route play refs through the realm's single asset resolver — the same
-     * channel every other asset type resolves through (uuid manifest, cooked
-     * logical→staged maps, project base). Takes precedence over the legacy
-     * `baseUrl` prefix, so `playSFX('assets/…')` works in cooked builds whose
-     * content-addressed staging renamed the physical files. The optional address
-     * resolver recovers the project path whose importer settings belong to a UUID.
+     * Route play refs through the realm's asset resolver, as every other asset type is. It wins over `baseUrl`,
+     * so `playSFX('assets/…')` works in cooked builds whose staging renamed the files. The address resolver
+     * recovers the project path whose importer settings belong to a UUID.
      */
     setRefResolver(resolver: ((ref: string) => string) | null, resolveAddress?: (ref: string) => string | null,
                    prepareFile?: Backend['prepareFile']): void {
@@ -529,9 +484,7 @@ export class AudioAPI {
         if (this.disposed_) return;
         const cached = this.bufferCache_.get(url);
         if (cached) return cached.handle;
-        // De-dupe concurrent loads of the same url — without this, two preloads
-        // (esp. the loadBufferFromData path, which has no backend-side dedup)
-        // both decode and orphan one AudioBuffer.
+        // Two concurrent preloads (loadBufferFromData has no backend dedup) would both decode and orphan a buffer.
         const inFlight = this.loadingBuffers_.get(url);
         if (inFlight) return inFlight.promise;
         const resolved = sourceUrl ?? this.resolveUrl_(url);
@@ -574,10 +527,7 @@ export class AudioAPI {
         return promise;
     }
 
-    /**
-     * The `.wav` of a clip that is a recipe (an `.essound`, an `.esmusic`): its source read as any clip is, by the resolver that
-     * holds a package's inlined files or from where the path resolves to, and made by `esengine/sound` (see asset/audioRecipe.ts).
-     */
+    /** Renders a recipe clip (`.essound`, `.esmusic`) to `.wav`; its source and samples are read as any clip is. */
     private recipeClip_(url: string, resolved: string, given: ArrayBuffer | undefined, file?: AudioFile): Promise<ArrayBuffer> {
         return renderAudioRecipe(url, async (path) => {
             if (path === url && given) return given;
@@ -633,10 +583,8 @@ export class AudioAPI {
     }
 
     /**
-     * Load `url` for a play that is waiting on it and start that play, as one step: the clip cannot be
-     * evicted between arriving and being played, which is what a load finishing beside it used to do to a
-     * clip larger than the budget. Says so when the clip is not there to play after all, instead of the
-     * silence that left a game with no music and nothing in its log.
+     * Load and play as one step, so the clip cannot be evicted between arriving and playing (a clip larger
+     * than the budget would be). Warns when the clip is gone anyway, rather than staying silent.
      */
     private async loadThenPlay_(url: string, what: string, play: (buffer: AudioBufferHandle) => void): Promise<void> {
         try {
@@ -678,10 +626,8 @@ export class AudioAPI {
     }
 
     /**
-     * Cache `url`'s clip from bytes the caller already holds. `url` is the
-     * AUTHORED path this API is addressed by (the key `retainBuffer` and
-     * `getBufferHandle` take); the backend is handed the RESOLVED source, which
-     * for a `url`-delivery backend is the only thing it plays.
+     * Cache a clip from bytes the caller holds. `url` is the authored key (`retainBuffer`, `getBufferHandle`);
+     * the backend gets the resolved source, the only thing a `url`-delivery backend plays.
      */
     async preloadFromData(url: string, data: ArrayBuffer): Promise<void> {
         await this.prepareClip_(url, data);
@@ -697,11 +643,8 @@ export class AudioAPI {
     }
 
     /**
-     * Play a fully-RESOLVED clip URL on an explicit bus (created on demand
-     * under master). Unlike playSFX/playBGM this applies no ref resolution —
-     * the caller already holds the final URL (the video system's audio track
-     * derives it from the resolved video source). Null when the clip can't
-     * load; loaded buffers share the residency cache.
+     * Play an already resolved URL (a video's audio track) on a bus created on demand under master. Unlike
+     * playSFX/playBGM it applies no ref resolution. Null when the clip cannot load.
      */
     async playTrack(url: string, config: PlayConfig = {}): Promise<AudioHandle | null> {
         if (this.disposed_) return null;
@@ -747,10 +690,9 @@ export class AudioAPI {
     }
 
     /**
-     * A clip played as a timeline plays one: from `startOffset` seconds in, looping or not, on `bus` (`sfx` by
-     * default), and kept by its handle to be faded, paused and stopped. `url` is a ref or a path, as for
-     * {@link playSFX}; a clip still loading starts when it has loaded, `startedAt` (performance.now() of the request)
-     * moving its offset on by the time the load took, so it is where it would have been.
+     * A clip played as a timeline plays one: from `startOffset` seconds, on `bus` (`sfx` by default), controlled
+     * through its handle. A clip still loading starts when loaded, its offset moved on by the time since
+     * `startedAt` (performance.now() of the request), so it is where it would have been.
      */
     playClip(url: string, config: PlayConfig = {}, startedAt?: number): AudioHandle {
         const epoch = this.playbackEpoch_;
@@ -772,10 +714,8 @@ export class AudioAPI {
     }
 
     /**
-     * Background music: one piece at a time, round and round. `fadeIn` brings it up over that many seconds and
-     * `crossFade` brings it up as the piece before goes down. `loopStart` is for a piece with an introduction:
-     * the file plays from its top once, and each time it reaches its end it comes back to that many seconds in,
-     * so the introduction is heard once and what follows it goes round.
+     * Looping background music, one piece at a time. `crossFade` fades it in as the previous piece fades out.
+     * `loopStart` is for a piece with an introduction: each loop comes back to that many seconds in.
      */
     playBGM(url: string, config?: {
         volume?: number;
@@ -832,13 +772,9 @@ export class AudioAPI {
     }
 
     /**
-     * Background music as layers: every clip begun on the same sample and looping together, each with a level of its
-     * own. `layers` names them, `{ drums: 'a_drums.wav', melody: 'a_melody.wav' }`, and they must be as long as one
-     * another, which the stems of one piece are. It takes the place of whatever music was playing, as playBGM does,
-     * and stopBGM ends it.
-     *
-     * Layers are only music while they are in step. Where the backend decodes its clips they are, to the sample; where
-     * it cannot promise it and `mix` names the whole piece as one clip, that plays instead.
+     * Background music as layers, `{ drums: 'a_drums.wav', melody: 'a_melody.wav' }`, all of one length. It
+     * replaces the playing music as playBGM does; stopBGM ends it. Where the backend decodes its clips they stay
+     * in step to the sample; where it cannot, `mix` plays instead if given.
      */
     playLayers(layers: Readonly<Record<string, string>>, config: MusicLayersConfig = {}): MusicLayers {
         const request = ++this.bgmRequest_;
@@ -927,7 +863,6 @@ export class AudioAPI {
         };
     }
 
-    /** A layer's level written to its voice: the piece's volume times the layer's own. */
     private applyLayer_(group: LayerGroup, name: string): void {
         const handle = group.voices.get(name);
         const voice = handle && this.voiceStates_.get(handle);
@@ -987,10 +922,8 @@ export class AudioAPI {
     }
 
     /**
-     * Suspend the whole audio device (every voice, every bus) without touching
-     * any volume the user set — the device-level pause a fullscreen takeover
-     * (a rewarded ad, an OS interruption) wants, where per-bus volumes would
-     * fight the mixer's own state. Balanced by {@link resume}.
+     * Suspend the whole device without touching any volume: the pause a fullscreen takeover (a rewarded ad,
+     * an OS interruption) wants, where per-bus volumes would fight the mixer. Balanced by {@link resume}.
      */
     suspend(): void {
         this.backend_.suspend();
@@ -998,7 +931,6 @@ export class AudioAPI {
         this.deviceSuspended_ = true;
     }
 
-    /** Resume the audio device after {@link suspend}. */
     resume(): void {
         this.suspended_ = false;
         if (!hostSuspensions.get(this)?.owners.size) {
@@ -1045,8 +977,7 @@ export class AudioAPI {
         this.setSoftBus_('ui', { volume });
     }
 
-    /** Mixerless backends (WeChat/Null) report full volume and unmuted —
-     *  the read-side mirror of the volume setters' silent no-op there. */
+    /** 1 on a backend without a mixer graph; the soft bus volume set there is not read back here. */
     getMasterVolume(): number {
         return this.mixer_?.master.volume ?? 1;
     }
@@ -1074,8 +1005,6 @@ export class AudioAPI {
         return this.softBuses_.get(busName)?.muted ?? false;
     }
 
-    /** Record a bus change for a mixerless backend and push it to live voices —
-     *  what a gain node would have done to the tracks already playing. */
     private setSoftBus_(busName: string, change: { volume?: number; muted?: boolean }): void {
         const bus = this.softBuses_.get(busName) ?? { volume: 1, muted: false };
         if (change.volume !== undefined) bus.volume = change.volume;
@@ -1084,7 +1013,6 @@ export class AudioAPI {
         this.applyBus_(busName);
     }
 
-    /** The gain a mixerless backend folds into a voice: its bus, times master. */
     private softGain_(busName: string): number {
         if (this.mixer_) return 1;   // the graph already applies it
         const gainOf = (name: string): number => {
@@ -1095,12 +1023,11 @@ export class AudioAPI {
         return busName === 'master' ? gainOf('master') : gainOf(busName) * gainOf('master');
     }
 
-    /** Push a voice's computed volume to the backend. */
     private applyVoice_(voice: SoftVoice): void {
         voice.handle.setVolume(voice.base * this.softGain_(voice.bus) * voice.fade);
     }
 
-    /** Re-apply after a bus (or master) changed, and forget voices that ended. */
+    /** Also forgets voices that ended. */
     private applyBus_(busName: string): void {
         this.softVoices_ = this.softVoices_.filter((v) => v.paused || v.handle.isPlaying || this.fadeOf_(v) !== null);
         for (const voice of this.softVoices_) {
@@ -1112,13 +1039,9 @@ export class AudioAPI {
         return this.fades_.find((f) => f.voice === voice) ?? null;
     }
 
-    /** Play through the backend as a tracked voice, so bus gain and fades have
-     *  one place to act — on every platform, mixer graph or not. */
     /**
-     * Play an already-resolved buffer. The one door every voice comes through —
-     * a scripted `playSFX`, a `playBGM`, an `AudioSource` in the scene — so the
-     * bus gain a backend without a mixer graph cannot apply, and the voice cap
-     * `priority` is measured against, are decided once for all of them.
+     * Play an already resolved buffer. Every voice (`playSFX`, `playBGM`, a scene `AudioSource`) comes through
+     * here, so soft bus gain, fades and the voice cap are decided once for all of them.
      */
     playBuffer(buffer: AudioBufferHandle, config?: PlayConfig): AudioHandle {
         if (config?.bus) this.ensureBus(config.bus);
@@ -1180,10 +1103,8 @@ export class AudioAPI {
     }
 
     /**
-     * Drop the least valuable voice if the pool is full, so a new one of
-     * @p priority can sound. False when the new voice is the least valuable
-     * itself. Ties go to the OLDER voice, which is what keeps a repeated sound
-     * audible: every shot of a machine gun is worth the same.
+     * Drop the least valuable voice if the pool is full; false when the new voice is the least valuable.
+     * A tie drops the older voice, which keeps a repeated sound (every shot of a machine gun) audible.
      */
     private makeRoomForVoice_(priority: number): boolean {
         this.softVoices_ = this.softVoices_.filter(
@@ -1220,17 +1141,14 @@ export class AudioAPI {
     /**
      * Whether this backend has a mixer graph at all. @experimental
      *
-     * The fact behind every `false` the bus calls below return, reported once so a
-     * reader does not have to infer a capability from a failed write. Without one,
-     * {@link applyAudioProjectConfig} applies `maxVoices` and stops before the bus
-     * list — so an authored mixer is not partly applied, it is not applied.
+     * The reason the bus calls below return `false`. Without one, {@link applyAudioProjectConfig} applies
+     * `maxVoices` and skips the bus list whole, so an authored mixer is never partly applied.
      */
     hasMixerGraph(): boolean {
         return this.mixer_ !== null;
     }
 
-    /** Ensure a named bus exists (creating it under `parent` ?? master).
-     *  False on backends without a mixer graph. */
+    /** Creates the bus under `parent` (default master) if missing. False without a mixer graph. */
     ensureBus(name: string, parent?: string): boolean {
         if (!this.mixer_) return false;
         if (!this.mixer_.getBus(name)) {
@@ -1250,8 +1168,7 @@ export class AudioAPI {
         }
     }
 
-    /** Replace a bus's DSP insert chain. No-op (false) on backends without a
-     *  WebAudio graph (WeChat/Null) — same degradation as the volume APIs. */
+    /** Replace a bus's DSP insert chain. False without a mixer graph. */
     setBusEffects(busName: string, effects: BusEffectDef[]): boolean {
         const bus = this.mixer_?.getBus(busName);
         if (!bus) return false;
@@ -1263,8 +1180,7 @@ export class AudioAPI {
         return this.mixer_?.getBus(busName)?.effects ?? [];
     }
 
-    /** Install (or clear with null) sidechain ducking on `target` — e.g. duck
-     *  'music' to 30% while 'voice' carries signal. */
+    /** Sidechain ducking on `target` (e.g. 'music' to 30% while 'voice' carries signal); null clears it. */
     setBusDucking(target: string, rule: BusDuckRule | null): boolean {
         return this.mixer_?.setDucking(target, rule) ?? false;
     }
@@ -1273,7 +1189,7 @@ export class AudioAPI {
         return this.mixer_?.getDucking(target) ?? null;
     }
 
-    /** Advance duck envelopes (driven per-frame by AudioUpdateSystem). */
+    /** Called each frame by AudioUpdateSystem. */
     updateDucking(): void {
         this.mixer_?.updateDucking();
     }
@@ -1282,18 +1198,15 @@ export class AudioAPI {
         return this.lookupBuffer_(url);
     }
 
-    /** Fill `out` with the master output's frequency spectrum (0-255 per bin,
-     *  low→high) for visualizers. Returns false on backends without analysis
-     *  (e.g. WeChat) — callers should treat that as silence. */
+    /** Master output spectrum, 0-255 per bin, low to high. False without analysis (WeChat): treat it as silence. */
     getSpectrum(out: Uint8Array): boolean {
         return this.backend_.getFrequencyData?.(out) ?? false;
     }
 
     dispose(): void {
         this.disposed_ = true;
-        // Scripted effects and AudioSource voices also belong to this device.
-        // Closing a Web Audio context alone leaves their handles marked playing,
-        // and a different backend may require explicit stops before disposal.
+        // Closing a Web Audio context alone leaves handles marked playing, and other backends may need
+        // explicit stops before disposal.
         disposeAll([() => this.stopAll(), () => this.playbackStops_.clear(), () => {
             this.loadingBuffers_.clear();
             try {
@@ -1311,14 +1224,9 @@ export class AudioAPI {
         }, () => this.backend_?.dispose()], action => action());
     }
 
-    /**
-     * Advance every fade by `dt` seconds — called once a frame by the audio
-     * system, which is what makes a fade the game's clock rather than the
-     * browser's: it pauses when the game does, and it exists on a device.
-     */
+    /** Called once a frame by the audio system, so fades run on the game's clock and pause with it. */
     updateFades(dt: number): void {
         if (this.suspended_ || !(dt > 0)) return;
-        // The layers of the music, each on its way to where it was last told to be.
         const group = this.bgmGroup_;
         if (group && group.rates.size > 0) {
             for (const [name, rate] of group.rates) {
@@ -1342,7 +1250,6 @@ export class AudioAPI {
             const t = fade.duration > 0 ? Math.min(fade.elapsed / fade.duration, 1) : 1;
             fade.voice.fade = fade.from + (fade.to - fade.from) * t;
             this.applyVoice_(fade.voice);
-            // A track that ended (or was stopped) mid-ramp takes its fade with it.
             if (t >= 1) {
                 if (fade.stopAtEnd) {
                     fade.voice.handle.stop();
@@ -1361,8 +1268,7 @@ export class AudioAPI {
         this.fades_.push({ voice, from: 0, to: 1, duration, elapsed: 0, stopAtEnd: false });
     }
 
-    /** The tracked voice for a handle, registering one if it came from outside
-     *  the play path (a deferred handle resolved later). */
+    /** Registers a voice for a handle from outside the play path (a deferred handle resolved later). */
     private voiceOf_(handle: AudioHandle, base: number, bus: string): SoftVoice {
         const found = this.softVoices_.find((v) => v.handle === handle || v.publicHandle === handle);
         if (found) return found;
@@ -1371,8 +1277,7 @@ export class AudioAPI {
         return voice;
     }
 
-    /** Cancel every in-flight fade AND stop the tracks that were fading out — a
-     *  cancelled fade would otherwise never reach their `stop()`. */
+    /** Also stops the tracks that were fading out: a cancelled fade never reaches their `stop()`. */
     private cancelFades_(): void {
         this.fades_.length = 0;
         for (const h of this.fadingOut_) h.stop();
@@ -1462,13 +1367,9 @@ export class AudioAPI {
     }
 }
 
-/** Resource handle for the per-app audio API. */
 /**
- * Playback, buses and mixing, as `Res(Audio)` hands it over.
- *
- * `@beta`: a certified run now drives a loop and reads the master bus's analyser,
- * so a break here is noticed — but the corpus reaches a handful of twenty-three
- * audio symbols, which is thin evidence for freezing the shape.
+ * Playback, buses and mixing, as `Res(Audio)` hands it over. Beta: the certified corpus reaches only a
+ * handful of the audio symbols, too little to freeze the shape.
  *
  * @beta
  */

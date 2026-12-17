@@ -2,18 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ThirdPersonController.ts
- * @brief   Input to a walking character, and the character's real motion back
- *          out to its animator.
+ * @brief   Input to a walking character, and its real motion back out to its animator.
  *
- * @details It decides what the player WANTS - a direction in the camera's ground
- *          plane, a speed to reach it at, a jump - and asks
- *          CharacterController3D for it. What actually happens is the physics
- *          world's answer, and that answer, not the request, is what reaches the
- *          animator: a character shoving a wall has a full stick and no motion,
- *          and it must not be running on the spot.
- *
- *          It solves no collision, owns no gravity (the character controller
- *          carries the vertical component), and names no animation clip.
+ * The animator gets the physics world's resulting motion, not the request: a character shoving a wall has a full
+ * stick and no motion, and must not run on the spot. It solves no collision, owns no gravity and names no clip.
  */
 
 import { defineComponent, type ComponentDef } from '../ecs/component';
@@ -21,73 +13,62 @@ import { shortestAngleDelta } from '../math/scalar';
 import type { Entity } from '../types';
 import type { Vec3 } from '../types';
 
-// The names authored content reaches this through live on `esengine`; the
-// runtime does not, so they are declared apart from it.
+// These names live on `esengine` for authored content; the runtime does not.
 export {
     TPC_SPEED, TPC_GROUNDED, TPC_JUMP, TPC_DODGE, TPC_ATTACK, TPC_SPRINT, TPC_STAGGER, DODGE_KEY, ATTACK_KEY, LOCK_KEY,
 } from './vocabulary';
 
 /** The fields of the `ThirdPersonController` component. @experimental */
 export interface ThirdPersonControllerData {
-    /** Top speed on the ground, world units per second. */
+    /** World units per second. */
     moveSpeed: number;
-    /** How fast it reaches that speed, units per second squared. */
+    /** Units per second squared. */
     acceleration: number;
-    /** How fast it sheds it when the stick centres. */
+    /** Applied when the stick centres. */
     deceleration: number;
-    /** How fast it turns to face where it is going, degrees per second. */
+    /** Degrees per second. */
     rotationSpeed: number;
-    /** Upward speed a jump starts with; 0 disables jumping. */
+    /** 0 disables jumping. */
     jumpSpeed: number;
-    /** How much of `acceleration` applies while off the ground, 0..1. */
+    /** Share of `acceleration` applied off the ground, 0..1. */
     airControl: number;
     /** Read the stick in the camera's ground plane rather than the world's. */
     cameraRelative: boolean;
     /** Face the following camera's ground heading even while idle or strafing. */
     faceCameraForward?: boolean;
-    /** Optional virtual joystick input id. Positive Y moves forward. */
+    /** Virtual joystick input id. Positive Y moves forward. */
     virtualMove?: string;
-    /** Optional virtual button input id for sprinting. */
     virtualSprint?: string;
     /** The camera that defines "forward". 0 = the first ThirdPersonCamera found. */
     camera: Entity;
-    /** Speed under which the animator is told the character is standing still. */
+    /** Below this speed the animator is told the character stands still. */
     idleThreshold: number;
     /**
-     * Walk by the animation's own travel. The stick then says which way to face
-     * and how fast it would like to go, the animator is told that speed and picks
-     * a gait for it, and the gait's root motion is what covers the ground: the
-     * feet land where the clip put them. Off, the stick sets the velocity and the
-     * animator is told what speed came of it.
+     * Cover ground by the gait's root motion: the stick picks the heading and the speed the animator is asked for.
+     * Off, the stick sets the velocity and the animator is told the resulting speed.
      */
     rootMotion?: boolean;
-    /**
-     * Top speed while sprinting; 0 is no sprint. With one, the dodge key is held to sprint and tapped to dodge, the
-     * dodge going out when the tap is let go.
-     */
+    /** 0 is no sprint. With one, the dodge key held sprints and tapped dodges on release. */
     sprintSpeed?: number;
     /** Seconds after walking off an edge that a jump still counts as from the ground. */
     coyoteTime?: number;
-    /** Seconds a jump pressed just before landing is remembered, to go on landing. */
+    /** Seconds a jump pressed just before landing is remembered. */
     jumpBuffer?: number;
-    /** What a sprint costs a second, from a Stamina on the character. An empty bar drops it to a run until the key is let go. */
+    /** Stamina per second. An empty bar drops to a run until the key is released. */
     sprintCost?: number;
-    /** What a dodge costs. An empty bar refuses it. */
+    /** Stamina costs below: an empty bar refuses the action. */
     dodgeCost?: number;
-    /** What an attack costs. An empty bar refuses it. */
     attackCost?: number;
-    /** What a jump costs. An empty bar refuses it. */
     jumpCost?: number;
-    /** Top speed swimming; 0 never swims (it walks along the bottom). In water to the chest it swims along the stick, Space rising and Ctrl or C diving. */
+    /** 0 never swims (it walks along the bottom). Space rises, Ctrl or C dives. */
     swimSpeed?: number;
-    /** How far above the character's centre its chest is: under the water there, it swims. */
+    /** Chest height above the centre; with it under water the character swims. */
     swimChest?: number;
     enabled: boolean;
 }
 
 /**
- * Drives a CharacterController3D from player input, and reports what the
- * character actually did to its Animator.
+ * Drives a CharacterController3D from player input and reports the resulting motion to its Animator.
  *
  * @experimental
  */
@@ -117,7 +98,7 @@ export const ThirdPersonController: ComponentDef<ThirdPersonControllerData> =
         swimChest: 30,
         enabled: true,
     }, {
-    // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
+    // Authored at 100 units a metre and scaled to the project (ecs/worldUnits.ts).
     worldUnitFields: ['moveSpeed', 'acceleration', 'deceleration', 'jumpSpeed', 'idleThreshold', 'sprintSpeed', 'swimSpeed', 'swimChest'],
         entityFields: ['camera'],
         fields: {
@@ -149,22 +130,21 @@ export const ThirdPersonController: ComponentDef<ThirdPersonControllerData> =
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 
-/** A basis to read the stick against: two ground-plane axes. */
+/** Two ground-plane axes the stick is read against. */
 export interface MoveBasis {
     forward: Vec3;
     right: Vec3;
 }
 
-/** The world basis, for a controller reading its stick without a camera. */
+/** For a controller reading its stick without a camera. */
 export const WORLD_BASIS: MoveBasis = {
     forward: { x: 0, y: 0, z: -1 },
     right: { x: 1, y: 0, z: 0 },
 };
 
 /**
- * Where the player is asking to go, as a unit vector on the ground plane.
- * Zero-length when the stick is centred, which is a stop rather than a
- * direction. `input.y` is forward on the stick, `input.x` is right.
+ * A unit ground vector, or zero when the stick is centred (a stop, not a direction). `input.y` is forward,
+ * `input.x` right.
  */
 export function desiredDirection(
     input: { x: number; y: number }, basis: MoveBasis,
@@ -178,7 +158,7 @@ export function desiredDirection(
 
 export { approachVelocity } from './movement';
 
-/** The heading, in degrees about world up, that a ground direction points at. */
+/** Degrees about world up. */
 export function facingYaw(direction: Vec3): number {
     return Math.atan2(-direction.x, -direction.z) * RAD2DEG;
 }
@@ -186,9 +166,8 @@ export function facingYaw(direction: Vec3): number {
 export { shortestAngleDelta } from '../math/scalar';
 
 /**
- * The velocity a root-motion request comes to over the seconds it covers. A RATE,
- * because the animator states one per rendered frame while the character steps on
- * its own clock: adding the displacement moves twice on a frame with two steps.
+ * A rate, not a displacement: the animator reports per rendered frame while the character steps on its own clock,
+ * so adding the displacement would move twice on a frame with two steps.
  */
 export function rootMotionVelocity(
     delta: { x: number; z: number }, seconds: number,
@@ -197,10 +176,7 @@ export function rootMotionVelocity(
     return { x: delta.x / seconds, z: delta.z / seconds };
 }
 
-/**
- * Turn `from` toward `to` at a rate. The shortest way round, so a character
- * crossing the -180/180 seam does not spin the long way to get there.
- */
+/** Turns the shortest way round, so crossing the -180/180 seam does not spin the long way. */
 export function turnToward(from: number, to: number, degreesPerSecond: number, dt: number): number {
     const delta = shortestAngleDelta(from, to);
     if (degreesPerSecond <= 0) return to;
@@ -209,13 +185,12 @@ export function turnToward(from: number, to: number, degreesPerSecond: number, d
     return from + Math.sign(delta) * step;
 }
 
-/** A yaw in degrees as the rotation quaternion about world up. */
 export function yawQuaternion(yawDeg: number): { w: number; x: number; y: number; z: number } {
     const half = yawDeg * DEG2RAD * 0.5;
     return { w: Math.cos(half), x: 0, y: Math.sin(half), z: 0 };
 }
 
-/** The yaw a rotation about world up carries, in degrees. */
+/** Degrees; assumes a rotation about world up only. */
 export function yawOfQuaternion(q: { w: number; y: number }): number {
     return 2 * Math.atan2(q.y, q.w) * RAD2DEG;
 }

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  worldgenSupport.ts — what a build that ships generated worlds tells the core.
- *
- * A call, not a file's side effect — see tilemap/tilemapSupport.ts.
+ * @file    worldgenSupport.ts
+ * @brief   What a build that ships generated worlds registers with the core, as a call rather than an import side effect.
  */
 import { addEntryPlugin } from '../runtime/entryPlugins';
 import { addAssetLoader } from '../asset/optionalLoaders';

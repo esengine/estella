@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  foliageSupport.ts — what a build that ships foliage tells the core.
- *
- * A call, not a file's side effect — see tilemap/tilemapSupport.ts.
+ * @file    foliageSupport.ts
+ * @brief   What a build that ships foliage registers with the core, as a call rather than an import side effect.
  */
 import { addEntryPlugin } from '../runtime/entryPlugins';
 import { registerBuiltinShaderTemplate } from '../render/builtinShaders';

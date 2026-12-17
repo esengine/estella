@@ -4,10 +4,8 @@
  * @file    diffs.ts
  * @brief   What the players changed in a generated world, kept apart from it: what was taken away and what was moved.
  *
- * @details The world is made again from its rules every time a chunk comes near; what a player did is laid over it before anything is
- *          shown, so a felled tree stays felled after its chunk is let go and made again, and after a save is read back. Changes are
- *          kept by placement id, which does not change with the order things are made in or with rules added later. What a player
- *          builds is not a change to the generated world: it is the game's own, and the zone it reserves keeps generation out of it.
+ * Changes are laid over each regenerated chunk before it is shown, keyed by placement id, which is stable across generation
+ * order and added rules. What a player builds is not a change here: its zone keeps generation out.
  */
 
 /** Where and how a placement was moved: any of its position, its turn and its scale. */

@@ -1,13 +1,9 @@
 /**
  * @file    modelFront.ts
- * @brief   Which way the model a walking character carries faces
+ * @brief   Which way the model a walking character carries faces.
  *
- * The controllers that turn a character (ThirdPersonController, Hunter) face the
- * entity's -Z the way it goes. A model made the glTF way - and every person the
- * modeling tools make - faces +Z, so on that entity it walks backwards. Rather
- * than ask for a child turned 180 degrees, the controllers look at the model's
- * feet: toes stand in front of the ankles on any rig, so the side of the entity
- * its toe bones lie on is the side its face is on.
+ * Controllers face the entity's -Z along its heading, but glTF models face +Z and would walk backwards. Toes stand in
+ * front of the ankles on any rig, so the side the toe bones lie on is the model's front.
  */
 
 import { Children, Name, Parent, Transform, type TransformData } from '../ecs/component';
@@ -15,10 +11,9 @@ import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import { q } from '../math/quat';
 
-/** A toe bone by any of the names rigs give one: toe.L, LeftToeBase, LeftToes, ball_l. */
+/** Matches toe.L, LeftToeBase, LeftToes, ball_l. */
 const TOE = /toe|^ball[._\s-]|[._\s-]ball$|ball_[lr]$/i;
 
-/** How deep below the character a toe may hang: a rig under a model under a prefab root. */
 const MAX_DEPTH = 24;
 
 /** Steps to look for feet before deciding there are none (a prefab may still be loading). */
@@ -26,15 +21,12 @@ const TRIES = 240;
 
 interface Known { front: 0 | 180 | null; tries: number }
 
-/** A component's data, or null: through has and get, which every world (and every test harness) carries. */
+/** Uses only has/get, which every world and test harness provides. */
 const read = <T>(world: World, e: Entity, c: unknown): T | null => (world.has(e, c as never) ? world.get(e, c as never) as T : null);
 
 const known = new WeakMap<World, Map<Entity, Known>>();
 
-/**
- * Where the toes of the model under `entity` point, summed over every toe, in
- * the entity's own frame; null with no toe found.
- */
+/** Sum of foot-to-toe vectors under `entity`, in the entity's own frame; null when no toe is found. */
 export function toeReach(world: World, entity: Entity): { x: number; y: number; z: number } | null {
     if (!world.has(entity, Transform)) return null;
     const root = world.get(entity, Transform) as TransformData;
@@ -65,9 +57,8 @@ export function toeReach(world: World, entity: Entity): { x: number; y: number; 
 }
 
 /**
- * The degrees to add to a heading so the model under `entity` faces it: 0 when
- * the model faces the entity's -Z (or no feet are found), 180 when it faces +Z.
- * Decided once per character, from where its toes point.
+ * Degrees to add to a heading so the model under `entity` faces it: 0 for a -Z model (or no feet found), 180 for
+ * +Z. Decided once per character.
  */
 export function modelFront(world: World, entity: Entity): 0 | 180 {
     let byWorld = known.get(world);

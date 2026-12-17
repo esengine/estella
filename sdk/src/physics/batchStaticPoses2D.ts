@@ -7,8 +7,10 @@ import { withMalloc } from '../wasm/wasmScratch';
 import { ENTITY_POSE_2D_WORDS } from '../wasm/constants.generated';
 import type { PhysicsWasmModule } from './PhysicsModuleLoader';
 
-/** Transfer composed candidates in one batch. The native host shares its arena;
- * standalone wasm modules copy only the populated pose rows between heaps. */
+/**
+ * One batch. A native host shares its arena; a standalone wasm module copies only the populated rows
+ * between heaps.
+ */
 export function batchStaticPoses2D(world: World, module: PhysicsWasmModule, entities: readonly Entity[],
                                  ppu: number, enabled: (entity: Entity) => boolean): boolean {
     const core = worldEngineApi(world), registry = world.getCppRegistry();

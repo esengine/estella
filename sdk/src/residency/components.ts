@@ -2,58 +2,46 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    components.ts
- * @brief   What a project AUTHORS about residency: that a world is streamed, what
- *          stays out of the streaming, and who asks for content to be present.
+ * @brief   Authored residency: a streamed world, what stays out of streaming, and who asks for content.
  *
- * @details Three declarations and no policy. The grid is read by the cook, which
- *          is what turns one authored world into a persistent scene plus cells;
- *          the source is read by the streamer, which is the only thing that
- *          decides what exists. Neither is a place to put "load this now" — a
- *          game that could say that has an answer the engine can never make
- *          asynchronous.
+ * Declarations, no policy. There is deliberately no "load this now": a game that could say that would have an answer
+ * the engine could never make asynchronous.
  */
 
 import { defineComponent, defineTag, type ComponentDef } from '../ecs/component';
 
 /** The plane a streamed world is cut on. @experimental */
 export enum StreamPlane {
-    /** A 3D world's ground: cells along world x and z, and y does not partition. */
+    /** 3D: cells along x and z; y does not partition. */
     Ground = 0,
-    /** A 2D world's screen plane: cells along world x and y, and z (depth, layering) does not partition. */
+    /** 2D: cells along x and y; z (depth) does not partition. */
     Screen = 1,
 }
 
 /** The fields of the `StreamedWorld` component. @experimental */
 export interface StreamedWorldData {
     /**
-     * Edge of one square cell in world units, on the plane below. The axis that is not on the plane does not
-     * partition: on the ground a cell is a vertical column, so a tower's floors are one place.
+     * Square cell edge in world units. The off-plane axis does not partition: on the ground a cell is a vertical
+     * column, so a tower's floors stay together.
      */
     cellSize: number;
-    /** The plane the cells lie on: the ground (x, z) of a 3D world, or the screen (x, y) of a 2D one. */
     plane: StreamPlane;
-    /**
-     * Whether a build bakes each cell a far proxy: its static, opaque meshes merged and simplified, drawn in the cell's place
-     * while the cell is not resident. Off by default.
-     */
+    /** Bake each cell a merged, simplified proxy of its static opaque meshes, drawn while the cell is not resident. */
     farProxies: boolean;
-    /** How far from a source a cell that is not resident still shows its far proxy, world units. */
+    /** World units from a source within which a non-resident cell shows its far proxy. */
     farDistance: number;
-    /** Largest distance, world units, a far proxy's surface may move from the original's. */
+    /** Max world-unit distance a far proxy's surface may move from the original. */
     proxyError: number;
     /**
-     * The fewest triangles a far proxy aims for, as a share of its cell's, in (0, 1]. A floor, not a goal: `proxyError` keeps more
-     * wherever removing them would move a surface further than it allows, so the default leaves the error to decide.
+     * Minimum triangle share of the cell a proxy aims for, in (0, 1]. A floor, not a goal: `proxyError` keeps more
+     * where needed, so the default leaves the error to decide.
      */
     proxyRatio: number;
 }
 
 /**
- * Declares the scene carrying it a streamed world, and how the cook cuts it.
- *
- * Its entity is persistent by construction — it is what says the world streams.
- * Presence is the switch: remove it and the scene loads whole, which is what a
- * small one should do and what every scene did before.
+ * Makes the scene a streamed world cut by the cook. Its entity is always persistent. Without it the scene loads
+ * whole, as a small one should.
  *
  * @experimental
  */
@@ -73,21 +61,16 @@ export const StreamedWorld: ComponentDef<StreamedWorldData> = defineComponent<St
 );
 
 /**
- * Keeps the entity's whole subtree out of the partition — the player, the camera,
- * the sun, the services that outlive any place.
- *
- * NOT scene persistence (`setPersistent`, which is about surviving a scene
- * SWITCH): this decides which cooked scene an entity is written into.
+ * Keeps the subtree out of the partition (the player, camera, sun, services). Unlike `setPersistent`, which is about
+ * surviving a scene switch, this decides which cooked scene the entity is written into.
  *
  * @experimental
  */
 export const WorldPersistent: ComponentDef<{}> = defineTag('WorldPersistent');
 
 /**
- * Keeps the entity's whole subtree out of its cell's far proxy, which bakes a cell's static meshes where they stand.
- *
- * For what moves with nothing the bake can see moving it: sails a game's own system turns, a door it opens, a sign it swaps.
- * Bodies, characters and animators are left out without it. The subtree is still in the cell, and is drawn while the cell is.
+ * Keeps the subtree out of its cell's far proxy, for things a game's own code moves or swaps (sails, doors, signs).
+ * Bodies, characters and animators are excluded without it. The subtree stays in the cell.
  *
  * @experimental
  */
@@ -96,29 +79,23 @@ export const ExcludeFromFarProxy: ComponentDef<{}> = defineTag('ExcludeFromFarPr
 /** The fields of the `WorldStreamingSource` component. @experimental */
 export interface WorldStreamingSourceData {
     /**
-     * Cells this close are PREPARED — fetched, decoded, their assets acquired —
-     * without being brought into the world. Speculation, never authority: a
-     * prepared cell a source turns away from is thrown away, not published.
-     * Clamped up to `loadRadius`.
+     * Cells this close are prepared (fetched, decoded, assets acquired) but not brought in. Speculative: a prepared
+     * cell the source turns away from is discarded. Clamped up to `loadRadius`.
      */
     prefetchRadius: number;
     /** Cells whose nearest edge is within this distance are asked for. */
     loadRadius: number;
     /**
-     * A resident cell is only given up once its nearest edge passes this. Must
-     * exceed `loadRadius`: the gap between the two is the band that stops a
-     * source standing on a boundary from loading and unloading every frame.
+     * A resident cell is released once its nearest edge passes this. Must exceed `loadRadius`; the band between
+     * stops a source on a boundary from thrashing.
      */
     unloadRadius: number;
     enabled: boolean;
 }
 
 /**
- * "Keep the world near me present." Add it beside a `Transform`.
- *
- * A source states a need, never a decision: several may exist and their asks are
- * UNIONED, which is what makes split screen, a spectator, a cinematic camera and
- * an editor preview the same kind of thing.
+ * Keeps the world near its `Transform` present. Sources state needs and are unioned, so split screen, spectators,
+ * cinematic cameras and editor previews all work alike.
  *
  * @experimental
  */

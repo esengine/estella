@@ -4,12 +4,9 @@
  * @file    foliagePlugin.ts
  * @brief   Grass and trees across an area, drawn a cell at a time and swaying in the wind.
  *
- * @details The `Foliage` component says what grows where; this grows it. The entity stays as authored and the cells are its children.
- *          The cells are a layer of procedural chunks (residency/chunks.ts): grown round the streaming sources (or the eye) out to
- *          `drawDistance`, nearest first within the frame's budget, let go with their meshes past it, and grown again when a field or
- *          the ground changes, each old cell staying until its new one replaces it, so nothing is baked and nothing blinks out.
- *          Mesh instances switch detail per plant. Grass switches per cell, through its shader or a LODGroup.
- *          If there is a Terrain, plants stand on it, avoid what is too steep and wait for it to be built.
+ * The cells are the entity's children and a layer of procedural chunks (residency/chunks.ts): grown round the streaming
+ * sources out to `drawDistance`, and regrown when the field or the ground changes, each old cell standing until its
+ * replacement does, so nothing blinks out.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -313,7 +310,6 @@ function zonesOf(app: App, world: string | undefined): Zones | null {
     return gens?.zones?.(world || undefined) ?? null;
 }
 
-/** The chunk layer a Foliage's cells are. */
 /** The most far versions a cell has. */
 const FAR_LEVELS = 3;
 /** The layer of a GPU-grown grass field's near version past its curved blades (Foliage.bladeDetail): its own layer, after the far ones. */
@@ -501,10 +497,8 @@ export class FoliagePlugin implements Plugin {
                     const kept = built && built.data.material === data.material ? built.instance : 0;
                     if (built && built.instance && !kept) field.retired_.push({ instance: built.instance, frames: 600 });
                     const instance = kept || (data.material ? Material.createInstance(data.material) : 0);
-                    // From one material to another the plants' geometry is the same (only a field with no material paints its own
-                    // colours into it), so the cells standing take the new instance at once: the old one is then drawn by no cell, and
-                    // none is left on an instance whose material has been let go — its shader goes with that material, and a cell drawn
-                    // with it shows its plants' data as colour until its new version is published.
+                    // Between materials the geometry is the same, so standing cells take the new instance at once: a cell left on
+                    // an instance whose material is let go would show its plants' data as colour until its new version is published.
                     if (built && built.instance && !kept && instance && built.data.material) {
                         for (const [name, value] of Material.get(built.instance)?.uniforms ?? []) Material.setUniform(instance, name, value);
                         const moving = [...field.cellInstance_].filter(([, used]) => used === built!.instance).map(([cell]) => cell);
@@ -587,7 +581,7 @@ export class FoliagePlugin implements Plugin {
                     if (!current()) return;
                 }
                 if (!built.source) {
-                    // Grown as grass with the plant's material it drew a square of pale blades where the plants were meant to stand.
+                    // Growing grass instead would draw pale blades with the plant's material.
                     built.meshMissing = { retryAt: this.frame_ + MESH_RETRY_FRAMES };
                     log.warn('foliage', `the geometry of mesh ${data.mesh} cannot be read yet, so its plants wait for it`);
                 }
@@ -842,8 +836,8 @@ export class FoliagePlugin implements Plugin {
         const localX = ((cx + 0.5) * sizeX - area.sizeX / 2) / Math.abs(parentScale.x);
         const localZ = ((cz + 0.5) * sizeZ - area.sizeZ / 2) / Math.abs(parentScale.z);
         const hasTerrain = terrains?.hasActiveTerrain ?? false;
-        // The cell stands on the ground under its centre, not at the entity's height: how far a cell is (what thins its plants) is
-        // measured from where they are. On a hill a cell at the entity's height was a hill's height away with the eye in the grass.
+        // The cell stands on the ground under its centre, not at the entity's height, because a cell's distance (what thins its
+        // plants) is measured from where they are.
         const groundY = (hasTerrain ? terrains!.heightAt(worldX, worldZ) : null) ?? centre.y;
         const lift = (groundY - centre.y) / parentScale.y;
         // Plants thin, each by its own number, to what the next far version keeps before it takes over, and to none at the draw distance.
@@ -896,10 +890,9 @@ export class FoliagePlugin implements Plugin {
             const key = `${cx},${cz}`, band = 1 << (straight ? STRAIGHT : only);
             let surface = surfaces.get(key);
             if (away) {
-                // The grid is made on a worker, one ask for every band of the cell, and the cell lands on a later frame within the field's
-                // budget: made here, a turn of the view over a meadow stopped the frame for each cell it brought into reach. The layer is
-                // asked for every cell at once, so nothing here may be made outside the landing queue: a grid a worker could not make is
-                // made here as the cell lands, and the next ask sends the surroundings again.
+                // One worker ask serves every band of the cell, and the cell lands on a later frame within the field's budget. The
+                // layer asks for every cell at once, so nothing here is made outside the landing queue: a grid a worker could not
+                // make is made as the cell lands.
                 const fresh = !surface || (surface.bands & band) !== 0;
                 const asks = built.gridAsks ??= new Map();
                 let ask = fresh ? asks.get(key) : undefined;
@@ -994,8 +987,8 @@ export class FoliagePlugin implements Plugin {
             built.shared.set(key, patch);
             holdShared(field, patch);
         }
-        // Turned and slid round the cell by a number of its own, so the one patch never shows as a pattern across cells. Never mirrored:
-        // a mirrored blade shows its back where its front was, and is lit as its back, so a mirrored cell stood darker than its neighbours.
+        // Turned and slid by a number of the cell's own, so the shared patch shows no pattern across cells. Never mirrored: a
+        // mirrored blade is lit as its back, so the cell would stand darker than its neighbours.
         const pick = Math.abs(Math.imul(cx + 7919, 73856093) ^ Math.imul(cz + 104729, 19349663) ^ Math.imul(spec.seed | 0, 83492791));
         const square = Math.abs(grid.sizeX - grid.sizeZ) < 1e-3 * Math.max(grid.sizeX, 1);
         const turns: [number, number, number, number][] = square
@@ -1003,8 +996,7 @@ export class FoliagePlugin implements Plugin {
             : [[1, 0, 0, 1], [-1, 0, 0, -1]];
         const [a, b, c, d] = turns[pick % turns.length]!;
         const shift: [number, number] = [((pick >>> 8) % 1009) / 1009 * grid.sizeX, ((pick >>> 18) % 1013) / 1013 * grid.sizeZ];
-        // Only the blades that stand here are drawn: a mesh of the patch's vertices and the indices of those blades. Over half a meadow's
-        // blades stand nowhere in their cell, and were drawn, every vertex of them, to be folded to a point.
+        // Draw only the indices of the blades that stand here: over half a meadow's blades stand nowhere in their cell.
         const blades = patchBlades.get(patch);
         const standing = blades ? app.measureFrameScope('foliage.grassStanding', () => grassStandingIndices(blades, grid, [a, b, c, d], shift)) : null;
         if (standing && standing.length === 0) return { entity: null, handles: [] };

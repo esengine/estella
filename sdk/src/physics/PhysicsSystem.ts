@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PhysicsSystem.ts
- * @brief   Per-frame physics driver: entity tracking, shape/joint create,
- *          step, transform readback, event collection.
- *
- * `registerPhysics2DSystem` owns all closure state (tracked bodies, joint
- * cache, cached RigidBody2D props). `Physics2DPlugin.build()` calls it once
- * the wasm module finishes loading.
+ * @brief   Per-frame 2D physics driver: body reconcile, step, transform readback, events.
  */
 
 import type { App } from '../app/app';
@@ -50,9 +45,8 @@ import { ComponentMutationReader } from '../ecs/ComponentMutationReader';
 import { ENTITY_POSE_2D_WORDS } from '../wasm/constants.generated';
 
 /**
- * The engine surface this file drives. `getTransformPtr` is the web module's own
- * (it hands back a pointer into wasm memory); a native host answers the batched
- * entry instead, which is the path every unparented body takes.
+ * `getTransformPtr` exists only on the web module (a pointer into wasm memory);
+ * a native host answers the batched entry instead.
  */
 type PhysicsEngineApi = EngineApi & {
     getTransformPtr?(registry: unknown, entity: number): number;
@@ -65,10 +59,9 @@ type PhysicsEngineApi = EngineApi & {
 const MAX_COLLISION_LAYERS = 16;
 
 /**
- * What a collider on `categoryBits` may touch: the project's layer table when it
- * names that layer, the collider's own mask otherwise. A table is saved at the
- * length a project has named, so reading past its end is a layer nobody set —
- * not a layer that touches nothing, which is what `undefined` reaches wasm as.
+ * The project's layer table wins when it names the layer, else the collider's own
+ * mask. A table is saved only as long as the project named, so an index past its
+ * end is an unset layer, not a layer that touches nothing (`undefined` in wasm).
  */
 function resolveCollisionMask(categoryBits: number, maskBits: number, layerMasks?: number[]): number {
     if (!layerMasks) return maskBits;
@@ -137,13 +130,11 @@ export function addShapeForEntity(
     if (poly) {
         const category = poly.categoryBits ?? 0x0001;
         const mask = resolveCollisionMask(category, poly.maskBits ?? 0xFFFF, layerMasks);
-        // Box2D takes only convex polygons, and only eight vertices of one, so an
-        // authored ring becomes as many shapes as it needs. They share the body,
-        // and density sums over them the way it does over any two colliders.
+        // Box2D takes only convex polygons of at most eight vertices, so a ring
+        // becomes several shapes on one body; density sums over them.
         const { pieces } = decomposePolygon2D(poly.vertices);
-        // A corner radius rounds the BOUNDARY, and a cut between two pieces is not
-        // boundary: rounding each piece would bulge the shape outward along every
-        // seam. Only an undivided polygon can carry it.
+        // A corner radius rounds the boundary; rounding each piece would bulge
+        // every internal seam, so only an undivided polygon carries it.
         const radius = pieces.length === 1 ? (poly.radius ?? 0) : 0;
         for (const piece of pieces) {
             const byteSize = piece.length * 2 * 4;
@@ -313,10 +304,9 @@ function createPendingJoints(
 // One-way platform sync
 // =============================================================================
 
-// Re-applied every reconcile (idempotent): pushes each one-way platform's normal +
-// enabled flag to the native pre-solve state and re-arms pre-solve events on shapes
-// the collider reconcile may have just rebuilt. Entities that lost the component are
-// cleared. `trackedOneWay` mirrors the native state so despawn can tear it down.
+// Idempotent, re-applied every reconcile: it also re-arms pre-solve events on
+// shapes the collider reconcile may have just rebuilt. `trackedOneWay` mirrors
+// the native state so despawn can clear it.
 function syncOneWayPlatforms(
     world: App['world'],
     module: PhysicsWasmModule,
@@ -349,12 +339,9 @@ const PHYSICS_BODY_STRIDE = ENTITY_POSE_2D_WORDS;
 const PHYSICS_BODY_BYTES = PHYSICS_BODY_STRIDE * 4;
 
 /**
- * Write interpolated body poses into ECS Transforms. The snapshot pair and the
- * lerp itself belong to the physics module (`physics_capturePoses` /
- * `physics_getInterpolatedTransforms`): they run over every dynamic body every
- * frame, and the no-JIT budget bars that loop from the JS path
- * (docs/REARCH_NATIVE.md §3.2). What is left here is routing the finished buffer
- * to the engine. With `alpha = 1` this reproduces a direct post-step sync.
+ * Write interpolated body poses into ECS Transforms. The lerp runs in the physics
+ * module because a per-body JS loop every frame is too slow without a JIT; this
+ * only routes the finished buffer. `alpha = 1` is a direct post-step sync.
  * @internal exported for testing
  */
 export function applyPhysics2DTransforms(
@@ -369,25 +356,17 @@ export function applyPhysics2DTransforms(
 
     const registry = app.world.getCppRegistry();
     if (!registry) return;
-    // Through engineApi, not app.wasmModule: a device has no wasm module, so
-    // reaching for one left the batched path web-only and every body on a native
-    // host fell back to one addTransform call apiece (see ecs/engineApi.ts).
+    // engineApi, not app.wasmModule: a native host has no wasm module, and would
+    // fall back to one addTransform call per body.
     const engineMod = engineApi(app) as PhysicsEngineApi | null;
     const hasParented = parentedBodies.size > 0;
 
-    // Already lerped, in the module's memory: [u32 entity, f32 x, y, angle] (meters).
+    // In the module's memory: [u32 entity, f32 x, y, angle] (meters).
     const srcPtr = module._physics_getInterpolatedTransforms(alpha);
 
-    // Change-tracking boundary (deliberate). Both write paths below sync Transform
-    // through a raw C++ / ptr fast path and do NOT record a Changed() tick — the one
-    // intentional exception to the unified write surface (Mut / set / insert / remove /
-    // Commands all record via world.*). Physics rewrites every dynamic body's transform
-    // every fixed step, so firing Changed(Transform) here would flood the changed-set
-    // with ~every moving body and make Changed(Transform) useless as a "gameplay wrote
-    // this" signal; the batched C++ path also can't record without an O(count) JS loop.
-    // To react to physics-driven motion, read the module's per-step pose buffer, not
-    // Changed(Transform).
-
+    // Deliberately no Changed(Transform) tick on either path below: every moving
+    // body would flood it and it would stop meaning "gameplay wrote this". React
+    // to physics motion through the module's pose buffer instead.
     const batchSync = engineMod?.registry_batchSyncPhysicsTransforms;
     const engineHeap = engineMod?.HEAPU8;
     if (!hasParented && batchSync && engineHeap) {
@@ -397,8 +376,7 @@ export function applyPhysics2DTransforms(
             batchSync.call(engineMod, registry, srcPtr, count, ppu);
             return;
         }
-        // On the web a side module owns separate memory, so it is copied across —
-        // one memcpy, not a per-body loop.
+        // On the web the side module owns separate memory: one memcpy across.
         if (engineMod?._malloc && engineMod._free) {
             const bytes = count * PHYSICS_BODY_BYTES;
             withMalloc(engineMod as Required<Pick<EngineApi, '_malloc' | '_free'>>, bytes, engineBuf => {
@@ -409,25 +387,22 @@ export function applyPhysics2DTransforms(
         }
     }
 
-    // The per-body loop writes the component heap directly and calls no C++, so
-    // the composition is told here. The batch path above says so itself, and one
-    // parented body sends EVERY body down this one. Each body it moves is stamped below.
+    // The per-body loop writes the component heap directly, so it invalidates
+    // composition itself. One parented body sends every body down this path.
     app.world.invalidateStampedTransforms();
 
     const transformPtrFn = engineMod?.getTransformPtr;
     const getTransformPtr = transformPtrFn
         ? (e: Entity) => transformPtrFn.call(engineMod, registry!, e as number)
         : null;
-    // engF32 views the ENGINE heap, srcU32/srcF32 the PHYSICS heap. Caching them
-    // across the loop is safe only because the loop allocates on neither: it
-    // reads the transform buffer and reads/writes EXISTING Transform components.
-    // ALLOW_MEMORY_GROWTH detaches a cached view on any allocation that grows
-    // the heap — add one to this loop and these must be re-read per iteration.
+    // engF32 views the engine heap, srcU32/srcF32 the physics heap. Caching them is
+    // safe only because the loop allocates on neither; memory growth would detach
+    // them, so an allocation in the loop means re-reading them per iteration.
     const engF32 = engineMod?.HEAPF32;
     const addFn = (!getTransformPtr || !engF32) ? registry.addTransform.bind(registry) : null;
 
-    // A parented body's pose has to be expressed in its parent's space, which only
-    // the registry can answer — so these go one at a time, over the same buffer.
+    // A parented body's pose goes into its parent's space, which only the
+    // registry knows, so bodies go one at a time.
     const srcU32 = module.HEAPU32;
     const srcF32 = module.HEAPF32;
     const srcBase = srcPtr >> 2;
@@ -464,16 +439,14 @@ export function applyPhysics2DTransforms(
             const tPtr = getTransformPtr(entityId);
             if (tPtr) {
                 const fi = tPtr >> 2;
-                // The engine's readers of changes (the renderer) see a body that moved, and only one that did; Changed()
-                // queries stay out of it, as the note at the top of this function says. Compared as the f32s they will be.
+                // Stamp only bodies that moved, so the renderer sees them; compared as f32.
                 if (engF32[fi] !== Math.fround(localX) || engF32[fi + 1] !== Math.fround(localY)
                     || engF32[fi + 2] !== 0 || engF32[fi + 3] !== 0 || engF32[fi + 4] !== 0
                     || engF32[fi + 5] !== Math.fround(sinH) || engF32[fi + 6] !== Math.fround(cosH)) {
                     app.world.stampEngineWrite(entityId as Entity, Transform);
                 }
-                // The local INPUT fields and nothing else. Scale (fi+7..9) is the
-                // scene's — clobbering it to 1 shrank a scaled dynamic body — and
-                // the composed world fields (fi+10..19) are TransformSystem's.
+                // Local position and rotation only: scale (fi+7..9) is the scene's,
+                // and the world fields (fi+10..19) belong to TransformSystem.
                 engF32[fi]      = localX;
                 engF32[fi + 1]  = localY;
                 engF32[fi + 2]  = 0;
@@ -485,13 +458,10 @@ export function applyPhysics2DTransforms(
             }
         }
 
-        // Reading first means this path has to ask what the batch and pointer
-        // paths get from the registry for free: the body may name an entity that
-        // is gone, or one that never carried a Transform.
+        // The body may name an entity that is gone or has no Transform.
         if (!app.world.valid(entityId) || !app.world.has(entityId, Transform)) continue;
-        // This path REPLACES the whole component, so the composed fields ride
-        // along as they stand rather than being authored here. Copied, because
-        // editing what `get` answered is a write nothing observes.
+        // This replaces the whole component, so the current fields are copied
+        // through; mutating what `get` returned would be a write nothing observes.
         const current = app.world.get(entityId, Transform) as TransformData;
         addFn!(entityId, {
             ...current,
@@ -514,9 +484,8 @@ interface EventAccum {
 }
 
 /**
- * Drain this fixed step's events into the per-frame accumulator. Physics2DAPI may step
- * several times per rendered frame; accumulating (rather than overwriting) keeps
- * every collision — the interpolation system publishes + clears once per frame.
+ * Appends rather than overwrites: several fixed steps may run per rendered frame,
+ * and the interpolation system publishes and clears once per frame.
  */
 function collectEvents(module: PhysicsWasmModule, ppu: number, accum: EventAccum): void {
     module._physics_collectEvents();
@@ -602,18 +571,14 @@ interface CachedBodyProps {
     angularDamping: number;
     fixedRotation: boolean;
     bullet: boolean;
-    /** Last-applied RigidBody2D.enabled — drives in-place enable/disable. */
     enabled: boolean;
-    /** Bitmask of present collider components — drives shape rebuild on change. */
     colliderSig: number;
     colliderState: string;
-    /** Last sync of this body; inactive entities retain edits until reactivation. */
+    /** Inactive entities keep their edits pending until reactivation. */
     syncedTick: number;
 }
 
-// The collider component types, in shape-add order. Their index is a stable bit
-// in the per-entity collider signature (presence) — a change in the set, or any
-// present collider's fields, triggers an in-place shape rebuild.
+// Index is the entity's collider-signature bit, so the order must stay stable.
 const COLLIDER_TYPES = [
     BoxCollider2D, CircleCollider2D, CapsuleCollider2D, SegmentCollider2D, PolygonCollider2D, ChainCollider2D,
 ] as const;
@@ -650,24 +615,21 @@ export function collidersChangedSince(world: App['world'], entity: Entity, since
 }
 
 /**
- * For a tracked joint entity (invariant: ≤1 joint component): whether its joint
- * was removed, or its definition changed since `sinceTick` — either way the old
- * Box2D joint must be destroyed (createPendingJoints re-adds it if still present).
+ * Invariant: an entity has at most one joint component. Either answer means the
+ * Box2D joint is destroyed; createPendingJoints re-adds it if still present.
  * @internal
  */
 export function jointChangedOrGone(world: App['world'], entity: Entity, sinceTick: number): boolean {
     for (const J of JOINT_TYPES) {
         if (world.has(entity, J)) return world.isChangedSince(entity, J, sinceTick);
     }
-    return true; // no joint component left → gone
+    return true;
 }
 
 /**
- * For a tracked joint entity: whether its connected partner body is no longer
- * tracked (despawned, or its RigidBody2D removed). Box2D auto-destroys a joint
- * when either connected body dies, but the owner keeps its unchanged joint
- * component and stays in `trackedJoints` — so without re-establishing it here the
- * joint is silently dead forever, even after the partner respawns.
+ * Box2D destroys a joint when either body dies, but the owner's joint component
+ * is unchanged and stays in `trackedJoints`; without this check the joint would
+ * stay dead even after the partner respawns.
  * @internal
  */
 export function jointPartnerGone(world: App['world'], entity: Entity, trackedEntities: Set<Entity>): boolean {
@@ -680,11 +642,7 @@ export function jointPartnerGone(world: App['world'], entity: Entity, trackedEnt
     return false;
 }
 
-/**
- * Wire the per-frame physics system into the app. Owns tracked-entity
- * / tracked-joint / parented sets via the enclosing closure so the
- * plugin doesn't need to thread them through.
- */
+/** Adds the step and interpolate systems; returns their teardown. */
 export function registerPhysics2DSystem(
     app: App,
     module: PhysicsWasmModule,
@@ -710,14 +668,13 @@ export function registerPhysics2DSystem(
     let lastEntitySyncTick = -1;
     let lastJointInvPpu = NaN;
     let lastJointWriteRevisions: number[] = [];
-    // Events accumulated across this frame's fixed steps; published once per frame.
     const events: EventAccum = {
         collisionEnters: [], collisionExits: [], collisionHits: [], sensorEnters: [], sensorExits: [],
     };
     const fixedDt = config.fixedTimestep;
 
-    // Mutation cursors select authoring edits. Change stamps gate full scans on
-    // older hosts. Kinematic targets remain driven every fixed step.
+    // Mutation cursors select authoring edits; change stamps gate full scans on
+    // older hosts.
     const physicsComponents = [RigidBody2D, ...COLLIDER_TYPES, ...JOINT_TYPES, OneWayPlatform2D];
     for (const c of physicsComponents) app.world.enableChangeTracking(c);
     const kinematicEntities = new Set<Entity>();
@@ -745,35 +702,24 @@ export function registerPhysics2DSystem(
             trackedOneWay.delete(entity);
         }
         if (trackedEntities.has(entity)) {
+            // Pose snapshots need no cleanup: the lerp is driven by the current
+            // snapshot, so a stale `prev` entry is never read.
             destroyBody(entity);
-            // The module's pose snapshots need no cleanup: destroying the body drops
-            // it from the dynamic set the next capture rebuilds from, and the lerp is
-            // driven by the current snapshot, so a stale `prev` entry is never read.
         }
     });
 
     // ── Step + capture (fixed cadence) ──────────────────────────────────────
-    // Runs in FixedUpdate (fixed dt, framerate-independent → deterministic step
-    // count). Reconciles bodies, steps Box2D once, drains events, snapshots poses.
     app.addSystemToSchedule(
         Schedule.FixedUpdate,
         defineSystem(
             [],
             () => {
-                // Liveness is now auto-reported by the scheduler (this system is tagged
-                // 'physics' and gated by playModeOnly, so it only beats while stepping).
-                // Read pixelsPerUnit live each tick so a Canvas property
-                // change at runtime (editor: user edits Canvas.pixelsPerUnit)
-                // propagates to physics transforms instead of staying at the
-                // value captured when the wasm module first loaded.
+                // Read live so an edit to Canvas.pixelsPerUnit reaches physics.
                 const ppu = readPixelsPerUnit(app.world);
                 const invPpu = 1 / ppu;
                 const jointScaleChanged = invPpu !== lastJointInvPpu;
-                // Keep the query API's default scale in sync with the live Canvas,
-                // so raycast/overlap that omit `ppu` aren't silently scaled to 100.
+                // Queries that omit `ppu` use this default.
                 if (app.hasResource(Physics2D)) app.getResource(Physics2D).setPixelsPerUnit(ppu);
-                // Native and SDK mutations share the sparse path; structural and
-                // component stamps retain the full-scan fallback for older hosts.
                 const structuralVersion = world.getWorldVersion();
                 const mutationBatch = mutations.read();
                 const jointWriteRevisions = mutationBatch ? null
@@ -806,11 +752,9 @@ export function registerPhysics2DSystem(
                 const entities = mutationBatch?.entities ?? world.getEntitiesWithComponents([RigidBody2D, Transform]);
                 const currentEntities = new Set<Entity>();
 
-                // ── Unified body + collider reconcile ───────────────────────
-                // Each entity's Box2D body is a reconciled projection of its
-                // components: create on first enable, then bring the body in line
-                // (enable/disable, props, shapes) with minimal in-place ops that
-                // preserve simulation state — never destroy-and-rebuild.
+                // ── Body + collider reconcile ───────────────────────────────
+                // Created on first enable, then updated in place so simulation state
+                // survives; never destroyed and rebuilt.
                 for (const entity of entities) {
                     if (mutationBatch && (!world.valid(entity) || !world.has(entity, RigidBody2D)
                         || !world.has(entity, Transform) || !world.isEntityActive(entity))) continue;
@@ -818,7 +762,7 @@ export function registerPhysics2DSystem(
                     const rb = world.get(entity, RigidBody2D) as RigidBody2DData;
 
                     if (!trackedEntities.has(entity)) {
-                        if (!rb.enabled) continue; // lazy-create on first enable
+                        if (!rb.enabled) continue;
                         const wt = world.get(entity, Transform) as TransformData;
                         const hasParent = world.has(entity, Parent);
                         const posX = hasParent ? wt.worldPosition.x : wt.position.x;
@@ -857,14 +801,13 @@ export function registerPhysics2DSystem(
                     const cached = cachedProps.get(entity)!;
                     const reenabled = rb.enabled && !cached.enabled;
 
-                    // 1. enabled toggle — in place (keeps shapes/velocity/joints).
+                    // In place, keeping shapes, velocity and joints.
                     if (rb.enabled !== cached.enabled) {
                         module._physics_setBodyEnabled(entity, rb.enabled ? 1 : 0);
                         cached.enabled = rb.enabled;
                         if (rb.enabled) staticPoses.invalidate(entity);
                     }
 
-                    // 2. body properties.
                     if (cached.bodyType !== rb.bodyType ||
                          cached.gravityScale !== rb.gravityScale ||
                          cached.linearDamping !== rb.linearDamping ||
@@ -884,8 +827,6 @@ export function registerPhysics2DSystem(
                         cached.bullet = rb.bullet;
                     }
 
-                    // 3. colliders — rebuild shapes in place when the collider set
-                    //    or any collider's fields change (body + velocity preserved).
                     const sig = colliderSignature(world, entity);
                     if (sig !== cached.colliderSig ||
                         (mutationBatch ? reenabled || mutationBatch.full || COLLIDER_TYPES.some(component => mutationBatch.changed.get(component)?.has(entity))
@@ -900,9 +841,6 @@ export function registerPhysics2DSystem(
                         cached.colliderSig = sig;
                     }
 
-                    // 4. kinematic bodies: maintain the set; the Transform→body push
-                    //    runs every step outside the (gated) reconcile so it survives
-                    //    skipped frames.
                     if (cached.bodyType === BodyType.Kinematic) kinematicEntities.add(entity);
                     else kinematicEntities.delete(entity);
                     if (cached.bodyType === BodyType.Static) {
@@ -916,9 +854,8 @@ export function registerPhysics2DSystem(
                     cached.syncedTick = world.getWorldTick();
                 }
 
-                // Activity filtering removes descendants from the query too.
-                // Freeze those bodies in place so reactivation keeps velocity,
-                // shapes and joints; only component removal destroys the body.
+                // Inactive entities drop out of the query; freeze their bodies so
+                // reactivation keeps state. Only component removal destroys a body.
                 for (const entity of mutationBatch?.entities ?? trackedEntities) {
                     if (!trackedEntities.has(entity)) continue;
                     if (!currentEntities.has(entity)) {
@@ -935,8 +872,7 @@ export function registerPhysics2DSystem(
                 }
 
                 // ── Joint reconcile ─────────────────────────────────────────
-                // Definition snapshots preserve solver state across full refreshes
-                // and identical writes. Missing solver joints must be recreated.
+                // Definition snapshots keep solver state across identical writes.
                 for (const [entity, state] of trackedJoints) {
                     const changed = jointScaleChanged || (mutationBatch ? mutationBatch.full
                         || JOINT_TYPES.some(component => mutationBatch.changed.get(component)?.has(entity))
@@ -960,12 +896,9 @@ export function registerPhysics2DSystem(
                 staticPoses.sync(module, ppu, mutationBatch ? mutationBatch.full || mutationBatch.refreshPoses : needReconcile,
                     entity => !!cachedProps.get(entity)?.enabled);
 
-                // Kinematic bodies are driven by their Transform (changed via gameplay,
-                // not tracked as a physics edit) — push every step, even when the
-                // reconcile above was skipped. Drive them toward the target over the
-                // fixed step so Box2D derives their velocity from the delta: that
-                // velocity is what carries/pushes resting dynamic bodies (a plain
-                // teleport reports zero velocity, so platforms wouldn't move riders).
+                // Kinematic bodies follow their Transform every step, reconcile or not.
+                // Driving toward the target gives Box2D a velocity that carries riders;
+                // a teleport reports zero velocity.
                 if (kinematicEntities.size) world.ensureTransformsComposed();
                 for (const entity of kinematicEntities) {
                     if (!cachedProps.get(entity)?.enabled) continue;
@@ -994,8 +927,6 @@ export function registerPhysics2DSystem(
     );
 
     // ── Interpolate + publish (render cadence) ──────────────────────────────
-    // Runs once per rendered frame in PostUpdate: publishes the frame's events,
-    // then writes interpolated (prev→cur by Time.fixedAlpha) poses to Transforms.
     app.addSystemToSchedule(
         Schedule.PostUpdate,
         defineSystem(
@@ -1008,7 +939,7 @@ export function registerPhysics2DSystem(
                     sensorEnters: events.sensorEnters,
                     sensorExits: events.sensorExits,
                 });
-                // Fresh arrays for next frame; the published ones stay live on the resource.
+                // New arrays: the published ones stay live on the resource.
                 events.collisionEnters = [];
                 events.collisionExits = [];
                 events.collisionHits = [];

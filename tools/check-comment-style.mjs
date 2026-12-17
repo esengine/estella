@@ -38,6 +38,8 @@ const CLEAN = [
     'sdk/src/ecs/', 'src/esengine/ecs/', 'src/esengine/renderer/',
     'src/esengine/resource/Shader', 'sdk/src/scene/', 'sdk/src/prefab/',
     'sdk/src/animation/', 'sdk/src/ai/', 'sdk/src/net/', 'sdk/src/platform/', 'sdk/src/runtime/',
+    'sdk/src/tilemap/', 'sdk/src/image/', 'sdk/src/foliage/', 'sdk/src/worldgen/', 'sdk/src/audio/',
+    'sdk/src/sound/', 'sdk/src/physics/', 'sdk/src/physics3d/', 'sdk/src/residency/', 'sdk/src/gameplay/',
 ];
 
 const MAX_INLINE_LINES = 3;

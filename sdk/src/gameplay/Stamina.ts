@@ -2,16 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Stamina.ts
- * @brief   What a character has left to run, roll and swing with.
+ * @brief   One pool a character's roll, swing and sprint all draw on.
  *
- * @details One pool every costly action draws on, so a fight is a choice of how to
- *          spend it: a roll, a swing and a sprint all come out of the same bar, and
- *          the bar comes back only after a moment of doing none of them.
- *
- *          An action is allowed while anything is left and takes the bar to empty
- *          at worst. A rule that refused a roll short of its full cost would leave
- *          the player watching a bar that is nearly enough; the last roll out of an
- *          empty bar is what this kind of game feels like.
+ * An action is allowed while anything is left and empties the bar at worst: refusing a roll short of its full cost
+ * would leave the player staring at a bar that is nearly enough.
  */
 
 import { defineComponent, type ComponentDef } from '../ecs/component';
@@ -20,11 +14,9 @@ import type { Entity } from '../types';
 
 /** The fields of the `Stamina` component. @experimental */
 export interface StaminaData {
-    /** What is left. */
     current: number;
-    /** A full bar. */
     max: number;
-    /** How fast it comes back, per second. */
+    /** Per second. */
     regen: number;
     /** Seconds after the last spend before it starts to come back. */
     regenDelay: number;
@@ -33,8 +25,8 @@ export interface StaminaData {
 }
 
 /**
- * The pool a character's costly actions draw on: a ThirdPersonController's sprint, dodge, attack and jump, a
- * PlatformerController2D's dash. Without it those actions cost nothing.
+ * Paid by a ThirdPersonController's sprint, dodge, attack and jump and a PlatformerController2D's dash. Without it
+ * those actions cost nothing.
  *
  * @experimental
  */
@@ -65,8 +57,8 @@ export function canSpendStamina(pool: Readonly<StaminaData> | null | undefined):
 }
 
 /**
- * Take @p amount from @p entity's stamina for an action it asked for. False, and nothing taken, when the bar is empty:
- * the action is refused. An entity without Stamina pays nothing and is always allowed.
+ * False, and nothing taken, when the bar is empty: the action is refused. An entity without Stamina pays nothing and
+ * is always allowed.
  *
  * @experimental
  */
@@ -83,7 +75,7 @@ export function spendStamina(world: World, entity: Entity, amount: number): bool
 }
 
 /**
- * Bring every bar back by @p dt seconds: the wait after a spend first, then `regen` a second up to `max`.
+ * Runs out the wait after a spend first, then refills at `regen` up to `max`.
  *
  * @experimental
  */

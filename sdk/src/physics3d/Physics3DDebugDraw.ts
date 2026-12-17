@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Physics3DDebugDraw.ts
- * @brief   The 3D world's shapes, drawn by the running game.
- * @details The editor gizmo answers "is this box the size I meant" while a scene
- *          is being authored. This answers the other question — "why did the
- *          player get stuck there" — which only the running game can be asked,
- *          and which the editor hides its own overlays for.
- *
- *          Geometry comes from the same seam the gizmo projects
- *          ({@link readCollider3DShapes}), so the two can never disagree about
- *          which shape the solver built.
+ * @brief   Runtime overlay of the 3D colliders the solver built, via {@link readCollider3DShapes} like the gizmo.
  */
 import type { App } from '../app/app';
 import type { Color } from '../types';
@@ -31,7 +23,7 @@ export interface Physics3DDebugDrawConfig {
     showContacts: boolean;
 }
 
-/** Off until a game turns it on: a debug overlay costs a line per edge per frame. */
+/** Off by default: it costs a line per edge per frame. */
 export const Physics3DDebugDraw = defineResource<Physics3DDebugDrawConfig>({
     enabled: false,
     showColliders: true,
@@ -44,8 +36,7 @@ const KINEMATIC_COLOR: Color = { r: 0.2, g: 1.0, b: 1.0, a: 0.8 };
 const SENSOR_COLOR: Color = { r: 1.0, g: 1.0, b: 0.2, a: 0.6 };
 const CHARACTER_COLOR: Color = { r: 1.0, g: 0.6, b: 0.1, a: 0.9 };
 const CONTACT_COLOR: Color = { r: 1.0, g: 0.2, b: 0.2, a: 1.0 };
-/** World units. The 3D world is authored at 100 units to the metre, so this is
- *  about a centimetre — thin enough not to hide the shape it outlines. */
+/** World units; about 2 cm at the default 100 units per metre. */
 const LINE_THICKNESS = 2;
 const CONTACT_CROSS = 8;
 
@@ -73,9 +64,7 @@ export function drawPhysics3DDebug(app: App, contacts?: readonly Contact3D[]): v
                 ? app.world.get(entity, RigidBody3D) as RigidBody3DData : null;
 
             for (const inst of instances) {
-                // What the solver did NOT build is not drawn here: the running
-                // game is not the place to see geometry that collides with
-                // nothing, and the editor already shows it while it is authored.
+                // Only what the solver built; the editor shows the rest.
                 if (!inst.active) continue;
                 const color = inst.component === 'CharacterController3D' ? CHARACTER_COLOR
                     : inst.isSensor ? SENSOR_COLOR
@@ -106,7 +95,6 @@ export function drawPhysics3DDebug(app: App, contacts?: readonly Contact3D[]): v
     }
 }
 
-/** Installed by the 3D physics plugin; the resource decides whether it draws. */
 export function setupPhysics3DDebugDraw(app: App, contacts: () => readonly Contact3D[]): () => void {
     app.insertResource(Physics3DDebugDraw, {
         enabled: false, showColliders: true, showContacts: false,

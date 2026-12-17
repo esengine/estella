@@ -2,14 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    tileBits.ts
- * @brief   The per-cell tile encoding (13-bit id + 3 flip bits) and the D4
- *          orientation algebra shared by the painter and the C++ renderer.
+ * @brief   Per-cell tile encoding (13-bit id + 3 flip bits) and its D4 orientation algebra.
  *
- * A stored cell is a `u16`: the low 13 bits are the 1-based tile id (0 = empty), the top
- * three are flip flags. The flags mirror Tiled's convention so `.tmj` imports and
- * editor-authored tiles render through one path. The C++ renderer
- * (`TilemapRenderPlugin`) interprets the same flags by the same {@link orientationPerm}
- * corner permutation — keep the base perms below byte-identical with the C++ side.
+ * The flags follow Tiled's convention so `.tmj` imports and authored tiles share one path.
+ * The C++ `TilemapRenderPlugin` applies the same corner permutations; keep the base perms
+ * below identical to it.
  */
 
 import {
@@ -17,15 +14,13 @@ import {
 } from '../wasm/constants.generated';
 
 /**
- * The cell encoding, from the C++ declarations that own it — 13 bits of id, max
- * 8191, and three flip bits. Generated, so this is not a second answer, and in
- * the ABI layout hash, so a binary and a bundle built from different values
- * refuse each other rather than decoding each other's cells.
+ * The cell encoding, generated from the C++ declarations. It is in the ABI layout hash, so
+ * a binary and a bundle built from different values refuse each other.
  */
 export { TILE_ID_MASK, TILE_FLIP_H, TILE_FLIP_V, TILE_FLIP_D };
 export const TILE_FLAGS_MASK = TILE_FLIP_H | TILE_FLIP_V | TILE_FLIP_D;
 
-/** The three orientation bits a cell can carry (Tiled H/V/anti-diagonal). */
+/** Tiled's H / V / anti-diagonal flip bits. */
 export interface TileFlags {
     flipH: boolean;
     flipV: boolean;
@@ -47,7 +42,7 @@ export function tileFlagsOf(raw: number): TileFlags {
     };
 }
 
-/** Pack a tile id + flags into a raw cell value. `id` is masked to 13 bits. */
+/** Pack a tile id and flags into a raw cell; `id` is masked. */
 export function encodeTile(id: number, flags: TileFlags = NO_FLAGS): number {
     let raw = id & TILE_ID_MASK;
     if (flags.flipH) raw |= TILE_FLIP_H;
@@ -86,7 +81,6 @@ export function orientationPerm(flags: TileFlags): Perm {
     return p;
 }
 
-// Reverse map: orientation perm → the flags that produce it (built from the 8 combos).
 const PERM_TO_FLAGS = new Map<string, TileFlags>();
 for (let bits = 0; bits < 8; bits++) {
     const flags: TileFlags = {
@@ -101,7 +95,7 @@ function flagsForPerm(p: Perm): TileFlags {
     return PERM_TO_FLAGS.get(p.join(',')) ?? NO_FLAGS;
 }
 
-/** Find the old screen corner first, then the atlas corner it was sampling. */
+// Find the old screen corner first, then the atlas corner it was sampling.
 function transformFlags(screen: Perm, flags: TileFlags): TileFlags {
     return flagsForPerm(compose(orientationPerm(flags), screen));
 }

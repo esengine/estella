@@ -2,14 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    autotile.ts
- * @brief   Terrain autotiling: pick a tile from a `.estileset` terrain set by how a cell
- *          peers with its same-terrain neighbours. Pure (no engine deps) so the painter
- *          and tests share one resolver.
+ * @brief   Terrain autotiling: pick a `.estileset` terrain tile from a cell's neighbours.
  *
- * Two modes (see {@link TerrainMode}): `edge` matches the 4 sides (N/E/S/W → 16 tiles),
- * `corner` is the 8-bit "corners and sides" blob — a corner peering bit only counts when
- * both of its adjacent sides also peer (the classic 47-tile reduction). When no tile has
- * the exact mask, the nearest by Hamming distance is used, so a partial set still paints.
+ * Pure (no engine deps) so the painter and tests share one resolver. `edge` matches the
+ * 4 sides; `corner` is the 47-tile blob, where a corner bit counts only when both adjacent
+ * sides peer. Without an exact mask the nearest by Hamming distance wins, so partial sets paint.
  */
 
 import type { TilesetAsset, TerrainMode } from './tilesetAsset';
@@ -62,11 +59,10 @@ export interface TerrainIndex {
     byMask: Map<number, number>;
 }
 
-/** Built lookup over a tileset's terrains: per-set resolver + reverse tile→set. */
+/** Per-set resolvers plus the reverse tile → set map. */
 export interface TerrainIndices {
-    /** setIndex → its {@link TerrainIndex}. */
     sets: Map<number, TerrainIndex>;
-    /** tile id → the terrain set it belongs to (for reverse-deriving a painted cell's terrain). */
+    /** Tile id → terrain set, to derive a painted cell's terrain. */
     tileTerrain: Map<number, number>;
 }
 
@@ -82,8 +78,7 @@ export function buildTerrainIndices(asset: TilesetAsset, available?: (id: number
         const t = asset.tiles[id].terrain;
         if (!t) continue;
         const mode: TerrainMode = terrains[t.set]?.mode ?? 'edge';
-        // Peering (edge/corner) only — wang sets carry per-corner colors, not a mask, and
-        // resolve through buildWangIndices; skip them (and any tile missing a mask).
+        // Wang sets carry per-corner colors, not a mask; buildWangIndices resolves them.
         if (mode === 'wang' || t.mask === undefined) continue;
         tileTerrain.set(id, t.set);
         let index = sets.get(t.set);
@@ -133,14 +128,12 @@ export function resolveAutotileMatch(index: TerrainIndex, neighbors: readonly bo
 }
 
 // ── Corner (Wang) terrain ────────────────────────────────────────────────────
-// The modern model: a tile carries a COLOR at each of its 4 corners. A cell is resolved
-// from the 4 colors on its corners (a half-cell "corner grid"), so one set blends many
-// terrains. Corner order everywhere is [top-left, top-right, bottom-right, bottom-left].
+// A tile carries a color at each corner, so one set blends many terrains.
+// Corner order everywhere is [top-left, top-right, bottom-right, bottom-left].
 
 /** Pack 4 corner color indices into one lookup key (8 bits each; up to 255 colors). */
 export function packCorners(tl: number, tr: number, br: number, bl: number): number {
-    // The low 3 bytes stay in int32 range; ADD the top byte (a plain multiply) so the OR's
-    // int32 coercion can't wrap the key negative.
+    // Add the top byte instead of OR-ing it, so int32 coercion cannot make the key negative.
     return ((tl & 0xff) | ((tr & 0xff) << 8) | ((br & 0xff) << 16)) + ((bl & 0xff) * 0x1000000);
 }
 
@@ -149,7 +142,7 @@ export interface WangIndex {
     byKey: Map<number, number>;
 }
 
-/** Built lookup over a tileset's wang terrains: per-set resolver + reverse tile→set. */
+/** Per-set wang resolvers plus the reverse tile → set map. */
 export interface WangIndices {
     sets: Map<number, WangIndex>;
     tileTerrain: Map<number, number>;
@@ -185,9 +178,8 @@ function cornerDist(a: number, b: number): number {
 }
 
 /**
- * Pick the tile whose 4 corner colors match `corners` ([TL, TR, BR, BL]); when no tile has
- * the exact combination, the nearest by corner-mismatch count is used, so a partial wang
- * set still paints. Returns 0 if the set is empty.
+ * Pick the tile whose corner colors match `corners`, else the one with the fewest
+ * mismatched corners, so a partial wang set still paints. Returns 0 if the set is empty.
  */
 export function resolveWang(index: WangIndex, corners: readonly number[]): number {
     return resolveWangMatch(index, corners).tileId;

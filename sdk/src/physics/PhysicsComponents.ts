@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PhysicsComponents.ts
- * @brief   Physics component definitions for TypeScript SDK
+ * @brief   2D rigid body, collider, one-way platform and joint components.
  */
 
 import type { Entity, Vec2 } from '../types';
@@ -10,9 +10,7 @@ import type { AnyComponentDef, ComponentData } from '../ecs/component';
 import { defineBuiltin, defineComponent } from '../ecs/component';
 import type { World } from '../ecs/world';
 
-// Box2D collision filtering: a body's own layers (category) and the layers it
-// collides with (mask), as named bitmasks. Bit labels come from the project's
-// collision-layer settings (the `collisionLayers` source) — see the editor.
+// Bit labels come from the project's collision-layer settings.
 const COLLISION_FILTER_META = {
     categoryBits: { bitmask: { bits: 16, source: 'collisionLayers' }, advanced: true },
     maskBits: { bitmask: { bits: 16, source: 'collisionLayers' }, advanced: true },
@@ -108,8 +106,7 @@ export interface ChainCollider2DData {
 // Body Type Enum
 // =============================================================================
 
-// Single-sourced from the C++ BodyType ES_ENUM via the generated module — the
-// hand-restated `as const` copy this replaced could drift from C++.
+// Generated from the C++ BodyType enum.
 export { BodyType } from '../wasm/wasm.generated';
 
 // =============================================================================
@@ -126,7 +123,6 @@ export const RigidBody2D = defineBuiltin<RigidBody2DData>('RigidBody2D', {
     enabled: true
 }, {
     fields: {
-        // bodyType's dropdown is generated from the C++ BodyType enum.
         linearDamping: { min: 0, advanced: true },
         angularDamping: { min: 0, advanced: true },
         fixedRotation: { advanced: true },
@@ -221,10 +217,8 @@ export const ChainCollider2D = defineComponent<ChainCollider2DData>('ChainCollid
 // =============================================================================
 
 /**
- * The collider's data, or null when the component is absent **or disabled** — a
- * disabled collider is equivalent to an absent one (no Box2D shape, nothing to
- * cast against, no debug outline), and every consumer reads it through here so
- * those answers agree. Data predating the field has no `enabled`, and stays solid.
+ * Null when absent or disabled: a disabled collider is treated as absent everywhere, so every
+ * consumer reads through here. Data without an `enabled` field counts as enabled.
  */
 export function activeCollider<C extends AnyComponentDef>(
     world: World, entity: Entity, collider: C,
@@ -239,17 +233,14 @@ export function activeCollider<C extends AnyComponentDef>(
 // =============================================================================
 
 export interface OneWayPlatform2DData {
-    // Contacts survive only on this solid side; {0,1} is solid-top, pass-through below.
-    // World/physics coordinates by default, body coordinates when localSpace is true.
+    /** The solid side; {0,1} is solid on top. World space unless `localSpace`. */
     normal: Vec2;
-    /** Rotate the normal with the physics body, including its parent's world rotation. */
+    /** Rotate the normal with the body, including its parent's world rotation. */
     localSpace?: boolean;
     enabled: boolean;
 }
 
-// A collider modifier: put it on an entity that also has a RigidBody2D + a collider.
-// Consumed by PhysicsSystem, which enables Box2D pre-solve events on the entity's
-// shapes and feeds the normal to the one-way pre-solve callback.
+// Needs a RigidBody2D and a collider on the same entity.
 export const OneWayPlatform2D = defineComponent<OneWayPlatform2DData>('OneWayPlatform2D', {
     normal: { x: 0, y: 1 },
     localSpace: false,
@@ -260,9 +251,8 @@ export const OneWayPlatform2D = defineComponent<OneWayPlatform2DData>('OneWayPla
 // Joint Components
 // =============================================================================
 
-// The joint's OWN entity is body B; `connectedEntity` is body A. So an axis or a
-// limit "from A" is measured from the body the joint points at, and two zero
-// anchors pin both centres to one point rather than keeping their offset.
+// The joint's own entity is body B and `connectedEntity` is body A, so limits are measured from A,
+// and two zero anchors pin both centres together.
 const JOINT_ANCHORS = {
     anchorA: { tooltip: 'Where the joint attaches on the connected body, in that body\'s frame (pixels).' },
     anchorB: { tooltip: 'Where it attaches on this entity, in its own frame (pixels).' },
@@ -452,13 +442,13 @@ export const WheelJoint2D = defineComponent<WheelJoint2DData>('WheelJoint2D', {
 
 export interface MotorJoint2DData {
     connectedEntity: number;
-    // Target relative linear velocity (world units/s) and the max force to reach it.
+    /** World units/s, relative. */
     linearVelocity: Vec2;
     maxVelocityForce: number;
-    // Target relative angular velocity (rad/s) and the max torque to reach it.
+    /** Rad/s, relative. */
     angularVelocity: number;
     maxVelocityTorque: number;
-    // Optional spring position control (0 hertz = velocity-only motor).
+    /** 0 makes a velocity-only motor. */
     linearHertz: number;
     linearDampingRatio: number;
     maxSpringForce: number;

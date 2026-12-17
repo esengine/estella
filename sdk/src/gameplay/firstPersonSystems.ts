@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    firstPersonSystems.ts
- * @brief   What a first-person player does each frame: look, ask for a walk, change height, and keep the view model's camera over the world's.
+ * @brief   Per-frame first-person systems: look, move, crouch, and the view model camera.
  */
 import type { App } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -29,29 +29,25 @@ import {
 const WALK_KEYS = { arrowKeys: true };
 
 const wantsCrouch = (input: InputState): boolean => input.isKeyDown('ControlLeft') || input.isKeyDown('KeyC');
-/** Up (Space) less down (the crouch keys), for a swimmer: 1, 0 or -1. */
+/** A swimmer's rise: Space up, the crouch keys down. */
 const upDown = (input: InputState): number => (input.isKeyDown('Space') ? 1 : 0) - (wantsCrouch(input) ? 1 : 0);
 
 export { standingOn };
 
-/** Where a swimmer pushes: the stick along where it looks (`yaw`, `pitch` in degrees), in all three axes. */
+/** The stick turned to where the swimmer looks (`yaw`, `pitch` in degrees), in three axes. */
 export function swimWay(stick: { x: number; y: number }, yaw: number, pitch: number): { x: number; y: number; z: number } {
     const forward = walkDirection({ x: 0, y: 1 }, yaw), right = walkDirection({ x: 1, y: 0 }, yaw);
     const p = pitch * Math.PI / 180, flat = Math.cos(p);
     return { x: forward.x * stick.y * flat + right.x * stick.x, y: stick.y * Math.sin(p), z: forward.z * stick.y * flat + right.z * stick.x };
 }
 
-/**
- * How a swimmer wants to move: along where it looks for the stick, up or down for `rise` (1, 0, -1), and with neither floating up toward the
- * surface it is `under` (world units below it).
- */
+/** `rise` is 1, 0 or -1; `under` is world units below the surface, which it floats up toward when idle. */
 export function swimVelocity(stick: { x: number; y: number }, yaw: number, pitch: number, rise: number, under: number, speed: number): { x: number; y: number; z: number } {
     return swimTarget(swimWay(stick, yaw, pitch), rise, under, speed);
 }
 
 const Y_UP = [0, 1, 0] as const;
 
-/** A first-person player's movement tuning, from its fields. */
 function tuningOf(data: FirstPersonControllerData): MoveTuning {
     return {
         acceleration: data.acceleration, deceleration: data.deceleration, airControl: data.airControl, jumpSpeed: data.jumpSpeed,
@@ -60,7 +56,6 @@ function tuningOf(data: FirstPersonControllerData): MoveTuning {
     };
 }
 
-/** The camera a controller looks through: the one it names, or the first child that carries one. */
 function cameraOf(world: World, entity: Entity, data: FirstPersonControllerData): Entity | null {
     if (data.camera > 0 && world.valid(data.camera) && world.has(data.camera, Camera)) return data.camera;
     if (!world.has(entity, Children)) return null;
@@ -68,7 +63,7 @@ function cameraOf(world: World, entity: Entity, data: FirstPersonControllerData)
     return null;
 }
 
-/** Fingers dragging to look: the ones that began far enough across the screen, and where each was last seen. */
+/** Tracks fingers that began far enough across the screen to look, and where each was last seen. */
 export class TouchLook {
     // The same id may have both an old release and a new press this frame.
     private readonly last_ = new WeakMap<TouchPoint, { x: number; y: number } | null>();
@@ -78,7 +73,7 @@ export class TouchLook {
         for (const point of touchReleases(input)) this.last_.set(point, null);
     }
 
-    /** How far the looking fingers moved since the last call. */
+    /** Movement of the looking fingers since the last call. */
     delta(input: InputState, from: number): { x: number; y: number } {
         let dx = 0, dy = 0;
         // A host can deliver the last movement only on lift, or fit a whole
@@ -104,7 +99,7 @@ export class TouchLook {
     }
 }
 
-/** Once a frame: where the player is looking, and the body and the camera turned to match. */
+/** Updates yaw and pitch, turns the body and the camera, and eases the eye height. */
 export function look(world: World, input: InputState, dt: number, touch: TouchLook): void {
     const blocked = isControllerInputBlocked(input);
     if (blocked) touch.reset(input);
@@ -126,7 +121,6 @@ export function look(world: World, input: InputState, dt: number, touch: TouchLo
         }
         const next = lookAfter(data.yaw, data.pitch, dx, dy, 1, data.pitchMin, data.pitchMax);
 
-        // The eye settles toward the height of the stance it is in, a little a frame rather than all at once.
         const target = data.crouching ? data.crouchEyeHeight : data.eyeHeight;
         let eye = data.eye < 0 ? target : data.eye;
         const step = data.eyeSpeed * dt;
@@ -134,7 +128,7 @@ export function look(world: World, input: InputState, dt: number, touch: TouchLo
 
         world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.yaw = next.yaw; c.pitch = next.pitch; c.eye = eye; });
         const body = world.get(entity, Transform) as TransformData;
-        // On a planet the body stands along the planet's up, and the yaw turns it about that.
+        // On a planet the body stands along the planet's up and yaws about it.
         const at = body.worldPosition;
         const turn = q.mul(standingOn(gravityAt(world, at.x, at.y, at.z)?.up ?? null), yawRotation(next.yaw));
         body.rotation.x = turn.x; body.rotation.y = turn.y; body.rotation.z = turn.z; body.rotation.w = turn.w;
@@ -151,7 +145,7 @@ export function look(world: World, input: InputState, dt: number, touch: TouchLo
     }
 }
 
-/** Before the physics step: what the player asks of the character, and the height it asks to be. */
+/** Runs before the physics step: sets the character's velocity and handles crouch rebuilds. */
 export function move(world: World, input: InputState, queries: Physics3DQueries | null, dt: number, gravity = 0): void {
     const blocked = isControllerInputBlocked(input);
     for (const entity of world.getEntitiesWithComponents([FirstPersonController, CharacterController3D])) {
@@ -160,7 +154,7 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         const character = world.get(entity, CharacterController3D) as CharacterController3DData;
         const standHalf = data.standHalfHeight > 0 ? data.standHalfHeight : character.halfHeight;
 
-        // A capsule being made again: it was let go on the last step, and is made at its new height on this one.
+        // The capsule was disabled last step; re-enabling it rebuilds it at the new height.
         if (data.rebuild === 1) {
             world.update(entity, CharacterController3D, (c: CharacterController3DData) => { c.enabled = true; });
             world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.rebuild = 0; });
@@ -168,8 +162,7 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         }
 
         const body = world.get(entity, Transform) as TransformData;
-        // What it wants, where it is, how it moves: the movement mechanism (movement.ts) decides the rest. On a planet up is the planet's, and the
-        // push, the dive and the headroom are all in the frame that stands on it.
+        // On a planet, the push, the dive and the headroom are all in the frame standing on the planet's up.
         const centre = body.worldPosition;
         const field = gravityAt(world, centre.x, centre.y, centre.z);
         const up = field?.up ?? Y_UP;
@@ -189,18 +182,18 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         const tuning = tuningOf(data);
         const swimming = moveModeOf(memory, env, tuning) === 'swim';
 
-        // Swimming, the crouch keys dive: no crouch in the water.
+        // In water the crouch keys dive instead.
         if (!swimming) {
             const roomToStand = (): boolean => {
                 if (!queries) return true;
-                // From the top of the crouched capsule, up as far as standing would take it, and a little more.
+                // From the crouched capsule's top, up as far as standing would reach plus a margin.
                 const lift = data.crouchHalfHeight + character.radius, reach = (standHalf - data.crouchHalfHeight) + 2;
                 const top = { x: centre.x + up[0] * lift, y: centre.y + up[1] * lift, z: centre.z + up[2] * lift };
                 return queries.raycast(top, { x: up[0] * reach, y: up[1] * reach, z: up[2] * reach }) === null;
             };
             const crouching = blocked ? data.crouching : crouchAfter(data.crouching, wantsCrouch(input), data.crouching ? roomToStand() : true);
             if (crouching !== data.crouching) {
-                // Feet stay where they are: the centre moves by the change in half height, and the character is made again at the new height.
+                // Keep the feet in place: shift the centre by the half-height change and rebuild the capsule.
                 const half = crouching ? data.crouchHalfHeight : standHalf;
                 const shift = half - character.halfHeight;
                 world.update(entity, CharacterController3D, (c: CharacterController3DData) => { c.halfHeight = half; c.enabled = false; });
@@ -235,10 +228,7 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
     }
 }
 
-/**
- * Keeps the view model's camera over the player's: one under each camera that carries a `FirstPersonViewModel`, with the field of view, near plane and layer it asks for, and the
- * player's camera told not to draw that layer.
- */
+/** Keeps a child view model camera under each camera carrying `FirstPersonViewModel`. Returns the uninstaller. */
 export function installViewModels(app: App): () => void {
     const world = app.world;
     const cameras = new Map<Entity, Entity>();
@@ -260,7 +250,6 @@ export function installViewModels(app: App): () => void {
                 world.insert(child, Camera, {});
                 cameras.set(entity, child);
             }
-            // The world's camera does not draw what is held; the held thing's camera draws nothing else.
             const without = (parent.cullingMask & ~mask) >>> 0;
             if (parent.cullingMask !== without) world.update(entity, Camera, (c: { cullingMask: number }) => { c.cullingMask = without; });
             const own = world.get(child, Camera) as { projectionType: number; fov: number; nearPlane: number; farPlane: number; priority: number; cullingMask: number; clearFlags: number; isActive: boolean };

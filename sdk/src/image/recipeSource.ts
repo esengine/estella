@@ -4,10 +4,9 @@
  * @file    recipeSource.ts
  * @brief   What an `.esimage` shipped as a texture says: a picture, or one of the surface maps of another picture.
  *
- * @details A picture with a `material` is a surface as well as a colour: a normal map and a roughness-and-metal map are drawn from
- *          the same layers. A map is a texture of its own (it has its own import settings: data, not colour), so it is a file of
- *          its own: `{ "mapOf": "assets/wall.esimage", "map": "normal" }`. Nothing is drawn twice in the source, and a wall whose
- *          layers change changes its maps with it.
+ * @details A picture with a `material` also yields a normal map and a roughness-and-metal map. Each map has its own import
+ *          settings (data, not colour), so it is a file of its own, `{ "mapOf": "assets/wall.esimage", "map": "normal" }`,
+ *          drawn from the picture's layers so it changes with them.
  */
 import { validateImageSource, type ImageLayer, type ImageSource } from './imageSource';
 

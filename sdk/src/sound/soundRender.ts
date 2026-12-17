@@ -3,15 +3,8 @@
 /**
  * @file  soundRender.ts — a sound source worked out into samples, and the samples as a `.wav`.
  *
- *        Every layer is rendered on its own, placed in time, and summed; then what the source says of the whole (a
- *        filter, an echo, a place, a level) is applied to the sum. Nothing depends on the machine: no random number is
- *        drawn that is not seeded, and the arithmetic is plain doubles.
- *
- *        What makes a made sound pass for a real one is mostly here, and it is not more kinds of wave. A bang is several
- *        bands of noise that die at different rates, the high ones first, behind a spike a fifth of a millisecond wide;
- *        a breaking thing is hundreds of small rings scattered in time and pitch; a place is a wash whose top dies before
- *        its bottom, after a handful of distinct first echoes. A layer of noise through one filter with one decay has
- *        none of that and is heard at once as a machine.
+ *        Each layer is rendered alone, placed in time and summed; the whole-sound filter, echo, reverb and level apply
+ *        to the sum. Output is machine-independent: every random number is seeded and the arithmetic is plain doubles.
  */
 import { fft } from './fft';
 import type { SoundCurve, SoundFilter, SoundLayer, SoundSource } from './soundSource';
@@ -19,14 +12,13 @@ import { mulberry32, scrambleSeed } from '../math/hash';
 
 export interface RenderedSound {
     rate: number;
-    /** One for a sound with nothing off-centre, two otherwise: left, right. */
+    /** Mono when nothing is off-centre, else left and right. */
     channels: Float32Array[];
     seconds: number;
     /** The loudest moment, 0..1, after everything. */
     peak: number;
-    /** The level over the whole, as the square root of the mean square. */
     rms: number;
-    /** Where each layer sounds and how loud it is on its own, before the sum. */
+    /** Each layer's time span and its own peak, before the sum. */
     layers: { id?: string; source: string; from: number; to: number; peak: number; strikes?: number }[];
     notes: string[];
 }
@@ -96,8 +88,7 @@ class Biquad {
 
     run(x: number): number {
         const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
-        // Plain assignments: this runs once a sample for every filter of every note, and a list built to be taken apart again
-        // was a quarter of the time a piece of music took to make.
+        // Plain assignments, no destructuring: this runs once a sample for every filter of every note.
         this.x2 = this.x1; this.x1 = x; this.y2 = this.y1; this.y1 = y;
         return y;
     }
@@ -105,7 +96,7 @@ class Biquad {
 
 const rmsOf = (a: Float32Array): number => { let s = 0; for (const v of a) s += v * v; return Math.sqrt(s / Math.max(1, a.length)); };
 
-/** @p count samples of a noise layer's own sound, before its loudness is shaped: its colour, and its band at the level of the whole. */
+/** A noise layer's coloured, band-limited samples, before its loudness is shaped. */
 function noiseBody(layer: SoundLayer, count: number, rate: number, seed: number, pitch: number): Float32Array {
     const random = noiseOf(seed);
     const out = new Float32Array(count);
@@ -124,8 +115,7 @@ function noiseBody(layer: SoundLayer, count: number, rate: number, seed: number,
         } else out[n] = white;
     }
     if (layer.band) {
-        // Cut to the band, then brought back up: what is left of noise after two filters is faint, and a band that
-        // had to be turned up by guess would never balance against the others.
+        // Brought back to full noise level after the cut, so bands balance without guessed gains.
         const [high, low] = [new Biquad('highpass', 0.7, rate), new Biquad('lowpass', 0.7, rate)];
         high.tune(layer.band[0] * pitch);
         low.tune(layer.band[1] * pitch);
@@ -138,10 +128,9 @@ function noiseBody(layer: SoundLayer, count: number, rate: number, seed: number,
     return out;
 }
 
-/** A recording a layer plays: its samples and the rate they were made at. */
 export interface SoundRecording { rate: number; channels: readonly Float32Array[] }
 
-/** @p count samples of a recording, its two sides as one, played at @p speed from @p from seconds in. Past its end is silence. */
+/** A recording mixed to mono, played at @p speed from @p from seconds; silence past its end. */
 function recordingBody(recording: SoundRecording, count: number, rate: number, speed: number, from: number): Float32Array {
     const out = new Float32Array(count);
     const [l, r] = [recording.channels[0]!, recording.channels[1] ?? recording.channels[0]!];
@@ -162,21 +151,18 @@ function strike(layer: SoundLayer, seconds: number, rate: number, pitch: number,
     const count = Math.max(1, Math.round(seconds * rate));
     const out = new Float32Array(count);
     const kind = layer.source;
-    // The fades that only stop a click are never most of a short layer: a strike two milliseconds long keeps its front.
+    // Default click-stop fades are capped by the layer length, so a 2 ms strike keeps its front.
     const [attack, release] = [layer.attack ?? (kind === 'impulse' ? 0 : Math.min(0.002, seconds * 0.1)), layer.release ?? Math.min(0.01, seconds * 0.25)];
     const drive = layer.drive ?? 0;
     const push = 1 + drive * 14;
     const pushed = Math.tanh(push);
-    // What is made ahead of the loop: a noise, or a recording played at its speed.
     const noise = kind === 'noise' ? noiseBody(layer, count, rate, seed, pitch)
         : kind === 'sample' ? recordingBody(recording!, count, rate, (layer.speed ?? 1) * pitch, layer.from ?? 0) : null;
-    // A spike: up in one sample and down over its width, as the air does in front of a bang.
+    // Up in one sample and down over its width, like the pressure front of a bang.
     const spike = kind === 'impulse' ? (layer.width ?? 0.0002) * rate : 0;
 
-    // This loop is all the time a piece of music takes to make: a note is one pass of it for each layer of its instrument. So what
-    // does not change from one sample to the next is worked out before it. A pitch, a loudness or a corner written as one number
-    // is one number; a decay is a product kept up sample by sample, and a ringing mode a point carried round a circle, where each
-    // was an exponential and a sine asked for again every sample.
+    // The loop below is nearly all of a music render, so constants are hoisted out of it: a decay is a running
+    // product and a ringing mode a rotating point, not an exp() and sin() per sample.
     const freq = layer.freq, gain = layer.gain;
     const freqMoves = typeof freq === 'object', gainMoves = typeof gain === 'object';
     const hzStill = (freqMoves ? 440 : freq ?? 440) * pitch;
@@ -201,13 +187,13 @@ function strike(layer: SoundLayer, seconds: number, rate: number, pitch: number,
         moving.push(moves);
     }
 
-    // exp(-t / decay) at this sample, and what takes it to the next.
+    // exp(-t / decay) at this sample, and its per-sample factor.
     const decays = !!layer.decay;
     const fastBy = decays ? Math.exp(-1 / (layer.decay! * rate)) : 1;
     const slowBy = decays && tail ? Math.exp(-1 / (tail.decay * rate)) : 1;
     let fast = 1, slow = 1;
 
-    // A mode: how loud it is now, the point on the circle its sine is read from, and the turn and the fading a sample makes.
+    // Per mode: current loudness, its point on the circle, and the per-sample rotation and fade.
     let modes = 0;
     let modeLoud: Float64Array | null = null, modeFade: Float64Array | null = null;
     let modeCos: Float64Array | null = null, modeSin: Float64Array | null = null, turnCos: Float64Array | null = null, turnSin: Float64Array | null = null;
@@ -288,7 +274,7 @@ function strike(layer: SoundLayer, seconds: number, rate: number, pitch: number,
     return out;
 }
 
-/** @p a and @p b laid over one another at every offset: what a sound becomes in a place whose answer to a click is @p b. */
+/** FFT convolution: @p a heard in a place whose impulse response is @p b. */
 export function convolve(a: Float32Array, b: Float32Array, keep: number): Float32Array {
     let size = 1;
     while (size < a.length + b.length) size <<= 1;
@@ -297,7 +283,7 @@ export function convolve(a: Float32Array, b: Float32Array, keep: number): Float3
     fft(ar, ai); fft(br, bi);
     for (let k = 0; k < size; k++) {
         const [re, im] = [ar[k]! * br[k]! - ai[k]! * bi[k]!, ar[k]! * bi[k]! + ai[k]! * br[k]!];
-        // Back the same way: the transform of the conjugate, conjugated and shared out.
+        // Inverse FFT via the forward transform of the conjugate.
         ar[k] = re; ai[k] = -im;
     }
     fft(ar, ai);
@@ -307,9 +293,8 @@ export function convolve(a: Float32Array, b: Float32Array, keep: number): Float3
 }
 
 /**
- * What a place answers to one click, for one ear. A room: noise in three bands that each die at their own rate, the
- * top in half the time of the bottom, coming up over a hundredth of a second, with thirty-odd distinct first echoes
- * ahead of it. Open ground: a few slaps off far walls, each duller than the last, and a long faint tail.
+ * A place's impulse response for one ear. Room: three noise bands, the top dying fastest, after 34 first echoes.
+ * Open: a few slaps off far walls, each duller than the last, and a long faint tail.
  */
 export function placeResponse(rate: number, size: number, kind: 'room' | 'open', side: number): Float32Array {
     const random = noiseOf(kind === 'room' ? 6923 + side * 977 : 32324 + side * 977);
@@ -373,7 +358,7 @@ export function placeResponse(rate: number, size: number, kind: 'room' | 'open',
         const tailLevel = Math.sqrt(tailSquares) || 1;
         for (let n = 0; n < count; n++) out[n]! += tail[n]! * ((0.5 * slaps) / tailLevel);
     }
-    // Let down at its end, and of one energy whatever its size: `mix` then means the same in a closet and a hall.
+    // Faded at its end and normalized to unit energy, so `mix` means the same in a closet and a hall.
     const fade = Math.floor(count * 0.08);
     for (let n = 0; n < fade; n++) out[count - 1 - n]! *= n / fade;
     const energy = rmsOf(out) * Math.sqrt(count) || 1;
@@ -383,7 +368,7 @@ export function placeResponse(rate: number, size: number, kind: 'room' | 'open',
 
 interface Strike { at: number; pitch: number; loud: number; pan: number; seed: number }
 
-/** When a layer is struck, and how: once, again by `repeat`, or many times at random by `scatter`. */
+/** A layer's strikes: once, by `repeat`, or at random by `scatter`. */
 function strikesOf(layer: SoundLayer, start: number, seed: number): Strike[] {
     const pan = layer.pan ?? 0;
     if (layer.scatter) {
@@ -396,7 +381,7 @@ function strikesOf(layer: SoundLayer, start: number, seed: number): Strike[] {
             const when = Math.pow(unit(), c.early ?? 1);
             return {
                 at: start + c.over * when,
-                // Between two pitches by ratio, so there are as many strikes in each octave of the range.
+                // By ratio, so each octave of the range gets as many strikes.
                 pitch: p0 * Math.pow(p1 / p0, unit()),
                 loud: (g0 + (g1 - g0) * unit()) * (1 - (c.fade ?? 0) * when),
                 pan: Math.max(-1, Math.min(1, pan + (c.pan ?? 0) * random())),
@@ -417,19 +402,16 @@ function strikesOf(layer: SoundLayer, start: number, seed: number): Strike[] {
     return out;
 }
 
-/** Where and how an event is struck: what a group hands down to the layers in it. */
+/** What a group hands down to its layers. */
 interface Placement { offset: number; pitch: number; loud: number; pan: number; seed: number }
 
-/** How a variant of a layer strays from the layer as written. */
+/** How a variant's layer differs from the written one. */
 interface Stray { pitch: number; loud: number; decay: number; late: number; seed: number }
 
 /**
- * The samples a validated source makes. @p variant 0 is the sound as written; another is the same sound a little
- * unlike it, as a second shot from the same gun is: other noise, and each layer's pitch, loudness, decay and timing
- * off by up to the source's `vary`.
- *
- * @p at is for a sound played as a note: `pitch` times its written pitch, with `seed` for other noise, and `raw`
- * leaving its level as the layers sum to, so that many notes keep their balance against one another.
+ * Renders a validated source. @p variant 0 is as written; others get other noise and each layer's pitch, loudness,
+ * decay and timing off by up to `vary`. @p at plays it as a note: `pitch` multiplies the written pitch, `seed` gives
+ * other noise, and `raw` skips normalizing so many notes keep their balance.
  */
 export function renderSound(source: SoundSource, variant = 0, at: { pitch?: number; seed?: number; raw?: boolean; given?: Readonly<Record<string, SoundRecording>> } = {}): RenderedSound {
     const rate = source.rate ?? 44100;
@@ -456,10 +438,9 @@ export function renderSound(source: SoundSource, variant = 0, at: { pitch?: numb
         return s;
     };
 
-    /** One layer, or a group of them, struck where @p place says. Answers how loud it was and when it ended. */
+    /** Plays a layer or group at @p place; returns its peak and end time. */
     const play = (layer: SoundLayer, index: number, where: string, place: Placement, top: boolean): { peak: number; last: number; heard: number; strikes: number } => {
         const stray = strayOf(layer);
-        // A layer that comes after the start of its event comes a little sooner or later in another variant.
         const start = place.offset + (layer.start ?? 0) * stray.late;
         const seed = (layer.seed ?? index + 1) + place.seed + stray.seed;
         if (layer.source === 'group') {
@@ -482,7 +463,6 @@ export function renderSound(source: SoundSource, variant = 0, at: { pitch?: numb
         const space = total / rate - start;
         const recording = layer.source === 'sample' ? at.given?.[layer.file!] ?? null : null;
         if (layer.source === 'sample' && !recording) throw new Error(`${where}: the recording ${layer.file} was not found`);
-        // A recording lasts as long as it lasts, at the speed it is played.
         const whole = recording ? Math.max(0.001, (recording.channels[0]!.length / recording.rate - (layer.from ?? 0)) / ((layer.speed ?? 1) * place.pitch * stray.pitch)) : space;
         const seconds = Math.min(layer.length ?? whole, space);
         if (!(seconds > 0)) {
@@ -491,7 +471,6 @@ export function renderSound(source: SoundSource, variant = 0, at: { pitch?: numb
         }
         if (top && layer.length !== undefined && layer.length > space + 1e-6 && !layer.repeat && !layer.scatter) notes.push(`${where} is cut short: it runs ${layer.length} s from ${Math.round(start * 1000) / 1000} s in a sound of ${source.duration} s`);
         const wide = layer.source === 'noise' ? layer.wide ?? 0 : 0;
-        // The variant's own layer: the same in everything but how long it rings.
         const made = stray.decay !== 1 && layer.decay
             ? { ...layer, decay: layer.decay * stray.decay, ...(layer.tail ? { tail: { ...layer.tail, decay: layer.tail.decay * stray.decay } } : {}) }
             : layer;
@@ -505,11 +484,10 @@ export function renderSound(source: SoundSource, variant = 0, at: { pitch?: numb
             const length = Math.min(seconds, (total - from) / rate);
             const pitch = s.pitch * place.pitch * stray.pitch;
             const loud = s.loud * place.loud * stray.loud;
-            // Each striking has its own noise, as no two footsteps are the same grit.
             const hit = strike(made, length, rate, pitch, s.seed, recording);
-            // The other ear's noise is another noise, by as much as the layer is wide.
+            // The right ear mixes in independent noise by `wide`.
             const other = wide > 0 ? strike(made, length, rate, pitch, s.seed + 50021) : null;
-            // Equal power: a sound sent to one side is as loud as one in the middle.
+            // Equal-power pan.
             const pan = Math.max(-1, Math.min(1, s.pan + place.pan));
             const [gl, gr] = [Math.cos(((pan + 1) * Math.PI) / 4), Math.sin(((pan + 1) * Math.PI) / 4)];
             for (let n = 0; n < hit.length && from + n < total; n++) {
@@ -555,7 +533,7 @@ export function renderSound(source: SoundSource, variant = 0, at: { pitch?: numb
             }
         }
         if (source.reverb) {
-            // The two ears are answered a little differently, which is what makes a place wide.
+            // A different response per ear is what makes the place sound wide.
             const wet = convolve(channel, placeResponse(rate, source.reverb.size ?? 0.5, source.reverb.kind ?? 'room', c), total);
             const mix = source.reverb.mix ?? 0.25;
             for (let n = 0; n < total; n++) channel[n] = channel[n]! + wet[n]! * mix * 3;
@@ -570,7 +548,7 @@ export function renderSound(source: SoundSource, variant = 0, at: { pitch?: numb
                 kept[n] = kept[n]! * w + channel[count + n]! * (1 - w);
             }
         } else {
-            // A sound that stops on a sample that is not nothing clicks: the last three milliseconds are let down.
+            // Fade the last 3 ms so a non-zero final sample does not click.
             const tail = Math.min(count, Math.round(0.003 * rate));
             for (let n = 0; n < tail; n++) kept[count - 1 - n]! *= n / tail;
         }
@@ -581,7 +559,7 @@ export function renderSound(source: SoundSource, variant = 0, at: { pitch?: numb
     for (const channel of out) for (const v of channel) if (Math.abs(v) > peak) peak = Math.abs(v);
     const target = source.gain ?? 0.9;
     if (at.raw) {
-        // Left as it sums: whoever plays it as a note sets the level of the whole.
+        // Left as summed: the caller playing it as a note sets the level.
     } else if (source.normalize !== false) {
         if (peak > 1e-6) for (const channel of out) for (let n = 0; n < count; n++) channel[n]! *= target / peak;
         else notes.push('the sound is silent: nothing in it reaches a level that can be heard');
@@ -600,7 +578,7 @@ export function renderSound(source: SoundSource, variant = 0, at: { pitch?: numb
     return { rate, channels: out, seconds: count / rate, peak, rms: Math.sqrt(squares / (count * out.length)), layers: reports, notes };
 }
 
-/** The samples as a 16-bit PCM `.wav`, which every platform the engine runs on plays. */
+/** 16-bit PCM, which every platform the engine runs on plays. */
 export function encodeWav(sound: { rate: number; channels: readonly Float32Array[] }): Uint8Array {
     const [channels, frames] = [sound.channels.length, sound.channels[0]!.length];
     const bytes = new Uint8Array(44 + frames * channels * 2);
@@ -619,12 +597,11 @@ export function encodeWav(sound: { rate: number; channels: readonly Float32Array
     return bytes;
 }
 
-/** Every variant a source asks for, the first being the sound as written. */
 export function renderSoundVariants(source: SoundSource, given: Readonly<Record<string, SoundRecording>> = {}): RenderedSound[] {
     return Array.from({ length: source.variants ?? 1 }, (_, k) => renderSound(source, k, { given }));
 }
 
-/** A recording as this file's sounds are held, so it can be drawn and measured as they are. */
+/** Wraps a recording as a RenderedSound, so it is drawn and measured like rendered ones. */
 export function soundFromSamples(rate: number, channels: readonly Float32Array[]): RenderedSound {
     const kept = channels.slice(0, 2).map((c) => Float32Array.from(c));
     let [peak, squares] = [0, 0];
@@ -633,7 +610,7 @@ export function soundFromSamples(rate: number, channels: readonly Float32Array[]
     return { rate, channels: kept, seconds: frames / rate, peak, rms: Math.sqrt(squares / Math.max(1, frames * kept.length)), layers: [], notes: [] };
 }
 
-/** A `.wav` read: PCM of 8, 16, 24 or 32 bits, or 32-bit floats. Throws on anything else, saying what it found. */
+/** Reads 8/16/24/32-bit PCM or 32-bit float; throws on anything else, naming what it found. */
 export function readWav(bytes: Uint8Array): { rate: number; channels: Float32Array[] } {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const tag = (at: number): string => String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
@@ -647,7 +624,7 @@ export function readWav(bytes: Uint8Array): { rate: number; channels: Float32Arr
             channels = view.getUint16(at + 10, true);
             rate = view.getUint32(at + 12, true);
             bits = view.getUint16(at + 22, true);
-            // An extensible header says its real format further in.
+            // WAVE_FORMAT_EXTENSIBLE keeps the real format further in.
             if (format === 0xfffe && size >= 26) format = view.getUint16(at + 32, true);
         } else if (tag(at) === 'data') data = { at: at + 8, size: Math.min(size, bytes.length - at - 8) };
         at += 8 + size + (size & 1);

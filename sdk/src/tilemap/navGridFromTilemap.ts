@@ -4,11 +4,7 @@
  * @file    navGridFromTilemap.ts
  * @brief   Build a NavGrid from tilemap walkability.
  *
- * Lives with tilemap rather than with nav: it READS tilemap data, and nav is in
- * every package while tilemap is not. The core builder takes a raw `getTile(x,y)`
- * reader so it stays wasm-free and unit-testable; the wrapper reads a live layer
- * through TilemapAPI. Cells are raw u16 (`tileId | flipBits`), split by the mask the
- * C++ header owns — a wider one here reads every cell as a different tile.
+ * Lives with tilemap because nav ships in every package and tilemap does not.
  */
 
 import type { Entity, Vec2 } from '../types';
@@ -20,21 +16,17 @@ import { TILE_ID_MASK } from './tileBits';
 export interface BuildNavGridOptions {
     width: number;
     height: number;
-    /** World pixels per cell. */
+    /** World units per cell. */
     cellSize: number;
     /** World position of cell (0,0)'s center. */
     origin?: Vec2;
-    /** Exact set of tile ids that block movement. Ignored if `isBlocked` is given. */
+    /** Tile ids that block movement. Ignored if `isBlocked` is given. */
     blockedTileIds?: Iterable<number>;
-    /**
-     * Custom blocking predicate over the tile id (0 = empty). Overrides
-     * `blockedTileIds`. Default: with `blockedTileIds` set, only those block;
-     * otherwise any non-empty tile blocks (treats the layer as an obstacle map).
-     */
+    /** Blocking predicate over the tile id (0 = empty). Without either option, any tile blocks. */
     isBlocked?: (tileId: number) => boolean;
 }
 
-/** Build a NavGrid from a raw tile reader. `getTile(x,y)` returns a raw u16 cell. */
+/** Build a NavGrid from a raw tile reader returning u16 cells; wasm-free for tests. */
 export function navGridFromTiles(
     getTile: (x: number, y: number) => number,
     opts: BuildNavGridOptions,
@@ -52,11 +44,8 @@ export function navGridFromTiles(
 }
 
 /**
- * Build a NavGrid from a live tilemap layer entity via TilemapAPI.
- *
- * A tilemap's row 0 is its top and a NavGrid's cell 0 its bottom, so the row is
- * flipped here — no `origin` could correct that mirroring. `origin` keeps its
- * usual meaning: the world centre of the BOTTOM-left cell.
+ * Build a NavGrid from a live tilemap layer. A tilemap's row 0 is its top and a NavGrid's
+ * its bottom, so rows are flipped here; `origin` stays the centre of the bottom-left cell.
  */
 export function navGridFromTilemapLayer(entity: Entity, opts: BuildNavGridOptions, world?: World): NavGrid {
     const tiles = world ? tilemapsForWorld(world) : TilemapAPI;

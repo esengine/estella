@@ -2,19 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    WorldStreamer.ts
- * @brief   The one thing that decides which cells of a cooked world exist.
+ * @brief   The single authority on which cells of a cooked world exist.
  *
- * @details Residency has a single author. Renderers do not load places, AI does
- *          not unload them, and an entity never decides it is far enough away to
- *          delete itself — every one of those is a second author, and two authors
- *          of existence is how a world ends up holding entities nobody can name.
- *
- *          A cell is an additively-loaded scene, so bringing one in and taking it
- *          out is the scene lifecycle transaction that already exists: one
- *          teardown protocol, idempotent, with the cell's asset receipts owned by
- *          the cell's own scope. Unloading is a real destroy — not a visibility
- *          flag — which is the whole reason a cell is a scene rather than a list
- *          of things to hide.
+ * Renderers, AI and entities never load or unload places themselves. A cell is an additive scene, so loading and
+ * unloading reuse the scene lifecycle with the cell's own asset scope; unloading really destroys, it does not hide.
  */
 
 import {
@@ -34,11 +25,7 @@ import { log } from '../util/logger';
 import { reservePromise } from '../util/reservePromise';
 
 /**
- * Where a cell is in its lifetime.
- *
- * `prepared` is the one worth naming: fetched, decoded, its assets acquired, and
- * carrying not one runtime entity. Nothing in the world can observe it, because
- * there is nothing there to observe.
+ * `prepared`: fetched, decoded and assets acquired, but with no runtime entity, so nothing in the world can observe it.
  *
  * @experimental
  */
@@ -46,8 +33,7 @@ export type CellResidency =
     'unloaded' | 'preparing' | 'prepared' | 'publishing' | 'resident' | 'unloading';
 
 /**
- * The slice of `SceneManager` the streamer drives. `SceneManagerState` satisfies
- * it structurally; a criterion injects a recording stub.
+ * The slice of `SceneManager` the streamer drives; tests inject a recording stub.
  *
  * @experimental
  */
@@ -55,51 +41,40 @@ export interface WorldStreamHost {
     register(config: SceneConfig): void;
     unregister?(config: SceneConfig): void;
     prepare(name: string): Promise<void>;
-    /**
-     * Make the render programs a prepared cell requires ready. Absent on a host
-     * that predates the obligation, which reads as not applicable — the same
-     * answer a headless one gives, and never a claim that succeeded.
-     */
+    /** Absent reads as not applicable (as on a headless host), never as a successful claim. */
     readyRenderPrograms?(name: string): Promise<RenderReadiness>;
-    /** Release preparation, cancelling work in flight when the host supports it. */
+    /** Cancels work in flight when the host supports it. */
     discardPrepared(name: string): number;
     loadAdditive(name: string): Promise<unknown>;
     unload(name: string, options?: { keepPersistent?: boolean; staggered?: boolean }): Promise<void>;
     isLoaded(name: string): boolean;
-    /** Finish, now, what of `name`'s publication or unload is being spread over frames. Absent: nothing is spread. */
+    /** Finishes now any publication or unload being spread over frames. Absent: nothing is spread. */
     rush?(name: string): void;
-    /** Says whether a player would see `name` missing, so its work spread over frames may take more of a frame. */
+    /** A player would see `name` missing, so its spread work may take more of a frame. */
     urge?(name: string, urgent: boolean): void;
 }
 
 /**
- * What the streamer does when a world cannot keep up with a source that is upon it (default `wait`):
- * - `wait`: an urgent cell is published the frame it turns urgent, the game held (streaming on) till all are in: never a hole.
- * - `publish`: the same finishing, and no hold: a cell still being fetched is missing until it arrives.
- * - `budget`: nothing is ever finished outside the frame's budget; an urgent cell only gets the budget's priority extra.
+ * What happens when a source outruns streaming:
+ * - `wait` (default): an urgent cell is published at once and the game held until all are in; never a hole.
+ * - `publish`: the same, without the hold; a cell still fetching is missing until it arrives.
+ * - `budget`: nothing finishes outside the frame budget; urgent cells only get priority.
  *
  * @experimental
  */
 export type SlowStreamingPolicy = 'wait' | 'publish' | 'budget';
 
-/**
- * How much a world streams at once, and what it does when it falls behind.
- *
- * @experimental
- */
+/** @experimental */
 export interface StreamingPolicy {
-    /**
-     * Cells being prepared (fetched, decoded, their assets acquired) at once; an urgent cell is not held back by it.
-     * Default 4.
-     */
+    /** Concurrent preparations; urgent cells are not held back by it. Default 4. */
     maxLoadingCells: number;
-    /** Cells being published (spawned over frames) at once. Default 1: one at a time. */
+    /** Concurrent publications (spawned over frames). Default 1. */
     maxPublishingCells: number;
-    /** See {@link SlowStreamingPolicy}. Default `wait`. */
+    /** Default `wait`. */
     slowStreaming: SlowStreamingPolicy;
     /**
-     * A cell a source needs is URGENT when it is not in and the source is within this share of its `loadRadius` of it:
-     * distance to the cell over load radius. Default 0.25.
+     * A needed cell that is not in is urgent when its distance is within this share of the source's `loadRadius`.
+     * Default 0.25.
      */
     slowStreamingRatio: number;
 }
@@ -112,51 +87,49 @@ export const DEFAULT_STREAMING_POLICY: Readonly<StreamingPolicy> = Object.freeze
     slowStreamingRatio: 0.25,
 });
 
-/** What the streamer is doing, for a report. @experimental */
+/** @experimental */
 export interface WorldStreamerStatus {
     cellCount: number;
     sourceCount: number;
-    /** Cells that should exist right now, load radius unioned with the kept band. */
+    /** Load radius unioned with the kept band. */
     desiredCells: string[];
-    /** Cells worth readying: what any source is close enough to speculate about. */
+    /** Cells any source is close enough to speculate about. */
     prefetchCells: string[];
     residentCells: string[];
     /** Ready and holding nothing the world can see. */
     preparedCells: string[];
     loadingCells: string[];
     unloadingCells: string[];
-    /** Cells whose far proxy is in the world, drawn in the cell's place. */
+    /** Cells whose far proxy is drawn in their place. */
     proxyCells: string[];
-    /** Cells brought in since boot, and cells taken out. Churn is the difference. */
+    /** Since boot; churn is the difference. */
     loadCount: number;
     unloadCount: number;
-    /** Preparations begun, and preparations thrown away unpublished. */
+    /** Preparations begun, and those discarded unpublished. */
     prepareCount: number;
     cancelCount: number;
-    /** Of those preparations, the ones begun for a cell nobody had asked for yet. */
+    /** Preparations begun before anything asked for the cell. */
     prefetchRequests: number;
-    /** Acquisitions given back by discarding readiness — not by unloading. */
+    /** Acquisitions released by discarding readiness, not by unloading. */
     cancelledRefs: number;
     /**
-     * Decided the instant a cell is first DEMANDED, by what demand finds there:
-     * readiness that already exists is a hit, and anything else — nothing, or a
-     * preparation still in flight — is a miss. A preparation that was on its way
-     * is not a hit: the player waited for it either way.
+     * Decided when a cell is first demanded: existing readiness is a hit; nothing, or a preparation still in flight,
+     * is a miss, since the player waited either way.
      */
     prefetchHits: number;
     prefetchMisses: number;
-    /** Demanded to resident, milliseconds — what a prefetch hit is worth. */
+    /** Milliseconds from demand to resident. */
     lastDemandToResidentMs: number;
-    /** Cells a source is upon that are not in yet (see {@link StreamingPolicy.slowStreamingRatio}). */
+    /** See {@link StreamingPolicy.slowStreamingRatio}. */
     urgentCells: string[];
-    /** Cells wanted that wait their turn: past `maxLoadingCells` to prepare, or `maxPublishingCells` to publish. */
+    /** Wanted cells waiting on `maxLoadingCells` or `maxPublishingCells`. */
     queuedCells: string[];
-    /** Whether the game is held for an urgent cell (policy `wait`). */
+    /** Held for an urgent cell (policy `wait`). */
     holding: boolean;
-    /** How often the game was held, and how long it was held in all, milliseconds. */
+    /** Hold count and total milliseconds held. */
     holdCount: number;
     holdMs: number;
-    /** Requests to finish an urgent cell's publication or pending unload outside the budget. */
+    /** Urgent publications or unloads finished outside the budget. */
     rushCount: number;
     policy: StreamingPolicy;
 }
@@ -167,57 +140,48 @@ interface CellState {
     proxy: ProxyState | undefined;
     residency: CellResidency;
     /**
-     * The obligations preparation owes before this cell may be called prepared.
-     * Held here and only READ by the state machine: what a cell's programs are
-     * is the renderer's question, and a streamer deriving it would be a second
-     * author of the answer.
+     * Owed before the cell counts as prepared. Only read here: which programs a cell needs is the renderer's
+     * answer, not the streamer's.
      */
     assetsReady: boolean;
-    /** The claim, once one has been made. Null while it is still owed. */
+    /** Null while still owed. */
     renderReadiness: RenderReadinessStamp | null;
-    /** Whether a readying attempt is in flight, so a retry does not stack. */
+    /** Keeps retries from stacking. */
     readinessInFlight: boolean;
     discarding: boolean;
-    /** How often publication found the claim stale and replaced it. Zero over a
-     *  dwell in which nothing moved is the whole point of preparing early. */
+    /** Times publication found the claim stale; zero after a quiet dwell is the point of preparing early. */
     restamps: number;
-    /** What the last reconciliation asked for; the async completions re-read it. */
+    /** The last reconciliation's ask; async completions re-read it. */
     desired: boolean;
-    /** Whether any source is close enough to speculate about it. */
     speculated: boolean;
-    /** Where this cell's last load spent its time, phase by phase. */
+    /** Where the last load spent its time, per phase. */
     phases: Record<string, number>;
-    /** When the load was issued, so `delivery` is measured and not guessed. */
     issuedAt: number;
-    /** Issue to resident, in wall time. Most of it is not the engine working. */
+    /** Issue to resident, wall time; mostly not engine work. */
     delivery: number;
-    /** When it became demanded, so the latency a player feels can be measured. */
     demandedAt: number;
-    /** When readiness arrived, so how long it then sat unused is measurable. */
     preparedAt: number;
-    /** When publication began, so the wait BEFORE it is not charged to it. */
+    /** Publication start, so the wait before it is not charged to it. */
     publishedAt: number;
-    /** Issue to prepared: what a hit takes off the latency a player feels. */
+    /** Issue to prepared: what a hit saves. */
     prepareMs: number;
-    /** Publish to resident: what a hit still costs, whatever prefetch does. */
+    /** Publish to resident: what a hit still costs. */
     publishMs: number;
-    /** Demanded to resident — the whole of what a player waits through. */
+    /** All a player waits through. */
     demandToResidentMs: number;
-    /** Prepared to demanded. Only a hit has one; a miss had nothing waiting. */
+    /** Prepared to demanded; only hits have one. */
     dwellMs: number;
-    /** What the last demand for this cell found. */
     outcome: 'hit' | 'miss' | '';
-    /** Whether a source is upon it while it is not in. */
+    /** A source is upon it while it is not in. */
     urgent: boolean;
-    /** Whether its last preparation or publication failed: such a cell does not hold the game, or it would hold for ever. */
+    /** The last preparation or publication failed; such a cell never holds the game, or it would hold forever. */
     failed: boolean;
 }
 
-/** A cell's far proxy: a scene of its merged static meshes, in the world while the cell is not. */
+/** A scene of the cell's merged static meshes, in the world while the cell is not. */
 interface ProxyState {
     scene: string;
     residency: 'unloaded' | 'loading' | 'prepared' | 'resident' | 'unloading';
-    /** Whether the last reconciliation wants it in the world. */
     wanted: boolean;
     /** A failed proxy releases the near cell. Infinity means its one retry also failed. */
     retryAfter: number | undefined;
@@ -239,17 +203,17 @@ function newCellState(cell: WorldCell, registeredName: string, proxyScene?: stri
     };
 }
 
-/** Where one cell's last delivery spent its time. @experimental */
+/** @experimental */
 export interface CellDelivery {
-    /** Phases of the preparation, which runs between frames and on no system timer. */
+    /** Preparation phases, which run between frames on no system timer. */
     phases: Record<string, number>;
-    /** Issue to resident. For a hit this contains the dwell, so it is not a latency. */
+    /** Issue to resident; for a hit it includes the dwell, so it is not a latency. */
     deliveryMs: number;
     prepareMs: number;
     publishMs: number;
-    /** The latency a player feels: from wanting the place to standing in it. */
+    /** The latency a player feels. */
     demandToResidentMs: number;
-    /** How long readiness waited to be wanted. Zero on a miss — nothing waited. */
+    /** How long readiness waited to be wanted; zero on a miss. */
     dwellMs: number;
     outcome: 'hit' | 'miss' | '';
 }
@@ -283,7 +247,7 @@ export class WorldStreamer {
     private clearing_ = false;
     private manifestRequest_ = 0;
     private policy_: StreamingPolicy = { ...DEFAULT_STREAMING_POLICY };
-    /** The latest reconciliation's work order. Its identity also detects re-entry from host callbacks. */
+    /** The latest reconciliation's work order; its identity also detects re-entry from host callbacks. */
     private order_: string[] = [];
     private holding_ = false;
     private holdStarted_ = 0;
@@ -300,7 +264,7 @@ export class WorldStreamer {
         this.population_ = world?.entityLifetime;
     }
 
-    /** Adopt a cooked world, or detach it, after the previous world's operations drain. The latest request wins. */
+    /** Adopts (or detaches) a world once the previous one's operations drain. The latest request wins. */
     async loadManifest(
         manifest: WorldManifest | null, sceneConfig?: (cell: WorldCell) => SceneConfig,
         proxyConfig?: (cell: WorldCell, scene: string, path: string) => SceneConfig,
@@ -342,7 +306,7 @@ export class WorldStreamer {
         this.order_ = [];
         this.occupiedSlots_.preparing = this.occupiedSlots_.publishing = 0;
         for (const [name, state] of this.cells_) {
-            // The keep band survives a reset, but every live object and preparation must be rebuilt.
+            // The keep band survives a world reset, but live objects and preparations are rebuilt.
             if (state.residency === 'resident' || state.residency === 'publishing') this.restoring_.add(name);
             this.cells_.set(name, newCellState(state.cell, name, state.proxy?.scene));
         }
@@ -355,12 +319,11 @@ export class WorldStreamer {
         return this.manifest_;
     }
 
-    /** What the streamer does at once and when it falls behind; see {@link StreamingPolicy}. */
     get policy(): Readonly<StreamingPolicy> {
         return this.policy_;
     }
 
-    /** Changes the policy; what is left out keeps its value. A cap below one is taken as one. */
+    /** Omitted fields keep their value; caps below one become one. */
     setPolicy(policy: Partial<StreamingPolicy>): void {
         const next = { ...this.policy_, ...policy };
         next.maxLoadingCells = Math.max(1, Math.floor(next.maxLoadingCells));
@@ -374,20 +337,19 @@ export class WorldStreamer {
     }
 
     /**
-     * Who holds the game for an urgent cell (policy `wait`): handed true when the hold begins and false when it ends.
-     * `paused` says whether the game is paused at all, so the residency system can tell its own hold from the game's pause.
+     * `onHold` gets true when an urgent-cell hold (policy `wait`) begins and false when it ends. `paused` lets the
+     * residency system tell its own hold from the game's pause.
      */
     setHoldHandler(onHold: ((held: boolean) => void) | null, paused: () => boolean = () => false): void {
         this.onHold_ = onHold;
         this.appPaused_ = paused;
     }
 
-    /** Whether the game is held for an urgent cell. */
     get holding(): boolean {
         return this.holding_;
     }
 
-    /** Whether the game is paused by someone other than this streamer: then residency waits too, as it always has. */
+    /** Paused by someone other than this streamer; residency then waits too. */
     pausedWithoutHold(): boolean {
         return !this.holding_ && this.appPaused_();
     }
@@ -401,7 +363,7 @@ export class WorldStreamer {
         this.onHold_?.(held);
     }
 
-    /** Counts every cell that became resident or stopped being, and every world adopted: unchanged, nothing came or went. */
+    /** Bumped whenever a cell enters or leaves residency or a world is adopted. */
     get residencyEpoch(): number {
         return this.residencyEpoch_;
     }
@@ -411,11 +373,8 @@ export class WorldStreamer {
     }
 
     /**
-     * The render-program claim a cell holds, or null when it holds none.
-     *
-     * A cell on a host with no renderer holds NONE — the obligation did not
-     * apply, which is a different fact from a claim that succeeded and must stay
-     * distinguishable from one. Publication reads this to re-check freshness.
+     * Null when the cell holds no claim, including on a host with no renderer (not applicable, which must stay
+     * distinct from a successful claim). Publication reads this to re-check freshness.
      *
      * @experimental
      */
@@ -424,10 +383,8 @@ export class WorldStreamer {
     }
 
     /**
-     * How often publication found this cell's claim stale and made a new one.
-     *
-     * Zero across a dwell where nothing moved: readying again for content that
-     * did not change is the cost prefetching exists to avoid paying twice.
+     * Times publication found the claim stale and renewed it. Expected zero across a quiet dwell; readying twice is
+     * what prefetching exists to avoid.
      *
      * @experimental
      */
@@ -435,24 +392,13 @@ export class WorldStreamer {
         return this.cells_.get(name)?.restamps ?? 0;
     }
 
-    /**
-     * Where a cell's load spent its time.
-     *
-     * Most of a load runs BETWEEN frames — off every system timer there is — so a
-     * profiler watching the frame loop sees the cost and cannot name it.
-     */
+    /** Most of a load runs between frames, where no frame profiler can attribute it. */
     recordPhase(name: string, phase: string, ms: number): void {
         const state = this.cells_.get(name);
         if (state) state.phases[phase] = (state.phases[phase] ?? 0) + ms;
     }
 
-    /**
-     * Per cell: where its last delivery spent its time.
-     *
-     * Per CELL and not a running average, because the question prefetch answers
-     * is asked one arrival at a time: a mean over hits and misses together
-     * describes no arrival that happened.
-     */
+    /** Per cell rather than averaged: a mean over hits and misses describes no real arrival. */
     delivery(): Record<string, CellDelivery> {
         const out: Record<string, CellDelivery> = {};
         if (this.population_ !== this.world_?.entityLifetime) return out;
@@ -471,13 +417,7 @@ export class WorldStreamer {
         return out;
     }
 
-    /**
-     * Reconcile residency against where the sources are.
-     *
-     * The sources arrive as a list and are unioned, never folded: a fold gives
-     * the last one written the whole answer, and then a second camera deletes
-     * the world the first is standing in.
-     */
+    /** Sources are unioned, never folded, so a second camera cannot unload the world the first stands in. */
     update(sources: readonly ResidencySource[]): void {
         if (!this.manifest_) return;
         this.refreshPopulation_();
@@ -491,8 +431,8 @@ export class WorldStreamer {
         const resident = new Set<string>();
         for (const state of candidates) {
             cells.push(state.cell);
-            // Publishing counts as resident so the decision does not ask twice, and
-            // unloading does not, so a source that came back re-issues the load.
+            // Publishing counts as resident so the load is not asked twice; unloading does not, so a returning
+            // source re-issues the load.
             if (state.residency === 'resident' || state.residency === 'publishing') resident.add(state.registeredName);
         }
         const decision = desiredResidency(cells, sources, resident, this.restoring_);
@@ -512,14 +452,12 @@ export class WorldStreamer {
         this.order_ = order;
         this.judgeUrgency_(sources, candidates, order);
         if (this.order_ !== order) return;
-        // Which stand-ins are wanted is settled before any cell steps: a cell stepped on the way (a prefetch of one that is
-        // leaving) reads its proxy's want to decide whether it may go.
+        // Settle proxy wants before stepping cells: a leaving cell reads its proxy's want to decide whether it may go.
         for (const { state, proxy, inRange } of proxies) {
             proxy.wanted = !this.clearing_ && inRange && !(state.residency === 'resident' && state.desired);
             if (!proxy.wanted) proxy.retryAfter = undefined;
         }
-        // Demanded first and nearest first: a place a player is walking into
-        // outranks one they might. Then speculation, then what nobody needs.
+        // Demanded and nearest first, then speculation, then what nobody needs.
         for (const name of order) {
             this.step_(name);
             if (this.order_ !== order) return;
@@ -564,8 +502,8 @@ export class WorldStreamer {
         const rejectNearFromFarBounds = individual !== undefined && far > 0 && far >= bounds.reach;
         let renamed = false;
         for (const state of this.cells_.values()) {
-            // Registrations keep their keys even if a caller edits a manifest in place.
-            // A renamed box can address a different registration in the exact decision.
+            // Registrations keep their keys if a caller edits the manifest in place; a renamed box can then address
+            // a different registration in the exact decision.
             const { cell, proxy } = state;
             renamed ||= state.registeredName !== cell.name;
             const active = state.residency !== 'unloaded' || state.desired || state.speculated || state.urgent ||
@@ -589,9 +527,8 @@ export class WorldStreamer {
     }
 
     /**
-     * Which cells a source is upon while they are not in: within `slowStreamingRatio` of the source's load radius
-     * (distance to the cell over load radius). Its work may take the budget's priority extra. Under `wait` and `publish`,
-     * finish any publication or departure that is keeping the cell from being resident.
+     * Marks desired, non-resident cells within `slowStreamingRatio` of a source's load radius as urgent. Under `wait`
+     * and `publish`, rushes any publication or departure keeping them from being resident.
      */
     private judgeUrgency_(sources: readonly ResidencySource[], candidates: readonly CellState[], order: readonly string[]): void {
         const ratio = this.policy_.slowStreamingRatio;
@@ -632,11 +569,10 @@ export class WorldStreamer {
         this.setHolding_(held);
     }
 
-    /** A slot came free: the cells waiting for one are stepped again, in the order the last reconciliation wanted them. */
+    /** A slot came free: step waiting cells again in the last reconciliation's order. */
     private pump_(): void {
         if (this.clearing_) return;
-        // Not a cell that has just failed: it is asked for again by the next reconciliation, as it always was, rather
-        // than at once and for ever.
+        // Skip failed cells; the next reconciliation retries them, rather than retrying at once forever.
         const order = this.order_;
         for (const name of order) {
             if (!this.cells_.get(name)?.failed) this.step_(name);
@@ -667,8 +603,7 @@ export class WorldStreamer {
                 const ready = this.host_.readyRenderPrograms;
                 if (ready) {
                     const outcome = await this.askReadiness_(proxy.scene, ready);
-                    // A renderer that owes a stamp leaves the proxy prepared. A
-                    // later reconciliation retries without fetching its assets again.
+                    // An owed stamp leaves the proxy prepared; a later reconciliation retries without refetching.
                     if (outcome.applicable && !outcome.stamp) return 'prepared';
                 }
                 if (!proxy.wanted || population !== this.world_?.entityLifetime) return 'prepared';
@@ -702,7 +637,7 @@ export class WorldStreamer {
         }
     }
 
-    /** Continue a departure that was waiting for proxy publication or failure. */
+    /** Continues a departure that was waiting for its proxy to publish or fail. */
     private releaseWaitingCell_(state: CellState): void {
         if (state.residency === 'resident' && !state.desired && this.cells_.get(state.registeredName) === state) {
             this.step_(state.registeredName);
@@ -718,7 +653,7 @@ export class WorldStreamer {
         }
     }
 
-    /** Drain every cell and preparation; registrations remain reusable by a later update. Cancels pending adoption. */
+    /** Drains every cell and preparation and cancels pending adoption; registrations stay reusable. */
     clear(): Promise<void> {
         this.manifestRequest_++;
         return this.clearCells_();
@@ -748,8 +683,7 @@ export class WorldStreamer {
         for (const [name, state] of this.cells_) {
             state.desired = false;
             state.speculated = false;
-            // Work spread over frames is finished here: a world being cleared may have no frames left to step it.
-            // A preparation waiting for a frame's turn is let through too, or clearing would wait for frames that never come.
+            // Finish spread-out work and frame-gated preparations now: a world being cleared may get no more frames.
             if (state.residency === 'publishing' || state.residency === 'unloading' || state.residency === 'preparing') {
                 this.host_.rush?.(name);
             }
@@ -776,7 +710,7 @@ export class WorldStreamer {
             // A synchronous host callback can start a drain before its own operation is registered.
             await Promise.resolve();
             this.refreshPopulation_();
-            // Publication can start an unload. Follow that chain while it belongs to this population.
+            // Publication can start an unload; follow the chain while it belongs to this population.
             while (this.operations_.size > 0) {
                 const reset = this.world_ ? reservePromise<void>() : undefined;
                 this.wakeDrain_ = reset?.resolve;
@@ -790,7 +724,7 @@ export class WorldStreamer {
         }
     }
 
-    /** Track host operations through their completion handlers so replacement cannot reuse a live scene name. */
+    /** Tracks host operations through their handlers so a replacement world cannot reuse a live scene name. */
     private run_<T>(action: () => Promise<T>, done: (value: T) => void, failed: (error: unknown) => void): void {
         const population = this.population_;
         if (population !== this.world_?.entityLifetime) return;
@@ -811,8 +745,7 @@ export class WorldStreamer {
     }
 
     status(): WorldStreamerStatus {
-        // A report can arrive between a core reset and the next reconcile. Only the
-        // update may consume the old states to restore cells in the keep band.
+        // A report can arrive between a core reset and the next reconcile; only update may consume the old states.
         const currentPopulation = this.population_ === this.world_?.entityLifetime;
         const desiredCells: string[] = [];
         const prefetchCells: string[] = [];
@@ -858,16 +791,12 @@ export class WorldStreamer {
     }
 
     /**
-     * A cell has just been asked for, and what the ask FINDS is the hit.
-     *
-     * Not judged at publication: "prepared by the time we published it" is true
-     * of every cell that ever loads. Only readiness that already existed when
-     * the ask arrived took anything off the wait.
+     * Judges hit or miss at demand time, not publication: every cell is prepared by the time it publishes, but only
+     * readiness that existed when asked shortened the wait.
      */
     private demand_(state: CellState, now: number): void {
         state.demandedAt = now;
-        // Already here, or already on its way in: this ask owes no publication,
-        // so there is nothing for speculation to have been early for.
+        // Already resident or publishing: no publication owed, so nothing to judge.
         if (state.residency === 'resident' || state.residency === 'publishing') return;
         if (state.residency === 'prepared') {
             this.prefetchHits_++;
@@ -881,19 +810,16 @@ export class WorldStreamer {
     }
 
     /**
-     * Move one cell toward what it should be, or leave it alone while an earlier
-     * move is still in flight. Re-entered when that move finishes, which is what
-     * lets a source that turned around re-issue the opposite one — without this,
-     * a cell whose load was overtaken stays resident forever.
+     * Moves one cell toward its target, or waits while an earlier move is in flight. Re-entered when that move
+     * finishes, so a source that turned around re-issues the opposite move; otherwise an overtaken load stays forever.
      */
     private step_(name: string): void {
         const state = this.cells_.get(name);
         if (!state) return;
         if (state.readinessInFlight || state.discarding) return;
         if (state.residency === 'preparing') {
-            // Assets are in and only the program obligation is left. Retried
-            // here, because a claim refused once (a device that rebuilt mid-
-            // readying) costs one more attempt rather than the whole preparation.
+            // Only the program claim is left. Retry it here: a refused claim (a device rebuilt mid-readying) costs
+            // one more attempt, not the whole preparation.
             if (!state.desired && !state.speculated) {
                 if (state.assetsReady) this.discardPrepared_(name, state);
                 else this.cancelPreparing_(name, state);
@@ -902,21 +828,19 @@ export class WorldStreamer {
         }
         if (state.residency === 'publishing' || state.residency === 'unloading') return;
         if (state.residency === 'unloaded' && (state.desired || state.speculated)) {
-            // Past the cap it waits its turn; a freed slot steps the cells in priority order (`pump_`). An urgent cell does
-            // not wait: queued behind cells only prefetched, the one under a player was missing for seconds.
+            // Past the cap it waits for `pump_`. Urgent cells skip the cap: queued behind prefetches, the cell under a
+            // player was missing for seconds.
             if (!state.urgent && this.occupiedSlots_.preparing >= this.policy_.maxLoadingCells) return;
             this.beginPrepare_(name, state);
         } else if (state.residency === 'prepared' && state.desired) {
-            // One cell made visible at a time; an urgent cell does not wait behind one that is not.
+            // Urgent cells skip the publishing cap too.
             if (!state.urgent && this.occupiedSlots_.publishing >= this.policy_.maxPublishingCells) return;
             this.publishWhenReady_(name, state);
         } else if (state.residency === 'prepared' && !state.speculated) {
-            // Speculation is not authority. A cell nobody is near any more goes
-            // back, receipts included, rather than being published because it
-            // happens to be ready.
+            // Speculation is not authority: a cell nobody is near is discarded, not published because it is ready.
             this.discardPrepared_(name, state);
         } else if (state.residency === 'resident' && !state.desired) {
-            // Held until its far proxy is in, so the place does not vanish for the frames the proxy takes to arrive.
+            // Wait for the far proxy, so the place does not vanish while it arrives.
             const proxy = state.proxy;
             if (proxy && proxy.wanted && proxy.retryAfter === undefined && proxy.residency !== 'resident' && !this.clearing_) return;
             this.beginUnload_(name, state);
@@ -924,8 +848,7 @@ export class WorldStreamer {
     }
 
     private discardPrepared_(name: string, state: CellState): void {
-        // A nested update may request this cell again while the host releases
-        // its receipts. Keep it out of publication until the discard commits.
+        // A nested update may request this cell while the host releases receipts; block publication until done.
         state.discarding = true;
         try {
             this.cancelledRefs_ += this.host_.discardPrepared(name);
@@ -934,8 +857,7 @@ export class WorldStreamer {
     }
 
     private cancelPreparing_(name: string, state: CellState): void {
-        // Hold the slot until the old attempt settles. A host that finishes
-        // despite cancellation may still leave receipts under this name.
+        // Hold the slot until the old attempt settles; a host finishing despite cancellation may leave receipts.
         state.discarding = true;
         try { this.cancelledRefs_ += this.host_.discardPrepared(name); }
         catch (err) {
@@ -967,9 +889,7 @@ export class WorldStreamer {
         state.demandToResidentMs = 0;
         this.prepareCount_++;
         if (!state.desired) {
-            // Speculating afresh about a cell whose last delivery is over. Its
-            // verdict belonged to THAT delivery, and carrying it forward would
-            // report a hit for an ask nobody has made yet.
+            // A fresh speculation: the last verdict belonged to the last delivery.
             this.prefetchRequests_++;
             state.outcome = '';
             state.dwellMs = 0;
@@ -983,8 +903,7 @@ export class WorldStreamer {
                     this.discardPrepared_(name, state);
                     return;
                 }
-                // One obligation of two. `prepared` is not the end of the assets
-                // arriving, it is the end of everything publication requires.
+                // One of two obligations; `prepared` also needs the render claim.
                 state.assetsReady = true;
                 this.step_(name);
             },
@@ -1004,11 +923,8 @@ export class WorldStreamer {
     }
 
     /**
-     * Pay the render-program obligation, or leave it owed.
-     *
-     * A debt rather than an event: a claim that could not be made leaves the cell
-     * in `preparing` with its assets intact, and the next progression tries
-     * again. Dropping it would strip a preparation that had almost finished.
+     * A failed claim leaves the cell `preparing` with assets intact for the next step to retry, rather than
+     * discarding an almost finished preparation.
      */
     private settleReadiness_(name: string, state: CellState): void {
         const ready = this.host_.readyRenderPrograms;
@@ -1019,8 +935,7 @@ export class WorldStreamer {
             (outcome) => {
                 state.readinessInFlight = false;
                 if (!state.desired && !state.speculated) { this.discardPrepared_(name, state); return; }
-                // Not applicable is an answer, not a claim: a host with no
-                // renderer has nothing to ready and owes nothing.
+                // A host with no renderer owes nothing.
                 if (!outcome.applicable) { this.markPrepared_(name, state); return; }
                 if (!outcome.stamp) {
                     log.warn('residency',
@@ -1038,19 +953,12 @@ export class WorldStreamer {
         );
     }
 
-    /**
-     * Ask the host to ready a cell's programs, as a promise either way.
-     *
-     * A host that throws SYNCHRONOUSLY would otherwise unwind through the
-     * progression and leave the streamer mid-step. A failed readying is an
-     * outcome this handles, not one it propagates.
-     */
+    /** Always a promise: a synchronous throw would otherwise unwind through the step and leave it half done. */
     private askReadiness_(
         name: string, ready: NonNullable<WorldStreamHost['readyRenderPrograms']>,
     ): Promise<RenderReadiness> {
-        // Timed around the CALL, not the settle: the readying is synchronous work
-        // behind an async signature, so waiting on the promise measures how busy
-        // the thread was afterwards — 6 ms of compile read as 52 on a busy arrival.
+        // Time the call, not the settle: the work is synchronous, and the settle also counts whatever ran after
+        // (6 ms of compile read as 52).
         const began = performance.now();
         try {
             return Promise.resolve(ready.call(this.host_, name));
@@ -1061,29 +969,22 @@ export class WorldStreamer {
         }
     }
 
-    /** Every obligation is satisfied: only now is the cell prepared. */
     private markPrepared_(name: string, state: CellState): void {
         this.setResidency_(state, 'prepared');
         state.preparedAt = performance.now();
         state.prepareMs = state.preparedAt - state.issuedAt;
-        // What finished was begun against a world that has moved. Whether this
-        // cell is still wanted — or wanted now when it was not — is asked again
-        // here rather than assumed from when it started.
+        // The world may have moved since this began; re-ask whether the cell is wanted.
         this.step_(name);
         this.pump_();
     }
 
     /**
-     * The obligation publication has, which is not the one preparation had.
-     *
-     * A claim about THEN, so requirements are derived AGAIN rather than inferred
-     * from what looks like it moved. A stale one blocks this publication without
-     * sending the cell backwards; an unpayable debt leaves it prepared.
+     * Re-derives the render claim before publishing, since the prepared one describes then. A stale claim blocks
+     * publication without sending the cell back; an unpayable one leaves it prepared.
      */
     private publishWhenReady_(name: string, state: CellState): void {
         const ready = this.host_.readyRenderPrograms;
-        // No claim to keep fresh: the obligation did not apply when this cell was
-        // prepared, and nothing since then has given it a renderer.
+        // No claim to refresh: none applied at preparation.
         if (!ready || !state.renderReadiness) { this.beginLoad_(name, state); return; }
         if (state.readinessInFlight) return;
 
@@ -1094,15 +995,12 @@ export class WorldStreamer {
                 if (!state.desired) { this.step_(name); return; }
                 if (!outcome.applicable) { this.beginLoad_(name, state); return; }
                 if (!outcome.stamp) {
-                    // Publication created a debt of its own — the readying was
-                    // refused, most likely by a device that moved underneath it.
+                    // Readying refused, most likely by a device that changed underneath it.
                     log.warn('residency',
                              `cell "${name}" cannot publish: its programs are not ready`);
                     return;
                 }
-                // Compared, not merely overwritten: re-readying is idempotent so
-                // both paths publish, but comparing BOTH halves is what keeps
-                // either half from silently coming undone.
+                // Compare rather than overwrite, so a silent change in either half is counted.
                 if (!sameReadiness(state.renderReadiness!, outcome.stamp)) {
                     state.renderReadiness = outcome.stamp;
                     state.restamps++;
@@ -1123,8 +1021,8 @@ export class WorldStreamer {
         this.loadCount_++;
         this.run_(() => {
             const loading = this.host_.loadAdditive(name);
-            // Already upon it: not spread over frames at all. Said after the load began; a host whose job has not started
-            // yet keeps the word for it.
+            // Urgent: do not spread over frames. Rushed after the load began; a host whose job has not started keeps
+            // the request for it.
             if (state.urgent && this.policy_.slowStreaming !== 'budget') this.rush_(name);
             return loading;
         },
@@ -1132,7 +1030,7 @@ export class WorldStreamer {
                 const now = performance.now();
                 this.setResidency_(state, 'resident');
                 state.failed = false;
-                // Said even when it was not urgent: it also forgets a rush that found no work spread over frames.
+                // Always sent: it also clears a rush that found no spread-out work.
                 state.urgent = false;
                 this.host_.urge?.(name, false);
                 this.residencyEpoch_++;
@@ -1143,7 +1041,7 @@ export class WorldStreamer {
                     this.lastDemandToResident_ = state.demandToResidentMs;
                 }
                 if (state.proxy && state.desired && this.cells_.get(name) === state) {
-                    // The near scene now covers the cell. A proxy in flight can stand down too.
+                    // The near scene covers the cell now; a proxy in flight can stand down.
                     state.proxy.wanted = false;
                     state.proxy.retryAfter = undefined;
                     this.stepProxy_(state);
@@ -1152,9 +1050,7 @@ export class WorldStreamer {
                 this.pump_();
             },
             (err) => {
-                // A cell that failed to come up owns nothing (the scene load is a
-                // transaction), so it goes back to being absent and may be asked
-                // for again rather than being stuck half-present.
+                // A failed load owns nothing (scene loads are transactional), so the cell returns to unloaded.
                 this.setResidency_(state, 'unloaded');
                 state.failed = true;
                 log.error('residency', `cell "${name}" did not load`, err);
@@ -1166,15 +1062,13 @@ export class WorldStreamer {
     private beginUnload_(name: string, state: CellState): void {
         this.setResidency_(state, 'unloading');
         this.unloadCount_++;
-        // `keepPersistent: false` is the contract: a cell's unload takes everything
-        // the cell brought. Scene persistence answers a different question, and
-        // honouring it here leaves exactly what residency exists to remove.
-        // Spread over frames, hidden at once (`retire`), unless the world is being cleared and may have no frames left.
+        // `keepPersistent: false`: a cell's unload takes everything it brought, whatever scene persistence says.
+        // Staggered over frames (hidden at once) unless clearing, when no frames may be left.
         this.run_(() => this.host_.unload(name, { keepPersistent: false, staggered: !this.clearing_ }),
             () => {
                 this.setResidency_(state, 'unloaded');
                 this.residencyEpoch_++;
-                // A rush said while it left (the world cleared) is not carried to its next arrival.
+                // A rush sent while clearing must not carry to the next arrival.
                 this.host_.urge?.(name, false);
                 if (this.cells_.get(name) !== state) return;
                 // A returning source can already have made the next arrival urgent.
@@ -1190,7 +1084,7 @@ export class WorldStreamer {
     }
 }
 
-/** The world's residency authority. @experimental */
+/** @experimental */
 export const WorldStreaming = defineResource<WorldStreamer>(null!, 'WorldStreaming');
 
 export interface WorldResidencyView {

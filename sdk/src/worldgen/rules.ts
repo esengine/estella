@@ -4,18 +4,10 @@
  * @file    rules.ts
  * @brief   What a game says its worlds are made of: biomes, the recipes that stand in them, and the layers they are placed in.
  *
- * @details The engine places; the game rules; the artists make the recipes. A rule set is registered under an id and named by a
- *          `WorldGen` component with its version, as a terrain names its provider, and a saved world keeps the version it was made
- *          with.
  *
- *            - A biome is a weight over the fields: each condition a band of one field with soft edges, multiplied. Where several hold
- *              their weights are mixed, its edge wanders by `transition` world units of noise so no border is ruled, and it says how
- *              the ground is painted and which recipes stand in it, in which layer and how densely.
- *            - A recipe is a group an artist composed: an anchor (a big tree, a main rock) and members placed round it within ranges
- *              (a ring of distances, an arc of angles, a count, a scale), each with its footprint (what it takes on the ground: a
- *              trunk) apart from its canopy, how it stands on the ground and how steep it may stand, and whether it may be left out.
- *            - A layer is a pass of placement: big things first. Each takes its candidates on a jittered grid `spacing` apart, keeps
- *              clear of the footprints of the layers before it, and is published in chunks out to `drawDistance`.
+ * A rule set is registered under an id and named by a `WorldGen` component with its version; a saved world keeps the version
+ * it was made with. A biome's weight is the product of its conditions' soft bands, a recipe is an anchor with members placed
+ * round it, and layers are placement passes, big things first.
  */
 import type { FieldFn, NoiseField } from './fields';
 import type { PlantKind } from '../foliage/plantKind';
@@ -62,7 +54,7 @@ export interface RecipeMember {
     scale?: readonly [number, number];
     /** Radius it takes on the ground: world units by default, model units with scaleFootprint. */
     footprint: number;
-    /** Scale footprint and canopy with the model. Omitted preserves existing world-unit rules. */
+    /** Scale footprint and canopy with the model. Omitted keeps them in world units. */
     scaleFootprint?: boolean;
     /** Fit an upright building over its whole base; also reserves at least the scaled base's circumcircle. */
     grounding?: GroundingOptions;
@@ -111,8 +103,8 @@ export interface PlacementLayer {
      */
     chunkSize?: number;
     /**
-     * How much further apart the far versions of this layer's plants are planned than the layer's `spacing` (default 1): a plant kind that keeps a quarter
-     * of its plants far off is planned at 2, which is a quarter of the candidates to work out instead of all of them and three in four thrown away.
+     * How much further apart the far versions of this layer's plants are planned than the layer's `spacing` (default 1): a kind
+     * that keeps a quarter of its plants far off is planned at 2, working out a quarter of the candidates instead of discarding three in four.
      */
     farSpacing?: number;
     /** Whether later layers keep clear of its footprints (default true). */

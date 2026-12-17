@@ -3,9 +3,7 @@
 /**
  * @file  SpatialAudio.ts — where a sound is, relative to who is hearing it.
  *
- * Three-dimensional throughout. A scene has depth whether or not its art does,
- * and a distance that drops z reports a source across the room as being in the
- * listener's ear.
+ * Distances are 3D even for 2D art: one that drops z puts a source across the room in the listener's ear.
  */
 import type { Vec3 } from '../types';
 
@@ -59,7 +57,6 @@ export function calculateAttenuation(
     return Math.max(0, Math.min(1, result));
 }
 
-/** How far apart two points are, in the three dimensions a scene has. */
 export function spatialDistance(source: Vec3, listener: Vec3): number {
     const dx = source.x - listener.x;
     const dy = source.y - listener.y;
@@ -68,10 +65,8 @@ export function spatialDistance(source: Vec3, listener: Vec3): number {
 }
 
 /**
- * Stereo pan for a source heard by a listener whose own right points along
- * `right`: how far along that right the source sits, over the audible radius.
- * Against the LISTENER'S right, not world +X — a listener that has turned hears
- * the world turn with it, and an unturned one's right IS world +X.
+ * Stereo pan: how far along the listener's own `right` the source sits, over the audible radius. Against the
+ * listener's right, not world +X, so a turned listener hears the world turn.
  */
 export function calculatePanning(
     source: Vec3,

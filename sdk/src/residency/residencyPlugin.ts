@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    residencyPlugin.ts
- * @brief   Where residency runs: after everything that MOVES a source, and off
- *          the sources' composed world positions.
+ * @brief   Runs residency after everything that moves a source, from composed world positions.
  */
 
 import type { App, Plugin } from '../app/app';
@@ -21,20 +20,14 @@ import { SceneOwner, Transform, type TransformData } from '../ecs/component';
 import { playModeOnly } from '../ecs/env';
 import type { World } from '../ecs/world';
 
-/**
- * Sample every enabled source and hand the whole list to the streamer.
- *
- * The streamer unions the enabled sources' demand for cooked cells.
- */
+/** Samples every enabled source and hands the list to the streamer, which unions their demand. */
 export const worldResidencySystem = defineSystem(
     [Res(WorldStreaming), GetWorld()],
     (streamer: WorldStreamer, world: World) => {
         if (streamer.manifest === null) return;
-        // Through its own hold (an urgent cell, policy `wait`) it goes on, or it could never let go; through the game's
-        // pause it waits, as it always has.
+        // Keep running through the streamer's own hold, or it could never release it; wait through the game's pause.
         if (streamer.pausedWithoutHold()) return;
-        // A source parented to a rig has no position of its own, and the ask is
-        // about where it IS. Composition is a no-op unless something invalidated it.
+        // A source parented to a rig needs its composed position (a no-op unless invalidated).
         world.ensureTransformsComposed();
         const plane = manifestPlane(streamer.manifest);
         const sources: ResidencySource[] = [];
@@ -65,30 +58,24 @@ export const worldResidencySystem = defineSystem(
 );
 
 /**
- * Residency, over the scene manager's primitives.
- *
- * `PostUpdate`: a source's ask is about where it ended this frame, and reading it
- * before movement asks for the world it was in last frame — which at a boundary
- * is the wrong side of it.
+ * Runs in `PostUpdate`: reading sources before movement would ask for last frame's world, which at a boundary is
+ * the wrong side of it.
  */
 export const worldResidencyPlugin: Plugin = {
     name: 'worldResidency',
     profileDomain: 'scene',
-    // Residency IS the scene manager's primitives, driven by geometry. Declared
-    // so an assembly that wires them in the wrong order fails at build rather
-    // than handing the streamer an undefined host.
+    // Declared so a wrong wiring order fails at build rather than handing the streamer an undefined host.
     dependencies: [SceneManager],
     build(app: App): void {
         const streamer = new WorldStreamer(app.getResource(SceneManager), app.world);
         app.insertResource(WorldStreaming, streamer);
-        // Block on slow streaming: the game stops while a cell its player is upon arrives, and the work that brings
-        // it in goes on being stepped through that stop.
+        // Slow streaming pauses the game while the player's cell arrives; the loading work keeps stepping.
         streamer.setHoldHandler((held) => {
             setAppHostPaused(app, streamer, held);
             bakesOf(app).hold(streamer, held);
         }, () => app.isPaused());
         app.addSystemToSchedule(Schedule.PostUpdate, worldResidencySystem, { runIf: playModeOnly });
-        // What a cell's RememberState entities were left as, and which were destroyed, read back when the cell returns.
+        // Restores RememberState entities' state, and destroyed ones, when their cell returns.
         const memory = new WorldMemory(app, () => app.getResource(WorldStreaming).manifest);
         app.insertResource(WorldMemoryRes, memory);
         app.world.onDespawn((entity) => memory.despawned(entity));

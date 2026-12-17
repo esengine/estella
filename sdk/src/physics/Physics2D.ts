@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file    Physics.ts
- * @brief   User-facing physics API + Physics resource
- *
- * `Physics2DAPI` is the ergonomic wrapper game code uses to drive bodies
- * (forces, impulses, joints, raycasts). It is published as the
- * `Physics` resource once `Physics2DPlugin` finishes loading the
- * wasm module; instantiation before that throws.
+ * @file    Physics2D.ts
+ * @brief   Game-facing 2D physics API, published as the `Physics2D` resource once the wasm module loads.
  */
 
 import type { App } from '../app/app';
@@ -32,39 +27,27 @@ import {
 // =============================================================================
 
 /**
- * Unit contract: Box2D simulates in meters; the engine converts at the
- * pixels-per-unit (PPU) boundary. Spatial *queries* (`raycast` / `shapeCast` /
- * `overlapCircle` / `moveCharacter`) take and return **world pixels**, scaled by
- * the live PPU. Everything that talks to the solver directly — forces, impulses,
- * velocities, `setGravity` — is in **meters** (m/s, m/s²), matching the collider
- * component dimensions. Convert with {@link getPixelsPerUnit} when mixing the two.
+ * Units: spatial queries (`raycast`, `shapeCast*`, `overlap*`, `moveCharacter`) take and return world pixels,
+ * scaled by the live pixels-per-unit. Forces, impulses, velocities and gravity are in metres (m/s, m/s^2),
+ * like collider dimensions. Convert with {@link getPixelsPerUnit}.
  */
 export class Physics2DAPI {
     private module_!: PhysicsWasmModule;
-    // Live pixels-per-unit, pushed each frame by PhysicsSystem from the Canvas, so
-    // a query that omits `ppu` is scaled correctly instead of silently assuming 100.
+    // Pushed each fixed step by PhysicsSystem from the Canvas.
     private ppu_!: number;
 
-    /**
-     * Starting state for both construction paths. `_fromModule` uses `Object.create`,
-     * which runs no field initializer — a default declared as `ppu_ = 100` would be
-     * `undefined` there.
-     */
+    /** Shared by both construction paths: `_fromModule` uses `Object.create`, which runs no field initializers. */
     private init_(module: PhysicsWasmModule): void {
         this.module_ = module;
         this.ppu_ = DEFAULT_PIXELS_PER_UNIT;
     }
 
-    /** @internal Update the pixels-per-unit used to scale queries by default. */
+    /** @internal Default scale for queries that omit `ppu`. */
     setPixelsPerUnit(ppu: number): void {
         if (Number.isFinite(ppu) && ppu > 0) this.ppu_ = ppu;
     }
 
-    /**
-     * Live pixels-per-unit (world pixels per Box2D meter). Collider dimensions are
-     * stored in meters, so consumers that cast a collider's shape through the
-     * pixel-space query API (raycast/shapeCast) must scale by this.
-     */
+    /** World pixels per Box2D metre; scale collider dimensions by it before passing them to the pixel-space queries. */
     getPixelsPerUnit(): number {
         return this.ppu_;
     }
@@ -85,7 +68,7 @@ export class Physics2DAPI {
     /** @internal */
     static _fromModule(module: PhysicsWasmModule, app?: App): Physics2DAPI {
         const instance = Object.create(Physics2DAPI.prototype) as Physics2DAPI;
-        // With the app, a hit says what it hit is made of; without one (a bare module, a test of the units) it says nothing of the kind.
+        // Without an app, hits carry no surface.
         instance.surfaceOf_ = app ? (entity, x, y) => groundSurfaceAt(app, x, y, 0, entity) : null;
         instance.init_(module);
         return instance;
@@ -109,7 +92,7 @@ export class Physics2DAPI {
         return { x: this.module_.HEAPF32[base], y: this.module_.HEAPF32[base + 1] };
     }
 
-    /** World gravity in **meters/s²** (Box2D space), e.g. `{ x: 0, y: -9.81 }`. */
+    /** Metres/s^2, e.g. `{ x: 0, y: -9.81 }`. */
     setGravity(gravity: Vec2): void {
         this.module_._physics_setGravity(gravity.x, gravity.y);
     }
@@ -209,7 +192,6 @@ export class Physics2DAPI {
         return results;
     }
 
-    /** One cast hit from the buffer, with what it hit is made of when that says. */
     private hitAt_(base: number, ppu: number): RaycastHit {
         const hit: RaycastHit = {
             entity: this.module_.HEAPU32[base] as Entity,
@@ -279,12 +261,9 @@ export class Physics2DAPI {
     }
 
     /**
-     * Advance a kinematic capsule character one step against the world using Box2D's
-     * native mover (collide-into-planes + depenetrating slide). Unlike a raw shape
-     * cast this resolves resting/touching contacts with valid normals, so a grounded
-     * character slides instead of wedging. Capsule endpoints/radius and `pos`/`velocity`
-     * are world pixels; `dt` seconds; `up` a unit vector; `floorCos = cos(floorMaxAngle)`.
-     * `self` is excluded from the collision. Returns null if the module isn't ready.
+     * One step of Box2D's plane-solver mover, which gives resting contacts valid normals so a grounded capsule
+     * slides instead of wedging. Positions, capsule and velocity are world pixels; `floorCos` is cos(floorMaxAngle);
+     * `self` is excluded. Null when the module is not ready.
      */
     moveCharacter(
         pos: Vec2, c1: Vec2, c2: Vec2, radius: number,
@@ -459,9 +438,8 @@ export class Physics2DAPI {
         return this.module_._physics_getWheelJointMotorTorque(entity);
     }
 
-    // ── Motor joint (runtime control) ───────────────────────────────────────
-    // `velocity` is world pixels/s (scaled to meters); force/torque are physics-space
-    // (newtons, N·m). Targets a joint keyed by its owning entity (see MotorJoint2D).
+    // ── Motor joint ─────────────────────────────────────────────────────────
+    // `velocity` is world pixels/s; force and torque are newtons and N·m. Keyed by the owning entity.
 
     setMotorJointLinearVelocity(entity: Entity, velocity: Vec2, ppu = this.ppu_): void {
         this.module_._physics_setMotorJointLinearVelocity(entity, velocity.x / ppu, velocity.y / ppu);
@@ -480,11 +458,8 @@ export class Physics2DAPI {
     }
 
     // ── Mouse / drag joint ──────────────────────────────────────────────────
-    // Box2D v3 has no dedicated mouse joint; this is the canonical replacement — a
-    // kinematic body plus a spring motor joint that pulls `entity` toward a
-    // world-pixel target. Create on pointer-down, setMouseTarget on move, destroy on
-    // up. Only one drag is live at a time (a new create replaces the previous).
-    // `maxForce` defaults to an auto-sized value from the body's weight.
+    // Box2D v3 has no mouse joint: a kinematic body and a spring motor joint pull `entity` toward a
+    // world-pixel target. One drag at a time; a new create replaces it. `maxForce` 0 sizes from the body's weight.
 
     createMouseJoint(
         entity: Entity,
@@ -554,17 +529,8 @@ export class Physics2DAPI {
 }
 
 /**
- * Resource published by `Physics2DPlugin` once the wasm module is ready.
- * Game code reads it as `Res(Physics)` / `app.getResource(Physics)` to call forces,
- * impulses, joint helpers, raycasts, etc.
- */
-/**
- * The physics world, as `Res(Physics)` hands it over — queries, impulses and the
- * step's own knobs. Bodies and colliders are components; this is for what has no
- * component to be.
- *
- * `@beta`: the corpus reaches three of thirty-seven physics symbols, so the
- * vocabulary is settled well ahead of the evidence for it.
+ * The 2D physics world as `Res(Physics2D)`: queries, impulses and joint control. Bodies and colliders
+ * are components. Published by `Physics2DPlugin` once the wasm module is ready.
  *
  * @beta
  */

@@ -2,10 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Physics3DComponents.ts
- * @brief   The 3D world's components, as a scene authors them.
- * @details Their own set rather than a third dimension on the 2D ones: a 2D scene
- *          keeps the solver, units and feel it already has, and pays nothing for a
- *          world it never asks for.
+ * @brief   3D rigid body, collider and character components; separate from 2D so a 2D scene pays nothing for 3D.
  */
 import { defineBuiltin } from '../ecs/component';
 import type {
@@ -40,7 +37,7 @@ export const RigidBody3D = defineBuiltin<RigidBody3DData>('RigidBody3D', {
 });
 
 export const BoxCollider3D = defineBuiltin<BoxCollider3DData>('BoxCollider3D', {
-    // World units at the reference 100 a metre (a 1 m box), scaled by the project's units per metre.
+    // World units at 100 per metre (a 1 m box), scaled by the project's units per metre.
     halfExtents: { x: 50, y: 50, z: 50 },
     center: { x: 0, y: 0, z: 0 },
     friction: 0.3,
@@ -69,8 +66,7 @@ export const CapsuleCollider3D = defineBuiltin<CapsuleCollider3DData>('CapsuleCo
 });
 
 /**
- * Imported geometry used as it is, for a level to collide against. Always static:
- * a triangle soup has no inertia tensor, so there is nothing for a solver to push.
+ * Imported geometry for a level to collide against. Always static: a triangle soup has no inertia tensor.
  *
  * @experimental
  */
@@ -83,9 +79,7 @@ export const MeshCollider3D = defineBuiltin<MeshCollider3DData>('MeshCollider3D'
 });
 
 /**
- * The convex hull of imported geometry — what a `MeshCollider3D` cannot be. A
- * triangle soup has no inertia tensor and is scenery whatever its body says; a
- * hull is a volume a solver pushes as readily as a box.
+ * The convex hull of imported geometry; unlike a `MeshCollider3D` it can be dynamic.
  *
  * @experimental
  */
@@ -98,16 +92,15 @@ export const ConvexCollider3D = defineBuiltin<ConvexCollider3DData>('ConvexColli
 });
 
 /**
- * A kinematic mover for a 3D player or NPC: swept against the world rather than
- * solved in it. Set `velocity` each step and read `isOnFloor` back; the vertical
- * component is carried for you, so a zero there means "walk", not "hang".
+ * A kinematic mover for a 3D player or NPC, swept against the world. Set `velocity` each step and read
+ * `isOnFloor` back; gravity is carried for you, so a vertical 0 means walk, not hang.
  *
  * @experimental
  */
 export const CharacterController3D = defineBuiltin<CharacterController3DData>(
     'CharacterController3D', {
         velocity: { x: 0, y: 0, z: 0 },
-        // World units at the reference 100 a metre (a 1.6 m person), scaled by the project's units per metre.
+        // World units at 100 per metre (a 1.6 m person), scaled by the project's units per metre.
         radius: 30,
         halfHeight: 50,
         maxSlope: 0.87,

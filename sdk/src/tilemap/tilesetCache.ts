@@ -43,15 +43,11 @@ export interface LoadedTilemapSource {
     tilesets: LoadedTilemapTileset[];
     tileAnimations?: Map<number, { tileId: number; duration: number }[]>;
     tileProperties?: Map<number, Map<string, string>>;
-    /** Tile ids flagged collidable (a `collision=true` tile property). Drives runtime collider generation. */
+    /** Tile ids with a `collision=true` property. */
     collisionTileIds?: number[];
-    /** Rich per-tile collision (Tiled collision editor / modifier properties) — see TiledMapData.tileShapes. */
+    /** Per-tile collision from Tiled's collision editor or modifier properties. */
     tileShapes?: Map<number, ResolvedTileCollision>;
-    /**
-     * Tiled object layers — spawn/marker data queryable by gameplay through the
-     * app's Assets; groups marked per `isCollisionObjectGroup` also spawn static
-     * colliders in play mode.
-     */
+    /** Tiled object layers; groups passing `isCollisionObjectGroup` also spawn static colliders in Play. */
     objectGroups?: TiledObjectGroupData[];
 }
 
@@ -68,11 +64,8 @@ export interface PublishedTileset {
 }
 
 /**
- * The map `ref` names in this realm — object groups, tile properties, collision
- * ids, the parsed layers.
- *
- * Takes the Assets to ask: a map belongs to the realm that loaded it, and an
- * editor world beside a play world is two of them.
+ * The parsed map `ref` names in this realm. Takes the Assets because a map belongs to the
+ * realm that loaded it, and an editor world beside a play world is two realms.
  */
 export function tilemapSource(
     assets: AssetsData | null | undefined, ref: string,

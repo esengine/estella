@@ -5,7 +5,7 @@ import type { World } from '../ecs/world';
 import { DEFAULT_PIXELS_PER_UNIT } from '../defaults';
 
 /**
- * Read the world's current scale between scene pixels and 2D physics units.
+ * Scene pixels per 2D physics metre, read from the world's Canvas.
  * @experimental
  */
 export function readPixelsPerUnit(world: Pick<World, 'getEntitiesWithComponents' | 'get'>): number {

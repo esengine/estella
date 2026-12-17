@@ -114,10 +114,9 @@ ${VEGETATION_WIND_PARAMS}
 // 1 where each plant is drawn as an instance of one shared mesh (the Foliage component writes it): a plant's own number, which the
 // copies of a merged cell carry in their vertex colour's green, is then its instance's tint green, and the mesh's green is 1.
 #pragma param u_plantNumberFromInstance float default(0) range(0,1) ui(hidden)
-// Grass placed by the GPU (the Foliage component writes these): every cell draws one patch of blades the field shares, each blade's root
-// in its second uv, and stands it on the ground its cell's grid says (a picture of N by N texels over the cell: height in red and green,
-// how many of the blades stand in blue, how tall they are in alpha). u_grassCell is the cell's sides and the height its grid's 0 and 1
-// stand for; u_grassTurn turns and mirrors the patch, and u_grassShift slides it round the cell, so no two cells show one pattern.
+// GPU grass (written by Foliage): each cell draws the field's shared blade patch (root in uv2) on its grid texture: height in RG,
+// share of blades standing in B, blade height in A. u_grassCell is the cell's sides and the height span of the grid's 0..1;
+// u_grassTurn turns and mirrors the patch and u_grassShift slides it, so no two cells show one pattern.
 #pragma param u_grassGridOn float default(0) range(0,1) ui(hidden)
 #pragma param u_grassGrid texture default(black) texel(data) ui(hidden)
 #pragma param u_grassCell vec4 default(1,1,0,0) ui(hidden)

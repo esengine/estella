@@ -2,25 +2,22 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Physics3DQueries.ts
- * @brief   Asking the 3D world what is where, in the units a scene is authored in.
- * @details Every distance crosses in metres and comes back in world units, the
- *          same contract the step follows — a query answering in the solver's
- *          units would be a second set of numbers for a caller to remember.
+ * @brief   3D spatial queries and body pushes, in world units (the solver works in metres).
  */
 import { reportContact } from '../breakable/breakable';
 import type { Entity, Vec3 } from '../types';
 import type { Physics3DWasmModule } from './Physics3DModule';
 import type { GroundSurface } from '../surface/surface';
 
-/** What a hit at a world point is made of, or null: how the queries know a surface without knowing the app. */
+/** Lets the queries resolve a surface without knowing the app. */
 export type SurfaceOf = (entity: Entity, x: number, y: number, z: number) => GroundSurface | null;
 
-/** Where a cast met something, in world units. */
+/** World units. */
 export interface Cast3DHit {
     entity: Entity;
-    /** What the thing hit is made of, when it says (`SurfaceMaterial`, or a terrain's painted layer); absent otherwise, and while its material is still loading. */
+    /** From `SurfaceMaterial` or a terrain's painted layer; absent otherwise and while the material loads. */
     surface?: GroundSurface;
-    /** How far along the cast, 0..1. */
+    /** 0..1 along the cast. */
     fraction: number;
     x: number;
     y: number;
@@ -30,17 +27,15 @@ export interface Cast3DHit {
     normalZ: number;
 }
 
-/** One body an overlap test found, and a point where it touches. */
-/** One body on a line: where the line goes into it and comes out, as fractions of the line, and how far that is. */
 export interface RaycastAll3DHit {
     entity: Entity;
-    /** What this body is made of, when it says; absent otherwise (see {@link Cast3DHit.surface}). */
+    /** See {@link Cast3DHit.surface}. */
     surface?: GroundSurface;
-    /** Where the line goes in, 0 at its start and 1 at its end. */
+    /** Entry, 0 at the line's start and 1 at its end. */
     fraction: number;
-    /** Where it comes out; 1 where the line ends inside it. */
+    /** 1 where the line ends inside the body. */
     exitFraction: number;
-    /** How much of it the line crosses, in world units: what a shot through it has to go through. */
+    /** World units of the body the line crosses. */
     thickness: number;
     x: number;
     y: number;
@@ -50,6 +45,7 @@ export interface RaycastAll3DHit {
     normalZ: number;
 }
 
+/** A body an overlap test found, and a point where it touches. */
 export interface Overlap3DHit {
     entity: Entity;
     x: number;
@@ -57,13 +53,7 @@ export interface Overlap3DHit {
     z: number;
 }
 
-/**
- * The 3D world's spatial queries.
- *
- * A layer mask of 0 means every layer: a caller that did not ask to filter is
- * asking for everything, and answering "nothing" there would be a silent empty
- * result for the commonest call.
- */
+/** A layer mask of 0 means every layer, not none. */
 export class Physics3DQueries {
     constructor(private readonly module_: Physics3DWasmModule,
                 private readonly ppu_: number,
@@ -74,14 +64,12 @@ export class Physics3DQueries {
                 private readonly surfaceOf_: SurfaceOf | null = null) {}
 
     // ── Pushing bodies ────────────────────────────────────────────────────────
-    // Lengths and speeds are world units, as Transform's; masses kilograms; angles radians. A force is kilograms by
-    // world units a second squared, an impulse kilograms by world units a second, so a 2 kg body given an impulse of
-    // 200 gains 100 world units a second. A body that does not move takes none of it. Each answers false for an
-    // entity the world has no body for yet - which is also true for the frame an entity is spawned in.
+    // Lengths are world units, masses kilograms, angles radians; force is kg*units/s^2, impulse kg*units/s.
+    // Each answers false for an entity with no body yet, including on the frame it is spawned.
 
     /**
-     * Push a body over the next step. At `at`, a world point, it also turns it; without one it pushes at its centre of
-     * mass. A force lasts one step: a steady push is given again each fixed step (a system in Schedule.FixedUpdate).
+     * `at` is a world point (default: centre of mass). A force lasts one step; a steady push is reapplied
+     * each fixed step.
      */
     applyForce(entity: Entity, force: { x: number; y: number; z: number }, at?: { x: number; y: number; z: number }): boolean {
         const id = this.bodies_.get(entity);
@@ -91,7 +79,7 @@ export class Physics3DQueries {
         return true;
     }
 
-    /** Strike a body, all at once: its velocity changes by impulse / mass. At `at` it also turns it. Wakes it. */
+    /** Velocity changes by impulse / mass. Wakes the body. */
     applyImpulse(entity: Entity, impulse: { x: number; y: number; z: number }, at?: { x: number; y: number; z: number }): boolean {
         const id = this.bodies_.get(entity);
         if (id === undefined || !this.module_._physics3d_addImpulse) return false;
@@ -100,7 +88,7 @@ export class Physics3DQueries {
         return true;
     }
 
-    /** Twist a body over the next step, about each world axis: kilograms by world units squared a second squared. */
+    /** About each world axis, in kg*units^2/s^2; lasts one step. */
     applyTorque(entity: Entity, torque: { x: number; y: number; z: number }): boolean {
         const id = this.bodies_.get(entity);
         if (id === undefined || !this.module_._physics3d_addTorque) return false;
@@ -109,7 +97,7 @@ export class Physics3DQueries {
         return true;
     }
 
-    /** Twist a body all at once: kilograms by world units squared a second. */
+    /** kg*units^2/s. */
     applyAngularImpulse(entity: Entity, impulse: { x: number; y: number; z: number }): boolean {
         const id = this.bodies_.get(entity);
         if (id === undefined || !this.module_._physics3d_addAngularImpulse) return false;
@@ -118,7 +106,7 @@ export class Physics3DQueries {
         return true;
     }
 
-    /** How fast it is going, in world units a second; null for an entity with no body. */
+    /** World units per second; null without a body. */
     getLinearVelocity(entity: Entity): { x: number; y: number; z: number } | null {
         const id = this.bodies_.get(entity);
         if (id === undefined || !this.module_._physics3d_getBodyState(id)) return null;
@@ -126,7 +114,7 @@ export class Physics3DQueries {
         return { x: f32[o + 7]! * p, y: f32[o + 8]! * p, z: f32[o + 9]! * p };
     }
 
-    /** How fast it turns, in radians a second about each world axis; null for a body that does not move. */
+    /** Radians per second about each world axis; null for a non-dynamic body. */
     getAngularVelocity(entity: Entity): { x: number; y: number; z: number } | null {
         const id = this.bodies_.get(entity);
         if (id === undefined || !this.module_._physics3d_getBodyDynamics?.(id)) return null;
@@ -134,7 +122,7 @@ export class Physics3DQueries {
         return { x: f32[o + 1]!, y: f32[o + 2]!, z: f32[o + 3]! };
     }
 
-    /** Set how fast it turns, in radians a second about each world axis. Wakes it. */
+    /** Radians per second about each world axis. Wakes the body. */
     setAngularVelocity(entity: Entity, velocity: { x: number; y: number; z: number }): boolean {
         const id = this.bodies_.get(entity);
         if (id === undefined || !this.module_._physics3d_setAngularVelocity) return false;
@@ -142,14 +130,13 @@ export class Physics3DQueries {
         return true;
     }
 
-    /** Its mass in kilograms; null for a body that does not move, which has none. */
+    /** Kilograms; null for a non-dynamic body. */
     getMass(entity: Entity): number | null {
         const id = this.bodies_.get(entity);
         if (id === undefined || !this.module_._physics3d_getBodyDynamics?.(id)) return null;
         return this.module_.HEAPF32[this.module_._physics3d_queryResult() >> 2]!;
     }
 
-    /** Wake a sleeping body, or put one to sleep until something touches it. */
     setAwake(entity: Entity, awake: boolean): boolean {
         const id = this.bodies_.get(entity);
         if (id === undefined || !this.module_._physics3d_setAwake) return false;
@@ -157,16 +144,13 @@ export class Physics3DQueries {
         return true;
     }
 
-    /** Whether it is awake: false for one asleep, one that does not move, or an entity with no body. */
+    /** False also for a non-dynamic body or an entity with no body. */
     isAwake(entity: Entity): boolean {
         const id = this.bodies_.get(entity);
         return id !== undefined && (this.module_._physics3d_isAwake?.(id) ?? 0) === 1;
     }
 
-    /**
-     * The world's gravity, in metres a second squared as the project's physics settings give it (y -9.81 is Earth's).
-     * A body asleep when it changes stays where it is until something wakes it.
-     */
+    /** Metres per second squared, as in the project settings. Sleeping bodies stay put until woken. */
     setGravity(gravity: { x: number; y: number; z: number }): boolean {
         if (!this.module_._physics3d_setGravity) return false;
         this.module_._physics3d_setGravity(gravity.x, gravity.y, gravity.z);
@@ -179,10 +163,8 @@ export class Physics3DQueries {
     }
 
     /**
-     * A blast at `centre`: every moving body within `radius` is struck away from it with `impulse` at the centre,
-     * less the further it is, to none at the edge; `upward` (0..1) tips the push toward the sky, as a blast on the
-     * ground throws things up. Whatever can break and is caught in it is struck as hard, so a Breakable with a
-     * breakImpulse that the blast reaches at least that hard breaks, standing or not. Answers how many bodies it moved.
+     * Impulse falls off linearly to zero at `radius`; `upward` (0..1) tips the push skyward. Breakables in range are
+     * struck as hard, moving or not. Returns how many bodies it moved.
      */
     explode(centre: { x: number; y: number; z: number }, radius: number, impulse: number,
             options: { upward?: number; layers?: number } = {}): number {
@@ -216,18 +198,14 @@ export class Physics3DQueries {
         return { x: f32[o]! * p, y: f32[o + 1]! * p, z: f32[o + 2]! * p };
     }
 
-    /** A world point in metres, or not-a-number for the centre of mass. */
+    /** NaN means the centre of mass. */
     private pointOf_(at?: { x: number; y: number; z: number }): [number, number, number] {
         if (!at) return [NaN, NaN, NaN];
         const p = this.ppu_;
         return [at.x / p, at.y / p, at.z / p];
     }
 
-    /**
-     * Send a body off at a velocity, in world units a second: a blast, a kick, a piece of something that broke. What
-     * the solver does with it after that is the solver's. Answers false for an entity the world has no body for,
-     * which is also true for one frame after a body's entity is spawned: the world makes the body on its next step.
-     */
+    /** World units per second. False without a body, which includes the frame the entity is spawned. */
     setLinearVelocity(entity: Entity, velocity: { x: number; y: number; z: number }): boolean {
         const id = this.bodies_.get(entity);
         if (id === undefined) return false;
@@ -236,17 +214,13 @@ export class Physics3DQueries {
         return true;
     }
 
-    /** Whether the world has a body for this entity yet. */
     hasBody(entity: Entity): boolean {
         return this.bodies_.has(entity);
     }
 
     /**
-     * Put a character somewhere, rather than moving it there. Its position is an
-     * OUTPUT — the step writes it into `Transform` every frame — so this is the
-     * only way to say it, and the velocity is dropped with the move.
-     *
-     * Answers false for an entity the world has no character for.
+     * A character's Transform is written by the step every frame, so this is the only way to place one.
+     * Drops its velocity. False without a character.
      */
     teleportCharacter(entity: Entity, position: { x: number; y: number; z: number }): boolean {
         const id = this.characters_.get(entity);
@@ -258,11 +232,8 @@ export class Physics3DQueries {
     }
 
     /**
-     * The nearest body along a ray, or null. `direction` carries its length.
-     *
-     * Characters (CharacterController3D) are passed through unless `options.characters` asks for them: line of sight and
-     * a camera's boom ask about the world, a shot asks about who is in the way. A ray that starts inside a character
-     * meets it at once, so a shooter leaves its own out by its layer.
+     * `direction` carries the length. Characters are skipped unless `options.characters`; a ray starting inside
+     * a character hits it at once, so a shooter excludes its own by layer.
      */
     raycast(origin: { x: number; y: number; z: number },
             direction: { x: number; y: number; z: number },
@@ -276,13 +247,7 @@ export class Physics3DQueries {
         return hit ? this.readCast_() : null;
     }
 
-    /**
-     * Sweeps a sphere along `direction` and returns the first body it meets.
-     *
-     * What a ray cannot answer: a ray is infinitely thin, so it passes through
-     * the very gaps a moving body would not fit — "can this thing get there" is
-     * a different question from "is anything on this line".
-     */
+    /** The first body a sphere meets along `direction`; unlike a ray, it does not slip through gaps a body cannot. */
     sphereCast(origin: { x: number; y: number; z: number }, radius: number,
                direction: { x: number; y: number; z: number },
                layerMask = 0): Cast3DHit | null {
@@ -294,9 +259,8 @@ export class Physics3DQueries {
     }
 
     /**
-     * Every body on a line, nearest first, at most `maxHits`: each with where the line goes in and comes out and how much
-     * of it the line crosses. A shot that passes through thin cover asks this, and spends its strength on each in turn.
-     * Characters are not met, as `raycast` does not meet them; a character with `Hitboxes` is met by its bones.
+     * Every body on the line, nearest first, at most `maxHits`, for shots through cover. Characters are skipped;
+     * a character with `Hitboxes` is hit through its bones.
      */
     raycastAll(origin: { x: number; y: number; z: number }, direction: { x: number; y: number; z: number },
                layerMask = 0, maxHits = 16): RaycastAll3DHit[] {
@@ -322,10 +286,7 @@ export class Physics3DQueries {
         return out;
     }
 
-    /**
-     * The first body a box would meet, swept from `origin` along `direction` (which carries the distance), turned by
-     * `rotation` or not at all: whether a crate fits through a door, what a sliding block would strike.
-     */
+    /** `direction` carries the distance. */
     boxCast(origin: { x: number; y: number; z: number }, halfExtents: { x: number; y: number; z: number },
             direction: { x: number; y: number; z: number }, layerMask = 0,
             rotation: { x: number; y: number; z: number; w: number } = { x: 0, y: 0, z: 0, w: 1 }): Cast3DHit | null {
@@ -337,11 +298,7 @@ export class Physics3DQueries {
         return hit ? this.readCast_() : null;
     }
 
-    /**
-     * The first body an upright capsule would meet - `halfHeight` is half the straight part between its round ends,
-     * along its own y as a character stands - swept from `origin` along `direction`: where a body that walks could
-     * go, before it goes.
-     */
+    /** `halfHeight` is half the straight part between the round ends, along the capsule's own y. */
     capsuleCast(origin: { x: number; y: number; z: number }, radius: number, halfHeight: number,
                 direction: { x: number; y: number; z: number }, layerMask = 0,
                 rotation: { x: number; y: number; z: number; w: number } = { x: 0, y: 0, z: 0, w: 1 }): Cast3DHit | null {
@@ -353,10 +310,8 @@ export class Physics3DQueries {
     }
 
     /**
-     * What it weighs and how it turns: mass in kilograms, its centre of mass in the world, and how hard it is to turn
-     * about each of its own axes, in kilograms by world units squared - its moments of inertia where those are its
-     * principal axes, as a box's or a ball's are; Infinity about an axis it may not turn on. null for a body that does
-     * not move.
+     * Mass in kg, world-space centre of mass, and inertia about the body's own axes in kg*units^2 (Infinity about
+     * a locked axis). Null for a non-dynamic body.
      */
     getMassData(entity: Entity): { mass: number; centre: { x: number; y: number; z: number }; inertia: { x: number; y: number; z: number } } | null {
         const id = this.bodies_.get(entity);
@@ -369,7 +324,6 @@ export class Physics3DQueries {
         };
     }
 
-    /** Every body overlapping a sphere — what a spawn point asks before it spawns. */
     overlapSphere(centre: { x: number; y: number; z: number }, radius: number,
                   layerMask = 0): Overlap3DHit[] {
         const p = this.ppu_;
@@ -378,11 +332,7 @@ export class Physics3DQueries {
         return this.readOverlaps_(count);
     }
 
-    /**
-     * The same for a box, given its half-extents, and turned by `rotation` or not at all: a piece set down on a slope
-     * or round a planet stands in a turned box. A binary without the turned query is asked for the box along the
-     * world's axes that holds the turned one, which finds all it would and perhaps more.
-     */
+    /** A binary without the turned query tests the turned box's axis-aligned bounds, which may find extra bodies. */
     overlapBox(centre: { x: number; y: number; z: number },
                halfExtents: { x: number; y: number; z: number },
                layerMask = 0,
@@ -410,8 +360,7 @@ export class Physics3DQueries {
             entity: f32[o] as Entity,
             fraction: f32[o + 1]!,
             x: f32[o + 2]! * p, y: f32[o + 3]! * p, z: f32[o + 4]! * p,
-            // A normal is a direction, so it is NOT scaled: multiplying it would
-            // leave a unit vector 100 units long.
+            // A normal is a direction and is not scaled by ppu.
             normalX: f32[o + 5]!, normalY: f32[o + 6]!, normalZ: f32[o + 7]!,
         };
         const surface = this.surfaceOf_?.(hit.entity, hit.x, hit.y, hit.z);
@@ -436,7 +385,7 @@ export class Physics3DQueries {
     }
 }
 
-/** The half-extents along the world's axes of a box with these half-extents turned by `r`. */
+/** World-axis half-extents of the box `h` turned by `r`. */
 function boundsOfTurnedBox(h: { x: number; y: number; z: number }, r: { x: number; y: number; z: number; w: number }): { x: number; y: number; z: number } {
     const { x, y, z, w } = r;
     const m = [

@@ -4,15 +4,8 @@
  * @file    ragdoll.ts
  * @brief   A skinned character that goes limp: its bones become bodies joined by swing/twist limits, and give the pose back to the animation after.
  *
- * @details A `Ragdoll` is read off the skeleton a character already has (the joints its `MeshSkin` names), so there is nothing to author beyond the
- *          switch and a few numbers. Turning `active` on gives each bone that is long enough a box along the bone (a box, because a capsule is
- *          aligned to its body's y and a bone is not) and a `SwingTwistJoint3D` to the nearest bone above it that has one, at the pose the animation had that frame,
- *          so nothing snaps. The bodies are the ordinary 3D physics ones: the solver writes each bone's pose back through the hierarchy, and the
- *          skin follows. The animation keeps running underneath and the bodies' pose is put back over it each frame.
- *
- *          Turning it off removes the bodies and lets the animation drive again, and over `recoverTime` seconds blends from the pose the body
- *          was in to the one the animation gives, so a character does not pop upright. That is the whole of a passive ragdoll; driving the limbs
- *          (a motor, a stand-up pose match) is left for later.
+ * The ragdoll is read off the joints the character's `MeshSkin` names. Each long enough bone gets a box (a capsule is aligned to its body's y,
+ * a bone is not) and a joint to the nearest bone above that has one, made at that frame's pose so nothing snaps. This is a passive ragdoll.
  */
 import type { App } from '../app/app';
 import type { Entity, Quat, Vec3 } from '../types';
@@ -32,7 +25,7 @@ import { SwingTwistJoint3D, SixDOFJoint3D, JointMotion3D, type SwingTwistJoint3D
 export const RagdollProfile = {
     /** Every joint gets `swing` and `twist`. */
     Uniform: 0,
-    /** Each joint gets the share of them its part of a body has, read from the bone's name: a spine stiff, a shoulder loose, a shin almost a hinge. A bone the names do not place gets all of it. */
+    /** Each joint gets its body part's share of them, read from the bone's name. An unrecognised bone gets all of it. */
     Humanoid: 1,
 } as const;
 
@@ -41,26 +34,25 @@ export const RagdollFacing = { PlusZ: 0, MinusZ: 1, PlusX: 2, MinusX: 3 } as con
 
 /** The fields of the `Ragdoll` component. @experimental */
 export interface RagdollData {
-    /** Whether the character is limp. Turn it on when it is knocked down, off to stand it up. */
     active: boolean;
-    /** The entity that holds the `MeshSkin` whose joints are the skeleton. 0 looks on this entity and then below it. */
+    /** The entity holding the `MeshSkin`. 0 looks on this entity and then below it. */
     skin: number;
-    /** {@link RagdollProfile}: whether every joint gets the same limits, or each the limits its part of a body has. */
+    /** {@link RagdollProfile} */
     profile: number;
-    /** How far a limb may swing from its bone's line, in degrees, either way. With the humanoid profile this is the most a loose joint (a shoulder, a hip) is given. */
+    /** Degrees either way. With the humanoid profile, the most a loose joint (shoulder, hip) gets. */
     swing: number;
-    /** How far a limb may twist about its own line, in degrees, either way. With the humanoid profile this is the most a loose joint is given. */
+    /** Degrees either way. With the humanoid profile, the most a loose joint gets. */
     twist: number;
-    /** How far a knee or an elbow may bend, in degrees, and only one way: a shin folds back, a forearm folds forward. 0 leaves them swinging like any other joint. Humanoid profile only. */
+    /** One-way knee/elbow bend in degrees; 0 leaves them ordinary swing joints. Humanoid profile only. */
     bend: number;
-    /** {@link RagdollFacing}: which way the character looks, in its own frame. It is what tells a knee from a hyperextended one. */
+    /** {@link RagdollFacing}: tells a bent knee from a hyperextended one. */
     facing: number;
-    /** A limb's thickness as a fraction of its length. */
+    /** Fraction of the limb's length. */
     thickness: number;
-    /** A bone shorter than this (world units) gets no body of its own: a finger, a toe. Its parent carries it. */
+    /** World units. A shorter bone gets no body; its parent carries it. */
     minBoneLength: number;
     friction: number;
-    /** Seconds to blend from the limp pose back to the animation once `active` is turned off. 0 pops. */
+    /** Seconds to blend back to the animation once `active` turns off. 0 pops. */
     recoverTime: number;
 }
 
@@ -90,22 +82,22 @@ export const Ragdoll: ComponentDef<RagdollData> = defineComponent<RagdollData>('
 
 /** The fields of the `RagdollJoint` component. @experimental */
 export interface RagdollJointData {
-    /** Whether this bone gets a body of its own. Off, the bone above carries it. */
+    /** Off: the bone above carries this one. */
     body: boolean;
-    /** Whether the limits below stand in for the ones the profile would give this joint. */
+    /** The limits below replace the profile's. */
     custom: boolean;
-    /** How far the limb may swing from its bone's line, in degrees, either way. */
+    /** Degrees either way. */
     swing: number;
-    /** How far the limb may twist about its own line, in degrees, either way. */
+    /** Degrees either way. */
     twist: number;
-    /** How far it may bend, in degrees, one way only (a knee, an elbow). 0 is an ordinary swing and twist joint. */
+    /** One-way bend in degrees; 0 is an ordinary swing and twist joint. */
     bend: number;
-    /** Which way a bend goes where the bone's name does not say: 0 as its name says (a shin back, a forearm forward), 1 toward the way the character faces, -1 away from it. */
+    /** Bend direction: 0 as the bone's name says, 1 toward the facing, -1 away from it. */
     fold: number;
 }
 
 /**
- * What the author says of one bone of a ragdoll: that it gets no body, or limits of its own. Put it on the bone's entity.
+ * Per-bone ragdoll override, placed on the bone's entity.
  *
  * @experimental
  */
@@ -122,45 +114,44 @@ export const RagdollJoint: ComponentDef<RagdollJointData> = defineComponent<Ragd
     },
 });
 
-/** A bone as the plan reads it: where it is in the world, and the nearest bone above it. */
+/** A bone in world space, with the nearest bone above it. */
 export interface RagdollBone {
     id: number;
-    /** What the bone is called, which is how the humanoid profile tells a knee from a shoulder. */
+    /** The humanoid profile classifies the bone by name. */
     name?: string;
-    /** What the author said of this bone in a {@link RagdollJoint}: no body, or limits of its own, in degrees. */
+    /** From a {@link RagdollJoint}; limits in degrees. */
     override?: { body?: boolean; swing?: number; twist?: number; bend?: number; fold?: number };
     parent: number | null;
     position: Vec3;
     rotation: Quat;
 }
 
-/** What one limb is made of: a box in its bone's frame, and the joint to the limb above. */
+/** A box in its bone's frame, and the joint to the limb above. */
 export interface RagdollLimb {
     entity: number;
-    /** The limb whose body this one is joined to; null for the topmost, which hangs from nothing. */
+    /** Null for the topmost limb. */
     connected: number | null;
     halfExtents: Vec3;
     center: Vec3;
-    /** The twist axis and a reference perpendicular to it, in this bone's own frame. */
+    /** The twist axis and a perpendicular reference, in the bone's own frame. */
     axis: Vec3;
     normalAxis: Vec3;
-    /** The share (0 to 1) of the component's swing and twist this joint gets. */
+    /** Share (0 to 1) of the component's swing and twist. */
     swing: number;
     twist: number;
-    /** Limits the author gave this bone in degrees, which stand in for the share of the component's. */
+    /** Author limits in degrees; they replace the share. */
     swingDeg?: number;
     twistDeg?: number;
     /**
-     * Set where the joint is a one-way hinge (a knee, an elbow): the hinge axis and a reference perpendicular to it, in this bone's own frame, and
-     * how far the bone may turn about it either way from the pose it is in when the joint is made, in radians (the lower is at most 0, the upper at least 0).
+     * A one-way hinge (knee, elbow) in the bone's own frame. `lower` <= 0 <= `upper` are radians measured from
+     * the pose at the moment the joint is made.
      */
     hinge?: { axis: Vec3; normalAxis: Vec3; lower: number; upper: number };
 }
 
-/** The parts of a body whose joints are limited differently. */
 export type BoneClass = 'spine' | 'neck' | 'head' | 'shoulder' | 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'foot' | 'toe' | 'other';
 
-/** The share of the swing and twist each part gets: a trunk bends little, a shoulder and a hip go round, a knee and an elbow are almost hinges. */
+/** Each body part's share of the swing and twist. */
 export const BONE_LIMITS: Readonly<Record<BoneClass, { swing: number; twist: number }>> = {
     spine: { swing: 0.3, twist: 0.35 },
     neck: { swing: 0.45, twist: 0.6 },
@@ -177,8 +168,8 @@ export const BONE_LIMITS: Readonly<Record<BoneClass, { swing: number; twist: num
 };
 
 /**
- * Which part of a body a bone is, from its name (Rigify's `DEF-upper_arm.L`, Mixamo's `LeftArm`, a plain `forearm_r`). The checks go from the more specific to the less, because
- * a forearm is also an arm and a shin a leg.
+ * Classifies a bone by name (Rigify's `DEF-upper_arm.L`, Mixamo's `LeftArm`, `forearm_r`). Checks run from most to least specific,
+ * because a forearm is also an arm.
  *
  * @experimental
  */
@@ -204,17 +195,14 @@ export function classifyBone(name: string | undefined): BoneClass {
 
 const EPS = 1e-9;
 
-/** A direction perpendicular to `a`. */
 function perpendicular(a: Vec3): Vec3 {
     const ref = Math.abs(a.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
     return v3.normalize(v3.cross(a, ref));
 }
 
 /**
- * The limbs a skeleton is made into. Pure: bones in, limbs out, parents before children.
- *
- * A bone points at its longest child; one with no children (a hand, a head) takes its parent's line and half its length. A bone shorter than
- * `minBoneLength` gets no limb, and what hangs from it hangs from the limb above.
+ * Pure: bones in, limbs out, parents before children. A bone points at its longest child; a leaf takes its parent's line
+ * at half its length. A bone shorter than `minBoneLength` gets no limb, and its children hang from the limb above.
  *
  * @experimental
  */
@@ -231,16 +219,13 @@ export function planRagdoll(bones: readonly RagdollBone[], options: { thickness:
     const limbOf = new Map<number, RagdollLimb>();
     const lengthTo = (a: Vec3, b: Vec3): number => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
 
-    // Parents before children, from the roots down.
     const roots = bones.filter((b) => b.parent === null || !byId.has(b.parent));
     const order: RagdollBone[] = [];
     const visit = (b: RagdollBone): void => { order.push(b); for (const c of children.get(b.id) ?? []) visit(c); };
     for (const r of roots) visit(r);
 
     for (const bone of order) {
-        // A bone the author gave no body is carried by the one above, as a bone too short for one is.
         if (bone.override?.body === false) continue;
-        // Where the bone points: at its longest child, else on along the line its parent came in by.
         let target: Vec3 | null = null, length = 0;
         for (const c of children.get(bone.id) ?? []) {
             const d = lengthTo(bone.position, c.position);
@@ -255,7 +240,7 @@ export function planRagdoll(bones: readonly RagdollBone[], options: { thickness:
         }
         if (length < Math.max(options.minBoneLength, EPS)) continue;
 
-        // The bone's line and its box, in the bone's own frame (the collider is not scaled by the entity, so this is in world units).
+        // In the bone's frame, but world units: the collider is not scaled by the entity.
         const local = q.rotate(q.conjugate(bone.rotation), target);
         const axisIndex = Math.abs(local.x) >= Math.abs(local.y) && Math.abs(local.x) >= Math.abs(local.z) ? 0 : Math.abs(local.y) >= Math.abs(local.z) ? 1 : 2;
         const thickness = Math.max(length * options.thickness, 1e-4);
@@ -263,7 +248,6 @@ export function planRagdoll(bones: readonly RagdollBone[], options: { thickness:
         half[axisIndex] = length / 2;
         const axis = v3.normalize(local);
 
-        // Joined to the nearest bone above that has a limb.
         let above = bone.parent === null ? undefined : byId.get(bone.parent);
         while (above && !limbOf.has(above.id)) above = above.parent === null ? undefined : byId.get(above.parent);
 
@@ -276,8 +260,8 @@ export function planRagdoll(bones: readonly RagdollBone[], options: { thickness:
             normalAxis: perpendicular(axis),
             ...(options.profile === RagdollProfile.Uniform ? { swing: 1, twist: 1 } : BONE_LIMITS[classifyBone(bone.name)]),
         };
-        // A knee folds back and an elbow folds forward, from the straight line the bone above makes: the hinge is across that line and the way the character faces, and what it may do
-        // is measured from the pose it is in now, so the allowance is the bend left and the extension it already has.
+        // A knee folds back and an elbow forward; the hinge lies across the parent's line and the facing, and its
+        // limits are measured from the current pose.
         const kind = classifyBone(bone.name);
         const ov = bone.override;
         if (ov?.swing !== undefined) limb.swingDeg = ov.swing;
@@ -294,13 +278,10 @@ export function planRagdoll(bones: readonly RagdollBone[], options: { thickness:
     return limbs;
 }
 
-/** A bone's local pose. */
 interface Pose { position: Vec3; rotation: Quat }
 
 /**
- * The one-way hinge of a knee or an elbow, or null where the character's facing runs along the bone so no side is the bending one.
- *
- * `along` is the bone above's line, from its own origin to this bone's; `bendSide` is 1 where the bone folds toward the way the character looks and -1 where it folds away.
+ * Null where the facing runs along the bone, so no side bends. `bendSide` is 1 for folding toward the facing, -1 away.
  */
 function hingeFor(bone: RagdollBone, above: RagdollBone, target: Vec3, bendSide: 1 | -1, forward: Vec3, bend: number): RagdollLimb['hinge'] | null {
     const run = v3.sub(bone.position, above.position);
@@ -312,21 +293,19 @@ function hingeFor(bone: RagdollBone, above: RagdollBone, target: Vec3, bendSide:
     const d = v3.normalize(side);
     const h = v3.normalize(v3.cross(a0, d));
     const b = v3.normalize(target);
-    // How far it is bent now, toward the bending side (negative if it is past straight the other way).
+    // Current bend toward the bending side; negative past straight.
     const now = Math.atan2(v3.dot(v3.cross(a0, b), h), v3.dot(a0, b));
     const toLocal = (v: Vec3): Vec3 => q.rotate(q.conjugate(bone.rotation), v);
     const axis = toLocal(h);
     return { axis, normalAxis: perpendicular(axis), lower: Math.min(-now, -0.02), upper: Math.max(bend - now, 0.02) };
 }
 
-/** What a ragdoll holds while it is limp. */
 interface Limp {
     limbs: Entity[];
-    /** The pose each limb's body left it in at the last fixed step: what is put back after the animation has written its own. */
+    /** Body poses from the last fixed step, written back over the animation. */
     posed: Map<Entity, Pose>;
 }
 
-/** Limbs handed back to the animation, and the pose each was left in. */
 interface Recovery {
     elapsed: number;
     duration: number;
@@ -341,20 +320,19 @@ function nlerp(a: Quat, b: Quat, t: number): Quat {
     return q.normalize({ w: a.w + (s * b.w - a.w) * t, x: a.x + (s * b.x - a.x) * t, y: a.y + (s * b.y - a.y) * t, z: a.z + (s * b.z - a.z) * t });
 }
 
-/** What a ragdoll is made of: the skeleton it reads, and what each limb gets (a body, and a joint to the limb above). */
 export interface RagdollPlan {
     skin: Entity;
     bones: Entity[];
     limbs: Array<{
         limb: RagdollLimb;
-        /** The joint it is given: swing and twist, or a one-way hinge as a six-axis joint. Absent for the topmost limb. */
+        /** A one-way hinge is a six-axis joint. Null for the topmost limb. */
         joint: { kind: 'swingTwist'; data: SwingTwistJoint3DData } | { kind: 'sixDOF'; data: SixDOFJoint3DData } | null;
     }>;
 }
 
-/** The skinned mesh a ragdoll reads its skeleton from: the entity named, or this one, or the first thing below it that is skinned. */
+/** The entity named, or this one, or the first skinned entity below it. */
 function skinOf(world: World, entity: Entity, data: RagdollData): { skin: Entity; joints: Entity[] } | null {
-    // By name: the skin's joints are a variable-length list the component table has no layout for.
+    // By name: the joints list is variable-length and has no component-table layout.
     const skinDef = getComponent('MeshSkin');
     if (!skinDef) return null;
     let skin: Entity | null = null;
@@ -372,8 +350,8 @@ function skinOf(world: World, entity: Entity, data: RagdollData): { skin: Entity
 }
 
 /**
- * What `entity`'s ragdoll would be made of from the pose its skeleton is in now: the same answer the ragdoll builds its bodies from, so the editor can draw it before anything runs.
- * Null where there is no skinned mesh to read.
+ * The ragdoll for the skeleton's current pose; the same plan the bodies are built from, so the editor can draw it
+ * before Play. Null without a skinned mesh.
  *
  * @experimental
  */
@@ -412,7 +390,7 @@ export function ragdollPlan(world: World, entity: Entity, data: RagdollData): Ra
         limbs: limbs.map((limb) => {
             if (limb.connected === null) return { limb, joint: null };
             if (limb.hinge) {
-                // The joint is made on this bone and names the bone above, so the rotation it limits is the bone above's relative to this one: the hinge's turn, the other way round.
+                // The joint lives on this bone and limits the parent relative to it, so the hinge range is negated.
                 const h = limb.hinge;
                 return { limb, joint: { kind: 'sixDOF' as const, data: {
                     connectedEntity: limb.connected, anchor: none, axis: h.axis, normalAxis: h.normalAxis,
@@ -434,12 +412,8 @@ export function ragdollPlan(world: World, entity: Entity, data: RagdollData): Ra
 }
 
 /**
- * Installs the systems that turn a `Ragdoll`'s switch into bodies and back. Called once by the 3D physics plugin.
- *
- * The animation is never switched off. A frame runs the fixed steps (the solver writes the bodies' poses into the bones), then Update (the
- * animator writes its own over them), then PostUpdate: where the bodies' poses are written back, so what is drawn is the ragdoll and the next
- * fixed step starts from it. Holding the animator off instead meant restoring it afterwards, which it does not do cleanly (it comes back on
- * a pose of its own), and left a character with no animation to blend back to; run underneath, it is already where it should be.
+ * The animation is never switched off: the solver writes bones in the fixed steps, the animator overwrites them in Update, and
+ * PostUpdate writes the body poses back. A paused animator does not resume cleanly and leaves nothing to blend back to.
  */
 export function installRagdolls(app: App): void {
     const limp = new Map<Entity, Limp>();
@@ -491,7 +465,6 @@ export function installRagdolls(app: App): void {
             world.remove(e, BoxCollider3D);
             world.remove(e, RigidBody3D);
         }
-        // From where the bodies left each limb, to wherever the animation (which has been running all along) has it.
         if (data.recoverTime > 0 && held.posed.size > 0) recovering.set(entity, { elapsed: 0, duration: data.recoverTime, from: held.posed });
     };
 
@@ -506,14 +479,14 @@ export function installRagdolls(app: App): void {
         for (const entity of [...recovering.keys()]) if (!world.valid(entity)) recovering.delete(entity);
     }, { name: 'RagdollSystem' }), { runIf: playModeOnly });
 
-    // The solver has just written the bodies' poses into the bones; remember them before the animation writes over them.
+    // Capture the solver's poses before the animation overwrites them.
     app.addSystemToSchedule(Schedule.FixedPostUpdate, defineSystem([], () => {
         for (const held of limp.values()) {
             for (const bone of held.limbs) if (world.valid(bone)) held.posed.set(bone, localPose(bone));
         }
     }, { name: 'RagdollCaptureSystem' }), { runIf: playModeOnly });
 
-    // After the animation has written its pose for the frame: what is drawn is the bodies', and a limb handed back is blended from them.
+    // After the animation: draw the body poses, and blend recovering limbs from them.
     app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([Res(Time)], (time: TimeData) => {
         for (const held of limp.values()) {
             for (const [bone, pose] of held.posed) if (world.valid(bone)) writePose(bone, pose);

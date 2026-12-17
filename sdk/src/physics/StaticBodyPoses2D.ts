@@ -9,8 +9,10 @@ import { batchStaticPoses2D } from './batchStaticPoses2D';
 
 interface StaticPose { x: number; y: number; angle: number; parent: Entity | null }
 
-/** Static poses follow sparse authored writes and their immediate parent's world
- * frame. Dynamic writeback may invalidate composition without editing either. */
+/**
+ * Static body poses follow sparse authored writes and their immediate parent's world frame. Dynamic
+ * writeback may invalidate composition without editing either.
+ */
 export class StaticBodyPoses2D {
     private poses = new Map<Entity, StaticPose>();
     private groups = new Map<Entity, Set<Entity>>();
@@ -53,7 +55,7 @@ export class StaticBodyPoses2D {
         this.dirty.delete(entity);
     }
 
-    /** A stopped simulation owes a full pose refresh, but retains no write history. */
+    /** After a stop, a full refresh is owed but no write history is kept. */
     pause(): void {
         if (this.reader !== null) this.world.disposeMutationCursor(Transform, 'write', this.reader);
         this.reader = null;

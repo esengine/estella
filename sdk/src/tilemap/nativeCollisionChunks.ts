@@ -43,9 +43,9 @@ function copyChunkTiles(heap: ArrayBufferLike, ptr: number): Uint16Array {
   return occupied ? tiles : EMPTY_TILES;
 }
 
-/** Copies changed chunks while retaining independent JS arrays for unchanged ones.
- * Empty chunks share a zero-length marker and do not reach geometry. Temporary
- * buffers belong to this call, so no retired core is kept alive.
+/**
+ * Copy chunks whose revision changed and reuse `previous` arrays for the rest. Empty chunks
+ * share a zero-length marker. Temporary buffers are freed here, so no retired core stays alive.
  * @experimental
  */
 export function readCollisionChunks(core: ChunkReadCore | null, entity: number,

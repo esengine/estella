@@ -2,22 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ColliderShape3D.ts
- * @brief   The single geometry projection over the 3D collider components — the
- *          shared seam for every visualizer of the 3D world.
- * @details A 3D collider is invisible in a way a 2D one never was: the shape is
- *          not the sprite, the entity may be rotated on three axes, and nothing
- *          on screen says how big the box around a model is. This reads the
- *          components into shape descriptors and emits wireframes from them, so
- *          the editor gizmo and any runtime overlay draw the same geometry.
+ * @brief   3D collider components as shape descriptors, wireframes and triangles, for every visualizer.
  *
- *          What it reports is what the SOLVER builds, not what the scene carries:
- *          the running world gives an entity ONE body shape, chosen in the order
- *          {@link readCollider3DShapes} walks, and none at all without an enabled
- *          RigidBody3D. A gizmo that drew every authored collider would promise
- *          collisions that do not happen.
- *
- * Units: 3D collider fields are world units already (the system divides by
- * pixels-per-unit on its way into the solver), so nothing here scales.
+ * It marks which shape the solver actually builds: one per entity, in {@link readCollider3DShapes} order.
+ * Collider fields are already world units, so nothing here scales by pixels-per-unit.
  */
 import type { Entity, Vec3, Quat } from '../types';
 import { isImplicitStatic } from './implicitStatic';
@@ -35,16 +23,15 @@ import { Transform } from '../ecs/component';
 import { CompoundCollider3D, encodeCompoundParts } from './CompoundCollider3D';
 import { getMeshCollision } from '../asset/meshCollision';
 
-/** Points per full circle in a sphere/capsule wireframe. */
 export const COLLIDER3D_RING_SEGMENTS = 24;
 
-/** A 3D collider's geometry in entity-local space, in world units. */
+/** Entity-local, world units. */
 export type Collider3DShape = { rotation?: Quat } & (
     | { kind: 'box'; halfExtents: Vec3; center: Vec3 }
     | { kind: 'sphere'; radius: number; center?: Vec3 }
     | { kind: 'capsule'; radius: number; halfHeight: number; center?: Vec3 });
 
-/** Which component authored a shape — the Inspector target behind a gizmo. */
+/** The Inspector target behind a gizmo. */
 export type Collider3DComponent =
     | 'CompoundCollider3D' | 'BoxCollider3D' | 'SphereCollider3D' | 'CapsuleCollider3D'
     | 'MeshCollider3D' | 'ConvexCollider3D' | 'CharacterController3D';
@@ -53,22 +40,20 @@ export interface Collider3DInstance {
     component: Collider3DComponent;
     shape: Collider3DShape;
     isSensor: boolean;
-    /** Whether the running world builds this shape. False for a disabled collider,
-     *  one shadowed by a higher-priority shape on the same entity, one whose mesh
-     *  never loaded, or any collider on an entity with no enabled RigidBody3D —
-     *  all authorable, none of them in the solver. */
+    /**
+     * Whether the running world builds this shape: false when disabled, shadowed by a higher-priority shape,
+     * or on an entity with neither an enabled RigidBody3D nor an implicit static body.
+     */
     active: boolean;
 }
 
 const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
 
-/** Turn a vector by a rotation — what places an anchor, an axis or a wireframe
- *  vertex in the world. The maths is the math module's; this is its name here. */
 export function rotateVec3ByQuat(rot: Quat, v: Vec3): Vec3 {
     return q.rotate(rot, v);
 }
 
-/** Local AABB of a loaded mesh's collision triangles, or null when nothing loaded them. */
+/** Null when the mesh's collision data is not loaded. */
 function meshBounds(handle: number, scale: Vec3 = { x: 1, y: 1, z: 1 }): { center: Vec3; halfExtents: Vec3 } | null {
     const data = handle !== 0 ? getMeshCollision(handle) : null;
     if (!data || data.positions.length < 3) return null;
@@ -88,17 +73,14 @@ function meshBounds(handle: number, scale: Vec3 = { x: 1, y: 1, z: 1 }): { cente
 }
 
 /**
- * Every 3D collider on `entity`, each marked with whether it is the one the solver
- * ends up building. The order mirrors `createBody` in Physics3DSystem — box, sphere,
- * mesh, hull, capsule — and must keep mirroring it: a visualizer drawing a different
- * shape than the world collides with is worse than none.
+ * The order must mirror `createBody` in Physics3DSystem (compound, box, sphere, mesh, hull, capsule),
+ * or the gizmo draws a shape the world does not collide with.
  */
 export function readCollider3DShapes(world: World, entity: number): Collider3DInstance[] {
     const out: Collider3DInstance[] = [];
     const on = (c: { enabled?: boolean }): boolean => c.enabled !== false;
     const body = world.has(entity, RigidBody3D)
         ? world.get(entity, RigidBody3D) as RigidBody3DData : null;
-    // With no RigidBody3D a collider is a static body of its own (implicitStatic.ts), as the world builds it.
     const bodyLive = body !== null ? on(body) : isImplicitStatic(world, entity as Entity);
     let taken = false;
     if (world.has(entity, CompoundCollider3D)) {
@@ -144,8 +126,7 @@ export function readCollider3DShapes(world: World, entity: number): Collider3DIn
     const mesh = world.has(entity, MeshCollider3D)
         ? world.get(entity, MeshCollider3D) as MeshCollider3DData : null;
     if (mesh) {
-        // A mesh collider claims the entity's one body slot as soon as it names a
-        // mesh; whether that mesh loaded decides only if a body appears at all.
+        // Naming a mesh claims the body slot even before the mesh loads.
         const chosen = !taken && on(mesh) && mesh.mesh !== 0;
         if (chosen) taken = true;
         const bounds = meshBounds(mesh.mesh, world.has(entity, Transform) ? world.get(entity, Transform).worldScale : undefined);
@@ -188,8 +169,7 @@ export function readCollider3DShapes(world: World, entity: number): Collider3DIn
         });
     }
 
-    // A character is swept rather than solved, on its own path: it stands beside
-    // whatever body the entity has instead of competing for the slot.
+    // A character is swept on its own path and does not compete for the body slot.
     const character = world.has(entity, CharacterController3D)
         ? world.get(entity, CharacterController3D) as CharacterController3DData : null;
     if (character) {
@@ -217,7 +197,7 @@ function ring(radius: number, axis: 'xy' | 'xz' | 'yz', offset: Vec3, segments: 
     return pts;
 }
 
-/** Half-circle cap from angle 0 to π, in the plane the axis names, around `offset`. */
+/** Half circle from 0 to π in the named plane. */
 function arc(radius: number, axis: 'xy' | 'zy', offset: Vec3, sign: 1 | -1, segments: number): Vec3[] {
     const pts: Vec3[] = [];
     for (let i = 0; i <= segments; i++) {
@@ -231,11 +211,7 @@ function arc(radius: number, axis: 'xy' | 'zy', offset: Vec3, sign: 1 | -1, segm
     return pts;
 }
 
-/**
- * The shape's wireframe as entity-local polylines (world units, unrotated).
- * A box gives its 12 edges; a sphere three great circles; a capsule two rings,
- * four caps and the four lines between them.
- */
+/** Entity-local polylines in world units, not yet placed by the entity's transform. */
 export function collider3DWireframe(shape: Collider3DShape, segments = COLLIDER3D_RING_SEGMENTS): Vec3[][] {
     if (shape.rotation) {
         const lines = collider3DWireframe({ ...shape, rotation: undefined, center: ZERO }, segments);
@@ -270,8 +246,7 @@ function centredWireframe(shape: Collider3DShape, segments: number): Vec3[][] {
         ];
     }
 
-    // Capsule: Y-up, the axis Jolt's CapsuleShape uses, so a wireframe rotated by
-    // the entity lands on the shape the solver built.
+    // Y-up, matching the solver's capsule axis.
     const { radius: r, halfHeight: hh } = shape;
     const top: Vec3 = { x: 0, y: hh, z: 0 };
     const bottom: Vec3 = { x: 0, y: -hh, z: 0 };
@@ -294,13 +269,7 @@ function centredWireframe(shape: Collider3DShape, segments: number): Vec3[][] {
     ];
 }
 
-/**
- * Local polylines placed in the world by an entity's position and rotation.
- *
- * Scale is deliberately left out: the solver builds the shape from the collider's
- * own numbers, so a scaled entity still collides at its authored size and a gizmo
- * that grew with the scale would be drawing a body that does not exist.
- */
+/** Scale is left out on purpose: the solver builds primitives at their authored size regardless of entity scale. */
 export function placeCollider3DWireframe(lines: Vec3[][], position: Vec3, rotation: Quat): Vec3[][] {
     return lines.map((line) => line.map((p) => {
         const r = rotateVec3ByQuat(rotation, p);
@@ -308,17 +277,10 @@ export function placeCollider3DWireframe(lines: Vec3[][], position: Vec3, rotati
     }));
 }
 
-/** Points around a sphere or capsule when it is turned into triangles. Coarser
- *  than the wireframe: this feeds a voxeliser, which rounds everything onto its
- *  own grid anyway, and every extra ring is triangles it has to rasterise. */
+/** Coarser than the wireframe: it feeds a voxeliser that snaps to its own grid anyway. */
 const SOLID_SEGMENTS = 8;
 
-/**
- * The shape as a closed triangle soup in entity-local space, wound so a face's
- * normal points OUT — which way a face points is part of the answer to a caller
- * like a navigation bake, where an upward normal is what makes a triangle ground
- * rather than wall. The sibling of {@link collider3DWireframe}, in triangles.
- */
+/** Closed, entity-local triangle soup wound outward; a navigation bake reads up-facing triangles as ground. */
 export function collider3DTriangles(
     shape: Collider3DShape,
 ): { positions: Float32Array; indices: Uint32Array } {
@@ -345,9 +307,7 @@ export function collider3DTriangles(
         return { positions, indices: Uint32Array.from(BOX_INDICES) };
     }
 
-    // A capsule is a sphere cut at its equator and pulled apart, so both are the
-    // same stack of rings with the two halves offset — and the equator ring
-    // appears twice, which is what makes the straight wall between them.
+    // A capsule is a sphere split at the equator; the duplicated equator ring forms the straight wall.
     const radius = shape.radius;
     const halfHeight = shape.kind === 'capsule' ? shape.halfHeight : 0;
     const off = shape.center ?? ZERO;
@@ -379,8 +339,7 @@ export function collider3DTriangles(
     return { positions, indices: Uint32Array.from(indices) };
 }
 
-/** The twelve triangles over the eight corners emitted above, every one of them
- *  wound counter-clockwise seen from outside the box. */
+/** Counter-clockwise seen from outside. */
 const BOX_INDICES: readonly number[] = [
     0, 1, 2, 0, 2, 3,
     4, 6, 5, 4, 7, 6,

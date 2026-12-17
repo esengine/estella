@@ -2,17 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    hitboxes.ts
- * @brief   A skinned character a shot can tell the parts of: a box on each bone that follows the animation, met by rays and
- *          by nothing else.
+ * @brief   Per-bone hit boxes on a skinned character, so a ray can tell a head from a boot.
  *
- * @details A character's capsule is one shape, so a shot that meets it cannot say whether it met a head or a boot. With a
- *          `Hitboxes`, each bone long enough gets a box along it, the size the character's ragdoll would give it, on the
- *          bone's own entity: a kinematic body the world moves to wherever the animation has put the bone, and a sensor,
- *          so nothing walks into it or is pushed by it - its own character included - and a ray still meets it. What a ray
- *          meets is then the bone, and `hitPartOf` says whose and which.
- *
- *          While the character's `Ragdoll` is limp its bones are bodies of their own, which a ray meets just as well; the
- *          boxes give way to them, and come back when it stands up.
+ * Each box is sized as the ragdoll would size the limb and sits on the bone's entity as a kinematic sensor, so rays hit
+ * it but nothing collides with it. While the `Ragdoll` is limp its bodies stand in for the boxes.
  */
 import type { App } from '../app/app';
 import type { Entity } from '../types';
@@ -25,13 +18,13 @@ import { RigidBody3D, BoxCollider3D } from './Physics3DComponents';
 import { Ragdoll, ragdollPlan, type RagdollData } from './ragdoll';
 
 export interface HitboxesData {
-    /** The skinned mesh whose bones get boxes; 0 finds the first one on the entity or below it. */
+    /** 0 finds the first skinned mesh on the entity or below it. */
     skin: number;
-    /** A box's thickness as a fraction of its bone's length, as a ragdoll's limbs. */
+    /** Fraction of the bone's length. */
     thickness: number;
-    /** A bone shorter than this gets no box (a finger, a toe); what hangs from it is its parent's. World units. */
+    /** World units; a shorter bone gets no box and its children belong to its parent. */
     minBoneLength: number;
-    /** The collision layer the boxes are in, so a shot can ask for them and a sight line can leave them out. */
+    /** Lets a shot include the boxes and a sight line exclude them. */
     layer: number;
     enabled: boolean;
 }
@@ -49,8 +42,7 @@ export const Hitboxes: ComponentDef<HitboxesData> = defineComponent<HitboxesData
 });
 
 /**
- * Which character a ray met and which of its bones, from the entity it met: the bone's own name, and the entity with the
- * `Hitboxes` (or `Ragdoll`) above it. Null for anything that is not a part of one.
+ * The character (nearest ancestor with `Hitboxes` or `Ragdoll`) and bone name for a hit entity; null if it is not a part.
  *
  * @experimental
  */
@@ -65,10 +57,8 @@ export function hitPartOf(world: World, entity: Entity): { character: Entity; bo
     return null;
 }
 
-/** Installs the system that puts boxes on a character's bones and takes them off. Called once by the 3D physics plugin. */
 export function installHitboxes(app: App): void {
     const world = app.world;
-    /** The bones each character's boxes are on. */
     const boxed = new Map<Entity, Entity[]>();
 
     const take = (entity: Entity): void => {
@@ -90,7 +80,6 @@ export function installHitboxes(app: App): void {
         const bones: Entity[] = [];
         for (const { limb } of plan.limbs) {
             const bone = limb.entity as Entity;
-            // A bone that is already a body (something else made it one) is left to that.
             if (world.has(bone, RigidBody3D)) continue;
             world.insert(bone, RigidBody3D, { bodyType: 1, layer: data.layer, enabled: true });
             world.insert(bone, BoxCollider3D, { halfExtents: limb.halfExtents, center: limb.center, isSensor: true, enabled: true });
@@ -106,7 +95,7 @@ export function installHitboxes(app: App): void {
             const data = world.get(entity, Hitboxes) as HitboxesData;
             const limp = world.has(entity, Ragdoll) && (world.get(entity, Ragdoll) as RagdollData).active;
             if (limp) {
-                // The ragdoll has put bodies of its own on these bones, over the boxes: they are its now, and it takes them off.
+                // The ragdoll now owns these bones' bodies and removes them itself.
                 boxed.delete(entity);
                 continue;
             }

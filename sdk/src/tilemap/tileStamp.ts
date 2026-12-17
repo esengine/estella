@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    tileStamp.ts
- * @brief   The painter's brush: a rectangular pattern of raw cells (a "stamp"), the
- *          unit that the palette selects, the brush paints, and autotile/eyedropper
- *          produce. Replaces the old single-tile-id brush so multi-tile selection,
- *          flip and rotate all flow through one model.
+ * @brief   The painter's brush: a rectangular stamp of raw cells.
  *
- * Each cell is a raw `u16` (see {@link encodeTile}); 0 = empty (paints nothing — the
- * stamp is sparse, so an irregular eyedropper/selection leaves gaps untouched). Flip and
- * rotate transform both the cell grid and every non-empty cell's own orientation flags.
+ * A 0 cell paints nothing, so an irregular selection leaves gaps untouched. Flip and rotate
+ * transform both the grid and each cell's own orientation flags.
  */
 
 import {
@@ -30,7 +26,7 @@ export function singleStamp(raw: number): TileStamp {
     return { w: 1, h: 1, cells: [raw] };
 }
 
-/** Whether the stamp paints nothing (all cells empty) — treated as a no-op brush. */
+/** Whether the stamp paints nothing. */
 export function isEmptyStamp(s: TileStamp): boolean {
     return s.w <= 0 || s.h <= 0 || s.cells.every((c) => tileIdOf(c) === 0);
 }

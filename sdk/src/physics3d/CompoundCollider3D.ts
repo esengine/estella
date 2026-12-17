@@ -29,7 +29,7 @@ export const CompoundCollider3D = defineComponent<CompoundCollider3DData>('Compo
 
 export const COMPOUND_PART_STRIDE = 11;
 
-/** The side module's bounded primitive packet, in metres, built only when a body is created. */
+/** The module's primitive packet in metres; built only when a body is created. */
 export function encodeCompoundParts(parts: readonly CompoundColliderPart3D[], scale: Vec3, pixelsPerUnit: number): Float32Array {
     if (!Number.isFinite(pixelsPerUnit) || pixelsPerUnit <= 0 || parts.length > 16384) throw Error('Invalid compound collider size or units');
     if (![scale.x, scale.y, scale.z].every(v => Number.isFinite(v) && v > 0))

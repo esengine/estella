@@ -12,7 +12,7 @@ export { parseRecipe, recipeNeeds, RECIPE_MAPS, type ImageMapSource, type Recipe
 export { canvasTextDrawer } from './imageText';
 export { IMAGE_RASTER_REVISION } from './imageRaster';
 
-// Importing this subpath INSTALLS the drawer of texture recipes — see tilemap/index.ts.
+// Importing this subpath installs the drawer of texture recipes.
 import { IMAGE_RASTER_REVISION } from './imageRaster';
 import { drawRecipe, NO_TEXT_CANVAS, type DrawnRecipe, type RecipeHost, type RecipeJob } from './recipeWorker';
 import { RECIPE_WORKER_SOURCE } from './recipeWorkerBundle.generated';
@@ -51,9 +51,8 @@ async function decoded(path: string, bytes: ArrayBuffer): Promise<DrawnRecipe> {
     return { width: image.width, height: image.height, pixels: image.pixels };
 }
 
-// Drawn on a worker where the host has workers, so a game goes on drawing frames while its pictures are made; here, a picture per turn
-// of the frame's budget, where it has none, once the workers have failed, or for text where a worker has no canvas (a recipe is still a
-// texture then, a slower one to load).
+// Drawn on a worker so frames keep coming while pictures are made; on this thread, within the frame's
+// budget, when there are no workers, they failed, or the recipe has text and a worker has no canvas.
 const DRAWER: TextureRecipeDrawer = {
     revision: IMAGE_RASTER_REVISION,
     needs: recipeNeeds,
@@ -65,7 +64,6 @@ const DRAWER: TextureRecipeDrawer = {
         }
         jobs ??= createJobs<RecipeJob, DrawnRecipe>({
             name: 'image', script: RECIPE_WORKER_SOURCE, here: (j) => drawRecipe(j, HERE),
-            // Text is drawn on a canvas, and a worker may have none: that picture is drawn here.
             doHere: (e) => e.message === NO_TEXT_CANVAS,
         });
         return jobs.run(job, { affinity: next++ });

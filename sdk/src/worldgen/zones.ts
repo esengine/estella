@@ -4,10 +4,8 @@
  * @file    zones.ts
  * @brief   Areas a world is planned by: a home, a road, a landing site, a building's footprint, a view kept open.
  *
- * @details A zone has a shape, a kind, a priority and an edge that fades over `falloff` world units. Over its area it can keep out what
- *          is placed (everything, or what carries one of the tags it names), hold a biome, and set fields; at its edge each of those
- *          fades, and what it keeps out thins rather than stopping on a line. Where zones overlap the higher priority holds the biome.
- *          A game adds zones as it plans (a reserved home) and as the player builds; authored ones come from `WorldZone` components.
+ * A zone can keep out what is placed, hold a biome and set fields, each fading over its `falloff` so exclusion thins rather
+ * than ending on a line. The higher priority holds the biome where zones overlap.
  */
 import { hash01, hashString } from './fields';
 

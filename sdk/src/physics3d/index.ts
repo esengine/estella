@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   ESEngine 3D physics module — standalone Jolt WASM integration.
- *
- * @details The flat world's twin, entry for entry: `esengine/physics` hands a
- * game the plugin, the world resource and the contact events, and until this
- * file existed the solid world handed it none of them. Its components reached
- * the main entry, so a scene could hold a body and a collider — and nothing a
- * system could import could cast a ray at one or hear it land.
+ * @brief   3D physics (Jolt wasm) public surface. Importing this subpath installs 3D physics.
  *
  * @example
  * ```typescript
@@ -108,7 +102,6 @@ export {
     type Collider3DComponent,
 } from './ColliderShape3D';
 
-// Importing this subpath INSTALLS 3D physics — see spine/index.ts.
 import { registerPhysics3DSupport } from './physics3dSupport';
 export { Ragdoll, RagdollJoint, ragdollPlan, RagdollProfile, RagdollFacing, classifyBone, BONE_LIMITS, planRagdoll, type BoneClass, type RagdollJointData, type RagdollPlan, type RagdollData, type RagdollBone, type RagdollLimb } from './ragdoll';
 

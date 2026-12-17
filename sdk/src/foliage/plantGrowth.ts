@@ -4,14 +4,9 @@
  * @file    plantGrowth.ts
  * @brief   Growing plants a cell at a time inside the frame's budget: what `PlacedFoliage` and a generated world's plants share.
  *
- * @details A cell is an entity that stands at once, empty, and fills in over the frames after it. Every kind in it and every part of that kind is
- *          ONE entity holding where each plant stands (`MeshInstances`), drawing the part's mesh, which every cell shares: the geometry exists
- *          once however many plants there are, a plant costs sixty-four bytes, and the engine culls each plant against the view and picks its
- *          mesh by its distance (the part's cheaper mesh past the kind's `lodDistance`, nothing past `drawDistance`). The far version (a tree's
- *          crossed cards) is the same, a set of its own that begins where the kind ends: the hierarchical level of detail, with nothing on this
- *          side choosing between the two. Draws that share a mesh and a material are one draw in the engine, so a forest of cells is a few.
- *          The pieces wait in one queue for the whole app and are made while the frame's budget lasts, nearest asked first; a cell let go
- *          first leaves its pieces unmade.
+ * Each kind's part in a cell is one `MeshInstances` entity drawing a mesh every cell shares; the engine culls each plant
+ * and picks its level by distance. The far version is a set of its own that begins where the kind ends. Pieces wait in one
+ * app-wide queue made while the frame's budget lasts; a cell let go first leaves its pieces unmade.
  */
 import type { App } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -40,7 +35,7 @@ import { plantLevelDistance, type PlantLevel, type PlantLevelMaker } from './pla
 
 /**
  * Where a host lends its `PlantLevelMaker`: the editor sets it on Play's app, so the plants of a world's rules have the cheaper meshes there
- * that a build bakes for the package. An app without it draws a part that names no cheaper mesh whole, as it always did.
+ * that a build bakes for the package. An app without it draws a part that names no cheaper mesh whole.
  *
  * @experimental
  */
@@ -405,7 +400,7 @@ export class PlantGrowth {
         }
     }
 
-    /** One frame of it: the far versions shown where they should be, and the queue worked through while the frame's budget lasts, one piece at least. */
+    /** Works through the queue while the frame's budget lasts, one piece at least. */
     step(app: App): void {
         const bakes = bakesOf(app);
         let first = true;

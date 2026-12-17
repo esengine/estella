@@ -2,18 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    chunkCodec.ts
- * @brief   Decode the `tilemap_exportChunks` blob so the SDK can
- *          read painted tiles back — used to derive runtime collision from a tilemap's
- *          collidable tiles. Format (little-endian, base64url):
- *            u32 magic 'TMAP' · u16 chunkSize, idMask, flipH, flipV, flipD, reserved
- *            · u32 chunkCount · per chunk: i32 x, i32 y, u16 tiles[chunkSize²]
- *          Empty chunks are omitted by the exporter.
+ * @brief   Decode the `tilemap_exportChunks` blob so the SDK can read painted tiles back.
  *
- *          A saved map outlives the binary that wrote it, and the ABI hash only
- *          pairs a binary with a bundle. The blob records its encoding so the
- *          reader can remap coordinates and flags and reject unrepresentable
- *          IDs. 'ESTM' is the older magic, which carries no header and means
- *          exactly the frozen `TILEMAP_V1_*` values.
+ * Format (little-endian, base64url): u32 magic 'TMAP' · u16 chunkSize, idMask, flipH, flipV,
+ * flipD, reserved · u32 chunkCount · per chunk: i32 x, i32 y, u16 tiles[chunkSize²]; empty
+ * chunks are omitted. A saved map outlives the binary that wrote it, so the blob records its
+ * encoding. The older 'ESTM' magic has no header and means the frozen `TILEMAP_V1_*` values.
  */
 
 import {
@@ -25,11 +19,7 @@ import {
 import { isTileCoordinate } from './tileGeometry';
 import { decodeBase64Bytes } from '../util/base64';
 
-/**
- * Tiles per chunk side, from the C++ `CHUNK_SIZE` that owns it. Generated, so
- * this is not a second answer: a chunk decoded at the wrong side length reads a
- * saved map into the wrong cells rather than failing to load.
- */
+/** Tiles per chunk side, generated from the C++ `CHUNK_SIZE`. */
 export { CHUNK_SIZE };
 const CHUNK_TILES = CHUNK_SIZE * CHUNK_SIZE;
 
@@ -39,10 +29,8 @@ const V2_HEADER_BYTES = 4 + 2 * 6 + 4;
 const V1_HEADER_BYTES = 8;
 
 /**
- * One cell from one encoding into another: the id it holds and the three flags
- * it carries, at the positions this reader uses. -1 where the id does not FIT a
- * narrowed mask — the only honest answers there are the tile or a refusal.
- * `from` is `[chunkSize, idMask, flipH, flipV, flipD]`.
+ * Re-encode one cell's id and flags from `from` (`[chunkSize, idMask, flipH, flipV, flipD]`)
+ * into this reader's bit positions. Returns -1 when the id does not fit the current mask.
  */
 export function recodeCell(word: number, from: readonly number[]): number {
     const id = word & from[1]!;
@@ -54,12 +42,11 @@ export function recodeCell(word: number, from: readonly number[]): number {
     return next;
 }
 
-/** Floor division and its remainder, so a chunk left of the origin lands where
- *  it belongs rather than rounding toward zero. */
+// Floor, not truncation, so chunks left of the origin land in the right cell.
 const floorDiv = (a: number, b: number): number => Math.floor(a / b);
 const floorMod = (a: number, b: number): number => ((a % b) + b) % b;
 
-/** One decoded chunk: its chunk-grid coords + the 16×16 row-major tile ids. */
+/** One decoded chunk: chunk-grid coords plus row-major tile ids. */
 export interface DecodedChunk {
   x: number;
   y: number;

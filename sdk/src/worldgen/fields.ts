@@ -4,11 +4,8 @@
  * @file    fields.ts
  * @brief   The environment a world is laid out by: numbers read anywhere in it, the same for the same seed on every machine.
  *
- * @details A field is a function of the world position. The ground's (`height`, `up`, `slope`) and the water's (`waterDepth`, and
- *          `shoreDistance`: how far a dry place is from the water's edge, negative in the water) are
- *          read from the terrain and the water; `moisture`, `temperature` and `rock` are seeded noise, slow across the world; a game
- *          adds fields of its own. A zone may set a field over its area, blended in by its weight, so a designer can make a wet hollow
- *          or a dry clearing by hand. Nothing here depends on what is loaded or in what order it was asked.
+ * Ground and water fields come from the terrain and water, `moisture`, `temperature` and `rock` are seeded noise, a game
+ * adds its own, and a zone may override any over its area. Nothing depends on what is loaded or the order of questions.
  */
 import { noiseValue } from '../terrain/noise';
 import { fnv1a } from '../math/hash';
@@ -182,8 +179,8 @@ export class Environment {
     }
 
     /**
-     * Every field at (x, z), each worked out the first time it is read and not before: a biome reads three or four of the dozen, and a candidate asks
-     * of every biome, so working all of them out for each was most of what laying out a world cost.
+     * Every field at (x, z), each worked out the first time it is read: a biome reads three or four of the dozen and a candidate
+     * asks every biome, so computing all of them would dominate the cost of laying out a world.
      */
     sample(x: number, z: number): FieldValues {
         return this.sampleAt(x, z, this.inputs.overrides?.(x, z));

@@ -69,11 +69,8 @@ interface AppliedTilesets {
 }
 
 /**
- * One app's tilemap runtime: every derived layer, collider, animation and
- * resolved tileset it is holding.
- *
- * All of it is entity-keyed, so it belongs to one World. Two apps count their
- * entities from 1, and a shared instance cannot tell them apart.
+ * One app's tilemap runtime: derived layers, colliders, animations and resolved tilesets.
+ * All of it is entity-keyed, so it belongs to one World; apps never share an instance.
  */
 export class TilemapRuntime {
     private toolkit_: TilemapToolkit | null = null;
@@ -88,35 +85,29 @@ export class TilemapRuntime {
     private animatedLayers_ = new Set<number>();
     private stopTrackingDespawn_: (() => void) | null = null;
     private stopTrackingLayerRemoval_: (() => void) | null = null;
-    /** Tilemap(source) entity → the RuntimeOnly child layer entities derived from its `.tmj`. */
+    /** Tilemap entity → the RuntimeOnly child layers derived from its `.tmj`. */
     private sourceLayerEntities_ = new Map<number, Entity[]>();
     private derivedLayers_ = new Set<number>();
-    /** Tilemap(source) entity → the cached source OBJECT its children were derived
-     *  from. Identity is the change detector: a `source` field edit resolves to a
-     *  different object, a hot reload re-registers a fresh one, an invalidation
-     *  leaves none — all must tear down + re-derive (the old sync derived once
-     *  and rendered the stale parse forever). */
+    /** Tilemap entity → the source object its children came from. Identity is the change
+     *  detector: a source edit, hot reload or invalidation each changes it, forcing a re-derive. */
     private sourceDerivedFrom_ = new Map<number, LoadedTilemapSource>();
-    /** tilemap entity → the static collider entities derived from its collidable tiles (play-mode only). */
+    /** Static tile colliders per tilemap entity; play mode only. */
     private collisionEntities_ = new Map<number, Set<Entity>>();
     private collisionChunks_ = new Map<number, Map<string, { chunk: DecodedChunk; colliders: Map<string, Entity> }>>();
     /** Layers whose plain boxes are generated for exposed tiles only. */
     private collisionOutlines_ = new Set<number>();
-    /** Layer → the `.estileset` property keys last pushed per tile, so a swap can blank the old ones. */
+    /** Properties last pushed per tile, so a swap can blank the old ones. */
     private appliedTileProperties_ = new Map<number, Map<number, Record<string, string>>>();
-    /** TilemapLayer entity → its baked collidable tile ids (out-of-band scene data; drives native collision). */
+    /** Baked collidable tile ids, carried out-of-band in the scene. */
     private nativeCollisionIds_ = new Map<number, number[]>();
-    /** TilemapLayer entity → per-tile rich collision shapes (global id → resolved
-     *  polygon/circle/box-with-modifier), spawned one collider each. */
+    /** Non-mergeable collision shapes by global id; one collider per cell. */
     private nativeTileShapes_ = new Map<number, Map<number, ResolvedTileCollision>>();
-    /** TilemapLayer entity → its `.estileset` refs, in firstId order (out-of-band; the
-     *  whole list resolves live → multi-slot table/collision/anim). One entry = the
-     *  common single-tileset layer. */
+    /** `.estileset` refs in firstId order, carried out-of-band; the whole list resolves together. */
     private tilesetRefs_ = new Map<number, string[]>();
     /** Version and ownership of each installed tileset table. The built-in collision palette has neither. */
     private liveResolved_ = new Map<number, AppliedTilesets | null>();
     private lazyTilesetLoads_ = new LazyTilesetLoads();
-    /** Tiled DERIVED child layer → its collision query table (see tileQuery). */
+    /** Derived Tiled child layer → its collision query table. */
     private derivedQueryTables_ = new Map<number, LayerCollisionTable>();
     /** Painted-layer query-table cache, invalidated by source-map identity. */
     private queryTableCache_ = new Map<number, {
@@ -126,9 +117,7 @@ export class TilemapRuntime {
     }>();
 
     install(app: App): void {
-        // Whichever core is present (the wasm module on the web, the native host's
-        // bindings on a device). A core built without ES_ENABLE_TILEMAP answers
-        // none of these, and says so once instead of throwing on the first tile.
+        // A core built without ES_ENABLE_TILEMAP warns once instead of throwing on the first tile.
         const engine = engineApi(app);
         if (!engine || typeof engine.tilemap_initLayer !== 'function') {
             log.warn('tilemap', 'this engine core has no tilemap support — layers will not render');
@@ -138,9 +127,6 @@ export class TilemapRuntime {
         this.toolkit_ = TilemapAPI;
         app.insertResource(Tilemaps, TilemapAPI);
 
-        // Tile chunks live in a C++ blob, not the component's field record, so
-        // teach the scene (de)serializer to carry them out-of-band instead of
-        // hardcoding TilemapLayer knowledge in scene.ts.
         const nativeCollisionIds = this.nativeCollisionIds_;
         const nativeTileShapes = this.nativeTileShapes_;
         const animatedLayers = this.animatedLayers_ = tiledAnimationLayers(app.world);
@@ -159,10 +145,7 @@ export class TilemapRuntime {
             liveResolved.delete(entity);
         };
 
-        // The single writer of a layer's `.estileset` ref list: point the render table
-        // at `refs` and mark it for re-resolve next sync. Shared by the scene codec
-        // (full load) AND the editor's live push (TilemapLiveSync) so both routes carry
-        // the SAME meaning — no second source of truth for what tilesets a layer uses.
+        // The only writer of a layer's ref list, shared by the scene codec and TilemapLiveSync.
         const applyTilesetRefs = (entity: number, refs: readonly string[]): void => {
             const clean = refs.filter((r): r is string => typeof r === 'string' && r !== '');
             const previous = tilesetRefs.get(entity);
@@ -181,9 +164,6 @@ export class TilemapRuntime {
         };
         this.applyTilesetRefs_ = applyTilesetRefs;
 
-        // Tile-collision queries (tileCollisionAt / isTileSolid): resolve a layer to
-        // its collision vocabulary — a derived Tiled child's table, or a painted
-        // layer's live-resolved/baked sets (cached per source identity).
         _bindTileCollisionLookup((layer) => {
             const derived = this.derivedQueryTables_.get(layer);
             if (derived) return derived;
@@ -201,15 +181,12 @@ export class TilemapRuntime {
             exportData: (entity, data) => {
                 const blob = TilemapAPI.exportChunks(entity);
                 if (blob) data.chunks = blob;
-                // Carry the baked collidable tile-id set out-of-band (like chunks) so the
-                // runtime can derive collision; it isn't a C++ component field.
                 const ids = nativeCollisionIds.get(entity);
                 if (ids && ids.length > 0) data.collidableTileIds = ids.slice();
                 const refs = tilesetRefs.get(entity);
                 if (refs && refs.length > 0) {
                     data.tilesetAssets = refs.slice();
-                    // Back-compat: keep the singular field (first tileset) so an older
-                    // runtime still renders the primary tileset.
+                    // The singular field lets an older runtime still render the first tileset.
                     data.tilesetAsset = refs[0];
                 }
             },
@@ -220,7 +197,7 @@ export class TilemapRuntime {
                     const hadGrid = TilemapAPI.hasLayer(entity);
                     if (TilemapAPI.importChunks(entity, blob)) {
                         this.initializedLayers_.add(entity);
-                        // Import can recreate a grid with placeholder geometry after its previous native layer was removed.
+                        // Import can recreate a grid with placeholder geometry when the entity had no native layer.
                         if (!hadGrid) this.appliedCellSize_.delete(entity);
                     } else {
                         log.error('tilemap', 'Could not load saved tiles. The chunk data is damaged'
@@ -276,9 +253,7 @@ export class TilemapRuntime {
             _name: 'TilemapSyncSystem',
             _params: [],
             _fn: () => {
-                // Tile colliders are runtime-only artifacts (never in the edit world,
-                // never serialized): generate them in play mode, drop them on stop so the
-                // next Play regenerates from the current tiles.
+                // Tile colliders exist only in play mode and are never serialized; Stop drops them.
                 const playMode = playModeOnly();
                 const assets = app.getResource(Assets);
                 const version = assets?.registryAssetVersion?.('tileset') ?? 0;
@@ -289,8 +264,7 @@ export class TilemapRuntime {
                     lazyTilesetLoads.reset();
                     observedAssets = assets;
                 }
-                // Physics half-extents are metres; tile sizes are pixels. Divide by the
-                // scene's pixelsPerUnit (Canvas, default 100) when spawning tile colliders.
+                // Physics uses metres and tiles use pixels; colliders divide by pixelsPerUnit.
                 const pixelsPerUnit = readPixelsPerUnit(world);
                 if (!playMode && collisionEntities.size > 0) {
                     for (const entity of collisionEntities.keys()) this.clearLayerCollision_(world, entity);
@@ -334,17 +308,9 @@ export class TilemapRuntime {
                     // A saved grid still needs the authored geometry while it has no tileset.
                     if (!hasTileset && !initializedLayers.has(entity)) continue;
 
-                    // RC2a: the TilemapLayer component is the single source of visual
-                    // metadata; the C++ renderer reads tint/opacity/tileset/columns/
-                    // renderLayer/parallax/visible straight off the component each frame.
-                    // No per-frame push into LayerData anymore — we only init the layer's
-                    // chunk store (the heavy data) and let the renderer pull the rest.
-                    // Keep the C++ layer's tile size equal to the component `cellSize`
-                    // (the authority). The scene loader's importChunks pre-creates the
-                    // layer at a placeholder size, and a user can edit cellSize after
-                    // init; initInfiniteLayer is idempotent (keeps chunks), so re-push
-                    // whenever the applied size drifts. Stale dims misplace every tile
-                    // relative to the paint grid (renderer + worldToTile read tile_width).
+                    // The renderer reads visual fields off the component; only the chunk store
+                    // is initialized here. importChunks creates layers at a placeholder size,
+                    // so re-push `cellSize` whenever it drifts (initInfiniteLayer keeps chunks).
                     const cellSize = layerData.cellSize;
                     const appliedSize = appliedCellSize.get(entity);
                     let reinit = false;
@@ -363,12 +329,7 @@ export class TilemapRuntime {
                         reinit = true;
                     }
 
-                    // Grid orientation + stagger/hex params from the component (the
-                    // authority): push on an orientation edit, or after a (re)init that
-                    // reset the C++ LayerData grid state. Staggered (2) and hexagonal (3)
-                    // both read the stagger axis/index; orthogonal/isometric ignore them.
-                    // Same worldToTile/renderer path the imported .tmj layers use, so a
-                    // painted iso/hex map places tiles exactly like an imported one.
+                    // Push the grid layout on an edit, or after a (re)init reset the native grid state.
                     const generation = TilemapAPI.getGeneration(entity);
                     const grid = appliedGrid.get(entity);
                     const layout = readLayerGridLayout(layerData, grid?.layout);
@@ -393,11 +354,7 @@ export class TilemapRuntime {
                     const scene = scoped ? sceneAssetScopeForEntity(app, entity)?.receiptSet : undefined;
                     const needsTileset = applied === undefined || (applied !== null
                         && (gridReplaced || applied.version !== version || applied.entity !== owner || applied.scene !== scene));
-                    // Collision (obstacle) layer: the sentinel `builtin:collision` ref means
-                    // this layer paints from the fixed collision palette, not an `.estileset`.
-                    // Install its collision model directly — NO render slots (nothing draws)
-                    // and no atlas load — so the same spawn + overlay path handles it as any
-                    // painted collision. The gate above passed because refs is non-empty.
+                    // A collision layer installs the palette model directly: no render slots, no atlas.
                     if (refs && refs.length > 0 && needsTileset && isCollisionPaletteRef(refs)) {
                         const model = buildCollisionPaletteModel(parseCollisionMaterial(refs));
                         if (model.collidableTileIds.length > 0) nativeCollisionIds.set(entity, model.collidableTileIds);
@@ -407,10 +364,8 @@ export class TilemapRuntime {
                         liveResolved.set(entity, null);
                     }
 
-                    // Live tileset(s): when ALL the layer's `.estileset` refs have loaded,
-                    // derive its multi-slot render table + animations + collision LIVE (once
-                    // per load) — replacing copied columns + the baked collidableTileIds. The
-                    // whole list must resolve together so firstId ranges are contiguous.
+                    // Wait until every ref has loaded: the list resolves together so firstId
+                    // ranges stay contiguous.
                     else if (refs && refs.length > 0 && needsTileset && generation !== 0) {
                         const resolvedList: ResolvedTileset[] = [];
                         for (const ref of refs) {
@@ -455,14 +410,9 @@ export class TilemapRuntime {
 
                     const tilemap = world.tryGet(entity, Tilemap) as { source: string } | null;
 
-                    // This app's realm, by the ref the component carries: the slot
-                    // answers to that spelling and to the path it resolved to.
                     const cached = tilemap?.source ? appRegistryAsset<PublishedTilemap>(app, 'tilemap', tilemap.source, entity)?.source : undefined;
 
-                    // Derived children must mirror the CURRENT source. A cleared field,
-                    // an invalidated cache entry (hot reload), or different source data
-                    // (live `source` edit / fresh registration) all tear down here; the
-                    // derive below rebuilds from whatever is cached now.
+                    // Derived children mirror the current source; any change tears them down.
                     if (sourceLayerEntities.has(entity) && this.sourceDerivedFrom_.get(entity) !== cached) {
                         this.teardownDerived_(world, entity);
                     }
@@ -482,12 +432,8 @@ export class TilemapRuntime {
 
                         for (let i = 0; i < cached.layers.length; i++) {
                             const layer = cached.layers[i];
-                            // Each Tiled layer is a REAL child entity carrying a
-                            // TilemapLayer component, so the renderer reads its
-                            // metadata exactly like a painted layer's — one metadata
-                            // model, no synthetic-key shadow layers. The children are
-                            // world-only projections of the .tmj, re-derived from the
-                            // source on every load and never serialized (RuntimeOnly).
+                            // Each Tiled layer becomes a RuntimeOnly child with a TilemapLayer,
+                            // so the renderer treats it exactly like a painted layer.
                             const child = world.spawn(layer.name || `TiledLayer_${i}`);
                             world.insert(child, Transform, { position: { x: 0, y: 0, z: 0 } });
                             world.insert(child, TilemapLayer,
@@ -500,8 +446,6 @@ export class TilemapRuntime {
                             if (gridType !== 0) {
                                 TilemapAPI.setGridType(child, gridType);
                             }
-                            // Staggered + hexagonal both read the stagger axis/index (the
-                            // half-cell shift). Staggered iso ignores the side length.
                             if (usesStagger(gridType)) {
                                 TilemapAPI.setHexParams(
                                     child, cached.hexSideLength ?? 0,
@@ -511,8 +455,6 @@ export class TilemapRuntime {
 
                             applyTiledLayerMetadata(TilemapAPI, child, cached, animatedLayers);
 
-                            // The child answers tile-collision queries with the
-                            // source map's vocabulary (same table as the spawn path).
                             if ((cached.collisionTileIds?.length ?? 0) > 0 || (cached.tileShapes?.size ?? 0) > 0) {
                                 this.derivedQueryTables_.set(child, {
                                     boxIds: new Set(cached.collisionTileIds ?? []),
@@ -533,35 +475,19 @@ export class TilemapRuntime {
                             this.syncLayerCollision_(world, child, layerData, pixelsPerUnit, playMode, generation, layerLayout);
                         }
 
-                        // Tile (GID) objects — a positioned tile rendered as a Sprite,
-                        // in edit + play mode like the tile layers. Parented to the
-                        // tilemap entity, so the sprite's local position is the object's
-                        // offset within the map (pixels). H/V flip → flipX/flipY;
-                        // diagonal (D) flip = transpose, decomposed as an extra 90° CW
-                        // quad rotation with the flip axes exchanged (source H → display
-                        // Y with the rotation's inversion baked in, source V → display X)
-                        // and the sprite size swapped so the rotated quad fills the
-                        // object's authored width×height box (whose centre is
-                        // rotation-invariant). Pixel-verified against Tiled's rendering.
+                        // Tile objects become Sprites. A diagonal flip is an extra 90° CW quad
+                        // rotation with the flip axes exchanged and the size swapped, so the quad
+                        // still fills the authored box. Pixel-verified against Tiled.
                         for (const group of cached.objectGroups ?? []) {
                             if (group.visible === false) continue;
-                            // A `collision` group's shapes are SOLID geometry (walls/floors);
-                            // every other group's shapes are trigger REGIONS (sensors). Both
-                            // derive through the SAME region path below — edit+play visible.
+                            // A `collision` group's shapes are solid; every other group's are sensors.
                             const isCollision = isCollisionObjectGroup(group);
                             for (const obj of group.objects) {
                                 if (obj.visible === false) continue;
-                                // Non-tile objects converge to real, parented, RuntimeOnly
-                                // entities (re-derived from the .tmj each load, like the
-                                // tile-object sprites), so imported and hand-authored objects
-                                // share ONE `Query(Marker)` surface + collider gizmo: a POINT →
-                                // a Marker (spawn point / waypoint); a rect/ellipse/polygon/
-                                // polyline → a Region (Marker + collider, sensor unless the
-                                // group is `collision`, in which case solid geometry).
+                                // Points become Markers and shapes become Regions, so imported and
+                                // hand-authored objects share one `Query(Marker)` surface.
                                 if (obj.gid === undefined) {
                                     if (obj.shape === 'point') {
-                                        // Carry the Tiled object's custom properties (stringified) so
-                                        // imported markers hold the same per-object data as hand-authored.
                                         const props: Record<string, string> = {};
                                         for (const [k, v] of obj.properties) props[k] = String(v);
                                         const markerChild = world.spawn(obj.name || `Marker_${obj.id}`);
@@ -598,10 +524,8 @@ export class TilemapRuntime {
                                 const v = 1 - (margin + row * (tileHeight + spacing) + tileHeight - 0.5) / th;
                                 const w = obj.width || tileWidth;
                                 const h = obj.height || tileHeight;
-                                // Tiled tile-objects anchor BOTTOM-LEFT, y-down, and rotate
-                                // CW about that anchor. Rotate the centre offset (w/2,-h/2)
-                                // about the anchor and set the sprite's rotation to match
-                                // (mirrors generateObjectCollision); world Y is up.
+                                // Tiled tile objects anchor bottom-left, y down, and rotate CW about
+                                // that anchor; mirrors generateObjectCollision.
                                 const rad = (obj.rotation || 0) * (Math.PI / 180);
                                 const rc = Math.cos(rad), rs = Math.sin(rad);
                                 const px = obj.x + (w / 2) * rc - (-h / 2) * rs;
@@ -787,10 +711,8 @@ export class TilemapRuntime {
         this.collisionEntities_.delete(entity); this.collisionInputs_.delete(entity); this.collisionChunks_.delete(entity);
     }
 
-    /** Drop ONE tilemap entity's derived artifacts (child layer entities +
-     *  play-mode colliders + bookkeeping) so the sync can re-derive — or not,
-     *  if its source is gone. Fires when the Tilemap component disappears AND
-     *  when the source it derived from stops being current. */
+    /** Drop one tilemap entity's derived children, colliders and bookkeeping, when its
+     *  Tilemap component goes or its source stops being current. */
     private teardownDerived_(
         world: { valid(e: Entity): boolean; despawn(e: Entity): void },
         entity: number,
@@ -815,19 +737,15 @@ export class TilemapRuntime {
         this.sourceDerivedFrom_.delete(entity);
     }
 
-    /**
-     * The editor's out-of-band push: a layer's `.estileset` ref list changed.
-     * Reached through THIS app's runtime, so an editor world and a play world
-     * cannot answer for each other — which a module-level "active plugin"
-     * pointer decided by whoever built last.
-     */
+    /** The editor's push of a layer's changed `.estileset` refs, scoped to this app's world. */
     setLayerTilesets(entity: number, refs: readonly string[]): void {
         this.applyTilesetRefs_?.(entity, refs);
     }
 
     /**
-     * Generates a layer's plain boxes for exposed tiles only, so ground dug far below a surface leaves the surface's colliders alone and solid ground costs no bodies.
-     * Nothing stops a body placed inside the ground, since the shell is all there is. Only orthogonal layers follow it.
+     * Generate a layer's plain boxes for exposed tiles only, so digging deep leaves surface
+     * colliders alone and solid ground costs no bodies. A body placed inside the ground is not
+     * pushed out, since only the shell exists. Orthogonal layers only.
      */
     setCollisionOutline(entity: number, outline: boolean): void {
         if (outline) this.collisionOutlines_.add(entity);
@@ -848,7 +766,7 @@ export class TilemapRuntime {
         this.sourceLayerEntities_.clear();
         this.derivedLayers_.clear();
         this.sourceDerivedFrom_.clear();
-        // Collider entities die with the world on reset/teardown; just drop our bookkeeping.
+        // Collider entities die with the world; only the bookkeeping is dropped.
         this.collisionEntities_.clear();
         this.collisionInputs_.clear();
         this.collisionChunks_.clear();
@@ -881,10 +799,7 @@ export class TilemapRuntime {
 /** @internal One per App, created by the plugin's build. */
 export const TilemapRuntimeState = defineResource<TilemapRuntime>(null!, 'TilemapRuntime');
 
-/**
- * Installs the tilemap runtime into an app. Stateless on purpose: what it
- * installs is per app, and this object is a singleton that several apps share.
- */
+/** Installs the tilemap runtime into an app. Stateless: several apps share this singleton. */
 export class TilemapPlugin implements Plugin {
     name = 'tilemap';
     /** Layers to sync, animate and give colliders; the frame after the last one goes still tears them down. */

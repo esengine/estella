@@ -4,24 +4,9 @@
  * @file    partitionWorld.ts
  * @brief   Cutting one authored world into a persistent scene plus cells.
  *
- * @details Lives in the runtime rather than the pipeline because a packaged build
- *          is not the only host that has to cut a world: an editor Play session
- *          cuts the unsaved document the same way, and two implementations of
- *          "which cell is this in" is two worlds.
- *
- *          The RESULT is still cooked content. A packaged game that walked its
- *          whole world at boot to decide who lives where has already paid for the
- *          world it was trying not to load.
- *
- *          Only TOP-LEVEL entities are placed. That is what makes a subtree the
- *          residency atom rather than a rule to remember: a door cannot be sorted
- *          away from its house, because the door was never asked. Placing by each
- *          entity's own world position is the version of this that leaves children
- *          behind when their parent unloads, and it takes the hierarchy contract
- *          with it.
- *
- *          Pure: the caller supplies what only a project can answer — which
- *          fields hold entity references, and where a prefab's root sits.
+ * In the runtime, not the pipeline, so editor Play cuts the unsaved document with the same code as a build. Only
+ * top-level entities are placed, so a subtree is the residency atom and children never unload apart from their
+ * parent. Pure: the caller supplies entity-reference fields and prefab root placements.
  */
 
 import { isPrefabEntry, visitSceneEntryEntityReferences } from '../scene/sceneEntry';
@@ -59,13 +44,12 @@ export interface PrefabRoot {
 }
 
 export interface PartitionOptions {
-    /** The entity-valued fields of a component type; empty for most. */
     entityFieldsOf(componentType: string): readonly string[];
-    /** Resolve a scene's `@uuid:` prefab reference. Absent = instances must override. */
+    /** Resolves a scene's `@uuid:` prefab reference. Absent: instances must override. */
     resolvePrefab?(ref: string): PrefabRoot | null;
 }
 
-/** One cooked cell: what it covers, and the scene document that fills it. */
+/** One cooked cell: its bounds and scene document. */
 export interface PartitionedCell {
     name: string;
     x: number;
@@ -81,17 +65,13 @@ export interface PartitionedCell {
 
 export interface WorldPartition {
     cellSize: number;
-    /** The plane the cells lie on. */
     plane: 'xz' | 'xy';
     /** The entry scene as it now ships: everything residency never removes. */
     persistent: SceneData;
     cells: PartitionedCell[];
-    /**
-     * Authored ids a cell references in the persistent world. The runtime needs
-     * exactly these to resolve across the document boundary.
-     */
+    /** Persistent authored ids that cells reference; exactly what must resolve across documents. */
     persistentRefs: number[];
-    /** Refuse the build. A dangling hard reference is not a warning. */
+    /** Non-empty refuses the build; a dangling hard reference is not a warning. */
     errors: string[];
     warnings: string[];
     /** The effective StreamedWorld settings shared by the cut and far proxies. */
@@ -100,7 +80,7 @@ export interface WorldPartition {
 
 const ORIGIN: Vec3 = { x: 0, y: 0, z: 0 };
 
-/** A scene entry's authored name; a prefab instance carries one the type omits. */
+/** A prefab instance carries a name its type omits. */
 function nameOf(entry: SceneEntry): string {
     return (entry as { name?: string }).name ?? '';
 }
@@ -180,7 +160,7 @@ export function hasDirectStreamedWorldDeclaration(scene: SceneData): boolean {
         !isPrefabEntry(entry) && declarationsOn(entry) !== undefined) ?? false;
 }
 
-/** Read the settings from the same authored declaration used to select a streamed scene. */
+/** From the same declaration that marks the scene as streamed. */
 export function streamedWorldData(scene: SceneData): Record<string, unknown> | null {
     return streamedWorldDeclaration(scene)?.data ?? null;
 }
@@ -364,7 +344,7 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
     let source: PrefabSource;
     try { source = await load(); }
     catch (error) {
-        // The root placement is still known. Keep the failure local to this scene so the next cut can retry the source.
+        // The root placement is still known; keep the failure local so the next cut retries the source.
         const unavailable = { ...root };
         prefabProjections.set(unavailable, { mayDeclare: () => false, usesBaseline: () => false, read() { throw error; } });
         return unavailable;
@@ -401,8 +381,7 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
             const components = upgradedComponentRecords(item.components);
             const entry = components === item.components ? item : { ...item, components };
             member = item.prefabEntityId;
-            // A baseline projection is reused across placements. Keep the
-            // scene-facing links once, before checking each instance's cell.
+            // The baseline projection is shared across placements; record scene-facing links once.
             if (referenceFields) visitSceneEntryEntityReferences(entry, referenceFields, collect);
             nodes.set(item.id, { entry, parentId: item.parent, children: undefined, bucket: undefined, prefabMember: member });
             if (item.id !== rootId && item.parent != null && components.some(component => component.type === 'WorldPersistent')) {
@@ -422,8 +401,8 @@ export async function preparePrefabProjection(root: PrefabRoot, load: () => Prom
         read,
         mayDeclare: instance => inheritedDeclaration || !!instance.overrides?.some(editsWorld)
             || !!instance.added?.some(member => member.components?.some(declaresWorld)),
-        // The root transform comes from localPlacement for each instance. Its placement edits
-        // do not change member transforms, declarations or links in the shared projection.
+        // Each instance's root transform comes from localPlacement; its edits leave the shared projection's
+        // members, declarations and links unchanged.
         usesBaseline: (instance, fieldsOf) => !instance.added?.length && !instance.removed?.length
             && (!instance.overrides?.length || (!fieldsOf('Transform').length && instance.overrides.every(edit => editsRootPlacement(edit, root)))),
     });
@@ -483,11 +462,7 @@ function prefabAttachmentBranches(children: readonly IndexedEntry[], members: Re
     return { branches, direct };
 }
 
-/**
- * Cut `scene` into a persistent scene plus cells, or answer null when the scene
- * never declared itself streamed — which is every scene that came before this
- * and every small one that should stay whole.
- */
+/** Null when `scene` does not declare a streamed world. */
 export function partitionWorld(
     scene: SceneData, sceneName: string, options: PartitionOptions,
 ): WorldPartition | null {
@@ -551,8 +526,7 @@ export function partitionWorld(
         }
     }
 
-    // Assign whole subtrees to shared cell buckets and expand their bounds in
-    // the same walk. Null identifies the persistent document.
+    // Assign whole subtrees to cell buckets and grow their bounds in one walk. Null is the persistent document.
     const cellEntries = new Map<string, CellEntries>();
     let memberIndexes: Map<readonly IndexedEntry[], ReadonlyMap<string, IndexedEntry>> | undefined;
     const stack: Array<{
@@ -632,8 +606,8 @@ export function partitionWorld(
     const persistentRefs = new Set<number>();
     checkReferences(byId, options, persistentRefs, errors, warnings, projections);
 
-    // Fill the output buckets in authored order. A cell can now assemble its
-    // document directly from its own entries, even when roots are interleaved.
+    // Fill buckets in authored order, so each cell assembles its document from its own entries even when roots
+    // are interleaved.
     const persistentEntries: IndexedEntry[] = [];
     let firstUnplaced: number | undefined;
     let unplaced = 0;
@@ -700,18 +674,15 @@ export function partitionWorld(
     };
 }
 
-/**
- * Hard entity references, held to what residency can keep true.
- *
- * Same cell is fine, and so is streamed-to-persistent (the persistent world
- * outlives every cell). The other two directions point at something residency is
- * entitled to delete, and are refused.
- */
 function referenceSite(holder: SceneEntry, type: string, field: string, index?: number, member?: string): string {
     return `${entityRefPath(type, field, index)} on entity ${holder.id} ("${nameOf(holder)}")`
         + (member === undefined ? '' : ` prefab member "${member}"`);
 }
 
+/**
+ * Same-cell and streamed-to-persistent references are allowed, since the persistent world outlives every cell. The
+ * other directions point at something residency may delete and are refused.
+ */
 function checkReferences(
     byId: ReadonlyMap<number, IndexedEntry>,
     options: PartitionOptions,

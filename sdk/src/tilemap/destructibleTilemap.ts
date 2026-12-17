@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    destructibleTilemap.ts
- * @brief   A tile layer a game can change while it runs: digging, explosions, placing, and all that has to follow them.
+ * @brief   A tile layer a game can change while it runs: digging, explosions, placing.
  *
- * @details Every change goes through one write, so the drawn tiles, the collision (which follows the native edit revision by itself), the neighbouring autotiles,
- *          the navigation grids and the save can never disagree about a cell. What a save stores is the difference from the map the layer started as, kept
- *          by chunk, so a large world costs what was changed in it rather than what it holds, and a chunk streamed out and made again comes back as it was left.
+ * Every change goes through one write, so tiles, collision, autotiles, nav grids and the save
+ * agree on each cell. A save stores only the difference from the starting map, by chunk, so a
+ * streamed chunk made again comes back as it was left.
  */
 import type { App } from '../app/app';
 import { NavGrid } from '../ai/nav/NavGrid';

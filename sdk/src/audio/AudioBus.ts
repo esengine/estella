@@ -4,9 +4,7 @@
  * @file    AudioBus.ts
  * @brief   One mixer bus: input → [effect inserts…] → duck → gain(volume) → parent.
  *
- * Sources and child buses connect to `input`; `node` is the OUTPUT gain (what
- * volume/mute act on, and what parents/analysers tap). The duck stage is a
- * separate gain so sidechain ducking never fights the user's volume setting.
+ * The duck stage is a separate gain so sidechain ducking never fights the user's volume.
  */
 
 import { buildEffectNodes, type BusEffectDef, type EffectNodes } from './BusEffects';
@@ -46,9 +44,9 @@ export class AudioBus {
     }
 
     get name(): string { return this.name_; }
-    /** Entry node — sources and child buses connect HERE. */
+    /** Sources and child buses connect here. */
     get input(): GainNode { return this.inputNode_; }
-    /** Output gain (volume/mute stage) — parents and analyser taps connect FROM here. */
+    /** Output gain (volume/mute stage); parents and analyser taps connect from here. */
     get node(): GainNode { return this.gainNode_; }
 
     get volume(): number { return this.volume_; }
@@ -73,7 +71,6 @@ export class AudioBus {
         );
     }
 
-    /** The declarative insert chain currently realized on this bus. */
     get effects(): BusEffectDef[] { return this.effectDefs_.map(e => ({ ...e })); }
 
     /** Idempotently replace the insert chain: input → e1 → … → duck. */
@@ -90,7 +87,6 @@ export class AudioBus {
         prev.connect(this.duckNode_);
     }
 
-    /** Sidechain duck stage: ramp toward `level` with the given time constant. */
     duckTo(level: number, timeConstant: number): void {
         this.duckNode_.gain.setTargetAtTime(
             Math.max(0, Math.min(1, level)),

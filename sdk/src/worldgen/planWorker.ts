@@ -4,13 +4,9 @@
  * @file    planWorker.ts
  * @brief   The script a planning worker runs: what a planet's world places in a square of one of its faces, worked out off the main thread.
  *
- * @details This file is bundled on its own (sdk/scripts/build-worker.mjs) into text the engine starts workers from, so it imports only what planning
- *          needs, none of the engine's runtime. It speaks the pool's protocol (runtime/jobs.ts): a message `{ id, spec?, key, ... }` is answered with
- *          `{ id, result }` or `{ id, error }`.
- *
- *          A plan is made once for a key and kept, so what it works out (the groups of a layer, the viability of a candidate) is shared by every square asked
- *          of it. The planet's provider is the game's own generator, handed over as the text of a self-contained module and loaded here, which is what lets
- *          the ground be read in the worker with no help from the main thread.
+ * Bundled on its own (sdk/scripts/build-worker.mjs), so it imports only what planning needs, none of the engine's runtime.
+ * It speaks the pool's protocol (runtime/jobs.ts): `{ id, spec?, key, ... }` is answered with `{ id, result }` or `{ id, error }`.
+ * A plan is kept per key and shared by every square asked of it; a planet's provider arrives as the text of a self-contained module.
  */
 import type { PlanetLake } from '../terrain/planetProvider';
 import { setWorldgenLimits, worldgenLimits, type WorldgenLimits } from '../worldgenLimits';
@@ -332,8 +328,8 @@ function surroundingsOf(r: { key: string; around?: FoliageSurroundingsSpec }): C
 }
 
 /**
- * A grass cell's grid, as the main thread would make it: a thousand questions of the ground per cell, each a bicubic read and a normal,
- * which made turning the view over a meadow stall the frame its cells were wanted in. @internal
+ * A grass cell's grid, as the main thread would make it: a thousand bicubic ground reads and normals per cell, too much
+ * for the frame its cells are wanted in. @internal
  */
 export function grassGrid(r: GrassGridRequest): { result: GrassGrid | 'edge' | null; transfer: ArrayBuffer[] } {
     const grid = grassCellGrid(r.cell, surroundingsOf(r));

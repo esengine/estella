@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    planetGravity.ts
- * @brief   A planet pulls bodies toward its centre: the world's one gravity is taken off each body it pulls and the planet's put on, as a force.
+ * @brief   Planets pull dynamic bodies toward their centres with a force that replaces the world's single gravity vector.
  *
- * @details The physics world has one gravity vector, which on a round world is down only at one place. A body (a `RigidBody3D` that moves) is pulled
- *          by the nearest planet whose `gravity` is above 0: each fixed step, before the world steps, it gets the force that turns what the world
- *          would give it (`gravity * gravityScale`) into `gravity` toward the planet's centre, `mass * (g * down - world gravity * gravityScale)`.
- *          A world gravity of zero (the usual choice on a planet) makes that just the planet's pull. A planet that pulls nothing, and a world
- *          with no planet, leave every body as it was.
+ * Each dynamic body near a planet with `gravity` > 0 gets `mass * (g * down - worldGravity * gravityScale)` each fixed step.
  */
 import type { App } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -20,7 +16,7 @@ import { setGravityField } from './gravityField';
 import { worldUnitsPerMeter } from '../ecs/worldUnits';
 import { RigidBody3D, type RigidBody3DData } from './Physics3DComponents';
 
-/** The force on a body of `mass` that the planet's pull is, over the world's gravity: all in metres, kilograms and seconds. */
+/** SI units. Cancels the world's gravity and applies the planet's pull. */
 export function planetPullForce(
     mass: number, gravityScale: number, down: readonly [number, number, number], pull: number, world: readonly [number, number, number],
 ): [number, number, number] {
@@ -31,9 +27,8 @@ export function planetPullForce(
     ];
 }
 
-/** Installs the system that pulls bodies toward the planets: every fixed step, before the world steps. */
 export function installPlanetGravity(app: App): void {
-    // Up, and the pull, where a character stands: the nearest planet that pulls.
+    // The nearest pulling planet defines a character's up and gravity.
     setGravityField(app.world, (x, y, z) => {
         if (!app.hasResource(PlanetRegistryRes)) return null;
         const registry = app.getResource(PlanetRegistryRes);

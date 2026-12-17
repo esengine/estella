@@ -4,15 +4,9 @@
  * @file    placedFoliage.ts
  * @brief   Everything an artist placed by hand, in one entity: a table of kinds and a list of records, grown a cell at a time near the eye.
  *
- * @details A region the artist composed is tens of thousands of placements: trees, shrubs, stones, tufts of grass. As entities that is a
- *          Transform, a MeshRenderer and a draw for each, which no frame holds. Here they are DATA: `kinds` says what each is made of
- *          (its parts: a mesh, its cheaper mesh, a material, a texture, a tint, and how far it is worth drawing), `records` says where
- *          each stands, six numbers a plant. The ground is cut into cells; the cells round the streaming sources (or the eye) are grown,
- *          each as one MeshInstances set per part and kind. Geometry is shared across cells, each plant is culled and selects its own
- *          LOD, and matching parts batch across cells. Cells retain their generation's assets until replacement or unloading.
- *
- *          The shared mesh keeps every channel the artist made, so a normal map, a second uv or a vertex colour survives;
- *          nothing is painted over it. A plant stands upright, turned about the vertical, and uniformly scaled.
+ * Tens of thousands of placements as entities would be a draw each, so they are data: `kinds` says what each is made of,
+ * `records` where each stands. Each cell near the streaming sources is one MeshInstances set per part and kind, with
+ * geometry shared across cells; the shared mesh keeps every channel the artist made.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -156,9 +150,8 @@ export class PlacedFoliagePlugin implements Plugin {
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
             const assets = app.getResource(Assets);
-            // A part's file written again on disk (a tree's model made again, its picture repainted) is read again. The kinds keep the
-            // handles they were prepared with and their paths do not change, so nothing else told the field: its trees kept the old bark
-            // and the old shape until the project was opened again.
+            // A part's file rewritten on disk is read again. The kinds keep their handles and paths, so nothing else would
+            // tell the field, and its trees would keep the old shape until the project was reopened.
             if (!field.stopWatching_) {
                 const stopSources = assets.onSourceChanged((path) => { field.changed_.add(path); });
                 // A material is made again when a texture it reads changes, while its own file stays as it was.

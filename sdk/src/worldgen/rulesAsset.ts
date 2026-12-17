@@ -5,10 +5,8 @@
  * @brief   World rules as a project file (`.esworld`): biomes, recipes and layers as data, which artists and designers edit and a
  *          package carries with every mesh and material they name.
  *
- * @details The file is the rules' JSON: what `registerWorldRules` takes, less the fields made by code (a game's own fields stay in
- *          code). The cook follows models and textures named by the rules as it follows a
- *          material's textures. A file that does not say what rules need is refused with where it went wrong, rather than laying out
- *          a world from half of it.
+ * The file is what `registerWorldRules` takes, less code-made fields. An incomplete file is refused, naming where it went
+ * wrong, rather than laying out a world from half of it.
  */
 import type { AssetLoader, LoadContext } from '../asset/AssetLoader';
 import type { PlantInteractionDef, PlantKind } from '../foliage/plantKind';

@@ -1,18 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  nearest.ts
- * @brief The entities of a kind that stand nearest a point: the one thing an "interact" button needs to know before it decides what it does.
+ * @file    nearest.ts
+ * @brief   The entities of a kind nearest a point, as an "interact" button needs them.
  *
- * @details {@link nearestEntities} walks the entities that carry a component and a `Transform`, keeps the ones within a radius that pass the game's filter, and
- *          returns them nearest first. {@link nearestMarkers} is the same over `Marker`, whose `type` is the game's own word for what an entity is (a door, a
- *          tree, a bed). What the button DOES for each kind, and which kinds count, are the game's: the engine says what is near and how far, and the game
- *          maps that to a verb.
- *
- *          The distance is measured on the screen plane (x and y) by default, or on the ground (x and z) with `plane: 'xz'`, from each entity's world position.
- *          Supply the origin's elevation above that plane to measure full 3D distance while keeping the projected coordinates.
- *          An entity switched off with `Disabled` is not found. The cost is one pass over the entities that carry the component, which is what a button
- *          press or a once-a-frame prompt can afford over the hundreds of things a village holds; a world of many thousands wants a spatial index of its own.
+ * One linear pass over the entities carrying the component: fine for hundreds per press or per frame; many
+ * thousands want a spatial index of their own.
  */
 import type { ComponentDef } from '../ecs/component';
 import { Disabled, Marker, Transform, type MarkerData } from '../ecs/component';
@@ -20,7 +13,7 @@ import { borrowedComponentReader } from '../ecs/borrowedComponentReader';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 
-/** One entity found, how far it is from the point, and where it stands. */
+/** `x`/`y` are in the plane the distance was measured on. */
 export interface NearEntity {
     entity: Entity;
     distance: number;
@@ -30,19 +23,19 @@ export interface NearEntity {
 
 /** @experimental */
 export interface NearestOptions<D> {
-    /** The farthest an entity may be and still be found, in world units (default: any distance). */
+    /** World units; default any distance. */
     radius?: number;
-    /** The most entities returned, nearest first. Ties retain world query order. Defaults to all. */
+    /** Ties keep world query order. Defaults to all. */
     limit?: number;
-    /** Whether an entity counts: asked with its component's data, after the radius. */
+    /** Asked after the radius test. */
     filter?(entity: Entity, data: D): boolean;
-    /** Which two world axes the distance is measured on: the screen plane (default) or the ground. */
+    /** The screen plane (default) or the ground. */
     plane?: 'xy' | 'xz';
     /** Optional origin on the remaining axis (Y for XZ, Z for XY). Includes that axis in radius and ordering. */
     elevation?: number;
 }
 
-/** The entities carrying `component`, within `options.radius` of `from` and passing `options.filter`, nearest first. */
+/** Nearest first. Entities with `Disabled` are skipped. */
 export function nearestEntities<D>(
     world: World, component: ComponentDef<D>, from: { x: number; y: number }, options: NearestOptions<D> = {},
 ): NearEntity[] {
@@ -103,8 +96,8 @@ export function visitNearbyEntities<D>(
 }
 
 /**
- * The markers near a point, nearest first. `type` keeps only markers of that type (or any of several); `has` keeps only those whose `properties` carry every
- * given key and value.
+ * Markers near a point, nearest first. `type` keeps markers of that type (or any of several); `has` keeps those
+ * whose `properties` carry every given key and value.
  */
 export function nearestMarkers(
     world: World, from: { x: number; y: number },

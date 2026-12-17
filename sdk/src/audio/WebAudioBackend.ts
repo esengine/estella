@@ -27,9 +27,9 @@ class WebAudioHandle implements AudioHandle {
     private startOffset_: number;
     private playbackRate_: number;
     private loop_: boolean;
-    /** Where a loop comes back to, as a place in the buffer; the clip's own start where no loop start was given. */
+    /** Buffer position a loop returns to. */
     private readonly loopStart_: number;
-    /** Where the clip begins and ends in the buffer. Times given out are counted from its beginning. */
+    /** Clip start and end in the buffer; reported times count from `lead_`. */
     private readonly lead_: number;
     private readonly end_: number;
     private readonly duration_: number;
@@ -102,7 +102,7 @@ class WebAudioHandle implements AudioHandle {
         this.source_!.disconnect();
     }
 
-    /** A place in the clip for a time since it began: past the end, it has been round from the loop's start. */
+    /** Past the end, a position wraps round from the loop start. */
     private wrapped_(position: number): number {
         const end = this.end_;
         if (position < end) return position;
@@ -184,9 +184,8 @@ class WebAudioHandle implements AudioHandle {
 }
 
 /**
- * A clip played from its compressed file through a media element, routed into the same pooled gain / pan
- * and bus as a decoded one, so volume, buses, effects and fades treat it alike.
- * Gives up a sample-accurate loop point and a second simultaneous voice: playing the clip again ends the first.
+ * A clip streamed through a media element into the same pooled gain / pan and bus as a decoded one. It
+ * gives up a sample-accurate loop point and a second simultaneous voice: playing it again ends the first.
  */
 class WebStreamHandle implements AudioHandle {
     readonly id: number;
@@ -201,7 +200,7 @@ class WebStreamHandle implements AudioHandle {
     private readonly duration_: number;
     private readonly onRelease_: (handle: WebStreamHandle) => void;
     private readonly ensureResumed_: () => Promise<void>;
-    /** A loop that comes back to somewhere other than the start: the element cannot, so it is sent back when it ends. */
+    /** The element cannot loop to a point past the start, so it is sent back when it ends. */
     private loopFrom_ = 0;
     private looping_ = false;
 
@@ -232,7 +231,7 @@ class WebStreamHandle implements AudioHandle {
         };
     }
 
-    /** Start (or restart) the element. A browser that blocks it until a gesture is retried once the context resumes. */
+    /** A play blocked until a user gesture is retried once the context resumes. */
     begin(startOffset: number): void {
         const element = this.element_;
         if (!element) return;
@@ -283,14 +282,13 @@ class WebStreamHandle implements AudioHandle {
         this.begin(0);
     }
 
-    /** The host suspended the device: hold the element where it is. It still counts as playing, as a decoded voice does. */
+    /** Device suspend: pause the element but keep counting as playing, as a decoded voice does. */
     holdForSuspend(): boolean {
         if (!this.playing_ || this.stopped_) return false;
         this.element_?.pause();
         return true;
     }
 
-    /** The device is running again: carry on from where the hold left the element. */
     continueAfterSuspend(): void {
         if (this.playing_ && !this.stopped_) this.begin(0);
     }
@@ -340,7 +338,7 @@ function decodedBytes(buf: AudioBuffer): number {
 interface BufferRecord {
     buffer: AudioBuffer | null;
     source: SourceRecord;
-    /** Where the clip really lies in the decoded buffer, for one the exporter re-encoded: from `lead` to `end`, in seconds. */
+    /** Real span of a re-encoded clip in the decoded buffer, in seconds. */
     span?: { lead: number; end: number };
     /** A streamed clip: the object URL its media element plays, and its length. */
     stream?: { objectUrl: string; duration: number; lead?: number };
@@ -423,8 +421,7 @@ export class WebAudioBackend implements PlatformAudioBackend {
         this.mixer_ = new AudioMixer(this.context_, options.mixerConfig);
         this.pool_ = new AudioPool(this.context_, options.initialPoolSize);
 
-        // Tap the master bus for spectrum analysis (a side branch — the analyser
-        // is a sink, so it never alters the audio reaching the destination).
+        // The analyser is a sink branch, so it never alters what reaches the destination.
         this.analyser_ = this.context_.createAnalyser();
         this.analyser_.fftSize = 128;
         this.analyser_.smoothingTimeConstant = 0.7;
@@ -467,9 +464,8 @@ export class WebAudioBackend implements PlatformAudioBackend {
         // Invoke synchronously to preserve the original user-gesture stack.
         await (suspended ? context.suspend() : context.resume());
         if (context !== this.context_ || generation !== this.contextGeneration_ || context.state === 'closed') return;
-        // Browser transitions can settle out of order. Reapply the latest intent
-        // only when a newer request superseded this operation; blocked autoplay
-        // or an OS interruption must not produce an unbounded retry loop.
+        // Transitions can settle out of order. Reapply only when a newer request superseded this one, so
+        // blocked autoplay or an OS interruption cannot cause an endless retry loop.
         if (revision !== this.deviceIntentRevision_
             && context.state !== (this.explicitlySuspended_ ? 'suspended' : 'running')) {
             await this.applyDeviceIntent_(context, this.explicitlySuspended_, this.deviceIntentRevision_, generation);
@@ -506,7 +502,7 @@ export class WebAudioBackend implements PlatformAudioBackend {
             const duration = record.stream.duration;
             return { id, duration, bytes: 0, streamed: true, savedBytes: decodedPcmBytes(duration) };
         }
-        // As long as the clip is, not as long as the decoder made it.
+        // The clip's real length, not the decoded one.
         return { id, duration: record.span ? record.span.end - record.span.lead : record.buffer!.duration, bytes: decodedBytes(record.buffer!) };
     }
 
@@ -583,11 +579,7 @@ export class WebAudioBackend implements PlatformAudioBackend {
         return this.handleOf_(id, this.buffers_.get(id)!);
     }
 
-    /**
-     * Keep a clip as its compressed bytes behind an object URL, and learn its length from the element
-     * (the header estimate when the browser will not say). Nothing is decoded: this is the memory the
-     * clip does not take.
-     */
+    /** Keep the compressed bytes behind an object URL; the length comes from the element, else the header estimate. */
     private async streamBuffer_(
         data: ArrayBuffer, source: SourceRecord, context: AudioContext, generation: number,
     ): Promise<AudioBufferHandle> {
@@ -604,7 +596,7 @@ export class WebAudioBackend implements PlatformAudioBackend {
         return this.handleOf_(id, this.buffers_.get(id)!);
     }
 
-    /** The moment each token's voices begin at, for as long as the token is held. */
+    /** Start time shared by each `together` token's voices. */
     private readonly together_ = new WeakMap<object, number>();
 
     private releaseStream_(handle: WebStreamHandle): void {
@@ -644,7 +636,7 @@ export class WebAudioBackend implements PlatformAudioBackend {
         const handle = new WebStreamHandle(
             ++this.nextHandleId_, element, node, poolNode, pool, stream.duration,
             (h) => this.releaseStream_(h), () => this.ensureResumed(),
-            // Past the silence encoding put before it, each time round as well as the first.
+            // Every loop also skips the leading encoder silence.
             config.loop && ((config.loopStart && config.loopStart < stream.duration) || stream.lead) ? (stream.lead ?? 0) + (config.loopStart ?? 0) : 0,
         );
         this.streams_.set(bufferId, handle);
@@ -684,14 +676,13 @@ export class WebAudioBackend implements PlatformAudioBackend {
             throw new Error(`Buffer ${buffer.id} not found`);
         }
 
-        // Everything below is a place in the decoded buffer: the clip begins at `lead` and is over at `end`.
+        // Positions below are in the decoded buffer: the clip runs from `lead` to `end`.
         const [lead, end] = [record!.span?.lead ?? 0, record!.span?.end ?? audioBuffer.duration];
         const startOffset = lead + (config.startOffset ?? 0);
         const loopStart = lead + (config.loop && config.loopStart && config.loopStart > 0 && lead + config.loopStart < end ? config.loopStart : 0);
-        // Round a part of the buffer and not the whole of it: from a loop start, or within a clip that has silence round it.
         const region = !!config.loop && (loopStart > 0 || end < audioBuffer.duration);
-        // Voices of one token are told the same moment a little way off, so each begins on the same sample however
-        // long it takes to set the next one up; a voice on its own begins as soon as it can.
+        // Voices of one token share a start time slightly ahead, so they begin on the same sample however
+        // long the next one takes to set up.
         let when = 0;
         if (config.together) {
             when = this.together_.get(config.together) ?? this.context_.currentTime + 0.03;
@@ -704,7 +695,6 @@ export class WebAudioBackend implements PlatformAudioBackend {
             poolNode.source = source;
             source.buffer = audioBuffer;
             source.loop = config.loop ?? false;
-            // Round from here, not from the top: the node does it between two samples.
             if (region) { source.loopStart = loopStart; source.loopEnd = end; }
             source.playbackRate.value = config.playbackRate ?? 1.0;
             source.connect(poolNode.gain);
@@ -715,7 +705,7 @@ export class WebAudioBackend implements PlatformAudioBackend {
             const busName = config.bus ?? 'sfx';
             const bus = this.mixer_.getBus(busName) ?? this.mixer_.sfx;
             poolNode.panner.connect(bus.input);
-            // A clip with silence after it is stopped where it ends, so its end is told on time.
+            // Stop at the real end, so trailing encoder silence does not delay onEnd.
             if (record!.span && !config.loop) source.start(when, startOffset, Math.max(0, end - startOffset));
             else source.start(when, startOffset);
         } catch (error) {
@@ -734,14 +724,13 @@ export class WebAudioBackend implements PlatformAudioBackend {
 
     getFrequencyData(out: Uint8Array): boolean {
         if (!this.analyser_) return false;
-        // lib.dom narrowed getByteFrequencyData to Uint8Array<ArrayBuffer> in TS 5.7;
-        // out is a plain Uint8Array (ArrayBufferLike) — safe to cast.
+        // lib.dom types this as Uint8Array<ArrayBuffer>; writing into an ArrayBufferLike view is safe.
         this.analyser_.getByteFrequencyData(out as Uint8Array<ArrayBuffer>);
         return true;
     }
 
     suspend(): void {
-        // A media element runs on its own clock, so a suspended context would leave it playing out of earshot and out of step.
+        // A media element runs on its own clock and would play on, unheard and out of step, in a suspended context.
         for (const voice of this.streams_.values()) if (voice.holdForSuspend()) this.heldStreams_.push(voice);
         this.fireDeviceIntent_(true);
     }

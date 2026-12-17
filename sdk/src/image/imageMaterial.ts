@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  imageMaterial.ts — a picture as a surface: the maps a lit material reads beside its colour.
+ * @file    imageMaterial.ts
+ * @brief   A picture as a surface: the maps a lit material reads beside its colour.
  *
- *        A wall is not only its colour. Light catches the edges of its bricks and slides off its glaze, and a picture
- *        alone draws flat however well it is painted. So a source may say what its surface is as well as what it looks
- *        like: its relief, how rough it is, and where it is metal. Each is drawn with the same layers the colour is, as
- *        a grey picture of its own (light is high, light is rough, light is metal), and what a material needs is made
- *        from them: a normal map from the relief, and one map holding roughness and metal.
- *
- *        With nothing drawn for the relief, the colour's own lightness stands in for it: dark is low. That is the
- *        cheap guess every texture tool makes, and it is right for mortar and wrong for a painted stripe, which is why
- *        a relief can be drawn instead.
+ * Relief, roughness and metal are each drawn with the same layers as a grey picture (light is high, rough,
+ * metal); a normal map comes from the relief and one map holds roughness and metal. Without a drawn relief the
+ * colour's lightness stands in (dark is low), right for mortar and wrong for a painted stripe.
  */
 import { renderImage, type RenderedImage, type RgbaBitmap, type ImageTextDrawer } from './imageRaster';
 import type { ImageLayer, ImageMaterial, ImageSource } from './imageSource';

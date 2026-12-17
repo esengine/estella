@@ -3,7 +3,7 @@
 import type { WorldManifest } from './cells';
 import { farProxySceneName } from './farProxy';
 
-/** Check a manifest before it can change scene registrations or retire a loaded world. */
+/** Run before a manifest can change scene registrations or retire a loaded world. */
 export function assertWorldManifest(value: unknown, expected: {
     scene?: string;
     path?: string;

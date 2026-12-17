@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Physics2DPlugin.ts
- * @brief   Physics2DAPI plugin — async wasm load + resource wiring
- *
- * Thin orchestration layer. Types live in `PhysicsTypes.ts`,
- * the Physics2DAPI API class in `Physics2DAPI.ts`, and the per-frame loop
- * + entity-tracking state in `PhysicsSystem.ts`. This file just
- * loads the wasm module, wires resources, and hands off to the
- * system layer.
+ * @brief   2D physics plugin: loads the Box2D wasm module, wires resources and registers the systems.
  */
 
 import type { Plugin, App } from '../app/app';
@@ -37,8 +31,6 @@ import {
 } from './PhysicsTypes';
 import { handleWasmError } from '../wasm/wasmError';
 
-// Re-export the shapes consumers reach for via the plugin file so
-// existing `import from './physics/Physics2DPlugin'` sites keep working.
 export {
     Physics2DEvents,
     Physics2D,
@@ -70,8 +62,9 @@ function resolveConfig(config: Physics2DPluginConfig): ResolvedPhysics2DConfig {
         collisionLayerMasks: config.collisionLayerMasks,
         enableSleep: config.enableSleep ?? true,
         enableContinuous: config.enableContinuous ?? true,
-        restitutionThreshold: config.restitutionThreshold ?? 0, // ≤0 → keep Box2D default
-        maxLinearSpeed: config.maxLinearSpeed ?? 0, // ≤0 → keep Box2D default
+        // <= 0 keeps Box2D's default.
+        restitutionThreshold: config.restitutionThreshold ?? 0,
+        maxLinearSpeed: config.maxLinearSpeed ?? 0,
     };
 }
 
@@ -80,19 +73,8 @@ function resolveConfig(config: Physics2DPluginConfig): ResolvedPhysics2DConfig {
 // =============================================================================
 
 /**
- * What the frame loop calls every step. A module missing any of it is a wasm
- * built before the JS that drives it.
- *
- * `PhysicsWasmModule` is a TypeScript interface, so it is gone at run time and
- * nothing was checking that the binary answered to it. A `physics.wasm` built
- * hours before the commit that added pose interpolation therefore installed
- * happily, and `PhysicsStepSystem` and `PhysicsInterpolateSystem` then threw
- * `_physics_capturePoses is not a function` TWICE A FRAME, for the length of
- * the session, at anyone who dropped a RigidBody2D into a scene and pressed Play.
- * Two dogfood runs read that as "physics is broken" and turned it off.
- *
- * Not the whole interface — the per-frame contract, whose absence is the one
- * that fails on every tick rather than once.
+ * The per-frame exports, checked at load: a stale `physics.wasm` would otherwise install and then throw
+ * every frame. A missing export means the module was built before the JS that drives it.
  */
 const REQUIRED_EXPORTS = [
     '_physics_init', '_physics_setWorldConfig', '_physics_step',
@@ -107,9 +89,7 @@ function assertModuleContract(module: PhysicsWasmModule): void {
         (name) => typeof (module as unknown as Record<string, unknown>)[name] !== 'function',
     );
     if (missing.length === 0) return;
-    // Thrown, so the plugin's own catch marks the subsystem in error and no
-    // system is registered: the game runs WITHOUT physics and says why once,
-    // rather than running with physics that cannot step and saying why forever.
+    // Thrown so no system is registered: the game runs without physics and reports it once.
     throw new Error(
         `physics.wasm is out of date — it does not export ${missing.join(', ')}. `
         + 'It was built before the engine code that calls it; rebuild the physics module '
@@ -152,26 +132,18 @@ export class Physics2DPlugin implements Plugin {
             sensorExits: [],
         });
         app.insertResource(Physics2DRuntime, runtime);
-        // wasm loading → show "initializing", not a stuck "registered".
         app.subsystems.transition('physics', 'initializing');
 
         const initPromise = loadPhysicsModule(this.wasmUrl_, this.factory_).then(
             (loaded: PhysicsWasmModule) => {
                 if (instance.released) return;
-                // Push a terminal Box2D abort to the registry too (not just the
-                // bridge's call-time guard). Set before connect() so the bridge's
-                // abort guard preserves and chains this handler.
+                // Set before connect() so the bridge's abort guard chains this handler.
                 (loaded as { onAbort?: (what: unknown) => void }).onAbort = () =>
                     app.subsystems.markError('physics', 'Box2D wasm module aborted');
 
-                // Route the module through the single WASM bridge: this installs
-                // the terminal-abort guard and yields a guarded view in which
-                // every `_physics_*` call short-circuits after an abort. The
-                // guarded module has the same type, so every downstream call
-                // site (PhysicsSystem closures, the Physics2DAPI API wrapper) gains
-                // abort safety without changing a single call.
                 assertModuleContract(loaded);
 
+                // The guarded view short-circuits every `_physics_*` call after an abort.
                 bridge.connect(loaded);
                 const module = bridge.module;
                 instance.module = module;
@@ -197,10 +169,7 @@ export class Physics2DPlugin implements Plugin {
                 app.getResource(Physics2DRuntime).module = module;
                 app.insertResource(Physics2D, Physics2DAPI._fromModule(module, app));
                 registerCharacterController2DSystem(app);
-                // Contacts also reach the entity event channel, so a trigger area
-                // can be wired by an authored EventBinding row like a button is.
                 registerPhysics2DEventBridge(app);
-                // A body that carries SurfaceImpact makes the sound and the effect of what it hit, on its own.
                 app.addSystemToSchedule(
                     Schedule.Update,
                     defineSystem([Res(Physics2DEvents)], (physics: Physics2DEventsData) => {
@@ -210,7 +179,6 @@ export class Physics2DPlugin implements Plugin {
                 );
                 instance.disposeOverlay = setupPhysics2DDebugDraw(app, Physics2D, Physics2DEvents);
                 app.setFixedTimestep(this.config_.fixedTimestep);
-                // Module loaded, world initialized, systems registered.
                 app.subsystems.transition('physics', 'ready');
             },
         );
@@ -223,12 +191,7 @@ export class Physics2DPlugin implements Plugin {
         app.getResource(Physics2DRuntime).initPromise = initPromise;
     }
 
-    /**
-     * Shut the native Box2D world down on app teardown. Without this,
-     * `_physics_shutdown` was dead code and the C++ physics world (bodies,
-     * joints, contact state) leaked across an engine re-init. The bridge-guarded
-     * module makes the call abort-safe; null after so a double cleanup is a no-op.
-     */
+    /** Shuts the native Box2D world down so it does not leak across an engine re-init. Safe to call twice. */
     cleanup(app?: App): void {
         const instance = this.instances_.take(app);
         if (!instance) return;

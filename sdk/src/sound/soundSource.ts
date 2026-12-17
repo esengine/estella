@@ -3,13 +3,9 @@
 /**
  * @file  soundSource.ts — `.essound`: a sound as the layers that make it, what a model writes and edits, and what is wrong with one.
  *
- *        A picture is layers of shapes and a model is steps; a sound effect is layers too. A gunshot is a crack of
- *        noise, a thump under it and a tail; a footstep is a thud and a scrape; a glass is a handful of ringing tones.
- *        Each layer is one source (a tone, a noise, or a struck body's ringing), shaped in time by an envelope and in
- *        colour by filters, and the layers are summed. What is saved is this description, and the `.wav` a game plays is
- *        made from it, so a sound is changed by changing a number and never by recording again.
- *
- *        Nothing here is random that is not seeded: the same source is the same samples on every machine.
+ *        Each layer is one source (a tone, a noise, a struck body's ringing), shaped by an envelope and filters; the
+ *        layers are summed. The description is saved and the `.wav` is rendered from it. All randomness is seeded,
+ *        so a source renders the same samples on every machine.
  */
 
 export const SOUND_SOURCE_EXT = '.essound';
@@ -41,30 +37,21 @@ export interface SoundLayer {
     id?: string;
     source: SoundSourceKind;
     /**
-     * group: the layers that make one event, struck together. A footstep is a thud, a scrape and two clicks, and four
-     * footsteps are that one group with `repeat`, each striking with its own grit, in place of the layers written out
-     * four times. The group's `start`, `gain`, `pan`, `repeat` and `scatter` are the event's; each layer in it keeps its
-     * own start, counted from the event's.
+     * group: the layers of one event, struck together, so four footsteps are one group with `repeat`. The group's
+     * `start`, `gain`, `pan`, `repeat` and `scatter` are the event's; each inner layer's start counts from the event's.
      */
     layers?: readonly SoundLayer[];
     /** A tone's pitch in Hz; a curve glides between its points as the ear hears pitch. */
     freq?: SoundCurve;
     /** square: the share of each cycle it is high, 0.05..0.95. Default 0.5. impulse: seconds its one spike lasts, 0.00002..0.02; a shot's is 0.0002. */
     width?: number;
-    /**
-     * noise: only what lies between these two Hz, brought back to the level of the whole. A real bang is several bands
-     * of noise that die at different rates, the high ones first, and this is one of them.
-     */
+    /** noise: only these two Hz and between, at the level of the whole. A bang is several bands dying at different rates. */
     band?: readonly [number, number];
     /** noise: how unlike its two sides are, 0..1. It makes the file stereo, and a wide crack fills the head where a narrow one sits in the middle. */
     wide?: number;
     /** noise: white is hiss, pink is rain, brown is a rumble. Default white. */
     color?: (typeof NOISE_COLORS)[number];
-    /**
-     * sample: a recording in the project, by its path, played as a layer among the made ones: the real crack of a
-     * branch under made leaves, a voice, the one sound that will not come out of waves and noise. Everything a layer
-     * has shapes it as it shapes the rest: an envelope, filters, a drive, repeats, a scatter.
-     */
+    /** sample: a project recording by path, played as a layer and shaped like any other (envelope, filters, repeats...). */
     file?: string;
     /** sample: how fast it is played, 0.25..4; 2 is an octave up and half as long. Default 1. */
     speed?: number;
@@ -101,10 +88,9 @@ export interface SoundLayer {
     /** The layer struck again: `count` times in all, `every` seconds apart, each `gain` times as loud and `pitch` times as high as the last, off the beat by up to `jitter` seconds. */
     repeat?: { count: number; every: number; gain?: number; pitch?: number; jitter?: number; faster?: number };
     /**
-     * The layer struck many times at random: `count` strikes within `over` seconds, crowded toward the start by
-     * `early` (1 is even, 2.3 is a crash), each at a pitch between the two of `pitch` times its own, as loud as between
-     * the two of `gain`, thrown to either side by up to `pan`, the later ones quieter by `fade`. Breaking glass is four
-     * hundred short rings scattered like this; so are gravel, rain, sparks and applause.
+     * The layer struck `count` times at random within `over` seconds, crowded toward the start by `early` (1 even,
+     * 2.3 a crash), pitch and gain each within their range, panned up to `pan`, later ones quieter by `fade`.
+     * Breaking glass, gravel, rain, sparks and applause are made this way.
      */
     scatter?: { count: number; over: number; early?: number; pitch?: readonly [number, number]; gain?: readonly [number, number]; pan?: number; fade?: number };
     /** Left out of the sound, kept in the source. */
@@ -120,9 +106,8 @@ export interface SoundSource {
     /** Its end runs into its start with no click, for an engine, a wind, a hum. */
     loop?: boolean;
     /**
-     * How many of it to make, 1..8, each a little unlike the others: other noise, and pitch, loudness, decay and timing
-     * off by up to `vary`. A game that plays the same file for every shot or step is heard as a machine however good the
-     * file; with variants a sound event is written beside them that plays one after another without repeating.
+     * How many variants to render, 1..8: other noise, with pitch, loudness, decay and timing off by up to `vary`.
+     * A sound event written beside them plays them without repeating, so a repeated sound is not heard as a machine.
      */
     variants?: number;
     /** How far a variant strays, 0..0.3. Default 0.06. */

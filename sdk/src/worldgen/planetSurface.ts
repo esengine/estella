@@ -4,11 +4,8 @@
  * @file    planetSurface.ts
  * @brief   A planet's ground as a plane for laying a world out on: each face of the cube is one, in metres.
  *
- * @details The plan (plan.ts) works on a plane of x and z. A round world has none, but each face of the cube the planet is cut into (terrain/sphere.ts)
- *          is a square of ground that reads as one: x and z are metres across the face from its middle (a quarter turn of the great circle
- *          is a face's width, so a metre on the plane is a metre on the ground at the middle and a third less at the corner), and the
- *          height is the ground's height above the radius. A world is laid out face by face, and a direction is laid out by the face it falls on, so
- *          a point is planned once. What is placed is taken from the plane to the planet here: its place, and which way is up.
+ * x and z are metres across a cube face from its middle (exact at the middle, a third less at the corner) and height is
+ * above the radius. A direction is planned only by the face it falls on, so a point is planned once.
  */
 import { worldgenLimits } from '../worldgenLimits';
 import type { PlanetFacts } from '../terrain/planetQuery';
@@ -40,9 +37,7 @@ function surfaceTangent(axis: readonly [number, number, number], up: readonly [n
     return [run * axis[0] + radial * up[0], run * axis[1] + radial * up[1], run * axis[2] + radial * up[2]];
 }
 
-/** Metres between the points of a tile, the cells along its side, and so its side; how many tiles a face keeps. */
-/** How far apart the ground is read for a world laid out on a planet, unless the world says (`WorldGen.groundStep`): metres, for a world a person walks. */
-/** How far apart the ground under a planet's placements is read, in metres (a world's WorldGen.groundStep says it in world units). */
+/** How far apart the ground under a planet's placements is read, in metres, unless `WorldGen.groundStep` sets it in world units. */
 export const GROUND_STEP = 1.5;
 const TILE_CELLS = 32;
 /** Points along a side of what is read round one point asked alone: its cell, and the cell either side that a slope there is taken over. */
@@ -62,9 +57,8 @@ interface Tile {
 /** One face of a planet as a plane. */
 export class PlanetFace {
     /**
-     * @param step How far apart the ground is read, in the planet's units. What is placed stands on the ground between the points read, and a slope is
-     *             taken over two of them: a world whose plants are tens of units across and seen from the air reads it several units apart, and pays a
-     *             sixteenth of what reading it every metre and a half costs for each doubling twice over.
+     * @param step How far apart the ground is read, in the planet's units. Placements stand between the points read and a slope
+     *             is taken over two of them; each doubling of the step reads a quarter of the points.
      */
     constructor(readonly face: number, readonly planet: () => PlanetFacts | null, readonly step = GROUND_STEP) {}
 
@@ -118,9 +112,9 @@ export class PlanetFace {
     private patch_: Tile | null = null;
 
     /**
-     * Runs `read`, which asks about a point whose neighbours are asked about `apart` world units away. Points far apart are read alone, the few
-     * samples round each, where a tile for each was a thousand: the paint of a coarse page of the ground (81 points over a whole face) read ninety
-     * thousand samples for a page of four thousand, and the ground stayed at its coarsest for minutes.
+     * Runs `read`, which asks about a point whose neighbours are asked about `apart` world units away. Points far apart are read
+     * alone, a few samples round each, rather than a whole tile each: a coarse page of 81 points over a face would otherwise read
+     * ninety thousand samples.
      */
     spaced<T>(apart: number, read: () => T): T {
         const was = this.sparse_;

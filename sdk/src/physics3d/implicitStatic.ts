@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    implicitStatic.ts
- * @brief   Which entities are a static body with no RigidBody3D: one answer for the world that builds them and the
- *          wireframe that draws them, so the two cannot disagree.
+ * @brief   Which entities are a static body without a RigidBody3D; shared by the world and the wireframe so they agree.
  */
 import { Parent } from '../ecs/component';
 import type { ParentData } from '../ecs/component.generated';
@@ -12,9 +11,8 @@ import type { Entity } from '../types';
 import { RigidBody3D, CharacterController3D } from './Physics3DComponents';
 
 /**
- * A collider with no RigidBody3D is a static body: an imported level collides with a MeshCollider3D on
- * each mesh and nothing else. Not when a character controller owns the entity, and not under a RigidBody3D, whose
- * child colliders belong to that body.
+ * A collider with no RigidBody3D is a static body (an imported level's MeshCollider3Ds), unless a character
+ * controller owns the entity or an ancestor has a RigidBody3D.
  */
 export function isImplicitStatic(world: World, entity: Entity): boolean {
     if (world.has(entity, RigidBody3D) || world.has(entity, CharacterController3D)) return false;

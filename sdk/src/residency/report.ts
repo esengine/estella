@@ -2,16 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    report.ts
- * @brief   What residency did, as numbers something outside the frame can check.
+ * @brief   What residency did, as numbers a check outside the frame can read.
  *
- * @details A picture cannot answer this. "The far cell is not drawn" and "the far
- *          cell does not exist" look identical from a camera, and the difference
- *          between them is the whole feature — so what is published is the count
- *          of things that ARE, per cell, beside what the cook said the cell holds.
- *
- *          Read-only, and residency-owned facts only: how many bodies physics
- *          still has is physics' answer, and a residency report that reached for
- *          it would be the second author this design exists to avoid.
+ * "Not drawn" and "does not exist" look identical on camera, so it publishes live counts per cell beside the
+ * cook's. Read-only, and residency-owned facts only (physics body counts are physics' to report).
  */
 
 import type { App } from '../app/app';
@@ -34,17 +28,11 @@ export interface WorldResidencyReport {
     /** False when this build has no cooked world; every other field is empty. */
     streamed: boolean;
     cellCount: number;
-    /**
-     * Where the cells ARE, in manifest order — the ground each name stands for.
-     *
-     * Every other list here is names, and a name cannot be drawn. A reader that
-     * had to find the coordinates elsewhere would be reading a second copy of
-     * the partition, which agrees with this one only until one of them moves.
-     */
+    /** Cell coordinates in manifest order, so readers need no second copy of the partition. */
     cells: Array<{ name: string; x: number; z: number }>;
-    /** Edge of one grid square, world units — what the coordinates above scale by. */
+    /** World units. */
     cellSize: number;
-    /** The plane the cells lie on: a cell's z is world z on 'xz' (the ground) and world y on 'xy' (a 2D world's screen). */
+    /** A cell's z is world z on 'xz' and world y on 'xy'. */
     plane: 'xz' | 'xy';
     sourceCount: number;
     desiredCells: string[];
@@ -53,11 +41,9 @@ export interface WorldResidencyReport {
     residentCells: string[];
     /** Ready, owning assets, and holding nothing the world can see. */
     preparedCells: string[];
-    /** Of those, the ones holding a render-program claim. A prepared cell with
-     *  none was readied by a host that has no renderer to ready. */
+    /** Prepared cells holding a render-program claim; none means the host has no renderer. */
     preparedWithRenderClaim: string[];
-    /** Each of those claims, and how often publication found one stale. Absent
-     *  from the map = that cell holds none. */
+    /** Each claim and how often publication found it stale. Absent: no claim. */
     renderClaims: Record<string, RenderReadinessStamp & { restamps: number }>;
     loadingCells: string[];
     unloadingCells: string[];
@@ -67,45 +53,40 @@ export interface WorldResidencyReport {
     unloadCount: number;
     prepareCount: number;
     cancelCount: number;
-    /** Of those preparations, the ones begun before anything asked for the cell. */
+    /** Preparations begun before anything asked for the cell. */
     prefetchRequests: number;
-    /** Acquisitions given back by discarding readiness — not by unloading. */
+    /** Acquisitions released by discarding readiness, not by unloading. */
     cancelledRefs: number;
-    /** What demand FOUND, counted the instant it arrived. See `WorldStreamerStatus`. */
+    /** See `WorldStreamerStatus`. */
     prefetchHits: number;
     prefetchMisses: number;
     lastDemandToResidentMs: number;
-    /** Cells a source is upon that are not in yet, and cells waiting their turn (see `StreamingPolicy`). */
+    /** Cells a source stands on that are not in yet, and cells waiting their turn (see `StreamingPolicy`). */
     urgentCells: string[];
     queuedCells: string[];
-    /** Whether the game is held for an urgent cell, how often it was and for how long in all (ms). */
+    /** Whether the game is held for an urgent cell, and the hold count and total ms. */
     holding: boolean;
     holdCount: number;
     holdMs: number;
     /** Publications finished outside the frame's budget because their cell was urgent. */
     rushCount: number;
-    /** Live entities each resident cell owns. Absent from the map = not resident. */
+    /** Live entities per resident cell. Absent: not resident. */
     cellEntityCounts: Record<string, number>;
     /** Of those, how many draw anything. */
     cellRenderCounts: Record<string, number>;
-    /** Acquisitions each resident cell still owes. Zero after it unloads. */
+    /** Acquisitions each resident cell still holds. Zero after it unloads. */
     assetRefsByCell: Record<string, number>;
-    /** What the cook put in each cell — the number a live count is checked against. */
+    /** The cook's count, to check live counts against. */
     authoredCellEntityCounts: Record<string, number>;
-    /**
-     * Each resident cell's authored rows and the handle each one currently has.
-     * The row survives a reload and the handle does not, which is the difference
-     * between an identity and a way to reach something that exists.
-     */
+    /** Each resident cell's authored rows and current handles; the row survives a reload, the handle does not. */
     cellRows: Record<string, Array<{ id: number; entity: number }>>;
-    /** Live entities the persistent world owns; residency never touches these. */
+    /** Residency never touches these. */
     persistentEntities: number;
-    /** Their handles. Unchanged for the life of the world — that is the claim. */
+    /** Expected unchanged for the life of the world. */
     persistentHandles: number[];
     /**
-     * Per cell: where its last delivery spent its time, and whether the ask for
-     * it found readiness waiting. The phases run between frames, which is why no
-     * frame profiler holds them and why a total is not a hitch.
+     * Per cell: where its last delivery spent its time, and whether demand found it prepared. The phases run between
+     * frames, so no frame profiler sees them and a total is not a hitch.
      */
     delivery: Record<string, CellDelivery>;
 }
@@ -124,11 +105,7 @@ const EMPTY: WorldResidencyReport = {
     persistentEntities: 0, persistentHandles: [], delivery: {},
 };
 
-/**
- * Residency as it stands this instant.
- *
- * @experimental
- */
+/** @experimental */
 export function worldResidencyReport(app: App): WorldResidencyReport {
     if (!app.hasResource(WorldStreaming) || !app.hasResource(SceneManager)) return { ...EMPTY };
     const streamer = app.getResource(WorldStreaming);
@@ -147,16 +124,14 @@ export function worldResidencyReport(app: App): WorldResidencyReport {
     for (const cell of manifest.cells) {
         authoredCellEntityCounts[cell.name] = cell.entityCount;
         const context = scenes.getScene(cell.name);
-        // A cell nothing brought in has no row at all, which is the difference
-        // between "not here" and "here and empty" that a zero would hide.
+        // No row at all for an absent cell: a zero would hide "not here" behind "here and empty".
         if (context === null) continue;
         populated.push(context);
         members += context.entities.size;
     }
     const world = app.world;
     const drawing = renderableComponents();
-    // Bulk membership is useful when the report describes much of the world.
-    // A small loaded cell beside a large persistent scene should only probe its own rows.
+    // Bulk membership pays off only when cells hold much of the world; otherwise probe each row.
     let renderers: Set<Entity> | undefined;
     if (members >= 128 && members * 2 >= world.entityCount()) {
         renderers = new Set();

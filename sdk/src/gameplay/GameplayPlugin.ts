@@ -4,11 +4,8 @@
  * @file    GameplayPlugin.ts
  * @brief   Wires the third-person character and its camera into the frame.
  *
- * @details Three systems, and WHERE they sit is the design. The controller asks
- *          before the physics step and observes after it, so what reaches the
- *          animator is the motion the world allowed rather than the motion the
- *          player asked for. The camera runs once a frame, after everything has
- *          moved, because it follows and is never followed.
+ * The controller requests before the physics step and observes after it, so the animator gets the motion the world
+ * allowed. The camera runs once a frame after everything has moved, because it follows and is never followed.
  */
 
 import type { App, Plugin } from '../app/app';
@@ -58,9 +55,7 @@ import type { CameraData } from '../ecs/component.generated';
 import { CameraDirector, shakeCamera } from '../camera/CameraDirector';
 
 /**
- * What the animation is asking this character to do, or null when nothing is.
- * Presence of the component is the opt-in and `active` is the switch — "the
- * delta is non-zero" is not, being false in the still moment inside a dodge.
+ * Null unless the component is present and `active`. A zero delta does not mean inactive: a dodge has still moments.
  */
 function rootMotionRequest(world: World, entity: Entity): AnimatorRootMotionData | null {
     if (!world.has(entity, AnimatorRootMotion)) return null;
@@ -68,21 +63,18 @@ function rootMotionRequest(world: World, entity: Entity): AnimatorRootMotionData
     return data.active ? data : null;
 }
 
-/** How long the dodge key is held before it is a sprint rather than a dodge, seconds. */
+/** Seconds the dodge key is held before it becomes a sprint. */
 const SPRINT_HOLD = 0.22;
 
-/** What a controller remembers between fixed steps: the forgiveness of its jump and what its dodge key is doing. */
+/** Per-controller state kept between fixed steps. */
 interface ControllerFeel {
     cancellation?: number;
     jumpWasDown: boolean;
     dodgeWasDown: boolean;
-    /** Seconds the dodge key has been down. */
     dodgeHeld: number;
-    /** The bar ran out mid-sprint: a run until the key is let go. */
+    /** Stamina ran out mid-sprint: run until the key is released. */
     exhausted: boolean;
-    /** Sprinting this step, for the camera that widens with it. */
     sprinting: boolean;
-    /** How it moves and what it remembers of it (movement.ts). */
     move: MoveMemory;
 }
 
@@ -116,10 +108,7 @@ function feelOf(world: World, entity: Entity): ControllerFeel {
     return feel;
 }
 
-/**
- * Whether no blow lands on @p entity now: inside a window its animation declared invulnerable (a dodge's frames), or
- * dashing as a 2D platformer that says a dash is.
- */
+/** Inside an animation's invulnerable window, or dashing as a 2D platformer with `dashInvulnerable`. */
 function untouchable(world: World, windows: MeleeWindowSource | null, entity: Entity): boolean {
     if (windows?.openWindow(entity, COMBAT_INVULNERABLE)) return true;
     if (!world.has(entity, PlatformerController2D)) return false;
@@ -127,13 +116,12 @@ function untouchable(world: World, windows: MeleeWindowSource | null, entity: En
     return !!platformer.dashing && platformer.dashInvulnerable !== false;
 }
 
-/** The dashes each 2D platformer has paid for, so each one that starts is paid once. */
+/**
+ * Dash count each 2D platformer has paid for. A press on an empty bar is cancelled before the step, and each dash
+ * that started is paid for after it, once.
+ */
 const paidDashes = new WeakMap<World, Map<Entity, number>>();
 
-/**
- * A 2D platformer's dash, against its Stamina: a press on an empty bar is taken back before the step that would dash,
- * and each dash that did start is paid for after it.
- */
 function paidOf(world: World): Map<Entity, number> {
     let paid = paidDashes.get(world);
     if (!paid) { paid = new Map(); paidDashes.set(world, paid); }
@@ -144,7 +132,7 @@ function refuseUnaffordableDashes(world: World): void {
     const paid = paidOf(world);
     for (const entity of world.getEntitiesWithComponents([PlatformerController2D, Stamina])) {
         const platformer = world.get(entity, PlatformerController2D) as PlatformerController2DData;
-        // Counted from before the step, so the first dash a character makes is paid for too.
+        // Seeded before the step, so the first dash is paid for too.
         if (!paid.has(entity)) paid.set(entity, platformer.dashCount ?? 0);
         if (!platformer.dashPressed) continue;
         if (!canSpendStamina(world.get(entity, Stamina))) {
@@ -164,13 +152,12 @@ function payForDashes(world: World): void {
     }
 }
 
-/** What the stick last asked of each character that walks by its animation: a ground direction, how hard (0..1), and the speed the animator is told, which follows it at the controller's rates. */
+/** For root-motion walkers: the stick's ground direction and amount, and the animator speed eased toward it. */
 const wishes = new Map<Entity, { x: number; z: number; amount: number; speed: number; back: boolean }>();
 
 /**
- * The frame a character stands in: the turn that stands +Y along the up where it is (a planet's, from the gravity field) and its inverse. On a flat
- * world it is no turn at all, and everything below reads as it always did; on a planet the stick, the heading, the camera's orbit and the lock are
- * worked out in this frame and turned out into the world.
+ * The rotation standing +Y along the local up (from the gravity field) and its inverse; identity on a flat world.
+ * On a planet the stick, heading, camera orbit and lock are worked out in this frame.
  */
 interface StandFrame { flat: boolean; turn: Quat; back: Quat; up: readonly [number, number, number]; strength: number }
 const FLAT_FRAME: StandFrame = { flat: true, turn: { w: 1, x: 0, y: 0, z: 0 }, back: { w: 1, x: 0, y: 0, z: 0 }, up: [0, 1, 0], strength: 0 };
@@ -184,18 +171,17 @@ function standFrameOf(world: World, entity: Entity): StandFrame {
 }
 const outOf = (f: StandFrame, v: { x: number; y: number; z: number }): Vec3 => (f.flat ? { x: v.x, y: v.y, z: v.z } : q.rotate(f.turn, v));
 const into = (f: StandFrame, v: { x: number; y: number; z: number }): Vec3 => (f.flat ? { x: v.x, y: v.y, z: v.z } : q.rotate(f.back, v));
-/** The heading of a rotation about the frame's up, degrees. */
+/** Degrees about the frame's up. */
 const headingIn = (f: StandFrame, rotation: Quat): number => yawOfQuaternion(f.flat ? rotation : q.mul(f.back, rotation));
-/** The rotation that faces `yaw` degrees about the frame's up. */
 const facingIn = (f: StandFrame, yaw: number): Quat => (f.flat ? yawQuaternion(yaw) : q.mul(f.turn, yawQuaternion(yaw)));
-/** A root-motion request as a velocity in the world, in all three axes (the movement keeps what lies across up). */
+/** Three-axis world velocity; the movement step keeps only the part across up. */
 function rootMotionWorld(driven: AnimatorRootMotionData): Vec3 {
     if (driven.deltaTime <= 0) return { x: 0, y: 0, z: 0 };
     const d = driven.deltaPosition as { x: number; y?: number; z: number };
     return { x: d.x / driven.deltaTime, y: (d.y ?? 0) / driven.deltaTime, z: d.z / driven.deltaTime };
 }
 
-/** A third-person character's movement tuning, from its fields. Its own gravity is the world's. */
+/** Third-person characters always use the world's gravity. */
 function thirdPersonTuning(data: ThirdPersonControllerData): MoveTuning {
     return {
         acceleration: data.acceleration, deceleration: data.deceleration, airControl: data.airControl, jumpSpeed: data.jumpSpeed,
@@ -219,9 +205,8 @@ function basisFor(world: World, data: ThirdPersonControllerData): MoveBasis {
 }
 
 /**
- * Ask for motion: the stick, in the camera's ground plane, as a velocity the
- * character controller will try to honour. The vertical component is left alone
- * unless a jump starts one, because the character controller carries it.
+ * Turns the stick, in the camera's ground plane, into a velocity request. The vertical is left to the character
+ * controller unless a jump starts one.
  */
 export function requestMotion(
     world: World, input: InputState, dt: number,
@@ -240,8 +225,8 @@ export function requestMotion(
         }
         const stick = controllerMoveInput(input, data);
 
-        // With a sprint, the dodge key is two things: held it sprints, and a tap goes out as a dodge when it is let
-        // go. Read from the key's level, which every fixed step sees, rather than its edges.
+        // With a sprint the dodge key sprints when held and dodges when tapped and released. Read the key's level,
+        // which every fixed step sees, rather than its edges.
         const sprintSpeed = data.sprintSpeed ?? 0;
         const dodgeDown = !blocked && input.isKeyDown(DODGE_KEY);
         const virtualSprint = !blocked && data.virtualSprint ? input.getVirtual(data.virtualSprint).x > 0 : false;
@@ -256,9 +241,7 @@ export function requestMotion(
         feel.dodgeWasDown = dodgeDown;
 
         if (animator && world.has(entity, Animator)) {
-            // A press asks for the ACTION; which clip that is, and whether this
-            // character has one at all, stays the animator graph's answer. An
-            // empty Stamina refuses it before the graph hears of it.
+            // A trigger, not a clip: the graph decides. Empty Stamina refuses before the graph hears of it.
             if (dodgeAsked && spendStamina(world, entity, data.dodgeCost ?? 0)) animator.setTrigger(entity, TPC_DODGE);
             if (!blocked && input.isKeyPressed(ATTACK_KEY) && spendStamina(world, entity, data.attackCost ?? 0)) {
                 animator.setTrigger(entity, TPC_ATTACK);
@@ -266,7 +249,7 @@ export function requestMotion(
         }
 
         const character = world.get(entity, CharacterController3D) as CharacterController3DData;
-        // Where it is and how it moves (movement.ts): in water to the chest it swims, whatever its animation says.
+        // In water to the chest it swims, whatever its animation says.
         const tuning = thirdPersonTuning(data);
         const frame = standFrameOf(world, entity);
         const up = frame.up;
@@ -281,11 +264,10 @@ export function requestMotion(
             realVerticalSpeed: real.x * up[0] + real.y * up[1] + real.z * up[2],
             gravity: frame.flat ? 0 : -frame.strength, water,
         };
-        // The velocity asked for last step, in the frame it stands in: what the turns below are worked out from.
+        // Last step's requested velocity, in the stand frame.
         const current = into(frame, character.velocity);
         const swimming = moveModeOf(feel.move, env, tuning) === 'swim';
-        // Swimming uses its own speed. Only charge for a sprint when the
-        // controller can apply it, and publish that decision to the animator.
+        // Charge for a sprint only when it applies (not swimming), and tell the animator.
         const amount = Math.min(1, Math.hypot(stick.x, stick.y));
         let sprinting = !swimming && sprintSpeed > 0 && amount > 0 && !feel.exhausted
             && (virtualSprint || (dodgeDown && feel.dodgeHeld >= SPRINT_HOLD));
@@ -298,20 +280,15 @@ export function requestMotion(
         }
         feel.sprinting = sprinting;
         const topSpeed = sprinting ? sprintSpeed : data.moveSpeed;
-        // Which of the two states the character's movement: the stick, or the
-        // animation that declared itself in charge. Chosen HERE and not by the
-        // animator, which states a request and never a position.
+        // The stick or an animation in charge drives movement; the choice is made here, since the animator only
+        // states requests, never positions.
         const driven = rootMotionRequest(world, entity);
         const direction = desiredDirection(stick, basisFor(world, data));
-        // A character that walks by its animation: the stick is a wish, kept for
-        // the step that tells the animator and turns the character.
+        // For a root-motion walker the stick is a wish, used later to tell the animator and turn the character.
         const byAnimation = data.rootMotion === true && world.has(entity, AnimatorRootMotion);
         if (byAnimation) {
-            // The speed asked of the animator comes up to the stick's at the controller's own rates, so a gait changes
-            // over the time the character takes to reach it rather than in one frame.
-            // Asked to turn back the way she came, she slows while she comes round; anything short of a right angle
-            // she runs through at full speed, or every touch of the stick would be a stumble. Full speed up to
-            // across, none straight back.
+            // The requested speed eases at the controller's rates so gaits change gradually. Turns up to a right
+            // angle keep full speed (else every stick touch stumbles); beyond that it slows to none straight back.
             let along = 1;
             let back = false;
             if (amount > 0 && world.has(entity, Transform)) {
@@ -328,17 +305,13 @@ export function requestMotion(
         } else {
             wishes.delete(entity);
         }
-        // What drives the ground velocity in place of the stick, if anything: the animation, or a character walking by it.
+        // A ground velocity that replaces the stick's push, if any.
         let drive: { x: number; y?: number; z: number } | null = null;
         if (swimming) {
-            // In the water the push is the stick: no gait walks a swimmer.
+            // In water the stick pushes; no gait walks a swimmer.
         } else if (driven && byAnimation && character.isOnFloor && wishes.get(entity)!.back) {
-            // Turned back the way it came, the gait says how fast and the stick which way. Travelling along its facing,
-            // a character turned round at a run would carry on the way it was going while it came round and end up a
-            // stride or two off to the side. Its velocity is brought round to the stick at the controller's rates
-            // instead: it slows along the line it was on, turns, and goes off the other way from where it stood.
-            // Anything short of that it runs through along its facing, which turns with the stick: the speed stays
-            // the gait's and the feet stay where the clip put them.
+            // Turning back: the gait sets the speed and the stick the way. Following its facing it would drift a
+            // stride or two sideways while coming round, so ease the velocity toward the stick instead.
             const pace = into(frame, rootMotionWorld(driven));
             const rate = Math.hypot(pace.x, pace.z);
             const wish = wishes.get(entity)!;
@@ -351,8 +324,7 @@ export function requestMotion(
         } else if (driven) {
             drive = frame.flat ? rootMotionVelocity(driven.deltaPosition, driven.deltaTime) : rootMotionWorld(driven);
         } else if (byAnimation && character.isOnFloor) {
-            // Standing, or between two gaits: no state is asking to move, and the
-            // stick does not get to push a character whose feet are not walking.
+            // Standing or between gaits: the stick may not push a character whose feet are not walking.
             const slowed = approachVelocity(
                 { x: current.x, z: current.z }, { x: 0, z: 0 },
                 data.acceleration, data.deceleration, dt,
@@ -360,7 +332,7 @@ export function requestMotion(
             drive = outOf(frame, { x: slowed.x, y: 0, z: slowed.z });
         }
 
-        // The vertical is ours only for a jump (0 is "walk"), and never while an animation drives.
+        // Set the vertical only for a jump (0 is "walk"), never while an animation drives.
         const jumpDown = controllerJumpHeld(input, blocked);
         const jumpPressed = !blocked && (input.isKeyPressed('Space') || (jumpDown && !feel.jumpWasDown));
         feel.jumpWasDown = jumpDown;
@@ -381,9 +353,8 @@ export function requestMotion(
             c.velocity.y = result.velocity.y;
         });
 
-        // The jump that was APPLIED, not the key that asked for one. An edge
-        // rather than a level: this runs on the fixed clock and the animator on
-        // the frame's, so a whole arc can pass between two of its samples.
+        // The applied jump, as a trigger: this runs on the fixed clock and the animator on the frame's, so a level
+        // could be missed between samples.
         if (jumping && animator && world.has(entity, Animator)) {
             animator.setTrigger(entity, TPC_JUMP);
         }
@@ -391,9 +362,8 @@ export function requestMotion(
 }
 
 /**
- * Observe what happened. The animator is told the speed the character REACHED,
- * so walking into a wall reads as standing still, and the character turns to
- * face where it actually went.
+ * Tells the animator the speed the character reached, so walking into a wall reads as standing, and turns the
+ * character to face where it actually went.
  */
 export function observeMotion(world: World, animator: AnimatorControllerAPI | null, dt: number): void {
     for (const entity of world.getEntitiesWithComponents([ThirdPersonController, CharacterController3D])) {
@@ -402,15 +372,14 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
 
         const character = world.get(entity, CharacterController3D) as CharacterController3DData;
         const frame = standFrameOf(world, entity);
-        // What it really moved at, in the frame it stands in: across its up is "along the ground".
+        // Real velocity in the stand frame; across up is along the ground.
         const moved = into(frame, character.realVelocity);
         const speed = Math.hypot(moved.x, moved.z);
         const wish = wishes.get(entity);
 
         if (animator && world.has(entity, Animator)) {
-            // Walking by animation, the animator is told the speed ASKED for: the
-            // gait it picks is what makes the speed, so the speed reached cannot
-            // be what picks the gait.
+            // A root-motion walker reports the requested speed: the gait makes the speed, so the reached speed
+            // cannot pick the gait.
             const told = wish ? wish.speed : speed;
             animator.setFloat(entity, TPC_SPEED, told < data.idleThreshold ? 0 : told);
             animator.setBool(entity, TPC_GROUNDED, character.isOnFloor);
@@ -418,8 +387,7 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
 
         if (!world.has(entity, Transform)) continue;
 
-        // Walking by animation, the stick is the heading: the clip travels along
-        // the way the character faces, so turning it is how the stick steers.
+        // The clip travels along the facing, so a root-motion walker steers by turning toward the stick.
         if (wish) {
             if (wish.amount <= 0) continue;
             const wanted = facingYaw({ x: wish.x, y: 0, z: wish.z });
@@ -432,14 +400,11 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
             continue;
         }
 
-        // While an animation is driving, the heading is the animation's too —
-        // turning to face the motion as well would be a second author of the
-        // yaw, and the two disagree the moment a dodge goes sideways.
+        // A driving animation owns the yaw too; also facing the motion would fight it on a sideways dodge.
         const driven = rootMotionRequest(world, entity);
         if (driven) {
             if (driven.deltaTime <= 0) continue;
-            // This step's share of the frame's turn: the animator states one per
-            // rendered frame, and this runs once per fixed step inside it.
+            // The animator reports per rendered frame; take this fixed step's share.
             const step = q.scaled(driven.deltaRotation, Math.min(dt / driven.deltaTime, 1));
             world.update(entity, Transform, (t: TransformData) => {
                 const turned = q.normalize(q.mul(t.rotation, step));
@@ -449,7 +414,7 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
             continue;
         }
 
-        // Locked onto a foe, it faces the foe whichever way it moves: a strafe, a step back.
+        // Locked on, it faces the foe whichever way it moves.
         const foe = lockedFoe(world, data);
         if (foe !== null) {
             const at = (world.get(foe, Transform) as TransformData).position;
@@ -466,8 +431,7 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
             continue;
         }
 
-        // Face where it is going, not where it was asked to go - and hold the
-        // last heading when it stops, rather than snapping back to world forward.
+        // Face the actual motion, and hold the last heading when stopped.
         if (data.faceCameraForward || speed < data.idleThreshold) continue;
         const wanted = facingYaw({ x: moved.x, y: 0, z: moved.z });
         world.update(entity, Transform, (t: TransformData) => {
@@ -479,10 +443,7 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
     }
 }
 
-/**
- * How far back the eye may sit before something solid is in the way. The probe
- * is a sphere so the eye stops short of a wall rather than touching it.
- */
+/** A sphere probe, so the eye stops short of a wall rather than touching it. */
 function clearDistance(
     queries: Physics3DQueries | null, data: ThirdPersonCameraData,
     pivot: { x: number; y: number; z: number }, offset: { x: number; y: number; z: number },
@@ -494,22 +455,23 @@ function clearDistance(
         data.obstructionLayers,
     );
     if (!hit) return data.distance;
-    // The hit is a FRACTION of the sweep, and the sweep was the full distance.
     return Math.max(0, Math.min(data.distance, hit.fraction * data.distance));
 }
 
-/** What a camera remembers between frames: how far out the eye stands now, the widening it added, and how long the pointer has left it alone. */
+/** Per-camera state kept between frames. */
 interface CameraFeel {
     pointer?: { x: number; y: number };
     primaryDrag?: object;
     secondaryDrag?: object;
     lastRelease?: object;
     distance: number | null;
+    /** Sprint field-of-view degrees this camera has added. */
     fovKick: number;
+    /** Seconds since the pointer last turned the view. */
     idle: number;
-    /** Where the views have taken the framing so far, on its way to the one asked for; null before the first frame. */
+    /** The eased framing so far; null before the first frame. */
     framing: ThirdPersonFraming | null;
-    /** The degrees of field of view the views have added. */
+    /** View field-of-view degrees this camera has added. */
     viewFov: number;
 }
 
@@ -523,22 +485,19 @@ function cameraFeelOf(world: World, entity: Entity): CameraFeel {
     return feel;
 }
 
-/** Whether @p entity stands to be locked onto: there, placed, and not down. */
+/** Valid, has a Transform, and not down. */
 function lockable(world: World, entity: Entity): boolean {
     if (!entity || !world.valid(entity) || !world.has(entity, Transform)) return false;
     return !world.has(entity, Health) || (world.get(entity, Health) as HealthData).current > 0;
 }
 
-/**
- * The foe the lock key picks: alive, within `range` of the target, and in front of the view, nearest first with what
- * is straight ahead preferred. Null when there is none.
- */
+/** A living foe within `range` and in front of the view, scored by distance with straight ahead preferred. */
 export function pickLockTarget(
     world: World, target: Entity, yawDeg: number, range: number,
 ): Entity | null {
     const from = (world.get(target, Transform) as TransformData).position;
     const ahead = cameraGroundBasis(yawDeg).forward;
-    // Along the ground where the target stands: on a planet, across its up.
+    // Measured along the ground: on a planet, across the target's up.
     const frame = standFrameOf(world, target);
     let best: Entity | null = null;
     let bestScore = Infinity;
@@ -557,7 +516,7 @@ export function pickLockTarget(
     return best;
 }
 
-/** The yaw that looks from behind @p from toward @p to along the ground, degrees: the camera's forward is its -offset. */
+/** Degrees; the camera's forward is its -offset. */
 function yawLookingAt(from: { x: number; z: number }, to: { x: number; z: number }): number | null {
     const dx = to.x - from.x, dz = to.z - from.z;
     if (Math.hypot(dx, dz) < 1e-6) return null;
@@ -573,11 +532,11 @@ export function updateCameras(
         const feel = cameraFeelOf(world, entity);
         const targetTransform = world.get(data.target, Transform) as TransformData;
         const here = targetTransform.position;
-        // The frame the target stands in: the orbit, the shoulder and the lock are worked out in it and turned out into the world.
+        // Orbit, shoulder and lock are worked out in the target's stand frame.
         const frame = standFrameOf(world, data.target);
         const along = (at: { x: number; y: number; z: number }): Vec3 => into(frame, { x: at.x - here.x, y: at.y - here.y, z: at.z - here.z });
 
-        // A lock lasts while the foe is there, alive and within reach; the lock key takes one or lets it go.
+        // A lock lasts while the foe is lockable and within 1.5x range; the lock key toggles it.
         let lockTarget = (data.lockTarget ?? 0) as Entity;
         const range = data.lockRange ?? 0;
         if (lockTarget && (!lockable(world, lockTarget) || (range > 0 && ((gap) => Math.hypot(gap.x, gap.z))(
@@ -594,8 +553,7 @@ export function updateCameras(
         const secondary = controllerDragOrigin(input, 2);
         const previous = primary && primary !== feel.primaryDrag ? primary
             : secondary && secondary !== feel.secondaryDrag ? secondary : feel.pointer;
-        // Only while a button is held: a free pointer over the window is not
-        // someone turning the camera.
+        // Only a held button turns the camera, not a free pointer.
         const controller = world.has(data.target, ThirdPersonController) ? world.get(data.target, ThirdPersonController) : null;
         const drivesFacing = controller?.enabled && controller.faceCameraForward && controllerCamera(world, controller) === entity;
         const dragging = !blocked && ((primary !== null && input.isMouseButtonDown(0))
@@ -606,8 +564,8 @@ export function updateCameras(
         let dy = previous && dragging ? pointer.y - previous.y : 0;
         const ends = pointerDragEnds(input);
         if (ends) {
-            // A touch host synthesizes a mouse release. A virtual stick game
-            // already owns the raw touch, including the final sample.
+            // A touch host synthesizes a mouse release. A virtual stick game already owns the raw touch, including
+            // the final sample.
             const custom = controller?.virtualMove && input.touchesEnded.size > 0;
             for (let i = ends.length - 1; i >= 0; i--) {
                 const end = ends[i];
@@ -625,7 +583,7 @@ export function updateCameras(
         feel.pointer = { x: pointer.x, y: pointer.y };
         const turned = dx !== 0 || dy !== 0;
         if (turned) {
-            // Locked, the foe decides where the view looks round; the pointer still tips it up and down.
+            // While locked the foe sets the yaw; the pointer still sets the pitch.
             if (!lockTarget) yaw -= dx * data.sensitivity;
             pitch = clampPitch(pitch + dy * data.sensitivity,
                                data.minPitch, data.maxPitch);
@@ -637,7 +595,7 @@ export function updateCameras(
             if (wanted !== null) yaw += shortestAngleDelta(yaw, wanted) * dampFactor(data.lockTurnRate ?? 0, dt);
         } else if (!drivesFacing && (data.recenterDelay ?? 0) > 0 && feel.idle >= (data.recenterDelay ?? 0)
                    && world.has(data.target, CharacterController3D)) {
-            // Left alone, the view swings round behind a target that is going somewhere.
+            // Left alone, the view swings round behind a moving target.
             const moved = into(frame, (world.get(data.target, CharacterController3D) as CharacterController3DData).realVelocity);
             const going = Math.hypot(moved.x, moved.z);
             const idle = controller?.idleThreshold ?? 0;
@@ -657,7 +615,7 @@ export function updateCameras(
             world.update(data.target, Transform, t => { t.rotation = facing; });
         }
 
-        // The view asked for (aim, build, carry, drive...), eased into from where the last one left the eye.
+        // Ease toward the requested view's framing.
         const sprinting = sprintState(controller, feels.get(world)?.get(data.target)) === 'active';
         const goal = thirdPersonFraming(data, sprinting);
         const framing = feel.framing === null ? goal : blendFraming(feel.framing, goal, dampFactor(data.viewDamping ?? 0, dt));
@@ -670,7 +628,7 @@ export function updateCameras(
             y: here.y + lift.y,
             z: here.z + lift.z,
         };
-        // Over the shoulder: the pivot stands aside, and no further than a wall beside it allows.
+        // Over the shoulder: shift the pivot aside, no further than a wall beside it allows.
         let side = framed.shoulder ?? 0;
         if (side !== 0) {
             const right = outOf(frame, cameraGroundBasis(yaw).right);
@@ -681,10 +639,10 @@ export function updateCameras(
             }
             pivot = { x: pivot.x + right.x * side, y: pivot.y + right.y * side, z: pivot.z + right.z * side };
         }
-        // Apply the view to the boom and its sight line together. Keep the player's orbit independent.
+        // The view's pitch offset applies to the boom and sight line, not to the player's orbit.
         const viewPitch = framing.pitchOffset ? clampPitch(pitch + framing.pitchOffset, data.minPitch, data.maxPitch) : pitch;
         const offset = outOf(frame, orbitOffset(yaw, viewPitch));
-        // In at once, so nothing stands between; back out eased, so a pillar passed does not snap the view.
+        // Pull in at once so nothing comes between; ease back out so a passed pillar does not snap the view.
         const clear = clearDistance(queries, framed, pivot, offset);
         const distance = feel.distance === null || clear < feel.distance
             ? clear
@@ -701,12 +659,10 @@ export function updateCameras(
             t.position.x += (wanted.x - t.position.x) * k;
             t.position.y += (wanted.y - t.position.y) * k;
             t.position.z += (wanted.z - t.position.z) * k;
-            // Looking back down the offset it sits along: pitch tips the eye
-            // down when the camera is above, which is the negative turn about X.
+            // Look back down the offset: positive pitch (camera above) is a negative turn about X.
             const half = { p: -viewPitch * Math.PI / 360, y: yaw * Math.PI / 360 };
             const cp = Math.cos(half.p), sp = Math.sin(half.p);
             const cy = Math.cos(half.y), sy = Math.sin(half.y);
-            // The same look, stood in the target's frame (no turn on a flat world).
             const look = { w: cp * cy, x: sp * cy, y: cp * sy, z: -sp * sy };
             const r = frame.flat ? look : q.mul(frame.turn, look);
             t.rotation.w = r.w;
@@ -715,15 +671,13 @@ export function updateCameras(
             t.rotation.z = r.z;
         });
 
-        // A view widens or narrows the field of view by its own degrees, as it moves the eye. Like the sprint's, the
-        // change is this camera's own, so a field of view the game sets is kept under it.
+        // View and sprint field-of-view changes are applied as deltas, so a field of view the game sets is kept.
         if ((framing.fov !== 0 || feel.viewFov !== 0) && world.has(entity, Camera)) {
             const delta = framing.fov - feel.viewFov;
             if (delta !== 0) world.update(entity, Camera, (c: CameraData) => { c.fov += delta; });
             feel.viewFov = framing.fov;
         }
 
-        // A sprint widens the view. The widening is this camera's own, so a field of view the game sets is kept under it.
         const sprintFov = data.sprintFov ?? 0;
         if ((sprintFov > 0 || feel.fovKick !== 0) && world.has(entity, Camera)) {
             const goal = sprinting ? sprintFov : 0;
@@ -737,9 +691,7 @@ export function updateCameras(
     }
 }
 
-/**
- * The foe a controller's camera is locked onto, or null: the character then faces it rather than where it walks.
- */
+/** The foe the controller's camera is locked onto, or null. */
 function lockedFoe(world: World, data: ThirdPersonControllerData): Entity | null {
     const camera = controllerCamera(world, data);
     if (camera === undefined) return null;
@@ -753,12 +705,11 @@ export class GameplayPlugin implements Plugin {
     private offViewModels_: (() => void) | null = null;
     /** Per App, not per module: two Apps in one process must not share swings. */
     private readonly attacks_ = new MeleeAttacks();
-    /** A hit stop under way: real seconds left, and the time scale it gives back. */
+    /** A hit stop: real seconds left and the time scale to restore. */
     private readonly hold_ = { left: 0, restore: 1, active: false, app: null as App | null };
 
     /**
-     * Hold the whole game still for @p seconds of real time: Time.scale goes to 0 and comes back to what it was. A game
-     * that changed the scale meanwhile keeps its own.
+     * Sets Time.scale to 0 for @p seconds of real time, then restores it. A scale the game changed meanwhile is kept.
      */
     private holdFor_(app: App, seconds: number): void {
         if (!(seconds > 0)) return;
@@ -783,8 +734,7 @@ export class GameplayPlugin implements Plugin {
 
     build(app: App): void {
         const world = app.world;
-        // Always present, empty until a game states something. Absent, a driver
-        // cannot tell "this game publishes nothing" from "the seam is broken".
+        // Always present, so a driver can tell "publishes nothing" from "the seam is broken".
         app.insertResource(Playthrough, { facts: {} });
         const attacks = this.attacks_;
         this.offDespawn_ = world.onDespawn((entity: Entity) => {
@@ -794,14 +744,13 @@ export class GameplayPlugin implements Plugin {
             paidDashes.get(world)?.delete(entity);
         });
 
-        // Before anything reads the clock this frame: a hit stop counts down in real time and gives the scale back.
+        // Before anything reads the clock: count a hit stop down in real time.
         app.addSystemToSchedule(Schedule.First, defineSystem(
             [Res(Time)],
             (time: TimeData) => { this.releaseHold_(app.getResource(Time), time.unscaledDelta); },
             { name: 'HitStopSystem' },
         ), { runIf: playModeOnly });
 
-        // The clocks a fight runs on: stamina coming back, the grace after a hit running out, poise returning.
         app.addSystemToSchedule(Schedule.Update, defineSystem(
             [Res(Time)],
             (time: TimeData) => {
@@ -811,7 +760,7 @@ export class GameplayPlugin implements Plugin {
             { name: 'CombatClockSystem' },
         ), { runIf: playModeOnly });
 
-        // A 2D platformer's dash against its Stamina: refused on an empty bar before the step, paid for after it.
+        // Dash stamina: refuse on an empty bar before the step, pay after it.
         app.addSystemToSchedule(Schedule.FixedPreUpdate, defineSystem(
             [],
             () => { refuseUnaffordableDashes(world); },
@@ -823,9 +772,8 @@ export class GameplayPlugin implements Plugin {
             { name: 'DashStaminaPaySystem' },
         ), { runIf: playModeOnly });
 
-        // BEFORE this frame's animator: the events are last frame's, and the
-        // joints still hold the pose that posted them. Running after would ask
-        // the query about a swing that has already moved on.
+        // Before this frame's animator: the events are last frame's and the joints still hold the pose that posted
+        // them.
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem(
             [EventReader(AnimatorEvent), EventWriter(Damage)],
             (
@@ -834,8 +782,7 @@ export class GameplayPlugin implements Plugin {
             ) => {
                 const queries = app.hasResource(Physics3D) ? app.getResource(Physics3D) : null;
                 resolveMeleeHits(world, attacks, queries, events, damage);
-                // The windows the animator reported with that pose: the swings that reach along a path. A hunter
-                // that times its own swing has no clip to report one, and reaches while it strikes.
+                // A self-timed hunter has no clip window, so its strike phase stands in.
                 const animated = app.hasResource(AnimatorController) ? app.getResource(AnimatorController) : null;
                 const windows: MeleeWindowSource = {
                     openWindow: (entity, name) => animated?.openWindow(entity, name)
@@ -846,26 +793,24 @@ export class GameplayPlugin implements Plugin {
             { name: 'MeleeAttackSystem' },
         ), { runIf: playModeOnly });
 
-        // The only writer of Health, and it reads a request rather than being
-        // called by whatever swung.
+        // Damage reaches Health only here, as requests rather than calls from whatever swung.
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem(
             [EventReader(Damage)],
             (blows: Iterable<DamagePayload>) => {
                 const animator = app.hasResource(AnimatorController) ? app.getResource(AnimatorController) : null;
                 const outcome = applyDamage(world, blows, (entity) => untouchable(world, animator, entity));
-                // A broken poise is a flinch the animator plays and a swing a hunter loses.
                 for (const entity of outcome.staggered) {
                     staggerHunter(world, entity);
                     if (animator && world.has(entity, Animator)) animator.setTrigger(entity, TPC_STAGGER);
                 }
-                // A swing that landed holds the game for its hit stop; one that was dodged does not.
+                // Only landed blows trigger hit stop.
                 let stop = 0;
                 for (const blow of outcome.landed) {
                     if (!world.valid(blow.source) || !world.has(blow.source, MeleeAttack)) continue;
                     stop = Math.max(stop, (world.get(blow.source, MeleeAttack) as MeleeAttackData).hitStop ?? 0);
                 }
                 if (stop > 0) this.holdFor_(app, stop);
-                // A camera on whoever took a blow is thrown by it; one on whoever landed it, by half.
+                // Shake a camera on the victim fully, on the attacker by half.
                 let shake = 0;
                 for (const camera of world.getEntitiesWithComponents([ThirdPersonCamera])) {
                     const view = world.get(camera, ThirdPersonCamera) as ThirdPersonCameraData;
@@ -880,9 +825,7 @@ export class GameplayPlugin implements Plugin {
             { name: 'DamageSystem' },
         ), { runIf: playModeOnly });
 
-        // Perception wrote what each hunter can see this frame; navigation plans
-        // in Update. Deciding between the two is what makes a destination set
-        // here the one planned on the same frame it was chosen.
+        // Between perception and navigation (Update), so a destination is planned the frame it is chosen.
         app.addSystemToSchedule(Schedule.PreUpdate, defineSystem(
             [Res(Time)],
             (time: TimeData) => {
@@ -893,7 +836,6 @@ export class GameplayPlugin implements Plugin {
             { name: 'HunterSystem' },
         ), { runAfter: ['PerceptionSystem'], runIf: playModeOnly });
 
-        // Before the physics step: what the player is asking for.
         app.addSystemToSchedule(Schedule.FixedPreUpdate, defineSystem(
             [Res(Time), Res(Input)],
             (time: TimeData, input: InputState) => {
@@ -904,7 +846,7 @@ export class GameplayPlugin implements Plugin {
             { name: 'ThirdPersonControllerSystem' },
         ), { runIf: playModeOnly });
 
-        // Looking is a per-frame thing (the pointer moves between steps); walking is asked of the character on the fixed clock, like the third-person layer.
+        // Look per frame (the pointer moves between steps); move on the fixed clock.
         const touchLook = new TouchLook();
         app.addSystemToSchedule(Schedule.Update, defineSystem(
             [Res(Time), Res(Input)],
@@ -915,7 +857,7 @@ export class GameplayPlugin implements Plugin {
             [Res(Time), Res(Input)],
             (time: TimeData, input: InputState) => {
                 const queries = app.hasResource(Physics3D) ? app.getResource(Physics3D) : null;
-                // The world's gravity in world units per second squared, for a player whose own differs from it.
+                // World gravity in world units per second squared, for players with their own gravityScale.
                 const config = app.hasResource(Physics3DRuntime) ? app.getResource(Physics3DRuntime).config : null;
                 moveFirstPerson(world, input, queries, time.fixedDelta, config ? config.gravity.y * config.pixelsPerUnit : 0);
             },
@@ -923,7 +865,6 @@ export class GameplayPlugin implements Plugin {
         ), { runIf: playModeOnly });
         this.offViewModels_ = installViewModels(app);
 
-        // After it: what the world allowed. The animator hears this one.
         app.addSystemToSchedule(Schedule.FixedPostUpdate, defineSystem(
             [Res(Time)],
             (time: TimeData) => {
@@ -934,7 +875,6 @@ export class GameplayPlugin implements Plugin {
             { name: 'ThirdPersonObserveSystem' },
         ), { runIf: playModeOnly });
 
-        // Once a frame, after everything it follows has moved.
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem(
             [Res(Time), Res(Input)],
             (time: TimeData, input: InputState) => {
@@ -946,7 +886,7 @@ export class GameplayPlugin implements Plugin {
     }
 
     cleanup(): void {
-        // A stop left holding would leave the game frozen once this plugin is gone.
+        // A hit stop left active would freeze the game after this plugin is gone.
         if (this.hold_.active && this.hold_.app?.hasResource(Time)) {
             const time = this.hold_.app.getResource(Time);
             if (time.scale === 0) time.scale = this.hold_.restore;

@@ -2,21 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Hunter.ts
- * @brief   The gameplay layer above a character that hunts: what it decides,
- *          asked of the same navigation, physics, animator and combat a player
- *          goes through.
+ * @brief   An enemy that hunts what it perceives, through the same chain a player uses.
  *
- * @details The twin of {@link ThirdPersonController}. That one turns INPUT into a
- *          request; this one turns PERCEPTION into one. Everything downstream is
- *          deliberately identical — the route is navigation's, the movement is
- *          the character controller's, the speed the animator hears is the one
- *          the world allowed, and a swing goes out as an animator trigger and
- *          comes back through the same MeleeAttack. An attacker being a program
- *          rather than a person must not change the mechanism.
- *
- *          Four states and no authoring surface: this is a concrete enemy, not a
- *          framework. The FSM and behaviour-tree runtimes are how a GAME declares
- *          its own; what needed proving first is that the chain holds at all.
+ * The twin of {@link ThirdPersonController}, turning perception rather than input into requests; navigation,
+ * character controller, animator and MeleeAttack downstream are identical. A concrete enemy, not a framework: games
+ * declare their own with the FSM and behaviour-tree runtimes.
  */
 
 import { defineComponent, type ComponentDef } from '../ecs/component';
@@ -38,54 +28,52 @@ import { modelFront } from './modelFront';
 import { MeshRenderer, Sprite, Children } from '../ecs/component';
 import type { Color } from '../types';
 
-/** What a hunter is doing. Engine-written; a game reads it. @experimental */
+/** Engine-written. @experimental */
 export type HunterState = 'idle' | 'chase' | 'attack' | 'dead';
 
 /**
- * Where a hunter's swing is: winding up (the tell a player reads), striking (the blow can land), recovering (the
- * opening a player punishes), waiting its turn while others swing, or none. Engine-written. @experimental
+ * The swing: windup (the tell a player reads), strike (the blow can land), recover (the opening a player punishes),
+ * wait (others are swinging at the target), or none. Engine-written. @experimental
  */
 export type HunterPhase = '' | 'windup' | 'strike' | 'recover' | 'wait';
 
 /** The fields of the `Hunter` component. @experimental */
 export interface HunterData {
-    /** Ground-plane distance it closes to before it swings, world units. */
+    /** Ground-plane distance, world units. */
     attackRange: number;
     /** Seconds between swings. */
     attackInterval: number;
-    /** How fast it turns to face, degrees per second. */
+    /** Degrees per second. */
     rotationSpeed: number;
-    /** Speed under which the animator is told it is standing still. */
+    /** Below this speed the animator is told it stands still. */
     idleThreshold: number;
     enabled: boolean;
-    /** Engine-written: one of `idle` / `chase` / `attack` / `dead`. */
+    /** Engine-written {@link HunterState}. */
     state: string;
     /** Engine-written: seconds until it may swing again. */
     cooldown: number;
     /**
-     * Seconds it winds up before a swing lands, the tell a player reads and dodges by. 0 = the animation times the swing
-     * (its `attack-active` window); above 0 the hunter times it itself, `strike` seconds of reach after, and needs no clip.
+     * Seconds of wind-up before a swing lands. 0 lets the animation's `attack-active` window time the swing; above 0
+     * the hunter times it itself, with `strike` seconds of reach after, and needs no clip.
      */
     windup?: number;
-    /** Seconds a swing it times itself can land in, once the windup is over. */
+    /** Seconds a self-timed swing can land in, after the windup. */
     strike?: number;
-    /** Seconds it stands committed after a swing, not turning: the opening a player punishes. */
+    /** Seconds it stays committed after a swing, not turning. */
     recover?: number;
-    /** The colour it flushes while winding up, `a` how far (0 = no tell of its own). Its meshes and sprites take it. */
+    /** Tint its meshes and sprites flush toward while winding up; `a` is the strength (0 = none). */
     telegraphColor?: Color;
-    /** At most this many hunters wind up or strike at the same target at once; the rest wait their turn. 0 = any number. */
+    /** Max hunters winding up or striking at one target; the rest wait. 0 = any number. */
     maxAttackers?: number;
-    /** Engine-written: where its swing is (see HunterPhase). */
+    /** Engine-written {@link HunterPhase}. */
     phase?: string;
-    /** Engine-written: seconds it has been in that phase. */
+    /** Engine-written: seconds in the current phase. */
     phaseTime?: number;
 }
 
 /**
- * A character that hunts what it perceives: it asks navigation for a route, the
- * character controller for the movement, and the animator for a swing. Add it
- * beside `Perceiver`/`Perception`, `NavAgent`, `CharacterController3D` and an
- * `Animator` whose graph answers `attack`; damage stays `MeleeAttack`'s.
+ * Add beside `Perceiver`/`Perception`, `NavAgent`, `CharacterController3D` and an `Animator` whose graph answers
+ * `attack`. Damage stays with `MeleeAttack`.
  *
  * @experimental
  */
@@ -105,7 +93,7 @@ export const Hunter: ComponentDef<HunterData> = defineComponent<HunterData>('Hun
     phase: '',
     phaseTime: 0,
 }, {
-    // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
+    // Authored at 100 units a metre and scaled to the project (ecs/worldUnits.ts).
     worldUnitFields: ['attackRange', 'idleThreshold'],
     readonlyFields: ['state', 'cooldown', 'phase', 'phaseTime'],
     fields: {
@@ -133,17 +121,12 @@ export const Hunter: ComponentDef<HunterData> = defineComponent<HunterData>('Hun
 export interface HunterSituation {
     alive: boolean;
     visible: boolean;
-    /** Distance to what it sees, IN THE GROUND PLANE — two capsules standing on
-     *  the same floor are never as close as their three-axis distance says. */
+    /** In the ground plane: two capsules on one floor are never as close as their 3D distance says. */
     distance: number;
     attackRange: number;
 }
 
-/**
- * What a hunter should be doing. Recomputed every frame rather than latched:
- * a target that steps out of reach mid-swing has to be chased again, and a
- * state that only leaves on its own would leave it swinging at air.
- */
+/** Recomputed every frame rather than latched, so a target that steps out of reach is chased again. */
 export function decideHunterState(s: HunterSituation): HunterState {
     if (!s.alive) return 'dead';
     if (!s.visible) return 'idle';
@@ -156,8 +139,7 @@ export function decideHunterState(s: HunterSituation): HunterState {
 
 const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
 
-/** Stop the body. Navigation SKIPS an agent with no destination, so the velocity
- *  it last wrote would carry a hunter on walking after it stopped chasing. */
+/** Navigation skips an agent with no destination, so its last velocity would keep the hunter walking. */
 function halt(world: World, entity: Entity): void {
     if (!world.has(entity, CharacterController3D)) return;
     world.update(entity, CharacterController3D, (c: CharacterController3DData) => {
@@ -166,7 +148,7 @@ function halt(world: World, entity: Entity): void {
     });
 }
 
-/** Turn toward `wanted` at the component's rate; a zero direction holds. */
+/** A zero direction holds the current facing. */
 function face(world: World, entity: Entity, wanted: Vec3, degreesPerSecond: number, dt: number): void {
     if (Math.hypot(wanted.x, wanted.z) < 1e-6 || !world.has(entity, Transform)) return;
     const to = facingYaw({ x: wanted.x, y: 0, z: wanted.z });
@@ -178,17 +160,17 @@ function face(world: World, entity: Entity, wanted: Vec3, degreesPerSecond: numb
     });
 }
 
-/** One target, as every hunter that sees it sees it this frame: where it is. */
+/** Identifies a target by its perceived position, which every hunter sees alike this frame. */
 function targetKey(sight: PerceptionData): string {
     return `${sight.targetX},${sight.targetY},${sight.targetZ}`;
 }
 
-/** Swings each hunter has begun, so every swing it times itself reaches as a swing of its own. */
+/** Swing counts per hunter; each self-timed swing gets a fresh window id. */
 const swingCounts = new WeakMap<World, Map<Entity, number>>();
 
 /**
- * The reach of a swing @p entity times itself (`windup` above 0), while it strikes: what a clip's `attack-active`
- * window is to a hunter that has a clip. Null at any other moment, and for a hunter its animation times.
+ * A self-timed hunter's (`windup` above 0) stand-in for a clip's `attack-active` window, while it strikes. Null
+ * otherwise and for animation-timed hunters.
  *
  * @experimental
  */
@@ -199,10 +181,10 @@ export function hunterStrikeWindow(world: World, entity: Entity): { id: number }
     return { id: swingCounts.get(world)?.get(entity) ?? 1 };
 }
 
-/** The colours a telegraph replaced, by entity, to give back when the windup is over. */
+/** Original colours a telegraph replaced, restored when the windup ends. */
 const flushed = new WeakMap<World, Map<Entity, Color>>();
 
-/** @p entity and what hangs under it, a few levels down: the meshes a character is drawn with. */
+/** Mesh and sprite entities at or up to four levels under @p entity. */
 function drawnParts(world: World, entity: Entity, out: Entity[] = [], depth = 0): Entity[] {
     if (world.has(entity, MeshRenderer) || world.has(entity, Sprite)) out.push(entity);
     if (depth < 4 && world.has(entity, Children)) {
@@ -212,8 +194,8 @@ function drawnParts(world: World, entity: Entity, out: Entity[] = [], depth = 0)
 }
 
 /**
- * Flush a hunter winding up toward its `telegraphColor`, rising over the windup, and give its colours back after.
- * Exported for the tests. @internal
+ * Tints a winding-up hunter toward `telegraphColor` over the windup, and restores its colours after. Exported for
+ * tests. @internal
  */
 export function telegraph(world: World, entity: Entity, data: HunterData, phase: string, phaseTime: number): void {
     const tint = data.telegraphColor;
@@ -247,8 +229,8 @@ export function telegraph(world: World, entity: Entity, data: HunterData, phase:
 }
 
 /**
- * A blow broke @p entity's poise: the swing it was winding up is lost, and it waits a whole `attackInterval` before
- * the next, so a player who staggers it has the opening that earned. Its animator hears `stagger` from the damage system.
+ * Call when a blow breaks @p entity's poise: its current swing is lost and the next waits a full `attackInterval`.
+ * The animator's `stagger` comes from the damage system.
  *
  * @experimental
  */
@@ -262,16 +244,14 @@ export function staggerHunter(world: World, entity: Entity): void {
 }
 
 /**
- * Perceive, decide, and ask — after perception, before navigation, so the
- * destination is planned the frame it was chosen. It moves nothing: where the
- * hunter ends up is the character controller's answer, and the speed the
- * animator hears is that answer. A hunter shoving a wall is not running on the spot.
+ * Runs after perception and before navigation, so a destination is planned the frame it is chosen. It moves
+ * nothing; the animator hears the character controller's real speed.
  */
 export function huntTargets(
     world: World, animator: AnimatorControllerAPI | null, attackTrigger: string, dt: number,
     windows: { openWindow(entity: Entity, name: string): { id: number } | null } | null = null,
 ): void {
-    // Who is swinging at what, before anyone decides: a hunter waits its turn against what is already under way.
+    // Count swings already under way per target before anyone decides.
     const swinging = new Map<string, number>();
     for (const entity of world.getEntitiesWithComponents([Hunter, Perception])) {
         const h = world.get(entity, Hunter) as HunterData;
@@ -294,7 +274,7 @@ export function huntTargets(
             attackRange: data.attackRange,
         });
 
-        // A swing under way is committed: it does not chase a target that stepped away.
+        // A swing under way is committed: no chasing a target that stepped away.
         let phase = (data.phase ?? '') as HunterPhase;
         let phaseTime = (data.phaseTime ?? 0) + dt;
         const committed = phase === 'windup' || phase === 'strike' || phase === 'recover';
@@ -310,16 +290,15 @@ export function huntTargets(
         let cooldown = Math.max(0, data.cooldown - dt);
         const timed = (data.windup ?? 0) > 0;
         const next = (to: HunterPhase): void => { phase = to; phaseTime = 0; };
-        // Within a hair of its time: the seconds of a phase are summed a step at a time.
+        // Tolerance: phase time is summed step by step.
         const over = (seconds: number | undefined): boolean => phaseTime >= (seconds ?? 0) - 1e-6;
         if (state === 'dead') next('');
         else if (timed) {
-            // Its own clock: so long winding up, so long reaching, so long committed.
             if (phase === 'windup' && over(data.windup)) next('strike');
             else if (phase === 'strike' && over(data.strike)) next('recover');
             else if (phase === 'recover' && over(data.recover)) next('');
         } else {
-            // The clip's clock: winding up until its attack-active window opens, striking while it is open.
+            // The clip times it: windup until attack-active opens, strike while it stays open.
             const open = windows?.openWindow(entity, COMBAT_ATTACK_ACTIVE) ?? null;
             if (phase === 'windup' && open) next('strike');
             else if (phase === 'windup' && cooldown <= 0) next('');
@@ -335,8 +314,7 @@ export function huntTargets(
             if (limit > 0 && (swinging.get(key) ?? 0) >= limit) {
                 if (phase !== 'wait') next('wait');
             } else if (canSwing) {
-                // The ACTION, not the clip: whether this character has a swing at all
-                // is its animator graph's answer, exactly as it is for a player.
+                // A trigger, not a clip: the animator graph decides whether there is a swing, as for a player.
                 if (animator && world.has(entity, Animator)) animator.setTrigger(entity, attackTrigger);
                 cooldown = data.attackInterval;
                 next('windup');
@@ -357,13 +335,11 @@ export function huntTargets(
             animator.setBool(entity, TPC_GROUNDED, character?.isOnFloor ?? true);
         }
 
-        // Where it goes while chasing, what it is fighting while attacking. The
-        // two are different questions: a swing aimed down the last bit of drift
-        // lands beside the target it was aimed at.
+        // Face the motion while chasing but the target while attacking: a swing aimed along leftover drift misses.
         if (state === 'chase' && speed >= data.idleThreshold) {
             face(world, entity, { x: moved.x, y: 0, z: moved.z }, data.rotationSpeed, dt);
         } else if (state === 'attack' && phase !== 'strike' && phase !== 'recover') {
-            // It tracks the target while it winds up and not after: a blow that turned with the player could not be stepped round.
+            // Track only during windup: a blow that turned with the player could not be sidestepped.
             face(world, entity, { x: sight.dirX, y: 0, z: sight.dirZ }, data.rotationSpeed, dt);
         }
 

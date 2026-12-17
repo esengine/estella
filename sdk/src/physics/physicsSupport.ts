@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** @file  support.ts — what a build that ships 2D physics tells the core about
- *         it. A call, not a file's side effect — see spine/support.ts.
+/**
+ * @file    physicsSupport.ts
+ * @brief   Registers 2D physics with the core; an explicit call, not an import side effect.
  *
- *         No entry plugin: the scene load builds it with the world config the
- *         project declared. */
+ * No entry plugin: scene load builds it with the project's world config.
+ */
 import { setSceneOptionals } from '../runtime/sceneOptionals';
 import { Physics2DPlugin as Physics2DPluginCtor } from './Physics2DPlugin';
 

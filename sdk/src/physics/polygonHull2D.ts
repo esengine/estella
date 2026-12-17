@@ -2,34 +2,19 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    polygonHull2D.ts
- * @brief   The polygon Box2D actually builds from one set of points.
+ * @brief   The polygon Box2D actually builds from a set of points.
  *
- * @details Handing `b2CreatePolygonShape` a ring is not handing it that ring: it
- *          takes the CONVEX HULL, welding points within slop, dropping ones its
- *          neighbours already span, and refusing the lot when fewer than three
- *          survive. A caller that does not know this draws shapes nobody can hit.
- *
- *          A port of `b2ComputeHull` (third_party/box2d/src/hull.c), kept faithful
- *          to its welding and collinear slop because its whole job is AGREEMENT.
- *          Concavity is answered a level up, in {@link decomposePolygon2D}, which
- *          uses this to know what the solver will make of each piece it proposes.
- *
- *          Units are physics metres — the slop below is metres, so a hull
- *          computed in pixels would weld at a thousand times the real tolerance.
+ * A faithful port of `b2ComputeHull` (third_party/box2d/src/hull.c): its whole job is to agree with the solver's
+ * welding and collinear slop. Inputs are metres; the slop is in metres.
  */
 import type { Vec2 } from '../types';
 
-/**
- * The most vertices Box2D stores in ONE polygon (`B2_MAX_POLYGON_VERTICES`). It
- * caps a convex piece, not what an author may draw: a ring past it is divided
- * into pieces that each fit.
- */
+/** `B2_MAX_POLYGON_VERTICES`: caps one convex piece; longer rings are divided. */
 export const MAX_POLYGON_VERTICES = 8;
 
-/** Fewer than a triangle is not a polygon: Box2D builds no shape from it. */
 export const MIN_POLYGON_VERTICES = 3;
 
-/** `B2_LINEAR_SLOP`, at the engine's length unit of one metre per metre. */
+/** `B2_LINEAR_SLOP`, metres. */
 const LINEAR_SLOP = 0.005;
 
 const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
@@ -41,7 +26,7 @@ function normalize(v: Vec2): Vec2 {
     return len > 0 ? { x: v.x / len, y: v.y / len } : { x: 0, y: 0 };
 }
 
-/** Quickhull's recursion: the hull of `ps` strictly right of the edge p1→p2. */
+/** Quickhull: the hull of `ps` strictly right of the edge p1→p2. */
 function recurseHull(p1: Vec2, p2: Vec2, ps: readonly Vec2[]): Vec2[] {
     if (ps.length === 0) return [];
     const e = normalize(sub(p2, p1));
@@ -65,17 +50,14 @@ function recurseHull(p1: Vec2, p2: Vec2, ps: readonly Vec2[]): Vec2[] {
 }
 
 /**
- * The convex hull Box2D builds from `vertices`, counter-clockwise, in metres.
- * Empty when Box2D builds no shape: fewer than three vertices survive welding,
- * or every surviving one is collinear.
+ * Counter-clockwise, metres. Only the first eight points count, as in Box2D. Empty when Box2D builds no shape
+ * (fewer than three points survive welding, or all are collinear).
  */
 export function computePolygonHull(vertices: readonly Vec2[]): Vec2[] {
     if (vertices.length < MIN_POLYGON_VERTICES) return [];
     const points = vertices.slice(0, MAX_POLYGON_VERTICES);
 
-    // Aggressive welding, first point winning, exactly as the solver does it: a
-    // vertex dragged onto its neighbour vanishes from the shape rather than
-    // narrowing it.
+    // Welding as the solver does: the first point wins.
     const tolSq = 16 * LINEAR_SLOP * LINEAR_SLOP;
     let lower = { x: Infinity, y: Infinity };
     let upper = { x: -Infinity, y: -Infinity };
@@ -87,9 +69,7 @@ export function computePolygonHull(vertices: readonly Vec2[]): Vec2[] {
     }
     if (ps.length < MIN_POLYGON_VERTICES) return [];
 
-    // The two seeds: the point furthest from the AABB centre, then the point
-    // furthest from that one. Each leaves the working set by swapping in its last
-    // member, which is what fixes the order the rest is split in.
+    // Seeds: furthest from the AABB centre, then furthest from that. Swap-remove matches the solver's order.
     const centre = { x: (lower.x + upper.x) / 2, y: (lower.y + upper.y) / 2 };
     let f = 0;
     for (let i = 1; i < ps.length; i++) if (distSq(centre, ps[i]) > distSq(centre, ps[f])) f = i;
@@ -120,7 +100,6 @@ export function computePolygonHull(vertices: readonly Vec2[]): Vec2[] {
     return mergeCollinear(hull);
 }
 
-/** Drop every vertex its two neighbours already span, until none is left. */
 function mergeCollinear(hull: Vec2[]): Vec2[] {
     for (let searching = true; searching && hull.length > 2;) {
         searching = false;

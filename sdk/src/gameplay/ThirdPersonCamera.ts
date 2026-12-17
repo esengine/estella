@@ -4,15 +4,8 @@
  * @file    ThirdPersonCamera.ts
  * @brief   An eye that orbits a target and does not go through walls.
  *
- * @details Owns where the camera is and which way it looks: yaw, pitch, how far
- *          back it sits and how it catches up. It moves nothing else - a
- *          character's motion is {@link ThirdPersonController}'s, and the two
- *          only meet where the controller reads this yaw to know what "forward"
- *          means to the player.
- *
- *          Obstruction asks the physics world the same way anything else does.
- *          A camera that owned a second notion of solid would drift from the one
- *          the character walks against.
+ * It moves nothing but the camera; {@link ThirdPersonController} reads its yaw to know what "forward" means.
+ * Obstruction queries the same physics world the character walks against.
  */
 
 import { defineComponent, type ComponentDef } from '../ecs/component';
@@ -20,78 +13,74 @@ import type { Entity } from '../types';
 import type { Vec3 } from '../types';
 
 /**
- * One way of framing the target: what changes when the player aims, sprints, builds, carries a load or drives. A field
- * left out keeps the camera's own value. @experimental
+ * A named framing (aim, sprint, build, carry, drive). An omitted field keeps the camera's own value. @experimental
  */
 export interface ThirdPersonView {
-    /** What a game sets `view` to, to ask for it. `sprint` is also taken by itself while the target sprints and nothing else is asked. */
+    /** Matched against `view`. `sprint` also applies on its own while the target sprints and no view is asked. */
     name: string;
-    /** How far back the eye sits, world units. */
+    /** World units. */
     distance?: number;
-    /** How far right of the target the eye sits, world units (negative: left). */
+    /** World units right of the target; negative is left. */
     shoulder?: number;
-    /** Lifted off the target's origin, world units. */
     targetOffset?: Vec3;
-    /** Degrees added to the camera's field of view: narrower to aim (negative), wider to drive. */
+    /** Degrees added to the field of view: negative to aim, positive to drive. */
     fov?: number;
-    /** Degrees added to the orbit pitch while this view is active. Positive looks down, within the camera's pitch limits. */
+    /** Degrees added to the orbit pitch; positive looks down, within the pitch limits. */
     pitchOffset?: number;
 }
 
 /** The fields of the `ThirdPersonCamera` component. @experimental */
 export interface ThirdPersonCameraData {
-    /** What it orbits. 0 = inert. */
+    /** 0 = inert. */
     target: Entity;
-    /** How far back it sits when nothing is in the way, world units. */
+    /** World units, when nothing is in the way. */
     distance: number;
-    /** Turn about world up, degrees. */
+    /** Degrees about world up. */
     yaw: number;
-    /** Turn above the horizon, degrees; positive looks down at the target. */
+    /** Degrees; positive looks down at the target. */
     pitch: number;
     minPitch: number;
     maxPitch: number;
-    /** Degrees per pixel of pointer travel. */
+    /** Degrees per pointer pixel. */
     sensitivity: number;
     /**
-     * How fast position catches up, per second; 0 holds the camera rigidly on the character. Rigid by default: a camera
-     * that trails a character moved on the fixed step sees the character jolt against the world every frame the step
-     * does not run, which on a fast display is most of them.
+     * Per second; 0 holds the camera rigidly on the character. Rigid by default: trailing a character moved on the
+     * fixed step shows it jolting on every frame the step does not run, which on a fast display is most of them.
      */
     followDamping: number;
-    /** Lifted off the target's origin, so the eye frames the chest not the feet. */
+    /** Frames the chest rather than the feet. */
     targetOffset: Vec3;
     /** Pull in when something solid stands between the pivot and the eye. */
     obstruction: boolean;
-    /** How fat the probe is, so the eye stops before it clips a wall. */
+    /** Probe radius, so the eye stops before it clips a wall. */
     obstructionRadius: number;
-    /** Physics layers the probe collides with; 0 = every layer. */
+    /** 0 = every layer. */
     obstructionLayers: number;
-    /** How far right of the target the eye sits, world units (negative: left), drawn in when a wall is beside it. */
+    /** World units right of the target (negative: left), drawn in when a wall is beside it. */
     shoulder?: number;
     /**
-     * How fast the eye goes back out once what pulled it in is out of the way, per second. Pulling in is at once, so
-     * nothing comes between; going back out is eased, so a pillar passed does not snap the view. 0 = at once.
+     * Per second, for easing back out after an obstruction clears. Pulling in is instant so nothing comes between;
+     * easing out keeps a passed pillar from snapping the view. 0 = instant.
      */
     recoverDamping?: number;
-    /** How far a foe may be for the lock key to lock onto it, world units; 0 = no lock-on. */
+    /** World units; 0 = no lock-on. */
     lockRange?: number;
-    /** The foe it is locked onto, or 0. Set by the lock key, or by a game; let go when it dies or gets too far. */
+    /** Set by the lock key or a game; released when the foe dies or gets too far. */
     lockTarget?: Entity;
-    /** How fast the view turns to keep a locked foe ahead, per second. */
+    /** Per second. */
     lockTurnRate?: number;
-    /** Degrees the view widens while its target sprints, the rush of speed. 0 = none. */
+    /** Degrees the view widens while the target sprints. 0 = none. */
     sprintFov?: number;
-    /** How fast the field of view follows, per second. */
+    /** Per second. */
     fovDamping?: number;
-    /** Seconds without the pointer turning it before the view swings round behind a moving target; 0 = never. */
+    /** Seconds without pointer turning before the view swings behind a moving target; 0 = never. */
     recenterDelay?: number;
-    /** How far the view is thrown when its target takes a blow, world units (half when its target lands one). 0 = none. */
+    /** World units the view is thrown when the target takes a blow (half when it lands one). 0 = none. */
     hitShake?: number;
-    /** The ways of framing the target a game can ask for by name (aim, build, carry, drive...). */
     views?: ThirdPersonView[];
-    /** The view asked for, by name; empty is the camera's own framing (or `sprint` while the target sprints, if there is one). */
+    /** Empty is the camera's own framing (or `sprint` while the target sprints, if defined). */
     view?: string;
-    /** How fast the eye moves from one view to the next, per second. 0 = at once. */
+    /** Per second. 0 = instant. */
     viewDamping?: number;
     enabled: boolean;
 }
@@ -129,7 +118,7 @@ export const ThirdPersonCamera: ComponentDef<ThirdPersonCameraData> =
         viewDamping: 5,
         enabled: true,
     }, {
-    // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
+    // Authored at 100 units a metre and scaled to the project (ecs/worldUnits.ts).
     worldUnitFields: ['distance', 'targetOffset', 'obstructionRadius', 'shoulder', 'lockRange', 'hitShake'],
         entityFields: ['target', 'lockTarget'],
         fields: {
@@ -158,10 +147,7 @@ export const ThirdPersonCamera: ComponentDef<ThirdPersonCameraData> =
 
 const DEG2RAD = Math.PI / 180;
 
-/**
- * Where the eye sits relative to its pivot, at these angles. Length 1, and
- * pointing BEHIND the target: the camera looks back down it.
- */
+/** Unit offset from the pivot to the eye, pointing behind the target. */
 export function orbitOffset(yawDeg: number, pitchDeg: number): Vec3 {
     const yaw = yawDeg * DEG2RAD;
     const pitch = pitchDeg * DEG2RAD;
@@ -170,10 +156,8 @@ export function orbitOffset(yawDeg: number, pitchDeg: number): Vec3 {
 }
 
 /**
- * The ground-plane basis the player's input is read in, for a camera at this
- * yaw. PITCH IS ABSENT on purpose: forward is where the player looks ALONG the
- * ground, so an eye angled steeply down still walks the character across the
- * floor rather than into it.
+ * The ground basis input is read in. Pitch is deliberately ignored, so a camera looking steeply down still walks the
+ * character across the floor rather than into it.
  */
 export function cameraGroundBasis(yawDeg: number): { forward: Vec3; right: Vec3 } {
     const yaw = yawDeg * DEG2RAD;
@@ -183,38 +167,31 @@ export function cameraGroundBasis(yawDeg: number): { forward: Vec3; right: Vec3 
     };
 }
 
-/**
- * How much of the way to the target a damped value travels in `dt`.
- * `damping` is a rate per second; 0 means "arrive now", which is what a gate
- * that wants to read the settled value asks for.
- */
+/** Share of the way a damped value travels in `dt`. `damping` is per second; 0 arrives at once. */
 export function dampFactor(damping: number, dt: number): number {
     if (damping <= 0) return 1;
     return 1 - Math.exp(-damping * dt);
 }
 
-/** Keep `pitch` inside its limits, whichever way round they were authored. */
+/** Accepts the limits in either order. */
 export function clampPitch(pitch: number, min: number, max: number): number {
     const lo = Math.min(min, max);
     const hi = Math.max(min, max);
     return Math.min(Math.max(pitch, lo), hi);
 }
 
-/** Where a view puts the eye: the camera's own framing with what the view changes laid over it. */
+/** The camera's own framing with the active view laid over it. */
 export interface ThirdPersonFraming {
     distance: number;
     shoulder: number;
     targetOffset: Vec3;
     /** Degrees added to the field of view. */
     fov: number;
-    /** Degrees added to the player's pitch, without moving the input orbit. */
+    /** Degrees added to the pitch without moving the input orbit. */
     pitchOffset?: number;
 }
 
-/**
- * The framing a camera asks for now: the view named by `view`, or with none asked for, the one named `sprint` while
- * @p sprinting. A name no view has is the camera's own framing.
- */
+/** The view named by `view`, else `sprint` while @p sprinting; an unknown name gives the camera's own framing. */
 export function thirdPersonFraming(data: ThirdPersonCameraData, sprinting: boolean): ThirdPersonFraming {
     const views = data.views ?? [];
     const asked = data.view ?? '';
@@ -229,7 +206,7 @@ export function thirdPersonFraming(data: ThirdPersonCameraData, sprinting: boole
     };
 }
 
-/** @p from moved toward @p to by the share @p k of the way, a new framing. */
+/** Linear blend by @p k. */
 export function blendFraming(from: ThirdPersonFraming, to: ThirdPersonFraming, k: number): ThirdPersonFraming {
     const mix = (a: number, b: number): number => a + (b - a) * k;
     return {

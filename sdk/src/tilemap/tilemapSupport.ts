@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  tilemapSupport.ts — what a build that ships tilemaps tells the core.
+ * @file    tilemapSupport.ts
+ * @brief   Registers the tilemap plugin and the `.tmj` / tileset loaders with the core.
  *
- * A call, not a file's side effect — see spine/spineSupport.ts. Both halves come
- * from here: the plugin an app installs, and the loaders that read a `.tmj` and
- * a tileset. A loader names its subsystem's parser, so one the asset registry
- * constructs is one every package carries.
+ * A call, not a module side effect, so bundlers cannot drop it; loaders live here so only
+ * packages that ship tilemaps carry their parsers.
  */
 import { addEntryPlugin } from '../runtime/entryPlugins';
 import { addAssetLoader } from '../asset/optionalLoaders';

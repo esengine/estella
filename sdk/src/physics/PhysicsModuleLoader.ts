@@ -2,13 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PhysicsModuleLoader.ts
- * @brief   Loads and initializes the Physics WASM module (standalone or side module)
+ * @brief   The 2D physics wasm module's surface, and its loader (standalone or side module).
  */
 
 export interface PhysicsWasmModule {
     _physics_init(gx: number, gy: number, timestep: number, substeps: number,
                   contactHertz: number, contactDampingRatio: number, contactSpeed: number): void;
-    /** World-level tuning (sleeping/continuous/restitution threshold/max speed). */
     _physics_setWorldConfig(enableSleep: number, enableContinuous: number,
                             restitutionThreshold: number, maxLinearSpeed: number): void;
     _physics_shutdown(): void;
@@ -18,9 +17,9 @@ export interface PhysicsWasmModule {
         fixedRotation: number, bullet: number): void;
     _physics_destroyBody(entityId: number): void;
     _physics_hasBody(entityId: number): number;
-    /** Enable/disable a body in place (keeps shapes/velocity/joints). */
+    /** In place, keeping shapes, velocity and joints. */
     _physics_setBodyEnabled(entityId: number, enabled: number): void;
-    /** Destroy all of an entity's shapes, keeping the body, for in-place rebuild. */
+    /** Keeps the body. */
     _physics_clearShapes(entityId: number): void;
 
     _physics_addBoxShape(entityId: number, halfW: number, halfH: number,
@@ -49,7 +48,7 @@ export interface PhysicsWasmModule {
     _physics_step(dt: number): void;
 
     _physics_setBodyTransform(entityId: number, x: number, y: number, angle: number): void;
-    /** Batch world-pixel poses; returns how many live bodies actually moved. */
+    /** World-pixel poses; returns how many live bodies moved. */
     _physics_setBodyTransforms?(bufferPtr: number, count: number, ppu: number): number;
     _physics_setBodyTargetTransform(entityId: number, x: number, y: number, angle: number, dt: number): void;
     _physics_getDynamicBodyCount(): number;
@@ -60,10 +59,8 @@ export interface PhysicsWasmModule {
     _physics_getDynamicBodyTransforms(): number;
 
     /**
-     * Render interpolation, done by the module. It keeps the two most recent
-     * fixed-step snapshots itself and lerps them, because that loop runs over
-     * every dynamic body every frame — the shape of work the no-JIT budget keeps
-     * off the JS path (docs/REARCH_NATIVE.md §3.2).
+     * Render interpolation lives in the module (two fixed-step snapshots, lerped) because a per-body
+     * loop every frame is too slow in JS without a JIT.
      */
     _physics_capturePoses(): void;
     _physics_getInterpolatedCount(): number;
@@ -72,7 +69,7 @@ export interface PhysicsWasmModule {
     _physics_collectEvents(): void;
     _physics_getCollisionEnterCount(): number;
     _physics_getCollisionEnterBuffer(): number;
-    /** High-speed impact events: [entityA, entityB, px, py, nx, ny, approachSpeed]. */
+    /** [entityA, entityB, px, py, nx, ny, approachSpeed] per event. */
     _physics_getHitEventCount(): number;
     _physics_getHitEventBuffer(): number;
     _physics_getCollisionExitCount(): number;

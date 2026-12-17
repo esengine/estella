@@ -4,10 +4,7 @@
  * @file    foliageContacts.ts
  * @brief   Grass that parts for a `FoliageContact` and stands up again behind it: four places a Foliage material is told about each frame.
  *
- * @details A field of grass is one mesh a cell, so the bend can only be worked out where the vertices are. The shader takes four contacts, and this
- *          fills them: each contact nearest what is looked from, and where one has left, a place that shrinks away over its `recovery`, so a character
- *          leaves a parting that closes behind it rather than grass snapping up at its heels. It runs in play only; in the editor a material asset is
- *          left as authored, so looking at a scene never saves one.
+ * Runs in play only: in the editor a material asset stays as authored, so looking at a scene never saves one.
  */
 import type { App } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';

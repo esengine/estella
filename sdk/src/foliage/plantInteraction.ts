@@ -4,11 +4,9 @@
  * @file    plantInteraction.ts
  * @brief   Plants that are data until something comes near: a collider and an entity close by, a lean when touched, felling and harvest that last.
  *
- * @details A forest cannot be entities and does not need to be: only what stands near a `FoliageContact` can be touched. So a kind with an
- *          `interaction` stays a placement in its `MeshInstances` set, and the plants within its `activationDistance` of a contact are each also
- *          given an entity (`PlantProxy`, with a collider where the kind has one) that goes when the contact does. The picture never changes hands, so
- *          nothing pops. What happens to a plant is kept against its key, not its cell: a felled tree stays felled when its chunk is let go and
- *          grown again, and `saveState` is the same table. A tree comes down as an entity with its own meshes, and its placement is taken out for good.
+ * A plant stays a placement in its `MeshInstances` set; within `activationDistance` of a contact it also gets a `PlantProxy`
+ * entity, so the picture never changes hands. What happens to a plant is kept against its key, not its cell, so a felled
+ * tree stays felled when its chunk is regrown; `saveState` is the same table.
  */
 import type { App } from '../app/app';
 import { qualityProfileOf } from '../render/qualityRuntime';

@@ -3,15 +3,9 @@
 /**
  * @file    Physics3DJoints.ts
  * @brief   Joints between 3D bodies, as a scene authors them.
- * @details A joint lives on the entity that declares it and names the other one,
- *          the same shape the 2D joints use — so a scene reads the same whichever
- *          world it is in, and one entity can be jointed to several others by
- *          carrying several joint entities rather than one crowded component.
  *
- *          Anchors and axes are written in THIS entity's local space, in world
- *          units, and are resolved against its transform when the joint is made:
- *          an author moves the piece and the joint follows, rather than holding a
- *          world coordinate that stops meaning anything once the scene is edited.
+ * A joint lives on the entity that declares it and names the other, as in 2D. Anchors and axes are in
+ * this entity's local space (world units), resolved when the joint is made, so moving the piece moves the joint.
  */
 import { defineComponent, Transform } from '../ecs/component';
 import type { TransformData } from '../ecs/component.generated';
@@ -30,9 +24,9 @@ export interface PointJoint3DData {
     anchor: Vec3;
     collideConnected: boolean;
     enabled: boolean;
-    /** The force it gives way at, in newtons: past it the joint is taken out of the world and `enabled` lowered. 0 never. */
+    /** Newtons; past it the joint breaks and `enabled` is lowered. 0 never breaks. */
     breakForce: number;
-    /** The twist it gives way at, in newton metres. 0 never. */
+    /** Newton metres. 0 never breaks. */
     breakTorque: number;
 }
 
@@ -65,11 +59,11 @@ export interface HingeJoint3DData {
     maxMotorTorque: number;
     collideConnected: boolean;
     enabled: boolean;
-    /** The force it gives way at, in newtons: past it the joint is taken out of the world and `enabled` lowered. 0 never. */
+    /** Newtons; past it the joint breaks and `enabled` is lowered. 0 never breaks. */
     breakForce: number;
-    /** The twist it gives way at, in newton metres. 0 never. */
+    /** Newton metres. 0 never breaks. */
     breakTorque: number;
-    /** Where the hinge is now, in radians. Written by the world each step. */
+    /** Radians; written by the world each step. */
     angle: number;
 }
 
@@ -111,12 +105,11 @@ export interface SliderJoint3DData {
     maxMotorForce: number;
     collideConnected: boolean;
     enabled: boolean;
-    /** The force it gives way at, in newtons: past it the joint is taken out of the world and `enabled` lowered. 0 never. */
+    /** Newtons; past it the joint breaks and `enabled` is lowered. 0 never breaks. */
     breakForce: number;
-    /** The twist it gives way at, in newton metres. 0 never. */
+    /** Newton metres. 0 never breaks. */
     breakTorque: number;
-    /** How far along the axis it has travelled, in world units. Written by the
-     *  world each step. */
+    /** World units along the axis; written by the world each step. */
     translation: number;
 }
 
@@ -156,9 +149,9 @@ export interface DistanceJoint3DData {
     damping: number;
     collideConnected: boolean;
     enabled: boolean;
-    /** The force it gives way at, in newtons: past it the joint is taken out of the world and `enabled` lowered. 0 never. */
+    /** Newtons; past it the joint breaks and `enabled` is lowered. 0 never breaks. */
     breakForce: number;
-    /** The twist it gives way at, in newton metres. 0 never. */
+    /** Newton metres. 0 never breaks. */
     breakTorque: number;
 }
 
@@ -186,9 +179,9 @@ export interface FixedJoint3DData {
     connectedEntity: number;
     collideConnected: boolean;
     enabled: boolean;
-    /** The force it gives way at, in newtons: past it the joint is taken out of the world and `enabled` lowered. 0 never. */
+    /** Newtons; past it the joint breaks and `enabled` is lowered. 0 never breaks. */
     breakForce: number;
-    /** The twist it gives way at, in newton metres. 0 never. */
+    /** Newton metres. 0 never breaks. */
     breakTorque: number;
 }
 
@@ -206,26 +199,23 @@ export const FixedJoint3D = defineComponent<FixedJoint3DData>('FixedJoint3D', {
     breakTorque: 0,
 }, { entityFields: ['connectedEntity'] });
 
-/** The joint components, in the order the system offers an entity's to the world. */
+/** In priority order: an entity's first joint component is the one built. */
 export const JOINT3D_TYPES = [
     PointJoint3D, HingeJoint3D, SliderJoint3D, DistanceJoint3D, FixedJoint3D, SwingTwistJoint3D, SixDOFJoint3D,
 ] as const;
 
-/** What the world holds for one joint: the two bodies it was built between, which
- *  are what it takes to take the joint back out again. */
+/** The two bodies are what removing the joint needs. */
 export interface Joint3DRecord {
     bodyA: number;
     bodyB: number;
-    /** Which component built it — a joint whose component changed is rebuilt. */
+    /** A joint whose component type changed is rebuilt. */
     type: string;
-    /** The motor the world was last told about, so a joint is only re-driven when
-     *  gameplay actually changed it. */
+    /** Last motor sent, so a joint is re-driven only when gameplay changed it. */
     motorOn: boolean;
     motorSpeed: number;
     settings?: string;
     motorSettings?: string;
-    /** A hinge's or slider's range and motor limit, or a distance joint's lengths and spring, as the world last had
-     *  them: a change in play reaches the joint without making it again. */
+    /** Last range, motor limit or lengths sent, so a change in play applies without rebuilding. */
     shape?: string;
 }
 
@@ -234,9 +224,7 @@ export type Joint3DMap = Map<Entity, Joint3DRecord>;
 type AnyJoint = { connectedEntity: number; collideConnected: boolean; enabled: boolean };
 type Joint3DDef = (typeof JOINT3D_TYPES)[number];
 
-/** An entity's joint: the FIRST of the joint components it carries, matching what the world
- *  builds — the module keys one constraint per entity, so a second component on
- *  the same entity would be geometry nothing enforces. */
+/** The first joint component wins: the module keys one constraint per entity. */
 function jointOn(app: App, entity: Entity): { def: Joint3DDef; data: AnyJoint } | null {
     for (const def of JOINT3D_TYPES) {
         if (app.world.has(entity, def)) {
@@ -246,26 +234,20 @@ function jointOn(app: App, entity: Entity): { def: Joint3DDef; data: AnyJoint } 
     return null;
 }
 
-/** One joint as a visualizer needs it: which rule, what it connects, and the
- *  local geometry that positions it. Anchors and axes are in the declaring
- *  entity's own space, in world units. */
+/** Anchors and axes are in the declaring entity's space, in world units. */
 export interface Joint3DShape {
     type: string;
     connectedEntity: number;
-    /** Null for a fixed joint, which has no anchor — the pose is the joint. */
+    /** Null for a fixed joint. */
     anchor: Vec3 | null;
-    /** The far anchor, on the connected entity. Distance joints only. */
+    /** On the connected entity. Distance joints only. */
     connectedAnchor: Vec3 | null;
-    /** The axis a hinge turns about or a slider travels along. */
     axis: Vec3 | null;
     enabled: boolean;
     limits?: SwingTwistJoint3DData | SixDOFJoint3DData;
 }
 
-/**
- * The joint an entity declares, in the shape a gizmo draws — the SAME first-wins
- * choice the world makes, so an editor never draws a joint the solver ignored.
- */
+/** Same first-wins choice as the world, so the editor never draws a joint the solver ignores. */
 export function readJoint3D(world: World, entity: number): Joint3DShape | null {
     for (const def of JOINT3D_TYPES) {
         if (!world.has(entity, def)) continue;
@@ -283,7 +265,6 @@ export function readJoint3D(world: World, entity: number): Joint3DShape | null {
     return null;
 }
 
-/** A local (world-unit) point on `entity`, in metres, where the solver wants it. */
 function anchorInMetres(app: App, entity: Entity, local: Vec3, ppu: number): Vec3 {
     const t = app.world.get(entity, Transform) as TransformData | undefined;
     const p = t?.worldPosition ?? { x: 0, y: 0, z: 0 };
@@ -292,17 +273,12 @@ function anchorInMetres(app: App, entity: Entity, local: Vec3, ppu: number): Vec
     return { x: (p.x + turned.x) / ppu, y: (p.y + turned.y) / ppu, z: (p.z + turned.z) / ppu };
 }
 
-/** A local direction on `entity`, in world space. Directions do not scale. */
 function axisInWorld(app: App, entity: Entity, local: Vec3): Vec3 {
     const t = app.world.get(entity, Transform) as TransformData | undefined;
     return rotateVec3ByQuat(t?.worldRotation ?? { x: 0, y: 0, z: 0, w: 1 }, local);
 }
 
-/**
- * Hand one joint to the world. The entity that declares it is body A and the one
- * it names is body B, so `anchor` and `connectedAnchor` read in that order and a
- * hinge's angle grows the way the axis points.
- */
+/** The declaring entity is body A and the named one body B; a hinge's angle grows the way the axis points. */
 function build(app: App, module: Physics3DWasmModule, entity: Entity,
                def: Joint3DDef, bodyA: number, bodyB: number, ppu: number): boolean {
     const raw = app.world.get(entity, def) as unknown;
@@ -345,8 +321,7 @@ function build(app: App, module: Physics3DWasmModule, entity: Entity,
         const d = raw as SliderJoint3DData;
         const a = anchorInMetres(app, entity, d.anchor, ppu);
         const axis = axisInWorld(app, entity, d.axis);
-        // Travel and speed are lengths; torque and force are not, the same split
-        // the 2D joints make.
+        // Travel and speed are lengths and scale by ppu; force does not.
         return module._physics3d_addSliderJoint(
             e, bodyA, bodyB, a.x, a.y, a.z, axis.x, axis.y, axis.z,
             d.enableLimit ? 1 : 0, d.lowerTranslation / ppu, d.upperTranslation / ppu,
@@ -364,11 +339,8 @@ function build(app: App, module: Physics3DWasmModule, entity: Entity,
 }
 
 /**
- * Bring the world's joints in line with the ECS.
- *
- * Called BEFORE bodies are removed, and that order is load-bearing: the module
- * holds each constraint against two bodies, so a body taken out from under a live
- * joint leaves the solver holding nothing.
+ * Must run before bodies are removed: a body removed from under a live joint
+ * leaves the solver holding a dangling constraint.
  *
  * @param doomed Entities whose bodies are about to go, so their joints go first.
  */
@@ -399,8 +371,7 @@ export function syncJoints3D(app: App, module: Physics3DWasmModule,
             if (!joint || joint.data.enabled === false) continue;
             const bodyA = bodies.get(entity);
             const bodyB = bodies.get(joint.data.connectedEntity as Entity);
-            // A joint waits for both ends: a scene that spawns the other half a
-            // frame later gets its joint on that frame rather than never.
+            // Waits for both ends, so a partner spawned a frame later still gets joined.
             if (bodyA === undefined || bodyB === undefined || bodyA === bodyB) continue;
             if (build(app, module, entity, joint.def, bodyA, bodyB, ppu)) {
                 const motor = motorOf(app, entity, joint.def, ppu);
@@ -418,8 +389,8 @@ export function syncJoints3D(app: App, module: Physics3DWasmModule,
 }
 
 /**
- * What a joint's range, motor limit or lengths are now, in the module's units: [enable, lower, upper, limit] for a
- * hinge or slider, [min, max, frequency, damping] for a distance joint; null for a joint that has none.
+ * In module units: [enable, lower, upper, limit] for a hinge or slider, [min, max, frequency, damping]
+ * for a distance joint, null otherwise.
  */
 function shapeOf(app: App, entity: Entity, def: Joint3DDef, ppu: number): number[] | null {
     if (def === HingeJoint3D) {
@@ -437,7 +408,6 @@ function shapeOf(app: App, entity: Entity, def: Joint3DDef, ppu: number): number
     return null;
 }
 
-/** Carry a joint's range, motor limit or lengths into the world when gameplay changed them. */
 function reshape(app: App, module: Physics3DWasmModule, entity: Entity, held: Joint3DRecord, def: Joint3DDef, ppu: number): void {
     const now = shapeOf(app, entity, def, ppu);
     if (!now) return;
@@ -453,8 +423,8 @@ function reshape(app: App, module: Physics3DWasmModule, entity: Entity, held: Jo
 }
 
 /**
- * Take out of the world every joint that held with more than its breakForce or breakTorque over the step just run, lower its
- * `enabled` so it is not made again, and say so. A joint raised again is made afresh between the bodies where they are then.
+ * Removes joints that exceeded breakForce or breakTorque in the last step and lowers their `enabled` so they are
+ * not rebuilt. Re-enabling makes a fresh joint at the bodies' current poses.
  */
 export function breakJoints3D(app: App, module: Physics3DWasmModule, joints: Joint3DMap, broken?: JointBreak3DEvent[]): void {
     if (!module._physics3d_jointForce) return;
@@ -476,7 +446,7 @@ export function breakJoints3D(app: App, module: Physics3DWasmModule, joints: Joi
     }
 }
 
-/** The motor a driven joint is asking for right now, in the module's units. */
+/** In module units. */
 function motorOf(app: App, entity: Entity, def: Joint3DDef, ppu: number,
 ): { on: boolean; speed: number } {
     if (def === HingeJoint3D) {
@@ -490,11 +460,7 @@ function motorOf(app: App, entity: Entity, def: Joint3DDef, ppu: number,
     return { on: false, speed: 0 };
 }
 
-/**
- * Carry gameplay's motor changes into the world, and the joint's own state back.
- * A joint is built once, so without this `motorSpeed` would be a field nothing
- * reads after the first frame — and no game could ask how far the door swung.
- */
+/** Pushes motor changes into the built joint and reads its angle or translation back. */
 function driveJoints3D(app: App, module: Physics3DWasmModule, joints: Joint3DMap,
                        ppu: number): void {
     for (const [entity, held] of joints) {

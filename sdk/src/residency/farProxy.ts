@@ -4,10 +4,9 @@
  * @file    farProxy.ts
  * @brief   What a cell's far proxy is made from, and where it ships.
  *
- * @details A far proxy stands in for a cell that is not resident: the cell's static, opaque meshes merged, and simplified where
- *          the host can, into one draw per material. Everything but the simplifier is here, so a build and the editor's Play
- *          assemble the same proxy: which surfaces of a cell document qualify, where each sits, how they group, and the
- *          document that draws them. A host brings the bytes (how a mesh reference is read) and the simplifier, if it has one.
+ * A far proxy stands in for a non-resident cell: its static opaque meshes merged per draw state and simplified where
+ * the host can. Everything but mesh reading and the simplifier lives here, so a build and Play assemble the same
+ * proxy.
  */
 
 import { expandScenePrefabSources, migrateSceneData, parseSceneFormatVersion, SCENE_FORMAT_VERSION,
@@ -22,45 +21,45 @@ import { worldFileStem, type CutWorld } from './cutWorld';
 import { streamedWorldData } from './partitionWorld';
 import type { WorldCell } from './cells';
 
-/** How a world's far proxies are baked and how far they are shown, from its `StreamedWorld`. @experimental */
+/** From the world's `StreamedWorld`. @experimental */
 export interface FarProxySettings {
-    /** Cells whose box is within this distance of a source and are not resident show their proxy. */
+    /** Non-resident cells whose box is within this distance of a source show their proxy. */
     farDistance: number;
     /** Target share of triangles kept, in (0, 1]; the error limit can keep more. */
     ratio: number;
-    /** Largest distance, world units, a simplified surface may move from the original. */
+    /** Max world-unit distance a simplified surface may move from the original. */
     maxWorldError: number;
 }
 
-/** One surface a far proxy is made of, as the cell document places it. @experimental */
+/** @experimental */
 export interface FarProxySurface {
-    /** The surface's entity id in the cell document. */
+    /** Entity id in the cell document. */
     entity: number;
-    /** The MeshRenderer's `mesh` reference: `builtin:*`, a path, or `@uuid:`. */
+    /** `builtin:*`, a path, or `@uuid:`. */
     mesh: string;
-    /** Column-major world matrix, its whole parent chain composed. */
+    /** Column-major, with the whole parent chain composed. */
     world: number[];
-    /** The MeshRenderer's data as the document writes it (asset references are strings). */
+    /** MeshRenderer data as the document writes it (asset references are strings). */
     renderer: Record<string, unknown>;
 }
 
-/** Why a MeshRenderer in a cell is left out of its proxy. @experimental */
+/** @experimental */
 export type FarProxySkip = 'disabled' | 'blended' | 'moves' | 'skinned' | 'morph' | 'billboard' | 'no-mesh' | 'excluded';
 
 type Vec3 = { x: number; y: number; z: number };
 type Quat = Vec3 & { w: number };
 
-/** Package-relative path of a cell's far proxy document. @experimental */
+/** @experimental */
 export function farProxyPath(cellName: string): string {
     return `${worldFileStem(cellName)}.far.json`;
 }
 
-/** Package-relative path of one baked mesh of a cell's far proxy. @experimental */
+/** @experimental */
 export function farProxyMeshPath(cellName: string, index: number): string {
     return `${worldFileStem(cellName)}.far.${index}.esmesh`;
 }
 
-/** The scene name a cell's far proxy is registered under. @experimental */
+/** @experimental */
 export function farProxySceneName(cellName: string): string {
     return `${cellName}#far`;
 }
@@ -74,7 +73,7 @@ function finite(value: unknown, fallback: number): number {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-/** The world's far-proxy settings, or null when its `StreamedWorld` does not ask for far proxies. @experimental */
+/** Null when `StreamedWorld.farProxies` is off. @experimental */
 export function farProxySettings(scene: SceneData, cut?: CutWorld): FarProxySettings | null {
     const declaration = cut?.streamedWorld ?? streamedWorldData(scene);
     if (declaration?.farProxies !== true) return null;
@@ -96,13 +95,13 @@ function localMatrix(transform: Record<string, unknown>): number[] {
     );
 }
 
-/** Whether an entity moves on its own: a character, a body that is not static, or an animated rig. */
+/** A character, a non-static body, or an animated rig. */
 function moves(entity: SceneEntityData): boolean {
     if (componentOf(entity, 'CharacterController2D') || componentOf(entity, 'CharacterController3D')
         || componentOf(entity, 'Animator')) return true;
     for (const type of ['RigidBody3D', 'RigidBody2D']) {
         const body = componentOf(entity, type);
-        // A body that does not say is the component's default, which is dynamic.
+        // An unset bodyType is the component default, dynamic.
         if (body && finite(body.bodyType, 2) !== 0) return true;
     }
     return false;
@@ -115,11 +114,10 @@ interface ProxyHierarchy {
     matrix?: number[];
 }
 
-/** Memoize the inherited state of the requested surfaces, visiting ancestors without recursion. */
+/** Memoized inherited state per entity, walking ancestors without recursion. */
 function proxyHierarchy(entities: readonly SceneEntityData[], scene: string): (id: number) => ProxyHierarchy {
     const byId = new Map<number, SceneEntityData>();
-    // The scene loader does not spawn these rows. Their children can still be
-    // present, in which case their parent link stops here.
+    // The loader does not spawn invisible rows; their children's parent chain stops here.
     for (const entity of entities) if (entity.visible !== false) byId.set(entity.id, entity);
     const memo = new Map<number, ProxyHierarchy>();
     return (id: number) => {
@@ -155,11 +153,8 @@ function proxyHierarchy(entities: readonly SceneEntityData[], scene: string): (i
 }
 
 /**
- * The surfaces of `cell` a far proxy is made of, with the ones left out and why.
- *
- * Prefab instances are expanded first, so a building placed as a prefab contributes its meshes. A surface qualifies when it is
- * enabled, opaque, drawn from a static mesh reference, and neither it nor any ancestor moves on its own or
- * carries `ExcludeFromFarProxy`. Skinning, morph weights and billboards need the near renderer.
+ * Expands prefab instances first. A surface qualifies when enabled, opaque, with a static mesh reference, and
+ * neither it nor an ancestor moves or carries `ExcludeFromFarProxy`. Skinning, morphs and billboards are left out.
  *
  * @experimental
  */
@@ -169,7 +164,7 @@ export async function farProxySurfaces(
     return createFarProxySurfaceReader(loadPrefab)(cell);
 }
 
-/** Inspect cells from the same prefab snapshot. The callback reports each attempted prefab dependency in a cell. @experimental */
+/** Reads cells from one prefab snapshot. `onPrefabRef` reports each prefab dependency attempted. @experimental */
 export function createFarProxySurfaceReader(loadPrefab: PrefabAssetResolver):
     (cell: SceneData, onPrefabRef?: (ref: string) => void) => ReturnType<typeof farProxySurfaces> {
     return createSurfaceScanner(loadPrefab).readSurfaces;
@@ -187,7 +182,7 @@ function createSurfaceScanner(loadPrefab: PrefabAssetResolver) {
 async function collectFarProxySurfaces(
     cell: SceneData, readSource: ReturnType<typeof createPrefabSourceReader>['readSource'], stopAfterFirst = false,
 ) {
-    // A document may leave an instance's empty edit lists out; the expansion reads all three.
+    // Documents may omit empty edit lists; the expansion needs all three.
     const entries = (cell.entities ?? []).map((entry) => {
         const instance = entry as unknown as { prefab?: unknown; overrides?: unknown[]; added?: unknown[]; removed?: unknown[] };
         return typeof instance.prefab === 'string'
@@ -222,7 +217,7 @@ async function collectFarProxySurfaces(
     return { surfaces, skipped };
 }
 
-/** One surface with its geometry, ready to group. @experimental */
+/** @experimental */
 export interface FarProxyPart {
     entity: number;
     mesh: MeshData;
@@ -230,7 +225,7 @@ export interface FarProxyPart {
     state: StaticBatchState;
 }
 
-/** Surfaces that draw with one state, merged into one mesh placed at the proxy's origin. @experimental */
+/** Surfaces sharing one draw state, merged into one mesh local to the proxy's origin. @experimental */
 export interface FarProxyGroup {
     sources: number[];
     state: StaticBatchState;
@@ -238,8 +233,7 @@ export interface FarProxyGroup {
 }
 
 /**
- * Group `parts` by draw state and merge each group into one mesh local to `origin`. A group past `maxVertices` splits, and one
- * surface larger than that stays a group of its own.
+ * A group past `maxVertices` splits; a single surface larger than that stays a group of its own.
  *
  * @experimental
  */
@@ -264,20 +258,20 @@ export function groupFarProxy(parts: readonly FarProxyPart[], origin: readonly [
     });
 }
 
-/** What a host lends {@link assembleFarProxies}. @experimental */
+/** @experimental */
 export interface FarProxyHost {
     loadPrefab: PrefabAssetResolver;
-    /** The geometry a non-builtin mesh reference names, or null when it cannot be read. */
+    /** For non-builtin references; null when unreadable. */
     readMesh(ref: string): Promise<MeshData | null>;
     /** Refs with the same source key share a read and validation within one build. */
     meshSourceKey?(ref: string): string;
     /** Aliases for one material or texture record share a draw state. Distinct records need distinct keys. */
     drawAssetKey?(ref: string): string;
-    /** Simplify a merged group within the settings' error; a host without one ships the merge as it is. */
+    /** Without it the merged mesh ships unsimplified. */
     simplify?(mesh: MeshData, ratio: number, maxWorldError: number): Promise<MeshData>;
 }
 
-/** One cell's proxy: its document and the meshes it names, by package path. @experimental */
+/** @experimental */
 export interface AssembledFarProxy {
     cell: string;
     path: string;
@@ -290,7 +284,7 @@ export interface AssembledFarProxy {
     unread: number;
 }
 
-/** `mesh` without the channel `semantic`, its vertices repacked; the same mesh when it has no such channel. */
+/** Repacks vertices without the channel; returns `mesh` itself when it has none. */
 function withoutChannel(mesh: MeshData, semantic: number): MeshData {
     const sorted = [...mesh.channels].sort((a, b) => a.offset - b.offset);
     if (!sorted.some((c) => c.semantic === semantic)) return mesh;
@@ -306,10 +300,7 @@ function withoutChannel(mesh: MeshData, semantic: number): MeshData {
     return { ...mesh, channels: placed.map((p) => p.channel), vertexStride: stride, vertices };
 }
 
-/**
- * `mesh` with `tint` multiplied into its vertex colours, or null when it cannot carry it: no four-byte colour channel, or a tint of
- * plain white, which needs no carrying.
- */
+/** Multiplies `tint` into the vertex colours; null for a white tint or without a four-byte colour channel. */
 function tintVertices(mesh: MeshData, tint: Colour): MeshData | null {
     if (tint.r === 1 && tint.g === 1 && tint.b === 1 && tint.a === 1) return null;
     const colour = mesh.channels.find((c) => c.semantic === MeshChannel.Color);
@@ -341,7 +332,7 @@ function refTable(host: FarProxyHost): (value: unknown) => number {
 
 type Colour = { r: number; g: number; b: number; a: number };
 
-/** Read each mesh source once, even if the document names it through several aliases. */
+/** Reads each mesh source once, even when named through several aliases. */
 function meshCache(host: FarProxyHost, retryRejectedReads: boolean): (reference: string) => Promise<MeshData | null> {
     const meshes = new Map<string, Promise<MeshData | null>>();
     const sourceKeys = host.meshSourceKey ? new Map<string, string>() : undefined;
@@ -379,7 +370,7 @@ function proxySources(host: FarProxyHost, retryRejectedReads = false) {
     return { ...createSurfaceScanner(host.loadPrefab), readMesh: meshCache(host, retryRejectedReads) };
 }
 
-/** One cell's proxy, or null when nothing in it is a surface a proxy can be made of. */
+/** Null when the cell has no qualifying surface. */
 async function assembleCell(
     cell: WorldCell, document: SceneData, plane: 'xz' | 'xy', settings: FarProxySettings, host: FarProxyHost,
     sources: ReturnType<typeof proxySources>,
@@ -394,8 +385,7 @@ async function assembleCell(
         if (!mesh) { unread++; continue; }
         const r = surface.renderer;
         renderers.set(surface.entity, r);
-        // A tint is the vertex colour times the renderer's colour, so it can be carried by the vertices instead: then surfaces
-        // that differ only in tint share one draw.
+        // Bake the tint into vertex colours so surfaces differing only in tint share one draw.
         const tint = (r.color ?? { r: 1, g: 1, b: 1, a: 1 }) as Colour;
         const tinted = tintVertices(mesh, tint);
         parts.push({
@@ -418,7 +408,7 @@ async function assembleCell(
         meshes: [], surfaces: parts.length, trianglesBefore: 0, trianglesAfter: 0, unread,
     };
     for (const [i, group] of groupFarProxy(parts, origin).entries()) {
-        // A second UV set is a lightmap's, which no shader reads; carried, it costs bytes and holds seams the simplifier keeps.
+        // A second UV set is a lightmap's, which no shader reads; it costs bytes and holds seams the simplifier keeps.
         const merged = withoutChannel(group.mesh, MeshChannel.TexCoord1);
         const trianglesBefore = merged.indices.length / 3;
         const reduced = host.simplify ? await host.simplify(merged, settings.ratio, settings.maxWorldError) : merged;
@@ -428,12 +418,12 @@ async function assembleCell(
         proxy.meshes.push({ path: meshPath, mesh });
         proxy.trianglesBefore += trianglesBefore;
         proxy.trianglesAfter += trianglesReduced || trianglesBefore;
-        // The first source's renderer carries the group's material, textures and switches, as the strings the runtime resolves.
+        // The first source's renderer supplies the group's material, textures and switches.
         proxy.document.entities.push({
             id: i + 1, name: 'Far proxy ' + i, parent: null, children: [], visible: true,
             components: [
                 { type: 'Transform', data: { position: { x: origin[0], y: origin[1], z: origin[2] } } },
-                // The group's colour, not the first source's: a tint the vertices carry is not applied twice.
+                // The group's colour, so a tint baked into vertices is not applied twice.
                 { type: 'MeshRenderer', data: { ...renderers.get(group.sources[0]!)!, color: group.state.color, mesh: meshPath, enabled: true } },
             ],
         });
@@ -442,8 +432,7 @@ async function assembleCell(
 }
 
 /**
- * Assemble every cell of `cut` its far proxy, and name each one on the cut's manifest. A cell with nothing a proxy can be made
- * of gets none, so the manifest names a proxy only where there is one to show.
+ * Builds every cell's proxy and records it on the manifest; cells without qualifying surfaces get none.
  *
  * @experimental
  */
@@ -464,7 +453,7 @@ export async function assembleFarProxies(
     return out;
 }
 
-/** Build requested cells on demand, sharing mesh reads and leaving the manifest untouched. @experimental */
+/** Builds cells on demand, sharing mesh reads; leaves the manifest untouched. @experimental */
 export function createFarProxyBuilder(
     cut: CutWorld, settings: FarProxySettings, host: FarProxyHost,
 ): (cellName: string) => Promise<AssembledFarProxy | null> {
@@ -494,10 +483,9 @@ function buildFarProxyCells(
 }
 
 /**
- * Name on `cut`'s manifest a proxy for every cell with a surface one could be made of, and answer how to make each when it is
- * first wanted, instead of making them all now: what a host that cannot wait for every cell to simplify (the editor's Play)
- * does. A cell with only missing or empty meshes gets an empty proxy. Rejected mesh reads fail the generation so a
- * later request can retry instead of reusing an incomplete proxy.
+ * Records proxies on the manifest now but builds each on first request, for hosts that cannot wait (Play). A cell
+ * with only missing or empty meshes gets an empty proxy. A rejected mesh read fails that build so a later request
+ * retries.
  *
  * @experimental
  */

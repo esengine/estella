@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  CharacterController2DSystem.ts — the controller's wiring into a running
- *        2D world, split off at the line the file already drew.
+ * @file    CharacterController2DSystem.ts
+ * @brief   Character and platformer controller systems that drive the 2D solver.
  *
- * The component and `moveAndSlide` are data and arithmetic that any reader of a
- * scene needs; this reaches the solver. Together they put `Physics2D`,
- * `PhysicsSystem` and `Physics2DDebugDraw` in the declaration closure, and from
- * there into every package — see tools/check-core-carries-options.mjs.
+ * Kept apart from the component file so scene readers do not pull `Physics2D` into every package's
+ * declaration closure (tools/check-core-carries-options.mjs).
  */
 import type { App } from '../app/app';
 import type { Entity, Vec2 } from '../types';
@@ -47,8 +45,7 @@ function platformerStateOf(world: World, entity: Entity, airJumps: number): Cont
     return state;
 }
 
-// Either schedule can run first on resume. Discard old requests once, before
-// sampling fresh keys or spending a queued press in the next physics step.
+// Either schedule may run first after an input cancellation; discard stale presses once, before either uses them.
 function syncKeyboard(p: PlatformerController2DData, state: ControllerState, version: number): void {
     if (state.cancellation === version) return;
     if (state.cancellation !== undefined) {
@@ -59,7 +56,7 @@ function syncKeyboard(p: PlatformerController2DData, state: ControllerState, ver
     state.cancellation = version;
 }
 
-/** Input per rendered frame, so a tap between two fixed steps is not lost; the character's wishes per fixed step, ahead of its move. */
+/** Input is read per rendered frame so taps between fixed steps are not lost; the step runs before the character moves. */
 function registerPlatformerController2DSystems(app: App): void {
     app.world.onDespawn((entity: Entity) => { platformerStates.get(app.world)?.delete(entity); });
     app.addSystemToSchedule(
@@ -117,14 +114,13 @@ function registerPlatformerController2DSystems(app: App): void {
                     cc.velocity.x = rx * step.velocityX + cc.up.x * step.velocityY;
                     cc.velocity.y = ry * step.velocityX + cc.up.y * step.velocityY;
                     cc.dropThrough = step.dropThrough;
-                    // Off the floor this move, or it would still read as standing where it just jumped from.
                     if (step.jumped) cc.isOnFloor = false;
                 }
             },
             {
                 name: 'PlatformerController2DSystem',
                 runBefore: ['CharacterController2DSystem'],
-                // The World is only the key its per-character state is kept under.
+                // The World is only the key of the per-character state.
                 touches: { reads: [], writes: [] },
             },
         ),
@@ -132,14 +128,13 @@ function registerPlatformerController2DSystems(app: App): void {
     );
 }
 
-/** The character's cast shape, in pixels, resolved from its collider. */
+/** Pixels. */
 type CastShape =
     | { kind: 'box'; hx: number; hy: number; ox: number; oy: number }
     | { kind: 'circle'; r: number; ox: number; oy: number }
     | { kind: 'capsule'; r: number; halfH: number; ox: number; oy: number };
 
-/** Read the entity's collider into a pixel-space cast shape, or null if it has no
- *  enabled one — a disabled collider is no collider, here as everywhere. */
+/** Null without an enabled collider. */
 function resolveCastShape(world: World, entity: Entity, ppu: number): CastShape | null {
     const box = activeCollider(world, entity, BoxCollider2D) as BoxCollider2DData | null;
     if (box) {
@@ -156,8 +151,7 @@ function resolveCastShape(world: World, entity: Entity, ppu: number): CastShape 
     return null;
 }
 
-/** The capsule the native mover sweeps, derived from the collider (pixels). A box
- *  becomes a capsule inscribed along its longer axis; a circle a zero-length capsule. */
+/** Pixels. A box becomes the capsule inscribed along its longer axis; a circle a zero-length capsule. */
 interface MoverCapsule { c1: Vec2; c2: Vec2; radius: number }
 
 function moverCapsuleFromShape(s: CastShape): MoverCapsule {
@@ -167,7 +161,6 @@ function moverCapsuleFromShape(s: CastShape): MoverCapsule {
     if (s.kind === 'capsule') {
         return { c1: { x: s.ox, y: s.oy + s.halfH }, c2: { x: s.ox, y: s.oy - s.halfH }, radius: s.r };
     }
-    // Box: place the capsule spine along the longer axis, radius = shorter half-extent.
     if (s.hy >= s.hx) {
         const half = s.hy - s.hx;
         return { c1: { x: s.ox, y: s.oy + half }, c2: { x: s.ox, y: s.oy - half }, radius: s.hx };
@@ -183,10 +176,7 @@ function isFiniteMove(r: MoverResult): boolean {
 
 const NO_CARRY: Vec2 = { x: 0, y: 0 };
 
-/**
- * How fast what it stands on carries it, pixels per second. A body's velocity is what it moved by in the step before this one, whoever
- * moved it, which is exactly how far it has gone from under the character since the last move.
- */
+/** Pixels per second. The floor body's velocity is how far it moved from under the character since the last move. */
 function platformCarry(physics: Physics2DAPI, world: World, cc: CharacterController2DData, ppu: number): Vec2 {
     if (!cc.followPlatform || !cc.isOnFloor || !cc.floorEntity || !world.valid(cc.floorEntity)) return NO_CARRY;
     const velocity = physics.getLinearVelocity(cc.floorEntity);
@@ -195,7 +185,7 @@ function platformCarry(physics: Physics2DAPI, world: World, cc: CharacterControl
     return { x: velocity.x * ppu, y: velocity.y * ppu };
 }
 
-/** Along a walkable slope, not into it: what keeps a character from sliding down one and from launching off its top. */
+/** Redirects velocity along a walkable slope, so the character neither slides down nor launches off the top. */
 function slopeVelocity(cc: CharacterController2DData): Vec2 {
     if (!cc.stopOnSlope || !cc.isOnFloor) return cc.velocity;
     const ups = cc.velocity.x * cc.up.x + cc.velocity.y * cc.up.y;
@@ -204,7 +194,7 @@ function slopeVelocity(cc: CharacterController2DData): Vec2 {
     if (nUp >= 0.9999 || nUp <= 0) return cc.velocity;
     const rx = cc.up.y, ry = -cc.up.x;
     const across = cc.velocity.x * rx + cc.velocity.y * ry;
-    // The right along the slope: the ground's right with the part into the floor taken out.
+    // Ground-right with its component into the floor removed.
     const into = rx * cc.floorNormal.x + ry * cc.floorNormal.y;
     let tx = rx - into * cc.floorNormal.x, ty = ry - into * cc.floorNormal.y;
     const scale = cc.constantSlopeSpeed ? 1 / (Math.hypot(tx, ty) || 1) : 1 / ((tx * rx + ty * ry) || 1);
@@ -212,7 +202,7 @@ function slopeVelocity(cc: CharacterController2DData): Vec2 {
     return { x: tx * across, y: ty * across };
 }
 
-/** What a slope walk leaves it with: the speed it asked for across the ground, unless something stopped it. */
+/** Keeps the requested speed across the ground unless a wall stopped it. */
 function velocityAfterSlope(cc: CharacterController2DData, r: MoverResult): Vec2 {
     const rx = cc.up.y, ry = -cc.up.x;
     const asked = cc.velocity.x * rx + cc.velocity.y * ry;
@@ -220,11 +210,11 @@ function velocityAfterSlope(cc: CharacterController2DData, r: MoverResult): Vec2
     return { x: rx * across, y: ry * across };
 }
 
-/** Lean into what it pressed against, up to its force, and only as far as the body is not already getting away. */
+/** Pushes with up to `pushForce`, only while the body is not already moving away fast enough. */
 function pushBodies(physics: Physics2DAPI, hits: NonNullable<MoverResult['hits']>, cc: CharacterController2DData, ppu: number): void {
     for (const hit of hits) {
         const into = -(cc.velocity.x * hit.normalX + cc.velocity.y * hit.normalY);
-        // A body underfoot holds the character up: pressing on it is standing, not pushing.
+        // A body underfoot is stood on, not pushed.
         if (hit.normalX * cc.up.x + hit.normalY * cc.up.y > 0.5) continue;
         const asked = Math.abs(cc.velocity.x) + Math.abs(cc.velocity.y);
         const speed = Math.max(into, asked * Math.abs(hit.normalX * cc.up.y - hit.normalY * cc.up.x));
@@ -236,7 +226,6 @@ function pushBodies(physics: Physics2DAPI, hits: NonNullable<MoverResult['hits']
     }
 }
 
-/** A world displacement in the parent's own space, which is what a local position is measured in. */
 function worldDeltaToLocal(world: World, entity: Entity, dx: number, dy: number): Vec2 {
     const parent = (world.get(entity, Parent) as ParentData).entity;
     if (!world.valid(parent) || !world.has(parent, Transform)) return { x: dx, y: dy };
@@ -255,12 +244,7 @@ function warnNonFiniteMove(entity: Entity, ppu: number, dt: number): void {
         + 'velocity and the Canvas pixelsPerUnit.');
 }
 
-/**
- * Register the character-controller system. Runs in FixedUpdate ahead of the
- * physics step, so the resolved Transform is what reaches a kinematic body.
- * Movement goes through Box2D's kinematic mover, which — unlike a generic shape
- * cast — rests a character on the ground instead of wedging it there.
- */
+/** Runs in FixedUpdate before the physics step, so the resolved Transform is what reaches a kinematic body. */
 export function registerCharacterController2DSystem(app: App): void {
     warnedNonFiniteMove = false;
     registerPlatformerController2DSystems(app);
@@ -276,8 +260,7 @@ export function registerCharacterController2DSystem(app: App): void {
             ) => {
                 const dt = time.fixedDelta;
                 if (dt <= 0) return;
-                // Push before reading: this runs ahead of PhysicsStepSystem, the other
-                // caller, so on the first fixed step nobody has pushed one yet.
+                // Set here too: this runs before PhysicsStepSystem, which otherwise sets it.
                 physics.setPixelsPerUnit(readPixelsPerUnit(app.world));
                 const ppu = physics.getPixelsPerUnit();
                 const invDt = 1 / dt;
@@ -289,8 +272,7 @@ export function registerCharacterController2DSystem(app: App): void {
                     const carry = platformCarry(physics, world, cc, ppu);
                     const asked = slopeVelocity(cc);
 
-                    // The solver works in the world: a parent would otherwise put the capsule at its local position.
-                    // Transform is C++-backed, so get() is a copy and the resolved pose goes back through set().
+                    // The solver works in world space. Transform is C++-backed: get() is a copy, written back with set().
                     const parented = world.has(entity, Parent);
                     if (parented) world.ensureTransformsComposed();
                     const transform = world.get(entity, Transform) as TransformData;
@@ -307,14 +289,11 @@ export function registerCharacterController2DSystem(app: App): void {
                         },
                     );
                     if (!r) continue;
-                    // A non-finite move is not survivable: the next move starts from the
-                    // position this writes, so one NaN frame kills the character for the
-                    // session. Keep the last good pose and say so once.
+                    // One NaN pose would poison every later move; keep the last good pose.
                     if (!isFiniteMove(r)) { warnNonFiniteMove(entity, ppu, dt); continue; }
 
-                    // Write both local and world position: PhysicsStepSystem runs next
-                    // in this same FixedUpdate and pushes worldPosition into a kinematic
-                    // body, before TransformSystem re-derives world from local.
+                    // World position too: PhysicsStepSystem pushes it into a kinematic body before
+                    // TransformSystem recomposes.
                     const local = parented ? worldDeltaToLocal(world, entity, r.dx, r.dy) : { x: r.dx, y: r.dy };
                     transform.position.x += local.x;
                     transform.position.y += local.y;
@@ -341,9 +320,6 @@ export function registerCharacterController2DSystem(app: App): void {
             {
                 name: 'CharacterController2DSystem',
                 runBefore: ['PhysicsStepSystem'],
-                // The World is how it reaches the collider (whichever of the three
-                // a character has) and the pose it resolves; the solver's contacts
-                // are physics-side state, not components.
                 touches: {
                     reads: [BoxCollider2D._name, CircleCollider2D._name, CapsuleCollider2D._name, Parent._name],
                     writes: [Transform._name],

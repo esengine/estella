@@ -4,9 +4,8 @@
  * @file    planePlan.ts
  * @brief   The plan of a world on a plane (a terrain of x and z), made the same way on the main thread and on a worker.
  *
- * @details A plane's plan reads the ground (its height, its normal, how it is painted) and the water (how deep it stands, how far a point is from the shore).
- *          Both are asked through two small interfaces, so the main thread can give it the terrain and the water it has and a worker the same answers rebuilt
- *          from the data they were sent: one function makes the plan, and where it is made is not part of what it places.
+ * Ground and water are read through two small interfaces, so the main thread passes its terrain and water and a worker
+ * passes the same answers rebuilt from data.
  */
 import { Environment } from './fields';
 import type { GroundSample } from '../terrain/groundQuery';

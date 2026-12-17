@@ -4,21 +4,8 @@
  * @file    world2d.ts
  * @brief   A generated world on the screen plane: the rules a 3D world is laid out by, read flat over x and y, and published in chunks round the camera.
  *
- * @details The plan (plan.ts) is a function of position, seed and rules and asks nothing of the ground but a height, so a world with no
- *          terrain is a flat plan, and a 2D world is that plan with its second axis read as world y. Nothing is drawn here: what the plan
- *          places is a list of things standing at points (a recipe, a member of it, a biome, a footprint), and what a thing looks like
- *          (a sprite, a prefab, a tile of the ground) is the game's, said in `publish`.
- *
- *            - A chunk is a square of the world, `chunkSize` a side. Each frame the ones near a streaming source (or the camera) are made,
- *              nearest first within the frame's budget, and the ones left behind are released with whatever `publish` handed back to undo them.
- *            - What `publish` is given: the placements of the chunk, and the biome of each cell of a grid across it, for painting the ground.
- *            - What a player changed (a tree felled) is a {@link PlacementDiffs}: laid over the plan before a chunk is shown, so it stays felled
- *              when its chunk is let go and made again, and after a save is read back. Only the chunk the thing stood in is made again.
- *            - A group (an anchor and the members placed round it) belongs to the chunk its anchor stands in, so one across a chunk's edge is neither
- *              cut nor placed twice.
- *
- *          The rules are the 3D ones: a recipe's `mesh`, `material`, `attach` and `minUp` mean nothing here and are not read, and its `ring` is in world
- *          units with `arc` in degrees from +x toward +y.
+ * A 2D world is a flat plan with its second axis read as world y. Nothing is drawn here: what a placement looks like is the
+ * game's, said in `publish`. A recipe's `mesh`, `material`, `attach` and `minUp` are not read; `arc` is in degrees from +x toward +y.
  */
 import type { App } from '../app/app';
 import { chunksOf, streamingSourcesOf, type ChunkSource } from '../residency/chunks';

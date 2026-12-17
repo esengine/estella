@@ -3,9 +3,6 @@
 /**
  * @file    plants.ts
  * @brief   The kinds of plant a world's recipes name, made into the kinds a `PlacedFoliage` grows: one kind a plant in each colouring it has.
- *
- * @details A plant with `tints` is as many kinds as it has tints (its parts' colour multiplied by each), and a place takes one of them by a slow
- *          noise, so a wood has warm and cool stands and never a speckle. A plant without is one kind.
  */
 import type { PlacedKind, PlantKind } from '../foliage/plantKind';
 import { fbm, hashString } from './fields';

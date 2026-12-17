@@ -2,75 +2,66 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PlatformerController2D.ts
- * @brief   What a side-on character wants: run, jump, drop through. CharacterController2D is what the world makes of it.
+ * @brief   Platformer intent (run, jump, drop, dash) that drives a CharacterController2D.
  *
- * @details The forgiveness a platformer is judged on lives here, and on its own clock. A jump pressed a moment before landing still
- *          happens, and one pressed a moment after running off a ledge does too. Input is read per rendered frame and latched, so a tap
- *          between two fixed steps is not lost, and consumed on the fixed step, where the character actually moves.
+ * Input is latched per rendered frame and consumed on the fixed step, so a tap between two steps is not lost.
  */
 import { defineComponent, type ComponentDef } from '../ecs/component';
 
 /** The fields of the `PlatformerController2D` component. @experimental */
 export interface PlatformerController2DData {
-    /** Top running speed, world pixels per second. */
+    /** World pixels per second. */
     moveSpeed: number;
-    /** How fast it reaches that speed on the ground, and in the air. */
     groundAcceleration: number;
     airAcceleration: number;
-    /** How fast it sheds it when the stick centres, on the ground and in the air. */
+    /** Applied when the stick centres. */
     groundDeceleration: number;
     airDeceleration: number;
-    /** Downward acceleration, world pixels per second squared. */
+    /** World pixels per second squared. */
     gravity: number;
-    /** Gravity multiplier while falling. Above 1 lands faster than it rose, which reads as weight. */
+    /** Gravity multiplier while falling; above 1 reads as weight. */
     fallGravityScale: number;
-    /** The fastest it falls. */
     maxFallSpeed: number;
-    /** Upward speed a jump starts with; 0 disables jumping. */
+    /** 0 disables jumping. */
     jumpSpeed: number;
-    /** How much of a rising speed survives letting go of jump, 0..1. 1 makes every jump full height. */
+    /** Fraction of rising speed kept on releasing jump; 1 makes every jump full height. */
     jumpCut: number;
-    /** Seconds after leaving the ground that a jump still counts as from the ground. */
+    /** Seconds after leaving the ground that a jump still counts as grounded. */
     coyoteTime: number;
-    /** Seconds a jump pressed too early is remembered, to happen on landing. */
+    /** Seconds an early jump press is remembered for landing. */
     jumpBuffer: number;
-    /** Extra jumps before landing again. */
     airJumps: number;
-    /** Seconds a drop through a one-way platform lasts. */
+    /** Seconds. */
     dropTime: number;
     /** A jump keeps the velocity of the platform it left. */
     keepPlatformVelocity: boolean;
-    /** Speed of a dash, a short burst along the way it faces with no gravity; 0 = no dash. */
+    /** A burst along the facing with no gravity; 0 disables dashing. */
     dashSpeed?: number;
-    /** Seconds a dash lasts. */
     dashTime?: number;
-    /** Seconds after a dash before the next. One dash in the air until it lands again. */
+    /** Seconds between dashes; one air dash per landing. */
     dashCooldown?: number;
-    /** What a dash costs from a Stamina on the character, which refuses one when empty. Needs the gameplay runtime. */
+    /** Taken from a Stamina on the entity, which refuses when empty. Needs the gameplay runtime. */
     dashCost?: number;
-    /** No blow lands on its Health while it dashes. Needs the gameplay runtime. */
+    /** Health takes no damage while dashing. Needs the gameplay runtime. */
     dashInvulnerable?: boolean;
-    /** Read the keyboard itself. Off, a game or an AI writes `moveInput`, `jumpHeld`, `jumpPressed` and `dropPressed`. */
+    /** Off: a game or AI writes the input fields below. */
     readKeyboard: boolean;
-    /** Input: -1 left to 1 right. */
+    /** -1 left to 1 right. */
     moveInput: number;
-    /** Input: the jump button is down. */
     jumpHeld: boolean;
-    /** Input: the jump button went down. Consumed by the next fixed step. */
+    /** The `*Pressed` inputs are consumed by the next fixed step. */
     jumpPressed: boolean;
-    /** Input: ask to drop through a one-way platform. Consumed by the next fixed step. */
     dropPressed: boolean;
-    /** Input: the dash button went down. Consumed by the next fixed step. */
     dashPressed?: boolean;
-    /** Engine-written: it is dashing now. */
+    /** Engine-written. */
     dashing?: boolean;
-    /** Engine-written: dashes made so far, which goes up by one as each starts. */
+    /** Engine-written; increments as each dash starts. */
     dashCount?: number;
     enabled: boolean;
 }
 
 /**
- * Runs and jumps a CharacterController2D, with the forgiveness a platformer needs.
+ * Runs and jumps a CharacterController2D, with coyote time and jump buffering.
  *
  * @experimental
  */
@@ -137,25 +128,19 @@ export const PlatformerController2D: ComponentDef<PlatformerController2DData> = 
     },
 });
 
-/** What is true of one character between fixed steps. Not authored and not saved. @internal */
+/** Runtime state between fixed steps; not authored or saved. Timers are seconds left. @internal */
 export interface PlatformerState {
-    /** Seconds of coyote time left. */
     coyote: number;
-    /** Seconds a buffered jump has left. */
     buffered: number;
-    /** Seconds a drop has left. */
     dropping: number;
     airJumpsLeft: number;
-    /** Rising from a jump that has not yet been cut. */
+    /** Rising from a jump not yet cut. */
     jumping: boolean;
-    /** The way it last moved, -1 or 1: where a dash goes with the stick centred. */
+    /** -1 or 1: a dash goes this way with the stick centred. */
     facing: number;
-    /** Seconds the dash under way has left, and the way it goes. */
     dashLeft: number;
     dashDir: number;
-    /** Seconds before the next dash. */
     dashWait: number;
-    /** The dash it may make before landing again. */
     airDash: boolean;
 }
 
@@ -166,24 +151,22 @@ export function platformerState(airJumps = 0): PlatformerState {
     };
 }
 
-/** What the character controller reported of the last move. @internal */
+/** @internal */
 export interface PlatformerGround {
     onFloor: boolean;
     onCeiling: boolean;
-    /** The velocity of what it stands on. */
     floorVelocityX: number;
     floorVelocityY: number;
 }
 
-/** The velocity and collision wishes one fixed step ends in. @internal */
+/** @internal */
 export interface PlatformerStep {
     velocityX: number;
     velocityY: number;
     dropThrough: boolean;
     jumped: boolean;
-    /** A dash started this step. */
+    /** Started this step. */
     dashed: boolean;
-    /** A dash is under way. */
     dashing: boolean;
 }
 
@@ -191,8 +174,7 @@ const approach = (from: number, to: number, step: number): number =>
     from < to ? Math.min(to, from + step) : Math.max(to, from - step);
 
 /**
- * One fixed step of what the character wants, from its last velocity. Pure: every rule a player feels is here, and none of it needs a world.
- * Velocities are along the world's right and up. It updates `state`, and consumes nothing of `config`.
+ * Pure; needs no world. Velocities are along world right and up. Mutates `state`, never `config`.
  * @internal
  */
 export function stepPlatformer(
@@ -221,8 +203,7 @@ export function stepPlatformer(
     }
     if (jumpPressed) state.buffered = Math.max(config.jumpBuffer, dt);
 
-    // A dash is a burst along the way it faces with no gravity, for its time; a jump pressed meanwhile waits in the
-    // buffer for it to end. One in the air until the next landing.
+    // A jump pressed during a dash waits in the buffer until it ends.
     const dashSpeed = config.dashSpeed ?? 0;
     let dashed = false;
     if (dashPressed && dashSpeed > 0 && state.dashLeft <= 0 && state.dashWait <= 0 && (ground.onFloor || state.airDash)) {
@@ -234,12 +215,12 @@ export function stepPlatformer(
         dashed = true;
     }
     if (state.dashLeft > 0) {
-        // Over within a hair of its time, or a float left over from the steps would add one more.
+        // Epsilon so float residue does not add an extra step.
         state.dashLeft = state.dashLeft - dt > 1e-6 ? state.dashLeft - dt : 0;
         return { velocityX: state.dashDir * dashSpeed, velocityY: 0, dropThrough: state.dropping > 0, jumped: false, dashed, dashing: true };
     }
 
-    // A drop is asked for on the ground, and the same press is not also a jump.
+    // The drop press is not also a jump.
     if (dropPressed && ground.onFloor) {
         state.dropping = config.dropTime;
         state.buffered = 0;
@@ -263,7 +244,7 @@ export function stepPlatformer(
     }
 
     if (!jumped) {
-        // Letting go of jump ends the rise once. The cut is on the jump, so being thrown upward by something else is left alone.
+        // Only a jump's rise is cut, not upward speed from something else.
         if (state.jumping && vy > 0 && !config.jumpHeld) {
             vy *= config.jumpCut;
             state.jumping = false;

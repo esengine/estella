@@ -29,12 +29,12 @@ import { setupPhysics3DDebugDraw } from './Physics3DDebugDraw';
 import { CameraCollision, type CameraCollisionProbe } from '../camera/CameraDeoccluder';
 import { log } from '../util/logger';
 
-/** Ask the 3D world what is where. Present once the module has loaded. */
+/** 3D spatial queries; null until the module loads. */
 export const Physics3D = defineResource<Physics3DQueries | null>(null, 'Physics3D');
 
 export { Physics3DRuntime } from './physics3dRuntime';
 
-// Each native module holds one world. A cached factory result can be reused after its owner stops.
+// Each native module holds one world; a cached factory result is reusable once its owner stops.
 const activeModules = new WeakSet<Physics3DWasmModule>();
 
 export class Physics3DPlugin implements Plugin {
@@ -90,11 +90,8 @@ export class Physics3DPlugin implements Plugin {
         };
         app.insertResource(Physics3DEvents, events);
         app.insertResource(Physics3DRuntime, runtime);
-        // A planet in the world pulls bodies toward its centre; with none, this does nothing.
         installPlanetGravity(app);
-        // A character with a Ragdoll component can go limp; with none, the systems find nothing.
         installRagdolls(app);
-        // A character a shot can tell the parts of has a box on each bone; with none, the system finds nothing.
         installHitboxes(app);
         app.subsystems?.transition?.('physics3d', 'initializing');
 
@@ -107,20 +104,17 @@ export class Physics3DPlugin implements Plugin {
             module._physics3d_init(gravity.x, gravity.y, gravity.z, maxBodies);
             module._physics3d_setSolver(config.velocityIterations, config.positionIterations,
                 config.enableSleep ? 1 : 0, config.bounceThreshold);
-            // Before any body: an ObjectLayer is fixed when a body is created, so a
-            // matrix installed later would not reach what is already in the world.
+            // Before any body: a body's layer filtering is fixed at creation.
             config.layerMasks?.forEach((mask, layer) => {
                 module._physics3d_setLayerMask(layer, mask);
             });
-            // The character map, not a copy of it: characters are created lazily
-            // by the step, so a snapshot taken here would never hold one.
             const contact: ContactSink = (a, b, impulse, point) => reportContact(a, b, impulse, point, app);
+            // The live maps, not copies: the step creates characters and bodies lazily.
             const physics = new Physics3DQueries(module, config.pixelsPerUnit, runtime.characters, runtime.bodies, config, contact,
                 (entity, x, y, z) => groundSurfaceAt(app, x, y, z, entity));
             queries = physics;
-            // Whatever throws things about without knowing there is a solver asks through this.
             const unbindPusher = bindBodyPusher(app, (entity, velocity) => physics.setLinearVelocity(entity, velocity));
-            // What a camera's deoccluder sweeps with. Beside the queries, because the camera core must not know physics exists.
+            // Bound here because the camera core must not depend on physics.
             const camera: CameraCollisionProbe = {
                 sweep: (origin, radius, delta, layers) => queries?.sphereCast(origin, radius, delta, layers)?.fraction ?? null,
             };
@@ -131,7 +125,7 @@ export class Physics3DPlugin implements Plugin {
             };
             app.insertResource(Physics3D, physics);
             app.insertResource(CameraCollision, camera);
-            // What a foot-plant constraint stands on. Beside the queries, because the animation core must not know physics exists.
+            // Foot-plant ground probe, bound here because the animation core must not depend on physics.
             if (app.hasResource(AnimatorController)) {
                 app.getResource(AnimatorController).setGroundProbe((origin, drop, layers) => {
                     const hit = queries?.raycast(origin, { x: 0, y: -drop, z: 0 }, layers);
@@ -142,17 +136,14 @@ export class Physics3DPlugin implements Plugin {
                 stepPhysics3D(app, module, runtime.bodies, config,
                               runtime.characters, events, runtime.joints, runtime.pieces,
                               app.hasResource(CollisionGeometryRes) ? app.getResource(CollisionGeometryRes) : null);
-                // What met what, and how hard: told to whatever breaks, which knows nothing of the solver.
                 for (const c of events.contactEnters) if (c.impulse !== undefined) contact(c.entityA, c.entityB, c.impulse, { x: c.pointX, y: c.pointY, z: c.pointZ });
-                // A character that runs into a window strikes it as a body would: a dive through it, not a lean on it.
+                // Character hits strike Breakables like body contacts.
                 for (const h of events.characterHits ?? []) contact(h.character, h.other, h.impulse, { x: h.pointX, y: h.pointY, z: h.pointZ });
-                // A body that carries SurfaceImpact makes the sound and the effect of what it hit, on its own.
                 playContactImpacts3D(app, events.contactEnters);
             }, { name: 'Physics3DStepSystem' });
             stepId = step._id;
             app.addSystemToSchedule(Schedule.FixedUpdate, step, { profileDomain: 'physics3d' });
-            // Installed with the world, drawn only once a game turns the resource
-            // on — a scene that never asks for it pays a resource and nothing else.
+            // Draws only once the resource is switched on.
             disposeOverlay = setupPhysics3DDebugDraw(app, () => events.contactEnters);
             app.setFixedTimestep?.(config.fixedTimestep);
             app.subsystems?.transition?.('physics3d', 'ready');
@@ -168,7 +159,7 @@ export class Physics3DPlugin implements Plugin {
         runtime.initPromise = initPromise;
     }
 
-    /** Tear the world down, so a re-init does not inherit the last one's bodies. */
+    /** So a re-init does not inherit the last world's bodies. */
     cleanup(app?: App): void {
         this.cleanups_.take(app)?.();
     }

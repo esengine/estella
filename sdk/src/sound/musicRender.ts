@@ -3,13 +3,9 @@
 /**
  * @file  musicRender.ts — a music source worked out into the notes it plays, and the notes into samples.
  *
- *        Two steps, and the first is worth having on its own: `compileMusic` turns patterns of steps into notes with a
- *        time, a length and a pitch, which is what a picture of the piece is drawn from and what can be checked without
- *        hearing anything. `renderMusic` then strikes each instrument's layers once for every note (soundRender.ts) and
- *        sums them, each instrument on its own bus so the buses can be written out apart.
- *
- *        A piece that loops is not faded into itself: what rings past its end is added to its start, which is what
- *        would be heard had it been playing round already.
+ *        `compileMusic` turns steps into timed, pitched notes, which can be drawn and checked without audio.
+ *        `renderMusic` strikes each instrument once per note and sums them, one bus per instrument so stems can be
+ *        written apart. A loop is not crossfaded: what rings past its end is added to its start.
  */
 import { fft } from './fft';
 import { placeResponse, renderSound } from './soundRender';
@@ -17,7 +13,6 @@ import type { SoundLayer } from './soundSource';
 import { midiOf, musicSeconds, parseTrack, SCALES, tonicOf, type MusicInstrument, type MusicSource } from './musicSource';
 import { mulberry32, scrambleSeed } from '../math/hash';
 
-/** A recording as samples: what an instrument made of recordings plays from. */
 export interface SampleData { rate: number; channels: readonly Float32Array[] }
 
 export interface MusicEvent {
@@ -28,19 +23,19 @@ export interface MusicEvent {
     /** The note, 60 being middle C; null for an instrument struck at its own pitch. */
     midi: number | null;
     loud: number;
-    /** Which part of the song it is in. */
+    /** Index of its song part. */
     part: number;
     /** Written with # or b: outside the key. */
     outside: boolean;
-    /** Softer (-1) or louder (1) than the rest by its mark and by where it lies in the dynamics; 0 for neither. */
+    /** Softer (-1) or louder (1) by its mark and the dynamics; 0 for neither. */
     mark: -1 | 0 | 1;
-    /** How loud it is written, by its mark and the dynamics, before the hand's unevenness. */
+    /** Written loudness (mark and dynamics), before humanize. */
     hard: number;
-    /** How long it sounds, where that is longer than it is written: held on by the pedal to the end of its bar. */
+    /** Sounding length where the pedal holds it past its written length. */
     sounds?: number;
-    /** It comes in under the note before it and is not struck afresh. */
+    /** Crossfades in under the previous note instead of being struck. */
     slur?: boolean;
-    /** The note after it comes in under it, and it stays a moment longer for that. */
+    /** The next note slurs in under it, so it lasts a moment longer. */
     tied?: boolean;
 }
 
@@ -58,15 +53,15 @@ export interface RenderedMusic extends CompiledMusic {
     channels: Float32Array[];
     peak: number;
     rms: number;
-    /** For a loop with an introduction: seconds into the file that it comes back to. 0 where the whole of it goes round. */
+    /** Seconds a loop with an introduction returns to; 0 when the whole file loops. */
     loopStart: number;
-    /** For a piece that ends: seconds it rings on after its last bar, which the file is longer by. */
+    /** For a piece that ends: seconds it rings past its last bar. */
     tailSeconds: number;
-    /** For a loop: what sounds in its last bar and in its first, and how loud each is, in decibels beside the whole. Null for a piece that ends. */
+    /** For a loop: instruments in its last and first bar and their dB against the whole. Null for a piece that ends. */
     join: { ends: string[]; begins: string[]; endDb: number; startDb: number } | null;
-    /** Each instrument alone, when the source asks for stems: they add up to `channels`. */
+    /** Per-instrument stems when asked for; they sum to `channels`. */
     stems: Record<string, Float32Array[]> | null;
-    /** What each instrument played, and how loud it is beside the whole, in decibels. */
+    /** Level in dB against the whole. */
     instruments: Record<string, { notes: number; low?: string; high?: string; levelDb: number }>;
 }
 
@@ -115,12 +110,10 @@ export function compileMusic(source: MusicSource): CompiledMusic {
             const instrument = source.instruments[track]!;
             if (instrument.follow && !pattern.chords) say(`"${track}" follows the chords, and pattern "${name}" has none: it plays every bar on chord 1`);
             const steps = parseTrack(line, pattern.bars, stepsToBar, `pattern "${name}", track "${track}"`, SCALES[instrument.scale ?? source.scale ?? 'minor'].length);
-            // Time that gives: late at the start of the phrase, made up through its middle, late again toward its end,
-            // and back where it was on the last bar line, so the pattern is as long as it was written.
+            // Rubato: a sine over the phrase that is zero on its bar lines, so the pattern keeps its length.
             const phrase = pattern.bars * barSeconds;
             const give = ((source.rubato ?? 0) * 0.08 * phrase) / (2 * Math.PI);
             const timed = (t: number): number => t + give * Math.sin((2 * Math.PI * t) / phrase);
-            // How loud the line is at each step: between the number its bar begins on and the next bar's.
             const levels = pattern.dynamics?.[track] ?? pattern.dynamics?.all;
             const levelAt = (i: number): number => {
                 if (!levels) return 1;
@@ -128,7 +121,7 @@ export function compileMusic(source: MusicSource): CompiledMusic {
                 const [a, b] = [levels[Math.min(Math.floor(bar), levels.length - 1)]!, levels[Math.min(Math.floor(bar) + 1, levels.length - 1)]!];
                 return a + (b - a) * (bar - Math.floor(bar));
             };
-            // The last single note of this line, and the step it ends on: what a note that follows straight on is slurred from.
+            // The last single note and the step it ends on, which a following note may slur from.
             let before: { end: number; event: MusicEvent } | null = null;
             for (let i = 0; i < steps.length; i++) {
                 const s = steps[i]!;
@@ -136,14 +129,12 @@ export function compileMusic(source: MusicSource): CompiledMusic {
                 if (s.kind !== 'hit' && s.kind !== 'notes') continue;
                 let held = 1;
                 while (i + held < steps.length && steps[i + held]!.kind === 'hold') held++;
-                // Every second step late, which is what makes a line swing.
                 const late = div % 2 === 0 && i % 2 === 1 ? (source.swing ?? 0) * step : 0;
                 const when = Math.max(0, at + timed(i * step + late) + human * 0.012 * random());
                 const written = timed((i + held) * step) - timed(i * step);
                 const hard = s.loud * levelAt(i);
                 const loud = hard * (1 + human * 0.25 * random());
                 const mark = hard > 1.15 ? 1 : hard < 0.8 ? -1 : 0;
-                // The pedal is down to the end of the bar: the note rings on to there.
                 const toBarEnd = timed((Math.floor(i / stepsToBar) + 1) * stepsToBar * step) - timed(i * step);
                 const sounds = instrument.pedal && toBarEnd > written + 1e-9 ? { sounds: toBarEnd } : {};
                 played.add(track);
@@ -152,13 +143,11 @@ export function compileMusic(source: MusicSource): CompiledMusic {
                     before = null;
                     continue;
                 }
-                // One note running straight on from one note, and not struck harder: in the same breath.
                 const slurred = !!instrument.legato && s.notes.length === 1 && before !== null && before.end === i && s.loud <= 1;
                 if (slurred) before!.event.tied = true;
                 const chord = instrument.follow && pattern.chords ? pattern.chords[Math.floor(i / stepsToBar) % pattern.chords.length]! : 1;
-                // A root in the upper part of the scale (5, 6 or 7 of seven; 4 or 5 of five) is taken below the tonic, so the
-                // chords lie round it and a bass does not climb away.
-                // The instrument's own scale where it has one: the same tonic, other notes.
+                // A root in the upper half of the scale (5-7 of seven, 4-5 of five) drops below the tonic, so a
+                // following bass does not climb away.
                 const own = instrument.scale ? SCALES[instrument.scale] : scale;
                 const size = own.length;
                 const drop = chord > size / 2 + 1 ? -size : 0;
@@ -177,7 +166,6 @@ export function compileMusic(source: MusicSource): CompiledMusic {
     for (const name of Object.keys(source.instruments)) if (!played.has(name)) notes.push(`instrument "${name}" is never played`);
     for (const name of Object.keys(source.patterns)) if (!used.has(name)) notes.push(`pattern "${name}" is not in the song`);
 
-    // What can be said of the notes without hearing them.
     const pitched = new Map<string, MusicEvent[]>();
     for (const e of events) if (e.midi !== null) pitched.set(e.instrument, [...(pitched.get(e.instrument) ?? []), e]);
     const middle = new Map<string, number>();
@@ -193,7 +181,7 @@ export function compileMusic(source: MusicSource): CompiledMusic {
     for (let a = 0; a < names.length; a++) for (let b = a + 1; b < names.length; b++) {
         const [x, y] = [pitched.get(names[a]!)!, pitched.get(names[b]!)!];
         if (Math.abs(middle.get(names[a]!)! - middle.get(names[b]!)!) > 4) continue;
-        // How much of the time the less busy of the two sounds, the other is sounding too.
+        // Overlap measured against the less busy of the two.
         const length = (list: MusicEvent[]): number => list.reduce((sum, e) => sum + e.seconds, 0);
         let both = 0;
         for (const e of x) for (const f of y) both += Math.max(0, Math.min(e.at + e.seconds, f.at + f.seconds) - Math.max(e.at, f.at));
@@ -204,7 +192,7 @@ export function compileMusic(source: MusicSource): CompiledMusic {
     return { seconds: musicSeconds(source), barSeconds, events, parts, notes };
 }
 
-/** How far past its own start a layer can still be sounding, when a held note lasts @p held seconds. */
+/** How long past its start a layer can sound for a note held @p held seconds. */
 function reach(layer: SoundLayer, held: number): number {
     const again = layer.scatter ? layer.scatter.over : layer.repeat ? (layer.repeat.count - 1) * layer.repeat.every : 0;
     const own = layer.source === 'group' ? Math.max(0, ...layer.layers!.map((l) => reach(l, held))) : layer.length ?? held;
@@ -214,23 +202,16 @@ function reach(layer: SoundLayer, held: number): number {
 /** A layer with no length of its own lasts as long as the note, and dies over the instrument's release. */
 function forNote(layer: SoundLayer, held: number, release: number, slur = 0): SoundLayer {
     if (layer.source === 'group') return { ...layer, layers: layer.layers!.map((l) => forNote(l, held, release, slur)) };
-    // A layer with a length of its own is the knock at the front of a note, which a slurred note has none of.
+    // A layer with its own length is the note's front knock, which a slurred note lacks.
     if (layer.length !== undefined) return slur > 0 ? { ...layer, mute: true } : layer;
     return { ...layer, length: Math.max(0.01, held + release - (layer.start ?? 0)), release: layer.release ?? release, ...(slur > 0 ? { attack: Math.max(layer.attack ?? 0, slur) } : {}) };
 }
 
-/**
- * One note of an instrument made of recordings: the recording nearest the note, played faster to be higher or slower
- * to be lower, let go over the release. A recording an octave from its note is another instrument, which is why there
- * are several; within three semitones the ear takes it for the same one.
- */
 const HARDNESS = { soft: -1, normal: 0, loud: 1 } as const;
 
 /**
- * Which of an instrument's recordings plays a note. First by how hard: the recordings made as hard as the note is
- * marked, or failing those the nearest in hardness. Then by pitch: the ones whose range holds the note, or failing
- * those the nearest. And where several are left that are the same note, they take turns, so the same key struck
- * four times is not one recording four times.
+ * Picks the recording for a note: nearest dynamic first, then one whose range holds the note, else the nearest
+ * note. Recordings of the same note take turns, so a key struck four times is not one recording four times.
  */
 export function sampleZone(instrument: MusicInstrument, midi: number | null, mark: number, turn: number): { index: number; matched: boolean } {
     const zones = instrument.samples!;
@@ -244,23 +225,26 @@ export function sampleZone(instrument: MusicInstrument, midi: number | null, mar
         if (ranged.length) left = ranged;
         const far = Math.min(...left.map((i) => Math.abs(midiOf(zones[i]!.note)! - midi)));
         left = left.filter((i) => Math.abs(midiOf(zones[i]!.note)! - midi) === far);
-        // Of two as near, one above and one below, the turn must not swap them: only recordings of one note take turns.
+        // Two equally near notes (one above, one below) must not alternate: only recordings of one note take turns.
         left = left.filter((i) => midiOf(zones[i]!.note) === midiOf(zones[left[0]!]!.note));
     } else left = [left[0]!];
     return { index: left[turn % left.length]!, matched };
 }
 
+/**
+ * One note from a recording, resampled to pitch and released. A recording far from its note sounds like another
+ * instrument; within about three semitones it passes.
+ */
 function sampleNote(name: string, instrument: MusicInstrument, index: number, midi: number | null, held: number, rate: number, given: Readonly<Record<string, SampleData>>, slur = 0): Float32Array[] {
     const zone = instrument.samples![index]!;
     const data = given[zone.file];
     if (!data) throw new Error(`instrument "${name}": the recording ${zone.file} was not found`);
     const frames = data.channels[0]!.length;
     const step = (midi === null ? 1 : Math.pow(2, (midi - midiOf(zone.note)! - (zone.tune ?? 0) / 100) / 12)) * (data.rate / rate);
-    // Slurred, it is not the start of the recording that is wanted, which is the bow biting or the breath beginning,
-    // but what comes after; and it comes in over the time the note before takes to go.
+    // A slurred note skips the recording's attack (bow bite, breath) and fades in as the previous note fades out.
     const skip = slur > 0 ? Math.min(0.12 * data.rate, frames * 0.25) : 0;
     const [attack, release] = [slur > 0 ? slur : instrument.attack ?? 0.003, instrument.release ?? 0.08];
-    // Round its steady middle, or the seconds given, with the end of each turn faded into the start of the next.
+    // Loops its steady middle (or the given seconds), crossfading each end into the start.
     let [from, to] = [0, 0];
     if (zone.loop) {
         [from, to] = zone.loop === true ? [frames * 0.4, frames * 0.85] : [zone.loop[0] * data.rate, Math.min(frames - 2, zone.loop[1] * data.rate)];
@@ -269,7 +253,7 @@ function sampleNote(name: string, instrument: MusicInstrument, index: number, mi
     const fade = round > 0 ? Math.min(0.12 * data.rate, round / 3, from) : 0;
     const count = Math.max(1, Math.round(Math.min(held + release, round > 0 ? 30 : (frames - 2 - skip) / step / rate) * rate));
     const at = (channel: Float32Array, p: number): number => {
-        // Through four points, so a note played slower is not a staircase.
+        // Cubic through four points, so a slowed note is not a staircase.
         const i = Math.floor(p), t = p - i;
         const [a, b, c, d] = [channel[i - 1] ?? channel[i]!, channel[i]!, channel[i + 1] ?? 0, channel[i + 2] ?? 0];
         return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
@@ -292,16 +276,15 @@ function sampleNote(name: string, instrument: MusicInstrument, index: number, mi
             out[c]![n] = (blend > 0 ? at(channel, p) * (1 - blend) + at(channel, p - round) * blend : at(channel, p)) * level * (zone.gain ?? 1);
         }
     }
-    // Duller than it was recorded, where the sample says so: at a fixed place, whatever the note.
+    // The sample's cutoff is a fixed Hz, whatever the note.
     if (zone.cutoff && zone.cutoff < rate * 0.45) for (const channel of out) filtered(channel, 'lowpass', zone.cutoff, rate);
     return out;
 }
 
 /**
- * The pitch heard in a recording, in Hz, looked for within two octaves of @p near; null where it has none that can be
- * told (a drum, a noise). It is found by how far the wave has to be slid to lie on itself again. A wave lies on itself
- * at twice its period too, so the shortest slide that fits nearly as well as the best is taken: that is what tells a
- * recording named an octave from what it is, which libraries that count octaves from another C are throughout.
+ * A recording's pitch in Hz by autocorrelation, searched within two octaves of @p near; null for unpitched sounds.
+ * The shortest lag that fits nearly as well as the best is taken, since twice the period fits too; that is what
+ * catches a library whose octave numbering starts from another C.
  */
 export function samplePitch(data: SampleData, near: number): number | null {
     const samples = data.channels[0]!;
@@ -319,9 +302,8 @@ export function samplePitch(data: SampleData, near: number): number | null {
     if (!(top > 0.6)) return null;
     let at = scores.findIndex((score) => score[1] >= top * 0.92);
     while (at + 1 < scores.length && scores[at + 1]![1] > scores[at]![1]) at++;
-    // A high note in a recording made at a low rate has a period of a dozen samples and a half: no whole slide fits
-    // it, and twice the period, which is whole, fits better. So a half and a third of the slide found are tried too,
-    // between the samples, and the shortest that fits nearly as well is the pitch.
+    // A high note at a low rate has a fractional period (say 12.5 samples), so a whole multiple fits better. A half
+    // and a third of the found lag are tried at sub-sample offsets; the shortest that fits nearly as well wins.
     const fits = (lag: number): number => {
         let sum = 0, a = 0, b = 0;
         const whole = Math.floor(lag), part = lag - whole;
@@ -332,7 +314,7 @@ export function samplePitch(data: SampleData, near: number): number | null {
         return sum / Math.sqrt(a * b + 1e-12);
     };
     let lag = scores[at]![0];
-    // Just off the whole number, a little either side, where the fit is best.
+    // Refine within half a sample either side.
     const best = (centre: number): [number, number] => { let found: [number, number] = [centre, -1]; for (let d = -0.5; d <= 0.5; d += 0.05) { const f = fits(centre + d); if (f > found[1]) found = [centre + d, f]; } return found;
     };
     let [fine, fit] = best(lag);
@@ -347,7 +329,7 @@ export function samplePitch(data: SampleData, near: number): number | null {
 
 type Shape = 'lowpass' | 'highpass' | 'lowshelf' | 'highshelf';
 
-/** A two-pole filter run over @p channel where it lies: a cut above or below @p hz, or a shelf of @p db there. */
+/** A two-pole cut or @p db shelf at @p hz, in place. With @p roundFrom, the looped part is primed from its own end. */
 function filtered(channel: Float32Array, shape: Shape, hz: number, rate: number, db = 0, roundFrom = -1): void {
     const w = (2 * Math.PI * Math.min(hz, rate * 0.45)) / rate;
     const [cos, sin] = [Math.cos(w), Math.sin(w)];
@@ -385,9 +367,8 @@ function filtered(channel: Float32Array, shape: Shape, hz: number, rate: number,
 }
 
 /**
- * How much each moment of a mix is to be held down: 1 where it is quiet, less where it is loud. The loudness is
- * followed quickly up and slowly down, as an ear follows it, and what is over the line is let through at a share of
- * what it is over by. Worked out from the whole and laid on every instrument alike, so they still add up to it.
+ * Per-sample compressor gain (fast attack, slow release) computed from the whole mix and applied to every
+ * instrument alike, so stems still sum to the mix.
  */
 function compression(channels: readonly Float32Array[], rate: number, amount: number, round: boolean): Float32Array {
     const frames = channels[0]!.length;
@@ -404,15 +385,14 @@ function compression(channels: readonly Float32Array[], rate: number, amount: nu
         for (const c of channels) loud = Math.max(loud, Math.abs(c[n]!));
         follow = loud > follow ? loud + (follow - loud) * up : loud + (follow - loud) * down;
     };
-    // A piece that goes round arrives at its start from its end, so the following starts from there.
+    // A loop reaches its start from its end, so the follower is primed with the last second.
     if (round) for (let n = Math.max(0, frames - rate); n < frames; n++) step(n);
     for (let n = 0; n < frames; n++) {
         step(n);
         if (follow > line) gains[n] = (line * Math.pow(follow / line, 1 / ratio)) / follow;
     }
-    // The following is always a little behind the sound, so the front of every loud note would get through whole and
-    // the peak of the piece would be where it was. So the holding down begins before the note: going backward, the
-    // gain may rise only so fast, which is a hand already on the fader as the note arrives.
+    // The follower lags, so loud fronts would pass whole. A backward pass limits how fast gain may rise, which
+    // starts the reduction just before each note (look-ahead).
     const rise = 1 / (0.006 * rate);
     for (let n = frames - 2; n >= 0; n--) gains[n] = Math.min(gains[n]!, gains[n + 1]! + rise);
     if (round) gains[frames - 1] = Math.min(gains[frames - 1]!, gains[0]! + rise);
@@ -422,9 +402,8 @@ function compression(channels: readonly Float32Array[], rate: number, amount: nu
 const TAIL_SECONDS = 4;
 
 /**
- * A long sound in a place: the same sum a single transform of the whole would give, taken a stretch at a time, each
- * stretch answered by the place and laid where it belongs. A piece of music is a hundred times as long as the room's
- * answer, and one transform of all of it costs several times what these do.
+ * Overlap-add block convolution: the same result as one transform of the whole, at a fraction of the cost when
+ * the signal is far longer than the response.
  */
 function inPlace(response: Float32Array): (signal: Float32Array) => Float32Array {
     let size = 1;
@@ -444,7 +423,7 @@ function inPlace(response: Float32Array): (signal: Float32Array) => Float32Array
             fft(xr, xi);
             for (let k = 0; k < size; k++) {
                 const re = xr[k]! * hr[k]! - xi[k]! * hi[k]!, im = xr[k]! * hi[k]! + xi[k]! * hr[k]!;
-                // Back the same way: the transform of the conjugate, shared out.
+                // Inverse FFT via the forward transform of the conjugate.
                 xr[k] = re; xi[k] = -im;
             }
             fft(xr, xi);
@@ -454,7 +433,7 @@ function inPlace(response: Float32Array): (signal: Float32Array) => Float32Array
     };
 }
 
-/** The samples a validated source makes. @p given holds the recordings its instruments play, by the path each is named by. */
+/** Renders a validated source. @p given holds the recordings its instruments play, by path. */
 export function renderMusic(source: MusicSource, given: Readonly<Record<string, SampleData>> = {}): RenderedMusic {
     const compiled = compileMusic(source);
     const rate = source.rate ?? 44100;
@@ -465,11 +444,10 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
 
     const cache = new Map<string, Float32Array[]>();
     const noteOf = (name: string, instrument: MusicInstrument, e: MusicEvent, turn: number, zone: number): Float32Array[] => {
-        // The same note is made a few times over and no more: enough that a hat is not one sample struck again.
+        // Up to three renders per note are cached: enough that a hi-hat is not one sample repeated.
         const legato = instrument.legato === true ? 0.07 : instrument.legato || 0;
         const slur = e.slur ? legato : 0;
-        // As long as it sounds: as written, or on to the bar line under the pedal, and a moment more where the next
-        // note comes in under it.
+        // Written length, or to the bar line under the pedal, plus the slur time when the next note slurs in.
         const held = (e.sounds ?? e.seconds) + (e.tied ? legato : 0);
         const key = `${name}|${e.midi}|${Math.round(held * 1000)}|${slur}|${instrument.samples ? `z${zone}` : turn % 3}`;
         let made = cache.get(key);
@@ -492,7 +470,7 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
         const instrument = source.instruments[e.instrument]!;
         const turn = turns.get(e.instrument) ?? 0;
         turns.set(e.instrument, turn + 1);
-        // Which recording, for an instrument of them: recordings of one note take turns, counted for each note apart.
+        // Turns among recordings are counted per note and dynamic.
         let zone = { index: 0, matched: false };
         if (instrument.samples) {
             const of = `${e.instrument}|${e.midi}|${e.mark}`;
@@ -503,8 +481,8 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
         const note = noteOf(e.instrument, instrument, e, turn, zone.index);
         const [l, r] = [note[0]!, note[1] ?? note[0]!];
         const pan = instrument.pan ?? 0;
-        // Equal power, and full in the middle. A recording made as hard as the note is marked is already that loud:
-        // the mark is not counted twice.
+        // Equal power, full in the middle. A recording matching the note's dynamic is already that loud, so the
+        // mark is not counted twice.
         const loud = (zone.matched ? e.loud / e.hard : e.loud) * (instrument.gain ?? 1) * Math.SQRT2;
         const [gl, gr] = [Math.cos(((pan + 1) * Math.PI) / 4) * loud, Math.sin(((pan + 1) * Math.PI) / 4) * loud];
         const [left, right] = buses.get(e.instrument)!;
@@ -515,7 +493,7 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
         }
     }
 
-    // What each instrument has no need of, taken off before the room hears it.
+    // Low and high cuts go before the reverb send.
     for (const name of names) {
         const instrument = source.instruments[name]!;
         for (const channel of buses.get(name)!) {
@@ -524,7 +502,7 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
         }
     }
 
-    // The room. One for everything; or, when the instruments are to be written apart, one each, so they still add up.
+    // One shared reverb, or one per instrument when writing stems, so stems still sum to the mix.
     const room = [new Float32Array(work), new Float32Array(work)];
     if (source.reverb) {
         const [size, mix] = [source.reverb.size ?? 0.4, (source.reverb.mix ?? 0.2) * 3];
@@ -549,11 +527,9 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
     }
 
     const loop = source.loop !== false;
-    // Where the round begins: the start, or the end of an introduction that is heard once.
     const loopStart = loop && source.intro ? compiled.parts[source.intro]!.at : 0;
     const roundFrom = Math.round(loopStart * rate);
-    // A piece that ends rings out: the file runs on past its last bar until what is left cannot be heard. One that fades
-    // out is at nothing by the end of the bar, and has nothing to ring.
+    // A piece that ends runs on until its tail is inaudible; one with a fadeOut is silent at its last bar line.
     let total = count;
     if (!loop && !source.fadeOut) {
         let last = count;
@@ -562,11 +538,11 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
     }
     const finish = (channel: Float32Array): Float32Array => {
         const out = channel.slice(0, total);
-        // What rings past the end is heard as the round begins again, which is where it is put.
+        // The tail past the end wraps onto the loop start.
         if (loop) for (let n = count; n < work; n++) out[roundFrom + ((n - count) % (count - roundFrom))]! += channel[n]!;
         else {
             if (source.fadeIn) { const rise = Math.round(source.fadeIn * rate); for (let n = 0; n < rise && n < total; n++) out[n]! *= (n / rise) ** 2; }
-            // Let down over the seconds asked, or over the last fiftieth of one so that it does not stop on a step.
+            // Fade over fadeOut, or the last 20 ms so it does not end on a step.
             const fall = Math.min(total, Math.round((source.fadeOut ?? 0.02) * rate));
             for (let n = 0; n < fall; n++) out[total - 1 - n]! *= source.fadeOut ? (n / fall) ** 2 : n / fall;
         }
@@ -580,7 +556,7 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
         return sum;
     });
 
-    // The whole, once summed: held together, and tilted. Done to the sum and to each instrument alike.
+    // Master compression and shelves apply to the mix and each stem alike.
     if (source.master) {
         const every = [channels, ...Object.values(stems)];
         if (source.master.compress) {
@@ -596,19 +572,17 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
     let peak = 0;
     for (const channel of channels) for (const v of channel) if (Math.abs(v) > peak) peak = Math.abs(v);
     const notes = [...compiled.notes];
-    // A recording called a note it is not puts every note played from it out of tune, and nothing in the notes shows it.
+    // A mislabelled recording puts every note from it out of tune, invisibly in the notes, so its pitch is checked.
     for (const name of names) {
         const wrong: { file: string; said: number; is: number }[] = [];
-        // A drum is struck as it was recorded, at no note: whatever pitch is found in it, it is not out of tune with anything.
+        // An instrument never played at a pitch (a drum) is not checked.
         const zones = compiled.events.some((e) => e.instrument === name && e.midi !== null) ? source.instruments[name]!.samples ?? [] : [];
         const heard = new Set<string>();
         for (const zone of zones) {
             const data = given[zone.file];
-            // A recording used for several ranges is listened to once.
             if (!data || heard.has(`${zone.file}|${zone.note}`)) continue;
             heard.add(`${zone.file}|${zone.note}`);
             const said = midiOf(zone.note)!;
-            // Where it is said to be sharp or flat of its note, that is where it is listened for.
             const hz = 440 * Math.pow(2, (said + (zone.tune ?? 0) / 100 - 69) / 12);
             const found = samplePitch(data, hz);
             const off = found === null ? 0 : 12 * Math.log2(found / hz);
@@ -617,7 +591,7 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
         if (wrong.length === 0) continue;
         const by = (w: { said: number; is: number }): number => w.is - w.said;
         const semitones = (n: number): string => `${Math.abs(n)} semitone${Math.abs(n) === 1 ? '' : 's'} ${n > 0 ? 'higher' : 'lower'}`;
-        // A whole library out by the same amount is one thing to say, and nearly always an octave: it counts its octaves from another C.
+        // A whole library off by one amount is reported once; it is nearly always an octave numbering difference.
         if (wrong.length === heard.size && wrong.length > 1 && wrong.every((w) => by(w) === by(wrong[0]!))) {
             notes.push(`"${name}": every one of its ${heard.size} recordings sounds ${semitones(by(wrong[0]!))} than the note it is said to be (${wrong[0]!.file} is said to be ${noteName(wrong[0]!.said)} and sounds as ${noteName(wrong[0]!.is)})${Math.abs(by(wrong[0]!)) === 12 ? ', as a library does that counts its octaves from another C' : ''}: the instrument plays that much out. Move each \`note\` by that much`);
         } else {
@@ -631,19 +605,18 @@ export function renderMusic(source: MusicSource, given: Readonly<Record<string, 
     const rmsOf = (list: Float32Array[], from = 0, to = count): number => { let s = 0; for (const channel of list) for (let n = from; n < to; n++) s += channel[n]! * channel[n]!; return Math.sqrt(s / (Math.max(1, to - from) * list.length)); };
     const rms = rmsOf(channels);
 
-    // Where a loop meets itself. The samples join without a step whatever is written; what the ear hears as a join is
-    // the music changing at once, a full last bar running into a first bar with two instruments in it.
+    // The loop seam is sample-continuous; what is heard as a join is the arrangement changing at once.
     let join: RenderedMusic['join'] = null;
     if (loop) {
         const bar = Math.min(count, Math.round(compiled.barSeconds * rate));
         const sounding = (from: number, to: number): string[] => {
-            // In the bar for more than a twentieth of it: a note let go on the bar line, a few thousandths late, is not in the next bar.
+            // Over 5% of the bar, so a note released a few ms past the bar line does not count.
             const least = compiled.barSeconds * 0.05;
             return names.filter((name) => compiled.events.some((e) => e.instrument === name && Math.min(to, e.at + e.seconds) - Math.max(from, e.at) > least));
         };
         const db = (level: number): number => (level > 0 && rms > 0 ? Math.round(20 * Math.log10(level / rms) * 10) / 10 : -120);
         join = {
-            // The first bar of the round, which with an introduction is not the first bar of the file.
+            // With an introduction the loop's first bar is not the file's.
             ends: sounding(compiled.seconds - compiled.barSeconds, compiled.seconds), begins: sounding(loopStart, loopStart + compiled.barSeconds),
             endDb: db(rmsOf(channels, count - bar, count)), startDb: db(rmsOf(channels, roundFrom, Math.min(count, roundFrom + bar))),
         };

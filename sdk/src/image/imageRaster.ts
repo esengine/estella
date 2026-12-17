@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  imageRaster.ts — a picture from a list of layers, on the CPU.
+ * @file    imageRaster.ts
+ * @brief   A picture from a list of layers, on the CPU.
  *
- *        A model describes structure well and cannot write a hundred thousand colours. So it states shapes, fills and
- *        effects, and this owns everything that has to be exact: antialiased edges, gradients, soft shadows.
- *        On the CPU rather than through a canvas, so the same source makes the same bytes on any machine and a test can read them.
+ * A model states shapes, fills and effects; this owns what must be exact: antialiased edges, gradients, soft shadows.
+ * On the CPU rather than a canvas, so the same source makes the same bytes on any machine and a test can read them.
  */
 import { flattenFigure } from './imageFigure';
 import { applyAdjust, applyFilter, lightnessOf } from './imageAdjust';
@@ -160,7 +160,6 @@ function outlinesOf(layer: ImageLayer): { runs: { points: Pt[]; closed: boolean 
 
 // ---- Masks ----------------------------------------------------------------------
 
-/** What each pixel has of a filled outline, non-zero: a span's ends count for what they cover, so an edge has no stairs. */
 /** The nine places a thing drawn in a repeating picture shows: where it is, and one picture away each way. */
 const ROUND: readonly Pt[] = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
 
@@ -194,6 +193,7 @@ function fillMask(runs: readonly (readonly Pt[])[], w: number, h: number): Float
     return goingRound(() => runs.flat(), 1, w, h, (dx, dy) => fillMaskOnce(dx === 0 && dy === 0 ? runs : runs.map((run) => run.map(([x, y]) => [x + dx, y + dy] as Pt)), w, h));
 }
 
+/** What each pixel has of a filled outline, non-zero: a span's ends count for what they cover, so an edge has no stairs. */
 function fillMaskOnce(runs: readonly (readonly Pt[])[], w: number, h: number): Float32Array {
     const mask = new Float32Array(w * h);
     const edges: { x0: number; y0: number; x1: number; y1: number; dir: number }[] = [];
@@ -972,7 +972,6 @@ function drawLayer(c: Canvas, layer: ImageLayer, parent: Matrix, drawn: Drawn): 
 
 const drawnScale = (m: Matrix): number => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
 
-/** Rows of characters, each a palette's colour, drawn as hard squares. */
 // ---- Brushes ---------------------------------------------------------------------
 
 const hash01 = (a: number, b: number): number => {
@@ -1084,7 +1083,6 @@ function paintStrand(c: Canvas, s: ImageStroke, path: readonly PathPoint[], stra
             const toothOf = (x: number, y: number): number => {
                 if (grain <= 0 && dry <= 0) return 1;
                 let kept = 1;
-                // A wide band and not a threshold: paper takes more or less pigment at each place, and specks of all or nothing read as static.
                 // A wide band and not a threshold: paper takes more or less pigment at each place, and specks of all or nothing read as static.
                 if (grain > 0) kept *= Math.max(0, Math.min(1, (paperAt(w, h, grainScale)[Math.floor(y) * w + Math.floor(x)]! - (0.12 + grain * 0.62)) / 0.34 + 0.5));
                 if (dry > 0) {
@@ -1861,6 +1859,7 @@ function drawPicture(c: Canvas, layer: ImageLayer, parent: Matrix, drawn: Drawn,
     }
 }
 
+/** Rows of characters, each a palette's colour, drawn as hard squares. */
 function drawPixels(c: Canvas, layer: ImageLayer, parent: Matrix, drawn: Drawn, opacity: number, blend: Blend, clip: Float32Array | undefined): void {
     const { w, h } = c;
     const rows = layer.rows!;

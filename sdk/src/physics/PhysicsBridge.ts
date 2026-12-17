@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PhysicsBridge.ts
- * @brief   Physics subsystem's bridge to its WASM module.
+ * @brief   The 2D physics module's WASM bridge; calls through `bridge.module` stop after a terminal abort.
  *
- * @details The physics module is loaded standalone (its own emscripten runtime
- *          with its own `onAbort`), so the bridge's health module is the module
- *          itself. All `_physics_*` calls made through `bridge.module` inherit
- *          the terminal-abort guard for free — closing the gap where physics
- *          previously called straight into a possibly-dead module.
+ * The module has its own emscripten runtime and `onAbort`, so it is its own health module.
  */
 
 import { WasmBridge } from '../wasm/WasmBridge';

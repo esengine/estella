@@ -4,13 +4,8 @@
  * @file    cellBuild.ts
  * @brief   One cell of a Foliage, from where its plants may stand to the geometry of them: the part that is only computation.
  *
- * @details Growing a cell is two things. Working out where its plants stand and what they look like — a few thousand questions of the
- *          ground, then tens of thousands of vertices — is arithmetic on data, 4 to 12 ms of it a cell. Putting the result in the world
- *          (two meshes on the GPU and an entity) is the engine's, and quick.
- *
- *          The first is here, as one function of plain data, so it runs the same wherever it is called: on a worker, which is where it
- *          belongs, or on the main thread where a worker cannot be given the ground (a terrain with modifiers laid on it, a game's own
- *          provider). One implementation is also why the two cannot come to disagree about a cell.
+ * Plain data in, meshes out (4 to 12 ms a cell), so the same code runs on a worker or on the main thread when a worker cannot
+ * be given the ground (a modified terrain, a game's own provider), and the two cannot disagree about a cell.
  */
 import { MeshChannel, type MeshData } from '../asset/meshFormat';
 import { fieldPoint, type FieldArea, type FieldAxes } from './fieldArea';
@@ -120,7 +115,6 @@ export function cellGround(spec: FoliageCellSpec, around: CellSurroundings): Gro
         // With a terrain, a plant stands where there is ground and nowhere else; with none, the area is flat at the entity's height.
         const y = around.ground ? around.ground.heightAt(x, z) : around.flatY;
         if (y === null) return null;
-        // Nor under water deeper than it may stand in.
         if (waterTooDeep(around.water, spec.waterDepth, x, z, y)) return null;
         if (!around.ground) return { y, up: 1 };
         const n = around.ground.normalAt(x, z);

@@ -2,120 +2,101 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    cells.ts
- * @brief   What a cooked world IS, and the one function that decides which of its
- *          cells should exist right now.
+ * @brief   The cooked world format, and the pure decision of which cells should exist.
  *
- * @details Separated from the streamer on purpose: residency is a decision about
- *          geometry and radii, and everything expensive — loading, spawning,
- *          releasing — is what happens AFTER it. Pure here means the union rule
- *          and the hysteresis band can be held to by a criterion that never
- *          builds a world.
+ * Kept apart from the streamer so the union rule and the hysteresis band can be tested without building a world.
  */
 
-/** One cooked cell: an additive scene, and the ground it covers. @experimental */
+/** One cooked cell: an additive scene and the ground it covers. @experimental */
 export interface WorldCell {
-    /** Registered scene name — what `SceneManager` is asked to bring up. */
+    /** Registered scene name. */
     name: string;
-    /** Where its document ships, package-relative. */
+    /** Package-relative document path. */
     path: string;
-    /** Grid coordinate on the XZ plane. */
+    /** Grid coordinate on the manifest's plane. */
     x: number;
     z: number;
     /**
-     * The ground it covers, world units. The grid square UNIONED with where its
-     * content actually is: a cell is asked for by distance to this box, and a
-     * prop hanging over the edge is part of the place the box stands for.
+     * World-unit box: the grid square unioned with where its content reaches. Distance is measured to this box, so
+     * a prop overhanging the edge belongs to the cell.
      */
     minX: number;
     minZ: number;
     maxX: number;
     maxZ: number;
-    /** Authored entities inside, for a report that can be checked against the world. */
+    /** Authored entities inside, for checking a report against the world. */
     entityCount: number;
-    /** Top-level authored entities inside — each one a residency atom. */
+    /** Top-level authored entities, each one a residency atom. */
     rootCount: number;
-    /**
-     * Where the cell's far proxy document ships, package-relative, when the cook baked one: its static meshes merged and
-     * simplified, shown while the cell is not resident.
-     */
+    /** Package-relative far proxy document, when the cook baked one. */
     proxy?: string;
 }
 
-/** A cooked world: the persistent scene's cells. @experimental */
+/** @experimental */
 export interface WorldManifest {
     version: number;
-    /** Registered name of the persistent scene these cells belong to. */
+    /** Registered name of the persistent scene. */
     scene: string;
-    /** Edge of one grid square, world units. */
+    /** World units. */
     cellSize: number;
     /**
-     * The world plane the cells lie on: `'xz'` (the default, and what a manifest cooked before this field has) or `'xy'` for a 2D world. A cell's
-     * `z` and `minZ`/`maxZ` are the SECOND axis of that plane, so on `'xy'` they are world y.
+     * `'xz'` (default, and for manifests without the field) or `'xy'` for a 2D world. A cell's `z`, `minZ` and
+     * `maxZ` are the plane's second axis, so world y on `'xy'`.
      */
     plane?: 'xz' | 'xy';
     /**
-     * Authored ids in the persistent world that a cell holds a hard reference to.
-     * Only these are kept resolvable — a table of every row would be a cost the
-     * whole world pays for the handful of references that exist.
+     * Persistent authored ids that cells hold hard references to. Only these are kept resolvable; a table of every
+     * row would cost the whole world for a handful of references.
      */
     persistentRefs: number[];
     cells: WorldCell[];
-    /** How far from a source a cell that is not resident shows its far proxy. Absent when the world has none. */
+    /** Distance within which a non-resident cell shows its far proxy. Absent when the world has none. */
     farDistance?: number;
 }
 
-/** One source's ask, as the streamer samples it. @experimental */
+/** @experimental */
 export interface ResidencySource {
     x: number;
     z: number;
     loadRadius: number;
     unloadRadius: number;
-    /** How early this source is worth preparing for. Never below `loadRadius`. */
+    /** Never below `loadRadius`. */
     prefetchRadius: number;
 }
 
-/** The plane a manifest's cells lie on, a manifest cooked before the field existing as the ground. @experimental */
+/** Defaults to the ground for manifests without the field. @experimental */
 export function manifestPlane(manifest: { plane?: 'xz' | 'xy' } | null): 'xz' | 'xy' {
     return manifest?.plane === 'xy' ? 'xy' : 'xz';
 }
 
-/** The second coordinate of a world position on a plane: z on the ground, y on the screen. @experimental */
+/** z on the ground, y on the screen plane. @experimental */
 export function planeSecond(position: { y: number; z?: number }, plane: 'xz' | 'xy'): number {
     return plane === 'xy' ? position.y : position.z ?? 0;
 }
 
-/** What residency should be, and the moves that get there. @experimental */
+/** @experimental */
 export interface ResidencyDecision {
     /** Every cell that should exist after this tick, in manifest order. */
     target: string[];
     /**
-     * Cells worth PREPARING: near enough that a source may soon want them. A
-     * superset of the demanded ones in the ordinary case, but not by rule — a
-     * cell held by hysteresis can sit past every prefetch radius.
+     * Cells worth preparing. Usually a superset of the demanded ones, but not by rule: a cell held by hysteresis
+     * can sit past every prefetch radius.
      */
     prefetch: string[];
-    /** Demanded and not resident, nearest first: what to publish. */
+    /** Demanded and not resident, nearest first. */
     toLoad: string[];
     toUnload: string[];
 }
 
 /**
- * The cell a world position falls in — the one rule, with two callers that must
- * not drift: the cook assigns every top-level root by it, and the editor draws
- * its grid from it. `z` is the position's SECOND coordinate on the plane the
- * world is cut on: world z on the ground, world y on the screen plane.
+ * The one cell rule, shared by the cook (assigning roots) and the editor grid, which must not drift. `z` is the
+ * plane's second coordinate: world z on the ground, world y on the screen plane.
  */
 export function cellAt(x: number, z: number, cellSize: number): { x: number; z: number } {
     return { x: Math.floor(x / cellSize), z: Math.floor(z / cellSize) };
 }
 
-/**
- * The grid square one cell coordinate stands for.
- *
- * NOT the same as {@link WorldCell}'s box: a cooked cell's box is this square
- * unioned with where its content actually reached, so it is usually larger. This
- * is the partition; that is the partition plus its overhang.
- */
+/** The bare grid square; a {@link WorldCell}'s box adds its content's overhang and is usually larger. */
 export function cellSquare(cellX: number, cellZ: number, cellSize: number): {
     minX: number; minZ: number; maxX: number; maxZ: number;
 } {
@@ -125,11 +106,8 @@ export function cellSquare(cellX: number, cellZ: number, cellSize: number): {
 }
 
 /**
- * Ground-plane distance from a point to a cell's box; zero inside it.
- *
- * To the BOX rather than to the cell's centre, because a centre answers the same
- * for a source standing on a diagonal corner as for one a whole cell away, and
- * that is where holes open in a world laid out on a grid.
+ * Distance to the box, zero inside. Not to the centre: a centre treats a diagonal corner like a cell away, which
+ * opens holes in a grid world.
  */
 export function distanceToCell(cell: WorldCell, x: number, z: number): number {
     return distanceOrLowerBound(cell, x, z);
@@ -198,12 +176,8 @@ export function withinIndividualReach(cell: WorldCell, sources: readonly SourceR
 }
 
 /**
- * Which cells should exist, given where the sources are and what is resident.
- *
- * A UNION, never a fold: a fold lets the last source win, and a second camera
- * then deletes the world the first is standing in. The band is the other half —
- * in at `loadRadius`, out past `unloadRadius`, so a boundary is not a treadmill.
- * `restoring` keeps the same band for cells being rebuilt in a replacement world.
+ * A union over sources, never a fold, so a second camera cannot unload the world the first stands in. In at
+ * `loadRadius`, out past `unloadRadius`. `restoring` gets the same band for cells rebuilt in a replacement world.
  */
 export function desiredResidency(
     cells: readonly WorldCell[],
@@ -235,17 +209,15 @@ export function desiredResidency(
             }
             if (distance < nearest) nearest = distance;
             if (distance <= source.load) wanted = true;
-            // An authored band that is not a band is not one the streamer invents:
-            // the wider of the two is the only reading under which a resident cell
-            // cannot be dropped by the same distance that just asked for it.
+            // keep = max(load, unload), so an inverted band cannot drop a cell at the distance that asked for it.
             else if (distance <= source.keep) kept = true;
             if (distance <= source.prefetch) speculated = true;
         }
         const isResident = resident.has(cell.name);
         const demanded = wanted || (kept && (isResident || (restoring?.has(cell.name) ?? false)));
         const load = demanded && !isResident;
-        // A source outside its own radius may still be closer than the one that
-        // asked for the cell. Skip exact distance when an axis already rules out a closer source.
+        // A source outside its own radius may still be closer than the one that asked. Skip exact distance when an
+        // axis already rules out a closer source.
         if (outsideReach < nearest && (speculated || load)) {
             for (const source of sources) {
                 if (outsidePointReach(cell, source.x, source.z, nearest)) continue;
@@ -257,8 +229,7 @@ export function desiredResidency(
         if (demanded) target.push(cell.name);
         else if (isResident) toUnload.push(cell.name);
     }
-    // Both queues use the same nearest-first order. A stable sort keeps tied
-    // cells in manifest order, even when a cell belongs to just one queue.
+    // Both queues are nearest first; the stable sort keeps ties in manifest order.
     queued.sort((a, b) => a.distance - b.distance);
     const prefetch: string[] = [], toLoad: string[] = [];
     for (const entry of queued) {

@@ -4,21 +4,9 @@
  * @file    Health.ts
  * @brief   What a blow is, and the one place it lands.
  *
- * @details A blow travels as a REQUEST on the {@link Damage} bus and one system
- *          answers it. Nothing else writes `Health` — not the thing that swung,
- *          not the physics query that found a body — so "how much is left" has a
- *          single author, and every rule that will ever sit between a hit and a
- *          health bar (armour, invulnerability, a shield) has one seam to sit in
- *          rather than an inlined subtraction to be found and edited.
- *
- *          Going back UP is the same author's other verb. A respawn that reset
- *          the field itself would be a second one, and then "how much is left"
- *          has two answers whenever they disagree.
- *
- *          The bus is double buffered, so a blow sent this frame lands on the
- *          next. That is one frame between the animation's hit moment and the
- *          number changing, and it buys a combat system that never reaches into
- *          the thing it hit.
+ * Blows travel as requests on the {@link Damage} bus. Only applyDamage and restoreToFull change `Health.current`, so armour,
+ * shields and invulnerability have one seam to sit in. The bus is double buffered: a blow lands the frame after it
+ * is sent.
  */
 
 import { defineComponent, type ComponentDef } from '../ecs/component';
@@ -30,24 +18,23 @@ import type { Entity } from '../types';
 export interface HealthData {
     current: number;
     max: number;
-    /** Seconds after a blow lands that no other does: the blink a platformer gives a hit player. 0 = none. */
+    /** Seconds after a blow lands during which no other does. 0 = none. */
     graceTime?: number;
     /**
-     * Damage it takes inside `poiseRecovery` seconds before a blow staggers it: the animator hears `stagger` and a
-     * Hunter loses the swing it was winding up. 0 = never staggers.
+     * Damage within `poiseRecovery` seconds before a blow staggers it: the animator gets `stagger` and a Hunter loses
+     * its wind-up. 0 = never staggers.
      */
     poise?: number;
     /** Seconds a full poise takes to come back after the last blow. */
     poiseRecovery?: number;
-    /** Engine-written: seconds no blow lands on it (the grace after a hit). */
+    /** Engine-written: remaining grace seconds. */
     invulnerable?: number;
     /** Engine-written: damage taken toward a stagger, falling back to 0 over `poiseRecovery`. */
     stagger?: number;
 }
 
 /**
- * What something has left. Presence is also what makes an entity DAMAGEABLE: a
- * combat query finds colliders, and the floor is one of them.
+ * Presence is what makes an entity damageable: a combat query finds every collider, the floor included.
  *
  * @experimental
  */
@@ -72,23 +59,20 @@ export const Health: ComponentDef<HealthData> = defineComponent<HealthData>('Hea
     },
 });
 
-/** What a round of blows did: those that landed, and who they staggered. @experimental */
+/** @experimental */
 export interface DamageOutcome {
     landed: DamagePayload[];
     staggered: Entity[];
 }
 
 /**
- * One blow, on its way to whoever it lands on.
- *
- * The point it landed at travels with it because presentation needs it and
- * cannot recover it: by the time a spark is drawn, the swing has moved on.
+ * One blow. It carries the hit point because presentation cannot recover it: by the time a spark is drawn, the
+ * swing has moved on.
  *
  * @experimental
  */
 export interface DamagePayload {
     target: Entity;
-    /** Who dealt it, so a blow cannot be traced back to nobody. */
     source: Entity;
     amount: number;
     x: number;
@@ -97,8 +81,7 @@ export interface DamagePayload {
 }
 
 /**
- * The bus every blow travels on. Send it to deal damage; read it to answer one
- * (a spark, a sound, a hit reaction).
+ * Send to deal damage; read to react to one (a spark, a sound, a hit reaction).
  *
  * @experimental
  */
@@ -107,15 +90,7 @@ export const Damage: EventDef<DamagePayload> = defineEvent<DamagePayload>('Damag
 });
 
 /**
- * Land every blow in `blows`. The ONLY writer of `Health` — a blow aimed at
- * something that has none, or at something already down, is simply not applied.
- */
-/**
- * Put an entity back to full. The other half of this seam: a respawn restores
- * what a blow took, and neither reaches into the field itself.
- *
- * `max` is the whole policy — there is no second notion of "full" to invent, and
- * a caller that wants some other number wants a rule this seam does not have.
+ * Restores `current` to `max`. A respawn calls this rather than writing the field, so `Health` keeps one author.
  *
  * @experimental
  */
@@ -124,6 +99,7 @@ export function restoreToFull(world: World, entity: Entity): void {
     world.update(entity, Health, (h: HealthData) => { h.current = h.max; });
 }
 
+/** The only place damage reaches `Health`. A blow at an entity without Health, or already down, is skipped. */
 export function applyDamage(
     world: World, blows: Iterable<DamagePayload>, shielded: ((entity: Entity) => boolean) | null = null,
 ): DamageOutcome {
@@ -132,7 +108,7 @@ export function applyDamage(
         if (!world.valid(blow.target) || !world.has(blow.target, Health)) continue;
         const health = world.get(blow.target, Health) as HealthData;
         if (health.current <= 0) continue;
-        // Untouchable: in the grace after a hit, or in frames its animation declared so (a dodge).
+        // In the grace after a hit, or in frames its animation declares invulnerable (a dodge).
         if ((health.invulnerable ?? 0) > 0 || shielded?.(blow.target)) continue;
         let staggered = false;
         world.update(blow.target, Health, (h: HealthData) => {
@@ -151,7 +127,7 @@ export function applyDamage(
 }
 
 /**
- * Run the clocks of every Health by @p dt seconds: the grace after a hit runs out, and poise comes back.
+ * Runs down the grace after a hit and recovers poise.
  *
  * @experimental
  */

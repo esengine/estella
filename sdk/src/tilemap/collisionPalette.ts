@@ -2,30 +2,17 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    collisionPalette.ts
- * @brief   The built-in COLLISION-LAYER palette — a fixed set of collision brushes a
- *          TilemapLayer paints when it references {@link COLLISION_PALETTE_REF} instead of
- *          an `.estileset`. This is the "obstacle grid" primitive: paint solid / slope /
- *          one-way / sensor cells over any background (a single big image) with NO render
- *          tileset, and the exact same runtime that spawns tile colliders + draws the
- *          editor overlay handles it — the brush id is a global tile id and this palette
- *          IS the layer's {@link TilesetModel} (render slots empty ⇒ nothing draws).
+ * @brief   Built-in collision palette: brushes a TilemapLayer paints instead of an `.estileset`.
  *
- * Reuse, not a second system: a collision layer is an ordinary TilemapLayer whose tileset
- * ref is the sentinel {@link COLLISION_PALETTE_REF}. The chunk store, paint tools, chunk
- * codec, flip/rotate, greedy box merge, one-way / sensor handling, and the world-space
- * collision overlay all key off the painted gid → this palette's collision — identical to
- * the `.estileset` path (`resolveTilesetModel`), only sourced from a fixed in-code table.
- *
- * STABILITY: a brush `id` is painted into (and saved in) a layer's chunk blob, so the
- * id → shape mapping is a serialization contract. Only APPEND brushes; never renumber or
- * repurpose an existing id, or existing collision maps silently change shape.
+ * A collision layer is an ordinary TilemapLayer whose tileset ref is
+ * {@link COLLISION_PALETTE_REF}; this palette is its {@link TilesetModel} with no render
+ * slots, so the usual paint, merge and collider paths handle it and nothing draws.
  */
 import { BUILTIN_REF_PREFIX } from '../asset/documentRef';
 import type { ResolvedTileCollision, TilesetModel } from './tilesetResolve';
 
-/** The sentinel tileset ref that turns a TilemapLayer into a collision (obstacle) layer.
- *  One of the `builtin:<id>` refs — resolved in code, never a project asset. A per-layer
- *  physics material rides as a query string: `builtin:collision?friction=0.1`. */
+/** Tileset ref that makes a TilemapLayer a collision layer; resolved in code, never an asset.
+ *  A per-layer physics material rides as a query string: `builtin:collision?friction=0.1`. */
 export const COLLISION_PALETTE_REF = `${BUILTIN_REF_PREFIX}collision`;
 
 /** A collision layer's whole-layer physics material (absent = engine default). */
@@ -35,17 +22,14 @@ export interface CollisionMaterial {
     density?: number;
 }
 
-/** True for a collision ref — the bare sentinel OR a material-carrying `...?friction=…`. */
 function isCollisionRef(r: string): boolean {
     return r === COLLISION_PALETTE_REF || r.startsWith(COLLISION_PALETTE_REF + '?');
 }
 
-/** True when a layer's tileset ref list is the built-in collision palette. */
 export function isCollisionPaletteRef(refs: readonly string[]): boolean {
     return refs.some(isCollisionRef);
 }
 
-/** The per-layer material encoded in a collision ref list, if any (else engine defaults). */
 export function parseCollisionMaterial(refs: readonly string[]): CollisionMaterial {
     const ref = refs.find(isCollisionRef) ?? '';
     const q = ref.indexOf('?');
@@ -64,7 +48,6 @@ export function parseCollisionMaterial(refs: readonly string[]): CollisionMateri
     return out;
 }
 
-/** Build a collision ref carrying a per-layer material (the bare sentinel when empty). */
 export function collisionRefWithMaterial(material: CollisionMaterial): string {
     const parts: string[] = [];
     if (material.friction !== undefined) parts.push(`friction=${material.friction}`);
@@ -74,9 +57,9 @@ export function collisionRefWithMaterial(material: CollisionMaterial): string {
 }
 
 /**
- * One collision brush. `id` is the global tile id painted into the cell; `key` is a stable
- * string the editor maps to a label + icon; `collision` is what the cell resolves to —
- * consumed by the same spawn / overlay path as an `.estileset` tile.
+ * One collision brush. `id` is the tile id saved in chunk blobs, so ids are a serialization
+ * contract: only append brushes, never renumber or repurpose one. `key` names the editor's
+ * label and icon.
  */
 export interface CollisionBrush {
     id: number;
@@ -84,10 +67,8 @@ export interface CollisionBrush {
     collision: ResolvedTileCollision;
 }
 
-// Polygon points are tile-normalized [0,1], y-DOWN (top-left origin) — the same convention
-// `resolveTilesetModel` produces after dividing `.estileset` pixels by tile size, so
-// `tileColliderShape` / `tileCollisionOutlines` consume them unchanged. The four ramp/half
-// polygons match the editor's `.estileset` slope presets.
+// Points are tile-normalized [0,1], y down, as `resolveTilesetModel` produces them.
+// The ramp and half polygons match the editor's `.estileset` slope presets.
 export const COLLISION_BRUSHES: CollisionBrush[] = [
     { id: 1, key: 'solid', collision: { shape: { type: 'box' } } },
     { id: 2, key: 'rampR', collision: { shape: { type: 'polygon', points: [[0, 1], [1, 1], [1, 0]] } } },
@@ -96,31 +77,21 @@ export const COLLISION_BRUSHES: CollisionBrush[] = [
     { id: 5, key: 'halfTop', collision: { shape: { type: 'polygon', points: [[0, 0], [1, 0], [1, 0.5], [0, 0.5]] } } },
     { id: 6, key: 'halfLeft', collision: { shape: { type: 'polygon', points: [[0, 0], [0.5, 0], [0.5, 1], [0, 1]] } } },
     { id: 7, key: 'halfRight', collision: { shape: { type: 'polygon', points: [[0.5, 0], [1, 0], [1, 1], [0.5, 1]] } } },
-    // One-way (jump-through) floor: solid-top normal in world y-up ({0,1}); flips reorient it.
+    // Normal is world y-up; flips reorient it.
     { id: 8, key: 'oneWay', collision: { shape: { type: 'box' }, oneWay: { nx: 0, ny: 1 } } },
-    // Trigger volume: non-solid sensor box (fires contact events, no physical response).
     { id: 9, key: 'sensor', collision: { shape: { type: 'box' }, sensor: true } },
 ];
 
-/** A brush is a plain solid box (no modifier) exactly when the greedy rectangle merge may
- *  fuse it — mirrors `isPlainBox` in tilesetResolve so the two paths agree. */
+// Must match `isPlainBox` in tilesetResolve: only plain boxes join the greedy merge.
 function isPlainBox(c: ResolvedTileCollision): boolean {
     return c.shape.type === 'box' && !c.oneWay && !c.sensor
         && c.density === undefined && c.friction === undefined && c.restitution === undefined;
 }
 
-/**
- * The collision palette AS a {@link TilesetModel} — the same model `resolveTilesetModel`
- * derives from `.estileset`(s), so a collision layer feeds the identical spawn + overlay
- * code. `slots` is empty (no atlas ⇒ the renderer draws nothing); `collidableTileIds` holds
- * the plain solid box (greedy-merged), `tileShapes` the richer brushes (slopes / halves /
- * one-way / sensor), one collider each.
- */
+/** The collision palette as a {@link TilesetModel}, with empty `slots` so nothing draws. */
 export function buildCollisionPaletteModel(material?: CollisionMaterial): TilesetModel {
-    // A per-layer material folds onto every brush's collision. With a material set, even the
-    // plain solid box carries it (density/friction/restitution) — so it stops being a "plain
-    // box", leaves the greedy-merge set, and spawns one collider per cell (the material is
-    // whole-layer, correctness over the merge optimization; the default path still merges).
+    // A material makes even the solid box non-plain, so it leaves the greedy merge and
+    // spawns one collider per cell.
     const mat = material && (material.friction !== undefined || material.restitution !== undefined
         || material.density !== undefined) ? material : undefined;
     const collidableTileIds: number[] = [];

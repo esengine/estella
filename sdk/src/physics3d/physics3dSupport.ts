@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-/** @file  support.ts — what a build that ships 3D physics tells the core about
- *         it. A call, not a file's side effect — see spine/support.ts. */
+/**
+ * @file    physics3dSupport.ts
+ * @brief   Registers 3D physics with the core; an explicit call, not an import side effect.
+ */
 import { setSceneOptionals } from '../runtime/sceneOptionals';
 import { Physics3DPlugin as Physics3DPluginCtor } from './Physics3DPlugin';
 

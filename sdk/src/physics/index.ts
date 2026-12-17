@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   ESEngine Physics module - standalone Box2D WASM integration
+ * @brief   2D physics (Box2D wasm) public surface. Importing this subpath installs 2D physics.
  *
  * @example
  * ```typescript
@@ -11,8 +11,6 @@
  * ```
  */
 
-// Contacts as entity events (the channel widgets emit into), so an authored
-// EventBinding row can wire a trigger area with no code.
 export {
     Physics2DEventType,
     registerPhysics2DEventBridge,
@@ -116,7 +114,6 @@ export { registerCharacterController2DSystem } from './CharacterController2DSyst
 export { PlatformerController2D, type PlatformerController2DData } from './PlatformerController2D';
 export { CharacterDynamicBodies } from './CharacterController2D';
 
-// Importing this subpath INSTALLS 2D physics — see spine/index.ts.
 import { registerPhysics2DSupport } from './physicsSupport';
 
 registerPhysics2DSupport();

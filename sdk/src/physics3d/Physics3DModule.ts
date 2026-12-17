@@ -8,10 +8,10 @@
 import { defineResource } from '../ecs/resource';
 import type { Entity } from '../types';
 
-/** What the module exports. Kept in step with Physics3DModuleEntry.cpp by
- *  {@link assertPhysics3DContract} — a TypeScript interface is gone at run time,
- *  and a module built before the JS that drives it installs happily and then
- *  throws once per frame for the length of the session. */
+/**
+ * Mirrors Physics3DModuleEntry.cpp; {@link assertPhysics3DContract} checks the required part at load,
+ * since a stale module would otherwise throw every frame. Optional members are absent from older binaries.
+ */
 export interface Physics3DWasmModule {
     _physics3d_init(gx: number, gy: number, gz: number, maxBodies: number): void;
     _physics3d_shutdown(): void;
@@ -57,7 +57,7 @@ export interface Physics3DWasmModule {
                              continuous: number, friction: number, restitution: number,
                              isSensor: number): number;
     _physics3d_removeBody(bodyId: number): void;
-    /** Optional for older binaries. Required by CompoundCollider3D, never silently approximated. */
+    /** Required by CompoundCollider3D, never silently approximated. */
     _physics3d_addCompound?(entity: number, parts: number, count: number,
         px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number,
         motion: number, gravityScale: number, linearDamping: number, angularDamping: number,
@@ -72,9 +72,9 @@ export interface Physics3DWasmModule {
     _physics3d_getBodyState(bodyId: number): number;
     /** Writes (mass, wx, wy, wz) to the query buffer; 0 when the body is gone or does not move. */
     _physics3d_getBodyDynamics?(bodyId: number): number;
-    /** A force in newtons at a world point, over the next step. */
+    /** Newtons at a world point, over the next step. */
     _physics3d_addForce?(bodyId: number, fx: number, fy: number, fz: number, px: number, py: number, pz: number): void;
-    /** A torque in newton metres, over the next step. */
+    /** Newton metres, over the next step. */
     _physics3d_addTorque?(bodyId: number, tx: number, ty: number, tz: number): void;
 
     _physics3d_addCharacter(entity: number, radius: number, halfHeight: number,
@@ -86,10 +86,10 @@ export interface Physics3DWasmModule {
                              dt: number, stepUp: number, stepDown: number): void;
     _physics3d_setCharacterPosition(characterId: number, px: number, py: number,
                                     pz: number): void;
-    /** A character's own up and gravity (metres a second squared); a zero up gives back +Y and the world's. Absent in builds before it. */
+    /** Gravity in m/s^2; a zero up restores +Y and the world's gravity. */
     _physics3d_setCharacterFrame?(characterId: number, ux: number, uy: number, uz: number, gx: number, gy: number, gz: number): void;
 
-    /** `_physics3d_raycast` with flags: bit 0 also meets characters. */
+    /** Flags bit 0 also hits characters. */
     _physics3d_raycastWith(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
                            layerMask: number, flags: number): number;
     _physics3d_raycast(ox: number, oy: number, oz: number,
@@ -139,14 +139,13 @@ export interface Physics3DWasmModule {
                              collideConnected: number): number;
     _physics3d_removeJoint(entity: number, bodyA: number, bodyB: number): void;
     _physics3d_setJointMotor(entity: number, enable: number, speed: number): void;
-    /** Optional for older binaries: (force N, torque N m) the joint held with over the last step, to the query buffer. */
+    /** Writes (force N, torque N m) of the last step to the query buffer. */
     _physics3d_jointForce?(entity: number): number;
-    /** Optional for older binaries: every body on a line, (entity, entry, exit, point, normal) each, nearest first. */
+    /** (entity, entry, exit, point, normal) per body, nearest first. */
     _physics3d_raycastAll?(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, layerMask: number, maxHits: number): number;
-    /** Optional for older binaries: what characters ran into this step, ten floats a meeting. */
+    /** Ten floats per hit. */
     _physics3d_characterHits?(): number;
     _physics3d_characterHitsBytes?(): number;
-    /** Optional for older binaries: a live hinge's or slider's range, its motor's limit, a distance joint's shape. */
     _physics3d_setJointLimits?(entity: number, enable: number, lower: number, upper: number): void;
     _physics3d_setJointMotorLimit?(entity: number, limit: number): void;
     _physics3d_setDistanceJoint?(entity: number, minLength: number, maxLength: number, frequency: number, damping: number): void;
@@ -154,27 +153,25 @@ export interface Physics3DWasmModule {
 
     _physics3d_contactEnters(): number;
     _physics3d_contactEntersBytes(): number;
-    /** Optional for older binaries: one closing speed for each contact begun. */
+    /** One closing speed per contact begun. */
     _physics3d_contactEnterSpeeds?(): number;
     _physics3d_contactEnterSpeedsBytes?(): number;
-    /** Optional for older binaries: the mass, in kilograms, each contact begun met with. */
+    /** Kilograms, one per contact begun. */
     _physics3d_contactEnterMasses?(): number;
     _physics3d_contactEnterMassesBytes?(): number;
-    /** Optional for older binaries: a moving body's mass in kilograms. */
     _physics3d_setMass?(bodyId: number, mass: number): void;
-    /** Optional for older binaries: a blow in newton seconds at a world point, or the centre of mass for NaN. */
+    /** Newton seconds at a world point; NaN means the centre of mass. */
     _physics3d_addImpulse?(bodyId: number, ix: number, iy: number, iz: number, px: number, py: number, pz: number): void;
     _physics3d_addAngularImpulse?(bodyId: number, ix: number, iy: number, iz: number): void;
     _physics3d_setAngularVelocity?(bodyId: number, wx: number, wy: number, wz: number): void;
     _physics3d_setGravity?(gx: number, gy: number, gz: number): void;
     _physics3d_setAwake?(bodyId: number, awake: number): void;
     _physics3d_isAwake?(bodyId: number): number;
-    /** Optional for older binaries: (mass, centre x/y/z in metres, moments about its own axes in kg m^2) to the query buffer. */
+    /** Writes (mass, centre xyz in metres, moments about own axes in kg m^2) to the query buffer. */
     _physics3d_getBodyMassData?(bodyId: number): number;
-    /** Optional for older binaries: a turned box or an upright capsule swept, written as a sphere cast is. */
+    /** Results are written as for a sphere cast. */
     _physics3d_boxCast?(px: number, py: number, pz: number, hx: number, hy: number, hz: number,
                         qx: number, qy: number, qz: number, qw: number, dx: number, dy: number, dz: number, layerMask: number): number;
-    /** Optional for older binaries: everything overlapping a turned box, written as an overlap is. */
     _physics3d_overlapTurnedBox?(px: number, py: number, pz: number, hx: number, hy: number, hz: number,
                                  qx: number, qy: number, qz: number, qw: number, layerMask: number): number;
     _physics3d_capsuleCast?(px: number, py: number, pz: number, radius: number, halfHeight: number,
@@ -198,7 +195,7 @@ export interface Physics3DWasmModule {
 export type Physics3DModuleFactory =
     (options?: { wasmBinary?: ArrayBuffer }) => Promise<Physics3DWasmModule>;
 
-/** One readback record: entity, position, rotation. */
+/** Floats per readback record: entity, position, rotation. */
 export const PHYSICS3D_TRANSFORM_STRIDE = 8;
 
 const REQUIRED_EXPORTS = [
@@ -215,7 +212,7 @@ const REQUIRED_EXPORTS = [
     '_physics3d_addSwingTwistJoint', '_physics3d_addSixDOFJoint', '_physics3d_setAdvancedJointMotor',
 ] as const;
 
-/** Throws naming what is missing, rather than letting the first frame do it. */
+/** Throws naming the missing exports. */
 export function assertPhysics3DContract(module: unknown): void {
     const bag = module as Record<string, unknown>;
     const missing = REQUIRED_EXPORTS.filter((name) => typeof bag?.[name] !== 'function');
@@ -225,7 +222,7 @@ export function assertPhysics3DContract(module: unknown): void {
     }
 }
 
-/** Load the module from `url`, or adopt a factory a host already resolved. */
+/** Loads from `url`, or adopts a factory the host already resolved. */
 export async function loadPhysics3DModule(
     url: string, factory?: Physics3DModuleFactory,
 ): Promise<Physics3DWasmModule> {
@@ -240,7 +237,6 @@ export async function loadPhysics3DModule(
 // Events
 // =============================================================================
 
-/** Two bodies met, and where. */
 export interface Contact3DEvent {
     entityA: Entity;
     entityB: Entity;
@@ -250,24 +246,15 @@ export interface Contact3DEvent {
     pointX: number;
     pointY: number;
     pointZ: number;
-    /**
-     * How fast A was closing on B where they met, along the normal, in world units a second, read before the solver
-     * answered: a ball dropped on a floor from a metre lands at about 4.4 m/s. Undefined from a binary too old to say.
-     */
+    /** Closing speed along the normal before the solver responds, world units/second. Undefined from older binaries. */
     speed?: number;
-    /**
-     * The mass they met with, in kilograms: 1 / (1/a + 1/b), where a body that does not move counts as having no
-     * inverse mass, so a stone landing on a floor meets it with the stone's own. Infinity where neither moves of itself.
-     */
+    /** Effective mass 1 / (1/a + 1/b) in kg, a non-dynamic body having zero inverse mass. Infinity if neither is dynamic. */
     mass?: number;
-    /**
-     * How hard: `speed` times `mass`, in kilograms by world units a second, the push it takes to stop the two coming
-     * together. A 1 kg stone landing at 10 m/s in a scene of 100 units to the metre is 1000.
-     */
+    /** `speed` times `mass`, kg*units/s. */
     impulse?: number;
 }
 
-/** A character ran into something it was not already touching, as a contact between bodies would say it. */
+/** A character ran into something it was not already touching. */
 export interface CharacterHit3DEvent {
     character: Entity;
     other: Entity;
@@ -278,15 +265,14 @@ export interface CharacterHit3DEvent {
     normalX: number;
     normalY: number;
     normalZ: number;
-    /** How fast it closed on what it met, world units a second. */
+    /** World units/second. */
     speed: number;
-    /** The mass they met with, kilograms: the character's own against something that does not move. */
+    /** Effective mass in kg, as for {@link Contact3DEvent.mass}. */
     mass: number;
-    /** `speed` times `mass`, as a contact's: what a Breakable it ran into is struck with. */
+    /** `speed` times `mass`; what a Breakable it hits is struck with. */
     impulse: number;
 }
 
-/** A joint gave way: which, and what it was holding when it did. */
 export interface JointBreak3DEvent {
     entity: Entity;
     /** Newtons. */
@@ -295,7 +281,7 @@ export interface JointBreak3DEvent {
     torque: number;
 }
 
-/** A sensor was entered or left. The SENSOR is always named first. */
+/** The sensor is always named first. */
 export interface Sensor3DEvent {
     sensorEntity: Entity;
     visitorEntity: Entity;
@@ -303,21 +289,18 @@ export interface Sensor3DEvent {
 
 export interface Physics3DEventsData {
     contactEnters: Contact3DEvent[];
-    /** Ends carry only the pair: at that moment the bodies are locked and one may
-     *  already be gone, so there is no geometry left to report. */
+    /** Only the pair: the bodies are locked then and one may already be gone. */
     contactExits: Array<{ entityA: Entity; entityB: Entity }>;
     sensorEnters: Sensor3DEvent[];
     sensorExits: Sensor3DEvent[];
-    /** What characters ran into this step; empty from a binary too old to say. */
+    /** Empty from older binaries. */
     characterHits?: CharacterHit3DEvent[];
-    /** Joints that gave way this step. */
     jointBreaks?: JointBreak3DEvent[];
 }
 
 /**
- * This step's 3D collision and trigger events. Drained per fixed step, so a
- * system reading it must run inside one — a read from `Update` sees whatever the
- * last step left.
+ * This step's 3D collision and trigger events. Drained per fixed step, so read it from a fixed-step
+ * system; `Update` sees whatever the last step left.
  *
  * @experimental
  */
@@ -328,10 +311,7 @@ export const Physics3DEvents = defineResource<Physics3DEventsData>({
     sensorExits: [],
 }, 'Physics3DEvents');
 
-/**
- * Refill `events` from the module's four buffers. A contact point is made in the world's own
- * units, so `pixelsPerUnit` brings it into the space `Transform` and the queries speak.
- */
+/** `pixelsPerUnit` converts the module's metres into world units. */
 export function drainPhysics3DEvents(module: Physics3DWasmModule,
                                      events: Physics3DEventsData,
                                      pixelsPerUnit = 1): void {
@@ -353,7 +333,7 @@ export function drainPhysics3DEvents(module: Physics3DWasmModule,
         }));
     if (module._physics3d_contactEnterSpeeds && module._physics3d_contactEnterSpeedsBytes) {
         const speeds = read(module._physics3d_contactEnterSpeeds(), module._physics3d_contactEnterSpeedsBytes(), 1, (o) => f32[o]!);
-        // One for each contact, in its order; a count that does not match is a binary that writes something else.
+        // A mismatched count means a binary that writes something else.
         if (speeds.length === events.contactEnters.length) events.contactEnters.forEach((c, i) => { c.speed = speeds[i]! * pixelsPerUnit; });
     }
     if (module._physics3d_contactEnterMasses && module._physics3d_contactEnterMassesBytes) {
@@ -361,7 +341,6 @@ export function drainPhysics3DEvents(module: Physics3DWasmModule,
         if (masses.length === events.contactEnters.length) {
             events.contactEnters.forEach((c, i) => {
                 c.mass = masses[i]!;
-                // Nothing pushes at no speed, however heavy: an unmoving pair is no blow.
                 if (c.speed !== undefined) c.impulse = c.speed > 0 ? c.speed * c.mass : 0;
             });
         }

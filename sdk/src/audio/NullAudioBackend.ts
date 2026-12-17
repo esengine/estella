@@ -2,10 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    NullAudioBackend.ts
- * @brief   A silent PlatformAudioBackend for hosts with no audio device — the
- *          headless Node server, muted embeds, tests. Every call succeeds and
- *          does nothing, so gameplay code that plays sounds runs unchanged on
- *          an authoritative server.
+ * @brief   A silent PlatformAudioBackend for hosts with no audio device (headless server, muted embeds, tests).
  */
 import type { AudioMixer } from './AudioMixer';
 import type {
@@ -28,8 +25,7 @@ class NullAudioHandle implements AudioHandle {
 }
 
 export class NullAudioBackend implements PlatformAudioBackend {
-    // Nothing is decoded here, so asking a caller to fetch bytes for it would be
-    // pure waste — a clip reaches this backend as a source it never opens.
+    // Nothing is decoded, so callers should not fetch bytes.
     readonly delivery = 'url' as const;
     readonly name = 'null';
     readonly mixer: AudioMixer | null = null;

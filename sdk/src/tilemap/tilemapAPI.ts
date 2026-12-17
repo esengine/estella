@@ -13,14 +13,11 @@ function isTileExtent(value: number): boolean {
     return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 }
 
-// The binding declarations supply the signatures on both hosts. Some older tilemap
-// cores only expose the original layer API and use a full chunk export for collision.
+// Some older cores expose only the original layer API and export full chunks for collision.
 type LayerCalls = Pick<EngineApi, Exclude<Extract<keyof EngineApi, `tilemap_${string}`>, `${string}InWorld`>>;
 type TilemapModule = LayerCalls & Required<Pick<EngineApi, 'HEAPU8' | '_malloc' | '_free'>>;
 
-/** Guarded view of the core: after a wasm abort a call throws instead of reaching
- *  a dead module. A native host's bindings pass through the same channel and
- *  simply never abort. */
+// After a wasm abort a call throws instead of reaching a dead module.
 class TilemapBridge extends WasmBridge<NonNullable<EngineApi>> {
     protected readonly label = 'tilemap';
 }
@@ -85,17 +82,12 @@ export function shutdownTilemapAPI(owner?: object): void {
 }
 
 /**
- * u32s per slot in the `tilemap_setTilesets` buffer, in the order
+ * u32s per slot in the `tilemap_setTilesets` buffer:
  * [firstId | tileCount << 16 | useLayerAtlas << 31, textureHandle, columns, margin, spacing, extrude].
- * A zero count keeps the original range inference. Two files unpack
- * it and no generator spans them, so the number is named on both sides —
- * `TilemapBindings.cpp` is the other half.
+ * A zero count means the native side infers the range. Must match `TilemapBindings.cpp`.
  */
 export const TILESET_SLOT_STRIDE = 6;
 
-/**
- * Tile editing, serialization and collision reads over the same bound layer store.
- */
 function tilemapAPI(moduleOf: () => TilemapModule | null) {
   return {
     initLayer(entity: number, width: number, height: number,
@@ -141,9 +133,8 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
     },
 
     /**
-     * Replace the layer's multi-tileset table. Empty array reverts to single-tileset.
-     * Hold an `assets.acquireTexture(ref, true, 'imported')` receipt for each file atlas the layer uses.
-     * TILESET_SLOT_STRIDE and the field order below match the native `tilemap_setTilesets` table.
+     * Replace the layer's multi-tileset table; an empty array reverts to single-tileset.
+     * Hold an `assets.acquireTexture(ref, true, 'imported')` receipt for each file atlas used.
      */
     setTilesets(entity: number, slots: {
         firstId: number; textureHandle: number; columns: number;
@@ -154,8 +145,7 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
         const m = moduleOf();
         const upload = m?.tilemap_setTilesets;
         if (!m || !upload) return;
-        // A slot beyond the tile word cannot be referenced. Do not send it to
-        // the native table, where narrower integer storage could wrap its base.
+        // A slot past the id mask is unreachable, and narrower native storage could wrap its base.
         const encodable = slots.filter(({ firstId }) => Number.isInteger(firstId) && firstId > 0 && firstId <= TILE_ID_MASK);
         const STRIDE = TILESET_SLOT_STRIDE;
         const packed = new Uint32Array(encodable.length * STRIDE);
@@ -276,10 +266,7 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
         });
     },
 
-    /**
-     * Takes one chunk (16 by 16 tiles, in chunk coordinates) out of a layer, tiles and drawn mesh both. A world that is streamed in as it is walked
-     * calls this for the chunks it has left behind, so the layer holds the ones near and not every one it ever held.
-     */
+    /** Remove one chunk (chunk coordinates), tiles and mesh both; streamed worlds drop chunks they left. */
     removeChunk(entity: number, chunkX: number, chunkY: number): void {
         if (!isTileCoordinate(chunkX) || !isTileCoordinate(chunkY)) return;
         moduleOf()?.tilemap_removeChunk?.(entity, chunkX, chunkY);
@@ -289,8 +276,7 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
         moduleOf()?.tilemap_setGridType?.(entity, type);
     },
 
-    /** Hexagonal-grid layout inputs (Tiled hexsidelength/staggeraxis/staggerindex);
-     *  only read when the layer's grid type is Hexagonal (3). */
+    /** Tiled hexsidelength / staggeraxis / staggerindex; read only for the hexagonal grid type. */
     setHexParams(entity: number, sideLength: number, staggerAxisX: boolean, staggerIndexEven: boolean): void {
         moduleOf()?.tilemap_setHexParams?.(entity, sideLength, staggerAxisX ? 1 : 0, staggerIndexEven ? 1 : 0);
     },
@@ -363,8 +349,7 @@ function tilemapAPI(moduleOf: () => TilemapModule | null) {
 export type TilemapToolkit = ReturnType<typeof tilemapAPI>;
 
 /**
- * The host/tooling seam: the editor's tile tools and tests reach the core that
- * {@link initTilemapAPI} bound, where no App is in scope. Game code reads
+ * The host toolkit for editor tools and tests, where no App is in scope. Game code reads
  * `Res(Tilemaps)`, which is its own app's.
  */
 export const TilemapAPI: TilemapToolkit = tilemapAPI(() => module_);
@@ -388,8 +373,7 @@ export function tilemapsForWorld(world: World): TilemapToolkit {
 }
 
 /**
- * The canonical game-code accessor: `Res(Tilemaps)`, same shape as every other
- * subsystem resource. The tilemap plugin inserts its app's own toolkit; the
- * default is the host seam above, for a world with no tilemap plugin built.
+ * Game-code accessor. The tilemap plugin inserts its app's own toolkit; the default is
+ * the host toolkit, for a world without the plugin.
  */
 export const Tilemaps = defineResource<TilemapToolkit>(TilemapAPI, 'Tilemaps');

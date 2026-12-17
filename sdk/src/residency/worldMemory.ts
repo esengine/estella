@@ -2,18 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    worldMemory.ts
- * @brief   What a streamed world remembers of a cell once it has gone: the state of what asked to be remembered, and what was
- *          destroyed.
+ * @brief   What a streamed world remembers of unloaded cells: remembered entities' state, and what was destroyed.
  *
- * @details A cell that unloads loses its runtime state and comes back as authored. An entity carrying `RememberState` does
- *          not: as it is taken out with its cell, its game components (and its Transform) are written down under the id it was
- *          authored with, and when the cell is next brought in its document is changed before anything spawns, so it arrives as
- *          it was left, not as it was authored, and never for a frame as authored. One destroyed while its cell is in (a chest
- *          looted, a boss killed, an ore mined) is written down as gone, and its cell never brings it back.
- *
- *          Only game components are kept, the ones a project defines: the engine's own hold asset handles and runtime state a
- *          cell rebuilds on its own. Entity fields are written as authored ids, the form a document holds. `toJSON` and `read`
- *          carry the memory through a save.
+ * A remembered entity's state is patched into the cell document before anything spawns, so it never appears as
+ * authored for a frame. Only project-defined components are kept; built-ins hold asset handles and runtime state
+ * the cell rebuilds itself. Entity fields are stored as authored ids.
  */
 
 import type { App } from '../app/app';
@@ -32,13 +25,13 @@ import { WorldStreaming } from './WorldStreamer';
 
 /** The fields of the `RememberState` component. @experimental */
 export interface RememberStateData {
-    /** Whether where it stood is kept too, so something moved or carried is found where it was left. */
+    /** Also keep the Transform, so something moved is found where it was left. */
     keepTransform: boolean;
 }
 
 /**
- * Asks a streamed world to remember this entity across its cell unloading: its game components (and, unless told not to, its
- * Transform) come back as they were left, and if it is destroyed it stays destroyed.
+ * Its game components (and Transform) survive its cell unloading, and if destroyed while the cell is in (a chest
+ * looted, a boss killed) it stays destroyed.
  *
  * @experimental
  */
@@ -47,21 +40,20 @@ export const RememberState: ComponentDef<RememberStateData> = defineComponent<Re
     { fields: { keepTransform: { tooltip: 'Keep where it stood as well, so something moved is found where it was left.' } } },
 );
 
-/** One remembered entity: what it was left as, or that it is gone. */
 interface Remembered {
     gone?: true;
     components?: SceneComponentData[];
     removedComponents?: string[];
 }
 
-// String keys retain older or unknown entries verbatim for the next save.
+// String keys keep unknown entries verbatim for the next save.
 type RememberedCells = Map<string | null, Map<number | string, Remembered>>;
 
-// A single script component needs only its name. Allocate a list for multiple names.
+// One name as a string, several as an array, to avoid allocating in the common case.
 type LoadedComponents = { lifetime: symbol; rows: Map<Entity, string | string[]> };
 const loadedComponents = new WeakMap<WorldMemory, LoadedComponents>();
 
-/** @internal Capture the components that actually loaded, one staged entity at a time. */
+/** @internal Records which script components each staged entity actually loaded with. */
 export function captureWorldMemoryComponents(app: App, scene: string | undefined): ((entity: Entity) => void) | undefined {
     if (!scene || !app.hasResource(WorldMemoryRes) || !app.hasResource(WorldStreaming)) return;
     const memory = app.getResource(WorldMemoryRes);
@@ -85,16 +77,16 @@ export function captureWorldMemoryComponents(app: App, scene: string | undefined
     };
 }
 
-/** A world's memory as a save holds it. @experimental */
+/** The save format. @experimental */
 export interface WorldMemoryData {
     version: 1;
-    /** The persistent scene the memory is of: a save of another world is not applied to this one. */
+    /** The persistent scene; a save of another world is not applied. */
     world: string;
-    /** `cell:id` (the cell's name and the id the entity was authored with) to what is remembered of it. */
+    /** Keyed `cell:authoredId`. */
     entries: Record<string, Remembered>;
 }
 
-/** What a streamed world remembers of its cells. @experimental */
+/** `toJSON` and `read` carry the memory through a save. @experimental */
 export class WorldMemory {
     private readonly saved_ = new Map<string, RememberedCells>();
     /** Authored row ids are local to the current world. */
@@ -116,24 +108,22 @@ export class WorldMemory {
         return entries;
     }
 
-    /** How many entities are remembered, gone ones included. */
+    /** Includes gone entities. */
     get size(): number {
         let count = 0;
         for (const rows of this.entries_().values()) count += rows.size;
         return count;
     }
 
-    /** Whether the entity authored as `id` in `cell` was destroyed and stays so. */
     isGone(cell: string, id: number): boolean {
         return this.entries_().get(cell)?.get(id)?.gone === true;
     }
 
-    /** Forget everything: a new game. */
+    /** For a new game. */
     clear(): void {
         this.saved_.clear();
     }
 
-    /** The memory as a save holds it. */
     toJSON(): WorldMemoryData {
         const entries: WorldMemoryData['entries'] = Object.create(null);
         for (const [cell, rows] of this.entries_()) {
@@ -142,7 +132,7 @@ export class WorldMemory {
         return { version: 1, world: this.world_, entries: cloneJsonValue(entries) };
     }
 
-    /** Take a save's memory in place of this one. Cells already in keep what they are; the next one brought in reads it. */
+    /** Replaces this world's memory. Resident cells are unaffected; cells loaded later read it. */
     read(data: WorldMemoryData): void {
         if (data?.version !== 1) throw new Error('WorldMemory: not a world memory this version reads');
         const cells: RememberedCells = new Map();
@@ -160,8 +150,8 @@ export class WorldMemory {
     }
 
     /**
-     * A cell's document, as it should be brought in: what was destroyed taken out, with everything under it, and what was
-     * remembered set back to how it was left. Any other scene is handed back as it is.
+     * Removes destroyed entities (with their subtrees) from a cell document and restores remembered state. Other
+     * scenes pass through unchanged.
      */
     adapt(sceneName: string, data: SceneData): SceneData {
         const manifest = this.manifest_();
@@ -177,7 +167,7 @@ export class WorldMemory {
         if (doomed) {
             // Validate before a deletion can hide an ambiguous authored hierarchy.
             requireUnambiguousSceneHierarchy(data);
-            // The runtime attaches by parent. Older files can have stale children lists.
+            // Walk by parent, as the runtime attaches; children lists can be stale.
             const byParent = new Map<number, number[]>();
             for (const { id, parent } of entities) {
                 if (parent == null) continue;
@@ -221,7 +211,7 @@ export class WorldMemory {
         return { ...data, entities: kept };
     }
 
-    /** Told of every entity the world destroys: a remembered one is written down as left, or as gone. */
+    /** Called for every despawn; records a remembered entity's state, or that it is gone. */
     despawned(entity: Entity): void {
         const world = this.app_.world;
         const loaded = loadedComponents.get(this);
@@ -238,7 +228,7 @@ export class WorldMemory {
         const status = manager?.getSceneStatus(cell) ?? null;
         let rows = entries.get(cell);
         if (!rows) entries.set(cell, rows = new Map());
-        // Destroyed while its cell is in: gone for good. Taken out with its cell: remembered as it is now.
+        // Destroyed while its cell is in: gone for good. Unloaded with its cell: remembered as it is.
         if (status !== null && status !== 'unloading') {
             rows.set(id, { gone: true });
             return;
@@ -261,7 +251,7 @@ export class WorldMemory {
         rows.set(id, removed.size ? { components, removedComponents: [...removed] } : { components });
     }
 
-    /** The cell an entity was brought in with: the one of the cells holding its id whose scene owns it. */
+    /** Of the cells holding this authored id, the one whose scene owns the entity. */
     private cellOf_(entity: Entity, id: number): string | null {
         const cells = this.cellsOf_.get(id);
         if (cells === undefined) return null;
@@ -275,7 +265,6 @@ export class WorldMemory {
         return null;
     }
 
-    /** What is kept of an entity: its game components, its Transform if asked, entity fields as authored ids. */
     private snapshot_(entity: Entity, cell: string, manifest: WorldManifest): SceneComponentData[] {
         const world = this.app_.world;
         const keepTransform = (world.get(entity, RememberState) as RememberStateData).keepTransform !== false;
@@ -312,5 +301,5 @@ export class WorldMemory {
     }
 }
 
-/** The streamed world's memory. @experimental */
+/** @experimental */
 export const WorldMemoryRes = defineResource<WorldMemory>(null!, 'WorldMemory');

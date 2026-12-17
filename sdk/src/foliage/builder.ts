@@ -4,16 +4,9 @@
  * @file    builder.ts
  * @brief   Where plants stand, and the geometry of a patch of them.
  *
- * @details A field of grass is tens of thousands of blades and a forest is thousands of trees, which no engine draws one entity at a time. The
- *          ground is cut into cells and every cell is ONE mesh with all its plants in it, so a field is a few hundred draws that
- *          culling can drop whole. Each cell is built at the detail its distance deserves — fewer, broader blades; a tree
- *          reduced to a few rings or two crossed cards — and the engine's own level-of-detail picks among them.
- *
- *          What the wind needs is painted into the vertices, because a plant is not a thing the vertex stage can see once it is
- *          merged: the colour's red is how far up the plant the vertex is (the tip moves and the root does not), green is a
- *          phase of the plant's own so a meadow does not sway as one, and blue is how much light reaches it (the base of a
- *          clump is darker). The Foliage material reads them; a mesh drawn without it shows them as colour, so a field with
- *          no material is painted in its own colours instead.
+ * The ground is cut into cells and each cell is one mesh at the detail its distance deserves. A merged plant is invisible
+ * to the vertex stage, so the wind's data is painted into vertex colour: red is height up the plant, green the plant's own
+ * phase, blue how much light reaches it. A field with no material is painted in real colours instead.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { composeTRS } from '../math/mat4';
@@ -173,7 +166,6 @@ function pack(b: Builder): MeshData {
     return mesh;
 }
 
-/** How blades are drawn. */
 export interface BladeParams {
     height: number;
     width: number;
@@ -279,23 +271,21 @@ function ownColours(mesh: MeshData): ((v: number, out: number[]) => void) | null
     return null;
 }
 
-/**
- * Copies of a mesh, one per plant, as one mesh: placed, turned about the vertical and scaled, with the wind's weights painted by how
- * high each vertex stands on its own copy (a tree's trunk hardly moves, its crown does). With `seats` the mesh has a second uv: for a
- * vertex of a plant's head (the last tenth of its height) where it sits from the plant's own axis, across the ground, and zero below
- * it. It is the pivot a shader turns the head about (the Foliage shader's u_faceEye), as a pivot painted into a uv is elsewhere.
- */
 /** The share of a plant's height where its top begins to tip, and where it is tipped whole. */
 const TIP_FROM = 0.9, TIP_WHOLE = 0.95;
 
+/**
+ * Copies of a mesh, one per plant, as one mesh, with the wind's weights painted by each vertex's height on its own copy.
+ * With `seats` the second uv holds, for a vertex of the plant's head (its last tenth), its offset across the ground from
+ * the plant's axis, and zero below: the pivot the Foliage shader's u_faceEye turns the head about.
+ */
 export function buildInstancedMesh(source: MeshData, plants: readonly Plant[], paint?: BladeParams['paint'], band?: number, seats = false): MeshData {
     const b = newBuilder(bandAlpha(band));
     if (seats) b.seat = [];
     const readPosition = reader(source, MeshChannel.Position, 3);
     const readNormal = reader(source, MeshChannel.Normal, 3);
     const readUv = reader(source, MeshChannel.TexCoord0, 2);
-    // A field with no material is painted, and a mesh that has colours of its own is painted in those: a grey rock or a dark spruce
-    // came out the stock green of grass from root to tip, whatever its model said. One with no colours, or all white, has none to keep.
+    // A painted field keeps a mesh's own vertex colours, so a grey rock does not come out grass green.
     const readOwn = paint ? ownColours(source) : null;
     const minY = source.aabbMin[1], span = Math.max(1e-6, source.aabbMax[1] - source.aabbMin[1]);
     const p3 = [0, 0, 0], n3 = [0, 1, 0], uv2 = [0, 0], own = [1, 1, 1];
@@ -384,7 +374,7 @@ export function buildPlacedMesh(source: MeshData, plants: readonly Plant[]): Mes
     // format guarantees. This is the hot loop of growing a cell (a cell of grass is a hundred thousand vertices), so no DataView, no calls in it.
     const words = stride >> 2, p = posAt >> 2, nr = normalAt >> 2, tg = tangentAt >> 2;
     const f32 = new Float32Array(vertices.buffer), raw = new Uint32Array(vertices.buffer);
-    // The source once, as aligned words: read as floats for the channels that move, copied whole for the rest.
+    // Copy the source so its words are aligned.
     const own = new Uint8Array(count * stride);
     own.set(source.vertices.subarray(0, count * stride));
     const base = new Float32Array(own.buffer), rawBase = new Uint32Array(own.buffer);
@@ -394,7 +384,6 @@ export function buildPlacedMesh(source: MeshData, plants: readonly Plant[]): Mes
         // A plant on a slope that leans with it (a stone), turned after its yaw about the vertical; most stand upright, and skip it.
         const lean = plant.up ? leanTo(plant.up) : null;
         const first = n * count * words;
-        // Every channel copied as it is; the three that move are then rewritten.
         raw.set(rawBase, first);
         for (let v = 0, o = first; v < count; v++, o += words) {
             if (posAt >= 0) {

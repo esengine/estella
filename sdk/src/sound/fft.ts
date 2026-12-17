@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  fft.ts — the fast Fourier transform a sound's rooms and its picture are worked out with.
+ * @file  fft.ts — the fast Fourier transform used for convolution reverb and spectrum pictures.
  */
-/** In place: the transform of @p re + i @p im, their length a power of two. */
+/** In place; the length is a power of two. */
 export function fft(re: Float64Array, im: Float64Array): void {
     const n = re.length;
     for (let i = 1, j = 0; i < n; i++) {
@@ -22,7 +22,7 @@ export function fft(re: Float64Array, im: Float64Array): void {
     for (let size = 2; size <= n; size <<= 1) {
         const angle = (-2 * Math.PI) / size;
         const wr = Math.cos(angle), wi = Math.sin(angle), half = size >> 1;
-        // Plain locals throughout: this loop is all the time a long convolution takes.
+        // Plain locals: this loop is nearly all of a long convolution's time.
         for (let start = 0; start < n; start += size) {
             let cr = 1, ci = 0;
             for (let k = 0; k < half; k++) {

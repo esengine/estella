@@ -4,35 +4,25 @@
  * @file    tileGeometry.ts
  * @brief   Orientation-aware tile-cell geometry mirroring the native TileGrid.
  *
- * The renderer draws each tile as a layer-local axis-aligned tileWidth×tileHeight quad;
- * only its CENTER moves per orientation (orthogonal / isometric / staggered /
- * hexagonal). {@link tileCellCenter} reproduces that center (layer-local, y-up —
- * the caller applies the layer's world Z rotation and origin), so the editor brush ghost lands
- * exactly where the runtime will draw the tile.
- *
- * The CELL itself is a rect (orthogonal), a diamond (isometric / staggered), or a
- * hexagon (hexagonal). {@link tileCellOutline} returns that polygon as offsets
- * around the center — the same shape for every cell — so the editor grid overlay
- * and shaped ghost draw the true cell boundary. One geometry seam drives both.
+ * The renderer draws every tile as an axis-aligned quad; only its center moves per
+ * orientation, so the editor ghost and grid overlay use these to land where the runtime draws.
  */
 
-// Grid orientation, single-sourced from the C++ ES_ENUM via the generated module:
-// the number a cell placement switches on is the number the engine's grid uses.
 export { TilemapOrientation, TilemapStaggerAxis, TilemapStaggerIndex } from '../wasm/wasm.generated';
 import { TilemapOrientation } from '../wasm/wasm.generated';
 import type { Quat, Vec3 } from '../types';
 
-/** The layout inputs a cell placement needs — a subset of the TilemapLayer component. */
+/** The layout inputs a cell placement needs, a subset of TilemapLayer. */
 export interface TileGridParams {
     /** 0 orthogonal · 1 isometric · 2 staggered · 3 hexagonal. */
     orientation: number;
     tileWidth: number;
     tileHeight: number;
-    /** Hex edge along the stagger axis, bounded by that tile dimension (0 → tileHeight/2). */
+    /** Hex edge along the stagger axis, capped by that tile dimension (0 → tileHeight/2). */
     hexSideLength?: number;
-    /** staggerAxis === X: columns stagger (else rows). Staggered + hex. */
+    /** Columns stagger instead of rows. Staggered + hex. */
     staggerAxisX?: boolean;
-    /** staggerIndex === Even carries the half-cell shift (else odd). Staggered + hex. */
+    /** Even (not odd) rows or columns carry the half-cell shift. Staggered + hex. */
     staggerIndexEven?: boolean;
 }
 
@@ -66,7 +56,6 @@ export function tileWorldToLocal(x: number, y: number, originX: number, originY:
 /** Layout without cell dimensions, for consumers that already receive tile width/height. */
 export type TileGridLayout = Omit<TileGridParams, 'tileWidth' | 'tileHeight'>;
 
-/** The effective hex side length: the authored value, or the regular-hex fallback (th/2). */
 function hexSide(p: TileGridParams): number {
     const side = p.hexSideLength && p.hexSideLength > 0 ? p.hexSideLength : p.tileHeight * 0.5;
     return Math.min(side, p.staggerAxisX ? p.tileWidth : p.tileHeight);
@@ -100,10 +89,8 @@ export function tileCellCenter(p: TileGridParams, tx: number, ty: number): Vec2L
 }
 
 /**
- * The cell outline as offsets around its center (y-up, world units) — the same polygon
- * for every cell of a given layout. Rect (orthogonal), diamond inscribed in the tile box
- * (isometric / staggered), or a Tiled hexagon whose flat edges (length = side) run along
- * the stagger axis (hexagonal). Draw it translated to each {@link tileCellCenter}.
+ * The cell outline as offsets around its center (y-up), the same for every cell: a rect,
+ * a diamond (isometric / staggered), or a Tiled hexagon with flat edges along the stagger axis.
  */
 export function tileCellOutline(p: TileGridParams): Vec2Like[] {
     const hw = p.tileWidth * 0.5;
@@ -111,19 +98,16 @@ export function tileCellOutline(p: TileGridParams): Vec2Like[] {
     switch (p.orientation) {
         case TilemapOrientation.Isometric:
         case TilemapOrientation.Staggered:
-            // Diamond: top, right, bottom, left.
             return [{ x: 0, y: hh }, { x: hw, y: 0 }, { x: 0, y: -hh }, { x: -hw, y: 0 }];
         case TilemapOrientation.Hexagonal: {
             const s = hexSide(p);
             const hs = s * 0.5;
             if (p.staggerAxisX) {
-                // Flat-top hex: horizontal flat edges (length s) top and bottom, points left/right.
                 return [
                     { x: -hs, y: hh }, { x: hs, y: hh }, { x: hw, y: 0 },
                     { x: hs, y: -hh }, { x: -hs, y: -hh }, { x: -hw, y: 0 },
                 ];
             }
-            // Pointy-top hex: vertical flat edges (length s) left and right, points top/bottom.
             return [
                 { x: 0, y: hh }, { x: hw, y: hs }, { x: hw, y: -hs },
                 { x: 0, y: -hh }, { x: -hw, y: -hs }, { x: -hw, y: hs },
@@ -134,17 +118,14 @@ export function tileCellOutline(p: TileGridParams): Vec2Like[] {
     }
 }
 
-/** True when the layout is anything other than a plain orthogonal square grid. */
 export function isNonOrthogonal(orientation: number): boolean {
     return orientation !== TilemapOrientation.Orthogonal && orientation !== undefined;
 }
 
-/** True for the layouts that read the stagger axis/index (staggered + hexagonal). */
 export function usesStagger(orientation: number): boolean {
     return orientation === TilemapOrientation.Staggered || orientation === TilemapOrientation.Hexagonal;
 }
 
-/** True for the hexagonal layout (the only one that reads the hex side length). */
 export function isHexOrientation(orientation: number): boolean {
     return orientation === TilemapOrientation.Hexagonal;
 }

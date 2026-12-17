@@ -33,11 +33,8 @@ interface DuckState {
 }
 
 /**
- * The buses every mixer starts with, their parent, and what each rests at.
- *
- * Declared because a second reader needs it: an editor showing a project's
- * overrides has to know what an override is a change FROM, and a copy of these
- * numbers there would be a second author for a runtime fact.
+ * The buses every mixer starts with, their parent and resting volume. The editor reads it to show what a
+ * project's override changes from, instead of keeping a copy of these numbers.
  */
 export const BUILTIN_AUDIO_BUSES = [
     { name: 'master', parent: null, volume: 1.0 },
@@ -47,7 +44,7 @@ export const BUILTIN_AUDIO_BUSES = [
     { name: 'voice', parent: 'master', volume: 1.0 },
 ] as const satisfies ReadonlyArray<{ name: string; parent: string | null; volume: number }>;
 
-/** A built-in bus's resting volume, or null when `name` is not one of them. */
+/** Null when `name` is not a built-in bus. */
 export function builtinBusVolume(name: string): number | null {
     return BUILTIN_AUDIO_BUSES.find((b) => b.name === name)?.volume ?? null;
 }
@@ -118,9 +115,8 @@ export class AudioMixer {
         if (!targetBus) return false;
         const existing = this.ducks_.get(target);
         if (existing) {
-            // The tap is trigger.node → analyser (INCOMING to the analyser), so
-            // disconnect it from the trigger; analyser.disconnect() drops the
-            // analyser's outputs (none) and leaks the tap on every re-apply.
+            // Disconnect the tap from the trigger side: analyser.disconnect() drops only the
+            // analyser's outputs (none) and would leak the tap on every re-apply.
             this.buses_.get(existing.rule.trigger)?.node.disconnect(existing.analyser);
             this.ducks_.delete(target);
             targetBus.duckTo(1, existing.rule.release ?? 0.4);
@@ -128,8 +124,7 @@ export class AudioMixer {
         if (!rule) return true;
         const trigger = this.buses_.get(rule.trigger);
         if (!trigger) return false;
-        // Sink-only tap on the trigger's OUTPUT (post-volume), so a muted
-        // trigger bus stops ducking.
+        // Tap the trigger's output (post-volume), so a muted trigger bus stops ducking.
         const analyser = this.context_.createAnalyser();
         analyser.fftSize = 256;
         trigger.node.connect(analyser);
@@ -147,8 +142,7 @@ export class AudioMixer {
         for (const [target, d] of this.ducks_) {
             const targetBus = this.buses_.get(target);
             if (!targetBus) continue;
-            // lib.dom narrowed getByteTimeDomainData to Uint8Array<ArrayBuffer> in
-            // TS 5.7; ours is a plain Uint8Array (ArrayBufferLike) — safe to cast.
+            // lib.dom types this as Uint8Array<ArrayBuffer>; ours is backed by an ArrayBuffer, so the cast is safe.
             d.analyser.getByteTimeDomainData(d.data as Uint8Array<ArrayBuffer>);
             let sum = 0;
             for (let i = 0; i < d.data.length; i++) {

@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Physics3DSystem.ts
- * @brief   Keeps the 3D world and the ECS saying the same thing.
- * @details Each fixed step: entities that gained a RigidBody3D get a body, ones
- *          that lost it give theirs back, the world advances, and what moved is
- *          written to its Transform.
+ * @brief   Fixed-step sync between the 3D world and the ECS: bodies, characters, joints, readback.
  *
- *          Positions cross in METRES and land in world units, the same
- *          pixels-per-unit contract the 2D world uses: a solver tuned for metres
- *          behaves nothing like itself when a character is 180 units tall.
+ * Positions cross to the solver in metres (world units / pixelsPerUnit): a solver tuned for metres
+ * misbehaves when a character is 180 units tall.
  */
 import { gravityAt } from './gravityField';
 import type { App } from '../app/app';
@@ -35,12 +31,10 @@ import type { Physics3DWasmModule, Physics3DEventsData } from './Physics3DModule
 import { PHYSICS3D_TRANSFORM_STRIDE, drainPhysics3DEvents } from './Physics3DModule';
 import type { CollisionGeometry, CollisionPiece } from '../runtime/collisionGeometry';
 
-/** Body kinds, in the order the module reads them. */
 const MOTION = { Static: 0, Kinematic: 1, Dynamic: 2 } as const;
 
 export interface Physics3DConfig {
-    /** Layer i collides with layer j when bit j of `layerMasks[i]` is set AND bit
-     *  i of `layerMasks[j]` is. Absent leaves every layer colliding with all. */
+    /** Layers i and j collide when bit j of `layerMasks[i]` and bit i of `layerMasks[j]` are both set. Absent: all collide. */
     layerMasks?: number[];
     gravity: { x: number; y: number; z: number };
     fixedTimestep: number;
@@ -51,7 +45,6 @@ export interface Physics3DConfig {
     velocityIterations: number;
     /** 0 keeps the backend's own (Jolt 2 / PhysX 6). */
     positionIterations: number;
-    /** Resting bodies stop being simulated until something touches them. */
     enableSleep: boolean;
     /** Slower impacts than this (m/s) do not bounce; 0 keeps the backend's own (Jolt 1 / PhysX 2). */
     bounceThreshold: number;
@@ -69,24 +62,16 @@ export const DEFAULT_PHYSICS3D_CONFIG: Physics3DConfig = {
     bounceThreshold: 0,
 };
 
-/** Which body an entity owns, so a removed component takes its body with it. */
 type BodyMap = Map<Entity, number>;
 const authoredPoses = new WeakMap<BodyMap, Map<Entity, number[]>>();
 
-/** The body each piece of collision geometry was built as, by its key, and the piece it was built from. */
+/** Collision-geometry pieces by key, with the body each was built as. */
 export type PieceMap = Map<string, { piece: CollisionPiece; id: number }>;
 
-/** Ground states, as CharacterVirtual reports them. */
+/** CharacterVirtual's ground state. */
 const ON_GROUND = 0;
 
-/**
- * Sweep every character, then write where each ended up.
- *
- * Characters are moved BEFORE the solver steps: a character reads the world as it
- * stands and the bodies then react to where it went, which is the order that keeps
- * a character from being pushed by the very body it just displaced.
- */
-/** The characters standing in a gravity field of their own (a planet's), so the one that leaves it is given back the world's. */
+/** Characters in a local gravity field (a planet's), so one that leaves it gets the world's gravity back. */
 const framedCharacters = new WeakMap<App, Set<Entity>>();
 function framedOf(app: App): Set<Entity> {
     let set = framedCharacters.get(app);
@@ -94,6 +79,10 @@ function framedOf(app: App): Set<Entity> {
     return set;
 }
 
+/**
+ * Runs before the solver steps, so bodies react to where a character went and a character
+ * is not pushed by the body it just displaced.
+ */
 function moveCharacters(app: App, module: Physics3DWasmModule, characters: BodyMap,
                         config: Physics3DConfig, geometry: CollisionGeometry | null = null): void {
     const ppu = config.pixelsPerUnit;
@@ -115,14 +104,13 @@ function moveCharacters(app: App, module: Physics3DWasmModule, characters: BodyM
             characters.set(entity, id);
         }
 
-        // The ground here is still being made (see CollisionGeometry.owe): the character waits where it stands, as it was
-        // left, and is moved again from there once the ground has come. Swept now it would fall through what is about to exist.
+        // Ground still being made (CollisionGeometry.owe): wait in place, or the character falls through it.
         if (geometry?.owing) {
             const p = (app.world.get(entity, Transform) as TransformData | undefined)?.worldPosition;
             if (p && geometry.owedAt(p.x, p.y, p.z)) continue;
         }
 
-        // On a planet the character stands along the planet's up and falls toward it; back on a flat world, along +Y by the world's gravity.
+        // On a planet the character's up and gravity follow the field; zeros restore the world's.
         if (module._physics3d_setCharacterFrame) {
             const at = (app.world.get(entity, Transform) as TransformData | undefined)?.worldPosition;
             const field = at ? gravityAt(app.world, at.x, at.y, at.z) : null;
@@ -172,11 +160,8 @@ function moveCharacters(app: App, module: Physics3DWasmModule, characters: BodyM
 }
 
 /**
- * @brief The local pose that composes to `world` under this entity's parent
- * @details A body goes to the solver at its composed WORLD pose, so what comes
- *          back is one too, and under a parent that transform has to come back
- *          out or composing adds it twice. Non-uniform parent scale keeps the
- *          translation exact; the rotation carries the skew the docs name.
+ * The solver answers in world space, so a parented body's parent transform is removed
+ * or composition applies it twice. Non-uniform parent scale keeps translation exact but skews rotation.
  */
 function localFromWorld(app: App, entity: Entity, world: Vec3, rotation?: Quat):
 { position: Vec3; rotation?: Quat } {
@@ -206,29 +191,23 @@ function motionOf(body: RigidBody3DData): number {
         : body.bodyType === 1 ? MOTION.Kinematic : MOTION.Dynamic;
 }
 
-/** Where a collider sits from the entity's origin, in metres. Absent means at the origin. */
 function centreOf(center: { x: number; y: number; z: number } | undefined, ppu: number): [number, number, number] {
     return center ? [center.x / ppu, center.y / ppu, center.z / ppu] : [0, 0, 0];
 }
 
-/**
- * Create the body an entity's collider describes.
- * @returns the module's body id, or 0 when the entity carries no 3D collider.
- */
+/** @returns the module's body id, or 0 when the entity carries no 3D collider. */
 function createBody(app: App, module: Physics3DWasmModule, entity: Entity,
                     body: RigidBody3DData, ppu: number): number {
     const t = app.world.get(entity, Transform) as TransformData | undefined;
     const p = t?.worldPosition ?? { x: 0, y: 0, z: 0 };
     const r = t?.worldRotation ?? { x: 0, y: 0, z: 0, w: 1 };
     const px = p.x / ppu, py = p.y / ppu, pz = p.z / ppu;
-    // How the body answers to the world, in the order the module reads it.
     const how = [motionOf(body), body.gravityScale, body.linearDamping,
                  body.angularDamping, body.fixedRotation ? 1 : 0, body.layer,
                  body.continuousCollision ? 1 : 0] as const;
 
-    // `has` before `get`: a builtin read on an entity that does not carry the
-    // component answers with a default-constructed one, `enabled` and all — so
-    // every sphere, capsule, hull and mesh was built as the default box.
+    // `has` before `get`: reading a builtin the entity lacks returns a default one, `enabled` included,
+    // which would build every collider as the default box.
     const has = (c: Parameters<typeof app.world.has>[1]) => app.world.has(entity, c);
     if (has(CompoundCollider3D)) {
         const collider = app.world.get(entity, CompoundCollider3D);
@@ -277,17 +256,10 @@ function createBody(app: App, module: Physics3DWasmModule, entity: Entity,
             px, py, pz, r.x, r.y, r.z, r.w,
             ...how, capsule.friction, capsule.restitution, capsule.isSensor ? 1 : 0, ...centreOf(capsule.center, ppu));
     }
-    // A body with no shape has no extent to collide with, so it is not registered
-    // at all — the alternative is an invisible point that falls forever.
+    // No shape, no body: otherwise an invisible point falls forever.
     return 0;
 }
 
-/**
- * Hand a loaded mesh's triangles to the module, scaled into metres.
- *
- * They cross through the module's own heap: the positions have to be scaled
- * anyway, so a copy is made either way and this is the one the module can read.
- */
 function addMeshBody(module: Physics3DWasmModule, entity: Entity,
                      collider: MeshCollider3DData,
                      px: number, py: number, pz: number,
@@ -299,7 +271,7 @@ function addMeshBody(module: Physics3DWasmModule, entity: Entity,
                         collider.friction, collider.restitution, scale);
 }
 
-/** Triangles in world units, scaled into metres on the module's heap, as one static body at (px, py, pz) in metres. */
+/** One static body at (px, py, pz) in metres; triangles arrive in world units and are scaled on the module heap. */
 function addTriangles(module: Physics3DWasmModule, entity: Entity,
                       positions: Float32Array, indices: Uint32Array,
                       px: number, py: number, pz: number,
@@ -326,12 +298,12 @@ function addTriangles(module: Physics3DWasmModule, entity: Entity,
     }
 }
 
-/** How far past a changed piece a resting body may stand and still have been resting on it, in world units. */
+/** World units around a changed piece within which resting bodies are woken. */
 const PIECE_WAKE_MARGIN = 4;
 
 /**
- * Wakes what may have rested on a piece that has just changed or gone. A solver does not look again at what sleeps, so a body whose ground was
- * dug out from under it would stay in the air. A force too small to matter is what both solvers wake a body for.
+ * A sleeping body is not re-checked, so one whose ground was dug out would float. A negligible force wakes
+ * it in both solvers.
  */
 function wakeOn(app: App, module: Physics3DWasmModule, bodies: BodyMap, piece: CollisionPiece, ppu: number): void {
     if (!module._physics3d_addForce || bodies.size === 0) return;
@@ -352,12 +324,12 @@ function wakeOn(app: App, module: Physics3DWasmModule, bodies: BodyMap, piece: C
     }
 }
 
-/** Follows the app's collision geometry: a static mesh body a piece, built again when its piece is replaced, removed with it. */
+/** One static mesh body per collision-geometry piece, rebuilt when the piece is replaced. */
 function syncPieces(app: App, module: Physics3DWasmModule, geometry: CollisionGeometry | null, pieces: PieceMap, bodies: BodyMap, ppu: number): void {
     if (!geometry && pieces.size === 0) return;
     const live = new Set<string>();
     if (geometry) {
-        // A producer may not have run yet this frame. Fixed simulation follows the owner's activity now.
+        // Pieces of inactive owners are left out.
         const inactive = app.world.inactiveEntityLookup();
         for (const [key, piece] of geometry.entries()) {
             if (inactive?.has(piece.owner)) continue;
@@ -383,12 +355,7 @@ function syncPieces(app: App, module: Physics3DWasmModule, geometry: CollisionGe
     }
 }
 
-/**
- * Hand a mesh's vertices over as a convex hull.
- *
- * Only the positions cross: Jolt builds the hull itself, so the triangles that
- * a mesh collider needs would be a copy nothing reads.
- */
+/** Only positions cross: the backend builds the hull itself. */
 function addConvexBody(module: Physics3DWasmModule, entity: Entity,
                        collider: ConvexCollider3DData, px: number, py: number, pz: number,
                        r: { x: number; y: number; z: number; w: number },
@@ -413,7 +380,7 @@ function addConvexBody(module: Physics3DWasmModule, entity: Entity,
 
 const NO_FILTERS: AnyComponentDef[] = [];
 const COLLIDER_OWNERS = [RigidBody3D, CharacterController3D];
-/** The colliders that make a static body on their own, with no RigidBody3D. */
+/** Colliders that make a static body without a RigidBody3D. */
 const IMPLICIT_STATIC_QUERIES = [
     MeshCollider3D, BoxCollider3D, SphereCollider3D, CapsuleCollider3D, ConvexCollider3D, CompoundCollider3D,
 ].map(collider => {
@@ -424,23 +391,21 @@ const IMPLICIT_STATIC_QUERIES = [
         deps: queryDepIds(required, NO_FILTERS, COLLIDER_OWNERS),
     };
 });
-/** Per body map: which of its bodies are static for having no RigidBody3D. */
+/** Per body map: bodies that are static for lacking a RigidBody3D. */
 const implicitBodies = new WeakMap<BodyMap, Set<Entity>>();
 const IMPLICIT_STATIC: RigidBody3DData = {
     bodyType: 0, layer: 0, gravityScale: 0, linearDamping: 0, angularDamping: 0,
     fixedRotation: false, continuousCollision: false, enabled: true, mass: 0,
 };
-/** Per body map: the mass last given to each body that was given one, so a change in play reaches the world. */
+/** Per body map: last mass sent, so a change in play reaches the world. */
 const givenMasses = new WeakMap<BodyMap, Map<Entity, number>>();
 
-/** Bring the world's population in line with the ECS, then step and read back. */
-/** The dynamic bodies held asleep over ground still being made, by world: woken when it has come. */
+/** Per body map: dynamic bodies held asleep over ground still being made. */
 const heldBodies = new WeakMap<BodyMap, Set<Entity>>();
 
 /**
- * Keeps a dynamic body asleep while the ground under it is owed (see CollisionGeometry.owe), and wakes it when the ground has
- * come: a crate set down on a terrain falls onto it, not through the moment before its tiles exist. A body that is asleep is
- * not integrated, so it keeps where it is; what it was doing is not kept, as nothing is moving on ground that is not there yet.
+ * Keeps dynamic bodies asleep (velocity zeroed) while their ground is owed (CollisionGeometry.owe), so a crate on
+ * streaming terrain lands on it instead of falling through before its tiles exist.
  */
 function holdOverOwedGround(app: App, module: Physics3DWasmModule, geometry: CollisionGeometry | null, bodies: BodyMap): void {
     const held = heldBodies.get(bodies) ?? new Set<Entity>();
@@ -462,6 +427,7 @@ function holdOverOwedGround(app: App, module: Physics3DWasmModule, geometry: Col
     for (const entity of held) if (!bodies.has(entity)) held.delete(entity);
 }
 
+/** Brings the world's bodies in line with the ECS, then steps and reads back. */
 export function stepPhysics3D(app: App, module: Physics3DWasmModule,
                               bodies: BodyMap, config: Physics3DConfig,
                               characters: BodyMap = new Map(),
@@ -470,9 +436,7 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
                               pieces: PieceMap = new Map(),
                               geometry: CollisionGeometry | null = null): void {
     const ppu = config.pixelsPerUnit;
-    // Both directions read a parent's COMPOSED transform — the pose a body is
-    // created at, and the local pose its answer is turned back into — so the
-    // composition is made current first. O(1) when nothing moved.
+    // Creation and readback both read composed parent transforms. O(1) when nothing moved.
     app.world.ensureTransformsComposed();
     moveCharacters(app, module, characters, config, geometry);
 
@@ -480,14 +444,12 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
     authoredPoses.set(bodies, poses);
     app.world.ensureTransformsComposed();
     const live = new Set<Entity>();
-    // A collider with no RigidBody3D is a static body: an imported level is collided against with a
-    // MeshCollider3D on each mesh and nothing else. Its own `layer` (a mesh collider has one) is the body's.
+    // A collider with no RigidBody3D is a static body (an imported level's MeshCollider3Ds); its own `layer` is used.
     const bodied: Array<[Entity, RigidBody3DData]> = [];
     for (const entity of app.world.queryEntities([RigidBody3D])) {
         bodied.push([entity, app.world.get(entity, RigidBody3D) as RigidBody3DData]);
     }
-    // Exclude entities with their own body or controller in the membership cache.
-    // Ancestor ownership can change independently, so evaluate it on the remaining candidates.
+    // The cached query excludes own bodies and controllers; ancestor ownership changes independently, so it is checked per entity.
     for (const { collider, required, key, deps } of IMPLICIT_STATIC_QUERIES) {
         for (const entity of app.world.queryEntities(required, NO_FILTERS, COLLIDER_OWNERS, key, undefined, deps)) {
             if (!isImplicitStatic(app.world, entity)) continue;
@@ -502,7 +464,7 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
     for (const [entity, body] of bodied) {
         if (!body.enabled || live.has(entity)) continue;
         live.add(entity);
-        // A body that changed kind (its RigidBody3D came or went, the collider stayed) is made again as the new kind.
+        // RigidBody3D added or removed under a kept collider: rebuild as the new kind.
         const isImplicit = !app.world.has(entity, RigidBody3D);
         let id = bodies.get(entity);
         if (id !== undefined && isImplicit !== implicit.has(entity)) {
@@ -518,8 +480,7 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
             if (id !== undefined) bodies.set(entity, id);
             given.delete(entity);
         }
-        // Its own mass where it says one; 0 leaves the one its shape gives. Read each step, as gravityScale is not:
-        // what a thing weighs is something a game changes while it runs (a crate emptied, a barrel filled).
+        // 0 keeps the shape's mass. Read each step (unlike gravityScale) because games change mass at runtime.
         const mass = body.mass ?? 0;
         if (id !== undefined && body.bodyType === MOTION.Dynamic && mass > 0 && given.get(entity) !== mass) {
             module._physics3d_setMass?.(id, mass);
@@ -538,9 +499,7 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
     for (const entity of bodies.keys()) {
         if (!live.has(entity) || !app.world.valid(entity)) doomed.add(entity);
     }
-    // Joints first, and told what is about to go: the module holds a constraint
-    // against two bodies, so removing a body under a live joint leaves the solver
-    // holding nothing.
+    // Joints go before their bodies; see syncJoints3D.
     syncJoints3D(app, module, bodies, joints, ppu, doomed);
     for (const entity of doomed) {
         module._physics3d_removeBody(bodies.get(entity)!);
@@ -552,19 +511,16 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
     syncPieces(app, module, geometry, pieces, bodies, ppu);
     holdOverOwedGround(app, module, geometry, bodies);
 
-    // Characters have just written local poses of their own, and a body may be
-    // parented to one.
+    // Characters just wrote local poses, and a body may be parented to one.
     app.world.ensureTransformsComposed();
 
     module._physics3d_step(config.fixedTimestep, config.collisionSteps);
-    // Drained immediately after the step that produced them: the module's buffers
-    // hold one step's worth and the next step clears them.
+    // The module's event buffers hold one step; the next step clears them.
     if (events) drainPhysics3DEvents(module, events, ppu);
-    // What gave way under this step: read now, while the step's force is the one the joint is reporting.
+    // Now, while the joint reports this step's force.
     breakJoints3D(app, module, joints, events?.jointBreaks);
 
-    // Only bodies the solver moved are in the buffer, so this is the frame's
-    // moving population rather than every body in the world.
+    // The buffer holds only bodies the solver moved.
     const bytes = module._physics3d_transformsBytes();
     if (bytes === 0) return;
     const base = module._physics3d_transforms() >> 2;
@@ -575,13 +531,11 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
         const entity = f32[o] as Entity;
         if (!app.world.valid(entity) || !app.world.has(entity, Transform)) continue;
         const t = app.world.get(entity, Transform) as TransformData;
-        // Position and rotation are the solver's; scale is the scene's and is
-        // left alone, the same division of ownership the 2D path makes.
+        // Position and rotation are the solver's; scale stays the scene's.
         const placed = localFromWorld(app, entity, {
             x: f32[o + 1]! * ppu, y: f32[o + 2]! * ppu, z: f32[o + 3]! * ppu,
         }, { x: f32[o + 4]!, y: f32[o + 5]!, z: f32[o + 6]!, w: f32[o + 7]! });
-        // The ECS stores float32. An unchanged solver pose must not dirty the
-        // hierarchy merely because JS division returned a wider approximation.
+        // Compared as float32 so an unchanged pose does not dirty the hierarchy.
         if (t.position.x === Math.fround(placed.position.x) && t.position.y === Math.fround(placed.position.y)
             && t.position.z === Math.fround(placed.position.z) && t.rotation.x === Math.fround(placed.rotation!.x)
             && t.rotation.y === Math.fround(placed.rotation!.y) && t.rotation.z === Math.fround(placed.rotation!.z)

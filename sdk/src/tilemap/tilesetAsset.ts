@@ -2,69 +2,49 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    tilesetAsset.ts
- * @brief   The `.estileset` tileset-palette asset — atlas slicing + per-tile behaviour.
- *          The reusable asset the Tileset editor authors and the
- *          single source of truth for how a tile looks (atlas grid) AND behaves (collision
- *          shape / animation / properties). Tilemaps reference it; collision is derived from
- *          it at runtime, so editing the tileset updates every map.
+ * @brief   The `.estileset` asset: atlas slicing plus per-tile collision, animation and terrain.
  *
- * Mirrors the `.esanim` format seam (`AnimationClip.ts`): one in-memory model
- * ({@link TilesetAsset}), a structure-tolerant {@link parseTileset}, and a clean
- * {@link serializeTileset} so `parse(serialize(x))` round-trips. The schema is
- * deliberately extensible — terrain/autotile (wang/rule) rules and physics-layer/one-way
- * flags slot onto tiles later without a version break.
+ * Maps derive collision from it at runtime, so editing a tileset updates every map.
+ * `parse(serialize(x))` round-trips; new per-tile fields must not need a version break.
  */
 import { stripUtf8Bom } from '../util/utf8';
 
-/** The current `.estileset` format version. */
 export const TILESET_FORMAT_VERSION = '1';
 
-/**
- * A tile's collision SHAPE, in tile-local pixels (origin top-left, y-down like the atlas).
- * `box` = the full cell AABB (greedy-merged at runtime); `polygon` = custom points for
- * slopes / partial tiles; `circle` = a disc centred at (cx, cy) with radius r.
- */
+/** A tile's collision shape in tile-local pixels (origin top-left, y down). `box` is the full cell. */
 export type TileCollisionShape =
     | { type: 'box' }
     | { type: 'polygon'; points: [number, number][] }
     | { type: 'circle'; cx: number; cy: number; r: number };
 
 /**
- * Modifiers at their defaults are omitted, preserving existing `.estileset` round-trips.
- * `oneWay` uses the layer's y-up frame (`{0,1}` = solid-top, pass-through below);
- * cell flips and layer rotation reorient it. Absent `collision` means no collider.
+ * Modifiers at their defaults are omitted, so existing files round-trip unchanged.
+ * `oneWay` is in the layer's y-up frame (`{0,1}` = solid top); flips and rotation reorient it.
  */
 export type TilesetCollision = TileCollisionShape & {
-    /** One-way (jump-through) platform: contacts from behind this normal pass through. */
+    /** Contacts from behind this normal pass through. */
     oneWay?: { nx: number; ny: number };
-    /** Non-solid trigger volume (fires events, no physical response). */
     sensor?: boolean;
-    /** Physics material overrides (absent = engine defaults). */
     density?: number;
     friction?: number;
     restitution?: number;
 };
 
-/** One animation frame: show tile `tile` for `durationMs` milliseconds. */
 export interface TilesetAnimFrame {
     tile: number;
     durationMs: number;
 }
 
 /**
- * How a terrain's tiles match their neighbours. `edge` = 4-bit N/E/S/W peering (16-tile
- * sets, good for ground/walls); `corner` = the 8-bit "corners and sides" blob (up to 47
- * tiles, smooth blobby terrain) — both are single-terrain peering masks. `wang` = the
- * modern corner (Wang) model: each tile assigns a COLOR to each of its 4 corners, so one
- * set blends MANY terrains (grass↔sand↔water) and paints on a half-cell corner grid.
- * See `autotile.ts` for the resolvers.
+ * How a terrain's tiles match neighbours. `edge` (16 tiles) and `corner` (47-tile blob) are
+ * single-terrain peering masks; `wang` gives each tile corner a color, so one set blends
+ * many terrains.
  */
 export type TerrainMode = 'edge' | 'corner' | 'wang';
 
-/** One terrain color in a `wang` set (a corner can carry this). */
 export interface TerrainColor {
     name: string;
-    /** CSS color for the authoring dot / brush swatch. */
+    /** CSS color for the authoring swatch. */
     color: string;
 }
 
@@ -72,17 +52,16 @@ export interface TerrainColor {
 export interface TilesetTerrain {
     name: string;
     mode: TerrainMode;
-    /** Authoring tint for a peering (edge/corner) terrain (CSS color); cosmetic. */
+    /** Authoring tint (CSS color) for an edge or corner terrain; cosmetic. */
     color?: string;
     /** The corner-color palette for a `wang` set (index 0 in `corners` = none/empty). */
     colors?: TerrainColor[];
 }
 
 /**
- * A tile's membership in a terrain set. Edge/corner sets use `mask` (a peering bitmask,
- * see `autotile.ts`); a `wang` set uses `corners` — the color index at each corner in
- * [top-left, top-right, bottom-right, bottom-left] order (0 = none, else 1-based into the
- * set's {@link TilesetTerrain.colors}).
+ * A tile's terrain membership. Edge and corner sets use `mask`; a `wang` set uses `corners`,
+ * color indices in [TL, TR, BR, BL] order (0 = none, else 1-based into
+ * {@link TilesetTerrain.colors}).
  */
 export interface TilesetTileTerrain {
     set: number;
@@ -90,7 +69,7 @@ export interface TilesetTileTerrain {
     corners?: number[];
 }
 
-/** Per-tile metadata. Sparse — only tiles that carry any of these appear in the map. */
+/** Per-tile metadata; sparse, only tiles carrying any of it appear. */
 export interface TilesetTile {
     collision?: TilesetCollision;
     properties?: Record<string, string>;
@@ -100,31 +79,28 @@ export interface TilesetTile {
     probability?: number;
 }
 
-/** A reusable tileset palette asset (`.estileset`). */
 export interface TilesetAsset {
     version: string;
     /** `@uuid:` ref to the atlas texture. */
     texture: string;
     tileWidth: number;
     tileHeight: number;
-    /** Tiles per atlas row. */
     columns: number;
-    /** Border (px) inside the atlas before the first tile. */
+    /** Atlas border before the first tile, in px. */
     margin: number;
-    /** Gap (px) between adjacent tiles. */
+    /** Gap between adjacent tiles, in px. */
     spacing: number;
     /**
-     * Border of duplicated edge pixels each cell carries in the atlas, in px — a
-     * property of the TEXTURE, stamped by whoever produced it. Non-zero lets the
-     * renderer send the exact cell rect instead of insetting half a texel (which
-     * stretches the tile), and implies `margin === extrude`, `spacing === 2 * extrude`.
+     * Duplicated edge pixels around each atlas cell, in px; a property of the texture.
+     * Non-zero lets the renderer use the exact cell rect instead of a half-texel inset, and
+     * implies `margin === extrude`, `spacing === 2 * extrude`.
      */
     extrude: number;
-    /** Total tile count (optional; otherwise derived from the texture + grid). */
+    /** Total tile count; otherwise derived from the texture and grid. */
     tileCount?: number;
     /** Per-tile metadata keyed by tile id (1-based; id 0 = empty). */
     tiles: Record<number, TilesetTile>;
-    /** Terrain (autotile) rule sets; a tile joins one via its `terrain.set` index. */
+    /** Autotile terrain sets; a tile joins one via its `terrain.set` index. */
     terrains?: TilesetTerrain[];
 }
 
@@ -147,17 +123,16 @@ function normalizeOneWay(raw: any): { nx: number; ny: number } | undefined {
 }
 
 function normalizeCollision(raw: any): TilesetCollision | undefined {
-    if (raw === true) return { type: 'box' };          // legacy / Tiled-style boolean flag
+    if (raw === true) return { type: 'box' };          // Tiled-style boolean flag
     if (!raw || typeof raw !== 'object') return undefined;
 
-    // Shape first.
     let shape: TileCollisionShape;
     if (raw.type === 'polygon' && Array.isArray(raw.points)) {
         const points = raw.points
             .filter((p: any) => Array.isArray(p) && p.length >= 2
                 && typeof p[0] === 'number' && typeof p[1] === 'number')
             .map((p: any) => [p[0], p[1]] as [number, number]);
-        if (points.length < 3) return undefined;      // a polygon needs at least a triangle
+        if (points.length < 3) return undefined;
         shape = { type: 'polygon', points };
     } else if (raw.type === 'circle' && Number.isFinite(raw.r) && raw.r > 0) {
         shape = {
@@ -167,11 +142,10 @@ function normalizeCollision(raw: any): TilesetCollision | undefined {
             r: raw.r,
         };
     } else {
-        // Any other truthy collision (incl. `{type:'box'}` or a legacy `true`) = a full-cell box.
         shape = { type: 'box' };
     }
 
-    // Modifiers — attached only when present, so a plain box/polygon stays byte-identical.
+    // Modifiers are attached only when present, so a plain shape round-trips byte-identical.
     const out: TilesetCollision = shape;
     const oneWay = normalizeOneWay(raw.oneWay);
     if (oneWay) out.oneWay = oneWay;
@@ -192,7 +166,7 @@ export function parseTilesetText(text: string): TilesetAsset {
     return parseTileset(decodeTilesetJson(text));
 }
 
-/** Parse arbitrary JSON into a normalized {@link TilesetAsset} (tolerant of missing fields). */
+/** Parse JSON into a normalized {@link TilesetAsset}, tolerating missing fields. */
 export function parseTileset(rawJson: unknown): TilesetAsset {
     const raw = rawJson as Record<string, any> | null | undefined;
     const tiles: Record<number, TilesetTile> = {};
@@ -222,7 +196,6 @@ export function parseTileset(rawJson: unknown): TilesetAsset {
                 && t.terrain.corners.every((c: any) => Number.isInteger(c) && c >= 0)) {
                 tt.corners = [t.terrain.corners[0], t.terrain.corners[1], t.terrain.corners[2], t.terrain.corners[3]];
             }
-            // A membership needs at least one of the two payloads (peering mask or wang corners).
             if (tt.mask !== undefined || tt.corners !== undefined) tile.terrain = tt;
         }
         if (typeof t.probability === 'number' && Number.isFinite(t.probability)
@@ -265,7 +238,7 @@ export function parseTileset(rawJson: unknown): TilesetAsset {
     };
 }
 
-/** Serialize a {@link TilesetAsset} to a plain JSON-ready object (drops empty/undefined). */
+/** Serialize to a JSON-ready object, dropping empty and undefined fields. */
 export function serializeTileset(asset: TilesetAsset): Record<string, unknown> {
     const tiles: Record<string, TilesetTile> = {};
     for (const id of Object.keys(asset.tiles)) tiles[id] = asset.tiles[Number(id)];
@@ -279,15 +252,13 @@ export function serializeTileset(asset: TilesetAsset): Record<string, unknown> {
         spacing: asset.spacing,
         tiles,
     };
-    // Only written when it is true: an `extrude: 0` on every tileset ever made
-    // would be a field that says nothing, and older assets already mean 0.
+    // Absent already means 0, so a zero is not written.
     if (asset.extrude > 0) out.extrude = asset.extrude;
     if (asset.tileCount !== undefined) out.tileCount = asset.tileCount;
     if (asset.terrains && asset.terrains.length > 0) out.terrains = asset.terrains;
     return out;
 }
 
-/** A fresh tileset over a texture (no per-tile metadata yet). */
 export function createTileset(
     texture: string, tileWidth = 16, tileHeight = 16, columns = 1,
 ): TilesetAsset {
@@ -298,11 +269,7 @@ export function createTileset(
     };
 }
 
-/**
- * The tile ids flagged collidable — feeds `generateLayerCollision` (the box-merge set) and
- * the Tiled-style `collisionTileIds`. Polygon tiles are included (their custom shape is
- * emitted separately at collider-build time).
- */
+/** Ids of every tile with collision, whatever its shape. */
 export function collidableTileIds(asset: TilesetAsset): number[] {
     return Object.keys(asset.tiles)
         .map(Number)

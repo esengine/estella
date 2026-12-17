@@ -2,27 +2,15 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    polygonDecompose2D.ts
- * @brief   The convex pieces a concave collider ring collides as.
+ * @brief   Splits a collider ring into the convex, at-most-eight-vertex pieces Box2D accepts.
  *
- * @details Box2D builds only convex polygons, and only eight vertices of one. A
- *          ring that is neither is not a shape it can take — but it IS a union of
- *          shapes it can take, so the limit belongs to a PIECE rather than to
- *          what an author may draw.
- *
- *          Ear clipping to triangles, then merging neighbours back while the
- *          result stays convex and within the cap. The merge works on vertex
- *          INDICES, so two pieces share an edge exactly rather than within a
- *          tolerance: float comparison at a seam is how a partition develops
- *          gaps nothing can be pushed out of.
- *
- *          Every piece is finally passed through {@link computePolygonHull},
- *          which is what Box2D will do to it. A sliver the solver would refuse
- *          is dropped here instead of silently becoming no shape at run time.
+ * Ear clipping, then merging neighbours while they stay convex and within the cap. The merge works on
+ * vertex indices so pieces share edges exactly; float comparison at seams leaves gaps.
  */
 import type { Vec2 } from '../types';
 import { computePolygonHull, MAX_POLYGON_VERTICES, MIN_POLYGON_VERTICES } from './polygonHull2D';
 
-/** Points nearer than this are one point, matching the hull's own welding. */
+/** Matches the hull's own welding distance. */
 const WELD = 0.02;
 
 /** Box2D's linear slop; {@link WELD} is the 4x radius its hull welds within. */
@@ -30,16 +18,12 @@ const SLOP = WELD / 4;
 
 const cross = (ax: number, ay: number, bx: number, by: number): number => ax * by - ay * bx;
 
-/** The turn at `b` walking a → b → c. Positive is a left turn, so convex in CCW. */
+/** Positive is a left turn, so convex in CCW. */
 function turn(a: Vec2, b: Vec2, c: Vec2): number {
     return cross(b.x - a.x, b.y - a.y, c.x - b.x, c.y - b.y);
 }
 
-/**
- * Whether the ring encloses more than slop. Area against PERIMETER, because area
- * alone has no scale to be small against: a long thin sliver and a small honest
- * triangle measure alike, and only one of them is a shape Box2D builds.
- */
+/** Area is judged against perimeter, so a thin sliver fails while a small triangle passes. */
 function hasArea(ring: readonly Vec2[]): boolean {
     let perimeter = 0;
     for (let i = 0; i < ring.length; i++) {
@@ -50,7 +34,7 @@ function hasArea(ring: readonly Vec2[]): boolean {
     return Math.abs(signedArea2(ring)) > 2 * SLOP * perimeter;
 }
 
-/** Twice the signed area of a ring: positive counter-clockwise. */
+/** Positive counter-clockwise. */
 function signedArea2(ring: readonly Vec2[]): number {
     let sum = 0;
     for (let i = 0; i < ring.length; i++) {
@@ -61,7 +45,7 @@ function signedArea2(ring: readonly Vec2[]): number {
     return sum;
 }
 
-/** No right turn anywhere. Collinear joints pass: Box2D merges those away itself. */
+/** Collinear joints pass: Box2D merges them itself. */
 function isConvex(ring: readonly Vec2[]): boolean {
     for (let i = 0; i < ring.length; i++) {
         const a = ring[(i + ring.length - 1) % ring.length];
@@ -72,11 +56,7 @@ function isConvex(ring: readonly Vec2[]): boolean {
     return true;
 }
 
-/**
- * Whether two segments cross at a point interior to BOTH. Touching — an endpoint
- * on a segment, two collinear runs — is not a crossing: a ring may legitimately
- * fold back onto its own corner, and only a real crossing has no partition.
- */
+/** Only a crossing interior to both counts; touching does not, since a ring may fold back onto its own corner. */
 function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
     const d1 = cross(b.x - a.x, b.y - a.y, c.x - a.x, c.y - a.y);
     const d2 = cross(b.x - a.x, b.y - a.y, d.x - a.x, d.y - a.y);
@@ -86,30 +66,26 @@ function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
         && (d1 > 0) !== (d2 > 0) && (d3 > 0) !== (d4 > 0);
 }
 
-/**
- * Whether any two non-adjacent edges cross. Asked outright rather than inferred
- * from ear clipping running out of ears: a self-crossing ring often still yields
- * ears, and the triangulation it yields covers the wrong area in silence.
- */
+/** Checked explicitly: a self-crossing ring often still yields ears, and a silently wrong triangulation. */
 function selfIntersects(ring: readonly Vec2[]): boolean {
     const n = ring.length;
     for (let i = 0; i < n; i++) {
         for (let j = i + 2; j < n; j++) {
-            if (i === 0 && j === n - 1) continue; // adjacent around the wrap
+            if (i === 0 && j === n - 1) continue;
             if (segmentsCross(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) return true;
         }
     }
     return false;
 }
 
-/** Inside or ON the boundary of a counter-clockwise triangle. */
+/** Inclusive of the boundary; the triangle is counter-clockwise. */
 function inTriangle(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
     return cross(b.x - a.x, b.y - a.y, p.x - a.x, p.y - a.y) >= 0
         && cross(c.x - b.x, c.y - b.y, p.x - b.x, p.y - b.y) >= 0
         && cross(a.x - c.x, a.y - c.y, p.x - c.x, p.y - c.y) >= 0;
 }
 
-/** The ring with consecutive duplicates removed, wound counter-clockwise. */
+/** Welds consecutive duplicates and winds counter-clockwise. */
 function normalize(vertices: readonly Vec2[]): Vec2[] {
     const out: Vec2[] = [];
     for (const v of vertices) {
@@ -124,11 +100,7 @@ function normalize(vertices: readonly Vec2[]): Vec2[] {
     return out;
 }
 
-/**
- * Triangles as index triples, or null when no ear can be found — which a simple
- * ring always has, so failing means this one is not simple: it crosses itself,
- * and no partition of it exists to compute.
- */
+/** Index triples, or null when no ear exists, which means the ring is not simple. */
 function earClip(pts: readonly Vec2[]): number[][] | null {
     const live = pts.map((_, i) => i);
     const out: number[][] = [];
@@ -146,9 +118,8 @@ function earClip(pts: readonly Vec2[]): number[][] | null {
             for (let j = 0; j < live.length && !blocked; j++) {
                 const k = live[j];
                 if (k === a || k === b || k === c) continue;
-                // Only a REFLEX vertex can invalidate an ear, and touching the
-                // triangle invalidates it as surely as sitting inside: a cut that
-                // grazes the boundary leaves a remainder with no ear at all.
+                // Only a reflex vertex can block an ear, and touching blocks it too: a cut that
+                // grazes the boundary leaves a remainder with no ear.
                 if (turnAt(j) > 0) continue;
                 if (inTriangle(pts[k], pts[a], pts[b], pts[c])) blocked = true;
             }
@@ -164,21 +135,19 @@ function earClip(pts: readonly Vec2[]): number[][] | null {
     return out;
 }
 
-/** Two pieces joined along the edge they share, with that edge's own endpoints. */
 interface Join {
     ring: number[];
     u: number;
     v: number;
 }
 
-/** The two pieces joined along the edge they share, or null when they share none. */
+/** Null when the pieces share no edge. */
 function joined(a: readonly number[], b: readonly number[]): Join | null {
     for (let i = 0; i < a.length; i++) {
         const u = a[i];
         const v = a[(i + 1) % a.length];
         for (let j = 0; j < b.length; j++) {
-            // A consistently wound partition traverses a shared edge in opposite
-            // directions, which is what makes the walk below close.
+            // A consistently wound partition walks a shared edge in opposite directions.
             if (b[j] !== v || b[(j + 1) % b.length] !== u) continue;
             const ring: number[] = [];
             for (let k = 0; k < a.length - 1; k++) ring.push(a[(i + 1 + k) % a.length]);
@@ -190,17 +159,13 @@ function joined(a: readonly number[], b: readonly number[]): Join | null {
 }
 
 /**
- * Merge neighbours back while each result stays convex and within the cap,
- * longest shared edge first. The candidate is tested for convexity outright
- * rather than at the two joints the merge creates: on a polygon capped at eight
- * vertices that walk is cheaper than being clever, and cannot mistake a winding.
+ * Longest shared edge first. Convexity is tested on the whole candidate: at eight vertices
+ * that is cheap and cannot mistake a winding.
  */
 function mergePieces(pts: readonly Vec2[], pieces: number[][]): number[][] {
     const key = (u: number, v: number): number => u * pts.length + v;
     for (;;) {
-        // Who owns each directed edge, so candidates come from adjacency rather
-        // than from every pair: a hundred-point ring starts as ninety-eight
-        // triangles, and all-pairs-every-round costs milliseconds.
+        // Candidates come from edge adjacency; all pairs every round costs milliseconds on 100-point rings.
         const owner = new Map<number, number>();
         for (let i = 0; i < pieces.length; i++) {
             const ring = pieces[i];
@@ -215,14 +180,11 @@ function mergePieces(pts: readonly Vec2[], pieces: number[][]): number[][] {
             const ring = pieces[i];
             for (let k = 0; k < ring.length; k++) {
                 const j = owner.get(key(ring[(k + 1) % ring.length], ring[k]));
-                // `j > i` takes each neighbouring pair once: the shared edge is
-                // reachable from both of its sides.
+                // Each neighbouring pair once.
                 if (j === undefined || j <= i) continue;
                 if (ring.length + pieces[j].length - 2 > MAX_POLYGON_VERTICES) continue;
                 const join = joined(ring, pieces[j]);
                 if (!join || !isConvex(join.ring.map((n) => pts[n]))) continue;
-                // What the merge buys: the shared edge stops being a wall between
-                // two shapes. The longest one is the most wall removed.
                 const u = pts[join.u];
                 const v = pts[join.v];
                 const value = (u.x - v.x) ** 2 + (u.y - v.y) ** 2;
@@ -239,29 +201,21 @@ function mergePieces(pts: readonly Vec2[], pieces: number[][]): number[][] {
     }
 }
 
-/** What a collider ring collides as, once Box2D's two constraints are applied.
- *  Shared with every caller that asks about the same ring, so treat it as frozen. */
+/** Memoized and shared between callers: treat it as frozen. */
 export interface PolygonDecomposition {
-    /** Convex pieces, each counter-clockwise and within the solver's vertex cap. */
+    /** Each counter-clockwise and within the solver's vertex cap. */
     readonly pieces: readonly Vec2[][];
-    /** The ring crosses itself, so no partition of it exists: `pieces` is the
-     *  convex hull, which is what the solver falls back to. */
+    /** The ring crosses itself; `pieces` is its convex hull, as the solver falls back to. */
     degenerate: boolean;
 }
 
 /**
- * One answer per vertex array: the gizmo asks about the same ring every frame,
- * and a hundred-vertex one measures milliseconds to partition. The key is the
- * ARRAY, so an edit writes a new one and misses — while a mutation in place hits
- * a stale entry, as does the solver, whose shapes that same flag rebuilds.
+ * Keyed by the array: the gizmo asks every frame and partitioning costs milliseconds. An edit writes a
+ * new array; mutating one in place returns a stale entry.
  */
 const memo = new WeakMap<object, PolygonDecomposition>();
 
-/**
- * The convex pieces `vertices` collides as. A ring already convex and within the
- * cap is ONE piece and the same points, so the common shape costs nothing and
- * keeps the identity an author drew.
- */
+/** A ring already convex and within the cap comes back as one piece of the same points. */
 export function decomposePolygon2D(vertices: readonly Vec2[]): PolygonDecomposition {
     const hit = memo.get(vertices);
     if (hit) return hit;
@@ -274,19 +228,13 @@ function partition(vertices: readonly Vec2[]): PolygonDecomposition {
     const ring = normalize(vertices);
     if (ring.length < MIN_POLYGON_VERTICES) return { pieces: [], degenerate: false };
 
-    // Crossing is asked FIRST. A symmetric bow tie encloses zero net area, so the
-    // area gate below would call it nothing at all — and "you crossed your own
-    // outline" is both the truer answer and the one an author can act on.
+    // Before the area gate: a symmetric bow tie has zero net area, and "crosses itself" is the actionable answer.
     if (selfIntersects(ring)) return { pieces: [computePolygonHull(ring)], degenerate: true };
 
-    // Asked of the WHOLE ring. The hull models what b2ComputeHull does to an array,
-    // and that keeps only the first eight points — so as a shape gate it judges a
-    // long ring by eight of them, and loses the collider when those are collinear.
+    // On the whole ring, not the hull: b2ComputeHull keeps only the first eight points.
     if (!hasArea(ring)) return { pieces: [], degenerate: false };
 
-    // Only now: a star traced as one stroke has no right turn either, so this test
-    // is a claim about convexity only once crossing has been ruled out. Normalizing
-    // already welded to Box2D's radius, so the points stay the ones an author placed.
+    // Valid only after the crossing check: a star traced in one stroke has no right turn either.
     if (ring.length <= MAX_POLYGON_VERTICES && isConvex(ring)) {
         return { pieces: [ring], degenerate: false };
     }
@@ -294,8 +242,7 @@ function partition(vertices: readonly Vec2[]): PolygonDecomposition {
     const triangles = earClip(ring);
     if (!triangles) return { pieces: [computePolygonHull(ring)], degenerate: true };
 
-    // Each piece is finally what Box2D would make of it, so a sliver the solver
-    // refuses is dropped where it can be seen rather than at shape creation.
+    // Hull each piece as Box2D will, so slivers it refuses are dropped here, visibly.
     const pieces = mergePieces(ring, triangles)
         .map((indices) => computePolygonHull(indices.map((k) => ring[k])))
         .filter((piece) => piece.length >= MIN_POLYGON_VERTICES);

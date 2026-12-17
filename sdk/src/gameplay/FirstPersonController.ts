@@ -2,97 +2,84 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    FirstPersonController.ts
- * @brief   Looking, walking, jumping and crouching as the one who stands in the world, and a hand-held thing that does not go through walls.
+ * @brief   First-person look, walk, jump and crouch, and a held view model that does not clip walls.
  *
- * @details It decides what the player WANTS (where to look, which way to go, whether to jump or crouch) and asks the 3D character controller for it, as the third-person
- *          layer does: it solves no collision and owns no gravity. The body turns about world up with the player's yaw; the camera under it tilts with the pitch.
- *
- *          Crouching changes the capsule. The physics world has no way to resize a character, so a crouch makes it again at the new height, with the feet where they were, and
- *          standing up first asks whether there is room over the head.
- *
- *          The view model is a second camera drawn over the first, with a field of view and a near plane of its own, over the layer the held thing is on, so that it neither
- *          stretches with a wide view of the world nor goes through the wall it is held against.
+ * Decides what the player wants and asks CharacterController3D for it; it solves no collision and owns no gravity.
+ * The physics world cannot resize a character, so a crouch rebuilds the capsule with the feet kept in place.
  */
 import { defineComponent, type ComponentDef } from '../ecs/component';
 import type { Entity } from '../types';
 
 /** The fields of the `FirstPersonController` component. @experimental */
 export interface FirstPersonControllerData {
-    /** Top speed on the ground, world units per second. */
+    /** World units per second. */
     moveSpeed: number;
-    /** What the speed is multiplied by while the sprint key is held. */
     sprintMultiplier: number;
-    /** What the speed is multiplied by while crouched. */
     crouchMultiplier: number;
-    /** How fast it reaches its speed, units per second squared. */
+    /** Units per second squared. */
     acceleration: number;
-    /** How fast it sheds it when nothing is asked for. */
+    /** Applied when no movement is asked for. */
     deceleration: number;
-    /** How much of `acceleration` applies while off the ground, 0..1. */
+    /** Share of `acceleration` applied off the ground, 0..1. */
     airControl: number;
-    /** Upward speed a jump starts with; 0 disables jumping. */
+    /** 0 disables jumping. */
     jumpSpeed: number;
     /**
-     * The player's own gravity, as a share of the world's: 1 falls as everything else does; a game that wants a
-     * snappier arc than the world's bodies (21 m/s² against 9.81) sets more. The controller carries its own
-     * vertical speed while airborne then.
+     * The player's gravity as a share of the world's. Above 1 gives a snappier arc than the world's bodies; any value
+     * other than 1 makes the controller carry its own vertical speed while airborne.
      */
     gravityScale: number;
-    /** Seconds after walking off an edge in which a jump still takes off ("coyote time"). */
+    /** Seconds after walking off an edge in which a jump still takes off. */
     coyoteTime: number;
-    /** Seconds a jump pressed before landing is kept, so it takes off on the frame the player lands. */
+    /** Seconds a jump pressed before landing is kept. */
     jumpBuffer: number;
-    /** Degrees of turn for each pixel the pointer moves. */
+    /** Degrees per pointer pixel. */
     lookSensitivity: number;
-    /** Degrees of turn for each pixel a finger drags. */
+    /** Degrees per dragged finger pixel. */
     touchSensitivity: number;
-    /** The lowest the player may look, in degrees (negative is down). */
+    /** Degrees; negative is down. */
     pitchMin: number;
-    /** The highest the player may look, in degrees. */
     pitchMax: number;
-    /** Where the eye is above the character's centre when standing, in world units. */
+    /** Above the character's centre when standing, world units. */
     eyeHeight: number;
-    /** Where it is when crouched. */
     crouchEyeHeight: number;
-    /** The capsule's half height when crouched; the standing one is the character controller's own. */
+    /** The standing half height is the character controller's own. */
     crouchHalfHeight: number;
-    /** How fast the eye moves between the two heights, units per second. */
+    /** Units per second between the two eye heights. */
     eyeSpeed: number;
-    /** The camera that looks: a child of this entity. 0 is the first child that carries a Camera. */
+    /** A child of this entity; 0 picks the first child carrying a Camera. */
     camera: Entity;
-    /** Take the pointer for looking once the player clicks (web), instead of looking while a button is held. A mini game has no pointer to take. */
+    /** Lock the pointer on click (web) instead of looking while a button is held. Mini games have no pointer lock. */
     pointerLock: boolean;
-    /** Look by dragging a finger on the right of the screen, from `touchLookFrom` pixels across. */
+    /** Look by dragging a finger that starts at least `touchLookFrom` pixels across the screen. */
     touchLook: boolean;
     touchLookFrom: number;
     enabled: boolean;
-    /** Where it is looking, in degrees: set them to turn the player (a spawn point, a teleport). */
+    /** Degrees. Write them to turn the player (a spawn point, a teleport). */
     yaw: number;
     pitch: number;
-    /** Whether it is crouched now; set by the controller. */
     crouching: boolean;
-    /** The capsule's standing half height, remembered from the character controller the first time it is seen; 0 until then. */
+    /** Read from the character controller the first time it is seen; 0 until then. */
     standHalfHeight: number;
-    /** Where the eye is now, between the two heights. */
+    /** Current eye height, between the two stance heights. */
     eye: number;
-    /** A rebuild of the capsule in progress: 0 none, 1 the old one is let go and the new one made on the next step. */
+    /** 1 while the capsule is disabled for a rebuild; it is re-enabled on the next step. */
     rebuild: number;
-    /** Top speed swimming, world units per second; 0 never swims (the player walks along the bottom). */
+    /** World units per second; 0 never swims (the player walks along the bottom). */
     swimSpeed: number;
-    /** How far above the character's centre its chest is: under the water's surface there, it swims. */
+    /** Height of the chest above the centre; with it under water the player swims. */
     swimChest: number;
-    /** Whether it is swimming now; set by the controller. */
     swimming: boolean;
-    /** Seconds since the character last stood on the floor; set by the controller. */
+    /** Seconds since last on the floor. */
     airTime: number;
-    /** Seconds the last jump press has left to take off in; set by the controller. */
+    /** Seconds the last jump press has left to take off in. */
     jumpHeld: number;
-    /** Whether the jump this airborne spell started with has been used; set by the controller. */
+    /** Whether this airborne spell's jump has been used. */
     jumped: boolean;
 }
 
 /**
- * A player who looks through a camera and walks, jumps and crouches in a CharacterController3D.
+ * A player who looks through a child camera and moves a CharacterController3D.
  *
  * @experimental
  */
@@ -105,7 +92,7 @@ export const FirstPersonController: ComponentDef<FirstPersonControllerData> = de
     swimSpeed: 220, swimChest: 30, swimming: false,
     yaw: 0, pitch: 0, crouching: false, standHalfHeight: 0, eye: -1, rebuild: 0, airTime: 0, jumpHeld: 0, jumped: false,
 }, {
-    // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
+    // Authored at 100 units a metre and scaled to the project (ecs/worldUnits.ts).
     worldUnitFields: ['moveSpeed', 'acceleration', 'deceleration', 'jumpSpeed', 'eyeHeight', 'crouchEyeHeight', 'crouchHalfHeight', 'eyeSpeed', 'swimSpeed', 'swimChest'],
     entityFields: ['camera'],
     readonlyFields: ['crouching', 'standHalfHeight', 'eye', 'rebuild', 'airTime', 'jumpHeld', 'jumped', 'swimming'],
@@ -141,24 +128,24 @@ export const FirstPersonController: ComponentDef<FirstPersonControllerData> = de
 
 /** The fields of the `FirstPersonViewModel` component. @experimental */
 export interface FirstPersonViewModelData {
-    /** The sorting layer the held thing is on; its entities carry this `layer` on their renderers. */
+    /** The sorting layer the held thing's renderers use. */
     layer: number;
-    /** The view model's own field of view, in degrees. */
+    /** Degrees. */
     fov: number;
     nearPlane: number;
     farPlane: number;
 }
 
 /**
- * Put on the player's camera: a second camera is drawn over it, showing only the entities on `layer`, with a field of view and near plane of its own, and the camera is told
- * not to draw that layer itself. Whatever is held goes under the camera, on the layer.
+ * On the player's camera: draws `layer` through a second camera with its own field of view and near plane, so the
+ * held thing neither stretches with a wide view nor goes through a wall. The player's camera stops drawing `layer`.
  *
  * @experimental
  */
 export const FirstPersonViewModel: ComponentDef<FirstPersonViewModelData> = defineComponent<FirstPersonViewModelData>('FirstPersonViewModel', {
     layer: 20, fov: 60, nearPlane: 1, farPlane: 1000,
 }, {
-    // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
+    // Authored at 100 units a metre and scaled to the project (ecs/worldUnits.ts).
     worldUnitFields: ['nearPlane', 'farPlane'],
     fields: {
         layer: { min: 0, max: 31, category: 'View model', tooltip: 'The sorting layer the held thing is on: put it on its renderers, under this camera.' },
@@ -170,27 +157,27 @@ export const FirstPersonViewModel: ComponentDef<FirstPersonViewModelData> = defi
 
 const DEG2RAD = Math.PI / 180;
 
-/** A turn about world up, as a quaternion. Zero is looking down -z; a positive turn is to the left. */
+/** Zero looks down -z; positive turns left. */
 export function yawRotation(yawDeg: number): { w: number; x: number; y: number; z: number } {
     const h = yawDeg * DEG2RAD / 2;
     return { w: Math.cos(h), x: 0, y: Math.sin(h), z: 0 };
 }
 
-/** A tilt about the camera's own right, as a quaternion. A positive tilt looks up. */
+/** Positive looks up. */
 export function pitchRotation(pitchDeg: number): { w: number; x: number; y: number; z: number } {
     const h = pitchDeg * DEG2RAD / 2;
     return { w: Math.cos(h), x: Math.sin(h), y: 0, z: 0 };
 }
 
-/** Where the player looks after the pointer has moved (`dx`, `dy` in pixels, screen down being positive): to the right and up are what the pointer says. */
+/** `dx`, `dy` are pointer pixels with screen down positive. */
 export function lookAfter(yaw: number, pitch: number, dx: number, dy: number, degreesPerPixel: number, pitchMin: number, pitchMax: number): { yaw: number; pitch: number } {
     const turned = yaw - dx * degreesPerPixel;
-    // Kept in -180..180 so a long play does not grow it without end.
+    // Wrapped to -180..180 so a long session does not grow it without bound.
     const wrapped = ((turned + 180) % 360 + 360) % 360 - 180;
     return { yaw: wrapped, pitch: Math.min(Math.max(pitch - dy * degreesPerPixel, pitchMin), pitchMax) };
 }
 
-/** The ground direction a stick asks for when the player has turned `yaw` degrees: `y` is forward, `x` is right. Zero when centred. */
+/** Stick `y` is forward and `x` right; returns a unit ground direction, or zero when centred. */
 export function walkDirection(stick: { x: number; y: number }, yaw: number): { x: number; z: number } {
     const s = Math.sin(yaw * DEG2RAD), c = Math.cos(yaw * DEG2RAD);
     // Forward at yaw 0 is -z, and a positive yaw turns it to -x.
@@ -200,7 +187,7 @@ export function walkDirection(stick: { x: number; y: number }, yaw: number): { x
     return length < 1e-6 ? { x: 0, z: 0 } : { x: x / length, z: z / length };
 }
 
-/** Whether the player is crouched after this step: crouched if asked to be, and kept down where there is no room to stand. */
+/** Stays crouched where there is no room to stand. */
 export function crouchAfter(crouching: boolean, wantsCrouch: boolean, roomToStand: boolean): boolean {
     if (wantsCrouch) return true;
     return crouching && !roomToStand;

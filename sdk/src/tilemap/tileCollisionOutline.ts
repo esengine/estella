@@ -2,17 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    tileCollisionOutline.ts
- * @brief   Project a tilemap layer's per-tile collision into WORLD-space outlines —
- *          without spawning anything. The editor's viewport overlay renders these so a
- *          tile's collision (slopes / circles / one-way / sensors) is visible while
- *          authoring, not only after entering Play.
+ * @brief   World-space outlines of a layer's tile collision, for the editor overlay.
  *
- * This mirrors the runtime spawn EXACTLY: plain solid boxes greedy-merge through the
- * same {@link mergeCollisionTiles} the native collider path uses, and richer shapes go
- * through the same {@link tileColliderShape} + one-way normal reorientation that
- * {@link generateChunkTileShapes} spawns from — so the overlay is what you get out of
- * Play. Geometry is world PIXELS (`collider2DOutline` at ppu = 1); the caller
- * projects it to the screen. No physics units here — the overlay is a picture, not a body.
+ * Mirrors the runtime spawn exactly (same box merge, same {@link tileColliderShape} and
+ * one-way reorientation), so the overlay shows what Play builds. Geometry is world pixels
+ * (ppu = 1), not physics units; the caller projects it to the screen.
  */
 import type { Vec2 } from '../types';
 import type { DecodedChunk } from './chunkCodec';
@@ -26,10 +20,8 @@ import type { Collider2DShape } from '../physics/ColliderShape2D';
 import type { ResolvedTileCollision, TilesetModel } from './tilesetResolve';
 
 /**
- * One tile-collision outline in world pixels — the polylines/circles a backend strokes,
- * plus the flags the overlay styles by. `center` is the shape's world centre, carried so
- * the caller can cull off-screen pieces before projecting each point. `oneWay` is the
- * solid-side normal (world y-up, unit length), reoriented for the cell's flips.
+ * One tile-collision outline in world pixels. `center` lets the caller cull before
+ * projecting points. `oneWay` is the unit solid-side normal (world y-up), flips applied.
  */
 export interface TileCollisionPiece {
     center: Vec2;
@@ -39,18 +31,15 @@ export interface TileCollisionPiece {
     oneWay: { nx: number; ny: number } | null;
 }
 
-/** World outline of a pixel-space collider shape at `worldCenter` (no rotation — tiles
- *  carry flips, not continuous angles, and flips are already baked into the shape). */
+// No rotation: tiles carry flips, which are already baked into the shape.
 function outlineAt(shape: Collider2DShape, worldCenter: Vec2): { polylines: Vec2[][]; circles: { c: Vec2; r: number }[] } {
     const center = shapeCenter(shape, worldCenter, 0, 1);
     return collider2DOutline(shape, center, 0, 1);
 }
 
 /**
- * Build world-pixel collision outlines for every placed collidable cell of a layer, given
- * its decoded chunks + resolved {@link TilesetModel}. `tileW/tileH` are the layer cell
- * size; `originX/originY` the layer's world origin (its Transform position, world y-up) —
- * the same convention the native spawn uses, so an outline sits where its collider would.
+ * Outlines for every collidable cell of a layer. `originX/originY` is the layer's world
+ * origin (its Transform position, y-up), as the native spawn uses it.
  */
 export function tileCollisionOutlines(
     chunks: DecodedChunk[],
@@ -93,8 +82,7 @@ function outlineChunks(
         const baseX = chunk.x * CHUNK_SIZE;
         const baseY = chunk.y * CHUNK_SIZE;
 
-        // Plain solid boxes: greedy-merge per chunk (matching generateChunkCollision), one
-        // outline per merged rectangle — so a solid platform reads as a few big rects.
+        // Greedy-merge per chunk, matching generateChunkCollision.
         if (hasBoxes) {
             for (const box of collisionBoxes(chunk.tiles, CHUNK_SIZE, CHUNK_SIZE, boxIds, grid, baseX, baseY)) {
                 const cx = originX + box.center.x, cy = originY + box.center.y;
@@ -108,8 +96,6 @@ function outlineChunks(
             }
         }
 
-        // Rich shapes: one outline per placed cell (polygon / circle / a box carrying a
-        // one-way, sensor, or material modifier), flip-applied like the spawned collider.
         if (hasShapes) {
             for (let i = 0; i < chunk.tiles.length; i++) {
                 const raw = chunk.tiles[i];

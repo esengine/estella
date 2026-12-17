@@ -46,27 +46,25 @@ export interface TiledLayerData {
 export interface TiledTilesetData {
     name: string;
     image: string;
-    firstGid: number;   // global tile-id at which this tileset begins
+    firstGid: number;
     tileWidth: number;
     tileHeight: number;
     columns: number;
     tileCount: number;
-    /** Atlas border before the first tile, and gap between tiles (px, Tiled). */
+    /** Atlas border before the first tile, and gap between tiles, in px. */
     margin?: number;
     spacing?: number;
-    /** Image-collection tileset (Tiled "collection of images"): one image per
-     *  tile, no top-level `image`. The loader folds these into ONE grid atlas
-     *  at load time, so the renderer never sees the difference. Local ids may
-     *  be sparse (deleted tiles leave holes). */
+    /** A Tiled image collection: one image per tile, folded into one grid atlas at load.
+     *  Local ids may be sparse. */
     collectionTiles?: TiledCollectionTile[];
 }
 
 export interface TiledCollectionTile {
-    /** Local tile id (gid = firstGid + id). */
+    /** gid = firstGid + id. */
     id: number;
     /** Image ref, document-relative like a grid tileset's `image`. */
     image: string;
-    /** Declared size (0 when the document omits it — the decode is the truth). */
+    /** Declared size, 0 when omitted; the decoded image is authoritative. */
     width: number;
     height: number;
 }
@@ -74,7 +72,6 @@ export interface TiledCollectionTile {
 export type TiledObjectShape = 'rect' | 'ellipse' | 'polygon' | 'polyline' | 'point';
 
 export interface TiledObjectData {
-    /** Tiled's per-map unique object id. */
     id: number;
     name: string;
     /** The object's class (the field Tiled called `type` before 1.9). */
@@ -88,9 +85,7 @@ export interface TiledObjectData {
     rotation: number;
     vertices: number[] | null;
     properties: Map<string, unknown>;
-    /** A tile (GID) object: the raw Tiled global tile id + flip flags. When set, the
-     *  object is a positioned tile rendered as a sprite (see decodeTiledGid); absent
-     *  for the shape objects (rect/ellipse/polygon/polyline/point). */
+    /** Raw Tiled gid with flip flags; set only on tile objects, which render as sprites. */
     gid?: number;
 }
 
@@ -122,12 +117,7 @@ export interface TiledMapData {
     tilesets: TiledTilesetData[];
     objectGroups: TiledObjectGroupData[];
     collisionTileIds: number[];
-    /**
-     * Rich per-tile collision (global id → normalized shape + modifiers), read from
-     * Tiled's tile collision editor (`tiles[].objectgroup`) and tile properties —
-     * the same {@link ResolvedTileCollision} model `.estileset` tiles resolve to,
-     * so both asset paths spawn identical colliders.
-     */
+    /** Per-tile collision from `tiles[].objectgroup` and tile properties, in the `.estileset` model. */
     tileShapes: Map<number, ResolvedTileCollision>;
     tileAnimations: Map<number, TiledAnimFrame[]>;
     tileProperties: Map<number, Map<string, string>>;
@@ -192,8 +182,7 @@ function convertGid(gid: number, layer: Record<string, unknown>, block: Record<s
         | (gid & TILED_FLIP_V ? TILE_FLIP_V : 0) | (gid & TILED_FLIP_D ? TILE_FLIP_D : 0);
 }
 
-/** Split a Tiled tile-object GID into its 28-bit global tile id and H/V/D flip flags.
- *  Tile objects resolve their tileset by firstgid and do not use the packed tile-layer cells. */
+/** Split a tile-object gid into its 28-bit global id and flip flags; not the packed cell format. */
 export function decodeTiledGid(gid: number): { globalId: number; flipH: boolean; flipV: boolean; flipD: boolean } {
     return {
         globalId: gid & TILED_GID_MASK,
@@ -203,12 +192,7 @@ export function decodeTiledGid(gid: number): { globalId: number; flipH: boolean;
     };
 }
 
-/**
- * Re-chunk a Tiled infinite-layer chunk (tile-coordinate anchored, arbitrary
- * size) into the engine's CHUNK_SIZE grid, keyed by CHUNK INDICES — the
- * coordinate space `TilemapAPI.setChunkTiles` expects. Handles negative tile
- * coordinates (infinite maps grow in all directions) via floor division.
- */
+/** Re-chunk Tiled's arbitrary-size infinite chunks into CHUNK_SIZE chunks keyed by chunk index. */
 function rechunkTiledLayer(layer: Record<string, unknown>, rawChunks: Array<Record<string, unknown>>): TiledChunkData[] {
     const engine = new Map<string, TiledChunkData>();
     for (const chunk of rawChunks) {
@@ -226,7 +210,7 @@ function rechunkTiledLayer(layer: Record<string, unknown>, rawChunks: Array<Reco
             if (chunkRow !== cy) { targets.length = 0; chunkRow = cy; }
             const targetRow = (gy - cy * CHUNK_SIZE) * CHUNK_SIZE;
             const rowWidth = Math.min(w, count - sourceRow);
-            // Stay in document order so overlapping chunks and first appearances resolve as before.
+            // Keep document order: overlapping chunks resolve by it.
             for (let tx = 0; tx < rowWidth;) {
                 const gx = baseX + tx;
                 const cx = Math.floor(gx / CHUNK_SIZE);
@@ -262,7 +246,6 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
 
     if (rawTilesets) {
         for (const ts of rawTilesets) {
-            // Image-collection tileset: no top-level image, per-tile images.
             const rawTiles = ts.tiles as Array<Record<string, unknown>> | undefined;
             const collectionTiles = !ts.image && rawTiles?.some((t) => typeof t.image === 'string')
                 ? rawTiles
@@ -411,8 +394,6 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
                 for (const tile of rawTiles) {
                     const localId = (tile.id as number);
                     if (!tiledLocalIdExists(localId, limit, imageTileIds)) continue;
-                    // Global engine id = tileset-local id + firstGid (matches the
-                    // global GIDs stored in the layer). firstgid 1 -> localId + 1.
                     const engineId = localId + firstGid;
 
                     const rawAnim = tile.animation as Array<Record<string, unknown>> | undefined;
@@ -440,10 +421,7 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
                         }
                     }
 
-                    // Tiled's tile collision editor (objectgroup) or the legacy
-                    // `collision=true` property, folded into the SAME resolved model
-                    // `.estileset` tiles use — plain solid boxes stay merge-eligible
-                    // (collisionTileIds), everything richer spawns one collider each.
+                    // Plain solid boxes join collisionTileIds; richer shapes spawn one collider each.
                     const og = tile.objectgroup as Record<string, unknown> | undefined;
                     const shape = tiledObjectgroupShape(
                         og?.objects as Array<Record<string, unknown>> | undefined, tsTw, tsTh)
@@ -476,12 +454,9 @@ export function parseTmjJson(json: Record<string, unknown>): TiledMapData | null
 }
 
 /**
- * The first collision-editor object of a Tiled tile's `objectgroup`, as a
- * normalized {@link ResolvedTileCollision} shape (tile-fraction coordinates, the
- * same space `.estileset` collision resolves into). A full-cell rectangle folds
- * to `box` (merge-eligible); a partial rectangle becomes its 4-corner polygon;
- * an ellipse becomes the inscribed-average circle. Rotate about the authored
- * anchor in pixels before normalizing. Polylines/points are skipped.
+ * The first object of a tile's `objectgroup` as a normalized shape. A full-cell rectangle
+ * folds to `box` so it stays merge-eligible; an ellipse becomes a circle on the mean
+ * semi-axis. Rotation is applied in pixels before normalizing; polylines and points are skipped.
  */
 export function tiledObjectgroupShape(
     objects: Array<Record<string, unknown>> | undefined,
@@ -512,7 +487,7 @@ export function tiledObjectgroupShape(
             return { type: 'polygon', points: poly.map((p) => point(p.x, p.y)) };
         }
         if (w > 0 && h > 0) {
-            const eps = 0.5; // px — Tiled UI drags land on fractional coords
+            const eps = 0.5; // px; Tiled UI drags land on fractional coords
             if (degrees === 0 && Math.abs(x) <= eps && Math.abs(y) <= eps && Math.abs(w - tw) <= eps && Math.abs(h - th) <= eps) {
                 return { type: 'box' };
             }
@@ -525,11 +500,7 @@ export function tiledObjectgroupShape(
     return null;
 }
 
-/**
- * Collision modifiers from a Tiled tile's typed properties — the same vocabulary
- * the `.estileset` modifier bar writes: `oneway` (bool, solid-top), `sensor`
- * (bool), `friction` / `restitution` / `density` (float).
- */
+/** Collision modifiers from tile properties: `oneway`, `sensor`, `friction`, `restitution`, `density`. */
 export function tiledCollisionMods(
     props: Array<Record<string, unknown>> | undefined,
 ): Partial<Pick<ResolvedTileCollision, 'oneWay' | 'sensor' | 'density' | 'friction' | 'restitution'>> {
@@ -548,13 +519,9 @@ export function tiledCollisionMods(
 }
 
 /**
- * Parse a .tmj whose tilesets may be EXTERNAL references (`{firstgid, source}`
- * pointing at a .tsj): fetch each source through `resolveExternal`, merge it
- * inline (a .tsj carries the same tileset fields, minus firstgid) with its
- * image paths made relative to the map. Passing its authored location resolves
- * all images in project space and lets an indexed tileset supply its own address.
- * The project index can also recognize legacy project paths when no sibling matches.
- * Maps with only inline tilesets never invoke the resolver.
+ * Parse a .tmj whose tilesets may reference external .tsj files, fetched through
+ * `resolveExternal` and merged inline. With an authored location, images resolve in project
+ * space; without one they become map-relative.
  */
 export async function parseTmjWithExternals(
     json: Record<string, unknown>,
@@ -574,8 +541,7 @@ export async function parseTmjWithExternals(
             const source = owner ? resolve(owner.document, ts.source) : ts.source;
             const location = owner?.sourceAddressOf?.(source) ?? source;
             const external = parseTiledTilesetDocument(await resolveExternal(source), location);
-            // Standalone callers get map-relative images. A loader supplies the authored location
-            // so each page can be resolved against its own document even when loaded by UUID.
+            // Each page resolves against its own document, even when loaded by UUID.
             return {
                 ...mapTilesetImages(external, ref => owner ? resolve(location, ref) : rebaseDocumentRef(location, ref, 'relative')),
                 firstgid: ts.firstgid,
@@ -586,25 +552,16 @@ export async function parseTmjWithExternals(
     return parseTmjJson(json);
 }
 
-// The resolution lives in ../asset/documentRef (a dependency-free leaf) so the
-// cook and every loader share it. Re-exported for existing importers.
 export { resolveRelativePath, resolveDocumentRef, resolveTiledRef, isLogicalAssetRef };
 
 export interface CollectionGridTile {
-    /** Local tile id — also the grid slot, so gid → cell stays the identity
-     *  even when ids are sparse (deleted tiles leave transparent holes). */
+    /** Local tile id, which is also the grid slot, so sparse ids leave transparent holes. */
     id: number;
     /** Top-first RGBA, exactly tileWidth × tileHeight. */
     pixels: Uint8Array;
 }
 
-/**
- * Fold an image-collection tileset's decoded tiles into ONE grid-atlas pixel
- * buffer (near-square, one slot per local id, transparent holes for sparse
- * ids). The result is indistinguishable from a hand-authored grid tileset, so
- * the renderer's uv math needs no collection special case. Pure — unit-tested
- * apart from the decode/upload plumbing.
- */
+/** Fold an image collection's tiles into one near-square grid atlas, one slot per local id. */
 export function packCollectionGrid(
     tiles: CollectionGridTile[], tileWidth: number, tileHeight: number,
 ): { pixels: Uint8Array; columns: number; rows: number; width: number; height: number } {
@@ -635,39 +592,16 @@ export interface TilemapLoadOptions {
 
 const DEG_TO_RAD = Math.PI / 180;
 
-/**
- * True when a Tiled object group is authored as collision geometry: a
- * `collision=true` group property (mirroring the tile-property convention) or
- * the group being named `collision` (case-insensitive).
- */
+/** True for a group with a `collision=true` property or named `collision` (any case). */
 export function isCollisionObjectGroup(group: TiledObjectGroupData): boolean {
     return group.properties?.get('collision') === true
         || group.name.toLowerCase() === 'collision';
 }
 
 /**
- * @brief Spawn static colliders for Tiled OBJECT layers (rect / ellipse / polygon / polyline).
- *
- * Same world convention as the tile-collision generators: the map's top-left corner sits at
- * (originX, originY) and Tiled's y-down pixel coordinates descend from it
- * (`world = (originX + px, originY - py)`). Rotation is Tiled's clockwise degrees about the
- * object anchor (top-left for rects/ellipses, the vertex origin for polygons) — realized as
- * the equivalent negative z-rotation on the collider entity, positioned at the true shape
- * centre. Collider GEOMETRY is physics units (metres): pixel sizes divide by pixelsPerUnit,
- * matching `BoxCollider2D.halfExtents` semantics (positions stay pixels; physics scales those).
- *
- * Shapes: rect → BoxCollider2D; ellipse → CircleCollider2D on the mean semi-axis (exact for
- * circles); polygon ≤ 8 vertices → PolygonCollider2D (Box2D's vertex cap); polygon > 8 →
- * bounding-box BoxCollider2D with a warning (predictably solid, never silently truncated);
- * polyline → open ChainCollider2D (the physics layer requires ≥ 4 points); point → skipped
- * (spawn/marker data, queryable from the parsed map).
- */
-/**
- * World transform of a Tiled object's shape centre at object-LOCAL offset (lx, ly).
- * Tiled rotates clockwise about the object anchor in y-down pixel space, realized as
- * a negative z-rotation with y flipped; `(ox, oy)` is the map origin (0 for the
- * parented/local path). The single source of the object position/rotation math for
- * both {@link generateObjectCollision} and {@link spawnObjectRegion}.
+ * World transform of an object's shape centre at local offset (lx, ly). Tiled rotates
+ * clockwise about the anchor in y-down pixels, which becomes a negative z-rotation;
+ * `(ox, oy)` is the map origin, 0 when parented.
  */
 function objectShapeTransform(
     obj: TiledObjectData, ox: number, oy: number, lx: number, ly: number,
@@ -686,14 +620,9 @@ function tiledObjectPoint(x: number, y: number, lx: number, ly: number, cos: num
 }
 
 /**
- * The shape → collider decision shared by both Tiled object paths: rect → BoxCollider2D,
- * ellipse → CircleCollider2D on the mean semi-axis, polygon ≤ 8 verts → PolygonCollider2D
- * (> 8 → bounding-box Box, never silently truncated), polyline → open ChainCollider2D.
- * `spawn(lx, ly)` positions AND assembles the entity at the shape centre in the caller's
- * space — world-placed bare collider vs parented Marker region — so only the collider
- * geometry (metres = pixels ÷ ppu) lives here. Returns the entity, or null when the shape
- * yields no collider: a hidden object, marker point, tile sprite, too few vertices,
- * or a sensor polyline (an open chain has no sensor mode).
+ * Attach the collider for an object shape; `spawn(lx, ly)` makes the entity at the shape
+ * centre. A polygon over Box2D's 8 vertices becomes its bounding box rather than being
+ * truncated. Null when no collider applies (an open chain has no sensor mode).
  */
 function attachObjectShape(
     world: World, obj: TiledObjectData, pixelsPerUnit: number, sensor: boolean, groupName: string,
@@ -714,8 +643,7 @@ function attachObjectShape(
         return e;
     }
     if (!obj.vertices || obj.vertices.length < 4) return null;
-    // Local vertices flip Tiled's y-down into the body's y-up space; the entity's
-    // rotation carries the object angle. (binary subtraction: -v yields -0 for zeros)
+    // Flip y-down into y-up; `0 - v` avoids the -0 that `-v` gives for zeros.
     const local: { x: number; y: number }[] = [];
     for (let i = 0; i < obj.vertices.length; i += 2) {
         local.push({ x: obj.vertices[i] / pixelsPerUnit, y: (0 - obj.vertices[i + 1]) / pixelsPerUnit });
@@ -726,7 +654,7 @@ function attachObjectShape(
         world.insert(e, ChainCollider2D, { points: local, isLoop: false });
         return e;
     }
-    if (local.length < 3) return null; // a polygon needs at least a triangle
+    if (local.length < 3) return null;
     if (local.length <= 8) {
         const e = spawn(0, 0);
         world.insert(e, PolygonCollider2D, { vertices: local, isSensor: sensor });
@@ -749,6 +677,11 @@ function attachObjectShape(
     return e;
 }
 
+/**
+ * Spawn static colliders for visible object shapes. The map's top-left sits at
+ * (originX, originY) with y descending; positions stay pixels, collider geometry is
+ * divided by pixelsPerUnit.
+ */
 export function generateObjectCollision(
     world: World,
     groups: TiledObjectGroupData[],
@@ -773,7 +706,6 @@ export function generateObjectCollision(
     return entities;
 }
 
-/** A Tiled object's custom properties as a plain string→string record (Marker.properties). */
 function objectPropsRecord(obj: TiledObjectData): Record<string, string> {
     const props: Record<string, string> = {};
     for (const [k, v] of obj.properties) props[k] = String(v);
@@ -781,18 +713,9 @@ function objectPropsRecord(obj: TiledObjectData): Record<string, string> {
 }
 
 /**
- * @brief Project ONE Tiled SHAPE object (rect / ellipse / polygon / polyline) into a real
- *        REGION entity — the same shape a hand-authored Trigger Area preset builds:
- *        Transform + Marker{type,properties} + static RigidBody2D + a collider matching the
- *        shape. `sensor` picks the flavour: a non-collision group's regions are SENSORS
- *        (trigger zones), a `collision` group's regions are SOLID geometry (walls/floors) —
- *        one derivation for both, so every shape object becomes a queryable, gizmo-visible
- *        entity instead of an invisible play-only collider or unqueried `objectGroups` data.
- *
- * LOCAL coords (the tilemap parent carries the origin), mirroring the tile-object sprites;
- * geometry is metres (÷ ppu) like {@link generateObjectCollision}. rect → Box, ellipse →
- * Circle, polygon ≤8 verts → Polygon (>8 → bounding-box Box), polyline → open Chain.
- * Point / gid objects project elsewhere (Marker / Sprite) → null.
+ * Turn one shape object into a region entity, as a hand-authored Trigger Area builds it:
+ * Marker, static body and collider, in coordinates local to `parent`. Point and tile
+ * objects return null; they become Markers and Sprites elsewhere.
  */
 export function spawnObjectRegion(
     world: World,
@@ -801,8 +724,6 @@ export function spawnObjectRegion(
     pixelsPerUnit: number,
     sensor: boolean,
 ): Entity | null {
-    // Local shape centre (parent carries the tilemap origin) → origin 0 in the shared
-    // transform; assemble the queryable, gizmo-visible region entity around each collider.
     return attachObjectShape(world, obj, pixelsPerUnit, sensor, obj.name || `object ${obj.id}`, (lx, ly) => {
         const e = world.spawn(obj.name || `Region_${obj.id}`);
         const { position, rotation } = objectShapeTransform(obj, 0, 0, lx, ly);
@@ -816,12 +737,8 @@ export function spawnObjectRegion(
 }
 
 /**
- * @brief Spawn static colliders for visible shapes in every visible object group (the code-driven
- *        `loadTiledMap` path; the scene path chooses solids and sensors with {@link isCollisionObjectGroup}).
- *
- * NOTE: behaviour fixed to the shared convention — origin at the map's TOP-left with world-y
- * descending (was bottom-left/y-up, a full map-height off the tiles, the same latent bug the
- * tile path had fixed) and metre-unit collider geometry via `pixelsPerUnit` (was raw pixels).
+ * Spawn static colliders for every visible object group, for code-driven `loadTiledMap`.
+ * The scene path picks solids and sensors with {@link isCollisionObjectGroup} instead.
  */
 export function loadTiledCollisionObjects(
     world: World,
@@ -968,10 +885,8 @@ export function exposedCollisionTiles(
 }
 
 /**
- * Convert a tile's normalized polygon outline ([0,1], x right / y down) to entity-local
- * vertices (origin = cell center, y up), applying the cell's flip flags so the collider
- * matches the rendered tile. The flip is the inverse of the renderer's `applyTileFlip`
- * (texture→quad): undo V, then H, then the diagonal swap.
+ * Normalized tile points ([0,1], y down) to cell-centred vertices (y up), flips applied.
+ * The flip inverts the renderer's `applyTileFlip`: undo V, then H, then the diagonal swap.
  */
 export function polygonLocalVerts(
     norm: ReadonlyArray<readonly [number, number]>,
@@ -983,7 +898,7 @@ export function polygonLocalVerts(
 ): { x: number; y: number }[] {
     return norm.map(([sx, syDown]) => {
         let s = sx;
-        let t = 1 - syDown; // to texture-up normalized
+        let t = 1 - syDown;
         if (flipV) t = 1 - t;
         if (flipH) s = 1 - s;
         if (flipD) { const tmp = s; s = t; t = tmp; }
@@ -992,12 +907,8 @@ export function polygonLocalVerts(
 }
 
 /**
- * The pixel-space {@link Collider2DShape} for a resolved tile collision, the cell's flip
- * flags applied (origin = cell center, y up). The SINGLE tile→geometry definition shared
- * by the runtime spawn ({@link generateChunkTileShapes}, which divides by ppu into a
- * collider component) and the editor's tile-collision overlay (which feeds it to
- * `collider2DOutline`). A box is flip-symmetric so its geometry ignores the flags; a
- * polygon and a circle's centre go through {@link polygonLocalVerts}, matching the render.
+ * The pixel-space shape for a tile collision, flips applied (origin cell centre, y up).
+ * The one definition shared by the runtime spawn and the editor overlay.
  */
 export function tileColliderShape(
     rc: ResolvedTileCollision,
@@ -1012,19 +923,14 @@ export function tileColliderShape(
         return { kind: 'polygon', vertices: polygonLocalVerts(s.points, tileW, tileH, flipH, flipV, flipD) };
     }
     if (s.type === 'circle') {
-        // Reuse the polygon transform on the single centre point to apply flips; the
-        // radius is a tile-width fraction (assumes square-ish cells).
+        // The radius is a tile-width fraction, which assumes roughly square cells.
         const c = polygonLocalVerts([[s.cx, s.cy]], tileW, tileH, flipH, flipV, flipD)[0];
         return { kind: 'circle', radius: s.r * tileW, offset: c };
     }
     return { kind: 'box', halfExtents: { x: tileW * 0.5, y: tileH * 0.5 }, offset: { x: 0, y: 0 } };
 }
 
-/**
- * Spawn one static PolygonCollider2D per placed tile whose global id has a polygon shape
- * (slopes / partial tiles). Box-shaped tiles are handled by {@link generateChunkCollision};
- * the two run together. Flip flags on a cell flip its polygon to match the render.
- */
+/** One static polygon collider per placed polygon tile; boxes come from {@link generateChunkCollision}. */
 export function generateChunkPolygonCollision(
     world: World,
     chunks: { x: number; y: number; tiles: Uint16Array }[],
@@ -1042,9 +948,7 @@ export function generateChunkPolygonCollision(
     return generateChunkTileShapes(world, chunks, shapes, tileW, tileH, originX, originY, pixelsPerUnit, layout);
 }
 
-/** A one-way solid-side normal (layer y-up; {0,1} = solid-top), reoriented by cell flips
- *  so a flipped platform's solid side follows the render. Shared with the editor overlay,
- *  so a flipped one-way tile's arrow matches the side a body actually lands on at Play. */
+/** Reorient a one-way normal (layer y-up) by cell flips; shared with the editor overlay. */
 export function oneWayNormalWorld(nx: number, ny: number, fH: boolean, fV: boolean, fD: boolean): { x: number; y: number } {
     let x = nx;
     let y = ny;
@@ -1054,11 +958,7 @@ export function oneWayNormalWorld(nx: number, ny: number, fH: boolean, fV: boole
     return { x, y };
 }
 
-/**
- * Spawn ONE static collider for a rich-shaped tile at grid cell (gx, gy) — the
- * per-cell core shared by the chunked (painted-layer) and finite (Tiled-layer)
- * drivers, so both asset paths produce byte-identical collision entities.
- */
+/** One static collider for a cell; shared by the chunked and finite drivers so both agree. */
 function spawnTileShape(
     world: World,
     rc: ResolvedTileCollision,
@@ -1080,16 +980,13 @@ function spawnTileShape(
     });
     world.insert(entity, RigidBody2D, { bodyType: BodyType.Static });
 
-    // Only the material/sensor fields the tile overrode; the rest keep component defaults.
+    // Only overridden fields; the rest keep component defaults.
     const mat: { density?: number; friction?: number; restitution?: number; isSensor?: boolean } = {};
     if (rc.density !== undefined) mat.density = rc.density;
     if (rc.friction !== undefined) mat.friction = rc.friction;
     if (rc.restitution !== undefined) mat.restitution = rc.restitution;
     if (rc.sensor) mat.isSensor = true;
 
-    // One pixel-space shape definition (flip-applied), scaled to physics units
-    // (÷ppu) into the matching collider component — the same geometry the editor
-    // overlay draws, so what you see out of Play is what spawns.
     const shape = tileColliderShape(rc, tileW, tileH, f.flipH, f.flipV, f.flipD);
     if (shape.kind === 'polygon') {
         world.insert(entity, PolygonCollider2D, {
@@ -1119,11 +1016,8 @@ function spawnTileShape(
 }
 
 /**
- * Spawn one static collider per placed tile whose global id resolves to a RICH shape —
- * polygon / circle, or a box carrying a one-way / sensor / material modifier — i.e. the
- * tiles the plain-box greedy merge ({@link generateChunkCollision}) deliberately skips.
- * Both run together over the same chunks. Flip flags reorient the shape (and the one-way
- * normal) to match the rendered tile. Geometry is in physics units (÷ pixelsPerUnit).
+ * One static collider per placed tile with a non-mergeable shape, the tiles
+ * {@link generateChunkCollision} skips. Geometry is divided by pixelsPerUnit.
  */
 export function generateChunkTileShapes(
     world: World,
@@ -1155,11 +1049,7 @@ export function generateChunkTileShapes(
     return entities;
 }
 
-/**
- * Finite-layer sibling of {@link generateChunkTileShapes} — rich shapes for a flat
- * Tiled layer array. Runs alongside {@link generateLayerCollision} the same way
- * the chunk pair runs together on the painted path.
- */
+/** {@link generateChunkTileShapes} for a finite layer array. */
 export function generateLayerTileShapes(
     world: World,
     tiles: ArrayLike<number>,
@@ -1320,8 +1210,6 @@ export function loadTiledMap(
         for (const layer of mapData.layers) {
             if (!layer.visible) continue;
             const x = layer.originOffset?.x ?? 0, y = layer.originOffset?.y ?? 0;
-            // Infinite layers are re-chunked to CHUNK_SIZE at parse — same generators
-            // as the painted path.
             entities.push(...(layer.infinite
                 ? generateChunkCollision(
                     world, layer.chunks, tileCollisionIds,

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  imageSource.ts — `.esimage`: a picture as a list of layers, what a model writes and edits, and what is wrong with one.
+ * @file    imageSource.ts
+ * @brief   `.esimage`: a picture as a list of layers that a model writes and edits, and its validation.
  */
 import { parsePath } from './imagePath';
 
