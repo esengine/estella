@@ -111,6 +111,11 @@ const SIGNATURE_GAPS = {
     shadeLight2D: 'WGSL returns the light it adds; GLSL accumulates it in an inout argument, as shadeLight does',
 };
 
+/** Helpers only GLSL has, and why the WGSL twin does without. */
+const GLSL_ONLY = {
+    tentWeight: 'ANGLE compiles a computed vector index into an emulated lookup on D3D; WGSL indexes the vector directly',
+};
+
 /** A field name as the comparison sees it: the `u_` a shader adds is not part of it. */
 const bare = (name) => name.replace(/^u_/, '');
 
@@ -245,6 +250,7 @@ const shape = (counts) => counts.length === 1 ? `${counts[0]} argument(s)`
     : `${counts.length} definitions taking ${counts.join('/')} argument(s)`;
 
 for (const [name, args] of glslFns) {
+    if (!wgslFns.has(name) && GLSL_ONLY[name]) continue;
     if (!wgslFns.has(name)) problems.push(`the helper ${name}() is GLSL-only — the WGSL twin has none`);
     else if (wgslFns.get(name).join() !== args.join() && !SIGNATURE_GAPS[name]) {
         problems.push(`${name}(): ${shape(args)} in GLSL, ${shape(wgslFns.get(name))} in WGSL`);

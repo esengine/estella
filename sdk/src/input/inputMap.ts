@@ -111,7 +111,8 @@ export const GpButton = (button: number, pad?: number): Binding => ({ kind: 'gpB
 /** See {@link GamepadAxis}. A `scale` of -1 inverts an axis.
  *  @public */
 export const GpAxis = (axis: number, pad?: number, scale?: number): Binding => ({ kind: 'gpAxis', axis, pad, scale });
-/** @public */
+/** Two keys as one signed axis: `neg` is -1, `pos` is +1.
+ *  @public */
 export const Keys1D = (neg: string, pos: string): Binding => ({ kind: 'keys1d', neg, pos });
 /** Up is +y, right is +x.
  *  @public */
