@@ -161,7 +161,7 @@ export {
  */
 export {
     bakeLightmap, type BakeOptions, type BakeResult, type BakeSurface, type BakeLight,
-    type ProbeGrid, bakeHoldsStill, type BakeMobility, BAKE_DEFAULTS,
+    type ProbeGrid, bakeHoldsStill, bakeReceiverOf, type BakeMobility, type BakeReceiver, type BakeComponentLike, BAKE_DEFAULTS,
     captureReflection, flatSky, type CapturedPanorama, type SkyRadiance,
     LIGHTMAP_RANGE, encodeLightmap, decodeLightmap, lightmapImage,
     bakeLightmapSteps, bakeRunner, jobLength, type BakeScene, type BakeJob, type BakeStep,
@@ -186,7 +186,7 @@ export {
  */
 export {
     BakedLighting, type BakedLightingData, bakeFingerprint, type BakeInputs,
-    bakeLightOf, bakeLightForward, type AuthoredLight, type BakeLightContribution,
+    bakeLightOf, bakeLightForward, bakeLightProblem, bakeLightProblemText, type AuthoredLight, type BakeLightContribution, type BakeLightProblem,
     sceneAmbientLights, sceneEnvironment, carriesEnvironment, type SceneAmbientLight, type AmbientSkip,
     type EnvironmentLightEntity,
 } from './lightmap';

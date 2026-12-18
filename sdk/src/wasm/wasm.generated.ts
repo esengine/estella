@@ -176,6 +176,12 @@ export enum JustifyContent {
     SpaceEvenly = 5,
 }
 
+export enum LightMobility {
+    Realtime = 0,
+    Stationary = 1,
+    Static = 2,
+}
+
 export enum LightPulse {
     None = 0,
     Sine = 1,
@@ -739,6 +745,7 @@ export interface Light {
     pulse: number;
     pulseRate: number;
     pulseDepth: number;
+    mobility: number;
     radius: number;
     innerRadius: number;
     falloff: number;

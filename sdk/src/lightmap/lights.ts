@@ -7,7 +7,7 @@
  * Fills unset fields with the component's defaults; every collector reads lights through here.
  */
 
-import { LightType } from '../wasm/wasm.generated';
+import { LightMobility, LightPulse, LightType } from '../wasm/wasm.generated';
 import { COMPONENT_META } from './metaAccess';
 import type { BakeLight } from './solve';
 import { worldUnitsPerMeter } from '../ecs/worldUnits';
@@ -25,7 +25,42 @@ export interface AuthoredLight {
     innerAngle?: number;
     outerAngle?: number;
     followEnvironmentSun?: boolean;
+    pulse?: number;
+    mobility?: number;
     enabled?: boolean;
+}
+
+/** Why a light set Stationary or Static changes while the scene runs after all, so a bake cannot hold it still. */
+export type BakeLightProblem = 'pulse' | 'environmentSun';
+
+/**
+ * What stops a light from being as still as its mobility says, or null where nothing does. The editor shows it on the
+ * light and the bake reports it; either way the light is taken as realtime, so nothing it changes is frozen into a bake.
+ */
+export function bakeLightProblem(authored: AuthoredLight | undefined): BakeLightProblem | null {
+    const v = withLightDefaults(authored);
+    if ((v.mobility ?? LightMobility.Realtime) === LightMobility.Realtime || v.type === LightType.Ambient) return null;
+    if ((v.pulse ?? LightPulse.None) !== LightPulse.None) return 'pulse';
+    if (v.type === LightType.Directional && v.followEnvironmentSun) return 'environmentSun';
+    return null;
+}
+
+/** The bake's report of a {@link BakeLightProblem}, one sentence every collector prints alike. */
+export function bakeLightProblemText(problem: BakeLightProblem): string {
+    return problem === 'pulse'
+        ? 'its brightness pulses, so it is baked as Realtime; set Pulse to None or Mobility to Realtime'
+        : 'it follows the environment\'s sun, which can move, so it is baked as Realtime; set Mobility to Realtime';
+}
+
+function withLightDefaults(authored: AuthoredLight | undefined): AuthoredLight {
+    const meta = COMPONENT_META['Light'];
+    return { ...(meta?.defaults as AuthoredLight | undefined), ...(meta?.editorDefaults as AuthoredLight | undefined), ...authored };
+}
+
+function bakeMobilityOf(v: AuthoredLight): BakeLight['mobility'] {
+    if (bakeLightProblem(v)) return undefined;
+    const m = v.mobility ?? LightMobility.Realtime;
+    return m === LightMobility.Static ? 'static' : m === LightMobility.Stationary ? 'stationary' : undefined;
 }
 
 /** A lamp the bake places, or a contribution to the light from no direction. */
@@ -49,10 +84,7 @@ export function bakeLightOf(authored: AuthoredLight | undefined,
                             rotation: { x: number; y: number; z: number; w: number },
                             linearColor = false):
     BakeLightContribution | null {
-    const meta = COMPONENT_META['Light'];
-    const v = { ...(meta?.defaults as AuthoredLight | undefined),
-                ...(meta?.editorDefaults as AuthoredLight | undefined),
-                ...authored };
+    const v = withLightDefaults(authored);
     const intensity = v.intensity ?? 1;
     if (v.enabled === false || !(intensity > 0)) return null;
 
@@ -65,6 +97,7 @@ export function bakeLightOf(authored: AuthoredLight | undefined,
         return { ambient: [rgb[0] * intensity, rgb[1] * intensity, rgb[2] * intensity] };
     }
 
+    const mobility = bakeMobilityOf(v);
     const kind: BakeLight['kind'] = (v.type ?? 0) === LightType.Directional ? 'directional'
         : (v.type ?? 0) === LightType.Spot ? 'spot' : 'point';
     return {
@@ -81,6 +114,7 @@ export function bakeLightOf(authored: AuthoredLight | undefined,
                 : { innerRadius: v.innerRadius ?? 0, falloff: v.falloff ?? 1 }),
             ...spotConeCosines(v.innerAngle ?? 30, v.outerAngle ?? 45),
             ...(kind === 'directional' && v.followEnvironmentSun ? { followsEnvironmentSun: true } : {}),
+            ...(mobility ? { mobility } : {}),
         },
     };
 }

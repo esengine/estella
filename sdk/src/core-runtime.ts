@@ -90,6 +90,8 @@ export {
     ShapeType,
     Light,
     LightType,
+    LightPulse,
+    LightMobility,
     SpriteMaskInteraction,
     SpriteDrawMode,
     ShadowCaster2D,

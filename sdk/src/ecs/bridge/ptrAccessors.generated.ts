@@ -1052,6 +1052,7 @@ export interface LightPtrData {
     pulse: number;
     pulseRate: number;
     pulseDepth: number;
+    mobility: number;
     radius: number;
     innerRadius: number;
     falloff: number;
@@ -1096,38 +1097,39 @@ export function fillLight(
     out.pulse = u32[(ptr + 24) >> 2] | 0;
     out.pulseRate = f32[(ptr + 28) >> 2];
     out.pulseDepth = f32[(ptr + 32) >> 2];
-    out.radius = f32[(ptr + 36) >> 2];
-    out.innerRadius = f32[(ptr + 40) >> 2];
-    out.falloff = f32[(ptr + 44) >> 2];
-    out.inverseSquare = u8[ptr + 48] !== 0;
-    out.shadowStrength = f32[(ptr + 52) >> 2];
-    out.layerMin = u32[(ptr + 56) >> 2] | 0;
-    out.layerMax = u32[(ptr + 60) >> 2] | 0;
-    out.cookie = u32[(ptr + 64) >> 2];
-    const cookieSize_ = out.cookieSize; cookieSize_.x = f32[(ptr + 68) >> 2]; cookieSize_.y = f32[((ptr + 68) >> 2) + 1];
-    out.innerAngle = f32[(ptr + 76) >> 2];
-    out.outerAngle = f32[(ptr + 80) >> 2];
-    out.shadowSoftness = f32[(ptr + 84) >> 2];
-    out.sourceAngle = f32[(ptr + 88) >> 2];
-    out.shadowDistance = f32[(ptr + 92) >> 2];
-    out.meshShadows = u8[ptr + 96] !== 0;
-    out.shadowExtent = f32[(ptr + 100) >> 2];
-    out.cascadeSplit = f32[(ptr + 104) >> 2];
-    out.shadowBias = f32[(ptr + 108) >> 2];
-    out.shadowSlopeFloor = f32[(ptr + 112) >> 2];
-    out.followEnvironmentSun = u8[ptr + 116] !== 0;
-    out.aimFollowedSun = u8[ptr + 117] !== 0;
-    out.environment = u32[(ptr + 120) >> 2];
-    out.environmentRotation = f32[(ptr + 124) >> 2];
-    out.drawEnvironment = u8[ptr + 128] !== 0;
-    out.reflectionScale = f32[(ptr + 132) >> 2];
-    out.diffuseScale = f32[(ptr + 136) >> 2];
-    const diffuseTint_ = out.diffuseTint; diffuseTint_.r = f32[(ptr + 140) >> 2]; diffuseTint_.g = f32[((ptr + 140) >> 2) + 1]; diffuseTint_.b = f32[((ptr + 140) >> 2) + 2]; diffuseTint_.a = f32[((ptr + 140) >> 2) + 3];
-    out.reflectionSaturation = f32[(ptr + 156) >> 2];
-    const bakedTint_ = out.bakedTint; bakedTint_.r = f32[(ptr + 160) >> 2]; bakedTint_.g = f32[((ptr + 160) >> 2) + 1]; bakedTint_.b = f32[((ptr + 160) >> 2) + 2]; bakedTint_.a = f32[((ptr + 160) >> 2) + 3];
-    out.hemisphere = u8[ptr + 176] !== 0;
-    const groundColor_ = out.groundColor; groundColor_.r = f32[(ptr + 180) >> 2]; groundColor_.g = f32[((ptr + 180) >> 2) + 1]; groundColor_.b = f32[((ptr + 180) >> 2) + 2]; groundColor_.a = f32[((ptr + 180) >> 2) + 3];
-    out.enabled = u8[ptr + 196] !== 0;
+    out.mobility = u32[(ptr + 36) >> 2] | 0;
+    out.radius = f32[(ptr + 40) >> 2];
+    out.innerRadius = f32[(ptr + 44) >> 2];
+    out.falloff = f32[(ptr + 48) >> 2];
+    out.inverseSquare = u8[ptr + 52] !== 0;
+    out.shadowStrength = f32[(ptr + 56) >> 2];
+    out.layerMin = u32[(ptr + 60) >> 2] | 0;
+    out.layerMax = u32[(ptr + 64) >> 2] | 0;
+    out.cookie = u32[(ptr + 68) >> 2];
+    const cookieSize_ = out.cookieSize; cookieSize_.x = f32[(ptr + 72) >> 2]; cookieSize_.y = f32[((ptr + 72) >> 2) + 1];
+    out.innerAngle = f32[(ptr + 80) >> 2];
+    out.outerAngle = f32[(ptr + 84) >> 2];
+    out.shadowSoftness = f32[(ptr + 88) >> 2];
+    out.sourceAngle = f32[(ptr + 92) >> 2];
+    out.shadowDistance = f32[(ptr + 96) >> 2];
+    out.meshShadows = u8[ptr + 100] !== 0;
+    out.shadowExtent = f32[(ptr + 104) >> 2];
+    out.cascadeSplit = f32[(ptr + 108) >> 2];
+    out.shadowBias = f32[(ptr + 112) >> 2];
+    out.shadowSlopeFloor = f32[(ptr + 116) >> 2];
+    out.followEnvironmentSun = u8[ptr + 120] !== 0;
+    out.aimFollowedSun = u8[ptr + 121] !== 0;
+    out.environment = u32[(ptr + 124) >> 2];
+    out.environmentRotation = f32[(ptr + 128) >> 2];
+    out.drawEnvironment = u8[ptr + 132] !== 0;
+    out.reflectionScale = f32[(ptr + 136) >> 2];
+    out.diffuseScale = f32[(ptr + 140) >> 2];
+    const diffuseTint_ = out.diffuseTint; diffuseTint_.r = f32[(ptr + 144) >> 2]; diffuseTint_.g = f32[((ptr + 144) >> 2) + 1]; diffuseTint_.b = f32[((ptr + 144) >> 2) + 2]; diffuseTint_.a = f32[((ptr + 144) >> 2) + 3];
+    out.reflectionSaturation = f32[(ptr + 160) >> 2];
+    const bakedTint_ = out.bakedTint; bakedTint_.r = f32[(ptr + 164) >> 2]; bakedTint_.g = f32[((ptr + 164) >> 2) + 1]; bakedTint_.b = f32[((ptr + 164) >> 2) + 2]; bakedTint_.a = f32[((ptr + 164) >> 2) + 3];
+    out.hemisphere = u8[ptr + 180] !== 0;
+    const groundColor_ = out.groundColor; groundColor_.r = f32[(ptr + 184) >> 2]; groundColor_.g = f32[((ptr + 184) >> 2) + 1]; groundColor_.b = f32[((ptr + 184) >> 2) + 2]; groundColor_.a = f32[((ptr + 184) >> 2) + 3];
+    out.enabled = u8[ptr + 200] !== 0;
 }
 
 export function writeLight(
@@ -1140,38 +1142,39 @@ export function writeLight(
     u32[(ptr + 24) >> 2] = data.pulse | 0;
     f32[(ptr + 28) >> 2] = data.pulseRate;
     f32[(ptr + 32) >> 2] = data.pulseDepth;
-    f32[(ptr + 36) >> 2] = data.radius;
-    f32[(ptr + 40) >> 2] = data.innerRadius;
-    f32[(ptr + 44) >> 2] = data.falloff;
-    u8[ptr + 48] = data.inverseSquare ? 1 : 0;
-    f32[(ptr + 52) >> 2] = data.shadowStrength;
-    u32[(ptr + 56) >> 2] = data.layerMin | 0;
-    u32[(ptr + 60) >> 2] = data.layerMax | 0;
-    u32[(ptr + 64) >> 2] = data.cookie;
-    f32[(ptr + 68) >> 2] = data.cookieSize.x; f32[((ptr + 68) >> 2) + 1] = data.cookieSize.y;
-    f32[(ptr + 76) >> 2] = data.innerAngle;
-    f32[(ptr + 80) >> 2] = data.outerAngle;
-    f32[(ptr + 84) >> 2] = data.shadowSoftness;
-    f32[(ptr + 88) >> 2] = data.sourceAngle;
-    f32[(ptr + 92) >> 2] = data.shadowDistance;
-    u8[ptr + 96] = data.meshShadows ? 1 : 0;
-    f32[(ptr + 100) >> 2] = data.shadowExtent;
-    f32[(ptr + 104) >> 2] = data.cascadeSplit;
-    f32[(ptr + 108) >> 2] = data.shadowBias;
-    f32[(ptr + 112) >> 2] = data.shadowSlopeFloor;
-    u8[ptr + 116] = data.followEnvironmentSun ? 1 : 0;
-    u8[ptr + 117] = data.aimFollowedSun ? 1 : 0;
-    u32[(ptr + 120) >> 2] = data.environment;
-    f32[(ptr + 124) >> 2] = data.environmentRotation;
-    u8[ptr + 128] = data.drawEnvironment ? 1 : 0;
-    f32[(ptr + 132) >> 2] = data.reflectionScale;
-    f32[(ptr + 136) >> 2] = data.diffuseScale;
-    f32[(ptr + 140) >> 2] = data.diffuseTint.r; f32[((ptr + 140) >> 2) + 1] = data.diffuseTint.g; f32[((ptr + 140) >> 2) + 2] = data.diffuseTint.b; f32[((ptr + 140) >> 2) + 3] = data.diffuseTint.a;
-    f32[(ptr + 156) >> 2] = data.reflectionSaturation;
-    f32[(ptr + 160) >> 2] = data.bakedTint.r; f32[((ptr + 160) >> 2) + 1] = data.bakedTint.g; f32[((ptr + 160) >> 2) + 2] = data.bakedTint.b; f32[((ptr + 160) >> 2) + 3] = data.bakedTint.a;
-    u8[ptr + 176] = data.hemisphere ? 1 : 0;
-    f32[(ptr + 180) >> 2] = data.groundColor.r; f32[((ptr + 180) >> 2) + 1] = data.groundColor.g; f32[((ptr + 180) >> 2) + 2] = data.groundColor.b; f32[((ptr + 180) >> 2) + 3] = data.groundColor.a;
-    u8[ptr + 196] = data.enabled ? 1 : 0;
+    u32[(ptr + 36) >> 2] = data.mobility | 0;
+    f32[(ptr + 40) >> 2] = data.radius;
+    f32[(ptr + 44) >> 2] = data.innerRadius;
+    f32[(ptr + 48) >> 2] = data.falloff;
+    u8[ptr + 52] = data.inverseSquare ? 1 : 0;
+    f32[(ptr + 56) >> 2] = data.shadowStrength;
+    u32[(ptr + 60) >> 2] = data.layerMin | 0;
+    u32[(ptr + 64) >> 2] = data.layerMax | 0;
+    u32[(ptr + 68) >> 2] = data.cookie;
+    f32[(ptr + 72) >> 2] = data.cookieSize.x; f32[((ptr + 72) >> 2) + 1] = data.cookieSize.y;
+    f32[(ptr + 80) >> 2] = data.innerAngle;
+    f32[(ptr + 84) >> 2] = data.outerAngle;
+    f32[(ptr + 88) >> 2] = data.shadowSoftness;
+    f32[(ptr + 92) >> 2] = data.sourceAngle;
+    f32[(ptr + 96) >> 2] = data.shadowDistance;
+    u8[ptr + 100] = data.meshShadows ? 1 : 0;
+    f32[(ptr + 104) >> 2] = data.shadowExtent;
+    f32[(ptr + 108) >> 2] = data.cascadeSplit;
+    f32[(ptr + 112) >> 2] = data.shadowBias;
+    f32[(ptr + 116) >> 2] = data.shadowSlopeFloor;
+    u8[ptr + 120] = data.followEnvironmentSun ? 1 : 0;
+    u8[ptr + 121] = data.aimFollowedSun ? 1 : 0;
+    u32[(ptr + 124) >> 2] = data.environment;
+    f32[(ptr + 128) >> 2] = data.environmentRotation;
+    u8[ptr + 132] = data.drawEnvironment ? 1 : 0;
+    f32[(ptr + 136) >> 2] = data.reflectionScale;
+    f32[(ptr + 140) >> 2] = data.diffuseScale;
+    f32[(ptr + 144) >> 2] = data.diffuseTint.r; f32[((ptr + 144) >> 2) + 1] = data.diffuseTint.g; f32[((ptr + 144) >> 2) + 2] = data.diffuseTint.b; f32[((ptr + 144) >> 2) + 3] = data.diffuseTint.a;
+    f32[(ptr + 160) >> 2] = data.reflectionSaturation;
+    f32[(ptr + 164) >> 2] = data.bakedTint.r; f32[((ptr + 164) >> 2) + 1] = data.bakedTint.g; f32[((ptr + 164) >> 2) + 2] = data.bakedTint.b; f32[((ptr + 164) >> 2) + 3] = data.bakedTint.a;
+    u8[ptr + 180] = data.hemisphere ? 1 : 0;
+    f32[(ptr + 184) >> 2] = data.groundColor.r; f32[((ptr + 184) >> 2) + 1] = data.groundColor.g; f32[((ptr + 184) >> 2) + 2] = data.groundColor.b; f32[((ptr + 184) >> 2) + 3] = data.groundColor.a;
+    u8[ptr + 200] = data.enabled ? 1 : 0;
 }
 
 export function createLightData(): LightPtrData {
@@ -1182,6 +1185,7 @@ export function createLightData(): LightPtrData {
         pulse: 0,
         pulseRate: 0,
         pulseDepth: 0,
+        mobility: 0,
         radius: 0,
         innerRadius: 0,
         falloff: 0,

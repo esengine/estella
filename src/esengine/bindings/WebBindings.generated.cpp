@@ -221,6 +221,11 @@ EMSCRIPTEN_BINDINGS(esengine_enums) {
         .value("SpaceAround", esengine::ecs::JustifyContent::SpaceAround)
         .value("SpaceEvenly", esengine::ecs::JustifyContent::SpaceEvenly);
 
+    enum_<esengine::ecs::LightMobility>("LightMobility")
+        .value("Realtime", esengine::ecs::LightMobility::Realtime)
+        .value("Stationary", esengine::ecs::LightMobility::Stationary)
+        .value("Static", esengine::ecs::LightMobility::Static);
+
     enum_<esengine::ecs::LightPulse>("LightPulse")
         .value("None", esengine::ecs::LightPulse::None)
         .value("Sine", esengine::ecs::LightPulse::Sine)
@@ -711,6 +716,7 @@ struct LightJS {
     i32 pulse;
     f32 pulseRate;
     f32 pulseDepth;
+    i32 mobility;
     f32 radius;
     f32 innerRadius;
     f32 falloff;
@@ -752,6 +758,7 @@ void lightApplyJS(esengine::ecs::Light& c, const LightJS& js) {
     c.pulse = js.pulse;
     c.pulseRate = js.pulseRate;
     c.pulseDepth = js.pulseDepth;
+    c.mobility = js.mobility;
     c.radius = js.radius;
     c.innerRadius = js.innerRadius;
     c.falloff = js.falloff;
@@ -800,6 +807,7 @@ LightJS lightToJS(const esengine::ecs::Light& c) {
     js.pulse = c.pulse;
     js.pulseRate = c.pulseRate;
     js.pulseDepth = c.pulseDepth;
+    js.mobility = c.mobility;
     js.radius = c.radius;
     js.innerRadius = c.innerRadius;
     js.falloff = c.falloff;
@@ -2208,6 +2216,7 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
         .field("pulse", &LightJS::pulse)
         .field("pulseRate", &LightJS::pulseRate)
         .field("pulseDepth", &LightJS::pulseDepth)
+        .field("mobility", &LightJS::mobility)
         .field("radius", &LightJS::radius)
         .field("innerRadius", &LightJS::innerRadius)
         .field("falloff", &LightJS::falloff)
@@ -4886,38 +4895,39 @@ static_assert(offsetof(esengine::ecs::Light, intensity) == 20, "ABI offset drift
 static_assert(offsetof(esengine::ecs::Light, pulse) == 24, "ABI offset drift: esengine::ecs::Light.pulse (EHT expected 24)");
 static_assert(offsetof(esengine::ecs::Light, pulseRate) == 28, "ABI offset drift: esengine::ecs::Light.pulseRate (EHT expected 28)");
 static_assert(offsetof(esengine::ecs::Light, pulseDepth) == 32, "ABI offset drift: esengine::ecs::Light.pulseDepth (EHT expected 32)");
-static_assert(offsetof(esengine::ecs::Light, radius) == 36, "ABI offset drift: esengine::ecs::Light.radius (EHT expected 36)");
-static_assert(offsetof(esengine::ecs::Light, innerRadius) == 40, "ABI offset drift: esengine::ecs::Light.innerRadius (EHT expected 40)");
-static_assert(offsetof(esengine::ecs::Light, falloff) == 44, "ABI offset drift: esengine::ecs::Light.falloff (EHT expected 44)");
-static_assert(offsetof(esengine::ecs::Light, inverseSquare) == 48, "ABI offset drift: esengine::ecs::Light.inverseSquare (EHT expected 48)");
-static_assert(offsetof(esengine::ecs::Light, shadowStrength) == 52, "ABI offset drift: esengine::ecs::Light.shadowStrength (EHT expected 52)");
-static_assert(offsetof(esengine::ecs::Light, layerMin) == 56, "ABI offset drift: esengine::ecs::Light.layerMin (EHT expected 56)");
-static_assert(offsetof(esengine::ecs::Light, layerMax) == 60, "ABI offset drift: esengine::ecs::Light.layerMax (EHT expected 60)");
-static_assert(offsetof(esengine::ecs::Light, cookie) == 64, "ABI offset drift: esengine::ecs::Light.cookie (EHT expected 64)");
-static_assert(offsetof(esengine::ecs::Light, cookieSize) == 68, "ABI offset drift: esengine::ecs::Light.cookieSize (EHT expected 68)");
-static_assert(offsetof(esengine::ecs::Light, innerAngle) == 76, "ABI offset drift: esengine::ecs::Light.innerAngle (EHT expected 76)");
-static_assert(offsetof(esengine::ecs::Light, outerAngle) == 80, "ABI offset drift: esengine::ecs::Light.outerAngle (EHT expected 80)");
-static_assert(offsetof(esengine::ecs::Light, shadowSoftness) == 84, "ABI offset drift: esengine::ecs::Light.shadowSoftness (EHT expected 84)");
-static_assert(offsetof(esengine::ecs::Light, sourceAngle) == 88, "ABI offset drift: esengine::ecs::Light.sourceAngle (EHT expected 88)");
-static_assert(offsetof(esengine::ecs::Light, shadowDistance) == 92, "ABI offset drift: esengine::ecs::Light.shadowDistance (EHT expected 92)");
-static_assert(offsetof(esengine::ecs::Light, meshShadows) == 96, "ABI offset drift: esengine::ecs::Light.meshShadows (EHT expected 96)");
-static_assert(offsetof(esengine::ecs::Light, shadowExtent) == 100, "ABI offset drift: esengine::ecs::Light.shadowExtent (EHT expected 100)");
-static_assert(offsetof(esengine::ecs::Light, cascadeSplit) == 104, "ABI offset drift: esengine::ecs::Light.cascadeSplit (EHT expected 104)");
-static_assert(offsetof(esengine::ecs::Light, shadowBias) == 108, "ABI offset drift: esengine::ecs::Light.shadowBias (EHT expected 108)");
-static_assert(offsetof(esengine::ecs::Light, shadowSlopeFloor) == 112, "ABI offset drift: esengine::ecs::Light.shadowSlopeFloor (EHT expected 112)");
-static_assert(offsetof(esengine::ecs::Light, followEnvironmentSun) == 116, "ABI offset drift: esengine::ecs::Light.followEnvironmentSun (EHT expected 116)");
-static_assert(offsetof(esengine::ecs::Light, aimFollowedSun) == 117, "ABI offset drift: esengine::ecs::Light.aimFollowedSun (EHT expected 117)");
-static_assert(offsetof(esengine::ecs::Light, environment) == 120, "ABI offset drift: esengine::ecs::Light.environment (EHT expected 120)");
-static_assert(offsetof(esengine::ecs::Light, environmentRotation) == 124, "ABI offset drift: esengine::ecs::Light.environmentRotation (EHT expected 124)");
-static_assert(offsetof(esengine::ecs::Light, drawEnvironment) == 128, "ABI offset drift: esengine::ecs::Light.drawEnvironment (EHT expected 128)");
-static_assert(offsetof(esengine::ecs::Light, reflectionScale) == 132, "ABI offset drift: esengine::ecs::Light.reflectionScale (EHT expected 132)");
-static_assert(offsetof(esengine::ecs::Light, diffuseScale) == 136, "ABI offset drift: esengine::ecs::Light.diffuseScale (EHT expected 136)");
-static_assert(offsetof(esengine::ecs::Light, diffuseTint) == 140, "ABI offset drift: esengine::ecs::Light.diffuseTint (EHT expected 140)");
-static_assert(offsetof(esengine::ecs::Light, reflectionSaturation) == 156, "ABI offset drift: esengine::ecs::Light.reflectionSaturation (EHT expected 156)");
-static_assert(offsetof(esengine::ecs::Light, bakedTint) == 160, "ABI offset drift: esengine::ecs::Light.bakedTint (EHT expected 160)");
-static_assert(offsetof(esengine::ecs::Light, hemisphere) == 176, "ABI offset drift: esengine::ecs::Light.hemisphere (EHT expected 176)");
-static_assert(offsetof(esengine::ecs::Light, groundColor) == 180, "ABI offset drift: esengine::ecs::Light.groundColor (EHT expected 180)");
-static_assert(offsetof(esengine::ecs::Light, enabled) == 196, "ABI offset drift: esengine::ecs::Light.enabled (EHT expected 196)");
+static_assert(offsetof(esengine::ecs::Light, mobility) == 36, "ABI offset drift: esengine::ecs::Light.mobility (EHT expected 36)");
+static_assert(offsetof(esengine::ecs::Light, radius) == 40, "ABI offset drift: esengine::ecs::Light.radius (EHT expected 40)");
+static_assert(offsetof(esengine::ecs::Light, innerRadius) == 44, "ABI offset drift: esengine::ecs::Light.innerRadius (EHT expected 44)");
+static_assert(offsetof(esengine::ecs::Light, falloff) == 48, "ABI offset drift: esengine::ecs::Light.falloff (EHT expected 48)");
+static_assert(offsetof(esengine::ecs::Light, inverseSquare) == 52, "ABI offset drift: esengine::ecs::Light.inverseSquare (EHT expected 52)");
+static_assert(offsetof(esengine::ecs::Light, shadowStrength) == 56, "ABI offset drift: esengine::ecs::Light.shadowStrength (EHT expected 56)");
+static_assert(offsetof(esengine::ecs::Light, layerMin) == 60, "ABI offset drift: esengine::ecs::Light.layerMin (EHT expected 60)");
+static_assert(offsetof(esengine::ecs::Light, layerMax) == 64, "ABI offset drift: esengine::ecs::Light.layerMax (EHT expected 64)");
+static_assert(offsetof(esengine::ecs::Light, cookie) == 68, "ABI offset drift: esengine::ecs::Light.cookie (EHT expected 68)");
+static_assert(offsetof(esengine::ecs::Light, cookieSize) == 72, "ABI offset drift: esengine::ecs::Light.cookieSize (EHT expected 72)");
+static_assert(offsetof(esengine::ecs::Light, innerAngle) == 80, "ABI offset drift: esengine::ecs::Light.innerAngle (EHT expected 80)");
+static_assert(offsetof(esengine::ecs::Light, outerAngle) == 84, "ABI offset drift: esengine::ecs::Light.outerAngle (EHT expected 84)");
+static_assert(offsetof(esengine::ecs::Light, shadowSoftness) == 88, "ABI offset drift: esengine::ecs::Light.shadowSoftness (EHT expected 88)");
+static_assert(offsetof(esengine::ecs::Light, sourceAngle) == 92, "ABI offset drift: esengine::ecs::Light.sourceAngle (EHT expected 92)");
+static_assert(offsetof(esengine::ecs::Light, shadowDistance) == 96, "ABI offset drift: esengine::ecs::Light.shadowDistance (EHT expected 96)");
+static_assert(offsetof(esengine::ecs::Light, meshShadows) == 100, "ABI offset drift: esengine::ecs::Light.meshShadows (EHT expected 100)");
+static_assert(offsetof(esengine::ecs::Light, shadowExtent) == 104, "ABI offset drift: esengine::ecs::Light.shadowExtent (EHT expected 104)");
+static_assert(offsetof(esengine::ecs::Light, cascadeSplit) == 108, "ABI offset drift: esengine::ecs::Light.cascadeSplit (EHT expected 108)");
+static_assert(offsetof(esengine::ecs::Light, shadowBias) == 112, "ABI offset drift: esengine::ecs::Light.shadowBias (EHT expected 112)");
+static_assert(offsetof(esengine::ecs::Light, shadowSlopeFloor) == 116, "ABI offset drift: esengine::ecs::Light.shadowSlopeFloor (EHT expected 116)");
+static_assert(offsetof(esengine::ecs::Light, followEnvironmentSun) == 120, "ABI offset drift: esengine::ecs::Light.followEnvironmentSun (EHT expected 120)");
+static_assert(offsetof(esengine::ecs::Light, aimFollowedSun) == 121, "ABI offset drift: esengine::ecs::Light.aimFollowedSun (EHT expected 121)");
+static_assert(offsetof(esengine::ecs::Light, environment) == 124, "ABI offset drift: esengine::ecs::Light.environment (EHT expected 124)");
+static_assert(offsetof(esengine::ecs::Light, environmentRotation) == 128, "ABI offset drift: esengine::ecs::Light.environmentRotation (EHT expected 128)");
+static_assert(offsetof(esengine::ecs::Light, drawEnvironment) == 132, "ABI offset drift: esengine::ecs::Light.drawEnvironment (EHT expected 132)");
+static_assert(offsetof(esengine::ecs::Light, reflectionScale) == 136, "ABI offset drift: esengine::ecs::Light.reflectionScale (EHT expected 136)");
+static_assert(offsetof(esengine::ecs::Light, diffuseScale) == 140, "ABI offset drift: esengine::ecs::Light.diffuseScale (EHT expected 140)");
+static_assert(offsetof(esengine::ecs::Light, diffuseTint) == 144, "ABI offset drift: esengine::ecs::Light.diffuseTint (EHT expected 144)");
+static_assert(offsetof(esengine::ecs::Light, reflectionSaturation) == 160, "ABI offset drift: esengine::ecs::Light.reflectionSaturation (EHT expected 160)");
+static_assert(offsetof(esengine::ecs::Light, bakedTint) == 164, "ABI offset drift: esengine::ecs::Light.bakedTint (EHT expected 164)");
+static_assert(offsetof(esengine::ecs::Light, hemisphere) == 180, "ABI offset drift: esengine::ecs::Light.hemisphere (EHT expected 180)");
+static_assert(offsetof(esengine::ecs::Light, groundColor) == 184, "ABI offset drift: esengine::ecs::Light.groundColor (EHT expected 184)");
+static_assert(offsetof(esengine::ecs::Light, enabled) == 200, "ABI offset drift: esengine::ecs::Light.enabled (EHT expected 200)");
 static_assert(offsetof(esengine::ecs::LightProbeVolume, probes) == 0, "ABI offset drift: esengine::ecs::LightProbeVolume.probes (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::LightProbeVolume, capture) == 4, "ABI offset drift: esengine::ecs::LightProbeVolume.capture (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::LightProbeVolume, captureInterval) == 8, "ABI offset drift: esengine::ecs::LightProbeVolume.captureInterval (EHT expected 8)");
@@ -5249,7 +5259,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "5acfcdbbb886b81a";
+static const char* kEsAbiLayoutHash = "e1fba01127e959e2";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

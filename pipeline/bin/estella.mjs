@@ -422,6 +422,8 @@ async function bakeScene(baker, meta, sceneFile, check) {
   // collector fingerprints the same string, and an absolute path would differ
   // between two checkouts of one project.
   const fingerprintSurfaces = [];
+  // What the document states that a bake cannot honour, reported before it runs.
+  const inputWarnings = [];
   for (const entity of scene.entities ?? []) {
     const tf = bakeComponent(entity, 'Transform')?.data ?? {};
     const mesh = bakeComponent(entity, 'MeshRenderer');
@@ -445,29 +447,23 @@ async function bakeScene(baker, meta, sceneFile, check) {
       const file = builtin ? '' : resolveRef(ref);
       if (builtin || (ref && existsSync(file))) {
         const c = mesh.data?.color;
-        const body = bakeComponent(entity, 'RigidBody3D');
+        // Whether it moves, whether the frame adds lamps to it, both faces: the one reading the editor's collector takes.
+        const { holdsStill, realtimeDirect, twoSided } = baker.bakeReceiverOf(entity.components ?? []);
         const textureRef = typeof mesh.data?.texture === 'string' ? mesh.data.texture : '';
         const textureFile = resolveRef(textureRef);
         const materialRef = typeof mesh.data?.material === 'string' ? mesh.data.material : '';
         const materialFile = resolveRef(materialRef);
         const transform = bakeTransformOf(baker, entity);
-        const holdsStill = baker.bakeHoldsStill({
-          characterController: !!bakeComponent(entity, 'CharacterController3D'),
-          bodyType: body ? (body.data?.bodyType ?? 2) : undefined,
-        });
         const albedo = c ? [c.r ?? 1, c.g ?? 1, c.b ?? 1] : undefined;
         surfaces.push({
           entity: entity.id, label: entity.name ?? String(entity.id),
           meshFile: file, builtinRef: builtin, transform,
-          baseColor: albedo, holdsStill, realtimeDirect: mesh.data?.lit === true,
-          twoSided: mesh.data?.cullBackfaces === false,
+          baseColor: albedo, holdsStill, realtimeDirect, twoSided,
           material: materialFile && existsSync(materialFile) ? materialFile : undefined,
           baseColorTexture: textureFile && existsSync(textureFile) ? textureFile : undefined,
         });
         fingerprintSurfaces.push({ mesh: ref, transform, albedo, texture: textureRef, holdsStill,
-                                   realtimeDirect: mesh.data?.lit === true,
-                                   twoSided: mesh.data?.cullBackfaces === false,
-                                   material: materialRef || undefined });
+                                   realtimeDirect, twoSided, material: materialRef || undefined });
       }
     }
     const reflection = bakeComponent(entity, 'ReflectionProbe');
@@ -477,6 +473,8 @@ async function bakeScene(baker, meta, sceneFile, check) {
                               center: [p.x, p.y, p.z] });
     }
     if (light) {
+      const problem = baker.bakeLightProblem(light.data);
+      if (problem) inputWarnings.push(`${entity.name ?? entity.id}: ${baker.bakeLightProblemText(problem)}`);
       const p = bakeWorldVec(tf.position, BAKE_ZERO);
       const made = baker.bakeLightOf(light.data, [p.x, p.y, p.z],
                                      bakeWorldVec(tf.rotation, BAKE_IDENTITY_Q), linearColor);
@@ -514,6 +512,7 @@ async function bakeScene(baker, meta, sceneFile, check) {
     assets: projectRoot ? Array.from(byUuid, ([uuid, path]) => ({ uuid, path })) : undefined,
   };
   const fingerprint = await baker.bakeTextureFingerprint(sceneFingerprint, { surfaces, materialProject });
+  for (const w of inputWarnings) console.warn(`  ! ${w}`);
   const kernel = await baker.BakeKernelExecutor.load();
   let result;
   try {

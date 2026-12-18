@@ -27,9 +27,9 @@ import { bakeSceneReflections, bakeSky, irradianceSky, type BakeEnvironment,
 
 // Re-exported so the CLI reaches them through one module. A second composeTRS
 // would put the CLI and editor bakes a rounding error apart.
-export { bakeHoldsStill, bakeFingerprint, bakeLightOf, composeTRS, BAKE_DEFAULTS,
-         sceneAmbientLights, sceneEnvironment,
-         type BakeMobility, type BakeInputs } from 'esengine';
+export { bakeHoldsStill, bakeReceiverOf, bakeFingerprint, bakeLightOf, bakeLightProblem, bakeLightProblemText, composeTRS,
+         BAKE_DEFAULTS, sceneAmbientLights, sceneEnvironment,
+         type BakeMobility, type BakeReceiver, type BakeInputs } from 'esengine';
 
 /** One placed object, as the editor's world describes it. */
 export interface SceneBakeSurface {

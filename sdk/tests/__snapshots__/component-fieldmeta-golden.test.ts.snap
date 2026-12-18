@@ -536,6 +536,31 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       },
       "tooltip": "Cast a shadow map over 3D meshes (Directional, Spot, Point).",
     },
+    "mobility": {
+      "enum": [
+        {
+          "label": "Realtime",
+          "value": 0,
+        },
+        {
+          "label": "Stationary",
+          "value": 1,
+        },
+        {
+          "label": "Static",
+          "value": 2,
+        },
+      ],
+      "shownWhen": {
+        "field": "type",
+        "values": [
+          0,
+          1,
+          3,
+        ],
+      },
+      "tooltip": "Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour, so a bake can hold its shadow on what does not move. Static: never changes, so a bake can hold its light and shadow on what does not move.",
+    },
     "outerAngle": {
       "advanced": true,
       "max": 180,

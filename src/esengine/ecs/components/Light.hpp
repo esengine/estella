@@ -38,6 +38,19 @@ enum class LightPulse : i32 {
     Flicker = 2,
 };
 
+/**
+ * @brief What a light may change while the scene runs, which is what a lightmap bake may assume about it.
+ *        Realtime: anything; the frame works out its light and shadow every frame. Stationary: it stays where it
+ *        is and keeps its colour, so its shadow over what holds still can be baked while its light is still drawn.
+ *        Static: nothing changes, so its light and shadow on what holds still can be baked whole.
+ */
+ES_ENUM()
+enum class LightMobility : i32 {
+    Realtime = 0,
+    Stationary = 1,
+    Static = 2,
+};
+
 /** @brief A light contributing to Lit-shaded materials. */
 ES_COMPONENT(renderable=enabled)
 struct Light {
@@ -69,6 +82,11 @@ struct Light {
     ES_PROPERTY(min=0, max=1, slider, optional, shown_when=pulse:Sine|Flicker,
                 tooltip="How far it dims below the intensity: 0 does not move, 1 goes fully dark at the bottom of each pulse.")
     f32 pulseDepth{0.5f};
+
+    /** @brief What the light may change while the scene runs (see LightMobility); what a lightmap bake may assume. */
+    ES_PROPERTY(enum=LightMobility, optional, shown_when=type:Point|Directional|Spot,
+                tooltip="Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour, so a bake can hold its shadow on what does not move. Static: never changes, so a bake can hold its light and shadow on what does not move.")
+    i32 mobility{0};
 
     /** @brief Point/Spot falloff radius in world units (ignored by Directional/Ambient). */
     ES_PROPERTY(animatable, min=0, shown_when=type:Point|Spot,

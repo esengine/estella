@@ -7,7 +7,7 @@
 import type { AssetFieldType } from '../scene/scene';
 import type { FieldMeta } from './component';
 import type { Color, Entity, Quat, Vec2, Vec3, Vec4 } from '../types';
-import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, CanvasScaleMode, ClearFlags, Dimension, EmitterShape, FlexDirection, FlexWrap, ForceFieldType, JustifyContent, LightPulse, LightType, MaskMode, MeshInstanceRange, Padding, ParticleColliderShape, ParticleCollisionFallback, ParticleCollisionMode, ParticleEasing, ParticleRenderMode, ProjectionType, ReflectionAxis, ReflectionQuality, ReflectionUpdate, ScrollMovement, ShapeType, SimulationSpace, SkinCacheMode, SpringBoneShape, SpriteDrawMode, SpriteMaskInteraction, SubEmitterTrigger, TextAlign, TilemapOrientation, TilemapStaggerAxis, TilemapStaggerIndex, UIDisplay, UIFillMethod, UIFillOrigin, UIPointerEvents, UIPositionType, UIVisualFit, UIVisualType } from '../wasm/wasm.generated';
+import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, CanvasScaleMode, ClearFlags, Dimension, EmitterShape, FlexDirection, FlexWrap, ForceFieldType, JustifyContent, LightMobility, LightPulse, LightType, MaskMode, MeshInstanceRange, Padding, ParticleColliderShape, ParticleCollisionFallback, ParticleCollisionMode, ParticleEasing, ParticleRenderMode, ProjectionType, ReflectionAxis, ReflectionQuality, ReflectionUpdate, ScrollMovement, ShapeType, SimulationSpace, SkinCacheMode, SpringBoneShape, SpriteDrawMode, SpriteMaskInteraction, SubEmitterTrigger, TextAlign, TilemapOrientation, TilemapStaggerAxis, TilemapStaggerIndex, UIDisplay, UIFillMethod, UIFillOrigin, UIPointerEvents, UIPositionType, UIVisualFit, UIVisualType } from '../wasm/wasm.generated';
 
 /**
  * Single-source-of-truth hash of the C++/TS boundary ABI (component
@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = '5acfcdbbb886b81a';
+export const ABI_LAYOUT_HASH = 'e1fba01127e959e2';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -604,6 +604,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             pulse: 0,
             pulseRate: 2,
             pulseDepth: 0.5,
+            mobility: 0,
             radius: 200,
             innerRadius: 0,
             falloff: 1,
@@ -648,6 +649,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             pulse: { enum: [{ label: 'None', value: 0 }, { label: 'Sine', value: 1 }, { label: 'Flicker', value: 2 }], tooltip: "Moves the brightness on its own: Sine swells and dims smoothly, Flicker wanders like a flame. The intensity you set is the brightest it gets.", shownWhen: { field: "type", values: [0, 1, 3] } },
             pulseRate: { min: 0, unit: "Hz", tooltip: "Sine: full swells a second. Flicker: how many times a second it changes direction, roughly.", shownWhen: { field: "pulse", values: [1, 2] } },
             pulseDepth: { min: 0, max: 1, slider: true, tooltip: "How far it dims below the intensity: 0 does not move, 1 goes fully dark at the bottom of each pulse.", shownWhen: { field: "pulse", values: [1, 2] } },
+            mobility: { enum: [{ label: 'Realtime', value: 0 }, { label: 'Stationary', value: 1 }, { label: 'Static', value: 2 }], tooltip: "Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour, so a bake can hold its shadow on what does not move. Static: never changes, so a bake can hold its light and shadow on what does not move.", shownWhen: { field: "type", values: [0, 1, 3] } },
             radius: { min: 0, tooltip: "Falloff reach in world units (Point / Spot).", shownWhen: { field: "type", values: [0, 3] } },
             innerRadius: { min: 0, tooltip: "Radius held at full strength before the falloff starts.", shownWhen: { field: "type", values: [0, 3] } },
             falloff: { min: 0, max: 8, tooltip: "Falloff shape: 1 = linear, higher pools near the light, lower reaches further.", shownWhen: { field: "type", values: [0, 3] } },
@@ -1902,6 +1904,7 @@ export interface LightData {
     pulse?: LightPulse;
     pulseRate?: number;
     pulseDepth?: number;
+    mobility?: LightMobility;
     radius: number;
     innerRadius: number;
     falloff: number;

@@ -4908,6 +4908,17 @@
           "range": "0–1"
         },
         {
+          "key": "mobility",
+          "type": "enum",
+          "default": "Realtime",
+          "doc": "Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour, so a bake can hold its shadow on what does not move. Static: never changes, so a bake can hold its light and shadow on what does not move.",
+          "values": [
+            "Realtime",
+            "Stationary",
+            "Static"
+          ]
+        },
+        {
           "key": "radius",
           "type": "number",
           "default": "200",

@@ -31,6 +31,9 @@ export interface BakeLight {
     /** Directional only: this light is the environment's sun, so the bake takes
      *  its direction and colour from there and the sky without it. */
     followsEnvironmentSun?: boolean;
+    /** What the light may change while the scene runs (Light.mobility); absent = realtime. A light whose authored
+     *  values contradict a still one (it pulses, or follows the environment's sun) is realtime here. */
+    mobility?: 'stationary' | 'static';
 }
 
 /** How much of a point or spot light reaches `distance` away: the frame's distanceFalloff, so a bake and the frame agree. */

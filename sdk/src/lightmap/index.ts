@@ -12,10 +12,10 @@ export { encodeProbeFile, decodeProbeFile, isBinaryProbeFile, PROBE_FILE_VERSION
          type ProbeVolumeDocument } from './probeFile';
 export { captureReflection, flatSky, type CapturedPanorama, type SkyRadiance }
     from './reflection';
-export { bakeHoldsStill, type BakeMobility } from './mobility';
+export { bakeHoldsStill, bakeReceiverOf, type BakeMobility, type BakeReceiver, type BakeComponentLike } from './mobility';
 export { bakeFingerprint, type BakeInputs } from './fingerprint';
 export { BakedLighting, type BakedLightingData } from './components';
-export { bakeLightOf, bakeLightForward, type AuthoredLight, type BakeLightContribution }
+export { bakeLightOf, bakeLightForward, bakeLightProblem, bakeLightProblemText, type AuthoredLight, type BakeLightContribution, type BakeLightProblem }
     from './lights';
 export { sceneAmbientLights, sceneEnvironment, carriesEnvironment, type SceneAmbientLight, type AmbientSkip,
          type EnvironmentLightEntity } from './environmentLight';
