@@ -18,8 +18,6 @@
 #include <emscripten/html5.h>
 #include <webgl/webgl1_ext.h>
 #include <webgl/webgl2.h>  // glGetBufferSubData: a readback's bytes out of its pixel-pack buffer
-#elif defined(ES_NATIVE_GLES)
-#include <EGL/egl.h>
 #endif
 
 #include <bit>
@@ -351,13 +349,6 @@ bool glExtensionPresent(const char* name) {
     return false;
 }
 
-#if defined(ES_NATIVE_GLES) && !defined(__EMSCRIPTEN__)
-PFNGLGETQUERYOBJECTUI64VEXTPROC nativeTimerResult() {
-    static const auto read = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(
-        eglGetProcAddress("glGetQueryObjectui64vEXT"));
-    return read;
-}
-#endif
 
 /**
  * How far the bound texture is sharpened where it is seen at a slant. A mipmapped texture is averaged to the footprint's longer side, so a
@@ -2704,13 +2695,10 @@ bool GLDevice::backendCreateTimerQuery(u32 id) {
         EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = emscripten_webgl_get_current_context();
         timer_query_state_ =
             (ctx && emscripten_webgl_enable_extension(ctx, "EXT_disjoint_timer_query_webgl2")) ? 1 : 2;
-#elif defined(ES_NATIVE_GLES)
-        GLint bits = 0;
-        if (glExtensionPresent("GL_EXT_disjoint_timer_query") && nativeTimerResult()) {
-            glGetQueryiv(GL_TIME_ELAPSED_EXT, GL_QUERY_COUNTER_BITS_EXT, &bits);
-        }
-        timer_query_state_ = bits > 0 ? 1 : 2;
 #else
+        // Not on Android's GLES either: a Mali-G51 (driver r18p0) that offers GL_EXT_disjoint_timer_query drops every
+        // frame the query spans, GL_OUT_OF_MEMORY when its work is flushed, so a 3D scene shows black. The frame's time
+        // then comes from the frame clock, as on any device without the extension; the Dawn backend still times the GPU.
         timer_query_state_ = 2;
 #endif
     }
@@ -2747,13 +2735,8 @@ bool GLDevice::getTimerQueryNs(u32 query, u64* outNanoseconds) {
     GLuint available = 0;
     glGetQueryObjectuiv(name, GL_QUERY_RESULT_AVAILABLE, &available);
     if (!available) return false;
-#if defined(ES_NATIVE_GLES) && !defined(__EMSCRIPTEN__)
-    GLuint64 ns = 0;
-    nativeTimerResult()(name, GL_QUERY_RESULT, &ns);
-#else
     GLuint ns = 0;
     glGetQueryObjectuiv(name, GL_QUERY_RESULT, &ns);
-#endif
     if (outNanoseconds) *outNanoseconds = ns;
     return true;
 }
