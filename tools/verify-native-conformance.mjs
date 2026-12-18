@@ -190,8 +190,9 @@ function compare(road, got) {
 host        ${frame.resource[k]}`);
       }
     }
-    // What an event fed and a command emptied. On the loading road all three
-    // systems are REFUSED and interpret, which is what makes this one answer.
+    // What an event fed and a command emptied. On the loading road the event
+    // systems are REFUSED and interpret; the despawn (ConfReap) runs compiled,
+    // its records handed back for the World to apply, and this is what holds it.
     for (let k = 0; k < want.pop[f].length; k++) {
       if (frame.pop[k] !== want.pop[f][k]) {
         fail(`${road} disagrees at frame ${f} about the population, ${want.popFields[k]}`,
@@ -250,12 +251,19 @@ if (ran.size !== Number(installed[1])) {
     `compiled: ${[...ran].join(', ') || '(none)'}`);
 }
 
+// The despawn the population above was compared on has to be the COMPILED one:
+// interpreted, it agrees with the trace whether or not the host hands records back.
+if (!ran.has('ConfReap')) {
+  fail('ConfReap, the system that despawns, was not dispatched to as compiled — '
+    + 'the population agreeing says nothing about the commands the host hands back');
+}
+
 // The other half of the capability model, in a shipped game. A road that took
 // one of these would have crashed or desynced quietly; this one agrees above
 // BECAUSE the interpreter kept them.
 const refused = [...compiled.log.matchAll(REFUSED)].map((m) => m[1]);
 if (refused.length === 0) {
-  fail('nothing was refused by capability — the fixture carries an event and a despawn, '
+  fail('nothing was refused by capability — the fixture writes and reads an event, '
     + 'and this road can hand compiled code neither');
 }
 

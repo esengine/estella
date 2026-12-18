@@ -194,10 +194,8 @@ export const DUTIES = [
         native: ['bindings.commands', 'world.despawn'],
         differential: {
             web: [{ path: 'sdk/tests/aot-conformance.test.ts', probe: /twins\.pop\[f\]/ }],
-        },
-        owed: {
-            native: 'no native conformance run despawns yet: aot-native-install.test.ts holds that the records a '
-                + 'host hands back are despawned by this World, not against the interpreter',
+            // ConfReap despawns, compiled, and the population is compared with the interpreter's every frame.
+            native: [{ path: 'tools/verify-native-conformance.mjs', probe: /ConfReap, the system that despawns/ }],
         },
     },
 ];
