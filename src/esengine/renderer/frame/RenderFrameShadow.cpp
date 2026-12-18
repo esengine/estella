@@ -228,6 +228,7 @@ void RenderFrame::setLightingDirect(bool on) {
 }
 
 void RenderFrame::setLightingMobile(bool on) {
+    lighting_mobile_ = on;
     context_.materials().setLightingMobile(on);
 }
 

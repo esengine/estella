@@ -973,6 +973,32 @@ static void testLightingDirect() {
           "asked by the shader and the renderer, the define is written once");
 }
 
+// lighting: mobile (ES_LIGHT_MOBILE, with direct): the small-GPU composition is in GLSL's lighting header, under its own switch, and
+// a program that does not ask has none of it. The engine's own mesh shader takes it as MeshPlugin's MESH_VARIANT_MOBILE.
+static void testLightingMobile() {
+    std::printf("\n-- lighting mobile --\n");
+    const ParsedShader full = ShaderParser::parse(DIRECT_LIT);
+    const ParsedShader engineMesh = ShaderParser::parse(esengine::ShaderEmbeds::MESH);
+    CHECK(full.valid && engineMesh.valid, "both shaders parse");
+    std::vector<std::string> lit{"MESH", "MESH_NORMALS", "ES_RECEIVE_SHADOW", "ES_SURFACE_3D", "ES_LIGHT_DIRECT"};
+    std::vector<std::string> mobile = lit;
+    mobile.push_back("ES_LIGHT_MOBILE");
+    for (const ParsedShader* shader : {&full, &engineMesh}) {
+        std::vector<std::string> meshLit{"MESH_NORMALS", "LIT", "ES_RECEIVE_SHADOW", "ES_SURFACE_3D", "ES_LIGHT_DIRECT"};
+        std::vector<std::string> meshMobile = meshLit;
+        meshMobile.push_back("ES_LIGHT_MOBILE");
+        const bool engine = shader == &engineMesh;
+        const std::string on = ShaderParser::assembleStage(*shader, ShaderStage::Fragment, "", engine ? meshMobile : mobile, ShaderTargetLanguage::GLSL_ES300);
+        const std::string off = ShaderParser::assembleStage(*shader, ShaderStage::Fragment, "", engine ? meshLit : lit, ShaderTargetLanguage::GLSL_ES300);
+        CHECK(on.find("#define ES_LIGHT_MOBILE") != std::string::npos, engine ? "the mesh shader is compiled with the define" : "a lit shader is compiled with the define");
+        CHECK(off.find("#define ES_LIGHT_MOBILE") == std::string::npos, "a program that did not ask is not");
+        for (const char* part : {"mobileSunShadow(worldPos, ndotl", "mobileEnvIrradiance(N)", "mobileEnvRadiance(reflect(-V, N), roughness)"}) {
+            const size_t at = on.find(part);
+            CHECK(at != std::string::npos && !underIfndef(on, at, "ES_LIGHT_MOBILE"), part);
+        }
+    }
+}
+
 // The indirect light of a flat surface (no ES_SURFACE_3D: a lit sprite, a tilemap, a 2D mesh) is the environment, read without the
 // probe run: only resident 3D geometry is given one, and D3D's compiler spent about a second on the dynamically indexed run.
 static void testFlatIndirectLight() {
@@ -1253,6 +1279,7 @@ int main() {
     testWorldVertexPosition();
     testNoMarkerLeftWithoutHook();
     testLightingDirect();
+    testLightingMobile();
     testFlatIndirectLight();
     testParamsTheEngineDeclares();
     testFeaturesRead();

@@ -226,11 +226,12 @@ void reportLodAuthoring(const LodLevels& levels, bool& warned) {
 
 u32 meshVariant(bool normals, bool lit, bool normalMapped, bool skinned, bool depthOnly,
                 bool envMapped, bool lightmapped, bool weightHeat = false, bool gbuffer = false,
-                bool motion = false, bool tangents = false, bool direct = false) {
+                bool motion = false, bool tangents = false, bool direct = false, bool mobile = false) {
     return (normals ? 1u : 0u) | (lit ? 2u : 0u) | (normalMapped ? 4u : 0u)
          | (skinned ? 8u : 0u) | (depthOnly ? 16u : 0u) | (envMapped ? 32u : 0u)
          | (lightmapped ? 64u : 0u) | (weightHeat ? 128u : 0u) | (gbuffer ? 256u : 0u)
-         | (motion ? 512u : 0u) | (tangents ? 1024u : 0u) | (direct ? 2048u : 0u);
+         | (motion ? 512u : 0u) | (tangents ? 1024u : 0u) | (direct ? 2048u : 0u)
+         | (mobile ? MESH_VARIANT_MOBILE : 0u);
 }
 
 /** @brief The one derivation of a renderable's variant, returning the resolved normal map. */
@@ -288,7 +289,7 @@ struct MeshDrawKeys {
 };
 
 u32 meshVariantFrom(const MeshProgramFacts& facts, bool envMapped, bool shadowDepth, bool direct, bool weightHeat = false,
-                    bool gbuffer = false) {
+                    bool gbuffer = false, bool mobile = false) {
     // `lightmapped` and `tangents` survive the shadow pass, unlike the three describing shading: each declares a vertex attribute.
     // Weights are read off the surface of a skinned draw and nothing else's: the colour is
     // the shade, so it asks for no light, no normal map and no depth pass of its own.
@@ -297,7 +298,8 @@ u32 meshVariantFrom(const MeshProgramFacts& facts, bool envMapped, bool shadowDe
     // The surface record is for what takes light: an unlit surface has no normal worth recording.
     return meshVariant(facts.hasNormals, lit,
                        facts.normalTextureId != 0 && !shadowDepth && !heat, facts.skinned, shadowDepth,
-                       envMapped, facts.lightmapped, heat, gbuffer && lit, false, facts.tangents, direct && lit);
+                       envMapped, facts.lightmapped, heat, gbuffer && lit, false, facts.tangents, direct && lit,
+                       mobile && direct && lit);
 }
 
 /** @brief The normal map's current GPU id. Kept mesh facts do not retain GPU texture ids. */
@@ -329,7 +331,7 @@ MeshDrawKeys meshDrawFrom(RenderFrameContext& ctx, Entity entity, const MeshProg
                           bool weightHeat = false) {
     return { meshVariantFrom(facts, ctx.environment_texture_id != 0
                 || (!shadowDepth && ctx.frame && ctx.frame->planarTextureFor(entity) != 0), shadowDepth, ctx.lighting_direct, weightHeat,
-                ctx.gbuffer && !shadowDepth),
+                ctx.gbuffer && !shadowDepth, ctx.lighting_mobile),
              facts.normalTextureId };
 }
 
@@ -472,6 +474,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
     const bool lightmapped = (variant & 64u) != 0, weightHeat = (variant & 128u) != 0;
     const bool gbuffer = (variant & 256u) != 0, motion = (variant & 512u) != 0;
     const bool tangents = (variant & 1024u) != 0, direct = (variant & 2048u) != 0;
+    const bool mobile = (variant & MESH_VARIANT_MOBILE) != 0;
     const bool scenePrepass = (variant & MESH_VARIANT_PREPASS) == MESH_VARIANT_PREPASS;
     const bool surfaceOnly = !scenePrepass && (variant & MESH_VARIANT_SURFACE) != 0;
     if (logarithmic) {
@@ -519,6 +522,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
     // The surface pass's program: the G-buffer's outputs, the lighting taken out (see MaterialStore::meshProgram).
     if (surfaceOnly) features.emplace_back("ES_SURFACE_ONLY");
     if (direct) features.emplace_back("ES_LIGHT_DIRECT");
+    if (mobile && lit && !surfaceOnly) features.emplace_back("ES_LIGHT_MOBILE");
 
     // Authored as mesh.esshader, WGSL twin included. Its vertex stage is the one
     // that reads a model matrix, which is what lets the vertices stay local.
@@ -601,7 +605,7 @@ RenderPrewarmResult MeshPlugin::prewarmFacts(RenderFrameContext& ctx,
                 false, true, false, lighting, facts[i].uv1);
         }
         const auto readyStock = [&](bool shadowDepth) {
-            const u32 variant = meshVariantFrom(facts[i], envMapped, shadowDepth, ctx.lighting_direct);
+            const u32 variant = meshVariantFrom(facts[i], envMapped, shadowDepth, ctx.lighting_direct, false, false, ctx.lighting_mobile);
             ++out.asks;
             if (out.addKey(variant)) ++out.uniqueKeys;
             if (!mesh_compiled_[variant]) ++out.compiles;

@@ -1654,6 +1654,7 @@ private:
     bool exact_programs_ = false;
     bool probes_per_pixel_ = true;
     bool lighting_direct_ = false;
+    bool lighting_mobile_ = false;
     f32 lod_distance_scale_ = 1.0f;
     /// One per view, kept across frames for the capacity. The whole pass is collected
     /// before any of it is drawn, so a view's commands have to outlive its collect.
