@@ -1186,11 +1186,9 @@ const char* const kLitHeader =
     "                in highp float a, in highp vec3 F0, in highp float NdotV, in highp float specular,\n"
     "                in highp float roughness, in SurfaceExt ext, inout highp vec3 lit, inout highp vec3 gloss,\n"
     "                inout highp vec3 extra, in bool shadow3D);\n"
-    // ES_LIGHT_MOBILE (the quality setting lighting: mobile): a lit 3D surface shaded so it fits a small GPU's registers, which the
-    // full composition spills to memory for every pixel on a Mali-G51 (Mali Offline Compiler: 400 bytes of stack). The sun alone
-    // casts a shadow, from the first cascade that holds the point, four taps; the other lights of the block (as many as Per-pixel lights
-    // lets in) add their diffuse light, a loop that is not unrolled, so each costs time and no registers; the
-    // environment is its nine-term irradiance and one mip of the reflection. No probes, planar mirror or reflection boxes.
+    // ES_LIGHT_MOBILE (lighting: mobile): fits a small GPU's registers, which the full composition spills on a Mali-G51 (400 bytes of stack).
+    // Only the sun shadows (first cascade holding the point, four taps); other lights add diffuse in a non-unrolled loop (time, no registers);
+    // environment = nine-term irradiance + one reflection mip. No probes, planar mirror or reflection boxes.
     "#ifdef ES_LIGHT_MOBILE\n"
     "highp float mobileSunShadow(in highp vec3 worldPos, in highp float NoL, in int first, in int count) {\n"
     "#if !defined(ES_RECEIVE_SHADOW) || defined(ES_NO_SHADOW_ATLAS)\n"
