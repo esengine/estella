@@ -27,6 +27,11 @@ export class AotEvents {
 
     constructor(private readonly memory: PoolMemory, private readonly bus: EventBusAccess) {}
 
+    /** The bytes of one payload block of `fields`, as `rowsFor` lays them out. */
+    static payloadBytes(fields: readonly string[]): number {
+        return Math.max(POOL_SLOT_BYTES, fields.length * POOL_SLOT_BYTES);
+    }
+
     /**
      * One row per payload: `[entity, address]`, where the entity is zero because
      * nothing carries an event. The blocks live until `release`, which is the
@@ -39,7 +44,7 @@ export class AotEvents {
         for (const payload of payloads) {
             const values = fields.map(path => numberAt(payload, path));
             if (this.disposed) return [];
-            const block = this.memory.alloc(Math.max(POOL_SLOT_BYTES, fields.length * POOL_SLOT_BYTES));
+            const block = this.memory.alloc(AotEvents.payloadBytes(fields));
             this.blocks.push(block);
             const buffer = this.memory.current?.(block) ?? block.buffer;
             const view = new Float64Array(buffer, block.byteOffset, fields.length);

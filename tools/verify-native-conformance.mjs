@@ -205,9 +205,8 @@ function compare(road, got) {
 host        ${frame.resource[k]}`);
       }
     }
-    // What an event fed and a command emptied. On the loading road the event
-    // systems are REFUSED and interpret; the despawn (ConfReap) runs compiled,
-    // its records handed back for the World to apply, and this is what holds it.
+    // What an event fed and a command emptied: the event sent and read compiled (ConfAnnounce, ConfAbsorb), the
+    // despawn too (ConfReap), each handed between the host and the World, and this is what holds them.
     for (let k = 0; k < want.pop[f].length; k++) {
       if (frame.pop[k] !== want.pop[f][k]) {
         fail(`${road} disagrees at frame ${f} about the population, ${want.popFields[k]}`,
@@ -293,18 +292,21 @@ if (!ran.has('ConfReap')) {
     + 'the population agreeing says nothing about the commands the host hands back');
 }
 
-// The other half of the capability model, in a shipped game. A road that took
-// one of these would have crashed or desynced quietly; this one agrees above
-// BECAUSE the interpreter kept them.
+// And the event the population above was fed by, sent and read COMPILED: interpreted, they agree with the trace
+// whether or not the host carries an event table.
+if (!ran.has('ConfAnnounce') || !ran.has('ConfAbsorb')) {
+  fail('ConfAnnounce and ConfAbsorb, the systems that send and read an event, were not both dispatched to as '
+    + 'compiled — the population agreeing says nothing about the events the host carries');
+}
+
+// This road now carries everything the fixture needs: a system refused by capability is one it no longer should be.
 const refused = [...compiled.log.matchAll(REFUSED)].map((m) => m[1]);
-if (refused.length === 0) {
-  fail('nothing was refused by capability — the fixture writes and reads an event, '
-    + 'and this road can hand compiled code neither');
+if (refused.length > 0) {
+  fail(`refused by capability: ${refused.join(', ')} — this road carries events, commands and throws`);
 }
 
 console.log(`✓ native conformance: both roads answer the interpreter, frame for frame `
   + `(${FRAMES} frames, ${want.frames[0].length} entities).`);
 console.log(`  interpreted, and every one of ${installed[1]} compiled system(s) dispatched to `
   + `on the packaged host: ${[...ran].join(', ')}.`);
-console.log(`  ${refused.length} refused by capability and kept by the interpreter: `
-  + `${refused.join(', ')}.`);
+console.log('  none refused by capability: events, commands and throws all reach compiled code.');

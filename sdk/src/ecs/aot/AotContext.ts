@@ -30,6 +30,28 @@ export function readCommands(words: Uint32Array, at: number, n: number): AotComm
     return out;
 }
 
+/** One event record a call appended: its writer slot, then its fields. */
+export interface AotEventRecord {
+    readonly slot: number;
+    readonly fields: readonly number[];
+}
+
+/**
+ * The `used` doubles of records in `f64`, each its slot then `lengthOf(slot) - 1` fields: as the web road reads
+ * its ctx, and the native road the copy its host hands back. Records are variable length, so the reader is told how
+ * long each one is: the caller knows, from what the system declared.
+ */
+export function readEvents(f64: Float64Array, used: number, lengthOf: (slot: number) => number): AotEventRecord[] {
+    const out: AotEventRecord[] = [];
+    for (let i = 0; i < used;) {
+        const slot = f64[i]!;
+        const len = lengthOf(slot);
+        out.push({ slot, fields: [...f64.subarray(i + 1, i + len)] });
+        i += len;
+    }
+    return out;
+}
+
 /**
  * The per-call scratch, in engine memory. One instance per system is enough —
  * a call is over before the next begins, and nothing may outlive it.
@@ -135,22 +157,12 @@ export class AotContext {
      * What the call SENT: each record is a writer slot then its fields, in the
      * order the manifest declares. Valid until the next `build`.
      */
-    events(): { slot: number; fields: readonly number[] }[] {
+    events(): AotEventRecord[] {
         if (this.block === null) return [];
         const w = this.view_();
-        const used = w[this.evCountAt_]!;
         const f64 = new Float64Array(w.buffer, w.byteOffset + this.evBufAt_ * 4,
             Math.max(0, Math.floor((w.byteLength - this.evBufAt_ * 4) / 8)));
-        const out: { slot: number; fields: readonly number[] }[] = [];
-        // Records are variable length, so the reader has to be told how long
-        // each one is; the caller knows, from what it declared.
-        for (let i = 0; i < used;) {
-            const slot = f64[i]!;
-            const len = this.lengthOf_(slot);
-            out.push({ slot, fields: [...f64.subarray(i + 1, i + len)] });
-            i += len;
-        }
-        return out;
+        return readEvents(f64, w[this.evCountAt_]!, (slot) => this.lengthOf_(slot));
     }
 
     /** How long one writer's record is, set by the caller before the call. */

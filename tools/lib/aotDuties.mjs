@@ -148,41 +148,44 @@ export const DUTIES = [
     {
         id: 'event-payloads-in',
         what: "this frame's payloads reach a reader as rows",
+        // The native road reports the payloads' offsets for its host to pack the reader's rows from.
         web: ['runtime.addresses.payloadRows'],
-        native: null,
-        excusedBy: 'eventRead',
+        native: ['addresses.payloadRows', 'bindings.payloads'],
         differential: {
             web: [{ path: 'sdk/tests/aot-conformance.test.ts', probe: /twins\.pop\[f\]/ }],
+            native: [{ path: 'tools/verify-native-conformance.mjs', probe: /ConfAnnounce and ConfAbsorb, the systems that send and read an event/ }],
         },
     },
     {
         id: 'event-payloads-released',
         what: 'the payload blocks a call was given are handed back after it',
         web: ['runtime.addresses.beginPayloads', 'runtime.addresses.releasePayloads'],
-        native: null,
-        excusedBy: 'eventRead',
+        native: ['addresses.beginPayloads', 'addresses.releasePayloads'],
         differential: {
             web: [{ path: 'sdk/tests/aot-conformance.test.ts', probe: /twins\.pop\[f\]/ }],
+            native: [{ path: 'tools/verify-native-conformance.mjs', probe: /ConfAnnounce and ConfAbsorb, the systems that send and read an event/ }],
         },
     },
     {
         id: 'event-records-sized',
         what: 'the record area is sized for the payloads a writer may append',
+        // Natively the host's arena holds the records (AotHost.hpp CallArena), and they are read back with each
+        // writer's length off the declaration: no call to name.
         web: ['runtime.ctx.setRecordLengths'],
-        native: null,
-        excusedBy: 'eventWrite',
+        native: [],
         differential: {
             web: [{ path: 'sdk/tests/aot-conformance.test.ts', probe: /twins\.pop\[f\]/ }],
+            native: [{ path: 'tools/verify-native-conformance.mjs', probe: /ConfAnnounce and ConfAbsorb, the systems that send and read an event/ }],
         },
     },
     {
         id: 'events-out',
         what: 'what the call appended is delivered as an event',
         web: ['runtime.ctx.events', 'runtime.addresses.sendEvent'],
-        native: null,
-        excusedBy: 'eventWrite',
+        native: ['bindings.events', 'addresses.sendEvent'],
         differential: {
             web: [{ path: 'sdk/tests/aot-conformance.test.ts', probe: /twins\.pop\[f\]/ }],
+            native: [{ path: 'tools/verify-native-conformance.mjs', probe: /ConfAnnounce and ConfAbsorb, the systems that send and read an event/ }],
         },
     },
     {

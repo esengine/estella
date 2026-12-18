@@ -33,7 +33,7 @@ public:
     bool install(const char* path, std::uint64_t expected,
                  const ComponentLookup& components, const ResourceLookup& resources,
                  std::string* why = nullptr, const CandidateLookup& candidates = {},
-                 std::optional<std::uint64_t> expectedContract = std::nullopt) {
+                 std::optional<std::uint64_t> expectedContract = std::nullopt, const EventLookup& events = {}) {
         // Stage a complete replacement before touching the live module; the
         // staged owner closes its library on refusal or a throw.
         Dispatcher next;
@@ -45,9 +45,10 @@ public:
         next.components_ = components;
         next.resources_ = resources;
         next.candidates_ = candidates;
+        next.events_ = events;
         for (const EsSystemDecl& decl : next.module_.systems()) {
             next.names_.push_back(decl.name != nullptr ? decl.name : "");
-            next.bound_.push_back(::esengine::aot::bind(decl, next.components_, next.resources_, next.candidates_));
+            next.bound_.push_back(::esengine::aot::bind(decl, next.components_, next.resources_, next.candidates_, next.events_));
         }
         next.arenas_ = std::vector<CallArena>(next.bound_.size());
         // These swaps cannot throw; next now owns and retires the old runtime.
@@ -58,6 +59,7 @@ public:
         components_.swap(next.components_);
         resources_.swap(next.resources_);
         candidates_.swap(next.candidates_);
+        events_.swap(next.events_);
         return true;
     }
 
@@ -102,13 +104,18 @@ public:
         // entity has that component.
         if (bound_[i].fn == nullptr) {
             // Qualified: `std::bind` is visible through <functional> and takes anything.
-            bound_[i] = ::esengine::aot::bind(module_.systems()[i], components_, resources_, candidates_);
+            bound_[i] = ::esengine::aot::bind(module_.systems()[i], components_, resources_, candidates_, events_);
         }
         if (bound_[i].fn == nullptr) return {};
         bool runnable = false;
         const auto commands = runBound(bound_[i], candidates, resources, arenas_[i], world, &runnable);
         if (!runnable) bound_[i].fn = nullptr;
         return commands;
+    }
+
+    /** The event records the last `run` of system `i` appended: per record its writer slot, then its fields. */
+    std::span<const double> eventsAt(std::size_t i) const {
+        return i < arenas_.size() ? arenas_[i].events() : std::span<const double>{};
     }
 
     /** What the last `run` threw, taken so the next starts clear. Ask it right after the run. */
@@ -130,6 +137,7 @@ public:
         components_ = {};
         resources_ = {};
         candidates_ = {};
+        events_ = {};
         module_.close();
     }
 
@@ -144,6 +152,8 @@ private:
     ResourceLookup resources_;
     // Absent on a host that cannot enumerate a column: every query then falls back.
     CandidateLookup candidates_;
+    // Absent on a host the SDK reports no events to: a reader's system then stays unbound.
+    EventLookup events_;
     // One per system, so a row table can outlive the call that built it.
     std::vector<CallArena> arenas_;
 };

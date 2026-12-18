@@ -32,22 +32,29 @@ export const WEB_AOT: AotExecutorCapabilities = {
 };
 
 /**
- * The loading road: a host in its own process, packing its own rows. Neither event table exists (`AotHost.hpp`
- * fills `events = 0`); its command records (`es_aot_commands`) and a throw (`es_aot_thrown`) the host hands back.
+ * The loading road: a host in its own process, packing its own rows. The SDK reports an event's payloads before a
+ * run (`es_aot_payloads`); its event and command records (`es_aot_events`, `es_aot_commands`) and a throw
+ * (`es_aot_thrown`) the host hands back after it.
  */
 export const NATIVE_AOT: AotExecutorCapabilities = {
-    eventRead: false,
-    eventWrite: false,
+    eventRead: true,
+    eventWrite: true,
     commands: true,
     throws: true,
 };
 
 /**
  * What a loading host carries, by the bindings it has. One without `es_aot_commands` applied records to its C++
- * Registry alone, half a despawn; one without `es_aot_thrown` cannot say a call threw. Each gets no such system.
+ * Registry alone, half a despawn; one without `es_aot_thrown` cannot say a call threw; one without `es_aot_events`
+ * and `es_aot_payloads` laid out no event table. Each gets no such system.
  */
-export function nativeAotCapabilities(handsBackCommands: boolean, takesThrows: boolean): AotExecutorCapabilities {
-    return { ...NATIVE_AOT, commands: handsBackCommands && NATIVE_AOT.commands, throws: takesThrows && NATIVE_AOT.throws };
+export function nativeAotCapabilities(handsBackCommands: boolean, takesThrows: boolean, carriesEvents: boolean): AotExecutorCapabilities {
+    return {
+        eventRead: carriesEvents && NATIVE_AOT.eventRead,
+        eventWrite: carriesEvents && NATIVE_AOT.eventWrite,
+        commands: handsBackCommands && NATIVE_AOT.commands,
+        throws: takesThrows && NATIVE_AOT.throws,
+    };
 }
 
 /** What this system needs a road to carry, off what the build declared. */

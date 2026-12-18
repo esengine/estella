@@ -13,6 +13,7 @@ import { Schedule, type SystemDef, SystemRunner, type SystemSet, mergeOrderingEd
 import { builtinResource, declaredResource, ResourceStorage, Time, type ResourceDef } from '../ecs/resource';
 import { Speculation, SpeculationInstance } from '../ecs/speculation';
 import { prepareAot, type AotHost } from '../ecs/aot/installAot';
+import type { EventBusAccess } from '../ecs/aot/AotEvents';
 import { installNativeAot, nativeAotBindings } from '../ecs/aot/installNativeAot';
 import { createNativeHeap } from '../ecs/bridge/nativeHeap';
 import type { AotManifest } from '../ecs/aot/AotSystems';
@@ -778,13 +779,7 @@ export class App {
             world: this.world_, host, wasm, manifest,
             beforeCommit: () => this.checkCompiledInstallEpoch_(epoch),
             resources: name => this.getResourceByName(name) as Readonly<Record<string, unknown>> | undefined,
-            commands: () => new CommandsInstance(this.world_, this.resources_),
-            events: name => {
-                const def = eventNamed(name);
-                if (!def) return undefined;
-                const bus = this.eventRegistry_.getBus(def);
-                return { read: () => bus.getReadBuffer(), send: payload => bus.send(payload) };
-            },
+            ...this.compiledWorldAccess_(),
         });
         if (epoch !== this.quitEpoch_) {
             runtime.dispose?.();
@@ -793,6 +788,19 @@ export class App {
         if (ensureRunner) this.ensureRunner_();
         this.commitCompiledRuntime_(runtime, epoch);
         return runtime.systems.size;
+    }
+
+    /** What compiled code reaches of this world on either road: a Commands for a deferred call, the event buses. */
+    private compiledWorldAccess_(): { commands: () => CommandsInstance; events: EventBusAccess } {
+        return {
+            commands: () => new CommandsInstance(this.world_, this.resources_),
+            events: name => {
+                const def = eventNamed(name);
+                if (!def) return undefined;
+                const bus = this.eventRegistry_.getBus(def);
+                return { read: () => bus.getReadBuffer(), send: payload => bus.send(payload) };
+            },
+        };
     }
 
     private reserveCompiledInstall_(): { ready: Promise<void>; done(): void; epoch: number } {
@@ -1191,6 +1199,7 @@ export class App {
             bindings,
             resources: (name: string) => this.getResourceByName(name) as
                 Readonly<Record<string, unknown>> | undefined,
+            ...this.compiledWorldAccess_(),
         });
         if (runtime === null) return 0;
         if (epoch !== this.quitEpoch_) {

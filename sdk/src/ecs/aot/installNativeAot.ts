@@ -16,7 +16,12 @@ import { AotSystems, aotTypeError, queriedComponents, type AotManifest, type Aot
 import { AotResources, declaredResourceLayouts, resourceFieldNames, type ResourceReader } from './AotResources';
 import type { AotDispatcher, AotRuntime } from './AotRuntime';
 import { missingCapabilities, nativeAotCapabilities, whyInterpreted } from './executorCapabilities';
-import { CMD_DESPAWN, readCommands } from './AotContext';
+import { CMD_DESPAWN, readCommands, readEvents } from './AotContext';
+import { AotEvents, type EventBusAccess } from './AotEvents';
+import { AotCalls } from './AotCalls';
+import { worldAddresses } from './installAot';
+import type { AotAddresses } from './AotRuntime';
+import type { CommandsInstance } from '../commands';
 import { disposeAll } from '../../util/disposeAll';
 import { moduleStateOf } from './moduleState';
 import { AOT_RANDOM_RESOURCE, newRandomState } from './randomState';
@@ -47,6 +52,11 @@ export interface NativeAotBindings {
     /** What the last run threw: kind * 2^32 + the field's number in the manifest's throwNames, or 0. Absent on a
      *  host older than it, which is given no system that may throw. */
     thrown?(): number;
+    /** The event records the last run appended, as doubles (per record its writer slot, then its fields). */
+    events?(): ArrayBuffer | undefined;
+    /** Where the next run reads an event's payloads: heap offsets, each block `bytes` long. Absent with `events`
+     *  on a host older than both, which is given no system that reads or writes events. */
+    payloads?(event: string, offsets: Uint32Array, bytes: number): boolean;
     reset(): void;
     /** Which BUILD the module is, or '' where the host cannot say — an older
      *  runtime template, which is unpaired and not paired. */
@@ -67,6 +77,10 @@ export interface InstallNativeAotOptions {
     readonly heap: WasmHeap;
     /** This world's resource values, for the mirror a call reads them from. */
     readonly resources?: ResourceReader;
+    /** This world's event buses, by event name: what a compiled reader is fed and a writer sends to. */
+    readonly events?: EventBusAccess;
+    /** A Commands for a deferred call the compiled code records, as the web road has. */
+    readonly commands?: () => CommandsInstance;
     /** The host calls, for a test to stand in for. Absent ⇒ read off globalThis. */
     readonly bindings?: NativeAotBindings;
 }
@@ -107,6 +121,9 @@ export function nativeAotBindings(
         reset: call<void>('es_aot_reset', undefined as void),
         ...(fn('es_aot_commands') === null ? {} : { commands: () => (fn('es_aot_commands') as () => ArrayBuffer | undefined)() }),
         ...(fn('es_aot_thrown') === null ? {} : { thrown: () => (fn('es_aot_thrown') as () => number)() }),
+        ...(fn('es_aot_events') === null ? {} : { events: () => (fn('es_aot_events') as () => ArrayBuffer | undefined)() }),
+        ...(fn('es_aot_payloads') === null ? {} : { payloads: (event: string, offsets: Uint32Array, bytes: number) =>
+            (fn('es_aot_payloads') as (e: string, o: Uint32Array, b: number) => boolean)(event, offsets, bytes) }),
         contract: call<string>('es_aot_contract', ''),
     };
 }
@@ -167,8 +184,8 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
         // that component, and until then the interpreter keeps the system.
         const byName = new Map<string, number>();
         for (const decl of opts.manifest.systems) {
-            const missing = missingCapabilities(decl,
-                nativeAotCapabilities(bindings.commands !== undefined, bindings.thrown !== undefined));
+            const missing = missingCapabilities(decl, nativeAotCapabilities(bindings.commands !== undefined,
+                bindings.thrown !== undefined, bindings.events !== undefined && bindings.payloads !== undefined));
             if (missing.length > 0) {
                 log.info('runtime', whyInterpreted(decl.name, missing));
                 continue;
@@ -201,6 +218,11 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
         // is what the contract promises — the address is good for one call.
         const resources = new AotResources(memory, readResource,
             declaredResourceLayouts(opts.manifest));
+        // The payloads a reader is fed, in the same heap, and what a writer's record becomes: an event, or the
+        // deferred call it records. The web road's, as the web road has them.
+        const events = new AotEvents(memory, opts.events ?? (() => undefined));
+        const addresses = worldAddresses(resources, events,
+            new AotCalls(opts.manifest.calls ?? {}, readResource, (name) => getComponent(name), opts.commands));
 
         let disposed = false;
         const runtime: AotRuntime = {
@@ -210,19 +232,15 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
                 systems.clear();
                 const current = ownsHost();
                 if (current) nativeOwners.delete(identity);
-                disposeAll([() => { if (current) bindings.reset(); }, () => resources.dispose()], action => action());
+                disposeAll([() => { if (current) bindings.reset(); }, () => events.dispose(), () => resources.dispose()],
+                    action => action());
             },
             systems,
-            // Absent on this road: nothing here resolves an address, because nothing
-            // here can hold one. Present in the type so the wasm road cannot omit it.
-            addresses: {
-                componentNamed: (name: string) => getComponent(name),
-                resourceAt: () => undefined,
-            } as unknown as AotRuntime['addresses'],
+            addresses,
             ctx: null as unknown as AotRuntime['ctx'],
             dispatcherFor: (world) => {
                 const dispatch = new NativeAotDispatch(world, bindings, byName, pooled, resources, systems,
-                    opts.manifest.throwNames ?? []);
+                    opts.manifest.throwNames ?? [], addresses);
                 // The host's run(index, epoch) always addresses the registry it installed against.
                 return { run: twin => !disposed && world.getCppRegistry() === installedRegistry
                     && world.getWasmModule() === installedModule && dispatch.run(twin) };
@@ -273,6 +291,8 @@ class NativeAotDispatch implements AotDispatcher {
         private readonly systems: AotSystems,
         /** The names a throw names, by the number the host reports. */
         private readonly throwNames: readonly string[],
+        /** Event payloads in, records out: the web road's services. */
+        private readonly addresses: AotAddresses,
     ) {}
 
     run(twin: AotTwin): boolean {
@@ -311,9 +331,25 @@ class NativeAotDispatch implements AotDispatcher {
         }
         this.reportPools_(lifetime);
         if (this.world.entityLifetime !== lifetime) return true;
-        // Pass the layout epoch so the host can reuse its row table. Negative: something is still unnameable, so
-        // interpret this frame.
-        const appended = this.bindings.run(at, this.world.scriptLayoutEpoch());
+        // This frame's payloads for each event it reads, where the host packs its reader rows from; held until the
+        // run is over.
+        const readers = twin.decl.readers ?? [];
+        const payloadsFrom = readers.length > 0 && this.addresses.beginPayloads ? this.addresses.beginPayloads() : undefined;
+        let appended: number;
+        try {
+            for (const reader of readers) {
+                const rows = this.addresses.payloadRows(reader.event, reader.fields);
+                if (this.world.entityLifetime !== lifetime) return true;
+                const offsets = Uint32Array.from(rows, (row) => row[1]!);
+                if (this.bindings.payloads
+                    && !this.bindings.payloads(reader.event, offsets, AotEvents.payloadBytes(reader.fields))) return false;
+            }
+            // The layout epoch, so the host can reuse its row table. Negative: something is still unnameable, so
+            // interpret this frame.
+            appended = this.bindings.run(at, this.world.scriptLayoutEpoch());
+        } finally {
+            if (readers.length > 0) this.addresses.releasePayloads(payloadsFrom);
+        }
         if (appended < 0) return this.world.entityLifetime !== lifetime;
         // Taken at once, as on the web road: the next run would replace it.
         const thrown = twin.decl.throws && this.bindings.thrown ? this.thrownOf_(this.bindings.thrown()) : null;
@@ -332,6 +368,18 @@ class NativeAotDispatch implements AotDispatcher {
         // What it commanded, applied to this World as the interpreter's Commands would, after the call and the
         // mirrors as on the web road: a despawn invalidates the rows the call read.
         const records = appended > 0 && this.bindings.commands ? this.bindings.commands() : undefined;
+        // What it sent, rebuilt from each writer's fields, as on the web road: before the commands it issued.
+        const writers = twin.decl.writers ?? [];
+        const sent = writers.length > 0 && this.bindings.events ? this.bindings.events() : undefined;
+        if (sent) {
+            const lengths: number[] = [];
+            for (const w of writers) lengths[w.slot] = w.fields.length + 1;
+            for (const rec of readEvents(new Float64Array(sent), sent.byteLength / 8, (slot) => lengths[slot] ?? 1)) {
+                if (this.world.entityLifetime !== lifetime) break;
+                const decl = writers.find((w) => w.slot === rec.slot);
+                if (decl) this.addresses.sendEvent(decl.event, decl.fields, rec.fields);
+            }
+        }
         this.settle_(twin, records ? readCommands(new Uint32Array(records), 0, appended) : [], lifetime);
         // A run that threw is thrown after what it wrote is applied, as the runner flushes a closure's Commands
         // before its throw goes on.

@@ -11,6 +11,7 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -55,6 +56,11 @@ struct QuerySpec {
     std::vector<ComponentAt> comps;
     /** Parallel to `comps`. Optional: an empty or nullopt entry only fails to narrow. */
     std::vector<CandidatesOf> sources;
+    /**
+     * An event reader's slot: this call's payloads, which the SDK reports before it (es_aot_payloads). Its rows
+     * are (0, payload), as on the web road: no entity carries an event. Repacked every call.
+     */
+    const std::vector<void*>* payloads = nullptr;
 };
 
 /**
@@ -90,9 +96,15 @@ using ResourceLookup = std::function<void*(const char*)>;
  */
 class CallArena {
 public:
-    explicit CallArena(std::uint32_t cmdCap = 256) : cmds_(cmdCap) {}
+    /** The capacities the web road's arena has (AotContext): commands, and event records in doubles. */
+    explicit CallArena(std::uint32_t cmdCap = 256, std::uint32_t eventCap = 512) : cmds_(cmdCap), events_(eventCap) {}
 
     std::uint32_t commandCapacity() const { return static_cast<std::uint32_t>(cmds_.size()); }
+
+    /** The event records the last `run` appended: per record its writer slot, then its fields, in doubles. */
+    std::span<const double> events() const {
+        return std::span<const double>(events_.data(), std::min<std::size_t>(eventCount_, events_.size()));
+    }
 
     /**
      * Entities the last `run` covered, summed across queries, whether or not it
@@ -117,6 +129,9 @@ private:
     std::vector<std::uint32_t> counts_;
     std::vector<EsCmd> cmds_;
     std::uint32_t count_ = 0;
+    std::vector<double> events_;
+    std::uint32_t eventCount_ = 0;
+    EsEventOut eventOut_{};
     std::uint32_t walked_ = 0;
     std::uint32_t packed_ = 0;
     // Every column the rows came from, by identity: a pool can gain a member
@@ -149,6 +164,8 @@ inline std::span<const EsCmd> run(SystemFn fn,
     // it gives up row reuse.
     bool narrowedEvery = !queries.empty();
     for (std::size_t q = 0; q < queries.size(); ++q) {
+        // An event reader's rows are this call's payloads: nothing says last frame's still stand.
+        if (queries[q].payloads != nullptr) { narrowedEvery = false; arena.lists_[q] = {}; continue; }
         Candidates best;
         for (const CandidatesOf& source : queries[q].sources) {
             if (!source) continue;
@@ -183,6 +200,15 @@ inline std::span<const EsCmd> run(SystemFn fn,
         counts.assign(queries.size(), 0);
         for (std::size_t q = 0; q < queries.size(); ++q) {
             starts[q] = arena.rows_.size();
+            if (queries[q].payloads != nullptr) {
+                for (void* payload : *queries[q].payloads) {
+                    arena.rows_.push_back(es_addr_t{0});
+                    arena.rows_.push_back(reinterpret_cast<es_addr_t>(payload));
+                    ++counts[q];
+                }
+                arena.packed_ += counts[q];
+                continue;
+            }
             const auto& comps = queries[q].comps;
             for (std::uint32_t e : arena.lists_[q]) {
                 const std::size_t mark = arena.rows_.size();
@@ -218,7 +244,11 @@ inline std::span<const EsCmd> run(SystemFn fn,
     arena.ctx_.cmdBuf = reinterpret_cast<es_addr_t>(arena.cmds_.data());
     arena.ctx_.cmdCap = arena.commandCapacity();
     arena.ctx_.cmdCount = reinterpret_cast<es_addr_t>(&arena.count_);
-    arena.ctx_.events = 0;
+    arena.eventCount_ = 0;
+    arena.eventOut_.buf = reinterpret_cast<es_addr_t>(arena.events_.data());
+    arena.eventOut_.cap = static_cast<es_addr_t>(arena.events_.size());
+    arena.eventOut_.count = reinterpret_cast<es_addr_t>(&arena.eventCount_);
+    arena.ctx_.events = reinterpret_cast<es_addr_t>(&arena.eventOut_);
     arena.ctx_.parallel = parallelEntry();
 
     fn(reinterpret_cast<es_addr_t>(&arena.ctx_));
@@ -290,6 +320,12 @@ inline CandidatesOf fromMovingOwners(const RowSpan* slot) {
 using ComponentLookup = std::function<ComponentAt(const char*)>;
 
 /**
+ * An event a query slot reads, by name: where its payloads for the next call are, or null for a name that is no
+ * event this host was told of. Optional: without it a reader's system is left unbound.
+ */
+using EventLookup = std::function<const std::vector<void*>*(const char*)>;
+
+/**
  * Optional, unlike `ComponentLookup`: narrowing is an optimisation and must not
  * change which rows a system sees.
  */
@@ -312,11 +348,19 @@ struct BoundSystem {
 inline BoundSystem bind(const EsSystemDecl& decl,
                         const ComponentLookup& components,
                         const ResourceLookup& resources,
-                        const CandidateLookup& candidates = {}) {
+                        const CandidateLookup& candidates = {},
+                        const EventLookup& events = {}) {
     BoundSystem out;
     out.queries.resize(decl.queryCount);
     for (std::uint32_t q = 0; q < decl.queryCount; ++q) {
         const EsQueryDecl& qd = decl.queries[q];
+        // A reader's slot names its event alone.
+        if (qd.count == 1 && events) {
+            if (const std::vector<void*>* payloads = events(qd.comps[0])) {
+                out.queries[q].payloads = payloads;
+                continue;
+            }
+        }
         for (std::uint32_t c = 0; c < qd.count; ++c) {
             ComponentAt at = components(qd.comps[c]);
             if (!at) return {};

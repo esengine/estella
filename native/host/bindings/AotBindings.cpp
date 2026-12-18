@@ -68,6 +68,11 @@ struct AotState {
     std::vector<EsCmd> commands;
     /** What the last run threw, until es_aot_thrown hands it to JS. */
     aot::Thrown thrown;
+    /** The event records the last run appended, until es_aot_events hands them to JS. */
+    std::vector<double> events;
+    /** Each event a system reads, by name: where its payloads for the next call are (es_aot_payloads). Map
+     *  nodes: a bound reader holds the vector's address across calls. */
+    std::unordered_map<std::string, std::vector<void*>> payloads;
 };
 
 AotState& state() {
@@ -112,6 +117,13 @@ aot::CandidatesOf candidatesFor(const char* name) {
     return found == s.scriptByName.end() ? aot::CandidatesOf{} : aot::fromMovingOwners(found->second);
 }
 
+/** The payloads of an event the SDK reports to this host, or null for a name it never reported. */
+const std::vector<void*>* payloadsOf(const char* name) {
+    AotState& s = state();
+    auto found = s.payloads.find(name);
+    return found == s.payloads.end() ? nullptr : &found->second;
+}
+
 void* resourceAt(const char* name) {
     AotState& s = state();
     auto found = s.resources.find(name);
@@ -138,13 +150,14 @@ esjs::Val installModule(const esjs::Args& a,
     AotState& s = state();
     std::string why;
     const bool ok = s.dispatcher.install(open, aot::abiHash(ES_ENGINE_ABI_DIGEST),
-                                         componentAt, resourceAt, &why, candidatesFor, expectedContract);
+                                         componentAt, resourceAt, &why, candidatesFor, expectedContract, payloadsOf);
     if (ok) {
         // Bound resolvers hold slot addresses: invalidate their contents without
         // freeing slots. The new SDK owner reports only its own rows/resources.
         for (auto& span : s.scriptSpans) span = {};
         s.resources.clear();
         s.candidates.clear();
+        for (auto& [name, list] : s.payloads) list.clear();
     }
     if (!ok) ESHOST_LOGE("[aot] %s: %s", path, why.c_str());
     return esjs::int32(ok ? static_cast<int>(s.dispatcher.count()) : -1);
@@ -305,6 +318,8 @@ esjs::Val js_run(const esjs::Args& a) {
     // gates that read them. A no-op unless a bench was asked for.
     benchNoteAotCandidates(s.dispatcher.candidatesWalked(i), s.dispatcher.rowsPacked(i));
     s.commands.assign(cmds.begin(), cmds.end());
+    const std::span<const double> events = s.dispatcher.eventsAt(i);
+    s.events.assign(events.begin(), events.end());
     return esjs::int32(static_cast<int>(s.commands.size()));
 }
 
@@ -315,6 +330,38 @@ esjs::Val js_run(const esjs::Args& a) {
 esjs::Val js_thrown(const esjs::Args&) {
     const aot::Thrown t = state().thrown;
     return esjs::number(static_cast<double>(t.kind) * 4294967296.0 + static_cast<double>(t.field));
+}
+
+/** es_aot_events() -> the last run's event records as an ArrayBuffer of doubles, or undefined for none. */
+esjs::Val js_events(const esjs::Args&) {
+    const AotState& s = state();
+    if (s.events.empty()) return esjs::undefined();
+    return esjs::arrayBufferCopy(s.events.data(), s.events.size() * sizeof(double));
+}
+
+/**
+ * es_aot_payloads(event, offsets, bytes) -> where the next call reads that event's payloads: `offsets` a Uint32Array
+ * of heap offsets, each block `bytes` long. A system reading the event binds once its name is known here.
+ */
+esjs::Val js_payloads(const esjs::Args& a) {
+    if (a.size() < 3) return esjs::boolean(false);
+    esjs::Utf8 nameUtf8(a[0]); const char* name = nameUtf8 ? nameUtf8.c_str() : nullptr;
+    if (name == nullptr) return esjs::boolean(false);
+    esjs::Bytes offsets;
+    if (!esjs::bytesOf(a[1], &offsets)) return esjs::boolean(false);
+    const std::uint32_t bytes = esjs::toUint32(a[2]);
+    std::vector<void*>& list = state().payloads[name];
+    list.clear();
+    const std::size_t n = offsets.size / sizeof(std::uint32_t);
+    for (std::size_t k = 0; k < n; ++k) {
+        std::uint32_t off = 0;
+        std::memcpy(&off, offsets.data + k * sizeof(std::uint32_t), sizeof off);
+        // Range-checked through the heap, as every offset JS hands over is.
+        void* at = heapPtr(off, bytes);
+        if (at == nullptr) { list.clear(); return esjs::boolean(false); }
+        list.push_back(at);
+    }
+    return esjs::boolean(true);
 }
 
 /** es_aot_commands() -> the last run's command records as an ArrayBuffer of EsCmd, or undefined for none. */
@@ -333,6 +380,8 @@ esjs::Val js_reset(const esjs::Args&) {
     s.resources.clear();
     s.commands.clear();
     s.thrown = {};
+    s.events.clear();
+    s.payloads.clear();
     return esjs::undefined();
 }
 
@@ -353,6 +402,8 @@ void registerAotBindings(HostState& h, esjs::Val global) {
     fn("es_aot_run", js_run, 2);
     fn("es_aot_commands", js_commands, 0);
     fn("es_aot_thrown", js_thrown, 0);
+    fn("es_aot_events", js_events, 0);
+    fn("es_aot_payloads", js_payloads, 3);
     fn("es_aot_reset", js_reset, 0);
 }
 

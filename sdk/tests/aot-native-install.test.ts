@@ -138,13 +138,20 @@ const EVENT_MANIFEST: AotManifest = {
  * call appends, as EsCmd words, by name.
  */
 function eventFixture(appends?: Readonly<Record<string, () => readonly number[]>>,
-    throws?: { readonly names: readonly string[]; readonly word?: () => number }) {
+    throws?: { readonly names: readonly string[]; readonly word?: () => number },
+    /** A host that carries events: the records each system's call appends, and what it is told of payloads. */
+    eventHost?: {
+        readonly records: Readonly<Record<string, () => readonly number[]>>;
+        readonly payloads: (event: string, values: number[][]) => void;
+    }) {
     const Drift = declareDrift();
     const Hit = defineEvent<{ amount: number }>('Hit', { amount: 0 });
     const events = new EventRegistry();
     const world = new World();
     const runner = new SystemRunner(world, new ResourceStorage(), events);
     const order = EVENT_MANIFEST.systems.map((s) => s.name);
+    const heap = fakeHeap();
+    let sentNow: readonly number[] = [];
     const calls: string[] = [];
     // A host that can name and run EVERY system in the module — so what keeps
     // its hands off the two event systems is this side's decision, not its
@@ -159,11 +166,20 @@ function eventFixture(appends?: Readonly<Record<string, () => readonly number[]>
             const name = order[i] ?? `#${i}`;
             calls.push(name);
             last = appends?.[name]?.() ?? [];
+            sentNow = eventHost?.records[name]?.() ?? [];
             return last.length / 4;
         },
         reset: () => {},
         ...(appends ? { commands: () => (last.length > 0 ? new Uint32Array(last).buffer : undefined) } : {}),
         ...(throws?.word ? { thrown: throws.word } : {}),
+        ...(eventHost ? {
+            events: () => (sentNow.length > 0 ? new Float64Array(sentNow).buffer : undefined),
+            payloads: (event: string, offsets: Uint32Array, bytes: number) => {
+                const f64 = new Float64Array(heap.HEAPU8.buffer);
+                eventHost.payloads(event, [...offsets].map((at) => [...f64.subarray(at / 8, (at + bytes) / 8)]));
+                return true;
+            },
+        } : {}),
     };
     let last: readonly number[] = [];
     const manifest: AotManifest = throws ? {
@@ -171,8 +187,10 @@ function eventFixture(appends?: Readonly<Record<string, () => readonly number[]>
         systems: EVENT_MANIFEST.systems.map((d) => (d.name === 'ReapSystem' ? { ...d, throws: true } : d)),
     } : EVENT_MANIFEST;
     const runtime = installNativeAot({
-        world, runner, modulePath: 'systems.dll', manifest,
-        heap: fakeHeap(), bindings,
+        world, runner, modulePath: 'systems.dll', manifest, heap, bindings,
+        events: (name) => (name === 'Hit'
+            ? { read: () => events.getBus(Hit).getReadBuffer(), send: (payload) => events.getBus(Hit).send(payload as { amount: number }) }
+            : undefined),
     });
     return { world, runner, runtime, Drift, Hit, events, calls };
 }
@@ -382,7 +400,7 @@ describe('installing compiled systems on a host that loads a library', () => {
  * the takeover question was "did the library export this symbol".
  */
 describe('a capability a loading host cannot hand compiled code', () => {
-    it('leaves an event WRITER to the interpreter, and the event still arrives', () => {
+    it('leaves an event WRITER to the interpreter on a host that carries no events, and the event still arrives', () => {
         const f = eventFixture();
         expect(f.runtime).not.toBeNull();
 
@@ -407,7 +425,42 @@ describe('a capability a loading host cannot hand compiled code', () => {
         expect(seen).toEqual([7]);
     });
 
-    it('leaves an event READER to the interpreter, which is the half that would go quiet', () => {
+    it('runs an event WRITER compiled where the host carries events, and the event it appended arrives', () => {
+        const f = eventFixture(undefined, undefined, { records: { SendSystem: () => [0, 7] }, payloads: () => {} });
+        let sent = 0;
+        const send = defineSystem([Query(Mut(f.Drift)), EventWriter(f.Hit)], (_q, out) => {
+            sent++;
+            out.send({ amount: 7 });
+        }, { name: 'SendSystem' });
+        const seen: number[] = [];
+        const watch = defineSystem([EventReader(f.Hit)], (hits) => {
+            for (const h of hits) seen.push(h.amount);
+        }, { name: 'WatchSystem' });
+        const entity = f.world.spawn();
+        f.world.insert(entity, f.Drift, { x: 0 });
+        f.runner.run(send);
+        f.events.swapAll();
+        f.runner.run(watch);
+        expect(f.calls).toContain('SendSystem');
+        expect(sent).toBe(0);
+        expect(seen).toEqual([7]);
+    });
+
+    it('runs an event READER compiled where the host carries events, told where this frame\'s payloads are', () => {
+        const told: [string, number[][]][] = [];
+        const f = eventFixture(undefined, undefined, { records: {}, payloads: (event, values) => { told.push([event, values]); } });
+        f.events.getBus(f.Hit).send({ amount: 3 });
+        f.events.getBus(f.Hit).send({ amount: 5 });
+        f.events.swapAll();
+        let interpreted = 0;
+        const read = defineSystem([EventReader(f.Hit), Query(Mut(f.Drift))], () => { interpreted++; }, { name: 'ReadSystem' });
+        f.runner.run(read);
+        expect(f.calls).toContain('ReadSystem');
+        expect(interpreted).toBe(0);
+        expect(told).toEqual([['Hit', [[3], [5]]]]);
+    });
+
+    it('leaves an event READER to the interpreter on a host that carries no events, which is the half that would go quiet', () => {
         const f = eventFixture();
         f.events.getBus(f.Hit).send({ amount: 3 });
         f.events.swapAll();
