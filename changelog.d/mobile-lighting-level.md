@@ -1,8 +1,0 @@
----
-section: Added
-commits:
-  - "perf(render): the low quality level lights 3D with a mobile composition that fits a small phone GPU - the sun with a four-tap shadow, the other per-pixel lights diffuse only, the sky's irradiance and one reflection mip - and a frame without distance fog leaves the fog out of lit programs"
-  - "perf(render): meshes on the engine's own mesh shader take the mobile lighting too - a variant bit of its own (MESH_VARIANT_MOBILE, the variant table doubled to 16384) - and on a Mali-G51 that shader spilled 236 bytes with Direct and none now"
-  - "perf(render): the mobile lighting level reaches the Vulkan and WebGPU backend - a WGSL twin of the small-GPU composition - and Rose Abbey at Low on a Mali-G51 under Vulkan draws a frame in 267 ms instead of 877"
----
-**A Mobile 3D lighting level, the default at Low, draws lit 3D surfaces several times faster on small phone GPUs.** Quality settings > 3D lighting has a third choice, Mobile: the sun keeps a simple four-tap shadow and its highlight, the other per-pixel lights add their light without shadow or highlight, and the environment lights with the sky's irradiance and one reflection. Light probes, planar mirrors, reflection boxes, clear coat and sheen are not drawn at that level; a light map still is. On a Mali-G51 phone the Lighting 3D example draws a frame in 70 ms instead of 335 ms at Low, and the Rose Abbey example looks nearly the same. It applies on every backend (WebGL, OpenGL ES, Vulkan and WebGPU), to meshes with a material and to those on the engine's own mesh shader. Separately, a scene whose post effects fold in no distance fog leaves the fog out of its lit programs at every level.

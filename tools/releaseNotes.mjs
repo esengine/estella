@@ -13274,4 +13274,340 @@ export const NOTED = {
     { note: "Puddle ripples and snow stay aligned with the ground when the camera rolls." },
   "fix(render): WebGL takes OES_draw_buffers_indexed again after a lost context - the extension object kept on the context stopped working, so the surface pass wrote its albedo into the picture and every effect reading the G-buffer drew a flat, unlit frame after a recovery":
     { note: "A WebGL scene with an outline, screen-space reflections, SSGI or contact shadows comes back lit after the GPU is lost." },
+  "fix(render): Android's GLES backend no longer times the GPU with a timer query - on a Mali-G51 every frame the query spanned was dropped and a 3D scene showed black":
+    { note: "A 3D scene no longer shows black on Android phones whose GPU driver mishandles timer queries." },
+  "feat(aot): a system that calls a resource's methods or chains Commands compiles - the compiled code records each call and the runtime makes it after the system, in order, as Commands are flushed":
+    { note: "Compiled systems can call a resource's methods and chain `Commands`." },
+  "refactor(aot): the compiler's C emitter is split into files of one concern each":
+    { internal: "The compiler's C emitter is laid out in files of one concern each; what an AOT build compiles and runs does not change." },
+  "fix(aot): a compiled system that sends many events no longer writes past its event buffer on the web":
+    { note: "A compiled system that sends many events in one frame no longer writes past its event buffer on the web." },
+  "fix(aot): a compiled system that takes Commands before an EventWriter sends its events intact - the runtime looked each record's length up by the writer's place in the list instead of the slot the record names, so every event after the first came out empty or shifted":
+    { note: "A compiled system with both `Commands()` and an `EventWriter` sends its events intact." },
+  "fix(aot): compiled code rounds sums past 2^53 as JS does and stores into an array in JS order when the index pushes":
+    { note: "Compiled code agrees with JS in two more corners." },
+  "fix(aot): a compiled system built with GCC computes what the interpreted one does - GCC's range reasoning bounded a factor of a NaN product and folded later code wrongly, so exports compiled by GCC get -fno-tree-vrp -fno-tree-dominator-opts":
+    { note: "Compiled systems built with GCC give the same numbers as the interpreted ones." },
+  "feat(aot): a system's helper may hold strings and arrays of numbers - a compiled module allocates on the engine heap and holds no static of its own":
+    { note: "A compiled system's helper may now build strings and arrays of numbers." },
+  "feat(aot): a system calling a helper of statements compiles - the helper is a C function of its own, and a compiled module's stack is a block of the engine heap":
+    { note: "A system that calls a helper with loops, branches or locals now compiles." },
+  "perf(aot): compiled loops keep counters in 32-bit integers where their bounds allow":
+    { note: "Compiled number-crunching loops run faster." },
+  "feat(aot): an iOS export compiles its systems into the app - the export writes their C, with a link unit that registers the module at load, into the Xcode project, and the host opens it by name instead of loading a file":
+    { note: "iOS games run their compiled systems as machine code." },
+  "feat(aot): a compiled system may loop and use JS's integer operators - for, while, do, break and continue lower inside a system as they do in the compiler's new language layer, and | & ^ ~ << >> >>> with Math.imul, Math.clz32 and Math.fround compile with JS's wrapping":
+    { note: "Compiled systems can loop and use integer operators." },
+  "fix(aot): the manifest the build writes types its recorded calls as the runtime reads them":
+    { internal: "\"a type error between the compiled-systems manifest and the runtime's, never released\"" },
+  "feat(aot): a system that calls Math.random compiles - the compiled code draws the SDK's mulberry32 from a state the runtime keeps per installed module, seeded from Math.random":
+    { note: "Compiled systems can call `Math.random()`." },
+  "feat(aot): a system that calls Math.sin or Math.cos compiles - every bundle of a project runs its Math.sin and Math.cos as the engine's exact ones, the editor's Play included, so the compiled and interpreted roads compute one function":
+    { note: "`Math.sin` and `Math.cos` in a project now run as the engine's `exact.sin` and `exact.cos`, and systems that use them compile." },
+  "feat(aot): a system that keeps its state in its module's own top-level lets compiles - the export appends accessors to the module, and the runtime fills the module's resource from them before each call and writes it back after":
+    { note: "Compiled systems can use their module's own variables." },
+  "fix(aot): compiled systems no longer drop commands or events past a fixed limit":
+    { note: "Compiled systems no longer drop commands or events past a fixed limit." },
+  "feat(aot): a compiled system's row loop runs on the engine's threads in native builds - the compiler proves a loop's rows independent and hands it to a row pool the native host puts in the system context (EsSysCtx::parallel), whose idle workers wait rather than spin; web and wasm hosts leave it 0 and run every loop as written":
+    { note: "Compiled systems use several CPU cores in native builds." },
+  "refactor(aot): the compiled-code runtime is C files of its own - the header a module includes is put together from them, its constants macros":
+    { internal: "How the compiled-code runtime header is put together from its own C files; what an AOT build compiles and runs does not change." },
+  "feat(aot): a system over one of the SDK's script components compiles - Health, NavAgent, Perception, Name and the rest reach the compiler from a table generated out of the component registry, with the slots ScriptPool gives them":
+    { note: "Compiled systems can use the SDK's own components." },
+  "feat(aot): a system over one of the SDK's resources compiles - Physics3DDebugDraw, NavDebugDraw, ScreenLayout and the other all-scalar ones reach the compiler from the generated table, mirrored like a project's own resource":
+    { note: "Compiled systems can use the SDK's own resources." },
+  "feat(aot): a system over a component with string fields compiles - a script pool stores the field as the string's id, compiled code compares it with a literal and assigns a literal, and the module's literals are registered before it runs":
+    { note: "Compiled systems can use components that have string fields." },
+  "fix(audio): the master, music, SFX and UI volume getters read back what was set on a platform without a mixer graph - they answered 1 while the volume they set was in effect":
+    { note: "Volume getters agree with the volume set, on every platform." },
+  "perf(aot): compiled code over objects, strings and bitwise operators runs faster - objects are pooled, whole numbers are written without a search, ToUint32 is one truncation":
+    { note: "Compiled code that makes objects, writes numbers as text or uses bitwise operators runs faster." },
+  "fix(aot): systems compiled by GCC answer +0 for a subtraction from zero":
+    { note: "Systems compiled with GCC answer +0 for a subtraction from zero." },
+  "perf(aot): compiled code computes a remainder of integers as an integer and checks an object or a string for undefined once":
+    { note: "Compiled code that uses bitwise operators and integer arithmetic runs several times faster." },
+  "refactor(aot): compiled code speculates loop by loop - a loop's bound, stride and index held as integers behind one entry check, the loop as written behind it":
+    { note: "Compiled code that uses bitwise operators and integer arithmetic runs several times faster." },
+  "perf(aot): compiled code holds a 32-bit integer in 32 bits and reads and writes integer typed arrays as integers":
+    { note: "Compiled code that uses bitwise operators and integer arithmetic runs several times faster." },
+  "perf(aot): compiled code computes a number that is always whole as an integer - bitwise operators work on their 32 bits and their sums stay integers, with no double between them":
+    { note: "Compiled code that uses bitwise operators and integer arithmetic runs several times faster." },
+  "refactor(aot): the compiled-code runtime is C files of its own - the header a module includes is put together from them, its constants macros":
+    { note: "Compiled code that uses bitwise operators and integer arithmetic runs several times faster." },
+  "feat(aot): compiled functions may call each other in a cycle":
+    { note: "Compiled functions may call each other in a cycle." },
+  "perf(aot): compiled code reads objects, arrays and strings that something else holds without counting them":
+    { note: "Compiled code over arrays of objects runs up to a third faster." },
+  "perf(aot): compiled code makes and compares short strings about twice as fast":
+    { note: "Compiled code that makes and compares short strings runs about twice as fast." },
+  "feat(aot): helpers a compiled system calls may call each other in a cycle":
+    { note: "Helpers a compiled system calls may call each other in a cycle." },
+  "feat(aot): compiled systems may call helpers that keep objects or strings in arrays":
+    { note: "Compiled systems may call helpers that keep objects or strings in arrays." },
+  "fix(aot): an exported game's compiled systems name the field a TypeError was thrown for":
+    { note: "An exported game's compiled systems name the field in the TypeError they throw." },
+  "refactor(compiler): the language half moves to compiler/core and owns no engine data - Estella installs its component layouts, resources, ABI sizes and exact trig through one EngineFacts interface, so the core runs its own tests against a small fixture engine":
+    { internal: "The compiler's language half moved to its own repository, mounted at compiler/core; what it compiles and the modules it emits are unchanged." },
+  "refactor(render): kept render state records what it was made from - the device, the render origin and the content written to the GPU are sources whose revision moves when they change, read by the calls that use them, and a cache made inside tracked() is stale once one it read has moved":
+    { note: "Kept render state now says what it was made from, in one way." },
+  "refactor(render): kept render state learns it is out of date one way - a Stamp for work done into something kept and a Derived for what a cache makes and frees, on both sides of the wasm boundary, and check-derived-state refuses a device generation compared by hand":
+    { note: "Kept render state now learns it is out of date in one way, everywhere." },
+  "fix(render): a baked still sky and the cloud panorama are made again when a texture they use is written under the same handle - a texture is a source of kept state, folded into both bakes' keys, and the rain cover and voxel GI history follow the render origin through a Stamp":
+    { note: "A still sky and the cloud panorama are baked again when a texture they use is rewritten." },
+  "fix(play): the scenes a build ships are one rule, which Play reports against":
+    { note: "Play warns when a game switches to a scene an exported build would not ship." },
+  "fix(editor): a JPEG is a texture, a scene loaded by automation opens its prefab instances, and Play says when it switches to a scene a build leaves out":
+    { note: "Play warns when a game switches to a scene an exported build would not ship." },
+  "fix(scene): publishSceneTextureMetadata is exported for the editor's preload":
+    { note: "Nine-slice borders a scene file declares show in the editor." },
+  "fix(editor): a scene's own nine-slice borders apply in the editor as they do at run time":
+    { note: "Nine-slice borders a scene file declares show in the editor." },
+  "fix(assets): one rule for the authored size a cook records beside a shrunk texture, for when an atlas page is compressed, and for the target whose Import Settings the editor draws by":
+    { note: "The editor draws textures as the build for its target ships them." },
+  "fix(editor): textures are drawn by the Import Settings of the target the Build dialog is set to, Play records the authored size of a texture it draws shrunk to its Max Size, and the inspector says whether an atlas page ships compressed":
+    { note: "The editor draws textures as the build for its target ships them." },
+  "fix(editor): component data an apply_scene_ops create hands in whole is held to the field contract a field write is - a field the game writes is refused, a number kept to its range, its whole numbers and its sibling ceiling":
+    { note: "The editor draws textures as the build for its target ships them." },
+  "perf(tools): the engine-name check searches the history only for a line that names one":
+    { internal: "\"a static check ran for minutes; no one using Estella sees it\"" },
+  "perf(tools): the example projects are type-checked side by side":
+    { internal: "\"a static check ran a minute; no one using Estella sees it\"" },
+  "perf(export): exporting again with nothing changed takes less than half as long":
+    { note: "Exporting a project is much faster, most of all the second time." },
+  "fix(components): the field contract reaches the editor whole - an integer field says it is one, a project component's field metadata and its readonly, transient and world-unit fields are projected as the SDK declares them":
+    { note: "The inspector edits a component the way the engine reads it." },
+  "fix(inspector): the inspector and set_field keep to a component's whole field contract":
+    { note: "The inspector edits a component the way the engine reads it." },
+  "perf(postfx): at Low the height fog fogs a pixel at a silhouette against the sky once, for the part that covers more of it - a quality setting, fogSkyEdges - and the composite no longer spills on a Mali-G51: Rose Abbey 259 -> 191 ms a frame":
+    { note: "Quality settings > Sky has Fog at sky edges, off at Low, and height fog costs a small phone GPU much less without it." },
+  "fix(render): temporal froxel fog keeps a lamp's edge far from the world origin on Metal - the history reprojection's eye term is guarded so the compiler cannot fold it into m * (origin + span), which dropped the span":
+    { note: "Temporal froxel fog keeps a lamp's edge sharp far from the world origin on Apple GPUs." },
+  "feat(splat): a GaussianSplat given a skinned body moves as that body does - each splat takes the joints and weights of the skin nearest it":
+    { note: "A Gaussian splat capture of a person can move with a rigged body." },
+  "feat(splat): a GaussianSplat component draws a captured person, object or place from a 3DGS .ply, a .splat or a .spz, its splats put back in order whenever the view moves":
+    { note: "Gaussian splat captures can be placed in a scene." },
+  "feat(splat): .ply, .splat and .spz files are Gaussian splat assets, and a GaussianSplat picks one in Details":
+    { note: "Gaussian splat captures can be placed in a scene." },
+  "feat(groom): a grown group can keep to a region of the scalp, so locks that frame a face grow only along the front of the temples":
+    { note: "Hair can grow from one part of the scalp." },
+  "feat(groom): groom_write tells of a group's region: locks that frame a face grow only along the front of the temples":
+    { note: "Hair can grow from one part of the scalp." },
+  "fix(people): a hair knot's coil stands across the axis it names - axis was documented and ignored, so every knot lay flat":
+    { note: "A hair knot's `coil.axis` turns its ring." },
+  "perf(postprocess): the height fog's composite at Low and Medium takes the nearest volume ray at an edge instead of marching its own, with the march left out of the program - on a Mali-G51 its registers spilled for every pixel and held Rose Abbey's frame at 1.7 s":
+    { note: "Height fog with volumetric light draws several times faster at the Low and Medium quality levels on phones." },
+  "perf(postprocess): the edgeless height fog composite reads a volume ray's length from the depth its pass kept and takes the depth tolerance from the projection - on a Mali-G51 the upsample spilled 60 bytes for every pixel, and the composite went from 0.47 s to 0.19 s":
+    { note: "Height fog with volumetric light draws several times faster at the Low and Medium quality levels on phones." },
+  "feat(land): a land branches - a step works on any earlier ground, and combine makes two one":
+    { note: "A land can branch." },
+  "feat(terrain): the land tools tell of branches and combine":
+    { note: "A land can branch." },
+  "feat(land): craggy noise and beds of hard and soft rock":
+    { note: "Sharper mountains, and layered rock." },
+  "feat(terrain): the land tools tell of craggy noise and rock beds":
+    { note: "Sharper mountains, and layered rock." },
+  "perf(land): a bake keeps what the water made, and a big land bakes faster":
+    { note: "Terrain edits come back much faster." },
+  "feat(land): a land's steps read and edited as a graph":
+    { internal: "\"the graph operations the terrain node editor will call; nothing shows them yet\"" },
+  "feat(terrain): the terrain graph editor edits where a step applies, and copies nodes":
+    { note: "Areas and copies in the terrain graph." },
+  "feat(land): copy and paste a land's steps":
+    { note: "Areas and copies in the terrain graph." },
+  "feat(terrain): a node editor for lands":
+    { note: "A node editor for terrain." },
+  "feat(land): a step can be disabled, and the terrain graph editor keeps its place":
+    { note: "A node editor for terrain." },
+  "feat(land): a where asks how hard the rock is, and beds are as thick in any unit":
+    { note: "Paint the beds of rock." },
+  "feat(terrain): the land tools tell of painting rock beds":
+    { note: "Paint the beds of rock." },
+  "feat(land): wear lays its sediment down again - valley floors and fans where streams slow":
+    { note: "Water erosion can lay down what it carries." },
+  "feat(terrain): the wear step tells of deposit":
+    { note: "Water erosion can lay down what it carries." },
+  "feat(terrain): areas are dragged on the preview":
+    { note: "Areas dragged on the preview." },
+  "feat(land): read and write the circles and outlines of a step":
+    { note: "Areas dragged on the preview." },
+  "feat(land): snow falls, slides off the steep and gathers in gullies":
+    { note: "Snow on a land." },
+  "feat(terrain): the land tools tell of snow":
+    { note: "Snow on a land." },
+  "feat(lightmap): a Light says what a bake may assume about it - Mobility, Realtime, Stationary or Static - and every collector reads lights and lightmap receivers through one rule in the SDK":
+    { note: "A light has a Mobility setting — Realtime, Stationary or Static — saying what a lightmap bake may assume about it." },
+  "feat(editor): a light whose Mobility says it holds still but which pulses or follows the environment's sun says so on the light, and the bake collector reads lightmap receivers and lights by the SDK's one rule":
+    { note: "A light has a Mobility setting — Realtime, Stationary or Static — saying what a lightmap bake may assume about it." },
+  "feat(lightmap): a Static light's direct light and shadow are baked into lit surfaces, which leave that light out of their draw - Light.bakedDirect records what a bake holds, and the light block carries it as a mask the lighting skips for lightmapped surfaces":
+    { note: "A light has a Mobility setting — Realtime, Stationary or Static — saying what a lightmap bake may assume about it." },
+  "feat(editor): a lightmap bake marks the lights whose direct light it keeps (Light.bakedDirect), so the frame leaves them out of the surfaces that draw the lightmap":
+    { note: "A light has a Mobility setting — Realtime, Stationary or Static — saying what a lightmap bake may assume about it." },
+  "feat(lightmap): bake-scene bakes a scene with a hierarchy, placing it by the SDK's bakePlacements as the editor does, and a mesh that casts no shadow stops no light in a bake; Rose Abbey is baked, its sun and still lamps Static":
+    { note: "A light has a Mobility setting — Realtime, Stationary or Static — saying what a lightmap bake may assume about it." },
+  "feat(editor): the bake collector places entities through the SDK's bakePlacements, as the command line does, and a mesh that casts no shadow stops no light in a bake; a Stationary light says it is lit as Realtime for now":
+    { note: "A light has a Mobility setting — Realtime, Stationary or Static — saying what a lightmap bake may assume about it." },
+  "perf(render): a lit mesh's GLSL program leaves out the underwater sun and the point and spot light branches when the frame has none - on a Mali-G51 those values held registers and spilled to memory for every pixel":
+    { note: "3D scenes draw faster on WebGL and on Android's OpenGL ES backend when they have no water or no point and spot lights." },
+  "perf(render): a lit mesh program compiles a third faster on WebGL over Direct3D - its lights are shaded through one call instead of two, which the HLSL compiler wrote into the program twice, and the shadow tent's weights are no longer indexed in a way ANGLE has to emulate":
+    { note: "A lit 3D scene opens faster in a browser on Windows." },
+  "fix(render): the 3D lighting setting says Mobile keeps the clear coat, and render checks of a second cascade, cloud shadows, caustics and texel patterns ask Low for Direct lighting and the sharp present it no longer has by default":
+    { internal: "The 3D lighting setting's description says the Mobile level keeps a clear coat (water's reflection). Render checks that test a second shadow cascade, cloud shadows, water caustics or a texel pattern at Low now ask that level for Direct lighting and the sharp upscale, which Low no longer uses by default; the compiled-systems runtime no longer warns about unused allocators, and the editor's quality test reads the depth pre-pass default at Low." },
+  "feat(mcp): a SoundFont download is agreed to by the person in a dialog, where the client can show one":
+    { note: "An AI tool can no longer say yes to a download for you." },
+  "feat(mcp): a connected agent's Tripo call that costs credits waits for the person's yes, a setting that can be turned off":
+    { note: "An AI agent asks before it spends your Tripo credits." },
+  "feat(mcp): a tool names each op, shape and source with its parameters, and tells the rest by name or with the refusal":
+    { note: "The AI tools' descriptions are about half as long where they were longest, and a mistake now comes back with how the thing is used." },
+  "feat(mcp): a model bake's progress names its step":
+    { note: "An AI tool waiting on a long call is told how far it is." },
+  "feat(mcp): a long call's progress says how far it has got":
+    { note: "An AI tool waiting on a long call is told how far it is." },
+  "fix(render): the Mobile lighting level draws water's reflection and ripples again, and a directional-only cut-out keeps its sample coverage - the small-GPU composition left out the clear coat water reflects through, and the output-transform wrappers' flags shared bits with the frame's light switches, so a wrapped program was the plain one":
+    { internal: "The Mobile 3D lighting level draws a clear coat, the layer water reflects and glints through, so water at Low keeps its reflection and ripples; and a cut-out drawn while a frame has no point or spot light keeps its sample coverage." },
+  "perf(render): the low quality level lights 3D with a mobile composition that fits a small phone GPU - the sun with a four-tap shadow, the other per-pixel lights diffuse only, the sky's irradiance and one reflection mip - and a frame without distance fog leaves the fog out of lit programs":
+    { note: "A Mobile 3D lighting level, the default at Low, draws lit 3D surfaces several times faster on small phone GPUs." },
+  "perf(render): meshes on the engine's own mesh shader take the mobile lighting too - a variant bit of its own (MESH_VARIANT_MOBILE, the variant table doubled to 16384) - and on a Mali-G51 that shader spilled 236 bytes with Direct and none now":
+    { note: "A Mobile 3D lighting level, the default at Low, draws lit 3D surfaces several times faster on small phone GPUs." },
+  "perf(render): the mobile lighting level reaches the Vulkan and WebGPU backend - a WGSL twin of the small-GPU composition - and Rose Abbey at Low on a Mali-G51 under Vulkan draws a frame in 267 ms instead of 877":
+    { note: "A Mobile 3D lighting level, the default at Low, draws lit 3D surfaces several times faster on small phone GPUs." },
+  "perf(render): the mobile lighting level leaves out the lights whose sphere reaches no part of a pixel's screen tile, as the full composition does - Rose Abbey at Low under Vulkan on a Mali-G51 draws 177 ms a frame instead of 221":
+    { note: "The Mobile 3D lighting level skips lights that cannot reach the part of the screen a pixel is in." },
+  "fix(modeling): a wire contact sheet draws the polygon edges of smooth surfaces - it drew none on a head or any rounded shape, where the net is what was asked for":
+    { note: "A wire contact sheet shows the polygon edges of smooth surfaces." },
+  "perf(render): a Model material whose detail size or wetness is zero draws with a program that leaves that part out - Rose Abbey at Low on a Mali-G51 under OpenGL ES draws 165 ms a frame instead of 184":
+    { note: "A Model material that uses no detail layer or no wetness draws faster on small phone GPUs." },
+  "feat(aot): compiled systems that despawn run compiled on Android and desktop builds too":
+    { note: "Compiled systems that despawn entities now run compiled in Android and desktop builds, not only on the web." },
+  "feat(aot): compiled systems that send or read events run compiled on Android and desktop builds too":
+    { note: "Compiled systems that send or read events now run compiled in Android and desktop builds, not only on the web." },
+  "fix(render): an orthographic view measures scene distances from the camera - they were measured from the render origin's plane, so a shader comparing them with a number, and the SSR plane test, changed when the origin moved":
+    { note: "Orthographic views measure scene distances from the camera." },
+  "refactor(runtime): packagedAppOptions no longer declares a renderBackend it never sets":
+    { internal: "A field removed from a return type no caller read; the host picks the backend from the config itself." },
+  "feat(people): a person's upper lashes are hairs that can grow longer, curl, flare and thicken, and the skin can carry shadow under the eye":
+    { note: "A person's lashes are hairs, and their eyes can be made up below as well as above." },
+  "feat(person): person_write tells of longer, curled, flared and denser lashes, the shadow under the eye, and the brow and liner shapes":
+    { note: "A person's lashes are hairs, and their eyes can be made up below as well as above." },
+  "fix(physics): a project that sets its 3D world out ships the 3D physics module":
+    { note: "Whether every scene gets a physics world is one setting: the physics module set to Include." },
+  "fix(physics): a physics world in every scene is the module setting - Include ships the module and makes the world, in Play and in every build":
+    { note: "Whether every scene gets a physics world is one setting: the physics module set to Include." },
+  "fix(settings): Enable physics and Enable 3D physics are the physics module rows":
+    { note: "Whether every scene gets a physics world is one setting: the physics module set to Include." },
+  "fix(export): a new mini-game platform's packaging file says its default engine build is the family's mini-game runtime":
+    { note: "A new mini-game platform's packaging file names the right default engine build." },
+  "fix(play): Play starts rendering by the package's quality settings, through the step every host runs":
+    { note: "Play honours Draw only changing frames and Prewarm shaders, as the build does." },
+  "fix(play): Play warms shaders and draws on demand by the project's quality settings, as the build does":
+    { note: "Play honours Draw only changing frames and Prewarm shaders, as the build does." },
+  "fix(modeling): a portrait places its rows and the face's columns where the surface turns, by error equidistribution - the tip and wings of the nose, the lips and the chin drew as polylines and shaded as creases":
+    { note: "A portrait's nose no longer shades as a crease." },
+  "feat(modeling): portrait draws real eyes for the Eye shader with eyeballs - the front of a ball behind the lids, mapped with the pupil where the gaze falls":
+    { note: "A portrait's eyes can be real eyes." },
+  "feat(model): the model tool tells of portrait's eyeballs for the Eye shader":
+    { note: "A portrait's eyes can be real eyes." },
+  "feat(modeling): a realistic portrait has the forms light finds on a face - a rounded forehead, hollow temples, the bridge rising out of the brow, the full cheek under the eye - a double lid's fold and the roll under the eye, and its make-up reads stronger":
+    { note: "A portrait can wear make-up." },
+  "feat(modeling): portrait takes neckWidth, browArch and skinGloss, gives a realistic head a smaller skull and fuller lips that tuck in at the corners, and the Skin shader reads wet and oily skin from vertex alpha":
+    { note: "A portrait's lips can shine wet, and its neck and brows take their own shape." },
+  "feat(model): the model tool tells of portrait's neckWidth, browArch and skinGloss":
+    { note: "A portrait's lips can shine wet, and its neck and brows take their own shape." },
+  "fix(modeling): a portrait's lipColor keeps its strength with realism - realism took a laid-on colour back toward the drawing's soft rose, so lips stayed pale whatever was asked":
+    { note: "A portrait's lip colour shows at realism." },
+  "feat(modeling): portrait wears a soft make-up with makeup - lid shadow, under-eye pink, inner-corner light, blush, highlight and contour, each tinting the skin under it":
+    { note: "A portrait can wear make-up." },
+  "feat(model): the model tool tells of portrait's makeup and the skin albedo it wants":
+    { note: "A portrait can wear make-up." },
+  "feat(modeling): portrait grows an optional neck out of the head's own skin, covers its crown with a grid instead of rings drawn in to a pole, and has a skull nearer a person's depth with a rounded back":
+    { note: "A portrait head can grow its own neck, and its crown and skull read as a person's." },
+  "feat(model): the model tool tells of portrait's optional neck, grown from the head's own skin":
+    { note: "A portrait head can grow its own neck, and its crown and skull read as a person's." },
+  "fix(modeling): a realistic portrait's face is widened as it is lengthened, with full cheeks instead of a hollow under the cheekbone, and a gentler forehead - it read narrow and drawn in":
+    { note: "A portrait head can be semi-realistic." },
+  "feat(modeling): portrait takes realism, moving the drawn face toward a person's - eyes near the middle of the head, a smaller iris, longer nose and chin, brow ridge, cheekbones, a receding forehead and natural lips":
+    { note: "A portrait head can be semi-realistic." },
+  "feat(model): the model tool tells of portrait's realism, which moves the drawn face toward a person's":
+    { note: "A portrait head can be semi-realistic." },
+  "fix(scene): a field can name a member inside a prefab instance, by the instance and the member's prefab id":
+    { note: "A reference to an entity inside a prefab instance survives saving the scene." },
+  "fix(editor): a field naming a member of a prefab instance is saved as the instance and its member, and finds the member when the scene opens again - it was saved as the member's id, which the loader keeps clear of, so the reference named nothing after a reload":
+    { note: "A reference to an entity inside a prefab instance survives saving the scene." },
+  "fix(prefab): extractPrefab keeps each entity's metadata":
+    { note: "Saving a prefab or a scene no longer drops what the game reads from it." },
+  "fix(prefab): saving and playing a prefab keeps what the runtime reads":
+    { note: "Saving a prefab or a scene no longer drops what the game reads from it." },
+  "feat(quality): a phone's quality level and background shader compilation are set per target, with each target's default shown":
+    { note: "Project Settings > Quality > By target sets a phone's level and background shader compilation for Web, playable ads, mini-games and native apps separately." },
+  "feat(settings): Phone and tablet level and Compile shaders in the background have a column per target":
+    { note: "Project Settings > Quality > By target sets a phone's level and background shader compilation for Web, playable ads, mini-games and native apps separately." },
+  "fix(render): wet ground stays wet after the GPU device is lost and rebuilt - the rain's cover map was reported ready while the rebuilt device held it blank, so the wet map's next step took every place for a roof and dried the whole ground for good":
+    { note: "Wet ground stays wet after the graphics device is lost and comes back." },
+  "perf(ci): the render shards are balanced by what each scene cost, not by its position":
+    { internal: "\"how CI divides the render scenes among its runners; no one using Estella sees it\"" },
+  "fix(ecs): a string field is pooled only for a component a compiled module queries, and the views of a pool share one getter and setter per field - Name on every entity grew a 10,000-sprite scene's JS heap by 5 MB; a view now costs about 210 bytes instead of 640 and a read-write pass is about six times faster":
+    { note: "Script components held as rows take less memory and read faster." },
+  "feat(modeling): sculpt flattens toward a plane and pinches toward a line, mirrors each stroke across x, and carries what lies on the worked surface along with it":
+    { note: "Sculpt can cut planes and sharpen ridges, on both sides at once." },
+  "feat(model): the model tool tells of sculpt's flatten and pinch brushes, mirror and carry":
+    { note: "Sculpt can cut planes and sharpen ridges, on both sides at once." },
+  "refactor: one mulberry32 and one FNV-1a, in sdk/src/math/hash - eight generators and six hash loops were each written out where they were used; the bits are unchanged, and check-math-helpers now refuses another copy":
+    { internal: "no behaviour change; the same bits come out of one shared implementation" },
+  "refactor: tuple vector math comes from sdk/src/math/tuple3 - cross products, dots and unit vectors were written out again in modeling and terrain files, and check-math-helpers now refuses a written-out cross":
+    { internal: "no behaviour change; hand-written cross products now call the one in the math module" },
+  "perf(render): a quality setting picks the filter a scene drawn below the screen's resolution is scaled up with - Low takes one bilinear read instead of the sharp filter's nine, and the Lighting 3D example on a Mali-G51 phone draws a frame in 30 ms instead of 41":
+    { note: "Quality settings > Resolution has a Sharp upscale switch, off at Low, and small phone GPUs draw a scaled-up scene faster without it." },
+  "perf(render): a scene its sky lights builds its lit programs once - the sky's environment lands frames after the first, and every lit mesh was built without it for those frames and built again once it came, two seconds more on WebGL over Direct3D":
+    { note: "A scene lit by its sky no longer hitches a second time just after it opens." },
+  "perf(render): an opaque draw of a material that cuts and fades nothing takes a program without the discards, and the Low level draws the depth pre-pass - a discard kept Mali's forward pixel kill off, so every layer was shaded":
+    { note: "Opaque 3D materials draw faster on phone GPUs, and Low now draws the depth pre-pass." },
+  "feat(export): a project sets how long the engine intro plays and how long the start screen takes to fade out":
+    { note: "The engine intro's length and the start screen's fade-out are project settings." },
+  "feat(settings): intro length and fade-out on the start screen page":
+    { note: "The engine intro's length and the start screen's fade-out are project settings." },
+  "fix(splat): native games may import esengine/splat, and the compiler is told the GaussianSplat component's fields":
+    { internal: "The native module table and the generated script shapes now know the splat module and its component; nothing a project draws or calls changes." },
+  "fix(sprite): Sway sprites keep their gust, their pushers and their wind wake when the render origin moves - the shader read the position from the origin as the world's":
+    { note: "Sway sprites no longer change their lean when the render origin moves." },
+  "feat(export): a project's own script can be the whole start screen":
+    { note: "The start screen can be the project's own." },
+  "feat(settings): the start screen script":
+    { note: "The start screen can be the project's own." },
+  "feat(export): a project sets the start screen's text colour and loading line, and what the rotate prompt says":
+    { note: "The words and colour a player meets before the game are project settings." },
+  "feat(settings): start screen text colour, loading line and rotate prompt":
+    { note: "The words and colour a player meets before the game are project settings." },
+  "fix(export): a mini-game says the project's loading line from its first notice":
+    { note: "The words and colour a player meets before the game are project settings." },
+  "feat(terrain): beds of rock drawn on the faces from their height in the world":
+    { note: "Sharp rock beds on cliffs." },
+  "feat(terrain): the land tools tell of the material's rock beds":
+    { note: "Sharp rock beds on cliffs." },
+  "fix(assets): one source for how the project shapes a texture's cook - a texture read as numbers is Data, a terrain's or a tile document's images stay whole, and Max Size follows the Compress textures box":
+    { note: "The editor draws each texture as the build ships it." },
+  "fix(textures): the editor's texture preview and the inspector's ship prediction take the export's cook inputs":
+    { note: "The editor draws each texture as the build ships it." },
+  "fix(render): a picture written in place on WebGL shows the new pixels from afar too - an image texture's mip chain was made where it was uploaded and the device never knew it had one, so a write reached only the full-size level and a picture drawn smaller kept showing what it held before":
+    { note: "On WebGL, a picture written in place now shows its new pixels at every distance." },
+  "refactor(engine): trim the comments in the rest of src/esengine":
+    { internal: "Comments only; the C++ code in src/esengine is unchanged." },
+  "refactor(pipeline): trim the comments in pipeline/src":
+    { internal: "Comments only; the code in pipeline/src is unchanged." },
+  "refactor(sdk): trim the comments in scene and prefab":
+    { internal: "Comments only; the code in scene and prefab is unchanged." },
+  "refactor(sdk): trim the comments in animation, ai, net, platform and runtime":
+    { internal: "Comments only; the code in animation, ai, net, platform and runtime is unchanged." },
+  "refactor(sdk): trim the comments in tilemap, image, foliage, worldgen, audio, sound, physics, physics3d, residency and gameplay":
+    { internal: "Comments only; the code in tilemap, image, foliage, worldgen, audio, sound, physics, physics3d, residency and gameplay is unchanged." },
+  "refactor(sdk): trim the comments in the rest of sdk/src":
+    { internal: "Comments only; the code in sdk/src is unchanged." },
+  "feat(render): a material's vertex hook reads es_vertexToWorld, what takes its vertex into the world - on a skinned mesh its blend of bones - and on a skinned mesh it also reads the second uv and hands its colour on":
+    { note: "A material's vertex hook works on skinned meshes." },
+  "fix(viewport): right-drag looks around from where the eye stands, and the wheel walks on through once it is as close as it zooms - right-drag swung the eye round a focus metres ahead, so a turn inside a room threw it out of the room, and the wheel stopped about fourteen units short of the focus, so a room could not be entered":
+    { note: "Looking around in the 3D view stays where you are." },
+  "fix(viewport): the 3D view looks around from where the eye stands on right-drag, and the wheel walks on through":
+    { note: "Looking around in the 3D view stays where you are." },
+  "fix(components): a spot light's inner cone is declared at most its outer one, which the editor holds it to":
+    { note: "set_field stores a colour or a rotation exactly as given, and a spot light's inner cone stays within its outer one." },
+  "fix(inspector): a field written as the component holds it is stored as given, and a spot light's inner cone stays within its outer one":
+    { note: "set_field stores a colour or a rotation exactly as given, and a spot light's inner cone stays within its outer one." },
 };

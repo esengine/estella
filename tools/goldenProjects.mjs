@@ -2018,6 +2018,86 @@ export const SHIPPED = {
     { notCertifiable: "Which arguments a sampling helper takes is an API contract, not a game act. sdk/tests/texture-params.test.ts holds that a loaded texture resolves to its current device id and that an unavailable one is skipped." },
   "`placeRenderOrigin(x, y, z)` puts the render origin at a point of your own.":
     { notCertifiable: "Where the render origin stands is a numerical reference, not a game act. tools/verify-perturb.mjs moves it with this call for every still pixel-gate scene and requires the same frame back; no unit test calls it on its own." },
+  "Helpers a compiled system calls may call each other in a cycle.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. The compiler core's tests/helpers.test.ts (with tests/fixtures/helpers.ts) holds it." },
+  "Quality settings > Sky has Fog at sky edges, off at Low, and height fog costs a small phone GPU much less without it.":
+    { notCertifiable: "Which quality level a target starts at, and what each level draws, is a project setting, not a game act. sdk/tests/quality-sky-postfx-vfx.test.ts holds it." },
+  "A light has a Mobility setting — Realtime, Stationary or Static — saying what a lightmap bake may assume about it.":
+    { notCertifiable: "What a lightmap bake may assume about a light is baking an authored scene, not a game act. sdk/tests/lightmap-light-mobility.test.ts, desktop/tests/light-mobility-notice.test.ts hold it." },
+  "A Mobile 3D lighting level, the default at Low, draws lit 3D surfaces several times faster on small phone GPUs.":
+    { notCertifiable: "Which quality level a target starts at, and what each level draws, is a project setting, not a game act. sdk/tests/quality-runtime.test.ts, tests/renderer/test_batch_builder.cpp, tests/renderer/test_shader_variant.cpp hold it." },
+  "Quality settings > Resolution has a Sharp upscale switch, off at Low, and small phone GPUs draw a scaled-up scene faster without it.":
+    { notCertifiable: "Which quality level a target starts at, and what each level draws, is a project setting, not a game act. sdk/tests/quality-runtime.test.ts, sdk/tests/quality-settings-table.test.ts, tests/renderer/test_shadow_atlas.cpp hold it." },
+  "Compiled systems can call a resource's methods and chain `Commands`.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/coverage.test.ts, sdk/tests/aot-calls.test.ts hold it." },
+  "iOS games run their compiled systems as machine code.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/generated.test.ts, pipeline/tests/ios-linked-systems.test.ts, tests/aot/test_aot_host.cpp hold it." },
+  "Compiled systems can loop and use integer operators.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/subset.test.ts holds it." },
+  "Compiled systems can call `Math.random()`.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/coverage.test.ts, compiler/tests/random-engine.test.ts, sdk/tests/aot-random.test.ts hold it." },
+  "Compiled systems can use their module's own variables.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/conformance.test.ts, pipeline/tests/module-state-plugin.test.ts, sdk/tests/aot-module-state.test.ts hold it." },
+  "Compiled systems use several CPU cores in native builds.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/abi-structs.test.ts, sdk/tests/aot-row-cache.test.ts, tests/aot/test_aot_host.cpp hold it." },
+  "Compiled systems can use the SDK's own components.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/coverage.test.ts, sdk/tests/aot-strings.test.ts, sdk/tests/script-shapes-fresh.test.ts hold it." },
+  "Compiled systems can use the SDK's own resources.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/coverage.test.ts, sdk/tests/aot-strings.test.ts, sdk/tests/script-shapes-fresh.test.ts hold it." },
+  "Compiled systems can use components that have string fields.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. compiler/tests/coverage.test.ts, compiler/tests/pool-layout.test.ts, sdk/tests/aot-strings.test.ts, sdk/tests/script-pool-strings.test.ts, sdk/tests/script-pool.test.ts hold it." },
+  "Compiled functions may call each other in a cycle.":
+    { notCertifiable: "Whether a system runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and a system the compiler cannot take stays interpreted. The compiler core's tests/recursion.test.ts (with tests/fixtures/recursion.ts) holds it." },
+  "A Gaussian splat capture of a person can move with a rigged body.":
+    { notCertifiable: "Drawing a captured splat cloud is a look a scene authors, not a game act a golden project plays. sdk/tests/splat.test.ts holds it." },
+  "Gaussian splat captures can be placed in a scene.":
+    { notCertifiable: "Drawing a captured splat cloud is a look a scene authors, not a game act a golden project plays. pipeline/tests/splat-cook.test.ts, sdk/tests/builtin-shader-registry.test.ts, sdk/tests/splat.test.ts hold it." },
+  "Hair can grow from one part of the scalp.":
+    { notCertifiable: "Making a person or a head is an authoring tool whose output is a mesh, not a game act. sdk/tests/groom.test.ts holds it." },
+  "A land can branch.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. pipeline/tests/land-branch.test.ts holds it." },
+  "Sharper mountains, and layered rock.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. pipeline/tests/land-drainage.test.ts holds it." },
+  "Areas and copies in the terrain graph.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. pipeline/tests/land-graph.test.ts holds it." },
+  "A node editor for terrain.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. desktop/tests/document-open-race.test.ts, desktop/tests/external-change.test.ts, desktop/tests/land-graph-editor.test.ts, desktop/tests/new-asset-types.test.ts hold it." },
+  "Paint the beds of rock.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. pipeline/tests/land-drainage.test.ts holds it." },
+  "Water erosion can lay down what it carries.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. pipeline/tests/land-drainage.test.ts holds it." },
+  "Areas dragged on the preview.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. pipeline/tests/land-graph.test.ts holds it." },
+  "Snow on a land.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. pipeline/tests/land-drainage.test.ts holds it." },
+  "An AI agent asks before it spends your Tripo credits.":
+    { notCertifiable: "Asking before spending credits is an editor MCP workflow, not a game act. desktop/tests/mcp-allow-writes-remembered.test.ts, desktop/tests/mcp-consent.test.ts, desktop/tests/mcp-on-by-default.test.ts hold it." },
+  "A person's lashes are hairs, and their eyes can be made up below as well as above.":
+    { notCertifiable: "Making a person or a head is an authoring tool whose output is a mesh, not a game act. pipeline/tests/modeling-person-files.test.ts, pipeline/tests/modeling-person-lashes.test.ts, pipeline/tests/people-face-paint.test.ts hold it." },
+  "A portrait's eyes can be real eyes.":
+    { notCertifiable: "Making a person or a head is an authoring tool whose output is a mesh, not a game act. pipeline/tests/modeling-portrait.test.ts holds it." },
+  "A portrait's lips can shine wet, and its neck and brows take their own shape.":
+    { notCertifiable: "Making a person or a head is an authoring tool whose output is a mesh, not a game act. pipeline/tests/modeling-portrait.test.ts holds it." },
+  "A portrait can wear make-up.":
+    { notCertifiable: "Making a person or a head is an authoring tool whose output is a mesh, not a game act. pipeline/tests/modeling-portrait.test.ts holds it." },
+  "A portrait head can grow its own neck, and its crown and skull read as a person's.":
+    { notCertifiable: "Making a person or a head is an authoring tool whose output is a mesh, not a game act. pipeline/tests/modeling-portrait.test.ts holds it." },
+  "A portrait head can be semi-realistic.":
+    { notCertifiable: "Making a person or a head is an authoring tool whose output is a mesh, not a game act. pipeline/tests/modeling-portrait.test.ts holds it." },
+  "Project Settings > Quality > By target sets a phone's level and background shader compilation for Web, playable ads, mini-games and native apps separately.":
+    { notCertifiable: "Which quality level a target starts at is a project setting, not a game act. pipeline/tests/runtime-config.test.ts, sdk/tests/quality-default.test.ts, desktop/tests/runtime-settings.test.ts hold it." },
+  "Sculpt can cut planes and sharpen ridges, on both sides at once.":
+    { notCertifiable: "Sculpting a mesh is authoring, not a game act. pipeline/tests/modeling-sculpt.test.ts holds it." },
+  "The engine intro's length and the start screen's fade-out are project settings.":
+    { notCertifiable: "What a player sees before the game starts is packaging, not a game act. pipeline/tests/splash-screen.test.ts, desktop/tests/packaging-settings-home.test.ts hold it." },
+  "The start screen can be the project's own.":
+    { notCertifiable: "What a player sees before the game starts is packaging, not a game act. pipeline/tests/boot-script.test.ts, pipeline/tests/minigame-subpackage-entry.test.ts, pipeline/tests/splash-screen.test.ts, sdk/tests/boot-stages.test.ts, sdk/tests/minigame-loading-indicator.test.ts hold it." },
+  "The words and colour a player meets before the game are project settings.":
+    { notCertifiable: "What a player sees before the game starts is packaging, not a game act. pipeline/tests/splash-screen.test.ts, pipeline/tests/minigame-subpackage-entry.test.ts hold it." },
+  "Sharp rock beds on cliffs.":
+    { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. No test of its own draws the beds; the terrain material compiles in every terrain render scene." },
+  "A material's vertex hook works on skinned meshes.":
+    { notCertifiable: "Which meshes a material hook reaches is a rendering contract, not a game act. tests/renderer/test_shader_variant.cpp, tests/resource/test_mesh_recovery.cpp hold it." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
