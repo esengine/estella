@@ -139,3 +139,34 @@ export const censusSystem = defineSystem(
     },
     { name: 'ConfCensus' },
 );
+
+/** What the probe writes, row by row, until its helper throws: what it wrote before the throw stays. */
+export const Probe = defineResource({ marks: 0 }, 'ConfProbe');
+
+interface Mark { at: number }
+
+/** An element an array of objects may not have: reading its field throws JS's TypeError on some frames. */
+function markAt(n: number): number {
+    const marks: Mark[] = [{ at: 1 }, { at: 2 }];
+    return marks[n % 7 === 0 ? 3 : 1]!.at;
+}
+
+/**
+ * A system whose helper throws on some frames, part way through its rows. Every road throws the interpreter's
+ * TypeError on the same frames, with the marks of the rows before it written back.
+ *
+ * @compiled
+ */
+export const probeSystem = defineSystem(
+    [Query(Mover), ResMut(Probe), Res(Tally)],
+    (query, probe, tally) => {
+        let k = 0;
+        for (const [, m] of query) {
+            k = k + 1;
+            probe.modify((p) => {
+                p.marks = p.marks + m.bounces + markAt(tally.frames * 3 + k);
+            });
+        }
+    },
+    { name: 'ConfProbe' },
+);

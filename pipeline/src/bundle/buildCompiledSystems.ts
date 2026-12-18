@@ -45,6 +45,8 @@ export interface CompiledSystemsManifest {
   strings?: string[];
   /** Deferred calls the module records, by channel, for the runtime to make. */
   calls?: Record<string, CallSite>;
+  /** The names a throw names, by the number the module reports: it holds no string of its own. */
+  throwNames?: string[];
 }
 
 /** Decides whether a `@compiled` marker is enforced, not how much is logged. */
@@ -260,16 +262,18 @@ export async function buildCompiledSystems(
     'estella_abi.h': c.header, 'estella_offsets.h': c.offsets, 'systems.c': c.source,
   };
   if (plan.compilesDecls) generated['systems_decl.c'] = c.decls;
+  // What the module is, beside it: one manifest for every target, so a field a module carries reaches all of them.
+  const manifest: CompiledSystemsManifest = {
+    engineAbi: c.handshake.engineAbi,
+    projectShapes: c.handshake.projectShapes,
+    moduleContract: c.handshake.moduleContract,
+    systems: moduleDeclarations(lowered.module, inlined),
+    ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
+    ...(c.calls.length > 0 ? { calls: Object.fromEntries(c.calls.map((s) => [s.name, s])) } : {}),
+    ...(c.throwNames.length > 0 ? { throwNames: [...c.throwNames] } : {}),
+  };
 
   if (target === 'linked') {
-    const manifest: CompiledSystemsManifest = {
-      engineAbi: c.handshake.engineAbi,
-      projectShapes: c.handshake.projectShapes,
-      moduleContract: c.handshake.moduleContract,
-      systems: moduleDeclarations(lowered.module, inlined),
-      ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
-      ...(c.calls.length > 0 ? { calls: Object.fromEntries(c.calls.map((s) => [s.name, s])) } : {}),
-    };
     return {
       ok: true, modulePath: null, manifest, errors: [], notes,
       sources: { files: { ...generated, 'systems_link.c': c.link }, flags: CFLAGS },
@@ -287,14 +291,6 @@ export async function buildCompiledSystems(
       module: AOT_SHARED_WASM,
     });
   }
-  const manifest: CompiledSystemsManifest = {
-    engineAbi: c.handshake.engineAbi,
-    projectShapes: c.handshake.projectShapes,
-    moduleContract: c.handshake.moduleContract,
-    systems: moduleDeclarations(lowered.module, inlined),
-    ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
-    ...(c.calls.length > 0 ? { calls: Object.fromEntries(c.calls.map((s) => [s.name, s])) } : {}),
-  };
   try {
     const modules = await linkCompiledModules(root, generated, `${JSON.stringify(manifest, null, 2)}\n`, jobs, opts.run);
     const modulePath = modules[jobs[0].id]!;

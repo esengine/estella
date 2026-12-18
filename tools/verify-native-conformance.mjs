@@ -144,14 +144,29 @@ function play(compiled) {
   }
 }
 
-/** `CONF <frame> <delta> <rows> <resource> <ticks> <pop>` — the reporter's line. */
+/**
+ * `CONF <frame> <delta> <rows> <resource> <ticks> <pop> <probe>` — the reporter's line — and what the frame threw:
+ * the host logs a system's error as it happens (`System "X" threw an error`, its TypeError on that line or after
+ * it), before the frame's own line, so a throw belongs to the next CONF line.
+ */
 function framesIn(log) {
   const out = [];
+  let threw = null;
+  let awaiting = false;
   for (const line of log.split('\n')) {
-    const m = /CONF (\d+) (\S+) (\[.*\]) (\[[^\]]*\]) (\d+) (\[[^\]]*\])\s*$/.exec(line);
+    const m = /CONF (\d+) (\S+) (\[.*\]) (\[[^\]]*\]) (\d+) (\[[^\]]*\]) (\[[^\]]*\])\s*$/.exec(line);
     if (m !== null) {
       out.push({ at: Number(m[1]), delta: Number(m[2]), rows: JSON.parse(m[3]),
-        resource: JSON.parse(m[4]), ticks: Number(m[5]), pop: JSON.parse(m[6]) });
+        resource: JSON.parse(m[4]), ticks: Number(m[5]), pop: JSON.parse(m[6]), probe: JSON.parse(m[7]), threw });
+      threw = null;
+      awaiting = false;
+      continue;
+    }
+    if (/System "\w+" threw an error/.test(line)) awaiting = true;
+    const error = awaiting ? /TypeError: (.*?)\s*$/.exec(line) : null;
+    if (error !== null) {
+      threw = error[1];
+      awaiting = false;
     }
   }
   return out;
@@ -198,6 +213,18 @@ host        ${frame.resource[k]}`);
         fail(`${road} disagrees at frame ${f} about the population, ${want.popFields[k]}`,
           `interpreter ${want.pop[f][k]}
 host        ${frame.pop[k]}`);
+      }
+    }
+    // What the probe's helper threw part way through its rows, and the marks the rows before it wrote back.
+    if (frame.threw !== want.throws[f]) {
+      fail(`${road} threw at frame ${f} ${frame.threw === null ? 'nothing' : JSON.stringify(frame.threw)}, `
+        + `and the interpreter threw ${want.throws[f] === null ? 'nothing' : JSON.stringify(want.throws[f])}`);
+    }
+    for (let k = 0; k < want.probe[f].length; k++) {
+      if (frame.probe[k] !== want.probe[f][k]) {
+        fail(`${road} disagrees at frame ${f} about the probe, ${want.probeFields[k]}`,
+          `interpreter ${want.probe[f][k]}
+host        ${frame.probe[k]}`);
       }
     }
     // The Changed ticks a twin could not leave, which the host marks instead.
@@ -250,6 +277,14 @@ if (ran.size !== Number(installed[1])) {
   fail(`${installed[1]} system(s) installed and ${ran.size} were dispatched to`,
     `compiled: ${[...ran].join(', ') || '(none)'}`);
 }
+
+// And the throw the frames above were compared on, the COMPILED one, or the interpreter's TypeError agrees with
+// itself whether or not the host hands a throw back.
+if (!ran.has('ConfProbe')) {
+  fail('ConfProbe, the system whose helper throws, was not dispatched to as compiled — '
+    + 'the throws agreeing say nothing about the throw the host hands back');
+}
+if (!want.throws.some((t) => t !== null)) fail('the trace has no frame that threw — the probe holds nothing');
 
 // The despawn the population above was compared on has to be the COMPILED one:
 // interpreted, it agrees with the trace whether or not the host hands records back.

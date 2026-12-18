@@ -205,11 +205,12 @@ export const DUTIES = [
         web: ['twin.takeThrown'],
         native: ['bindings.thrown'],
         differential: {
-            web: [{ path: 'sdk/tests/aot-throwing-helpers.test.ts', probe: /throws what the interpreted system throws/ }],
-        },
-        owed: {
-            native: 'the native conformance fixture has no system that throws: aot-native-install.test.ts holds that '
-                + 'a throw the host reports is thrown after the despawns, not against the interpreter',
+            web: [
+                { path: 'sdk/tests/aot-throwing-helpers.test.ts', probe: /throws what the interpreted system throws/ },
+                { path: 'sdk/tests/aot-conformance.test.ts', probe: /twins\.throws\[f\]/ },
+            ],
+            // ConfProbe throws, compiled, and each frame's throw and the marks before it are compared.
+            native: [{ path: 'tools/verify-native-conformance.mjs', probe: /ConfProbe, the system whose helper throws/ }],
         },
     },
 ];

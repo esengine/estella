@@ -81,6 +81,7 @@ function compileFixture(emcc: string, source = FIXTURE): { wasm: Uint8Array; man
             projectShapes: c.handshake.projectShapes,
             moduleContract: c.handshake.moduleContract,
             systems: moduleDeclarations(lowered.module, inlined),
+            ...(c.throwNames.length > 0 ? { throwNames: [...c.throwNames] } : {}),
         },
     };
 }
@@ -93,9 +94,13 @@ type ResTrace = number[][];
 type TickTrace = number[];
 /** The despawned population, after each frame: [alive, total ttl]. */
 type PopTrace = number[][];
+/** What the probe wrote back, after each frame: [marks]. */
+type ProbeTrace = number[][];
+/** What each frame threw (a system's TypeError, as the App reports it), or null. */
+type ThrowTrace = (string | null)[];
 
 async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null): Promise<{
-    trace: Trace; resource: ResTrace; ticks: TickTrace; pop: PopTrace;
+    trace: Trace; resource: ResTrace; ticks: TickTrace; pop: PopTrace; probe: ProbeTrace; throws: ThrowTrace;
     calls: number; delta: number;
 }> {
     // One context for both roads on purpose: the fixture's `defineComponent`
@@ -116,6 +121,10 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     app.addSystemToSchedule(Schedule.Update, fixture.reapSystem);
     // After the reap, so its query walks a set that SHRANK this frame.
     app.addSystemToSchedule(Schedule.Update, fixture.censusSystem);
+    // Throws on some frames, part way through its rows; the App reports it and the frame goes on.
+    app.addSystemToSchedule(Schedule.Update, fixture.probeSystem);
+    let threw: string | null = null;
+    app.onError((e) => { threw = e instanceof TypeError ? e.message : `not a TypeError: ${String(e)}`; });
     // Interpreted, and last: the Changed ticks a twin leaves are the one duty
     // no value in the trace can show. A watcher counts what a filter matched,
     // which is the same question a game asks of change detection.
@@ -155,8 +164,13 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     const trace: Trace = [];
     const resource: ResTrace = [];
     const pop: PopTrace = [];
+    const probe: ProbeTrace = [];
+    const throws: ThrowTrace = [];
     for (let f = 0; f < FRAMES; f++) {
+        threw = null;
         await app.tick(DT);
+        throws.push(threw);
+        probe.push([(app.getResource(fixture.Probe) as { marks: number }).marks]);
         trace.push(entities.map((e) => {
             const m = app.world.get(e, fixture.Mover) as { x: number; speed: number; bounces: number };
             return [m.x, m.speed, m.bounces];
@@ -177,7 +191,7 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     // would be a second opinion about the frame rather than a reading of it.
     const time = (app as unknown as { resources_: { get: (r: unknown) => { delta: number } } })
         .resources_.get(Time);
-    return { trace, resource, ticks, pop, calls: runtime?.systems.calls ?? 0, delta: time.delta };
+    return { trace, resource, ticks, pop, probe, throws, calls: runtime?.systems.calls ?? 0, delta: time.delta };
 }
 
 describe.skipIf(!EMCC || !HAS_WASM)('compiled rows in a growing registry', () => {
@@ -271,7 +285,7 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
         // Installed is not the same question as ran, and a differential cannot
         // tell them apart — the closure that would have run produces the same
         // numbers. Three systems, every frame.
-        expect(twins.calls).toBe(FRAMES * 7);
+        expect(twins.calls).toBe(FRAMES * 8);
         expect(interpreted.calls).toBe(0);
 
         // Frame for frame, so a divergence names the frame it began on rather
@@ -286,7 +300,13 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
             // to mark instead. Nothing in the world's VALUES shows them.
             expect([f, twins.ticks[f]]).toEqual([f, interpreted.ticks[f]]);
             expect([f, twins.pop[f]]).toEqual([f, interpreted.pop[f]]);
+            // The TypeError a helper threw part way through its rows, and what the rows before it wrote back.
+            expect([f, twins.throws[f]]).toEqual([f, interpreted.throws[f]]);
+            expect([f, twins.probe[f]]).toEqual([f, interpreted.probe[f]]);
         }
+        // Some frames throw and some do not, or the comparison above holds nothing.
+        expect(interpreted.throws.some((t) => t !== null)).toBe(true);
+        expect(interpreted.throws.some((t) => t === null)).toBe(true);
         // And the run went somewhere: a fixture whose systems do nothing agrees
         // on every road.
         expect(interpreted.trace[FRAMES - 1]).not.toEqual(interpreted.trace[0]);
@@ -425,7 +445,10 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
 function nativeArtifact(): ReturnType<typeof emitC> {
     const lowered = lowerProgram([FIXTURE], builtinShapes());
     expect(brokenPromises(lowered), 'the fixture must compile').toEqual([]);
-    const inlined = lowered.module.systems.map((s) => inlineSystem(s, lowered.module.fns));
+    // Not ConfProbe: the C++ harness runs ConfDrift alone, and builds this C with MSVC too, which has no statement
+    // expressions, as the emitter writes a call that may throw. The web and native-host roads hold it.
+    const inlined = lowered.module.systems.filter((s) => s.name !== 'ConfProbe')
+        .map((s) => inlineSystem(s, lowered.module.fns));
     return emitC(lowered.module, packLayout(lowered.module.comps), inlined, 8);
 }
 
@@ -604,6 +627,11 @@ describe('the inputs a loading host builds against', () => {
             // the one effect no field of any surviving row can show.
             popFields: ['alive', 'ttl'],
             pop: run.pop,
+            // What the probe wrote back before its helper threw, and what each frame threw: a road that dropped
+            // the throw, or the writes before it, disagrees here and nowhere else.
+            probeFields: ['marks'],
+            probe: run.probe,
+            throws: run.throws,
         }, null, 2)}\n`);
     });
 
