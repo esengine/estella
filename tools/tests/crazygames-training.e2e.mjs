@@ -113,7 +113,14 @@ try {
                     const current=await page.evaluate(()=>__estellaCooked.probe(['Player','Target']).at);
                     const horizontal=current.Target.x>current.Player.x?'KeyD':'KeyA';await page.keyboard.down(horizontal);
                     await page.waitForFunction(()=>{const p=__estellaCooked.probe(['Player','Target']).at;return Math.hypot(p.Player.x-p.Target.x,p.Player.y-p.Target.y)<60;});await page.keyboard.up(horizontal);
-                    for(let hit=0;hit<3;hit++){await page.keyboard.press('Space',{delay:80});await page.waitForTimeout(80);}
+                    // Presses until the round ends: a slow runner has dropped one of three (about one run in four), and the score must still read 3,
+                    // so a miss costs a press, not the check. Each press's position and status is kept to show which one missed and why.
+                    observation.presses=[];
+                    for(let press=0;press<8;press++){
+                        await page.keyboard.press('Space',{delay:80});await page.waitForTimeout(80);
+                        const seen=await page.evaluate(()=>{const p=__estellaCooked.probe(['Player','Target','DeviceStatus']).at;return {player:[p.Player.x,p.Player.y],target:[p.Target.x,p.Target.y],status:p.DeviceStatus.text};});
+                        observation.presses.push(seen);if(seen.status.startsWith('FINISHED'))break;
+                    }
                     await phase('finished');await click('TrainingScore');
                     await page.waitForFunction(()=>__estellaCooked.probe(['DeviceStatus']).at.DeviceStatus.text.includes('Score sent'));
                     observation.score=await page.evaluate(async()=>{
