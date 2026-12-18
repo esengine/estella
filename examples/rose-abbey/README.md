@@ -27,11 +27,14 @@
 
 ```powershell
 node examples/rose-abbey/tools/build.mjs
+node pipeline/bin/estella.mjs bake-scene examples/rose-abbey/assets/scenes/main.esscene
 node tools/asset-meta.js examples/rose-abbey/assets --check
 node pipeline/bin/estella.mjs export examples/rose-abbey --out output/rose-abbey/web --no-aot
 node examples/rose-abbey/tools/verify.mjs
 node pipeline/bin/estella.mjs export examples/rose-abbey --platform playable --out output/rose-abbey/offline --no-aot
 node examples/rose-abbey/tools/offline.mjs
 ```
+
+光照是烘焙过的：晨光和不闪烁的灯（天窗、玫瑰窗、反射天光、金饰光晕、烛光反射）设为静态，它们的直接光、阴影和多次反弹存进 `scenes/main_lightmap.png`，墙和地面不再逐帧计算这些灯。火盆和烛台的灯会闪动，保持实时。改动网格或静态灯之后，要再执行第二条命令重新烘焙。
 
 验证使用无头 Chromium 和 Playwright，检查 Web 导出的光源变化、阴影贴图分配、粒子、镜头切换和加载错误。截图和报告保存在 `output/rose-abbey/`。最后一条命令在断网状态下打开 `offline/index.html`，检查初始画面和切换后的画面。

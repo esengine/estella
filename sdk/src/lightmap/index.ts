@@ -14,6 +14,7 @@ export { captureReflection, flatSky, type CapturedPanorama, type SkyRadiance }
     from './reflection';
 export { bakeHoldsStill, bakeReceiverOf, type BakeMobility, type BakeReceiver, type BakeComponentLike } from './mobility';
 export { bakeFingerprint, type BakeInputs } from './fingerprint';
+export { bakePlacements, type BakePlacement, type BakeEntityLike } from './placement';
 export { BakedLighting, type BakedLightingData } from './components';
 export { bakeLightOf, bakeLightForward, bakeLightProblem, bakeLightProblemText, type AuthoredLight, type BakeLightContribution, type BakeLightProblem }
     from './lights';

@@ -285,8 +285,10 @@ export const GATES = [
     // is committed can simply be compared to what a bake of it produces now.
     id: 'corpus-bake',
     run: 'node pipeline/bin/estella.mjs bake-scene'
-      + ' examples/physics-3d/assets/scenes/main.esscene --check',
-    why: 'the bake reads the meshes the scene names, and takes about ten seconds',
+      + ' examples/physics-3d/assets/scenes/main.esscene --check'
+      // A scene with a hierarchy, Static lights and shadowless glow, baked through the same door.
+      + ' && node pipeline/bin/estella.mjs bake-scene examples/rose-abbey/assets/scenes/main.esscene --check',
+    why: 'the bake reads the meshes the scenes name, and takes about fifteen seconds',
   },
   { id: 'asset-vocabulary', run: 'node tools/check-asset-vocabulary.mjs' },
   { id: 'asset-refs', run: 'node tools/check-asset-refs.mjs' },

@@ -85,7 +85,8 @@ const limestone = asset('materials/limestone.esmaterial', 'material', json({
 // One saved mesh per distinct part. The returned function instances it in the scene.
 export function part(file, mesh, {glow = 0, stone = false, shadows = true, translucent = false} = {}) {
     if (!(mesh instanceof Mesh) || !mesh.count) throw new Error(`Empty mesh ${file}`);
-    const ref = asset(`meshes/${file}.esmesh`, 'mesh', mesh.encode());
+    // What takes light gets a lightmap UV set: the scene's still lights are baked into it.
+    const ref = asset(`meshes/${file}.esmesh`, 'mesh', mesh.encode({lightmapUV: !glow && !translucent}));
     const data = {
         mesh:ref, enabled:true, lit:!glow, opaque:!translucent, castShadows:!glow && shadows && !translucent,
         color:rgba(glow ? [glow,glow,glow] : [1,1,1]),
@@ -119,6 +120,8 @@ export function falloff(name, color, alpha, floor = false) {
 export function lamp(name, parent, position, color, intensity, radius, flicker = true) {
     node(name, parent, {position:cm(position)}, {type:'Light',data:{
         type:0, color:rgba(color), intensity, radius:radius*100, innerRadius:12, falloff:1.8, enabled:true,
+        // A flame's light moves with it; a lamp that does not flicker is baked.
+        ...flicker ? {} : {mobility:2},
     }}, ...flicker ? [{type:'Firelight', data:{intensity, phase:rand()*27}}] : []);
 }
 export function particles(name, parent, p, fire = false) {
@@ -151,7 +154,7 @@ export function lighting() {
     const daylight = group('Daybreak');
     node('Morning sun', daylight, {position:cm([0,10,10]),rotation:aim([-1,-.401,.197])}, {type:'Light',data:{
         type:1, enabled:true, color:rgba([1,.814,.656]), intensity:.568,
-        meshShadows:true, shadowExtent:2500, shadowStrength:.977, shadowSoftness:.94,
+        meshShadows:true, shadowExtent:2500, shadowStrength:.977, shadowSoftness:.94, mobility:2,
     }});
     node('Open sky',daylight,{}, {type:'Light',data:{type:2,enabled:true,color:rgba([.815,.789,.873]),intensity:.251,
         hemisphere:true,groundColor:rgba([.634,.432,.334])}});
@@ -170,6 +173,8 @@ export function lighting() {
     particles('Gilded dust',daylight,[0,4.5,9.75]);
 }
 export function save() {
+    // The bake the still lights go into: a texel about every 20 cm, one atlas for the abbey. Last, so the rest keep their ids.
+    node('Baked light', null, {}, {type:'BakedLighting', data:{atlasSize:2048, texelsPerUnit:.05}});
     asset('scenes/main.esscene','scene',json({version:4,name:'Rose Abbey',entities}));
     console.log(`Rose Abbey · ${entities.length} entities`);
 }

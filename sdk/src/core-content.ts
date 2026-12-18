@@ -185,7 +185,7 @@ export {
  * @experimental Pre-1.0: the knobs follow what a baker turns out to need.
  */
 export {
-    BakedLighting, type BakedLightingData, bakeFingerprint, type BakeInputs,
+    BakedLighting, type BakedLightingData, bakeFingerprint, type BakeInputs, bakePlacements, type BakePlacement, type BakeEntityLike,
     bakeKeepsDirect, bakeLightOf, bakeLightForward, bakeLightProblem, bakeLightProblemText, type AuthoredLight, type BakeLightContribution, type BakeLightProblem,
     sceneAmbientLights, sceneEnvironment, carriesEnvironment, type SceneAmbientLight, type AmbientSkip,
     type EnvironmentLightEntity,

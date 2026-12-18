@@ -27,7 +27,7 @@ import { bakeSceneReflections, bakeSky, irradianceSky, type BakeEnvironment,
 
 // Re-exported so the CLI reaches them through one module. A second composeTRS
 // would put the CLI and editor bakes a rounding error apart.
-export { bakeHoldsStill, bakeKeepsDirect, bakeReceiverOf, bakeFingerprint, bakeLightOf, bakeLightProblem, bakeLightProblemText, composeTRS,
+export { bakeHoldsStill, bakeKeepsDirect, bakePlacements, bakeReceiverOf, bakeFingerprint, bakeLightOf, bakeLightProblem, bakeLightProblemText, composeTRS,
          BAKE_DEFAULTS, sceneAmbientLights, sceneEnvironment,
          type BakeMobility, type BakeReceiver, type BakeInputs } from 'esengine';
 
@@ -53,6 +53,8 @@ export interface SceneBakeSurface {
      *  holds only indirect light. */
     realtimeDirect?: boolean;
     twoSided?: boolean;
+    /** False where its renderer casts no shadow: it stops no light in the bake, as it stops none in the frame. */
+    castsShadows?: boolean;
     /** Absolute path of its `.esmaterial`, whose alpha cutoff sets how much of
      *  it a ray hits. */
     material?: string;
@@ -340,6 +342,8 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
             continue;
         }
         if (!mesh.channels.some((c) => c.semantic === MeshChannel.TexCoord1)) {
+            // Casting no shadow and taking no bake, it plays no part at all.
+            if (s.castsShadows === false) continue;
             warnings.push(`${s.label}: no second UV set, so it receives no baked light (it still shadows the bake`
                 + ' and hides the sky from the probes) — turn on Generate Lightmap UVs in its model\'s import'
                 + ' settings and reimport');
@@ -349,7 +353,8 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
         }
         slot.push(i);
         const { albedo, coverage } = albedoOf(s, textureOf(s), averages, warnings);
-        surfaces.push({ mesh, transform: s.transform, albedo, coverage, label: s.label,
+        // One that casts no shadow lets every ray through: it takes the bake and stops none of it.
+        surfaces.push({ mesh, transform: s.transform, albedo, coverage: s.castsShadows === false ? 0 : coverage, label: s.label,
                         realtimeDirect: s.realtimeDirect, twoSided: s.twoSided });
     }
 

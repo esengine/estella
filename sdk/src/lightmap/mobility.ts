@@ -38,6 +38,8 @@ export interface BakeReceiver {
     realtimeDirect: boolean;
     /** Its renderer draws both faces. */
     twoSided: boolean;
+    /** Its renderer casts shadows; one that does not stops no light in a bake either, as it stops none in the frame. */
+    castsShadows: boolean;
 }
 
 /**
@@ -56,5 +58,6 @@ export function bakeReceiverOf(components: readonly BakeComponentLike[]): BakeRe
         }),
         realtimeDirect: mesh?.lit === true,
         twoSided: mesh?.cullBackfaces === false,
+        castsShadows: mesh?.castShadows !== false,
     };
 }

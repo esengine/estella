@@ -61,8 +61,9 @@ describe('an entity as a lightmap receiver', () => {
 
     it('takes lamps from the frame where its renderer is lit, and both faces where it culls none', () => {
         expect(bakeReceiverOf([{ type: 'MeshRenderer', data: { lit: true } }])).toEqual(
-            { holdsStill: true, realtimeDirect: true, twoSided: false });
+            { holdsStill: true, realtimeDirect: true, twoSided: false, castsShadows: true });
         expect(bakeReceiverOf([{ type: 'MeshRenderer', data: { cullBackfaces: false } }])).toEqual(
-            { holdsStill: true, realtimeDirect: false, twoSided: true });
+            { holdsStill: true, realtimeDirect: false, twoSided: true, castsShadows: true });
+        expect(bakeReceiverOf([{ type: 'MeshRenderer', data: { castShadows: false } }]).castsShadows).toBe(false);
     });
 });

@@ -288,9 +288,6 @@ const HOST_DESKTOP_OS = process.platform === 'darwin' ? 'macos'
  * with a `require` shim, because some dependencies are CommonJS (pngjs). esbuild
  * itself stays external and resolves at runtime.
  */
-const BAKE_IDENTITY_Q = { x: 0, y: 0, z: 0, w: 1 };
-const BAKE_ONE = { x: 1, y: 1, z: 1 };
-const BAKE_ZERO = { x: 0, y: 0, z: 0 };
 
 const bakeComponent = (entity, type) => entity.components?.find((c) => c.type === type);
 
@@ -329,37 +326,20 @@ function bakeAssetIndex(root) {
   return index;
 }
 const bakeVec = (v, fallback) => ({ ...fallback, ...(v ?? {}) });
-// Match the Transform component's float32 fields before composing a world pose.
-const bakeWorldVec = (v, fallback) => Object.fromEntries(
-  Object.entries(bakeVec(v, fallback)).map(([key, value]) => [key, Math.fround(value)]));
-
-/** Column-major 4x4 from a document's Transform, through the SDK's own compose.
- *  Flat scenes only — see bakeScene. */
-function bakeTransformOf(baker, entity) {
-  const tf = bakeComponent(entity, 'Transform')?.data ?? {};
-  return baker.composeTRS(bakeWorldVec(tf.position, BAKE_ZERO),
-                          bakeWorldVec(tf.rotation, BAKE_IDENTITY_Q),
-                          bakeWorldVec(tf.scale, BAKE_ONE));
-}
 
 /**
  * Bakes a shipped scene, or checks that what is committed IS a bake of it.
  *
- * Reads the DOCUMENT rather than a world, which is why a scene with a hierarchy
- * is refused: resolving one is the editor's job, and an atlas lit for a place
- * nothing is at looks like a bake that is wrong rather than one never run.
+ * Reads the DOCUMENT rather than a world: placement through its hierarchy comes from
+ * the SDK's bakePlacements, the editor's collector's own, so the two doors agree.
+ * Prefab instances are refused: expanding one is the editor's job, and an atlas lit
+ * for a place nothing is at looks like a bake that is wrong rather than one never run.
  */
 async function bakeScene(baker, meta, sceneFile, check) {
   const sceneDir = path.dirname(sceneFile);
   const rel = path.relative(REPO, sceneFile);
   const scene = JSON.parse(readFileSync(sceneFile, 'utf8'));
 
-  const parented = (scene.entities ?? []).filter((e) => e.parent != null);
-  if (parented.length > 0) {
-    console.error(`bake-scene: ${rel} has ${parented.length} parented entit(ies), whose world`
-      + ' transforms only the editor resolves — bake it there instead.');
-    return 1;
-  }
   const instances = (scene.entities ?? []).filter((e) => typeof e.prefab === 'string');
   if (instances.length > 0) {
     console.error(`bake-scene: ${rel} has ${instances.length} prefab instance(s), whose contents`
@@ -422,21 +402,22 @@ async function bakeScene(baker, meta, sceneFile, check) {
   // collector fingerprints the same string, and an absolute path would differ
   // between two checkouts of one project.
   const fingerprintSurfaces = [];
+  const placements = baker.bakePlacements(scene.entities ?? []);
   // What the document states that a bake cannot honour, reported before it runs.
   const inputWarnings = [];
   // The lights whose direct light the atlas keeps, which the scene is told of (Light.bakedDirect).
   const keptLights = new Set();
   for (const entity of scene.entities ?? []) {
-    const tf = bakeComponent(entity, 'Transform')?.data ?? {};
+    const placed = placements.get(entity.id);
     const mesh = bakeComponent(entity, 'MeshRenderer');
     const light = bakeComponent(entity, 'Light');
     const volume = bakeComponent(entity, 'LightProbeVolume');
     if (volume && volume.data?.enabled !== false) {
-      const p = bakeWorldVec(tf.position, BAKE_ZERO);
+      const [px, py, pz] = placed.position;
       const h = bakeVec(volume.data?.halfExtents, { x: 100, y: 100, z: 100 });
       volumes.push({
         entity: entity.id, label: entity.name ?? String(entity.id),
-        center: [p.x, p.y, p.z], halfExtents: [h.x, h.y, h.z],
+        center: [px, py, pz], halfExtents: [h.x, h.y, h.z],
         spacing: volume.data?.spacing ?? 100,
       });
     }
@@ -450,36 +431,33 @@ async function bakeScene(baker, meta, sceneFile, check) {
       if (builtin || (ref && existsSync(file))) {
         const c = mesh.data?.color;
         // Whether it moves, whether the frame adds lamps to it, both faces: the one reading the editor's collector takes.
-        const { holdsStill, realtimeDirect, twoSided } = baker.bakeReceiverOf(entity.components ?? []);
+        const { holdsStill, realtimeDirect, twoSided, castsShadows } = baker.bakeReceiverOf(entity.components ?? []);
         const textureRef = typeof mesh.data?.texture === 'string' ? mesh.data.texture : '';
         const textureFile = resolveRef(textureRef);
         const materialRef = typeof mesh.data?.material === 'string' ? mesh.data.material : '';
         const materialFile = resolveRef(materialRef);
-        const transform = bakeTransformOf(baker, entity);
+        const transform = placed.matrix;
         const albedo = c ? [c.r ?? 1, c.g ?? 1, c.b ?? 1] : undefined;
         surfaces.push({
           entity: entity.id, label: entity.name ?? String(entity.id),
           meshFile: file, builtinRef: builtin, transform,
-          baseColor: albedo, holdsStill, realtimeDirect, twoSided,
+          baseColor: albedo, holdsStill, realtimeDirect, twoSided, castsShadows,
           material: materialFile && existsSync(materialFile) ? materialFile : undefined,
           baseColorTexture: textureFile && existsSync(textureFile) ? textureFile : undefined,
         });
         fingerprintSurfaces.push({ mesh: ref, transform, albedo, texture: textureRef, holdsStill,
-                                   realtimeDirect, twoSided, material: materialRef || undefined });
+                                   realtimeDirect, twoSided, castsShadows, material: materialRef || undefined });
       }
     }
     const reflection = bakeComponent(entity, 'ReflectionProbe');
     if (reflection && reflection.data?.enabled !== false) {
-      const p = bakeWorldVec(tf.position, BAKE_ZERO);
       reflectionProbes.push({ entity: entity.id, label: entity.name ?? String(entity.id),
-                              center: [p.x, p.y, p.z] });
+                              center: [...placed.position] });
     }
     if (light) {
       const problem = baker.bakeLightProblem(light.data);
       if (problem) inputWarnings.push(`${entity.name ?? entity.id}: ${baker.bakeLightProblemText(problem)}`);
-      const p = bakeWorldVec(tf.position, BAKE_ZERO);
-      const made = baker.bakeLightOf(light.data, [p.x, p.y, p.z],
-                                     bakeWorldVec(tf.rotation, BAKE_IDENTITY_Q), linearColor);
+      const made = baker.bakeLightOf(light.data, placed.position, placed.rotation, linearColor);
       if (made?.lamp) {
         lights.push(made.lamp);
         if (baker.bakeKeepsDirect(made.lamp)) keptLights.add(entity.id);

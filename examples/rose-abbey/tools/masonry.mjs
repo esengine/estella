@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Draw the masonry in metres. Only the mesh writer and the scene transforms convert to centimetres.
-import { encodeMesh, MeshChannel, MeshChannelType, packChannels } from '../../../sdk/dist/index.node.js';
+import { encodeMesh, MeshChannel, MeshChannelType, packChannels, unwrapLightmapUV } from '../../../sdk/dist/index.node.js';
 
 export const TAU = 2 * Math.PI;
 export const { sin, cos } = Math;
@@ -120,7 +120,8 @@ export class Mesh {
     }
     get count() { return this.positions.length; }
 
-    encode() {
+    /** @param lightmapUV give it a second UV set a lightmap bake can lay it out by. */
+    encode({ lightmapUV = false } = {}) {
         const f32 = MeshChannelType.Float32;
         const { channels, vertexStride } = packChannels([
             { semantic: MeshChannel.Position, components: 3, type: f32 },
@@ -150,7 +151,8 @@ export class Mesh {
             view.setFloat32(at + channels[2].offset, u / 2.6, true);
             view.setFloat32(at + channels[2].offset + 4, v / 2.6, true);
         }
-        return encodeMesh({ channels, vertexStride, vertexCount: this.count, vertices,
-            indices: new Uint32Array(this.indices), aabbMin: lo, aabbMax: hi });
+        const data = { channels, vertexStride, vertexCount: this.count, vertices,
+            indices: new Uint32Array(this.indices), aabbMin: lo, aabbMax: hi };
+        return encodeMesh(lightmapUV ? unwrapLightmapUV(data, { atlasSize: 2048 }).mesh : data);
     }
 }

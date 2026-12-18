@@ -29,6 +29,8 @@ export interface BakeInputs {
         realtimeDirect?: boolean;
         /** Drawn with both faces. */
         twoSided?: boolean;
+        /** False where it casts no shadow, so it stops no light in the bake. */
+        castsShadows?: boolean;
         /** The material's project path, whose cutoff says how much of it stops a ray. */
         material?: string;
     }>;
@@ -58,7 +60,7 @@ export function bakeFingerprint(inputs: BakeInputs): string {
     for (const s of inputs.surfaces) {
         lines.push(`s|${s.mesh}|${nums(s.transform)}|${nums(s.albedo)}|${s.texture ?? ''}`
             + `|${s.holdsStill === false ? 0 : 1}${s.realtimeDirect ? '|d' : ''}`
-            + `${s.twoSided ? '|2' : ''}${s.material ? `|m${s.material}` : ''}`);
+            + `${s.twoSided ? '|2' : ''}${s.material ? `|m${s.material}` : ''}${s.castsShadows === false ? '|ns' : ''}`);
     }
     for (const l of inputs.lights) {
         lines.push(`l|${l.kind}|${nums(l.position)}|${nums(l.direction)}|${nums(l.color)}`

@@ -294,7 +294,9 @@
             "meshShadows": true,
             "shadowExtent": 2500,
             "shadowStrength": 0.977,
-            "shadowSoftness": 0.94
+            "shadowSoftness": 0.94,
+            "mobility": 2,
+            "bakedDirect": true
           }
         }
       ]
@@ -364,7 +366,9 @@
             "radius": 782,
             "innerRadius": 12,
             "falloff": 1.8,
-            "enabled": true
+            "enabled": true,
+            "mobility": 2,
+            "bakedDirect": true
           }
         }
       ]
@@ -622,6 +626,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0927734375,
+              "y": 0.0927734375,
+              "z": 0.3837890625,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -670,6 +686,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0517578125,
+              "y": 0.0517578125,
+              "z": 0.646484375,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -717,6 +745,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0576171875,
+              "y": 0.0576171875,
+              "z": 0.53515625,
+              "w": 0
+            }
           }
         }
       ]
@@ -793,6 +833,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04150390625,
+              "y": 0.04150390625,
+              "z": 0.3837890625,
+              "w": 0.0927734375
             }
           }
         }
@@ -921,7 +973,9 @@
             "radius": 708,
             "innerRadius": 12,
             "falloff": 1.8,
-            "enabled": true
+            "enabled": true,
+            "mobility": 2,
+            "bakedDirect": true
           }
         }
       ]
@@ -957,7 +1011,9 @@
             "radius": 641.6,
             "innerRadius": 12,
             "falloff": 1.8,
-            "enabled": true
+            "enabled": true,
+            "mobility": 2,
+            "bakedDirect": true
           }
         }
       ]
@@ -1007,6 +1063,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.05859375,
+              "y": 0.05859375,
+              "z": 0.4765625,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -1051,6 +1119,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02099609375,
+              "y": 0.02099609375,
+              "z": 0.9765625,
+              "w": 0.046875
             }
           }
         }
@@ -1145,6 +1225,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00732421875,
+              "y": 0.00732421875,
+              "z": 0.29296875,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -1217,6 +1309,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.47412109375,
+              "w": 0.0927734375
             }
           }
         }
@@ -1339,6 +1443,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.47412109375,
+              "w": 0.09521484375
+            }
+          }
         }
       ]
     },
@@ -1457,6 +1573,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.47412109375,
+              "w": 0.09765625
             }
           }
         }
@@ -1579,6 +1707,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.47412109375,
+              "w": 0.10009765625
+            }
+          }
         }
       ]
     },
@@ -1697,6 +1837,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.59326171875,
+              "w": 0.10009765625
             }
           }
         }
@@ -1905,6 +2057,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.595703125,
+              "w": 0.10009765625
+            }
+          }
         }
       ]
     },
@@ -2023,6 +2187,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.59814453125,
+              "w": 0.10009765625
             }
           }
         }
@@ -2145,6 +2321,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.6005859375,
+              "w": 0.10009765625
+            }
+          }
         }
       ]
     },
@@ -2265,6 +2453,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.60302734375,
+              "w": 0.10009765625
+            }
+          }
         }
       ]
     },
@@ -2383,6 +2583,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.60546875,
+              "w": 0.10009765625
             }
           }
         }
@@ -2551,7 +2763,9 @@
             "radius": 505,
             "innerRadius": 12,
             "falloff": 1.8,
-            "enabled": true
+            "enabled": true,
+            "mobility": 2,
+            "bakedDirect": true
           }
         }
       ]
@@ -2587,7 +2801,9 @@
             "radius": 668.5,
             "innerRadius": 12,
             "falloff": 1.8,
-            "enabled": true
+            "enabled": true,
+            "mobility": 2,
+            "bakedDirect": true
           }
         }
       ]
@@ -2666,6 +2882,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.14794921875,
+              "y": 0.14794921875,
+              "z": 0,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -2714,6 +2942,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0537109375,
+              "y": 0.0537109375,
+              "z": 0.5927734375,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -2758,6 +2998,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01904296875,
+              "y": 0.01904296875,
+              "z": 0.9765625,
+              "w": 0.06787109375
             }
           }
         }
@@ -2907,6 +3159,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.69287109375,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -2982,6 +3246,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00439453125,
+              "y": 0.00439453125,
+              "z": 0.3408203125,
+              "w": 0.09912109375
             }
           }
         }
@@ -3228,6 +3504,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00732421875,
+              "y": 0.00732421875,
+              "z": 0.30029296875,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -3322,6 +3610,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01318359375,
+              "y": 0.01318359375,
+              "z": 0.4609375,
+              "w": 0.0927734375
+            }
+          }
         }
       ]
     },
@@ -3369,6 +3669,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.6982421875,
+              "w": 0.046875
+            }
           }
         }
       ]
@@ -3445,6 +3757,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.015625,
+              "y": 0.015625,
+              "z": 0.9765625,
+              "w": 0.0869140625
+            }
+          }
         }
       ]
     },
@@ -3493,6 +3817,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01318359375,
+              "y": 0.01318359375,
+              "z": 0.9169921875,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -3540,6 +3876,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.74462890625,
+              "w": 0.046875
+            }
           }
         }
       ]
@@ -3618,6 +3966,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.7177734375,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -3693,6 +4053,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00439453125,
+              "y": 0.00439453125,
+              "z": 0.34521484375,
+              "w": 0.09912109375
             }
           }
         }
@@ -3939,6 +4311,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00732421875,
+              "y": 0.00732421875,
+              "z": 0.3076171875,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -3987,6 +4371,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.046875,
+              "y": 0.046875,
+              "z": 0.6982421875,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -4034,6 +4430,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.791015625,
+              "w": 0.046875
+            }
           }
         }
       ]
@@ -4111,6 +4519,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.74267578125,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -4186,6 +4606,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00439453125,
+              "y": 0.00439453125,
+              "z": 0.349609375,
+              "w": 0.09912109375
             }
           }
         }
@@ -4434,6 +4866,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.046875,
+              "y": 0.046875,
+              "z": 0.7451171875,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -4481,6 +4925,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.83740234375,
+              "w": 0.046875
+            }
           }
         }
       ]
@@ -4557,6 +5013,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.767578125,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -4604,6 +5072,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.8837890625,
+              "w": 0.046875
+            }
           }
         }
       ]
@@ -4722,6 +5202,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.79248046875,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -4797,6 +5289,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00439453125,
+              "y": 0.00439453125,
+              "z": 0.35400390625,
+              "w": 0.09912109375
             }
           }
         }
@@ -5043,6 +5547,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00732421875,
+              "y": 0.00732421875,
+              "z": 0.31494140625,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -5091,6 +5607,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.046875,
+              "y": 0.046875,
+              "z": 0.7919921875,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -5138,6 +5666,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.93017578125,
+              "w": 0.046875
+            }
           }
         }
       ]
@@ -5214,6 +5754,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.8173828125,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -5262,6 +5814,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.046875,
+              "y": 0.046875,
+              "z": 0.8388671875,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -5309,6 +5873,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.646484375,
+              "w": 0.0517578125
+            }
           }
         }
       ]
@@ -5387,6 +5963,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.84228515625,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -5462,6 +6050,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00439453125,
+              "y": 0.00439453125,
+              "z": 0.3583984375,
+              "w": 0.09912109375
             }
           }
         }
@@ -5708,6 +6308,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00732421875,
+              "y": 0.00732421875,
+              "z": 0.322265625,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -5756,6 +6368,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.046875,
+              "y": 0.046875,
+              "z": 0.8857421875,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -5803,6 +6427,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.5927734375,
+              "w": 0.0537109375
+            }
           }
         }
       ]
@@ -5880,6 +6516,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.8671875,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -5955,6 +6603,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00439453125,
+              "y": 0.00439453125,
+              "z": 0.36279296875,
+              "w": 0.09912109375
             }
           }
         }
@@ -6203,6 +6863,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.046875,
+              "y": 0.046875,
+              "z": 0.9326171875,
+              "w": 0
+            }
+          }
         }
       ]
     },
@@ -6250,6 +6922,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.53515625,
+              "w": 0.0576171875
+            }
           }
         }
       ]
@@ -6326,6 +7010,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.02490234375,
+              "y": 0.02490234375,
+              "z": 0.89208984375,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -6374,6 +7070,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.04638671875,
+              "y": 0.04638671875,
+              "z": 0.4765625,
+              "w": 0.05859375
+            }
+          }
         }
       ]
     },
@@ -6421,6 +7129,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.13671875,
+              "y": 0.13671875,
+              "z": 0.14794921875,
+              "w": 0
+            }
           }
         }
       ]
@@ -6540,6 +7260,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0087890625,
+              "y": 0.0087890625,
+              "z": 0.67822265625,
+              "w": 0.09814453125
             }
           }
         }
@@ -6662,6 +7394,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00830078125,
+              "y": 0.00830078125,
+              "z": 0.28466796875,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -6780,6 +7524,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0087890625,
+              "y": 0.0087890625,
+              "z": 0.58154296875,
+              "w": 0.0986328125
             }
           }
         }
@@ -6902,6 +7658,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.009765625,
+              "y": 0.009765625,
+              "z": 0.6494140625,
+              "w": 0.09814453125
+            }
+          }
         }
       ]
     },
@@ -7020,6 +7788,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.58154296875,
+              "w": 0.0576171875
             }
           }
         }
@@ -7142,6 +7922,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.52294921875,
+              "w": 0.05859375
+            }
+          }
         }
       ]
     },
@@ -7260,6 +8052,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0078125,
+              "y": 0.0078125,
+              "z": 0.9921875,
+              "w": 0.0869140625
             }
           }
         }
@@ -7382,6 +8186,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00927734375,
+              "y": 0.00927734375,
+              "z": 0.6689453125,
+              "w": 0.09814453125
+            }
+          }
         }
       ]
     },
@@ -7500,6 +8316,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.009765625,
+              "y": 0.009765625,
+              "z": 0.6591796875,
+              "w": 0.09814453125
             }
           }
         }
@@ -7622,6 +8450,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.58154296875,
+              "w": 0.06787109375
+            }
+          }
         }
       ]
     },
@@ -7740,6 +8580,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.52294921875,
+              "w": 0.06884765625
             }
           }
         }
@@ -7862,6 +8714,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.58154296875,
+              "w": 0.078125
+            }
+          }
         }
       ]
     },
@@ -7980,6 +8844,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.52294921875,
+              "w": 0.0791015625
             }
           }
         }
@@ -8102,6 +8978,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.58154296875,
+              "w": 0.08837890625
+            }
+          }
         }
       ]
     },
@@ -8220,6 +9108,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.52294921875,
+              "w": 0.08935546875
             }
           }
         }
@@ -8342,6 +9242,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.93017578125,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -8460,6 +9372,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.9404296875,
+              "w": 0.09326171875
             }
           }
         }
@@ -8582,6 +9506,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.95068359375,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -8702,6 +9638,18 @@
               "a": 1
             }
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.9609375,
+              "w": 0.09326171875
+            }
+          }
         }
       ]
     },
@@ -8820,6 +9768,18 @@
               "g": 1,
               "b": 1,
               "a": 1
+            }
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.01025390625,
+              "y": 0.01025390625,
+              "z": 0.63916015625,
+              "w": 0.09814453125
             }
           }
         }
@@ -8960,6 +9920,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.03564453125,
+              "y": 0.03564453125,
+              "z": 0.42529296875,
+              "w": 0.0927734375
+            }
+          }
         }
       ]
     },
@@ -9007,6 +9979,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0078125,
+              "y": 0.0078125,
+              "z": 0.9921875,
+              "w": 0.0947265625
+            }
           }
         }
       ]
@@ -9056,6 +10040,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00439453125,
+              "y": 0.00439453125,
+              "z": 0.3671875,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -9103,6 +10099,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00537109375,
+              "y": 0.00537109375,
+              "z": 0.97119140625,
+              "w": 0.09326171875
+            }
           }
         }
       ]
@@ -9152,6 +10160,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00341796875,
+              "y": 0.00341796875,
+              "z": 0.3798828125,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -9199,6 +10219,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0048828125,
+              "y": 0.0048828125,
+              "z": 0.97119140625,
+              "w": 0.0986328125
+            }
           }
         }
       ]
@@ -9248,6 +10280,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.005859375,
+              "y": 0.005859375,
+              "z": 0.68701171875,
+              "w": 0.09814453125
+            }
+          }
         }
       ]
     },
@@ -9295,6 +10339,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0048828125,
+              "y": 0.0048828125,
+              "z": 0.3359375,
+              "w": 0.09912109375
+            }
           }
         }
       ]
@@ -9344,6 +10400,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00439453125,
+              "y": 0.00439453125,
+              "z": 0.37158203125,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -9391,6 +10459,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00390625,
+              "y": 0.00390625,
+              "z": 0.3759765625,
+              "w": 0.09912109375
+            }
           }
         }
       ]
@@ -9440,6 +10520,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00341796875,
+              "y": 0.00341796875,
+              "z": 0.52294921875,
+              "w": 0.099609375
+            }
+          }
         }
       ]
     },
@@ -9487,6 +10579,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0029296875,
+              "y": 0.0029296875,
+              "z": 0.5263671875,
+              "w": 0.099609375
+            }
           }
         }
       ]
@@ -9536,6 +10640,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00634765625,
+              "y": 0.00634765625,
+              "z": 0.32958984375,
+              "w": 0.09912109375
+            }
+          }
         }
       ]
     },
@@ -9583,6 +10699,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.00244140625,
+              "y": 0.00244140625,
+              "z": 0.60791015625,
+              "w": 0.10009765625
+            }
           }
         }
       ]
@@ -9632,6 +10760,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0029296875,
+              "y": 0.0029296875,
+              "z": 0.529296875,
+              "w": 0.099609375
+            }
+          }
         }
       ]
     },
@@ -9679,6 +10819,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0029296875,
+              "y": 0.0029296875,
+              "z": 0.5322265625,
+              "w": 0.099609375
+            }
           }
         }
       ]
@@ -9728,6 +10880,18 @@
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
           }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.0029296875,
+              "y": 0.0029296875,
+              "z": 0.59033203125,
+              "w": 0.10009765625
+            }
+          }
         }
       ]
     },
@@ -9775,6 +10939,18 @@
             },
             "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
             "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        },
+        {
+          "type": "MeshLightmap",
+          "data": {
+            "lightmap": "@uuid:b558b9a9-b2aa-4e00-bcf6-70103964e93d",
+            "scaleOffset": {
+              "x": 0.09912109375,
+              "y": 0.09912109375,
+              "z": 0.28466796875,
+              "w": 0
+            }
           }
         }
       ]
@@ -9867,6 +11043,27 @@
               "b": 1,
               "a": 1
             }
+          }
+        }
+      ]
+    },
+    {
+      "id": 231,
+      "name": "Baked light",
+      "parent": null,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {}
+        },
+        {
+          "type": "BakedLighting",
+          "data": {
+            "atlasSize": 2048,
+            "texelsPerUnit": 0.05,
+            "bakedFrom": "39c98461ad8732e5:f8268522eab5923194359ac7124ea1691a7cccd0b4b749180a85ce0901a2db72"
           }
         }
       ]
