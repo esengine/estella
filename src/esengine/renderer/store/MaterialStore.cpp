@@ -509,9 +509,10 @@ u32 MaterialStore::wrappedMaterialProgram(u32 programId, u32 wrap) const {
     }
     u32 out = programId;
     if (origin.shaderId != 0) {
-        // Keep output transforms in bits 51–53, above the mesh pass and vertex shape flags.
+        // Output transforms take bits 57–59, above every program shape bit (meshProgram's reach 56): sharing a bit made a
+        // wrapped variant's key the plain program's, so a directional-only cut-out was drawn without its sample coverage.
         // A transform adds to the original shape, including when the source is an outline.
-        constexpr u32 outputTransformShift = 51;
+        constexpr u32 outputTransformShift = 57;
         const bool sampleMask = (wrap & WRAP_SAMPLE_COVERAGE) != 0;
         const u64 shape = origin.shape | (static_cast<u64>(wrap) << outputTransformShift);
         const u32 twin = sampleMask && (origin.shape & (1ull << 41))

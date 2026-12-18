@@ -1058,7 +1058,9 @@ fn mobileEnvIrradiance(Nw : vec3f) -> vec3f {
     return ambientFacing(Nw) + max(sh, vec3f(0.0)) * lc.u_envTint.rgb;
 }
 #endif
-fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : vec3f, V : vec3f,
+)"
+// Split again: the composition below would carry the literal past MSVC's cap.
+R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : vec3f, V : vec3f,
                             roughness : f32, specular : f32, materialAO : f32, ext : SurfaceExt) -> vec3f {
 #ifdef ES_SURFACE_ONLY
     return diffuse;
@@ -1072,6 +1074,7 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     if (g_lightmap.z > 0.5) { lit = bakedIrradiance() * lc.u_bakedTint.rgb * materialAO; }
 #endif
     var gloss = vec3f(0.0);
+    var coatGloss = vec3f(0.0);
     let sunSlot = i32(lc.u_shadowParams.z) - 1;
     if (sunSlot >= 0) {
         let sun = lc.u_lights[sunSlot];
@@ -1090,6 +1093,16 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
                 let H = normalize(L + V);
                 let brdf = distributionGGX(max(dot(N, H), 0.0), a) * visibilitySmithGGX(NdotV, ndotl, a);
                 gloss += radiance * fresnelSchlick(max(dot(V, H), 0.0), F0) * (brdf * 3.14159265 * specular);
+            }
+            // The sun's highlight on a clear coat: see the GLSL twin.
+            if (ext.coat.x > 0.0) {
+                let Hc = normalize(L + V);
+                let VdotH = max(dot(V, Hc), 0.0);
+                let coatF0 = select(0.04, ext.coat.z, ext.coat.z > 0.0);
+                let Fc = (coatF0 + (1.0 - coatF0) * pow(1.0 - VdotH, 5.0)) * ext.coat.x;
+                coatGloss += sun.color.rgb * (sun.color.a * vis * max(dot(ext.coatN.xyz, L), 0.0))
+                    * (distributionGGX(max(dot(ext.coatN.xyz, Hc), 0.0), max(ext.coat.y * ext.coat.y, 1e-3))
+                       * (0.25 / max(VdotH * VdotH, 1e-4)) * Fc * 3.14159265);
             }
         }
     }
@@ -1115,7 +1128,15 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     let ab = envBRDFApprox(NdotV, roughness);
     gloss += mobileEnvRadiance(reflect(-V, N), roughness)
            * (specularOcclusion(NdotV, materialAO, roughness) * specular) * (F0 * ab.x + ab.y);
-    return diffuse * lit + gloss;
+    var shaded = diffuse * lit + gloss;
+    if (ext.coat.x > 0.0) {
+        let coatNdotV = max(dot(ext.coatN.xyz, V), 1e-4);
+        let cab = envBRDFApprox(coatNdotV, ext.coat.y);
+        let Fc = (select(0.04, ext.coat.z, ext.coat.z > 0.0) * cab.x + cab.y) * ext.coat.x;
+        shaded = shaded * (1.0 - Fc) + coatGloss + mobileEnvRadiance(reflect(-V, ext.coatN.xyz), ext.coat.y)
+               * (specularOcclusion(coatNdotV, materialAO, ext.coat.y) * Fc);
+    }
+    return shaded;
 #else
     let a = max(roughness * roughness, 1e-3);
     let NdotV = max(dot(N, V), 1e-4);
