@@ -37,6 +37,24 @@ export interface AotSystemDecl {
      * the road that cannot flush them fails silently.
      */
     readonly commands?: boolean;
+    /**
+     * Whether a call may end in a TypeError (a helper reading a field of an array's missing element). Absent is a
+     * manifest older than this field, whose compiler compiled no such system: read it as `false`.
+     */
+    readonly throws?: boolean;
+}
+
+/** What a compiled call threw: 1 a field of undefined read, 2 one written, and the field's name. */
+export interface AotThrown {
+    readonly kind: number;
+    readonly field: string;
+}
+
+/** The TypeError JS throws for the same read or write, so a compiled throw is the interpreted one. */
+export function aotTypeError(thrown: AotThrown): TypeError {
+    return new TypeError(thrown.kind === 2
+        ? `Cannot set properties of undefined (setting '${thrown.field}')`
+        : `Cannot read properties of undefined (reading '${thrown.field}')`);
 }
 
 /**
@@ -62,6 +80,9 @@ export interface InstallOptions {
      *  ask it. Two builds over one engine and one project agree on both digests
      *  while declaring different queries, mut flags and event payloads. */
     readonly moduleContract?: string | null;
+    /** Who takes a call's throw: the module's own exports (the web road), or the host that ran it (a loading
+     *  host, through its bindings). Default: the module. */
+    readonly thrownBy?: 'module' | 'host';
 }
 
 export interface AotManifest {
@@ -86,6 +107,8 @@ export interface AotManifest {
     readonly strings?: readonly string[];
     /** The deferred calls the code records, by channel; see AotCalls. */
     readonly calls?: Readonly<Record<string, AotCallSite>>;
+    /** The names a throw names, by the number es_thrown_field_id answers: the module holds no string of its own. */
+    readonly throwNames?: readonly string[];
 }
 
 /** Compiled system artifacts for the engine heaps a package supports. @experimental */
@@ -103,6 +126,8 @@ export interface AotTwin {
     /** The components this system may write, for the Changed bookkeeping the
      *  compiled code cannot do — it never calls back. */
     readonly mutated: readonly (readonly AnyComponentDef[])[];
+    /** For a system that may throw (`decl.throws`): what the last call threw, taken so the next starts clear. */
+    readonly takeThrown?: () => AotThrown | null;
 }
 
 /**
@@ -149,6 +174,7 @@ export class AotSystems {
             addressBytes = 4,
             runs = () => true,
             moduleContract = null,
+            thrownBy = 'module',
         } = opts;
         // Two questions with two fixes, so two answers rather than one that can
         // only say "something moved".
@@ -198,8 +224,9 @@ export class AotSystems {
                 .filter((a) => a.mut)
                 .map((a) => resolve(a.comp))
                 .filter((c): c is AnyComponentDef => c !== undefined));
+            const takeThrown = decl.throws && thrownBy === 'module' ? thrownReader(manifest, exports, decl.name) : undefined;
             this.byName.set(decl.name, {
-                decl, mutated, call: call as (ctx: number) => void,
+                decl, mutated, call: call as (ctx: number) => void, ...(takeThrown ? { takeThrown } : {}),
             });
         }
     }
@@ -211,6 +238,22 @@ export class AotSystems {
     clear(): void {
         this.byName.clear();
     }
+}
+
+/** What reads a module's last throw: its kind and field number off the module, the name off the manifest. */
+function thrownReader(manifest: AotManifest, exports: Readonly<Record<string, unknown>>, system: string): () => AotThrown | null {
+    const take = exports['es_take_thrown'];
+    const which = exports['es_thrown_field_id'];
+    if (typeof take !== 'function' || typeof which !== 'function') {
+        throw new Error(`AOT module refused: '${system}' may throw, and the module exports no es_take_thrown`);
+    }
+    const names = manifest.throwNames ?? [];
+    return () => {
+        const kind = (take as () => number)();
+        if (!kind) return null;
+        const at = (which as () => number)() >>> 0;
+        return { kind, field: names[at] ?? `#${at}` };
+    };
 }
 
 /** Every component a manifest's systems query, once each. */

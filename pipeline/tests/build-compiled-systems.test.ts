@@ -348,6 +348,8 @@ describe('the AOT build step', () => {
       // Off the BODY: this one takes no Commands channel, and one that took it
       // and never despawned would say the same.
       commands: false,
+      // No helper it calls reads a field of what may be undefined.
+      throws: false,
     }]);
     expect(out.manifest!.engineAbi).toMatch(/^[0-9a-f]{16}$/);
     expect(out.manifest!.projectShapes).toMatch(/^[0-9a-f]{16}$/);

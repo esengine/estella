@@ -11,7 +11,7 @@ import { computeQueryCacheKey, type World, queryDepIds, feedsTransformCompositio
 import type { Entity } from '../../types';
 import { CMD_DESPAWN, type AotCommand } from './AotContext';
 import type { AotRuntime } from './AotRuntime';
-import type { AotTwin } from './AotSystems';
+import { aotTypeError, type AotThrown, type AotTwin } from './AotSystems';
 
 /** No `With`/`Without` on a compiled query; the subset has no syntax for one. */
 const NO_FILTERS: AnyComponentDef[] = [];
@@ -99,6 +99,7 @@ export class AotDispatch {
         const writers = twin.decl.writers ?? [];
         let commands: AotCommand[];
         let events: typeof NO_RECORDS;
+        let thrown: AotThrown | null = null;
         const payloadStart = plan.reads && this.runtime.addresses.beginPayloads
             ? this.runtime.addresses.beginPayloads() : undefined;
         try {
@@ -133,6 +134,8 @@ export class AotDispatch {
             this.runtime.ctx.setRecordLengths(lengths);
             this.runtime.ctx.build(plan.scratch, plan.rowWords, plan.offsets, plan.counts, resources);
             twin.call(this.runtime.ctx.address);
+            // Taken at once: another dispatch can run before this one is done, and would find it.
+            thrown = twin.takeThrown ? twin.takeThrown() : null;
             this.runtime.systems.noteCall();
             // A host callback can dispatch another system into this same ABI buffer.
             commands = this.runtime.ctx.commands();
@@ -141,29 +144,39 @@ export class AotDispatch {
             if (plan.reads) this.runtime.addresses.releasePayloads(payloadStart);
         }
 
+        this.settle_(plan, writers, events, commands, lifetime);
+        // A call that threw is thrown after what it wrote is applied, as the runner flushes a closure's Commands
+        // before its throw goes on.
+        if (thrown) throw aotTypeError(thrown);
+        return true;
+    }
+
+    /** What the call wrote, applied to the world: mirrors back, events sent, commands, Changed ticks (of every
+     *  row the call was given: of one that threw, a superset of the rows it reached). */
+    private settle_(plan: Plan, writers: NonNullable<AotTwin['decl']['writers']>, events: typeof NO_RECORDS,
+        commands: readonly AotCommand[], lifetime: symbol): void {
         // A resource is a MIRROR: a `ResMut` write lands in the block and nowhere
         // else. Only the declared ones — copying a read-only mirror back would
         // overwrite what the engine wrote this frame with a pre-call snapshot.
         for (const r of plan.resources) {
             if (!r.mut) continue;
-            if (this.world.entityLifetime !== lifetime) return true;
+            if (this.world.entityLifetime !== lifetime) return;
             this.runtime.addresses.resourceWriteBack(r.name);
         }
 
         // What it sent. The compiled code appended numbers; the payload is rebuilt
         // from the same field list that flattened it.
         for (const rec of events) {
-            if (this.world.entityLifetime !== lifetime) return true;
+            if (this.world.entityLifetime !== lifetime) return;
             const decl = writers.find((wr) => wr.slot === rec.slot);
             if (decl) this.runtime.addresses.sendEvent(decl.event, decl.fields, rec.fields);
         }
         for (const cmd of commands) {
-            if (this.world.entityLifetime !== lifetime) return true;
+            if (this.world.entityLifetime !== lifetime) return;
             // Only despawn is in the v1 record set.
             if (cmd.kind === CMD_DESPAWN) this.world.despawn(cmd.a as unknown as Entity);
         }
         if (this.world.entityLifetime === lifetime) this.markChanged_(plan, lifetime);
-        return true;
     }
 
     /** Drop the plans; the next call rebuilds them. */

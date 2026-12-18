@@ -137,7 +137,8 @@ const EVENT_MANIFEST: AotManifest = {
  * `appends`, when given, is a host that hands its command records back (es_aot_commands): what each system's
  * call appends, as EsCmd words, by name.
  */
-function eventFixture(appends?: Readonly<Record<string, () => readonly number[]>>) {
+function eventFixture(appends?: Readonly<Record<string, () => readonly number[]>>,
+    throws?: { readonly names: readonly string[]; readonly word?: () => number }) {
     const Drift = declareDrift();
     const Hit = defineEvent<{ amount: number }>('Hit', { amount: 0 });
     const events = new EventRegistry();
@@ -162,10 +163,15 @@ function eventFixture(appends?: Readonly<Record<string, () => readonly number[]>
         },
         reset: () => {},
         ...(appends ? { commands: () => (last.length > 0 ? new Uint32Array(last).buffer : undefined) } : {}),
+        ...(throws?.word ? { thrown: throws.word } : {}),
     };
     let last: readonly number[] = [];
+    const manifest: AotManifest = throws ? {
+        ...EVENT_MANIFEST, throwNames: throws.names,
+        systems: EVENT_MANIFEST.systems.map((d) => (d.name === 'ReapSystem' ? { ...d, throws: true } : d)),
+    } : EVENT_MANIFEST;
     const runtime = installNativeAot({
-        world, runner, modulePath: 'systems.dll', manifest: EVENT_MANIFEST,
+        world, runner, modulePath: 'systems.dll', manifest,
         heap: fakeHeap(), bindings,
     });
     return { world, runner, runtime, Drift, Hit, events, calls };
@@ -454,6 +460,35 @@ describe('a capability a loading host cannot hand compiled code', () => {
         expect(f.world.valid(entity)).toBe(false);
         expect(f.world.valid(bystander)).toBe(true);
         expect(f.world.queryEntities([f.Drift])).toEqual([bystander]);
+    });
+
+    it('throws the TypeError a host reports, after this world despawns what the run commanded', () => {
+        let target = 0;
+        let word = 0;
+        const f = eventFixture({ ReapSystem: () => [CMD_DESPAWN, target, 0, 0] }, { names: ['x', 'at'], word: () => word });
+        const reap = defineSystem([Query(Mut(f.Drift)), Commands()], () => {
+            throw new Error('the interpreter should not run');
+        }, { name: 'ReapSystem' });
+        const entity = f.world.spawn();
+        f.world.insert(entity, f.Drift, { x: 0 });
+        target = entity as unknown as number;
+        // kind 1 (a read), field 1 ('at').
+        word = 1 * 4294967296 + 1;
+        expect(() => f.runner.run(reap)).toThrow(new TypeError("Cannot read properties of undefined (reading 'at')"));
+        expect(f.calls).toContain('ReapSystem');
+        expect(f.world.valid(entity)).toBe(false);
+        // Nothing thrown: a plain run.
+        word = 0;
+        expect(() => f.runner.run(reap)).not.toThrow();
+    });
+
+    it('leaves a system that may throw to the interpreter on a host that cannot say a run threw', () => {
+        // Both hands records back; only the first binds es_aot_thrown.
+        const says = eventFixture({ ReapSystem: () => [] }, { names: ['x'], word: () => 0 });
+        expect(says.runtime!.systems.get('ReapSystem')).toBeDefined();
+        const mute = eventFixture({ ReapSystem: () => [] }, { names: ['x'] });
+        expect(mute.runtime!.systems.get('ReapSystem')).toBeUndefined();
+        expect(mute.runtime!.systems.get('PlainSystem')).toBeDefined();
     });
 
     it('counts the calls it took, which is what says installed is not ran', () => {

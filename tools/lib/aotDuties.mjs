@@ -198,6 +198,20 @@ export const DUTIES = [
             native: [{ path: 'tools/verify-native-conformance.mjs', probe: /ConfReap, the system that despawns/ }],
         },
     },
+    {
+        id: 'throw-out',
+        what: 'a TypeError the call ended in is thrown, after what it wrote is applied',
+        // The native road where its host binds es_aot_thrown; an older host gets no system that may throw.
+        web: ['twin.takeThrown'],
+        native: ['bindings.thrown'],
+        differential: {
+            web: [{ path: 'sdk/tests/aot-throwing-helpers.test.ts', probe: /throws what the interpreted system throws/ }],
+        },
+        owed: {
+            native: 'the native conformance fixture has no system that throws: aot-native-install.test.ts holds that '
+                + 'a throw the host reports is thrown after the despawns, not against the interpreter',
+        },
+    },
 ];
 
 /**

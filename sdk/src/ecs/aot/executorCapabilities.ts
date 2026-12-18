@@ -16,6 +16,8 @@ export interface AotExecutorCapabilities {
     /** Command records appended by a call, which the host has to apply — to the
      *  same world the interpreter would have applied them to. */
     readonly commands: boolean;
+    /** A TypeError a call ended in, which the host has to throw after applying what the call wrote. */
+    readonly throws: boolean;
 }
 
 /**
@@ -26,21 +28,26 @@ export const WEB_AOT: AotExecutorCapabilities = {
     eventRead: true,
     eventWrite: true,
     commands: true,
+    throws: true,
 };
 
 /**
  * The loading road: a host in its own process, packing its own rows. Neither event table exists (`AotHost.hpp`
- * fills `events = 0`); its command records the host hands back (`es_aot_commands`) for this World to apply.
+ * fills `events = 0`); its command records (`es_aot_commands`) and a throw (`es_aot_thrown`) the host hands back.
  */
 export const NATIVE_AOT: AotExecutorCapabilities = {
     eventRead: false,
     eventWrite: false,
     commands: true,
+    throws: true,
 };
 
-/** A host without `es_aot_commands` applied records to its C++ Registry alone, half a despawn: it gets none. */
-export function nativeAotCapabilities(handsBackCommands: boolean): AotExecutorCapabilities {
-    return handsBackCommands ? NATIVE_AOT : { ...NATIVE_AOT, commands: false };
+/**
+ * What a loading host carries, by the bindings it has. One without `es_aot_commands` applied records to its C++
+ * Registry alone, half a despawn; one without `es_aot_thrown` cannot say a call threw. Each gets no such system.
+ */
+export function nativeAotCapabilities(handsBackCommands: boolean, takesThrows: boolean): AotExecutorCapabilities {
+    return { ...NATIVE_AOT, commands: handsBackCommands && NATIVE_AOT.commands, throws: takesThrows && NATIVE_AOT.throws };
 }
 
 /** What this system needs a road to carry, off what the build declared. */
@@ -52,6 +59,8 @@ export function requiredCapabilities(decl: AotSystemDecl): AotExecutorCapabiliti
         // cannot flush them is the one that would crash quietly: assume the
         // system commands rather than assume it does not.
         commands: decl.commands ?? true,
+        // Absent is a manifest from before compiled systems could throw.
+        throws: decl.throws ?? false,
     };
 }
 
@@ -77,4 +86,5 @@ const SAID: Record<string, string> = {
     eventRead: 'to read events',
     eventWrite: 'to write events',
     commands: 'to append commands',
+    throws: 'to throw a TypeError out of a call',
 };

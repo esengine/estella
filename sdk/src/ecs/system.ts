@@ -560,15 +560,28 @@ export class SystemRunner {
         // A dispatcher that could not take this one has not failed: the system
         // is interpreted this frame, which is the fallback the whole design
         // rests on, arriving at the only layer that still has the closure.
-        if (!this.aotDispatch_!.run(twin)) return false;
+        let ran: boolean;
+        try {
+            ran = this.aotDispatch_!.run(twin);
+        } catch (e) {
+            // A compiled call that threw has run, as a closure that throws has: its books are kept, then it goes on.
+            this.noteCompiledRun_(system, state, t0);
+            throw e;
+        }
+        if (!ran) return false;
+        this.noteCompiledRun_(system, state, t0);
+        return true;
+    }
+
+    /** What a compiled run cost, and when it last ran. */
+    private noteCompiledRun_(system: SystemDef, state: SystemState, t0: number): void {
         if (this.timings_) {
             const name = system._name;
             this.timings_.set(name, (this.timings_.get(name) ?? 0) + (performance.now() - t0));
         }
-        if (state.lifetime !== this.world_.entityLifetime) return true;
+        if (state.lifetime !== this.world_.entityLifetime) return;
         state.lastRunTick = this.world_.getWorldTick();
         state.lastChangeSequence = this.world_.getChangeSequence();
-        return true;
     }
 
     private flushSystem_(system: SystemDef, state: SystemState, t0: number, args: unknown[], queries: QueryInstance<any>[]): void {

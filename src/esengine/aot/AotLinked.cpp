@@ -22,5 +22,11 @@ LinkedModule& linkedModule() {
 extern "C" void es_aot_register_linked(const std::uint64_t* hash, const EsSystemDecl* systems,
                                        const std::uint32_t* count, std::uint32_t (*contractLo)(),
                                        std::uint32_t (*contractHi)()) {
-    esengine::aot::linkedModule() = {hash, systems, count, contractLo, contractHi};
+    esengine::aot::linkedModule() = {hash, systems, count, contractLo, contractHi, nullptr, nullptr};
+}
+
+// After es_aot_register_linked, by a module whose systems may throw: what takes the throw a call ended in.
+extern "C" void es_aot_register_thrown(int (*takeThrown)(), std::uint32_t (*thrownField)()) {
+    esengine::aot::linkedModule().takeThrown = takeThrown;
+    esengine::aot::linkedModule().thrownField = thrownField;
 }

@@ -66,6 +66,8 @@ struct AotState {
     std::vector<std::uint32_t> candidates;
     /** The command records the last run appended, until es_aot_commands hands them to JS. */
     std::vector<EsCmd> commands;
+    /** What the last run threw, until es_aot_thrown hands it to JS. */
+    aot::Thrown thrown;
 };
 
 AotState& state() {
@@ -295,6 +297,8 @@ esjs::Val js_run(const esjs::Args& a) {
         host().registry->forEachEntity([&s](esengine::Entity e) { s.candidates.push_back(e.id()); });
     }
     const auto cmds = s.dispatcher.run(i, s.candidates, resourceAt, world);
+    // Taken at once, before anything else can call into the module.
+    s.thrown = s.dispatcher.takeThrown();
     // Asked AFTER the run, because that is where a late binding is settled.
     if (!s.dispatcher.boundAt(i)) return esjs::int32(-1);
     // What this system covered and what it actually wrote, for the bench and the
@@ -302,6 +306,15 @@ esjs::Val js_run(const esjs::Args& a) {
     benchNoteAotCandidates(s.dispatcher.candidatesWalked(i), s.dispatcher.rowsPacked(i));
     s.commands.assign(cmds.begin(), cmds.end());
     return esjs::int32(static_cast<int>(s.commands.size()));
+}
+
+/**
+ * es_aot_thrown() -> what the last run threw: kind * 2^32 + the field's number in the manifest's throwNames, or 0.
+ * The SDK throws it as JS's TypeError after applying what the run wrote.
+ */
+esjs::Val js_thrown(const esjs::Args&) {
+    const aot::Thrown t = state().thrown;
+    return esjs::number(static_cast<double>(t.kind) * 4294967296.0 + static_cast<double>(t.field));
 }
 
 /** es_aot_commands() -> the last run's command records as an ArrayBuffer of EsCmd, or undefined for none. */
@@ -319,6 +332,7 @@ esjs::Val js_reset(const esjs::Args&) {
     s.scriptSpans.clear();
     s.resources.clear();
     s.commands.clear();
+    s.thrown = {};
     return esjs::undefined();
 }
 
@@ -338,6 +352,7 @@ void registerAotBindings(HostState& h, esjs::Val global) {
     fn("es_aot_resource", js_resource, 3);
     fn("es_aot_run", js_run, 2);
     fn("es_aot_commands", js_commands, 0);
+    fn("es_aot_thrown", js_thrown, 0);
     fn("es_aot_reset", js_reset, 0);
 }
 

@@ -32,6 +32,15 @@ struct LinkedModule {
     const std::uint32_t* count = nullptr;
     std::uint32_t (*contractLo)() = nullptr;
     std::uint32_t (*contractHi)() = nullptr;
+    /** A module whose systems may throw registers these too (es_aot_register_thrown). */
+    int (*takeThrown)() = nullptr;
+    std::uint32_t (*thrownField)() = nullptr;
+};
+
+/** What a call threw: 0 nothing, 1 a field of undefined read, 2 one written; the field's number in throwNames. */
+struct Thrown {
+    int kind = 0;
+    std::uint32_t field = 0;
 };
 
 /** Empty until a link unit registers it. */
@@ -54,6 +63,8 @@ public:
             linked_ = std::exchange(other.linked_, false);
             systems_ = std::exchange(other.systems_, {});
             contract_ = std::exchange(other.contract_, 0);
+            takeThrown_ = std::exchange(other.takeThrown_, nullptr);
+            thrownField_ = std::exchange(other.thrownField_, nullptr);
         }
         return *this;
     }
@@ -81,6 +92,9 @@ public:
         }
         next.systems_ = std::span<const EsSystemDecl>(decls, *count);
         next.contract_ = next.readContract_();
+        // Present only where a system may throw.
+        next.takeThrown_ = reinterpret_cast<int (*)()>(core::librarySymbol(next.handle_, "es_take_thrown"));
+        next.thrownField_ = reinterpret_cast<std::uint32_t (*)()>(core::librarySymbol(next.handle_, "es_thrown_field_id"));
         // A failed load leaves the current module and its library alive.
         *this = std::move(next);
         return true;
@@ -96,6 +110,13 @@ public:
 
     std::span<const EsSystemDecl> systems() const { return systems_; }
 
+    /** What the last call threw, taken so the next starts clear; nothing where no system of it may throw. */
+    Thrown takeThrown() const {
+        if (takeThrown_ == nullptr) return {};
+        const int kind = takeThrown_();
+        return kind == 0 ? Thrown{} : Thrown{kind, thrownField_ != nullptr ? thrownField_() : 0u};
+    }
+
     const EsSystemDecl* find(const char* name) const {
         for (const auto& decl : systems_) {
             if (decl.name != nullptr && std::strcmp(decl.name, name) == 0) return &decl;
@@ -107,6 +128,8 @@ public:
         // The declarations live in the library, so they go with it.
         systems_ = {};
         contract_ = 0;
+        takeThrown_ = nullptr;
+        thrownField_ = nullptr;
         linked_ = false;
         core::closeLibrary(handle_);
         handle_ = nullptr;
@@ -125,6 +148,8 @@ private:
         next.systems_ = std::span<const EsSystemDecl>(linked.systems, *linked.count);
         next.contract_ = linked.contractLo != nullptr && linked.contractHi != nullptr
             ? (static_cast<std::uint64_t>(linked.contractHi()) << 32) | linked.contractLo() : 0;
+        next.takeThrown_ = linked.takeThrown;
+        next.thrownField_ = linked.thrownField;
         *this = std::move(next);
         return true;
     }
@@ -146,6 +171,8 @@ private:
     bool linked_ = false;
     std::span<const EsSystemDecl> systems_{};
     std::uint64_t contract_ = 0;
+    int (*takeThrown_)() = nullptr;
+    std::uint32_t (*thrownField_)() = nullptr;
 };
 
 }  // namespace esengine::aot

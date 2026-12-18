@@ -859,6 +859,7 @@ moduleContract: string | undefined
 projectShapes: string
 strings: readonly string[] | undefined
 systems: readonly AotSystemDecl[]
+throwNames: readonly string[] | undefined
 ```
 
 ## AotModuleConfig — interface @experimental
@@ -876,6 +877,7 @@ queries: readonly (readonly { comp: string; mut: boolean; }[])[]
 readers: readonly { slot: number; event: string; fields: readonly string[]; }[] | undefined
 resources: readonly { name: string; mut: boolean; fields?: readonly string[]; }[]
 symbol: string
+throws: boolean | undefined
 writers: readonly { slot: number; event: string; fields: readonly string[]; }[] | undefined
 ```
 

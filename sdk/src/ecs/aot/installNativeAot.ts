@@ -12,7 +12,7 @@ import { type World, feedsTransformComposition } from '../world';
 import type { SystemRunner } from '../system';
 import { ENTITY_INDEX_MASK, type Entity } from '../../types';
 import { WasmPoolMemory, type WasmHeap } from '../WasmPoolMemory';
-import { AotSystems, queriedComponents, type AotManifest, type AotTwin } from './AotSystems';
+import { AotSystems, aotTypeError, queriedComponents, type AotManifest, type AotThrown, type AotTwin } from './AotSystems';
 import { AotResources, declaredResourceLayouts, resourceFieldNames, type ResourceReader } from './AotResources';
 import type { AotDispatcher, AotRuntime } from './AotRuntime';
 import { missingCapabilities, nativeAotCapabilities, whyInterpreted } from './executorCapabilities';
@@ -44,6 +44,9 @@ export interface NativeAotBindings {
     /** The command records the last run appended, CMD_WORDS u32 each, for the SDK's world to apply. Absent on a
      *  host older than it, which applied them to its own Registry: such a host is given no system that commands. */
     commands?(): ArrayBuffer | undefined;
+    /** What the last run threw: kind * 2^32 + the field's number in the manifest's throwNames, or 0. Absent on a
+     *  host older than it, which is given no system that may throw. */
+    thrown?(): number;
     reset(): void;
     /** Which BUILD the module is, or '' where the host cannot say — an older
      *  runtime template, which is unpaired and not paired. */
@@ -103,6 +106,7 @@ export function nativeAotBindings(
             (run as (i: number, e: number) => number)(index, scriptEpoch),
         reset: call<void>('es_aot_reset', undefined as void),
         ...(fn('es_aot_commands') === null ? {} : { commands: () => (fn('es_aot_commands') as () => ArrayBuffer | undefined)() }),
+        ...(fn('es_aot_thrown') === null ? {} : { thrown: () => (fn('es_aot_thrown') as () => number)() }),
         contract: call<string>('es_aot_contract', ''),
     };
 }
@@ -133,7 +137,7 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
     const resourceFields = (name: string) => resourceFieldNames(readResource(name));
     // Reject runtime shape/ABI mismatches before the host changes its module.
     systems.install(opts.manifest, exports, getComponent, {
-        addressBytes: NATIVE_ADDRESS_BYTES, runs: () => false, resourceFields,
+        addressBytes: NATIVE_ADDRESS_BYTES, runs: () => false, resourceFields, thrownBy: 'host',
     });
 
     // Before the first pooled component exists: a pool cannot move to other
@@ -163,7 +167,8 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
         // that component, and until then the interpreter keeps the system.
         const byName = new Map<string, number>();
         for (const decl of opts.manifest.systems) {
-            const missing = missingCapabilities(decl, nativeAotCapabilities(bindings.commands !== undefined));
+            const missing = missingCapabilities(decl,
+                nativeAotCapabilities(bindings.commands !== undefined, bindings.thrown !== undefined));
             if (missing.length > 0) {
                 log.info('runtime', whyInterpreted(decl.name, missing));
                 continue;
@@ -176,6 +181,7 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
         const paired = bindings.contract?.() ?? '';
         systems.install(opts.manifest, exports, (name) => getComponent(name), {
             addressBytes: NATIVE_ADDRESS_BYTES,
+            thrownBy: 'host',
             runs: (name) => byName.has(name),
             moduleContract: paired === '' ? null : paired,
             // From the RUNTIME's own copy. The default answers "no fields" for every
@@ -215,7 +221,8 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
             } as unknown as AotRuntime['addresses'],
             ctx: null as unknown as AotRuntime['ctx'],
             dispatcherFor: (world) => {
-                const dispatch = new NativeAotDispatch(world, bindings, byName, pooled, resources, systems);
+                const dispatch = new NativeAotDispatch(world, bindings, byName, pooled, resources, systems,
+                    opts.manifest.throwNames ?? []);
                 // The host's run(index, epoch) always addresses the registry it installed against.
                 return { run: twin => !disposed && world.getCppRegistry() === installedRegistry
                     && world.getWasmModule() === installedModule && dispatch.run(twin) };
@@ -264,6 +271,8 @@ class NativeAotDispatch implements AotDispatcher {
         private readonly pooled: ReadonlySet<string>,
         private readonly resources: AotResources,
         private readonly systems: AotSystems,
+        /** The names a throw names, by the number the host reports. */
+        private readonly throwNames: readonly string[],
     ) {}
 
     run(twin: AotTwin): boolean {
@@ -306,6 +315,8 @@ class NativeAotDispatch implements AotDispatcher {
         // interpret this frame.
         const appended = this.bindings.run(at, this.world.scriptLayoutEpoch());
         if (appended < 0) return this.world.entityLifetime !== lifetime;
+        // Taken at once, as on the web road: the next run would replace it.
+        const thrown = twin.decl.throws && this.bindings.thrown ? this.thrownOf_(this.bindings.thrown()) : null;
         // The counter `App.compiledSystems` reports to say installed is not RAN.
         // It was web-only, so on the road whose fallback is by design the
         // instrument for spotting one answered 0 every frame.
@@ -321,13 +332,29 @@ class NativeAotDispatch implements AotDispatcher {
         // What it commanded, applied to this World as the interpreter's Commands would, after the call and the
         // mirrors as on the web road: a despawn invalidates the rows the call read.
         const records = appended > 0 && this.bindings.commands ? this.bindings.commands() : undefined;
-        for (const cmd of records ? readCommands(new Uint32Array(records), 0, appended) : []) {
-            if (this.world.entityLifetime !== lifetime) return true;
+        this.settle_(twin, records ? readCommands(new Uint32Array(records), 0, appended) : [], lifetime);
+        // A run that threw is thrown after what it wrote is applied, as the runner flushes a closure's Commands
+        // before its throw goes on.
+        if (thrown) throw aotTypeError(thrown);
+        return true;
+    }
+
+    /** The host's kind * 2^32 + field number, as the throw it names. */
+    private thrownOf_(word: number): AotThrown | null {
+        const kind = Math.floor(word / 4294967296);
+        if (kind === 0) return null;
+        const at = word - kind * 4294967296;
+        return { kind, field: this.throwNames[at] ?? `#${at}` };
+    }
+
+    /** What the run commanded, then the Changed ticks (of every row it was given: of one that threw, a superset). */
+    private settle_(twin: AotTwin, commands: readonly { kind: number; a: number }[], lifetime: symbol): void {
+        for (const cmd of commands) {
+            if (this.world.entityLifetime !== lifetime) return;
             // Only despawn is in the v1 record set.
             if (cmd.kind === CMD_DESPAWN) this.world.despawn(cmd.a as unknown as Entity);
         }
         if (this.world.entityLifetime === lifetime) this.markChanged_(twin, lifetime);
-        return true;
     }
 
     /** Mirror each declared resource into the heap and say where it landed. */

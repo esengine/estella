@@ -111,6 +111,9 @@ public:
         return commands;
     }
 
+    /** What the last `run` threw, taken so the next starts clear. Ask it right after the run. */
+    Thrown takeThrown() const { return module_.takeThrown(); }
+
     std::uint32_t candidatesWalked(std::size_t i) const {
         return i < arenas_.size() ? arenas_[i].candidatesWalked() : 0u;
     }
