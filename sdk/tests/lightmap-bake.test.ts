@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import {
+import { bakeKeepsDirect,
     unwrapLightmapUV, bakeLightmap, decodeLightmap, flatSky, LIGHTMAP_RANGE,
     type BakeSurface, type BakeLight,
 } from '../src/lightmap';
@@ -332,6 +332,23 @@ describe('the indirect half of a bake', () => {
         expect(sampleFloor(indirect, ground, 6)).toBeLessThan(sampleFloor(whole, ground, 6) * 0.2);
         expect(brightestOf(indirect, 1)).toBeCloseTo(brightestOf(whole, 1), 5);
         expect(brightestOf(indirect, 1)).toBeGreaterThan(0);
+    });
+
+    it('keeps a static light\'s direct light in a lit surface\'s patch, and only the static light\'s', () => {
+        const ground = baked(floor(4));
+        const point = (mobility?: 'static'): BakeLight => ({ kind: 'point', position: [0, 6, 0], color: [1, 1, 1], intensity: 8,
+            radius: 40, ...(mobility ? { mobility } : {}) });
+        const sun: BakeLight = { kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], intensity: 2 };
+        const floorOf = (lights: BakeLight[], realtimeDirect: boolean) => sampleFloor(
+            bakeLightmap([{ mesh: ground, transform: IDENTITY, albedo: [1, 1, 1], realtimeDirect }], lights, LIT), ground, 0);
+        const unlit = floorOf([point(), sun], false);
+        // Lit: the realtime lamps are the draw's to add, the static one is the patch's to keep.
+        expect(floorOf([point(), sun], true)).toBeLessThan(unlit * 0.05);
+        expect(floorOf([point('static'), sun], true)).toBeCloseTo(floorOf([point()], false), 3);
+        // All of them static: the same as a surface that takes no lamps at all.
+        expect(floorOf([point('static'), { ...sun, mobility: 'static' }], true)).toBeCloseTo(unlit, 3);
+        expect(bakeKeepsDirect(point('static'))).toBe(true);
+        expect(bakeKeepsDirect(point())).toBe(false);
     });
 
     it('keeps light brighter than one', () => {

@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = 'e1fba01127e959e2';
+export const ABI_LAYOUT_HASH = 'b4f4f76b92443fc5';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -605,6 +605,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             pulseRate: 2,
             pulseDepth: 0.5,
             mobility: 0,
+            bakedDirect: false,
             radius: 200,
             innerRadius: 0,
             falloff: 1,
@@ -643,6 +644,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
         entityFields: [],
         colorFields: ['color', 'diffuseTint', 'bakedTint', 'groundColor'],
         animatableFields: ['color.r', 'color.g', 'color.b', 'color.a', 'intensity', 'radius', 'innerRadius', 'falloff', 'shadowStrength', 'cookieSize.x', 'cookieSize.y', 'innerAngle', 'outerAngle', 'shadowSoftness', 'sourceAngle', 'shadowDistance', 'diffuseScale', 'diffuseTint.r', 'diffuseTint.g', 'diffuseTint.b', 'diffuseTint.a', 'groundColor.r', 'groundColor.g', 'groundColor.b', 'groundColor.a'],
+        readonlyFields: ['bakedDirect'],
         fields: {
             type: { enum: [{ label: 'Point', value: 0 }, { label: 'Directional', value: 1 }, { label: 'Ambient', value: 2 }, { label: 'Spot', value: 3 }], tooltip: "Point, Directional, Ambient, or Spot." },
             intensity: { min: 0, tooltip: "Brightness multiplier of the light." },
@@ -650,6 +652,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             pulseRate: { min: 0, unit: "Hz", tooltip: "Sine: full swells a second. Flicker: how many times a second it changes direction, roughly.", shownWhen: { field: "pulse", values: [1, 2] } },
             pulseDepth: { min: 0, max: 1, slider: true, tooltip: "How far it dims below the intensity: 0 does not move, 1 goes fully dark at the bottom of each pulse.", shownWhen: { field: "pulse", values: [1, 2] } },
             mobility: { enum: [{ label: 'Realtime', value: 0 }, { label: 'Stationary', value: 1 }, { label: 'Static', value: 2 }], tooltip: "Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour, so a bake can hold its shadow on what does not move. Static: never changes, so a bake can hold its light and shadow on what does not move.", shownWhen: { field: "type", values: [0, 1, 3] } },
+            bakedDirect: { tooltip: "Set by the lightmap bake: this light's direct light is in the lightmap, so surfaces that draw it do not add it again. Rebake after changing the light.", shownWhen: { field: "type", values: [0, 1, 3] } },
             radius: { min: 0, tooltip: "Falloff reach in world units (Point / Spot).", shownWhen: { field: "type", values: [0, 3] } },
             innerRadius: { min: 0, tooltip: "Radius held at full strength before the falloff starts.", shownWhen: { field: "type", values: [0, 3] } },
             falloff: { min: 0, max: 8, tooltip: "Falloff shape: 1 = linear, higher pools near the light, lower reaches further.", shownWhen: { field: "type", values: [0, 3] } },
@@ -1905,6 +1908,7 @@ export interface LightData {
     pulseRate?: number;
     pulseDepth?: number;
     mobility?: LightMobility;
+    bakedDirect?: boolean;
     radius: number;
     innerRadius: number;
     falloff: number;

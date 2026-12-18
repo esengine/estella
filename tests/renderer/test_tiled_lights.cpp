@@ -71,6 +71,27 @@ int main() {
     }
 
     {
+        // Light::bakedDirect: the lights a lightmap holds the direct light of, a bit per loop slot and per tiled light.
+        LightStore lights;
+        GpuLight point;
+        point.color.a = 1.0f;
+        point.posDir = glm::vec4(0.0f, 0.0f, 0.0f, 10.0f);
+        lights.addLight(point);
+        lights.addLight(point, true);
+        lights.addLight(point);
+        lights.addLight(point, true);
+        CHECK(lights.data().bakedLights.x == 0b1010u, "a baked loop light sets its slot's bit, and only its own");
+        GpuLight lamp = point;
+        lamp.posDir = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        lamp.shadow.z = -10.0f;
+        for (u32 i = 0; i < 40; ++i) lights.addTiledLight(lamp, vp, i == 1 || i == 33);
+        CHECK(lights.data().bakedLights.y == 0b10u && lights.data().bakedLights.z == 0b10u && lights.data().bakedLights.w == 0u,
+              "a baked tiled light sets its bit in the word for its index");
+        lights.clear();
+        CHECK(lights.data().bakedLights == glm::uvec4(0u), "a new frame starts with no light baked");
+    }
+
+    {
         LightStore lights;
         glm::mat4 matrices[2]{glm::mat4(1.0f), glm::mat4(1.0f)};
         matrices[0][0].x = 3.0f;

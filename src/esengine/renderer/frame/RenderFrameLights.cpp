@@ -349,7 +349,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
                 caster.range = std::max(light.radius, 0.0f);
             }
         }
-        collected.push_back({gpu, castsMeshShadow, caster});
+        collected.push_back({gpu, castsMeshShadow, caster, light.bakedDirect});
     }
 
     const QualityValues& quality = context_.qualityValues();
@@ -377,7 +377,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
         for (usize i = loopCount; i < order.size(); ++i) {
             const auto& rest = collected[order[i].index];
             if (order[i].priority == 2u && lights.tiledCount() < tiledLimit) {
-                lights.addTiledLight(rest.gpu, view_projection_);
+                lights.addTiledLight(rest.gpu, view_projection_, rest.baked);
                 continue;
             }
             light_cap_.refused.push_back({rest.caster.light, static_cast<u8>(rest.gpu.posDir.z),
@@ -403,7 +403,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
             shadow_casters_.push_back(caster);
             haveShadowSun |= directionalShadow;
         }
-        lights.addLight(item.gpu);
+        lights.addLight(item.gpu, item.baked);
     }
     const glm::vec4 sun = lights.primarySun();
     if (sun.w > 0.5f && glm::length(glm::vec3(sun)) > 1e-6f) {

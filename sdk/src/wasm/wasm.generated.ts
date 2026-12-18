@@ -746,6 +746,7 @@ export interface Light {
     pulseRate: number;
     pulseDepth: number;
     mobility: number;
+    bakedDirect: boolean;
     radius: number;
     innerRadius: number;
     falloff: number;

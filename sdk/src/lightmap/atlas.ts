@@ -20,7 +20,7 @@ export interface BakeSurface {
     albedo?: readonly [number, number, number];
     /** Name used in bake messages. */
     label?: string;
-    /** Its draw adds lamps itself, so its patch holds only indirect light. */
+    /** Its draw adds lamps itself, so its patch holds indirect light and the direct light of static lights only. */
     realtimeDirect?: boolean;
     /** Drawn with both faces: a ray arriving at its back finds it lit, not black. */
     twoSided?: boolean;

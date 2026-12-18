@@ -1008,6 +1008,26 @@ static void testLightingMobile() {
     }
 }
 
+// A surface that draws a lightmap leaves out the lights whose direct light the bake holds (u_bakedLights), in the full composition and
+// the mobile one, on both languages; a surface without one has nothing of it.
+static void testBakedLightsLeftOut() {
+    std::printf("\n-- baked lights left out of lightmapped surfaces --\n");
+    const ParsedShader engineMesh = ShaderParser::parse(esengine::ShaderEmbeds::MESH);
+    for (const bool mobile : {false, true}) {
+        std::vector<std::string> base{"MESH_NORMALS", "LIT", "ES_RECEIVE_SHADOW", "ES_SURFACE_3D", "ES_LIGHT_DIRECT"};
+        if (mobile) base.push_back("ES_LIGHT_MOBILE");
+        std::vector<std::string> mapped = base;
+        mapped.push_back("MESH_LIGHTMAP");
+        const std::string glslOn = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", mapped, ShaderTargetLanguage::GLSL_ES300);
+        const size_t at = glslOn.find("bakedHere = u_bakedLights");
+        CHECK(at != std::string::npos, mobile ? "GLSL mobile reads the baked lights" : "GLSL reads the baked lights");
+        const std::string wOn = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", mapped, ShaderTargetLanguage::WGSL);
+        const std::string wOff = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", base, ShaderTargetLanguage::WGSL);
+        CHECK(wOn.find("bakedHere = lc.u_bakedLights") != std::string::npos, mobile ? "WGSL mobile reads them with a lightmap" : "WGSL reads them with a lightmap");
+        CHECK(wOff.find("bakedHere = lc.u_bakedLights") == std::string::npos, "WGSL without a lightmap does not");
+    }
+}
+
 // The indirect light of a flat surface (no ES_SURFACE_3D: a lit sprite, a tilemap, a 2D mesh) is the environment, read without the
 // probe run: only resident 3D geometry is given one, and D3D's compiler spent about a second on the dynamically indexed run.
 static void testFlatIndirectLight() {
@@ -1289,6 +1309,7 @@ int main() {
     testNoMarkerLeftWithoutHook();
     testLightingDirect();
     testLightingMobile();
+    testBakedLightsLeftOut();
     testFlatIndirectLight();
     testParamsTheEngineDeclares();
     testFeaturesRead();

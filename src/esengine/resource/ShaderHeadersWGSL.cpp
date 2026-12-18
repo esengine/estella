@@ -104,6 +104,7 @@ struct LightConstants {
     u_waterSun : vec4f,
     u_shadowProjection : array<vec4f, 16>,
     u_waterPatternPhase : vec4f,
+    u_bakedLights : vec4u,
 };
 @group(0) @binding(2) var<uniform> lc : LightConstants;
 )";
@@ -1075,8 +1076,12 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
 #endif
     var gloss = vec3f(0.0);
     var coatGloss = vec3f(0.0);
+    var bakedHere = 0u;
+#ifdef MESH_LIGHTMAP
+    if (g_lightmap.z > 0.5) { bakedHere = lc.u_bakedLights.x; }
+#endif
     let sunSlot = i32(lc.u_shadowParams.z) - 1;
-    if (sunSlot >= 0) {
+    if (sunSlot >= 0 && (bakedHere & (1u << u32(sunSlot))) == 0u) {
         let sun = lc.u_lights[sunSlot];
         let L = normalize(-vec3f(sun.posDir.xy, sun.posDir.w));
         let ndotl = max(dot(N, L), 0.0);
@@ -1109,7 +1114,7 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
     let lightCount = i32(lc.u_ambient.a);
     for (var i = 0; i < 16; i++) {
         if (i >= lightCount) { break; }
-        if (i == sunSlot) { continue; }
+        if (i == sunSlot || (bakedHere & (1u << u32(i))) != 0u) { continue; }
         let lamp = lc.u_lights[i];
         if (lamp.color.a <= 0.0) { continue; }
         var Lv : vec3f;
@@ -1161,6 +1166,12 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
         }
     }
 #endif
+    // A surface that draws a lightmap leaves out the lights whose direct light the bake holds: see the GLSL twin.
+    var bakedHere = vec4u(0u);
+#ifdef MESH_LIGHTMAP
+    if (g_lightmap.z > 0.5) { bakedHere = lc.u_bakedLights; }
+#endif
+    reach3D = reach3D & ~bakedHere.x;
     // The sun through the water, once before the loop: see the GLSL twin.
 #ifdef ES_SURFACE_3D
     var waterSunAt = -1;
@@ -1198,7 +1209,7 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
         let tileNdc = tileClip.xy / max(tileClip.w, 1e-4);
         let tileCount = vec2i(i32(lc.tileInfo.y), i32(lc.tileInfo.z));
         let tile = clamp(vec2i(floor((tileNdc * 0.5 + 0.5) * vec2f(tileCount))), vec2i(0), tileCount - vec2i(1));
-        let mask = lc.tileMask[tile.y * tileCount.x + tile.x];
+        let mask = lc.tileMask[tile.y * tileCount.x + tile.x] & ~vec4u(bakedHere.yzw, 0u);
         // One loop over the lights the tile can hold: see the GLSL twin.
         for (var k = 0; k < tiledCount; k++) {
             var bits = mask.z;

@@ -84,7 +84,10 @@ export class BakeKernelExecutor implements BakeExecutor {
             return;
         }
         const out = job.out.subarray(0, scene.lumels.count * 3);
-        if (job.kind === 'direct') this.kernel.direct(this.lights, scene.lights.length, out);
+        if (job.kind === 'direct') {
+            if (job.lights) this.kernel.direct(packLights(job.lights), job.lights.length, out);
+            else this.kernel.direct(this.lights, scene.lights.length, out);
+        }
         else this.kernel.gather(job.atlas, scene.atlasSize, scene.samples, this.sky, out);
     }
 

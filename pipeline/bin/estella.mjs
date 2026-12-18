@@ -424,6 +424,8 @@ async function bakeScene(baker, meta, sceneFile, check) {
   const fingerprintSurfaces = [];
   // What the document states that a bake cannot honour, reported before it runs.
   const inputWarnings = [];
+  // The lights whose direct light the atlas keeps, which the scene is told of (Light.bakedDirect).
+  const keptLights = new Set();
   for (const entity of scene.entities ?? []) {
     const tf = bakeComponent(entity, 'Transform')?.data ?? {};
     const mesh = bakeComponent(entity, 'MeshRenderer');
@@ -478,8 +480,10 @@ async function bakeScene(baker, meta, sceneFile, check) {
       const p = bakeWorldVec(tf.position, BAKE_ZERO);
       const made = baker.bakeLightOf(light.data, [p.x, p.y, p.z],
                                      bakeWorldVec(tf.rotation, BAKE_IDENTITY_Q), linearColor);
-      if (made?.lamp) lights.push(made.lamp);
-      else if (made?.ambient) {
+      if (made?.lamp) {
+        lights.push(made.lamp);
+        if (baker.bakeKeepsDirect(made.lamp)) keptLights.add(entity.id);
+      } else if (made?.ambient) {
         ambient[0] += made.ambient[0];
         ambient[1] += made.ambient[1];
         ambient[2] += made.ambient[2];
@@ -579,6 +583,14 @@ async function bakeScene(baker, meta, sceneFile, check) {
                    scaleOffset: { x: rect[0], y: rect[1], z: rect[2], w: rect[3] } };
     if (at >= 0) entity.components[at] = { type: 'MeshLightmap', data };
     else entity.components.push({ type: 'MeshLightmap', data });
+  }
+  // What the atlas holds of each light, so the frame leaves that light out of surfaces drawing it - and only that: a light
+  // set Static since the last bake keeps lighting them until the next.
+  for (const entity of scene.entities ?? []) {
+    const light = entity.components.find((c) => c.type === 'Light');
+    if (!light) continue;
+    const { bakedDirect: _, ...rest } = light.data ?? {};
+    light.data = keptLights.has(entity.id) ? { ...rest, bakedDirect: true } : rest;
   }
   for (const entity of scene.entities ?? []) {
     const at = entity.components.findIndex((c) => c.type === 'BakedLighting');

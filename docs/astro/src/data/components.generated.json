@@ -4919,6 +4919,13 @@
           ]
         },
         {
+          "key": "bakedDirect",
+          "type": "boolean",
+          "default": "false",
+          "doc": "Set by the lightmap bake: this light's direct light is in the lightmap, so surfaces that draw it do not add it again. Rebake after changing the light.",
+          "readonly": true
+        },
+        {
           "key": "radius",
           "type": "number",
           "default": "200",

@@ -5,7 +5,7 @@ export { bakeLightmap, bakeLightmapSteps, bakeRunner, jobLength, LIGHTMAP_RANGE,
          type BakeOptions, type BakeResult, type BakeScene, type BakeJob, type BakeStep } from './bake';
 export { skyRadiance, type SkySpec } from './sky';
 export type { BakeSurface } from './atlas';
-export type { BakeLight } from './solve';
+export { bakeKeepsDirect, type BakeLight } from './solve';
 export { solveProbes, solveProbesAt, planProbes, gatherBricks, stitchBricks, probeAt, BRICK_CELLS, BRICK_PROBES, type ProbeGrid,
          type ProbeLayout } from './probes';
 export { encodeProbeFile, decodeProbeFile, isBinaryProbeFile, PROBE_FILE_VERSION, PROBE_FILE_SPARSE_VERSION, PROBES_PER_BRICK,

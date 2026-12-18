@@ -60,11 +60,13 @@ public:
 
     /// Appends a point/directional light. Silently drops past MAX_LIGHTS (the fixed shader loop
     /// bound); callers keep the most significant lights first if they exceed the cap.
-    void addLight(const GpuLight& light) {
+    /// @p baked: a lightmap holds its direct light (Light::bakedDirect), so surfaces that draw one leave it out.
+    void addLight(const GpuLight& light, bool baked = false) {
         if (count_ >= MAX_LIGHTS) return;
         if (data_.shadowParams.z == 0.0f && light.posDir.z > 0.5f && light.posDir.z < 1.5f && light.color.a > 0.0f) {
             data_.shadowParams.z = static_cast<f32>(count_ + 1);
         }
+        if (baked) data_.bakedLights.x |= 1u << count_;
         data_.lights[count_++] = light;
         data_.ambient.w = static_cast<f32>(count_);
         dirty_ = true;
@@ -72,8 +74,9 @@ public:
 
     /// Appends a positional light past the loop's sixteen and marks the tiles its sphere reaches through @p viewProjection.
     /// Returns false past MAX_TILED_LIGHTS.
-    bool addTiledLight(const GpuLight& light, const glm::mat4& viewProjection) {
+    bool addTiledLight(const GpuLight& light, const glm::mat4& viewProjection, bool baked = false) {
         if (tiledCount_ >= MAX_TILED_LIGHTS) return false;
+        if (baked) data_.bakedLights[1 + static_cast<i32>(tiledCount_ / 32)] |= 1u << (tiledCount_ % 32);
         data_.tiledLights[tiledCount_] = light;
         markTiledLight(tiledCount_, viewProjection);
         ++tiledCount_;

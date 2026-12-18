@@ -10,7 +10,7 @@ import { Bvh, type TriangleSoup } from './bvh';
 import {
     layoutAtlas, rasterizeLumels, atlasDemand, SPARSE_LIGHTMAP_UV, type BakeSurface, type SurfacePatch,
 } from './atlas';
-import { solveDirect, solveGather, type BakeLight, type HitLookup } from './solve';
+import { bakeKeepsDirect, solveDirect, solveGather, type BakeLight, type HitLookup } from './solve';
 import { skyRadiance, type SkySpec } from './sky';
 import type { LumelField } from './atlas';
 import { planProbes, gatherBricks, stitchBricks, solveProbesAt, type ProbeGrid } from './probes';
@@ -286,7 +286,8 @@ export interface BakeScene {
 /** One pass over every lumel or a list of probes. Each item writes only its own
  *  entries of `out`, so any split of the range gives the same result. */
 export type BakeJob =
-    | { kind: 'direct'; out: Float32Array }
+    /** `lights`, where given, instead of the scene's: the static lights alone, whose direct light lit surfaces keep. */
+    | { kind: 'direct'; out: Float32Array; lights?: readonly BakeLight[] }
     | { kind: 'gather'; atlas: Float32Array; out: Float32Array }
     /** Probes at `positions` gather `atlas` into 27 coefficients each; with sky
      *  occlusion the sky is not gathered and nine visibility coefficients go to `skyVisibility`. */
@@ -308,7 +309,7 @@ export function bakeRunner(scene: BakeScene): (job: BakeJob, from: number, to: n
     const bvh = new Bvh(scene.tris);
     const sky = typeof scene.sky === 'function' ? scene.sky : skyRadiance(scene.sky);
     return (job, from, to) => {
-        if (job.kind === 'direct') solveDirect(scene.lumels, bvh, scene.lookup, scene.lights, job.out, from, to);
+        if (job.kind === 'direct') solveDirect(scene.lumels, bvh, scene.lookup, job.lights ?? scene.lights, job.out, from, to);
         else if (job.kind === 'gather') {
             solveGather(scene.lumels, bvh, scene.lookup, job.atlas, scene.atlasSize, scene.samples, sky, job.out, from, to);
         } else {
@@ -337,6 +338,17 @@ export function* bakeLightmapSteps(surfaces: readonly BakeSurface[], lights: rea
 
     const direct = new Float32Array(lumels.count * 3);
     yield { scene, job: { kind: 'direct', out: direct } };
+    // A lit surface's draw adds the lamps itself, except the static ones: their direct light is what its patch keeps
+    // (the frame leaves a light with Light.bakedDirect out of a surface that draws a lightmap).
+    const staticLights = lights.filter(bakeKeepsDirect);
+    let staticDirect: Float32Array | null = null;
+    if (staticLights.length > 0 && surfaces.some((s) => s.realtimeDirect === true)) {
+        if (staticLights.length === lights.length) staticDirect = direct;
+        else {
+            staticDirect = new Float32Array(lumels.count * 3);
+            yield { scene, job: { kind: 'direct', out: staticDirect, lights: staticLights } };
+        }
+    }
 
     // Pass n gathers what texels gave off after pass n-1. With no bounce the
     // single pass is the sky alone, still shadowed.
@@ -352,8 +364,8 @@ export function* bakeLightmapSteps(surfaces: readonly BakeSurface[], lights: rea
         yield { scene, job: { kind: 'gather', atlas: outgoing, out: indirect } };
     }
 
-    // `radiance` is what probes and captures read; `stored` omits direct light
-    // where the draw adds lamps itself.
+    // `radiance` is what probes and captures read; `stored` is what the atlas keeps: where the draw adds lamps itself, the
+    // direct light of the static lights alone.
     const radiance = new Float32Array(size * size * 3);
     const stored = new Float32Array(size * size * 3);
     const solved = new Uint8Array(size * size);
@@ -362,7 +374,7 @@ export function* bakeLightmapSteps(surfaces: readonly BakeSurface[], lights: rea
         const lampsLive = surfaces[lumels.surface[i]]?.realtimeDirect === true;
         for (let k = 0; k < 3; k++) {
             radiance[at + k] = direct[i * 3 + k] + indirect[i * 3 + k];
-            stored[at + k] = (lampsLive ? 0 : direct[i * 3 + k]) + indirect[i * 3 + k];
+            stored[at + k] = (lampsLive ? (staticDirect ? staticDirect[i * 3 + k] : 0) : direct[i * 3 + k]) + indirect[i * 3 + k];
         }
         solved[lumels.texel[i]] = 1;
     }

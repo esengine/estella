@@ -1235,6 +1235,7 @@ private:
         GpuLight gpu;
         bool castsMeshShadow;
         ShadowCaster caster;
+        bool baked;  ///< Light::bakedDirect: a lightmap holds its direct light.
     };
     std::vector<CollectedLight> light_scratch_;  // reused across frames; collectLights only
     struct LightOrder {

@@ -327,6 +327,17 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       },
       "tooltip": "With Follow Environment Sun: aim by this light's Transform, not by the panorama.",
     },
+    "bakedDirect": {
+      "shownWhen": {
+        "field": "type",
+        "values": [
+          0,
+          1,
+          3,
+        ],
+      },
+      "tooltip": "Set by the lightmap bake: this light's direct light is in the lightmap, so surfaces that draw it do not add it again. Rebake after changing the light.",
+    },
     "bakedTint": {
       "advanced": true,
       "shownWhen": {

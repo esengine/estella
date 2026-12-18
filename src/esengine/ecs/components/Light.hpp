@@ -88,6 +88,13 @@ struct Light {
                 tooltip="Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour, so a bake can hold its shadow on what does not move. Static: never changes, so a bake can hold its light and shadow on what does not move.")
     i32 mobility{0};
 
+    /** @brief Written by a lightmap bake: this light's direct light is in the scene's lightmap, so a surface that draws the
+     *         lightmap does not add it again. What the bake holds, not what @ref mobility asks for: a light set Static and
+     *         not yet baked still lights everything, and one baked Static keeps out of baked surfaces until the next bake. */
+    ES_PROPERTY(readonly, optional, shown_when=type:Point|Directional|Spot,
+                tooltip="Set by the lightmap bake: this light's direct light is in the lightmap, so surfaces that draw it do not add it again. Rebake after changing the light.")
+    bool bakedDirect{false};
+
     /** @brief Point/Spot falloff radius in world units (ignored by Directional/Ambient). */
     ES_PROPERTY(animatable, min=0, shown_when=type:Point|Spot,
                 tooltip="Falloff reach in world units (Point / Spot).")

@@ -181,6 +181,9 @@ struct LightConstants {
     glm::vec4 shadowProjection[MAX_SHADOW_TILES]{};
     // The render origin reduced modulo the far caustic noise period, in each of its two scales.
     glm::vec4 waterPatternPhase{};
+    /// Which lights a lightmap already holds the direct light of (Light::bakedDirect): x bit i = loop slot i; y, z, w = tiled
+    /// lights 0-31, 32-63, 64-95. A surface that draws a lightmap leaves these out; every other surface lights with them.
+    glm::uvec4 bakedLights{0u};
 };
 
 /**
@@ -228,7 +231,7 @@ static_assert(sizeof(LightConstants) == 16 + 96 * MAX_LIGHTS + 16
                                         + 16 + 16 * 9 + 16 + 16
                                         + 16 + 32 * MAX_REFLECTION_PROBES + 16
                                         + 96 * MAX_TILED_LIGHTS + 16 * TILE_COLUMNS * TILE_ROWS + 16 + 16 + 64 + 48
-                                        + 16 * MAX_SHADOW_TILES + 16,
+                                        + 16 * MAX_SHADOW_TILES + 16 + 16,
               "LightConstants must match the std140 GLSL block layout");
 
 }  // namespace esengine

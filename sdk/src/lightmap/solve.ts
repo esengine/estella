@@ -36,6 +36,14 @@ export interface BakeLight {
     mobility?: 'stationary' | 'static';
 }
 
+/**
+ * Whether a bake keeps this light's direct light in the patches of lit surfaces, which then leave it out of their draw: what
+ * a bake writes back as Light.bakedDirect, and the one rule the bake and every collector apply.
+ */
+export function bakeKeepsDirect(light: BakeLight): boolean {
+    return light.mobility === 'static';
+}
+
 /** How much of a point or spot light reaches `distance` away: the frame's distanceFalloff, so a bake and the frame agree. */
 export function lightFalloff(distance: number, light: BakeLight): number {
     const radius = light.radius ?? 0;
