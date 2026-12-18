@@ -821,11 +821,16 @@ registerEffect({
         },
         {
             name: 'fog_composite', factory: () => postProcessEffects.createHeightFog(), when: heightFogHasOpacity,
-            // Without fogEdgeRays an edge takes the nearest volume ray and the march is left out of the program (createHeightFog).
+            // Without fogEdgeRays an edge takes the nearest volume ray and the march is left out of the program (createHeightFog);
+            // without fogSkyEdges a pixel at a silhouette against the sky is fogged once, for the part that covers more of it.
             alternates: [
+                { key: 'fog_composite_flat_edgeless_one_layer', factory: () => postProcessEffects.createHeightFog(true, false, false),
+                  when: (u, level) => heightFogIsFlat(u) && !level.fogEdgeRays && !level.fogSkyEdges },
                 { key: 'fog_composite_flat_edgeless', factory: () => postProcessEffects.createHeightFog(true, false),
                   when: (u, level) => heightFogIsFlat(u) && !level.fogEdgeRays },
                 { key: 'fog_composite_flat', factory: () => postProcessEffects.createHeightFog(true), when: heightFogIsFlat },
+                { key: 'fog_composite_edgeless_one_layer', factory: () => postProcessEffects.createHeightFog(false, false, false),
+                  when: (_u, level) => !level.fogEdgeRays && !level.fogSkyEdges },
                 { key: 'fog_composite_edgeless', factory: () => postProcessEffects.createHeightFog(false, false), when: (_u, level) => !level.fogEdgeRays },
             ],
         },

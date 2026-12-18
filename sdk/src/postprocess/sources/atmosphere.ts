@@ -353,6 +353,35 @@ float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 span) {
     float depthStep = length(fogRaySpan(uv, previousDepth) - span);
     return max(2.0 * footprint + depthStep, 1e-5);
 }`;
+/** The height fog composite's layers at a silhouette against the sky: each fogged (fogSkyEdges on). */
+const FOG_TWO_LAYERS_GLSL = `    // fogLayer is called from one place, in a loop over the layers: D3D's compiler (ANGLE on Windows) inlines every call,
+    // and with its march written out three times the program took a minute or more to link, fogged nothing meanwhile and
+    // held every pass fused after it.
+    vec3 surface = layered ? geometry.rgb : src.rgb;
+    vec3 sky = vec3(0.0);
+    int layers = layered ? 2 : 1;
+    for (int i = 0; i < 2; ++i) {
+        if (i >= layers) break;
+        bool skyLayer = layered && i == 1;
+        if (layered && i == 0 && surfaceDepth >= 1.0) continue;
+        vec3 colour = skyLayer ? max(src.rgb - geometry.rgb, vec3(0.0)) : surface;
+        float coverage = skyLayer ? 1.0 - geometry.a : (layered ? geometry.a : 1.0);
+        float at = skyLayer ? 1.0 : (layered ? surfaceDepth : depth);
+        vec3 fogged = fogLayer(colour, coverage, at, skyLayer || (!layered && depth >= 1.0));
+        if (skyLayer) sky = fogged; else surface = fogged;
+    }
+`;
+/** One fogLayer for the pixel (fogSkyEdges off). */
+const FOG_ONE_LAYER_GLSL = `    // One layer (fogSkyEdges off): the part of the pixel that covers more of it takes the fog, the other is kept as it was.
+    bool skyLayer = layered ? geometry.a < 0.5 : depth >= 1.0;
+    vec3 behind = max(src.rgb - geometry.rgb, vec3(0.0));
+    vec3 colour = layered ? (skyLayer ? behind : geometry.rgb) : src.rgb;
+    float coverage = layered ? (skyLayer ? 1.0 - geometry.a : geometry.a) : 1.0;
+    float at = skyLayer ? 1.0 : (layered ? surfaceDepth : depth);
+    vec3 fogged = layered && !skyLayer && surfaceDepth >= 1.0 ? colour : fogLayer(colour, coverage, at, skyLayer);
+    vec3 surface = layered && skyLayer ? geometry.rgb : fogged;
+    vec3 sky = layered ? (skyLayer ? fogged : behind) : vec3(0.0);
+`;
 const volumeScatterGlsl = (flatOnly: boolean) => `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
 /// A pass that keeps its last frame (the volume pass, see createHeightFogVolume) walks a share of the steps and moves where in each step it
 /// samples from frame to frame; what it walked before fills the rest in. Everything else walks every step from the same place.
@@ -1725,14 +1754,16 @@ void main() {
      * The height fog's full-size pass. @p edgeRays: a pixel no half-size volume ray matches (an object's edge) walks the sun's light itself;
      * without, it takes the ray nearest its own depth and the march is not in the program at all. On a Mali-G51 the march, though only a few
      * pixels of each edge took it, held enough registers to spill for every pixel: the composite took 1.1 s of a 1.7 s frame with it and
-     * 0.2 s without (quality setting fogEdgeRays).
+     * 0.2 s without (quality setting fogEdgeRays). @p skyEdges: a pixel at a silhouette against the sky fogs its geometry and the sky behind
+     * it each; without, only the part that covers more of the pixel is fogged, and fogLayer is evaluated once (quality setting fogSkyEdges).
+     * Evaluated twice it held 64 registers and spilled on a Mali-G51 for every pixel; once, 52 and no spill.
      */
-    createHeightFog(flatOnly = false, edgeRays = true): ShaderHandle {
+    createHeightFog(flatOnly = false, edgeRays = true, skyEdges = true): ShaderHandle {
         const planetScattering = flatOnly ? '' : `if (spherical) {
         if (glowWeight > 0.0 || useVolume) planetShadow = planetFogShadow(entry, dir, sun, len);
         scattering = planetFogScattering(planetFogRay(entry, dir), planetShadow, volumeEnd, len);
     } else`;
-        const source = `#pragma shader "PP Height Fog${flatOnly ? ' Flat' : ''}${edgeRays ? '' : ' Edgeless'}"
+        const source = `#pragma shader "PP Height Fog${flatOnly ? ' Flat' : ''}${edgeRays ? '' : ' Edgeless'}${skyEdges ? '' : ' One Layer'}"
 #pragma version 300 es
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
@@ -2026,23 +2057,7 @@ void main() {
     float surfaceDepth;
     bool layered = skyFogLayers(v_texCoord, depth, geometry, surfaceDepth);
     if (!layered && skipSingleLayerFog(geometry)) { fragColor = geometry; return; }
-    // fogLayer is called from one place, in a loop over the layers: D3D's compiler (ANGLE on Windows) inlines every call,
-    // and with its march written out three times the program took a minute or more to link, fogged nothing meanwhile and
-    // held every pass fused after it.
-    vec3 surface = layered ? geometry.rgb : src.rgb;
-    vec3 sky = vec3(0.0);
-    int layers = layered ? 2 : 1;
-    for (int i = 0; i < 2; ++i) {
-        if (i >= layers) break;
-        bool skyLayer = layered && i == 1;
-        if (layered && i == 0 && surfaceDepth >= 1.0) continue;
-        vec3 colour = skyLayer ? max(src.rgb - geometry.rgb, vec3(0.0)) : surface;
-        float coverage = skyLayer ? 1.0 - geometry.a : (layered ? geometry.a : 1.0);
-        float at = skyLayer ? 1.0 : (layered ? surfaceDepth : depth);
-        vec3 fogged = fogLayer(colour, coverage, at, skyLayer || (!layered && depth >= 1.0));
-        if (skyLayer) sky = fogged; else surface = fogged;
-    }
-    fragColor = layered ? compositeSkyFog(surface, geometry.a, sky, src.a) : vec4(esFitHDRTarget(surface), src.a);
+${skyEdges ? FOG_TWO_LAYERS_GLSL : FOG_ONE_LAYER_GLSL}    fragColor = layered ? compositeSkyFog(surface, geometry.a, sky, src.a) : vec4(esFitHDRTarget(surface), src.a);
 }
 #pragma end
 

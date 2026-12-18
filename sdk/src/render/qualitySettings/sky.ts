@@ -59,6 +59,19 @@ export const SKY_SETTINGS = [
         },
     },
     {
+        key: 'fogSkyEdges',
+        type: 'boolean',
+        defaults: { low: false, medium: true, high: true },
+        group: 'sky',
+        preference: false,
+        requires: { postProcess: true },
+        label: { en: 'Fog at sky edges', zh: '天空边缘分层上雾' },
+        description: {
+            en: 'A pixel where an object\'s edge only partly covers the sky holds two things at different distances. On, height fog fogs each; off, only the one that covers more of the pixel, which can leave the edge a shade lighter or darker. Fogging both doubled the fog\'s per-pixel program, and on a small phone GPU that made every pixel of it slower.',
+            zh: '物体边缘只盖住部分天空的像素里，有两个远近不同的东西。开：高度雾分别给两者上雾；关：只给占比大的那个上雾，边缘可能略亮或略暗。两者都上雾会让雾的逐像素程序翻倍，小显卡手机上每个像素都因此变慢。',
+        },
+    },
+    {
         key: 'fogCloudSamples',
         type: 'number',
         defaults: { low: 2, medium: 3, high: 4 },

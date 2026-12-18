@@ -265,7 +265,8 @@ describe('the height fog at an edge the fog volume has no ray for', () => {
 
     it('is walked at high only: low and medium draw the composite without the march, flat or on a planet', () => {
         expect(LEVELS.map((l) => defaultQualityProfile(l).fogEdgeRays)).toEqual([false, false, true]);
-        expect(passAlternate(composite(), flat, defaultQualityProfile('low'))?.key).toBe('fog_composite_flat_edgeless');
+        expect(passAlternate(composite(), flat, defaultQualityProfile('low'))?.key).toBe('fog_composite_flat_edgeless_one_layer');
+        expect(passAlternate(composite(), round, defaultQualityProfile('low'))?.key).toBe('fog_composite_edgeless_one_layer');
         expect(passAlternate(composite(), round, defaultQualityProfile('medium'))?.key).toBe('fog_composite_edgeless');
         expect(passAlternate(composite(), flat, defaultQualityProfile('high'))?.key).toBe('fog_composite_flat');
         expect(passAlternate(composite(), round, defaultQualityProfile('high'))).toBeNull();
@@ -284,5 +285,18 @@ describe('the height fog at an edge the fog volume has no ray for', () => {
         expect(marching).toContain('volumeStepShare = 0.25;');
         expect(marching).toContain('float lj = length(fogRaySpan(uv, dj));');
         expect(marching).not.toContain('fallbackScore');
+    });
+
+    it('fogs a pixel at a silhouette against the sky once at low, and both of its parts above', () => {
+        expect(LEVELS.map((l) => defaultQualityProfile(l).fogSkyEdges)).toEqual([false, true, true]);
+        const fx = effectSourcesOf<Record<string, (...a: unknown[]) => unknown>>('atmosphere');
+        const one = compiled(() => fx.createHeightFog!(true, false, false));
+        expect(one).toContain('#pragma shader "PP Height Fog Flat Edgeless One Layer"');
+        expect(one.match(/fogLayer\(colour/g)).toHaveLength(1);
+        expect(one).not.toContain('for (int i = 0; i < 2; ++i)');
+        const two = compiled(() => fx.createHeightFog!(true, false));
+        expect(two).toContain('for (int i = 0; i < 2; ++i)');
+        expect(two).toContain('compositeSkyFog(surface, geometry.a, sky, src.a)');
+        expect(one).toContain('compositeSkyFog(surface, geometry.a, sky, src.a)');
     });
 });
