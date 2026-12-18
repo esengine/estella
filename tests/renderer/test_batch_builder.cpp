@@ -467,6 +467,73 @@ void main() {
     materials.clear();
 }
 
+TEST_CASE("a material whose detail size or wetness is zero draws with a program that leaves that part out") {
+    struct Capture : MockGfxDevice {
+        std::string fragment;
+        bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* binds,
+                                  u32 count, std::string* log, GfxShaderStage* stage) override {
+            fragment = source.fragmentSrc;
+            return MockGfxDevice::backendCreateProgram(id, source, binds, count, log, stage);
+        }
+    } device;
+    resource::ResourceManager resources;
+    resources.init(device);
+    MaterialStore materials;
+    materials.setDevice(&device);
+    materials.setResourceManager(&resources);
+    constexpr const char* source = R"(#pragma shader "Layers"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma param u_detailSize float default(0)
+#pragma param u_wetness float default(0)
+#pragma fragment
+out vec4 fragColor;
+void main() {
+    vec3 c = vec3(0.5);
+#ifndef ES_NO_DETAIL
+    if (u_detailSize > 0.0) c *= 2.0;
+#endif
+#ifndef ES_NO_WETNESS
+    if (u_wetness > 0.0) c *= 0.5;
+#endif
+    fragColor = vec4(c, 1.0);
+}
+#pragma end
+)";
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(shader, source, "");
+    materials.registerLayout(shader, MaterialStore::layoutOf(resource::ShaderParser::parse(source)));
+    MaterialRecord record;
+    record.shaderRef = shader;
+    materials.define(1, record);
+    const auto program = [&] { return materials.meshProgram(1, resources, true); };
+    const auto defines = [&](const char* name) { return device.fragment.find(std::string("#define ") + name) != std::string::npos; };
+
+    const u32 bare = program();
+    REQUIRE(bare != 0);
+    CHECK(defines("ES_NO_DETAIL"));
+    CHECK(defines("ES_NO_WETNESS"));
+    const u64 bareFamily = materials.meshProgramFamily(*materials.find(1), false);
+    for (const char* name : {"u_detailSize", "u_wetness"}) {
+        const f32 on = 1.0f;
+        materials.setUniform(1, name, &on, 1);
+        const u32 layered = program();
+        REQUIRE(layered != 0);
+        CHECK(layered != bare);
+        CHECK(defines(name[2] == 'd' ? "ES_NO_WETNESS" : "ES_NO_DETAIL"));
+        CHECK_FALSE(defines(name[2] == 'd' ? "ES_NO_DETAIL" : "ES_NO_WETNESS"));
+        CHECK(materials.meshProgramFamily(*materials.find(1), false) != bareFamily);
+        const f32 off = 0.0f;
+        materials.setUniform(1, name, &off, 1);
+        CHECK(program() == bare);
+    }
+    // The G-buffer's surface pass draws what the colour pass shades, so it never asks for a program without a part.
+    device.fragment.clear();
+    materials.meshProgram(1, resources, true, false, false, false, false, false, false, false, /*surfaceOnly=*/true);
+    CHECK_FALSE(defines("ES_NO_DETAIL"));
+    materials.clear();
+}
+
 TEST_CASE("standard Model draws keep the general program ready for live material edits") {
     MockGfxDevice device;
     resource::ResourceManager resources;

@@ -176,6 +176,7 @@ struct MaterialUniformLayout {
         i32 transmission = -1, blendDistance = -1;          // params
         i32 coverage = -1, tip = -1, hairShadow = -1;       // params
         i32 nearFade = -1;
+        i32 detailSize = -1, wetness = -1;                  // params whose zero leaves a part of Model out (materialSwitches)
         i32 outline = -1;                                   // param
         i32 sceneDepthGate = -1;                            // param
         i32 surfaceDepth = -1;                              // param
@@ -222,6 +223,8 @@ struct MaterialUniformLayout {
         named.hairShadow = param(hairShadowParam);
         named.coverageIsCutoff = coverageParam == "u_alphaCutoff";
         named.nearFade = param("u_nearFade");
+        named.detailSize = param("u_detailSize");
+        named.wetness = param("u_wetness");
         named.modelExtensions = {param("u_ior"), param("u_clearcoat"), param("u_anisotropy"),
                                  param("u_translucency"), param("u_iridescence"), param("u_transmission")};
         named.modelSheenColor = param("u_sheenColor");
@@ -278,9 +281,9 @@ struct MaterialRecord {
     /// Whether the material's current parameters allow the standard Model program.
     mutable u64 standardModelRevision = 0;
     mutable bool standardModel = false;
-    /// Whether they cut nothing and fade nothing near the eye (MaterialStore::hasSolidCoverage).
-    mutable u64 solidRevision = 0;
-    mutable bool solid = false;
+    /// What its current parameters leave out of its programs (MaterialStore::materialSwitches), as of `switchesRevision`.
+    mutable u64 switchesRevision = 0;
+    mutable u32 switches = 0;
 };
 
 /// What the frame's lighting can ask of a lit mesh program. Each false leaves code out of a GLSL program (a variant of its
@@ -362,9 +365,11 @@ public:
                                              source.find("frag_depth") != std::string::npos;
             const bool readsUv1 = source.find("es_vertexUv1") != std::string::npos;
             const bool mentionsSolid = source.find("ES_SOLID") != std::string::npos;
+            const bool mentionsNoDetail = source.find("ES_NO_DETAIL") != std::string::npos;
+            const bool mentionsNoWetness = source.find("ES_NO_WETNESS") != std::string::npos;
             sources_[shader.id()] = { std::move(source), std::move(features), mentionsGbuffer, writesAlbedo,
                                      takesLight, mentionsOpaque, standardModel, writesFragmentDepth, optionalSceneDepth, readsUv1,
-                                     mentionsSolid };
+                                     mentionsSolid, mentionsNoDetail, mentionsNoWetness };
         }
     }
 
@@ -382,9 +387,13 @@ public:
     u64 meshProgramFamily(const MaterialRecord& material, bool surfaceOnly) const {
         const bool standard = !surfaceOnly && device_ && (material.standardModelRevision == material.revision
             ? material.standardModel : hasStandardModelInputs(material));
-        const bool solid = material.solidRevision == material.revision ? material.solid : hasSolidCoverage(material);
-        return (static_cast<u64>(material.shaderRef.id()) << 2) | (u64{solid} << 1) | u64{standard};
+        return (static_cast<u64>(material.shaderRef.id()) << 4) | (u64{materialSwitches(material)} << 1) | u64{standard};
     }
+    /// What a material's current parameters leave out of its programs, a bit each (MaterialSwitch): what it cuts and fades
+    /// (none: ES_SOLID), its detail layer (size zero: ES_NO_DETAIL), its wetness (zero: ES_NO_WETNESS). A part a parameter turns
+    /// off by a branch still holds registers on a small GPU, and on a Mali-G51 the Model program drew 9% faster without these two.
+    enum MaterialSwitch : u32 { SolidCoverage = 1, NoDetail = 2, NoWetness = 4 };
+    u32 materialSwitches(const MaterialRecord& material) const;
     /// Whether @p material cuts nothing (its shader's coverage param, if it has one, is zero) and fades nothing near the eye (u_nearFade
     /// zero, if it has one). Its opaque draws may then use a program without the discards (ES_SOLID): a discard keeps a tiled GPU from
     /// dropping the fragments a later opaque one covers (Mali's forward pixel kill), so every layer is shaded.
@@ -857,6 +866,8 @@ private:
         bool readsUv1 = false;
         /// Whether its discards sit under `#ifndef ES_SOLID`: only then is a material that cuts nothing worth a program without them.
         bool mentionsSolid = false;
+        bool mentionsNoDetail = false;
+        bool mentionsNoWetness = false;
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;

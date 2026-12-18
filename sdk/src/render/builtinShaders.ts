@@ -679,8 +679,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Before any branch: a derivative needs every fragment of its quad.
     highp vec3 dndx = dFdx(v_worldNormal);
     highp vec3 dndy = dFdy(v_worldNormal);
+#ifndef ES_NO_DETAIL // <detail/>
     highp vec3 dpdx = dFdx(v_worldXYZ); // <detail/>
     highp vec3 dpdy = dFdy(v_worldXYZ); // <detail/>
+#endif // <detail/>
 #endif
     highp vec2 uv = v_texCoord * u_uvTiling;
     if (u_uvRotation != 0.0) {
@@ -693,6 +695,8 @@ ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     // The repeating detail: read from the three sides of the world, weighed by which way the surface faces.
     highp vec3 detailTilt = vec3(0.0);
+    // ES_NO_DETAIL: a material whose detail size is zero leaves the layer out of its program, derivatives and all.
+#ifndef ES_NO_DETAIL
     if (u_detailSize > 0.0) {
         highp vec3 localAt = v_worldXYZ / u_detailSize;
         highp vec3 worldAt = (v_worldXYZ + u_renderOrigin.xyz) / u_detailSize;
@@ -714,6 +718,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         highp float det = dot(dpdx, r1);
         detailTilt = sign(det) * (dFdx(grain) * r1 + dFdy(grain) * r2) * (u_detailBump * u_detailSize * 0.03 / max(abs(det), 1e-9));
     }
+#endif
 #endif
 // </detail>
     // A cutout is glTF's MASK (cutoutCoverage): cut at the cutoff, sharpened to a pixel so alpha-to-coverage feathers the edge.
@@ -762,6 +767,8 @@ ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     // Wet ground: where the map says damp the surface is darker (water in the pores takes the light a dry one scatters) and smoother;
     // where it says water stands it is flat and nearly a mirror. Before the specular anti-aliasing, which works on the roughness left.
+    // ES_NO_WETNESS: a material whose wetness is zero leaves this out of its program.
+#ifndef ES_NO_WETNESS
     if (u_wetness > 0.0 && u_wetSize.x > 0.0 && u_wetSize.y > 0.0) {
         highp vec2 corner = u_modelWetFrame.z > 0.5 ? u_modelWetFrame.xy : u_wetOrigin - u_renderOrigin.xz;
         highp vec2 wuv = (P.xz - corner) / u_wetSize;
@@ -775,6 +782,7 @@ ${SCENE_LOG_DEPTH_GLSL}
             N = normalize(mix(N, Ng, puddle));
         }
     }
+#endif
     roughness = specularAA(dndx, dndy, roughness);
 #endif
     SurfaceExt ext = surfaceExtNone(N);

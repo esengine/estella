@@ -173,14 +173,24 @@ bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const
     return true;
 }
 
+u32 MaterialStore::materialSwitches(const MaterialRecord& material) const {
+    if (material.switchesRevision == material.revision) return material.switches;
+    material.switchesRevision = material.revision;
+    u32 out = 0;
+    if (const auto* layout = layoutFor(material.shaderRef)) {
+        const auto zero = [&](i32 param) { return param >= 0 && paramValue(material, *layout, param) <= 0.0f; };
+        if ((layout->named.coverage < 0 || zero(layout->named.coverage)) && (layout->named.nearFade < 0 || zero(layout->named.nearFade))) {
+            out |= SolidCoverage;
+        }
+        if (zero(layout->named.detailSize)) out |= NoDetail;
+        if (zero(layout->named.wetness)) out |= NoWetness;
+    }
+    material.switches = out;
+    return out;
+}
+
 bool MaterialStore::hasSolidCoverage(const MaterialRecord& material) const {
-    if (material.solidRevision == material.revision) return material.solid;
-    material.solidRevision = material.revision;
-    const auto* layout = layoutFor(material.shaderRef);
-    material.solid = layout != nullptr
-        && (layout->named.coverage < 0 || paramValue(material, *layout, layout->named.coverage) <= 0.0f)
-        && (layout->named.nearFade < 0 || paramValue(material, *layout, layout->named.nearFade) <= 0.0f);
-    return material.solid;
+    return (materialSwitches(material) & SolidCoverage) != 0;
 }
 
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
@@ -230,6 +240,15 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     // An opaque draw of a material that cuts and fades nothing: its program has no discard (hasSolidCoverage).
     constexpr u64 solidBit = 1ull << 56;
     if (opaque && !surfaceOnly && src != sources_.end() && src->second.mentionsSolid && hasSolidCoverage(*rec)) shape |= solidBit;
+    // A part of the surface its parameters turn off, out of the program (materialSwitches). Not for the G-buffer's surface pass,
+    // which draws what the colour pass shades.
+    constexpr u64 noDetailBit = 1ull << 57;
+    constexpr u64 noWetnessBit = 1ull << 58;
+    if (!surfaceOnly && src != sources_.end()) {
+        const u32 switches = materialSwitches(*rec);
+        if (src->second.mentionsNoDetail && (switches & NoDetail)) shape |= noDetailBit;
+        if (src->second.mentionsNoWetness && (switches & NoWetness)) shape |= noWetnessBit;
+    }
     // Both lighting headers have the small-GPU composition.
     if (!surfaceOnly && direct && lighting_mobile_ && src != sources_.end() && src->second.takesLight) shape |= mobileBit;
     if (!surfaceOnly && src != sources_.end() && src->second.takesLight
@@ -281,6 +300,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (programShape & noDistanceFogBit) features.push_back("ES_NO_DISTANCE_FOG");
         if (programShape & mobileBit) features.push_back("ES_LIGHT_MOBILE");
         if (programShape & solidBit) features.push_back("ES_SOLID");
+        if (programShape & noDetailBit) features.push_back("ES_NO_DETAIL");
+        if (programShape & noWetnessBit) features.push_back("ES_NO_WETNESS");
         if (programShape & standardBit) features.push_back("ES_MODEL_STANDARD");
         const u32 program = variantForShader(shaderId, resources, programShape, std::move(features), "resident geometry", 0);
         if (gbuffer && program != 0) markGBufferProgram(program, albedo);
