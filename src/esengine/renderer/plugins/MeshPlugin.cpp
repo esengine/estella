@@ -569,11 +569,13 @@ u32 MeshPlugin::previewProgram(RenderFrameContext& ctx, u32 variant) {
     return program;
 }
 
-static MaterialStore::MeshShadows meshShadowsFor(const RenderFrameContext& ctx) {
-    if (ctx.shadow_texture_id || !ctx.frame || ctx.frame->meshShadowsRequested()) {
-        return MaterialStore::MeshShadows::Potential;
-    }
-    return MaterialStore::MeshShadows::NoAtlas;
+static MaterialStore::MeshSceneLighting meshSceneLightingFor(const RenderFrameContext& ctx) {
+    MaterialStore::MeshSceneLighting lighting;
+    if (!ctx.frame) return lighting;
+    lighting.shadowAtlas = ctx.shadow_texture_id || ctx.frame->meshShadowsRequested();
+    lighting.waterSun = ctx.frame->waterSunPossible();
+    lighting.positionalLights = ctx.frame->positionalLightsPossible();
+    return lighting;
 }
 
 RenderPrewarmResult MeshPlugin::prewarmFacts(RenderFrameContext& ctx,
@@ -587,13 +589,15 @@ RenderPrewarmResult MeshPlugin::prewarmFacts(RenderFrameContext& ctx,
         // map still needs its own depth variant.
         u32 materialProgram = 0;
         if (facts[i].materialId != 0 && ctx.materials) {
+            MaterialStore::MeshSceneLighting lighting = meshSceneLightingFor(ctx);
+            lighting.shadowAtlas |= shadowPasses;
             ++out.materialAsks;
             out.addMaterialKey(RenderPrewarmResult::materialKey(
                 facts[i].materialId, facts[i].hasNormals, facts[i].skinned, envMapped,
                 facts[i].lightmapped, facts[i].tangents));
             materialProgram = ctx.materials->meshProgram(facts[i].materialId, ctx.resources, facts[i].hasNormals,
                 facts[i].skinned, envMapped, facts[i].lightmapped, false, facts[i].tangents, false, facts[i].opaque,
-                false, true, false, shadowPasses ? MaterialStore::MeshShadows::Potential : meshShadowsFor(ctx), facts[i].uv1);
+                false, true, false, lighting, facts[i].uv1);
         }
         const auto readyStock = [&](bool shadowDepth) {
             const u32 variant = meshVariantFrom(facts[i], envMapped, shadowDepth, ctx.lighting_direct);
@@ -1701,7 +1705,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             ++materialProgramLookups;
             selected = {family, shape, ctx.materials->meshProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
                 envMapped, mesh.hasLightmapUV, false, mesh.hasTangents, false, opaque, surfaceOnly, true, false,
-                meshShadowsFor(ctx), mesh.hasUv1)};
+                meshSceneLightingFor(ctx), mesh.hasUv1)};
         }
         return selected.program;
     };

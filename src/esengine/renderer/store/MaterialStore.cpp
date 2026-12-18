@@ -176,7 +176,7 @@ bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
                                bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool surfaceOnly,
-                               bool build, bool outlinePass, MeshShadows shadows, bool uv1) const {
+                               bool build, bool outlinePass, MeshSceneLighting lighting, bool uv1) const {
     const MaterialRecord* rec = find(materialId);
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u32 shaderId = rec->shaderRef.id();
@@ -213,12 +213,20 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     constexpr u64 uv1Bit = 1ull << 46;
     if (uv1 && !lightmapped && src != sources_.end() && src->second.readsUv1) shape |= uv1Bit;
     constexpr u64 noAtlasBit = 1ull << 51;
-    // The full program already handles an empty atlas. Keep using it once compiled,
-    // so switching off the last shadow caster never starts a second link.
-    if (shadows == MeshShadows::NoAtlas && !surfaceOnly && src != sources_.end() && src->second.takesLight
+    constexpr u64 noWaterSunBit = 1ull << 52;
+    constexpr u64 directionalOnlyBit = 1ull << 53;
+    if (!surfaceOnly && src != sources_.end() && src->second.takesLight
         && resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300) {
-        const auto bucket = mesh_programs_.find(shaderId);
-        if (bucket == mesh_programs_.end() || !bucket->second.contains(shape)) shape |= noAtlasBit;
+        // Chosen by this frame's lights, every frame: both programs stay made once made, so a light that comes and goes
+        // links each once. (Only GLSL's lighting header has these switches.)
+        if (!lighting.waterSun) shape |= noWaterSunBit;
+        if (!lighting.positionalLights) shape |= directionalOnlyBit;
+        // The full program already handles an empty atlas. Keep using it once compiled,
+        // so switching off the last shadow caster never starts a second link.
+        if (!lighting.shadowAtlas) {
+            const auto bucket = mesh_programs_.find(shaderId);
+            if (bucket == mesh_programs_.end() || !bucket->second.contains(shape)) shape |= noAtlasBit;
+        }
     }
     constexpr u64 standardBit = 1ull << 47;
     const auto programForShape = [&](u64 programShape, bool create) -> u32 {
@@ -250,6 +258,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (direct) features.push_back("ES_LIGHT_DIRECT");
         if (opaque) features.push_back("ES_OPAQUE");
         if (programShape & noAtlasBit) features.push_back("ES_NO_SHADOW_ATLAS");
+        if (programShape & noWaterSunBit) features.push_back("ES_NO_WATER_SUN");
+        if (programShape & directionalOnlyBit) features.push_back("ES_DIRECTIONAL_LIGHTS_ONLY");
         if (programShape & standardBit) features.push_back("ES_MODEL_STANDARD");
         const u32 program = variantForShader(shaderId, resources, programShape, std::move(features), "resident geometry", 0);
         if (gbuffer && program != 0) markGBufferProgram(program, albedo);

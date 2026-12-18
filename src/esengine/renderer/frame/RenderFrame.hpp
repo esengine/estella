@@ -520,6 +520,12 @@ public:
 
     /// Includes lights waiting to turn on. Before the first light collection prewarm the full receiver.
     bool meshShadowsRequested() const { return mesh_shadows_requested_; }
+    /// Whether a point or spot light, lit or waiting to be, is in the frame's lighting: without one a lit mesh's program
+    /// leaves those branches out. True until the first light collection.
+    bool positionalLightsPossible() const { return positional_lights_; }
+    /// Whether the underwater sun can reach this frame's draws: a field is held, or a queued bake may make one before the
+    /// scene is drawn (the bakes run first in the frame's graph, after the programs were chosen).
+    bool waterSunPossible() const { return water_sun_.target != 0 || !material_bakes_.empty(); }
 
     struct CasterCacheStats {
         u32 shadowHeldBuilds = 0;
@@ -1233,6 +1239,7 @@ private:
     };
     std::vector<LightOrder> light_order_scratch_;
     bool mesh_shadows_requested_ = true;
+    bool positional_lights_ = true;
     /// Every light that asked for a map this frame, in UBO slot order. Written by
     /// collectLights, read by buildShadowPlan; empty = nobody asked.
     std::vector<ShadowCaster> shadow_casters_;

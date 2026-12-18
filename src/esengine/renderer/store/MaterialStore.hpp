@@ -278,6 +278,14 @@ struct MaterialRecord {
     mutable bool standardModel = false;
 };
 
+/// What the frame's lighting can ask of a lit mesh program. Each false leaves code out of a GLSL program (a variant of its
+/// own): on a GPU with few registers, a branch no draw takes still holds registers for its values. The default is all of it.
+struct MeshSceneLighting {
+    bool shadowAtlas = true;       ///< false: ES_NO_SHADOW_ATLAS, unless the full program is already made.
+    bool waterSun = true;          ///< false: ES_NO_WATER_SUN, no underwater sun.
+    bool positionalLights = true;  ///< false: ES_DIRECTIONAL_LIGHTS_ONLY, no point or spot light.
+};
+
 /**
  * @brief Maps a material handle to its resolved record. Owned by RenderContext so it is
  *        reachable from both the SDK binding (push) and the render collect path (read).
@@ -352,7 +360,7 @@ public:
         }
     }
 
-    enum class MeshShadows : u8 { Potential, NoAtlas };
+    using MeshSceneLighting = esengine::MeshSceneLighting;
 
     /// The program drawing `materialId` on resident geometry of this shape, cached; 0 if it fails, so callers fall
     /// back. surfaceOnly: the G-buffer pass. build false: only if made.
@@ -360,7 +368,7 @@ public:
                     bool withNormals = false, bool skinned = false,
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
                     bool tangents = false, bool tipPass = false, bool opaque = false, bool surfaceOnly = false,
-                    bool build = true, bool outlinePass = false, MeshShadows shadows = MeshShadows::Potential,
+                    bool build = true, bool outlinePass = false, MeshSceneLighting lighting = {},
                     bool uv1 = false) const;
     /// Materials in the same family ask for the same program for a given vertex shape and pass.
     u64 meshProgramFamily(const MaterialRecord& material, bool surfaceOnly) const {

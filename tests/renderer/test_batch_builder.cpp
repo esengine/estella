@@ -254,8 +254,10 @@ void main() {
     record.shaderRef = shader;
     materials.define(1, record);
     const auto withoutAtlas = [&] {
+        MaterialStore::MeshSceneLighting lighting;
+        lighting.shadowAtlas = false;
         return materials.meshProgram(1, resources, true, false, false, false, false, false, false, false, false,
-                                     true, false, MaterialStore::MeshShadows::NoAtlas);
+                                     true, false, lighting);
     };
     const u32 light = withoutAtlas();
     REQUIRE(light != 0);
@@ -268,6 +270,67 @@ void main() {
     CHECK(device.fragment.find("#define ES_NO_SHADOW_ATLAS") == std::string::npos);
     CHECK(withoutAtlas() == full);
     CHECK(materials.builtVariantCount() == 2);
+}
+
+TEST_CASE("lit meshes leave out the underwater sun and the positional lights the frame does not have") {
+    struct Capture : MockGfxDevice {
+        std::string fragment;
+        bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* binds,
+                                  u32 count, std::string* log, GfxShaderStage* stage) override {
+            fragment = source.fragmentSrc;
+            return MockGfxDevice::backendCreateProgram(id, source, binds, count, log, stage);
+        }
+    } device;
+    resource::ResourceManager resources;
+    resources.init(device);
+    MaterialStore materials;
+    materials.setDevice(&device);
+    materials.setResourceManager(&resources);
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(shader, R"(#pragma shader "Lit ground"
+#pragma version 300 es
+#pragma domain Lit
+#pragma fragment
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(applyLightingPBR(vec3(1.0), vec3(0,1,0), vec3(0.0), vec3(0,1,0), 0.0, 0.5, 0.5, 1.0), 1.0);
+}
+#pragma end
+)", "");
+    MaterialRecord record;
+    record.shaderRef = shader;
+    materials.define(1, record);
+    const auto programFor = [&](bool waterSun, bool positionalLights) {
+        MaterialStore::MeshSceneLighting lighting;
+        lighting.waterSun = waterSun;
+        lighting.positionalLights = positionalLights;
+        return materials.meshProgram(1, resources, true, false, false, false, false, false, false, false, false,
+                                     true, false, lighting);
+    };
+    const auto defines = [&](const char* name) { return device.fragment.find(std::string("#define ") + name) != std::string::npos; };
+
+    const u32 sunOnly = programFor(false, false);
+    REQUIRE(sunOnly != 0);
+    CHECK(defines("ES_NO_WATER_SUN"));
+    CHECK(defines("ES_DIRECTIONAL_LIGHTS_ONLY"));
+    CHECK(programFor(false, false) == sunOnly);
+
+    // A point light comes in: its own program, without the directional-only switch, made once.
+    const u32 withLamp = programFor(false, true);
+    REQUIRE(withLamp != 0);
+    CHECK(withLamp != sunOnly);
+    CHECK(defines("ES_NO_WATER_SUN"));
+    CHECK_FALSE(defines("ES_DIRECTIONAL_LIGHTS_ONLY"));
+
+    // Water comes in: the full program. Each answer keeps its program, so the light going again links nothing new.
+    const u32 full = programFor(true, true);
+    REQUIRE(full != 0);
+    CHECK_FALSE(defines("ES_NO_WATER_SUN"));
+    CHECK_FALSE(defines("ES_DIRECTIONAL_LIGHTS_ONLY"));
+    CHECK(full == materials.meshProgram(1, resources, true));
+    CHECK(programFor(false, false) == sunOnly);
+    CHECK(programFor(false, true) == withLamp);
+    CHECK(materials.builtVariantCount() == 3);
 }
 
 TEST_CASE("standard Model draws keep the general program ready for live material edits") {

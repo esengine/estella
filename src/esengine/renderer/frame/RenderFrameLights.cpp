@@ -163,6 +163,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
     lights.clear();
     shadow_casters_.clear();
     mesh_shadows_requested_ = false;
+    positional_lights_ = false;
     cloud_sun_slot_ = -1;
     light_cap_.clear();
     environment_texture_id_ = 0;
@@ -189,6 +190,8 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
         const auto& light = view.get(entity);
         // A light fading in should not stall the frame to compile its receiver.
         mesh_shadows_requested_ |= light.meshShadows;
+        const auto lightType = static_cast<ecs::LightType>(light.type);
+        positional_lights_ |= lightType == ecs::LightType::Point || lightType == ecs::LightType::Spot;
         if (!light.enabled || light.intensity <= 0.0f || !std::isfinite(light.intensity)) continue;
         const auto type = static_cast<ecs::LightType>(light.type);
         if (type == ecs::LightType::Directional && light.followEnvironmentSun) sunFollowed = true;

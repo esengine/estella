@@ -1227,8 +1227,8 @@ const char* const kLitHeader =
     "    }\n"
     "#endif\n"
     // Water's effect on the sun is computed once before the light loop (ANGLE D3D11 compile time), and skipped above
-    // the wave reach.
-    "#ifdef ES_SURFACE_3D\n"
+    // the wave reach. ES_NO_WATER_SUN leaves it out where the frame has none: the lamp it holds stays live through the loop.
+    "#if defined(ES_SURFACE_3D) && !defined(ES_NO_WATER_SUN)\n"
     "    int waterSunAt = -1;\n"
     "    Light waterSunLamp;\n"
     "    if (u_waterRect.z > 0.0 && !(u_waterDepth.x - worldPos.y < -u_waterDepth.y)\n"
@@ -1262,7 +1262,7 @@ const char* const kLitHeader =
     "        if (own) {\n"
     "            if ((reach3D & (1u << uint(i))) == 0u) continue;\n"
     "            lamp = u_lights[i];\n"
-    "#ifdef ES_SURFACE_3D\n"
+    "#if defined(ES_SURFACE_3D) && !defined(ES_NO_WATER_SUN)\n"
     "            if (i == waterSunAt) {\n"
     "                lamp.posDir = waterSunLamp.posDir;\n"
     "                lamp.color = waterSunLamp.color;\n"
@@ -1358,6 +1358,8 @@ const char* const kLitHeader =
     "        highp vec2 target = pd.xy;\n"           // shadow-ray aim point (light position by default)
     "        bool castShadow = true;\n"
     "        highp float reached = 1.0;\n"
+    // ES_DIRECTIONAL_LIGHTS_ONLY: the frame has no point or spot light, and its branches would hold registers for nothing.
+    "#ifndef ES_DIRECTIONAL_LIGHTS_ONLY\n"
     "        if (pd.z < 0.5) {\n"
     "            highp vec3 toL = lightVector(pd, sh, worldPos);\n"
     "            highp float dist = lightDistance(toL);\n"
@@ -1365,6 +1367,9 @@ const char* const kLitHeader =
     "            L = towardLight(toL, N);\n"
     "            reached = atten;\n"
     "        } else if (pd.z < 1.5) {\n"
+    "#else\n"
+    "        {\n"
+    "#endif\n"
     "            atten = 1.0;\n"
     // pd.w is the aim's third component here; point/spot spend that slot on radius.
     "            L = normalize(-vec3(pd.xy, pd.w));\n"
@@ -1381,6 +1386,7 @@ const char* const kLitHeader =
     "            } else {\n"
     "                atten *= mix(1.0, horizonSun(ext.horizon, ext.horizonRest, L), ext.horizonStrength);\n"
     "            }\n"
+    "#ifndef ES_DIRECTIONAL_LIGHTS_ONLY\n"
     "        } else {\n"
     "            highp vec3 toL = lightVector(pd, sh, worldPos);\n"
     "            highp float dist = lightDistance(toL);\n"
@@ -1388,6 +1394,7 @@ const char* const kLitHeader =
     "            L = towardLight(toL, N);\n"
     "            atten *= spotCone(sp, sh, toL, dist);\n"
     "            reached = atten;\n"
+    "#endif\n"
     "        }\n"
     // Skip the shadow lookup where the light contributes nothing: facing away with no back-light layer, or out of
     // range or cone.
