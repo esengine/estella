@@ -200,3 +200,33 @@ describe('a compiled system, called by the SDK', () => {
         expect(ctx.commands()).toEqual([]);
     });
 });
+
+/**
+ * The event queue's capacity is in doubles (EsEventOut.cap), and the code writes up to it: a capacity larger than
+ * the buffer the arena reserved lets a system that sends many events write past it, into the engine's heap.
+ */
+describe('the event queue an arena lays out', () => {
+    it('declares no more room than it reserved', () => {
+        const bytes = new Uint8Array(1 << 18);
+        const blocks: { at: number; size: number }[] = [];
+        let next = 64;
+        const heap: WasmHeap = {
+            _malloc: (size: number) => { const at = next; next += (size + 15) & ~15; blocks.push({ at, size }); return at; },
+            _free: () => {},
+            HEAPU8: bytes,
+        };
+        const ctx = new AotContext(new WasmPoolMemory(heap));
+        // Rows growing call by call: a block is kept while it fits, so some call lays out in one nearly full.
+        for (let rowWords = 0; rowWords <= 4096; rowWords += 32) {
+            const address = ctx.build(new Uint32Array(rowWords), rowWords, new Uint32Array([0]), new Uint32Array([0]), []);
+            const words = new Uint32Array(bytes.buffer);
+            const header = words[(address >> 2) + 5]!;
+            const buf = words[header >> 2]!;
+            const cap = words[(header >> 2) + 1]!;
+            const block = blocks.find((b) => buf >= b.at && buf < b.at + b.size);
+            expect(block, 'the event buffer is in a block the arena allocated').toBeDefined();
+            expect(cap).toBeGreaterThan(0);
+            expect(buf + cap * 8, `rows of ${rowWords} words`).toBeLessThanOrEqual(block!.at + block!.size);
+        }
+    });
+});

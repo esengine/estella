@@ -104,7 +104,8 @@ export class AotContext {
         w[evCountAt] = 0;
         const evBuf = (evAt + 1) & ~1;       // an f64 record starts 8-aligned
         w[evHeader] = base + evBuf * 4;
-        w[evHeader + 1] = this.eventCap * 2;
+        // In doubles, as EsEventOut.cap is: the code writes up to it, so it is the room reserved above and no more.
+        w[evHeader + 1] = this.eventCap;
         w[evHeader + 2] = base + evCountAt * 4;
 
         w[0] = base + queryTable * 4;
