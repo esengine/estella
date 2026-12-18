@@ -9,6 +9,7 @@
  */
 import type { BaseMesh } from './makehumanData';
 import { mulberry32 } from '../../../sdk/src/math/hash';
+import { cross } from '../../../sdk/src/math/tuple3';
 
 type Vec3 = readonly [number, number, number];
 /** Colours as a picture stores them (sRGB), 0..1. */
@@ -232,9 +233,9 @@ function ringFrame(axis: Vec3 | undefined): [Vec3, Vec3, Vec3] {
     const len = axis ? Math.hypot(axis[0], axis[1], axis[2]) : 0;
     const n: Vec3 = len > 1e-9 ? [axis![0] / len, axis![1] / len, axis![2] / len] : [0, 1, 0];
     const ref: Vec3 = Math.abs(n[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
-    const c: Vec3 = [n[1] * ref[2] - n[2] * ref[1], n[2] * ref[0] - n[0] * ref[2], n[0] * ref[1] - n[1] * ref[0]];
+    const c = cross(n, ref);
     const cl = Math.hypot(c[0], c[1], c[2]);
     const u: Vec3 = [c[0] / cl, c[1] / cl, c[2] / cl];
-    const v: Vec3 = [u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0]];
+    const v = cross(u, n);
     return [n, u, v];
 }

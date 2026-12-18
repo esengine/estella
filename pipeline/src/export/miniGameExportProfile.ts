@@ -306,6 +306,7 @@ export const openpaasExportProfile: MiniGameExportProfile = {
     sideModuleBuildTargets: {},
     // Official web2sp emits JS + JSON; no include-suffix config is documented.
     nativeSuffixes: new Set(['.js', '.json']),
+    // No published upload whitelist, so staged names are kept; PinK takes the directory, and upload acceptance is unverified.
     packerSuffixes: null,
     // The documented instantiateFromFile path names .wasm, not .wasm.br.
     wasmBrotli: false,
