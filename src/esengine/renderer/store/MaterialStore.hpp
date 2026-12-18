@@ -175,6 +175,7 @@ struct MaterialUniformLayout {
         i32 sceneColor = -1, sceneDepth = -1, screenColor = -1;
         i32 transmission = -1, blendDistance = -1;          // params
         i32 coverage = -1, tip = -1, hairShadow = -1;       // params
+        i32 nearFade = -1;
         i32 outline = -1;                                   // param
         i32 sceneDepthGate = -1;                            // param
         i32 surfaceDepth = -1;                              // param
@@ -220,6 +221,7 @@ struct MaterialUniformLayout {
         named.surfaceDepth = param("u_surfaceDepth");
         named.hairShadow = param(hairShadowParam);
         named.coverageIsCutoff = coverageParam == "u_alphaCutoff";
+        named.nearFade = param("u_nearFade");
         named.modelExtensions = {param("u_ior"), param("u_clearcoat"), param("u_anisotropy"),
                                  param("u_translucency"), param("u_iridescence"), param("u_transmission")};
         named.modelSheenColor = param("u_sheenColor");
@@ -276,6 +278,9 @@ struct MaterialRecord {
     /// Whether the material's current parameters allow the standard Model program.
     mutable u64 standardModelRevision = 0;
     mutable bool standardModel = false;
+    /// Whether they cut nothing and fade nothing near the eye (MaterialStore::hasSolidCoverage).
+    mutable u64 solidRevision = 0;
+    mutable bool solid = false;
 };
 
 /// What the frame's lighting can ask of a lit mesh program. Each false leaves code out of a GLSL program (a variant of its
@@ -356,8 +361,10 @@ public:
             const bool writesFragmentDepth = source.find("gl_FragDepth") != std::string::npos ||
                                              source.find("frag_depth") != std::string::npos;
             const bool readsUv1 = source.find("es_vertexUv1") != std::string::npos;
+            const bool mentionsSolid = source.find("ES_SOLID") != std::string::npos;
             sources_[shader.id()] = { std::move(source), std::move(features), mentionsGbuffer, writesAlbedo,
-                                     takesLight, mentionsOpaque, standardModel, writesFragmentDepth, optionalSceneDepth, readsUv1 };
+                                     takesLight, mentionsOpaque, standardModel, writesFragmentDepth, optionalSceneDepth, readsUv1,
+                                     mentionsSolid };
         }
     }
 
@@ -375,8 +382,13 @@ public:
     u64 meshProgramFamily(const MaterialRecord& material, bool surfaceOnly) const {
         const bool standard = !surfaceOnly && device_ && (material.standardModelRevision == material.revision
             ? material.standardModel : hasStandardModelInputs(material));
-        return (static_cast<u64>(material.shaderRef.id()) << 1) | u64{standard};
+        const bool solid = material.solidRevision == material.revision ? material.solid : hasSolidCoverage(material);
+        return (static_cast<u64>(material.shaderRef.id()) << 2) | (u64{solid} << 1) | u64{standard};
     }
+    /// Whether @p material cuts nothing (its shader's coverage param, if it has one, is zero) and fades nothing near the eye (u_nearFade
+    /// zero, if it has one). Its opaque draws may then use a program without the discards (ES_SOLID): a discard keeps a tiled GPU from
+    /// dropping the fragments a later opaque one covers (Mali's forward pixel kill), so every layer is shaded.
+    bool hasSolidCoverage(const MaterialRecord& material) const;
     u32 logarithmicDepthProgram(u32 program) const;
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }
@@ -843,6 +855,8 @@ private:
         /// Whether its vertex hook reads the second uv (es_vertexUv1): only then does geometry carrying one it reads no bake
         /// through (a skinned mesh's) want a program that declares it.
         bool readsUv1 = false;
+        /// Whether its discards sit under `#ifndef ES_SOLID`: only then is a material that cuts nothing worth a program without them.
+        bool mentionsSolid = false;
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;

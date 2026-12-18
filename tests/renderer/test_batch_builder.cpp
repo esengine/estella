@@ -396,6 +396,77 @@ void main() {
     CHECK_FALSE(defines("ES_LIGHT_MOBILE"));
 }
 
+TEST_CASE("an opaque draw of a material that cuts and fades nothing takes a program without its discards") {
+    struct Capture : MockGfxDevice {
+        std::string fragment;
+        bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* binds,
+                                  u32 count, std::string* log, GfxShaderStage* stage) override {
+            fragment = source.fragmentSrc;
+            return MockGfxDevice::backendCreateProgram(id, source, binds, count, log, stage);
+        }
+    } device;
+    resource::ResourceManager resources;
+    resources.init(device);
+    MaterialStore materials;
+    materials.setDevice(&device);
+    materials.setResourceManager(&resources);
+    constexpr const char* source = R"(#pragma shader "Cut"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma param u_alphaCutoff float default(0) range(0,1)
+#pragma coverage u_alphaCutoff
+#pragma param u_nearFade float default(0)
+#pragma fragment
+out vec4 fragColor;
+void main() {
+    float alpha = 1.0;
+#ifndef ES_SOLID
+    if (u_alphaCutoff > 0.0) discard;
+    if (u_nearFade > 0.0) discard;
+#endif
+#ifdef ES_OPAQUE
+    alpha = 1.0;
+#endif
+    fragColor = vec4(1.0, 1.0, 1.0, alpha);
+}
+#pragma end
+)";
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(shader, source, "");
+    materials.registerLayout(shader, MaterialStore::layoutOf(resource::ShaderParser::parse(source)));
+    MaterialRecord record;
+    record.shaderRef = shader;
+    materials.define(1, record);
+    const auto opaqueProgram = [&] {
+        return materials.meshProgram(1, resources, true, false, false, false, false, false, false, /*opaque=*/true);
+    };
+    const auto defines = [&](const char* name) { return device.fragment.find(std::string("#define ") + name) != std::string::npos; };
+
+    const u32 solid = opaqueProgram();
+    REQUIRE(solid != 0);
+    CHECK(defines("ES_SOLID"));
+    CHECK(defines("ES_OPAQUE"));
+    const u64 solidFamily = materials.meshProgramFamily(*materials.find(1), false);
+
+    // A cutoff, or a near fade, is a discard the program must keep, and a family of its own in the frame's cache.
+    for (const char* name : {"u_alphaCutoff", "u_nearFade"}) {
+        const f32 on = 0.5f;
+        materials.setUniform(1, name, &on, 1);
+        const u32 cutting = opaqueProgram();
+        REQUIRE(cutting != 0);
+        CHECK(cutting != solid);
+        CHECK_FALSE(defines("ES_SOLID"));
+        CHECK(materials.meshProgramFamily(*materials.find(1), false) != solidFamily);
+        const f32 off = 0.0f;
+        materials.setUniform(1, name, &off, 1);
+        CHECK(opaqueProgram() == solid);
+    }
+    // A blended draw keeps the general program: its discards are its edges.
+    materials.meshProgram(1, resources, true);
+    CHECK_FALSE(defines("ES_SOLID"));
+    materials.clear();
+}
+
 TEST_CASE("standard Model draws keep the general program ready for live material edits") {
     MockGfxDevice device;
     resource::ResourceManager resources;

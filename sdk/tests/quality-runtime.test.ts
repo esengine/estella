@@ -181,11 +181,14 @@ describe('quality runtime device selection', () => {
         } as unknown as App;
         installQuality(app, { mode: 'high' }, 4);
         expect(prepass).toHaveBeenLastCalledWith(true);
+        // Low asks for it too: a discard in a cut-out material keeps a phone GPU from dropping hidden fragments itself.
         controller!.setMode('low'); apply!();
-        expect(prepass).toHaveBeenLastCalledWith(false);
+        expect(prepass).toHaveBeenLastCalledWith(true);
         controller!.setMode('medium'); apply!();
         expect(prepass).toHaveBeenLastCalledWith(true);
         controller!.setMode('off'); apply!();
+        expect(prepass).toHaveBeenLastCalledWith(false);
+        installQuality(app, { mode: 'low', profiles: { low: { depthPrepass: false } } }, 4);
         expect(prepass).toHaveBeenLastCalledWith(false);
     });
     it('reads probe volumes per object at low, per pixel at medium and high, and per pixel with the quality system off', () => {

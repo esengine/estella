@@ -6,13 +6,13 @@ export const VIEW_DISTANCE_SETTINGS = [
     {
         key: 'depthPrepass',
         type: 'boolean',
-        defaults: { low: false, medium: true, high: true },
+        defaults: { low: true, medium: true, high: true },
         group: 'viewDistance',
         preference: false,
         label: { en: 'Depth pre-pass', zh: '深度预通道' },
         description: {
-            en: 'Draw the opaque scene twice, depth alone first, so each pixel is shaded once for the surface in front. It pays where surfaces overlap (a wood, a crowd of foliage) on a GPU that shades what it rasterises; on one that defers shading to the end of a tile it is geometry paid for twice.',
-            zh: '不透明场景画两遍，先只画深度，让每个像素只为最前面的表面着色一次。表面大量重叠（树林、成片植被）且 GPU 对光栅化出的像素立即着色时划算；对把着色推迟到分块末尾的 GPU，等于几何多付一遍。',
+            en: 'Draw the opaque scene twice, depth alone first, so each pixel is shaded once for the surface in front. It pays where surfaces overlap (a wood, a crowd of foliage, a room of pillars). A phone GPU that drops hidden fragments itself does so only for shaders without a discard, and a cut-out or near-faded material keeps one: on a Mali-G51 it made the candlelit Rose Abbey example 14% faster and cost a three-object scene nothing.',
+            zh: '不透明场景画两遍，先只画深度，让每个像素只为最前面的表面着色一次。表面大量重叠（树林、成片植被、满屋柱子）时划算。手机 GPU 自己丢弃被遮挡的像素，只对不含 discard 的着色器有效，而镂空或近处淡出的材质必须带 discard：在 Mali-G51 上，它让烛光的 Rose Abbey 示例快了 14%，三个物体的小场景则没有额外开销。',
         },
     },
     {

@@ -173,6 +173,16 @@ bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const
     return true;
 }
 
+bool MaterialStore::hasSolidCoverage(const MaterialRecord& material) const {
+    if (material.solidRevision == material.revision) return material.solid;
+    material.solidRevision = material.revision;
+    const auto* layout = layoutFor(material.shaderRef);
+    material.solid = layout != nullptr
+        && (layout->named.coverage < 0 || paramValue(material, *layout, layout->named.coverage) <= 0.0f)
+        && (layout->named.nearFade < 0 || paramValue(material, *layout, layout->named.nearFade) <= 0.0f);
+    return material.solid;
+}
+
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
                                bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool surfaceOnly,
@@ -217,6 +227,9 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     constexpr u64 directionalOnlyBit = 1ull << 53;
     constexpr u64 mobileBit = 1ull << 54;
     constexpr u64 noDistanceFogBit = 1ull << 55;
+    // An opaque draw of a material that cuts and fades nothing: its program has no discard (hasSolidCoverage).
+    constexpr u64 solidBit = 1ull << 56;
+    if (opaque && !surfaceOnly && src != sources_.end() && src->second.mentionsSolid && hasSolidCoverage(*rec)) shape |= solidBit;
     if (!surfaceOnly && src != sources_.end() && src->second.takesLight
         && resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300) {
         // Chosen by this frame's lights, every frame: both programs stay made once made, so a light that comes and goes
@@ -266,6 +279,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (programShape & directionalOnlyBit) features.push_back("ES_DIRECTIONAL_LIGHTS_ONLY");
         if (programShape & noDistanceFogBit) features.push_back("ES_NO_DISTANCE_FOG");
         if (programShape & mobileBit) features.push_back("ES_LIGHT_MOBILE");
+        if (programShape & solidBit) features.push_back("ES_SOLID");
         if (programShape & standardBit) features.push_back("ES_MODEL_STANDARD");
         const u32 program = variantForShader(shaderId, resources, programShape, std::move(features), "resident geometry", 0);
         if (gbuffer && program != 0) markGBufferProgram(program, albedo);

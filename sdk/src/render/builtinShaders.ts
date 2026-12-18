@@ -718,6 +718,9 @@ ${SCENE_LOG_DEPTH_GLSL}
 // </detail>
     // A cutout is glTF's MASK (cutoutCoverage): cut at the cutoff, sharpened to a pixel so alpha-to-coverage feathers the edge.
     float alpha = base.a;
+    // ES_SOLID: an opaque draw of a material with no cutoff and no near fade, compiled without these discards, so a tiled GPU may drop
+    // what a nearer opaque surface covers before shading it (MaterialStore::hasSolidCoverage).
+#ifndef ES_SOLID
     if (u_alphaCutoff > 0.0) {
         alpha = cutoutCoverage(base.a, u_alphaCutoff, fwidth(base.a));
         if (alpha <= 0.0) discard;
@@ -727,6 +730,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         highp float keep = smoothstep(u_nearFade * 0.4, u_nearFade, 1.0 / gl_FragCoord.w);
         if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= keep) discard;
     }
+#endif
 #ifdef MESH_NORMALS
     highp vec3 Ng = normalize(v_worldNormal);
     highp vec3 N = perturbNormal(Ng, v_worldXYZ, uv,
