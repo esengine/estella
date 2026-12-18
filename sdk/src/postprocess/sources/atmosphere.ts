@@ -1835,7 +1835,7 @@ ${FOG_DEPTH_TEXEL_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
 
-/// Keep taps on the same side of a silhouette unless both rays marched the entire fog volume.
+${edgeRays ? `/// Keep taps on the same side of a silhouette unless both rays marched the entire fog volume.
 bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visibility) {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 hsize = textureSize(u_texture, 0);
@@ -1845,18 +1845,13 @@ bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visib
     ivec2 base = ivec2(floor(hf));
     vec2 fr = hf - vec2(base);
     vec2 sum = vec2(0.0);
-    float wsum = 0.0;${edgeRays ? '' : `
-    vec2 nearest = vec2(1.0);
-    float nearestGap = -1.0;
-    vec2 closest = vec2(1.0);
-    float closestW = 0.0;`}
+    float wsum = 0.0;
     for (int j = 0; j < 4; ++j) {
         ivec2 o = ivec2(j & 1, j >> 1);
         ivec2 t = clamp(base + o, ivec2(0), hsize - ivec2(1));
         vec4 tap = texelFetch(u_texture, t, 0);
         if (tap.a == 0.0) continue;
-        float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);${edgeRays ? '' : `
-        if (w >= closestW) { closestW = w; closest = tap.rg; }`}
+        float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
         // The shadow visibility of a full-length ray is independent of what lies beyond the volume.
         if (!fullLength || tap.b >= 0.0) {
             if (sky != (tap.a < 0.0)) continue;
@@ -1868,9 +1863,7 @@ bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visib
                 // Rays that end before the fog starts hold no light for the surface behind them.
                 if (lj <= u_startDistance) continue;
                 if (depthReach == 0.0) depthReach = fogDepthReach(v_texCoord, 1.0 / vec2(hsize), depth, span);
-                float gap = abs(lj - len);${edgeRays ? '' : `
-                if (nearestGap < 0.0 || gap < nearestGap) { nearestGap = gap; nearest = tap.rg; }`}
-                w *= 1.0 - smoothstep(0.0, depthReach, gap);
+                w *= 1.0 - smoothstep(0.0, depthReach, abs(lj - len));
             }
         }
         sum += tap.rg * w;
@@ -1879,13 +1872,54 @@ bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visib
     if (wsum > 0.0) {
         visibility = sum / wsum;
         return true;
-    }${edgeRays ? `
+    }
     visibility = vec2(1.0);
-    return false;` : `
-    // An edge the volume has no ray for: the ray nearest its depth, or against the sky the nearest tap of any kind.
-    visibility = nearestGap >= 0.0 ? nearest : closest;
-    return true;`}
-}
+    return false;
+}` : `/// The same without the march (createHeightFog's edgeRays off), and built to fit a small GPU's registers (a Mali-G51: 60 bytes of spill
+/// before, 12 after): a tap's ray length comes from the axial depth the volume pass kept in its alpha rather than from the scene's depth
+/// buffer read and unprojected again; the depth tolerance is the pixel's footprint from the projection (the log depth's own step is a
+/// millionth of the distance); and an edge no tap matches keeps one fallback, the tap of nearest depth or against the sky of largest weight.
+bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visibility) {
+    ivec2 hsize = textureSize(u_texture, 0);
+    bool fullLength = len >= u_volumeRange;
+    vec2 texel = 1.0 / vec2(hsize);
+    float depthReach = max(2.0 * (u_camera.w > 0.5 ? len * length(texel * 2.0 / vec2(u_projection[0][0], u_projection[1][1]))
+                                                    : length(fogOrthoOffset(2.0 * texel))), 1e-5);
+    // The volume pass's alpha: sqrt of the axial depth on a perspective camera, of the ray length on an orthographic one.
+    float toLength = len / max(u_camera.w > 0.5 && !sky ? sceneViewDepth(v_texCoord, depth) : len, 1e-6);
+    vec2 hf = v_texCoord * vec2(hsize) - 0.5;
+    ivec2 base = ivec2(floor(hf));
+    vec2 fr = hf - vec2(base);
+    vec2 sum = vec2(0.0);
+    float wsum = 0.0;
+    vec2 fallback = vec2(1.0);
+    float fallbackScore = 3.0e38;
+    for (int j = 0; j < 4; ++j) {
+        ivec2 o = ivec2(j & 1, j >> 1);
+        ivec2 t = clamp(base + o, ivec2(0), hsize - ivec2(1));
+        vec4 tap = texelFetch(u_texture, t, 0);
+        if (tap.a == 0.0) continue;
+        float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
+        float score = 1.0e30 + (1.0 - w);
+        if (!fullLength || tap.b >= 0.0) {
+            if (sky != (tap.a < 0.0)) {
+                if (score < fallbackScore) { fallbackScore = score; fallback = tap.rg; }
+                continue;
+            }
+            if (!sky) {
+                float lj = tap.a * tap.a * toLength;
+                if (lj <= u_startDistance) continue;
+                score = abs(lj - len);
+                w *= 1.0 - smoothstep(0.0, depthReach, score);
+            }
+        }
+        if (score < fallbackScore) { fallbackScore = score; fallback = tap.rg; }
+        sum += tap.rg * w;
+        wsum += w;
+    }
+    visibility = wsum > 0.0 ? sum / wsum : fallback;
+    return true;
+}`}
 
 vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     if (depth <= rayStartDepth() || (sky && u_skyFog == 0.0)) return src;

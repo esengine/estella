@@ -275,11 +275,14 @@ describe('the height fog at an edge the fog volume has no ray for', () => {
         const fx = effectSourcesOf<Record<string, (...a: unknown[]) => unknown>>('atmosphere');
         const edgeless = compiled(() => fx.createHeightFog!(true, false));
         expect(edgeless).toContain('#pragma shader "PP Height Fog Flat Edgeless"');
-        expect(edgeless).toMatch(/visibility = nearestGap >= 0\.0 \? nearest : closest;\s*return true;/);
+        expect(edgeless).toMatch(/visibility = wsum > 0\.0 \? sum \/ wsum : fallback;\s*return true;/);
+        // A tap's ray length from the depth the volume pass kept, not from the scene's depth buffer read again.
+        expect(edgeless).toContain('float lj = tap.a * tap.a * toLength;');
         expect(edgeless).not.toContain('volumeStepShare = 0.25;');
         const marching = compiled(() => fx.createHeightFog!(true));
         expect(marching).toContain('#pragma shader "PP Height Fog Flat"');
         expect(marching).toContain('volumeStepShare = 0.25;');
-        expect(marching).not.toContain('nearestGap');
+        expect(marching).toContain('float lj = length(fogRaySpan(uv, dj));');
+        expect(marching).not.toContain('fallbackScore');
     });
 });
