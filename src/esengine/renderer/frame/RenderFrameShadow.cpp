@@ -227,6 +227,18 @@ void RenderFrame::setLightingDirect(bool on) {
     context_.materials().setLightingDirect(on);
 }
 
+void RenderFrame::setLightingMobile(bool on) {
+    context_.materials().setLightingMobile(on);
+}
+
+bool RenderFrame::distanceFogPossible() const {
+#ifdef ES_ENABLE_POSTPROCESS
+    return post_process_ && post_process_->sceneDistanceFog().range.z > 0.0f;
+#else
+    return false;
+#endif
+}
+
 void RenderFrame::setShadow2DSoftSamples(u32 samples) {
     shadow_2d_soft_samples_ = std::clamp(samples, 1u, 32u);
 }

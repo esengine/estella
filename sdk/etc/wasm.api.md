@@ -657,6 +657,7 @@ renderer_setDepthPrepass: ((on: boolean) => void) | undefined
 renderer_setEntityDrawOrder: ((registry: CppRegistry, entitiesPtr: number, count: number) => void) | undefined
 renderer_setImpostorAtlas: ((entity: number, texture: number, frames: number) => void) | undefined
 renderer_setLightingDirect: ((on: boolean) => void) | undefined
+renderer_setLightingMobile: ((on: boolean) => void) | undefined
 renderer_setLodDistanceScale: ((scale: number) => void) | undefined
 renderer_setLodPreview: ((view: number, entity: number, level: number) => void) | undefined
 renderer_setLodPreviewInWorld: ((registry: CppRegistry, view: number, entity: number, level: number) => void) | undefined

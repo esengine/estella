@@ -67,7 +67,9 @@ export function installQuality(app: App, config: QualityConfig, authoredMsaa: nu
         // With no quality policy a volume is read per pixel, as it always was.
         api?.renderer_setProbesPerPixel?.(!enabled || applied.probesPerPixel);
         setSkyStillWanted(enabled && applied.stillSky);
-        api?.renderer_setLightingDirect?.(enabled && applied.lighting === 'direct');
+        const smallGpu = enabled && applied.lighting === 'mobile';
+        api?.renderer_setLightingDirect?.((enabled && applied.lighting === 'direct') || smallGpu);
+        api?.renderer_setLightingMobile?.(smallGpu);
         api?.renderer_setPlanarReflectionQuality?.(enabled ? applied.planarReflectionScale : 0.5,
             enabled ? applied.planarReflectionMaxSize : 1024,
             enabled ? applied.planarReflectionUpdatesPerSecond : 0, enabled === true);

@@ -284,6 +284,7 @@ struct MeshSceneLighting {
     bool shadowAtlas = true;       ///< false: ES_NO_SHADOW_ATLAS, unless the full program is already made.
     bool waterSun = true;          ///< false: ES_NO_WATER_SUN, no underwater sun.
     bool positionalLights = true;  ///< false: ES_DIRECTIONAL_LIGHTS_ONLY, no point or spot light.
+    bool distanceFog = true;       ///< false: ES_NO_DISTANCE_FOG, the post chain folds no distance fog into the scene.
 };
 
 /**
@@ -380,6 +381,9 @@ public:
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }
     bool lightingDirect() const { return lighting_direct_; }
+    /// The quality setting lighting: mobile. With direct lighting, a GLSL lit program is compiled with ES_LIGHT_MOBILE.
+    void setLightingMobile(bool on) { lighting_mobile_ = on; }
+    bool lightingMobile() const { return lighting_mobile_; }
 
     /// Whether @p programId is a variant that writes the surface record's second output — set when
     /// it was compiled for a pass that has one AND the material's shader has something to write
@@ -842,6 +846,7 @@ private:
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;
+    bool lighting_mobile_ = false;
     /// Per source shader, then (handle, vertex source) → program (0 failed); handles survive device recovery.
     mutable std::unordered_map<u32, std::unordered_map<u64, resource::ShaderHandle>> mesh_programs_;
     mutable std::unordered_map<u32, std::unordered_map<u64, resource::ShaderHandle>> variant_sources_;

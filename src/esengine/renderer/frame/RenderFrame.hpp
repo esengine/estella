@@ -150,6 +150,8 @@ public:
     void setSkyEnvironmentExpected(bool expected) { sky_environment_expected_ = expected; }
     void setLightingDirect(bool on);
     bool lightingDirect() const { return lighting_direct_; }
+    /// The quality setting lighting: mobile (with direct): lit meshes take the small-GPU composition (ES_LIGHT_MOBILE).
+    void setLightingMobile(bool on);
     void setPlanarQuality(f32 scale, u32 maxSize, f32 updatesPerSecond, bool capAuthored);
     /**
      * @brief Note that a view drew a mesh with texture @p texture (a resource handle) where it needs @p side texels across for a texel to
@@ -526,6 +528,9 @@ public:
     /// Whether the underwater sun can reach this frame's draws: a field is held, or a queued bake may make one before the
     /// scene is drawn (the bakes run first in the frame's graph, after the programs were chosen).
     bool waterSunPossible() const { return water_sun_.target != 0 || !material_bakes_.empty(); }
+    /// Whether the scene pass can fold the post chain's distance fog into the lit programs this frame (it decides at the
+    /// end of the frame, after the programs were chosen, from the same post chain).
+    bool distanceFogPossible() const;
 
     struct CasterCacheStats {
         u32 shadowHeldBuilds = 0;

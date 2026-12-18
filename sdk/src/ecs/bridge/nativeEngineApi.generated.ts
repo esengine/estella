@@ -302,6 +302,7 @@ export interface NativeEngineApi {
     renderer_setEntityDrawOrder?(registry: unknown, entitiesPtr: number, count: number): void;
     renderer_setImpostorAtlas?(entity: number, texture: number, frames: number): void;
     renderer_setLightingDirect?(on: boolean): void;
+    renderer_setLightingMobile?(on: boolean): void;
     renderer_setLodDistanceScale?(scale: number): void;
     renderer_setLodPreview?(view: number, entity: number, level: number): void;
     renderer_setLodPreviewInWorld?(registry: unknown, view: number, entity: number, level: number): void;
@@ -800,6 +801,7 @@ export function createNativeEngineApi(
     bind('renderer_setEntityDrawOrder', 'es_renderer_setEntityDrawOrder', true);
     bind('renderer_setImpostorAtlas', 'es_renderer_setImpostorAtlas', false);
     bind('renderer_setLightingDirect', 'es_renderer_setLightingDirect', false);
+    bind('renderer_setLightingMobile', 'es_renderer_setLightingMobile', false);
     bind('renderer_setLodDistanceScale', 'es_renderer_setLodDistanceScale', false);
     bind('renderer_setLodPreview', 'es_renderer_setLodPreview', false);
     bind('renderer_setLodPreviewInWorld', 'es_renderer_setLodPreviewInWorld', true);

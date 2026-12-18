@@ -974,6 +974,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_setOcclusionGridSize", ES_RENDER_BIND(renderer_setOcclusionGridSize));
     emscripten::function("renderer_setTargetPoolIdleBudget", ES_RENDER_BIND(renderer_setTargetPoolIdleBudget));
     emscripten::function("renderer_setLightingDirect", ES_RENDER_BIND(renderer_setLightingDirect));
+    emscripten::function("renderer_setLightingMobile", ES_RENDER_BIND(renderer_setLightingMobile));
     emscripten::function("renderer_setAsyncShaderCompile", ES_RENDER_BIND(renderer_setAsyncShaderCompile));
     emscripten::function("renderer_getPendingShaders", ES_RENDER_BIND(renderer_getPendingShaders));
     emscripten::function("renderer_shaderReady", ES_RENDER_BIND(renderer_shaderReady));

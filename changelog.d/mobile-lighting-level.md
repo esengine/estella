@@ -1,0 +1,6 @@
+---
+section: Added
+commits:
+  - "perf(render): the low quality level lights 3D with a mobile composition that fits a small phone GPU - the sun with a four-tap shadow, the other per-pixel lights diffuse only, the sky's irradiance and one reflection mip - and a frame without distance fog leaves the fog out of lit programs"
+---
+**A Mobile 3D lighting level, the default at Low, draws lit 3D surfaces several times faster on small phone GPUs.** Quality settings > 3D lighting has a third choice, Mobile: the sun keeps a simple four-tap shadow and its highlight, the other per-pixel lights add their light without shadow or highlight, and the environment lights with the sky's irradiance and one reflection. Light probes, planar mirrors, reflection boxes, clear coat and sheen are not drawn at that level; a light map still is. On a Mali-G51 phone the Lighting 3D example draws a frame in 70 ms instead of 335 ms at Low, and the Rose Abbey example looks nearly the same. It applies on WebGL and OpenGL ES to meshes with a material; the Vulkan backend and meshes on the default mesh shader draw it as Direct for now. Separately, a scene whose post effects fold in no distance fog leaves the fog out of its lit programs at every level.

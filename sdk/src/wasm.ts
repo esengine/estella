@@ -829,6 +829,7 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_getProbeAtlasBytes?(): number;
     renderer_getProbeDraws?(perPixel: boolean): number;
     renderer_setLightingDirect?(on: boolean): void;
+    renderer_setLightingMobile?(on: boolean): void;
     renderer_setLodDistanceScale?(scale: number): void;
     renderer_setOcclusionGridSize?(size: number): void;
     renderer_setTargetPoolIdleBudget?(megabytes: number): void;

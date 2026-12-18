@@ -333,6 +333,69 @@ void main() {
     CHECK(materials.builtVariantCount() == 3);
 }
 
+TEST_CASE("the mobile lighting setting and a frame without distance fog give a lit mesh its own program") {
+    struct Capture : MockGfxDevice {
+        std::string fragment;
+        bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* binds,
+                                  u32 count, std::string* log, GfxShaderStage* stage) override {
+            fragment = source.fragmentSrc;
+            return MockGfxDevice::backendCreateProgram(id, source, binds, count, log, stage);
+        }
+    } device;
+    resource::ResourceManager resources;
+    resources.init(device);
+    MaterialStore materials;
+    materials.setDevice(&device);
+    materials.setResourceManager(&resources);
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(shader, R"(#pragma shader "Lit ground"
+#pragma version 300 es
+#pragma domain Lit
+#pragma fragment
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(applyLightingPBR(vec3(1.0), vec3(0,1,0), vec3(0.0), vec3(0,1,0), 0.0, 0.5, 0.5, 1.0), 1.0);
+}
+#pragma end
+)", "");
+    MaterialRecord record;
+    record.shaderRef = shader;
+    materials.define(1, record);
+    const auto programFor = [&](bool distanceFog) {
+        MaterialStore::MeshSceneLighting lighting;
+        lighting.distanceFog = distanceFog;
+        return materials.meshProgram(1, resources, true, false, false, false, false, false, false, false, false,
+                                     true, false, lighting);
+    };
+    const auto defines = [&](const char* name) { return device.fragment.find(std::string("#define ") + name) != std::string::npos; };
+
+    materials.setLightingDirect(true);
+    materials.setLightingMobile(true);
+    const u32 mobile = programFor(true);
+    REQUIRE(mobile != 0);
+    CHECK(defines("ES_LIGHT_DIRECT"));
+    CHECK(defines("ES_LIGHT_MOBILE"));
+    CHECK_FALSE(defines("ES_NO_DISTANCE_FOG"));
+
+    const u32 mobileNoFog = programFor(false);
+    REQUIRE(mobileNoFog != 0);
+    CHECK(mobileNoFog != mobile);
+    CHECK(defines("ES_LIGHT_MOBILE"));
+    CHECK(defines("ES_NO_DISTANCE_FOG"));
+
+    // Mobile without direct is not a level of its own: the setting turns both on.
+    materials.setLightingMobile(false);
+    const u32 direct = programFor(true);
+    REQUIRE(direct != 0);
+    CHECK(direct != mobile);
+    CHECK(defines("ES_LIGHT_DIRECT"));
+    CHECK_FALSE(defines("ES_LIGHT_MOBILE"));
+    materials.setLightingDirect(false);
+    materials.setLightingMobile(true);
+    programFor(true);
+    CHECK_FALSE(defines("ES_LIGHT_MOBILE"));
+}
+
 TEST_CASE("standard Model draws keep the general program ready for live material edits") {
     MockGfxDevice device;
     resource::ResourceManager resources;

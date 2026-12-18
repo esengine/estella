@@ -215,12 +215,16 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     constexpr u64 noAtlasBit = 1ull << 51;
     constexpr u64 noWaterSunBit = 1ull << 52;
     constexpr u64 directionalOnlyBit = 1ull << 53;
+    constexpr u64 mobileBit = 1ull << 54;
+    constexpr u64 noDistanceFogBit = 1ull << 55;
     if (!surfaceOnly && src != sources_.end() && src->second.takesLight
         && resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300) {
         // Chosen by this frame's lights, every frame: both programs stay made once made, so a light that comes and goes
         // links each once. (Only GLSL's lighting header has these switches.)
         if (!lighting.waterSun) shape |= noWaterSunBit;
         if (!lighting.positionalLights) shape |= directionalOnlyBit;
+        if (!lighting.distanceFog) shape |= noDistanceFogBit;
+        if (direct && lighting_mobile_) shape |= mobileBit;
         // The full program already handles an empty atlas. Keep using it once compiled,
         // so switching off the last shadow caster never starts a second link.
         if (!lighting.shadowAtlas) {
@@ -260,6 +264,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (programShape & noAtlasBit) features.push_back("ES_NO_SHADOW_ATLAS");
         if (programShape & noWaterSunBit) features.push_back("ES_NO_WATER_SUN");
         if (programShape & directionalOnlyBit) features.push_back("ES_DIRECTIONAL_LIGHTS_ONLY");
+        if (programShape & noDistanceFogBit) features.push_back("ES_NO_DISTANCE_FOG");
+        if (programShape & mobileBit) features.push_back("ES_LIGHT_MOBILE");
         if (programShape & standardBit) features.push_back("ES_MODEL_STANDARD");
         const u32 program = variantForShader(shaderId, resources, programShape, std::move(features), "resident geometry", 0);
         if (gbuffer && program != 0) markGBufferProgram(program, albedo);

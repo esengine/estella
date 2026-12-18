@@ -9999,7 +9999,7 @@ gtaoSlices: number
 gtaoSteps: number
 lensFlareResolution: number
 lightShaftSamples: number
-lighting: "direct" | "full"
+lighting: "direct" | "full" | "mobile"
 lodDistanceScale: number
 loopLights: number
 minRenderScale: number

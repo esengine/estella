@@ -1723,6 +1723,10 @@ void renderer_setLightingDirect(bool on) {
     if (g_renderFrame) g_renderFrame->setLightingDirect(on);
 }
 
+void renderer_setLightingMobile(bool on) {
+    if (g_renderFrame) g_renderFrame->setLightingMobile(on);
+}
+
 void renderer_setDepthPrepass(bool on) {
     if (g_renderFrame) g_renderFrame->setDepthPrepass(on);
 }

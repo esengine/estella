@@ -575,6 +575,7 @@ static MaterialStore::MeshSceneLighting meshSceneLightingFor(const RenderFrameCo
     lighting.shadowAtlas = ctx.shadow_texture_id || ctx.frame->meshShadowsRequested();
     lighting.waterSun = ctx.frame->waterSunPossible();
     lighting.positionalLights = ctx.frame->positionalLightsPossible();
+    lighting.distanceFog = ctx.frame->distanceFogPossible();
     return lighting;
 }
 

@@ -50,6 +50,7 @@ f64 renderer_getProbeAtlasBytes();
 /** @brief Draws that read a probe volume last frame: per pixel when `perPixel`, else per object. */
 u32 renderer_getProbeDraws(bool perPixel);
 void renderer_setLightingDirect(bool on);
+void renderer_setLightingMobile(bool on);
 void renderer_setLodDistanceScale(f32 scale);
 void renderer_setOcclusionGridSize(u32 size);
 void renderer_setTargetPoolIdleBudget(u32 megabytes);

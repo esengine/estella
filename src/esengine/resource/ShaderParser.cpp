@@ -1709,6 +1709,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
 uniform highp float u_esFogDepthWriter;
 void main() {
     es_sceneMaterialFragment();
+#ifndef ES_NO_DISTANCE_FOG
     if (u_sceneDistanceFogRange.z <= 0.0 || u_esFogDepthWriter < 0.5) return;
     highp vec2 uv = (gl_FragCoord.xy - u_sceneDistanceFogRect.xy) * u_sceneDistanceFogRect.zw;
     highp float dist;
@@ -1728,7 +1729,8 @@ void main() {
 #endif
 )glsl";
         assembled << "    highp float coverage = " << fogOutput << ".a < 0.995 ? " << fogOutput << ".a : 1.0;\n";
-        assembled << "    " << fogOutput << ".rgb = mix(" << fogOutput << ".rgb, fog * coverage, factor);\n}\n#endif\n";
+        // ES_NO_DISTANCE_FOG: a frame whose post chain has no distance fog (MeshSceneLighting) leaves the fog out of the program.
+        assembled << "    " << fogOutput << ".rgb = mix(" << fogOutput << ".rgb, fog * coverage, factor);\n#endif\n}\n#endif\n";
     }
     if (stage == ShaderStage::Vertex && namesRecords(stageIt->second)) {
         assembled << instanceRecordGLSLBodies();

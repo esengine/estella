@@ -12,11 +12,11 @@ vi.mock('../src/platform', () => ({
     platformOnAppHide: () => () => {}, platformOnAppShow: () => () => {},
 }));
 vi.mock('../src/ecs/bridge/engineApi', () => ({
-    engineApi: () => ({ renderer_setQualityBudgets: vi.fn(), renderer_setShadowDistance: distanceBudget, renderer_setShadow2DSoftSamples: softSamples, renderer_setPlanarReflectionQuality: reflectionBudget, renderer_setDepthPrepass: prepass, renderer_setLightingDirect: lightingDirect, renderer_setAsyncShaderCompile: asyncCompile, renderer_setProbesPerPixel: probesPerPixel, renderer_setParticleDepthGrid: depthGrid, renderer_setQualityConstants: materialConstants, renderer_setQualityValue: qualityValue, renderer_getGpuTimeMs: gpuTime, renderer_getSurfaceWaitMs: surfaceWait, renderer_getPresentWorkMs: presentWork }),
+    engineApi: () => ({ renderer_setQualityBudgets: vi.fn(), renderer_setShadowDistance: distanceBudget, renderer_setShadow2DSoftSamples: softSamples, renderer_setPlanarReflectionQuality: reflectionBudget, renderer_setDepthPrepass: prepass, renderer_setLightingDirect: lightingDirect, renderer_setLightingMobile: lightingMobile, renderer_setAsyncShaderCompile: asyncCompile, renderer_setProbesPerPixel: probesPerPixel, renderer_setParticleDepthGrid: depthGrid, renderer_setQualityConstants: materialConstants, renderer_setQualityValue: qualityValue, renderer_getGpuTimeMs: gpuTime, renderer_getSurfaceWaitMs: surfaceWait, renderer_getPresentWorkMs: presentWork }),
 }));
 
 const gpuTime = vi.hoisted(() => vi.fn(() => -1));
-const { presentWork, distanceBudget, softSamples, reflectionBudget, prepass, lightingDirect, asyncCompile, probesPerPixel, depthGrid, materialConstants, qualityValue, surfaceWait } = vi.hoisted(() => ({ presentWork: vi.fn(() => 0), surfaceWait: vi.fn(() => 0), distanceBudget: vi.fn(), softSamples: vi.fn(), reflectionBudget: vi.fn(), prepass: vi.fn(), lightingDirect: vi.fn(), asyncCompile: vi.fn(), probesPerPixel: vi.fn(), depthGrid: vi.fn(), materialConstants: vi.fn(), qualityValue: vi.fn((_key: string, _value: number) => true) }));
+const { presentWork, distanceBudget, softSamples, reflectionBudget, prepass, lightingDirect, lightingMobile, asyncCompile, probesPerPixel, depthGrid, materialConstants, qualityValue, surfaceWait } = vi.hoisted(() => ({ presentWork: vi.fn(() => 0), surfaceWait: vi.fn(() => 0), distanceBudget: vi.fn(), softSamples: vi.fn(), reflectionBudget: vi.fn(), prepass: vi.fn(), lightingDirect: vi.fn(), lightingMobile: vi.fn(), asyncCompile: vi.fn(), probesPerPixel: vi.fn(), depthGrid: vi.fn(), materialConstants: vi.fn(), qualityValue: vi.fn((_key: string, _value: number) => true) }));
 
 describe('quality runtime device selection', () => {
     it('does not count the wait for a swapchain image as the frame being busy, so a GPU that is behind lowers resolution', async () => {
@@ -211,7 +211,7 @@ describe('quality runtime device selection', () => {
         installQuality(app, { mode: 'low', profiles: { low: { probesPerPixel: 'yes' as never } } }, 4);
         expect(probesPerPixel).toHaveBeenLastCalledWith(false);
     });
-    it('lights 3D surfaces directly at the levels a phone runs, fully at high, and fully with the quality system off', () => {
+    it('lights 3D surfaces directly at medium, with the small-GPU composition at low, fully at high, and fully with the quality system off', () => {
         let apply: (() => void) | undefined;
         let controller: import('../src/render/quality').QualityController;
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
@@ -220,14 +220,21 @@ describe('quality runtime device selection', () => {
         } as unknown as App;
         installQuality(app, { mode: 'medium' }, 4);
         expect(lightingDirect).toHaveBeenLastCalledWith(true);
+        expect(lightingMobile).toHaveBeenLastCalledWith(false);
         controller!.setMode('low'); apply!();
         expect(lightingDirect).toHaveBeenLastCalledWith(true);
+        expect(lightingMobile).toHaveBeenLastCalledWith(true);
         controller!.setMode('high'); apply!();
         expect(lightingDirect).toHaveBeenLastCalledWith(false);
+        expect(lightingMobile).toHaveBeenLastCalledWith(false);
         controller!.setMode('off'); apply!();
         expect(lightingDirect).toHaveBeenLastCalledWith(false);
+        expect(lightingMobile).toHaveBeenLastCalledWith(false);
         installQuality(app, { mode: 'medium', profiles: { medium: { lighting: 'full' } } }, 4);
         expect(lightingDirect).toHaveBeenLastCalledWith(false);
+        installQuality(app, { mode: 'medium', profiles: { medium: { lighting: 'mobile' } } }, 4);
+        expect(lightingDirect).toHaveBeenLastCalledWith(true);
+        expect(lightingMobile).toHaveBeenLastCalledWith(true);
         installQuality(app, { mode: 'high', profiles: { high: { lighting: 'bogus' as never } } }, 4);
         expect(lightingDirect).toHaveBeenLastCalledWith(false);
     });
