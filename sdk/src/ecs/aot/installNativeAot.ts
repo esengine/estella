@@ -15,7 +15,8 @@ import { WasmPoolMemory, type WasmHeap } from '../WasmPoolMemory';
 import { AotSystems, queriedComponents, type AotManifest, type AotTwin } from './AotSystems';
 import { AotResources, declaredResourceLayouts, resourceFieldNames, type ResourceReader } from './AotResources';
 import type { AotDispatcher, AotRuntime } from './AotRuntime';
-import { missingCapabilities, whyInterpreted, NATIVE_AOT } from './executorCapabilities';
+import { missingCapabilities, nativeAotCapabilities, whyInterpreted } from './executorCapabilities';
+import { CMD_DESPAWN, readCommands } from './AotContext';
 import { disposeAll } from '../../util/disposeAll';
 import { moduleStateOf } from './moduleState';
 import { AOT_RANDOM_RESOURCE, newRandomState } from './randomState';
@@ -36,7 +37,13 @@ export interface NativeAotBindings {
         rowsOffset: number, stride: number, indexMask: number,
         ownersOffset: number, ownerCount: number): boolean;
     resource(name: string, offset: number, bytes: number): boolean;
+    /** Runs one system: -1 where the host cannot bind it this frame (the interpreter keeps it), else how many
+     *  command records the call appended, which `commands` hands over. An older host answered the records it
+     *  did not know, having applied the rest itself, and binds no `commands`. */
     run(index: number, scriptEpoch: number): number;
+    /** The command records the last run appended, CMD_WORDS u32 each, for the SDK's world to apply. Absent on a
+     *  host older than it, which applied them to its own Registry: such a host is given no system that commands. */
+    commands?(): ArrayBuffer | undefined;
     reset(): void;
     /** Which BUILD the module is, or '' where the host cannot say — an older
      *  runtime template, which is unpaired and not paired. */
@@ -95,6 +102,7 @@ export function nativeAotBindings(
         run: (index, scriptEpoch) =>
             (run as (i: number, e: number) => number)(index, scriptEpoch),
         reset: call<void>('es_aot_reset', undefined as void),
+        ...(fn('es_aot_commands') === null ? {} : { commands: () => (fn('es_aot_commands') as () => ArrayBuffer | undefined)() }),
         contract: call<string>('es_aot_contract', ''),
     };
 }
@@ -155,7 +163,7 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
         // that component, and until then the interpreter keeps the system.
         const byName = new Map<string, number>();
         for (const decl of opts.manifest.systems) {
-            const missing = missingCapabilities(decl, NATIVE_AOT);
+            const missing = missingCapabilities(decl, nativeAotCapabilities(bindings.commands !== undefined));
             if (missing.length > 0) {
                 log.info('runtime', whyInterpreted(decl.name, missing));
                 continue;
@@ -296,7 +304,8 @@ class NativeAotDispatch implements AotDispatcher {
         if (this.world.entityLifetime !== lifetime) return true;
         // Pass the layout epoch so the host can reuse its row table. Negative: something is still unnameable, so
         // interpret this frame.
-        if (this.bindings.run(at, this.world.scriptLayoutEpoch()) < 0) return this.world.entityLifetime !== lifetime;
+        const appended = this.bindings.run(at, this.world.scriptLayoutEpoch());
+        if (appended < 0) return this.world.entityLifetime !== lifetime;
         // The counter `App.compiledSystems` reports to say installed is not RAN.
         // It was web-only, so on the road whose fallback is by design the
         // instrument for spotting one answered 0 every frame.
@@ -309,6 +318,14 @@ class NativeAotDispatch implements AotDispatcher {
             log.info('runtime', `AOT: ${twin.decl.name} is running compiled`);
         }
         this.writeBackResources_(twin, lifetime);
+        // What it commanded, applied to this World as the interpreter's Commands would, after the call and the
+        // mirrors as on the web road: a despawn invalidates the rows the call read.
+        const records = appended > 0 && this.bindings.commands ? this.bindings.commands() : undefined;
+        for (const cmd of records ? readCommands(new Uint32Array(records), 0, appended) : []) {
+            if (this.world.entityLifetime !== lifetime) return true;
+            // Only despawn is in the v1 record set.
+            if (cmd.kind === CMD_DESPAWN) this.world.despawn(cmd.a as unknown as Entity);
+        }
         if (this.world.entityLifetime === lifetime) this.markChanged_(twin, lifetime);
         return true;
     }

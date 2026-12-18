@@ -22,6 +22,14 @@ export interface AotCommand {
     readonly a: number;
 }
 
+/** The `n` records in `words` from word `at`, CMD_WORDS each: as the web road reads its ctx, and the native road
+ *  the copy its host hands back. */
+export function readCommands(words: Uint32Array, at: number, n: number): AotCommand[] {
+    const out: AotCommand[] = [];
+    for (let i = 0; i < n; i++) out.push({ kind: words[at + i * CMD_WORDS]!, a: words[at + i * CMD_WORDS + 1]! });
+    return out;
+}
+
 /**
  * The per-call scratch, in engine memory. One instance per system is enough —
  * a call is over before the next begins, and nothing may outlive it.
@@ -119,13 +127,7 @@ export class AotContext {
     commands(): AotCommand[] {
         if (this.block === null) return [];
         const w = this.view_();
-        const n = w[this.countAt_]!;
-        const out: AotCommand[] = [];
-        for (let i = 0; i < n; i++) {
-            const at = this.cmdAt_ + i * CMD_WORDS;
-            out.push({ kind: w[at]!, a: w[at + 1]! });
-        }
-        return out;
+        return readCommands(w, this.cmdAt_, w[this.countAt_]!);
     }
 
     /**

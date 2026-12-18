@@ -3,7 +3,7 @@
 /**
  * @file    executorCapabilities.ts
  * @brief   What each execution road can carry out of a call, against what a system needs.
- * @details Events and despawn commands are not supported everywhere, and fail silently where not.
+ * @details Events and despawn commands are not carried by every road, and fail silently where not.
  */
 import type { AotSystemDecl } from './AotSystems';
 
@@ -29,17 +29,19 @@ export const WEB_AOT: AotExecutorCapabilities = {
 };
 
 /**
- * The loading road: a host in its own process, packing its own rows.
- *
- * Neither event table exists (`AotHost.hpp` fills `events = 0`), and commands
- * are applied to the C++ Registry by `es_aot_run` — a world the SDK's own
- * `World.despawn` is not part of, so a despawn there is half a despawn.
+ * The loading road: a host in its own process, packing its own rows. Neither event table exists (`AotHost.hpp`
+ * fills `events = 0`); its command records the host hands back (`es_aot_commands`) for this World to apply.
  */
 export const NATIVE_AOT: AotExecutorCapabilities = {
     eventRead: false,
     eventWrite: false,
-    commands: false,
+    commands: true,
 };
+
+/** A host without `es_aot_commands` applied records to its C++ Registry alone, half a despawn: it gets none. */
+export function nativeAotCapabilities(handsBackCommands: boolean): AotExecutorCapabilities {
+    return handsBackCommands ? NATIVE_AOT : { ...NATIVE_AOT, commands: false };
+}
 
 /** What this system needs a road to carry, off what the build declared. */
 export function requiredCapabilities(decl: AotSystemDecl): AotExecutorCapabilities {

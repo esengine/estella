@@ -27,7 +27,7 @@ import { defineEvent, EventReader, EventWriter, EventRegistry } from '../src/ecs
 import { Query, Mut, Changed } from '../src/ecs/query';
 import { Commands } from '../src/ecs/commands';
 import { ResourceStorage } from '../src/ecs/resource';
-import { engineAbiDigest, projectShapeDigest } from '../src/ecs/aot/abiDigest';
+import { CMD_DESPAWN, engineAbiDigest, projectShapeDigest } from '../src/ecs/aot/abiDigest';
 import type { AotManifest } from '../src/ecs/aot/AotSystems';
 import { installNativeAot, type NativeAotBindings } from '../src/ecs/aot/installNativeAot';
 import { AotSystems } from '../src/ecs/aot/AotSystems';
@@ -123,9 +123,9 @@ const EVENT_MANIFEST: AotManifest = {
             name: 'PlainSystem', symbol: 'es_sys_Plain', commands: false, resources: [],
             queries: [[{ comp: 'Drift', mut: true }]],
         },
-        // The other capability this road lacks, and the quiet one: a loading
-        // host applies a despawn to its own Registry inside the call, and the
-        // World the interpreter would have despawned from never hears.
+        // The quiet capability: a loading host that applies a despawn to its own
+        // Registry inside the call leaves the World the interpreter would have
+        // despawned from unaware. Carried only where the host hands records back.
         {
             name: 'ReapSystem', symbol: 'es_sys_Reap', commands: true, resources: [],
             queries: [[{ comp: 'Drift', mut: true }]],
@@ -133,7 +133,11 @@ const EVENT_MANIFEST: AotManifest = {
     ],
 };
 
-function eventFixture() {
+/**
+ * `appends`, when given, is a host that hands its command records back (es_aot_commands): what each system's
+ * call appends, as EsCmd words, by name.
+ */
+function eventFixture(appends?: Readonly<Record<string, () => readonly number[]>>) {
     const Drift = declareDrift();
     const Hit = defineEvent<{ amount: number }>('Hit', { amount: 0 });
     const events = new EventRegistry();
@@ -150,9 +154,16 @@ function eventFixture() {
         bound: () => true,
         scriptRows: () => true,
         resource: () => true,
-        run: (i) => { calls.push(order[i] ?? `#${i}`); return 0; },
+        run: (i) => {
+            const name = order[i] ?? `#${i}`;
+            calls.push(name);
+            last = appends?.[name]?.() ?? [];
+            return last.length / 4;
+        },
         reset: () => {},
+        ...(appends ? { commands: () => (last.length > 0 ? new Uint32Array(last).buffer : undefined) } : {}),
     };
+    let last: readonly number[] = [];
     const runtime = installNativeAot({
         world, runner, modulePath: 'systems.dll', manifest: EVENT_MANIFEST,
         heap: fakeHeap(), bindings,
@@ -405,7 +416,7 @@ describe('a capability a loading host cannot hand compiled code', () => {
         expect(seen).toEqual([3]);
     });
 
-    it('leaves a system that COMMANDS to the interpreter, and the despawn lands', () => {
+    it('leaves a system that COMMANDS to the interpreter on a host that hands no records back, and the despawn lands', () => {
         const f = eventFixture();
         const reap = defineSystem([Query(Mut(f.Drift)), Commands()], (query, cmds) => {
             for (const [e] of query) cmds.despawn(e);
@@ -419,6 +430,30 @@ describe('a capability a loading host cannot hand compiled code', () => {
         // The half that was silent: the twin ran, the C++ Registry lost the
         // entity and this world kept it in every query it matched.
         expect(f.world.valid(entity)).toBe(false);
+    });
+
+    it('runs a system that COMMANDS compiled where the host hands records back, and this world despawns', () => {
+        let target = 0;
+        const f = eventFixture({ ReapSystem: () => [CMD_DESPAWN, target, 0, 0] });
+        let interpreted = 0;
+        const reap = defineSystem([Query(Mut(f.Drift)), Commands()], (query, cmds) => {
+            interpreted++;
+            for (const [e] of query) cmds.despawn(e);
+        }, { name: 'ReapSystem' });
+
+        const entity = f.world.spawn();
+        const bystander = f.world.spawn();
+        f.world.insert(entity, f.Drift, { x: 0 });
+        f.world.insert(bystander, f.Drift, { x: 1 });
+        target = entity as unknown as number;
+        f.runner.run(reap);
+
+        expect(f.calls).toContain('ReapSystem');
+        expect(interpreted).toBe(0);
+        // Despawned by this world, as the interpreter's Commands would: gone from its queries too.
+        expect(f.world.valid(entity)).toBe(false);
+        expect(f.world.valid(bystander)).toBe(true);
+        expect(f.world.queryEntities([f.Drift])).toEqual([bystander]);
     });
 
     it('counts the calls it took, which is what says installed is not ran', () => {

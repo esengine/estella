@@ -12,7 +12,8 @@
  * Three were absent, and each was found by hand, months apart:
  *   - events, which faulted;
  *   - commands, where a despawn reached the C++ Registry and never the World,
- *     so the entity stayed in every query and its children kept rendering;
+ *     so the entity stayed in every query and its children kept rendering
+ *     (the loading host now hands the records back for the World to apply);
  *   - the CALL COUNTER, which `App.compiledSystems` publishes to answer "did a
  *     twin ever actually run" — and which the loading road never incremented,
  *     so the instrument for spotting a silent fallback read 0 on the road whose
@@ -187,11 +188,16 @@ export const DUTIES = [
     {
         id: 'commands-out',
         what: 'a command record reaches the world the interpreter would have used',
+        // The native road since its host hands the records back (es_aot_commands); a host older than that
+        // binding is given no system that commands (nativeAotCapabilities).
         web: ['runtime.ctx.commands', 'world.despawn'],
-        native: null,
-        excusedBy: 'commands',
+        native: ['bindings.commands', 'world.despawn'],
         differential: {
             web: [{ path: 'sdk/tests/aot-conformance.test.ts', probe: /twins\.pop\[f\]/ }],
+        },
+        owed: {
+            native: 'no native conformance run despawns yet: aot-native-install.test.ts holds that the records a '
+                + 'host hands back are despawned by this World, not against the interpreter',
         },
     },
 ];

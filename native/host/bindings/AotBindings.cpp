@@ -33,7 +33,6 @@
 #include "heap.hpp"
 #include "esn_shim.hpp"
 
-#include "esengine/aot/AotCommands.hpp"
 #include "esengine/aot/AotComponents.generated.hpp"
 #include "esengine/aot/AotDispatcher.hpp"
 #include "esengine/aot/EngineDigest.generated.h"
@@ -65,6 +64,8 @@ struct AotState {
     /** The fallback list, rebuilt per run for a system that cannot narrow.
      *  Kept so a frame that needs it allocates none. */
     std::vector<std::uint32_t> candidates;
+    /** The command records the last run appended, until es_aot_commands hands them to JS. */
+    std::vector<EsCmd> commands;
 };
 
 AotState& state() {
@@ -256,7 +257,11 @@ esjs::Val js_resource(const esjs::Args& a) {
 }
 
 /**
- * es_aot_run(i, scriptEpoch) -> records this host did not know, or -1.
+ * es_aot_run(i, scriptEpoch) -> how many command records the call appended, or -1.
+ *
+ * The records are not applied here: es_aot_commands hands them to the SDK, whose
+ * world applies them as the interpreter's Commands would. Destroying in the
+ * Registry alone left the script side of a despawned entity behind.
  *
  * Each query narrows itself to the shortest column it names; the list built here
  * is only the FALLBACK for one that cannot (`aot::narrowest`). When it was the
@@ -295,8 +300,15 @@ esjs::Val js_run(const esjs::Args& a) {
     // What this system covered and what it actually wrote, for the bench and the
     // gates that read them. A no-op unless a bench was asked for.
     benchNoteAotCandidates(s.dispatcher.candidatesWalked(i), s.dispatcher.rowsPacked(i));
-    // After the call, never during it: a despawn invalidates the rows it read.
-    return esjs::int32(static_cast<int>(aot::applyCommands(*host().registry, cmds)));
+    s.commands.assign(cmds.begin(), cmds.end());
+    return esjs::int32(static_cast<int>(s.commands.size()));
+}
+
+/** es_aot_commands() -> the last run's command records as an ArrayBuffer of EsCmd, or undefined for none. */
+esjs::Val js_commands(const esjs::Args&) {
+    const AotState& s = state();
+    if (s.commands.empty()) return esjs::undefined();
+    return esjs::arrayBufferCopy(s.commands.data(), s.commands.size() * sizeof(EsCmd));
 }
 
 /** es_aot_reset() — close the module and forget every name. */
@@ -306,6 +318,7 @@ esjs::Val js_reset(const esjs::Args&) {
     s.scriptByName.clear();
     s.scriptSpans.clear();
     s.resources.clear();
+    s.commands.clear();
     return esjs::undefined();
 }
 
@@ -324,6 +337,7 @@ void registerAotBindings(HostState& h, esjs::Val global) {
     fn("es_aot_script_rows", js_scriptRows, 8);
     fn("es_aot_resource", js_resource, 3);
     fn("es_aot_run", js_run, 2);
+    fn("es_aot_commands", js_commands, 0);
     fn("es_aot_reset", js_reset, 0);
 }
 
