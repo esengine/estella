@@ -9,6 +9,79 @@
 ES_EXPORT uint32_t es_module_contract_lo(void) { return 0xd5701a2eu; }
 ES_EXPORT uint32_t es_module_contract_hi(void) { return 0xc3d0e057u; }
 
+#include <stdlib.h>
+
+/* Out of line: a compiler that follows a fresh block into every caller
+   cannot always see each part written before it is read, and warns. */
+#if defined(__GNUC__) || defined(__clang__)
+#define ES_ALLOC_FN __attribute__((noinline, unused)) static
+#define ES_MAYBE_UNUSED __attribute__((unused))
+#elif defined(_MSC_VER)
+#define ES_ALLOC_FN __declspec(noinline) static
+#define ES_MAYBE_UNUSED
+#else
+#define ES_ALLOC_FN static
+#define ES_MAYBE_UNUSED
+#endif
+
+/* Where memory comes from. A module sharing the engine's WebAssembly memory (ES_ENGINE_HEAP) takes it from
+   the engine's allocator, which its loader hands it: an allocator of its own would manage the same bytes. */
+#ifdef ES_ENGINE_HEAP
+__attribute__((import_module("env"), import_name("es_heap_alloc"))) void *es_heap_alloc(size_t n);
+__attribute__((import_module("env"), import_name("es_heap_free"))) void es_heap_free(void *p);
+#define ES_FREE(p) es_heap_free(p)
+#define ES_OUT_OF_MEMORY() __builtin_trap()
+static inline void *es_alloc(size_t n) { void *p = es_heap_alloc(n); if (!p) ES_OUT_OF_MEMORY(); return p; }
+/* n bytes for the old's, the first of them kept: the engine's allocator is not asked to resize. */
+static inline void *es_regrow(void *p, size_t old, size_t n) {
+    void *q = es_alloc(n);
+    if (p) { memcpy(q, p, old < n ? old : n); es_heap_free(p); }
+    return q;
+}
+#else
+#define ES_FREE(p) free(p)
+#define ES_OUT_OF_MEMORY() abort()
+static inline void *es_alloc(size_t n) { void *p = malloc(n); if (!p) ES_OUT_OF_MEMORY(); return p; }
+static inline void *es_regrow(void *p, size_t old, size_t n) {
+    void *q = realloc(p, n);
+    (void)old;
+    if (!q) ES_OUT_OF_MEMORY();
+    return q;
+}
+#endif
+
+
+/* Where `n` more records of `unit` bytes go in the buffer *buf, holding `count` of *cap: the buffer as it is while
+   it has room, else one twice as large of the module's own, the records copied over. A buffer the module made before
+   (*grown) is let go of; the host's first stays the host's. The system writes the buffer and capacity back to its
+   header, and the host lets a buffer the module made go with es_records_free once it has read it.
+   A host addressing one block by offset (ES_ADDR_BASE) has no address for memory of the module's: there the answer
+   is NULL once full, the record is not written, and the count still rises past the capacity, which the host sees. */
+static inline void *es_records_at(void **buf, uint32_t *cap, uint32_t count, uint32_t n, size_t unit, int *grown) {
+    if (count + n > *cap) {
+#if defined(ES_ADDR_BASE)
+        (void)grown;
+        return NULL;
+#else
+        uint32_t next = *cap > 0u ? *cap : 64u;
+        unsigned char *more;
+        while (next < count + n) next *= 2u;
+        next *= 2u;
+        more = (unsigned char *)es_alloc((size_t)next * unit);
+        if (count > 0u) memcpy(more, *buf, (size_t)count * unit);
+        if (*grown) ES_FREE(*buf);
+        *grown = 1;
+        *buf = more;
+        *cap = next;
+#endif
+    }
+    return (unsigned char *)*buf + (size_t)count * unit;
+}
+
+/* A record buffer a system made, let go of by its host after reading it: the module's allocator, not the host's. */
+ES_EXPORT void es_records_free(es_addr_t buf) { ES_FREE((void *)ES_PTR(buf)); }
+
+
 #if !defined(ES_ADDR_BASE)
 typedef struct es_job_es_sys_ConfDrift_0 {
     const es_addr_t *rows;
@@ -132,7 +205,8 @@ ES_EXPORT void es_sys_ConfAnnounce(es_addr_t es_ctx) {
     const EsQueryRows *es_queries = (const EsQueryRows *)ES_PTR(es_c->queries);
     const EsEventOut *es_ev = (const EsEventOut *)ES_PTR(es_c->events);
     double *es_ev_buf = (double *)ES_PTR(es_ev->buf);
-    const uint32_t es_ev_cap = (uint32_t)es_ev->cap;
+    uint32_t es_ev_cap = (uint32_t)es_ev->cap;
+    int es_ev_grown = 0;
     uint32_t *es_ev_at = (uint32_t *)ES_PTR(es_ev->count);
     uint32_t es_ev_n = *es_ev_at;
     {
@@ -142,16 +216,19 @@ ES_EXPORT void es_sys_ConfAnnounce(es_addr_t es_ctx) {
             const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
             unsigned char *m_2 = ES_PTR(es_row0[1]);
             if ((es_f64(m_2 + ES_OFF_ConfMover_bounces) > 0.0)) {
-                if (es_ev_n + 2u <= es_ev_cap) {
-                    double *es_rec = es_ev_buf + es_ev_n;
-                    es_rec[0] = 0.0;
-                    es_rec[1] = 1.0;
+                {
+                    double *es_rec = (double *)es_records_at((void **)&es_ev_buf, &es_ev_cap, es_ev_n, 2u, sizeof(double), &es_ev_grown);
+                    if (es_rec) {
+                        es_rec[0] = 0.0;
+                        es_rec[1] = 1.0;
+                    }
                     es_ev_n += 2u;
                 }
             }
         }
     }
     *es_ev_at = es_ev_n;
+    if (es_ev_grown) { ((EsEventOut *)(uintptr_t)es_ev)->buf = ES_ADDR(es_ev_buf); ((EsEventOut *)(uintptr_t)es_ev)->cap = es_ev_cap; }
 }
 
 #if !defined(ES_ADDR_BASE)
@@ -207,7 +284,8 @@ ES_EXPORT void es_sys_ConfReap(es_addr_t es_ctx) {
     const EsSysCtx *es_c = (const EsSysCtx *)ES_PTR(es_ctx);
     const EsQueryRows *es_queries = (const EsQueryRows *)ES_PTR(es_c->queries);
     EsCmd *es_cmd_buf = (EsCmd *)ES_PTR(es_c->cmdBuf);
-    const uint32_t es_cmd_cap = (uint32_t)es_c->cmdCap;
+    uint32_t es_cmd_cap = (uint32_t)es_c->cmdCap;
+    int es_cmd_grown = 0;
     uint32_t *es_cmd_at = (uint32_t *)ES_PTR(es_c->cmdCount);
     uint32_t es_cmd_n = *es_cmd_at;
     {
@@ -218,18 +296,21 @@ ES_EXPORT void es_sys_ConfReap(es_addr_t es_ctx) {
             const uint32_t e_2 = (uint32_t)es_row0[0];
             unsigned char *d_3 = ES_PTR(es_row0[1]);
             if ((es_f64(d_3 + ES_OFF_ConfDoomed_ttl) >= 8.0)) {
-                if (es_cmd_n < es_cmd_cap) {
-                    EsCmd *es_at = &es_cmd_buf[es_cmd_n];
-                    es_at->kind = ES_CMD_DESPAWN; /* despawn */
-                    es_at->a = e_2;
-                    es_at->b = 0u;
-                    es_at->c = 0u;
+                {
+                    EsCmd *es_at = (EsCmd *)es_records_at((void **)&es_cmd_buf, &es_cmd_cap, es_cmd_n, 1u, sizeof(EsCmd), &es_cmd_grown);
+                    if (es_at) {
+                        es_at->kind = ES_CMD_DESPAWN; /* despawn */
+                        es_at->a = e_2;
+                        es_at->b = 0u;
+                        es_at->c = 0u;
+                    }
                     es_cmd_n += 1u;
                 }
             }
         }
     }
     *es_cmd_at = es_cmd_n;
+    if (es_cmd_grown) { ((EsSysCtx *)(uintptr_t)es_c)->cmdBuf = ES_ADDR(es_cmd_buf); ((EsSysCtx *)(uintptr_t)es_c)->cmdCap = es_cmd_cap; }
 }
 
 ES_EXPORT void es_sys_ConfCensus(es_addr_t es_ctx) {

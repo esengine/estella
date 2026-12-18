@@ -1297,3 +1297,44 @@ TEST_CASE("a cached table follows the world, whichever way it moved") {
         step();
     }
 }
+
+// ---------------------------------------------------------------------------
+// Records that outgrow the arena: a system moves them to a buffer of its own
+// (records.h) and writes the header back; the host copies them home, grows to
+// fit, and lets the module's buffer go through the module.
+// ---------------------------------------------------------------------------
+
+namespace {
+int g_freed = 0;
+void freeGrown(es_addr_t p) { ++g_freed; std::free(reinterpret_cast<void*>(p)); }
+
+/** 600 commands and 900 doubles of events, as a compiled system past its room would leave them. */
+void growingSystem(es_addr_t ctx) {
+    auto* c = reinterpret_cast<EsSysCtx*>(ctx);
+    auto* cmds = static_cast<EsCmd*>(std::malloc(sizeof(EsCmd) * 1024));
+    for (std::uint32_t k = 0; k < 600; ++k) cmds[k] = EsCmd{ES_CMD_DESPAWN, k + 1u, 0u, 0u};
+    c->cmdBuf = reinterpret_cast<es_addr_t>(cmds);
+    c->cmdCap = 1024;
+    *reinterpret_cast<std::uint32_t*>(c->cmdCount) = 600;
+    auto* out = reinterpret_cast<EsEventOut*>(c->events);
+    auto* evs = static_cast<double*>(std::malloc(sizeof(double) * 2048));
+    for (std::uint32_t k = 0; k < 900; ++k) evs[k] = static_cast<double>(k);
+    out->buf = reinterpret_cast<es_addr_t>(evs);
+    out->cap = 2048;
+    *reinterpret_cast<std::uint32_t*>(out->count) = 900;
+}
+}  // namespace
+
+TEST_CASE("records a system moved to a buffer of its own are copied home and that buffer let go") {
+    aot::CallArena arena;
+    g_freed = 0;
+    const std::uint32_t none[] = {0u};
+    const auto cmds = aot::run(&growingSystem, std::span<const std::uint32_t>(none, 0), {}, {}, arena, {}, &freeGrown);
+    REQUIRE(cmds.size() == 600u);
+    CHECK(cmds[599].a == 600u);
+    REQUIRE(arena.events().size() == 900u);
+    CHECK(arena.events()[899] == 899.0);
+    CHECK(g_freed == 2);
+    // Grown to the room the call needed, so the next one fits in the arena's own.
+    CHECK(arena.commandCapacity() >= 1024u);
+}

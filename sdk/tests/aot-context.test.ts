@@ -230,3 +230,48 @@ describe('the event queue an arena lays out', () => {
         }
     });
 });
+
+/**
+ * A system whose records outgrew the arena's buffers writes the buffer it moved them to back to the header
+ * (records.h): the arena reads every record from there and lets that buffer go, once.
+ */
+describe('records a system moved to a buffer of its own', () => {
+    it('are read from where they grew to, and that buffer let go', () => {
+        const bytes = new Uint8Array(1 << 18);
+        let next = 64;
+        const heap: WasmHeap = {
+            _malloc: (size: number) => { const at = next; next += (size + 15) & ~15; return at; },
+            _free: () => {},
+            HEAPU8: bytes,
+        };
+        const released: number[] = [];
+        const ctx = new AotContext(new WasmPoolMemory(heap), (at) => released.push(at));
+        ctx.setRecordLengths([1]);
+        const address = ctx.build(new Uint32Array(0), 0, new Uint32Array(0), new Uint32Array(0), []);
+        const words = new Uint32Array(bytes.buffer);
+        const f64 = new Float64Array(bytes.buffer);
+        // What the module would do past the room: 300 commands and 400 doubles of events, somewhere of its own.
+        const cmds = 1 << 16;
+        for (let i = 0; i < 300; i++) words.set([CMD_DESPAWN, 1000 + i, 0, 0], (cmds >> 2) + i * 4);
+        words[(address >> 2) + 2] = cmds;
+        words[(address >> 2) + 3] = 512;
+        words[words[(address >> 2) + 4]! >> 2] = 300;
+        const header = words[(address >> 2) + 5]! >> 2;
+        const evs = 1 << 17;
+        for (let i = 0; i < 200; i++) f64.set([0, i], (evs >> 3) + i * 2);
+        words[header] = evs;
+        words[header + 1] = 1024;
+        words[words[header + 2]! >> 2] = 400;
+        const commands = ctx.commands();
+        const events = ctx.events();
+        expect(commands).toHaveLength(300);
+        expect(commands[299]).toEqual({ kind: CMD_DESPAWN, a: 1299 });
+        expect(events).toHaveLength(200);
+        expect(events[199]).toEqual({ slot: 0, fields: [199] });
+        expect(released).toEqual([cmds, evs]);
+        // Let go once: read again, the arena's own buffers are back in the header.
+        ctx.commands();
+        ctx.events();
+        expect(released).toHaveLength(2);
+    });
+});

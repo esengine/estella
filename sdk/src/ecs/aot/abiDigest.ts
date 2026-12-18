@@ -27,6 +27,13 @@ export const CMD_WORDS = 4;
 export const CMD_DESPAWN = 1;
 export const CMD_REMOVE = 2;
 
+/**
+ * How a call's record buffers (commands, events) behave: 2, a system that outgrows the host's buffer moves its
+ * records to one of its own and writes the header's buffer and capacity back (records.h), which the host reads and
+ * lets go with es_records_free. A host reading only its own buffer would miss them, so it is in the digest.
+ */
+export const RECORDS_ABI = 2;
+
 /** How wide an address is where the module runs: 4 on wasm32, 8 on a 64-bit host. */
 export type AddressBytes = 4 | 8;
 
@@ -91,6 +98,7 @@ export function engineAbiParts(addressBytes: AddressBytes): readonly string[] {
         `addr=${addressBytes}`,
         `sysctx=${SYSCTX_WORDS} rows=${QUERYROWS_WORDS} cmd=${CMD_WORDS} eventout=${EVENT_OUT_WORDS}`,
         `cmdkinds=${CMD_DESPAWN},${CMD_REMOVE}`,
+        `records=${RECORDS_ABI}`,
         // The module compiled ITS polynomial in, so a host running another makes
         // the same system answer differently depending on whether it was
         // compiled — an ulp, which is a pixel a differential gate calls a bug.

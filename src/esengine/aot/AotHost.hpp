@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <optional>
 #include <span>
@@ -26,6 +27,8 @@
 namespace esengine::aot {
 
 using SystemFn = void (*)(es_addr_t);
+/** What lets a record buffer a system grew go (the module's es_records_free), after the host has read it. */
+using RecordsFree = void (*)(es_addr_t);
 
 /** Where one component's bytes are for an entity, or `nullptr` if it has none. */
 using ComponentAt = std::function<void*(std::uint32_t)>;
@@ -118,9 +121,9 @@ public:
 private:
     friend std::span<const EsCmd> run(SystemFn, std::span<const std::uint32_t>,
                                       std::span<const QuerySpec>, std::span<void* const>,
-                                      CallArena&, WorldStamp);
+                                      CallArena&, WorldStamp, RecordsFree);
     friend std::span<const EsCmd> runBound(const BoundSystem&, std::span<const std::uint32_t>,
-                                         const ResourceLookup&, CallArena&, WorldStamp, bool*);
+                                         const ResourceLookup&, CallArena&, WorldStamp, bool*, RecordsFree);
     std::vector<es_addr_t> rows_;
     std::vector<EsQueryRows> queries_;
     std::vector<es_addr_t> resources_;
@@ -154,7 +157,8 @@ inline std::span<const EsCmd> run(SystemFn fn,
                                   std::span<const QuerySpec> queries,
                                   std::span<void* const> resources,
                                   CallArena& arena,
-                                  WorldStamp world = {}) {
+                                  WorldStamp world = {},
+                                  RecordsFree freeRecords = nullptr) {
     // A freed slot in a script column resolves nothing, so the completeness
     // check below drops it like any other miss.
     arena.walked_ = 0;
@@ -253,6 +257,20 @@ inline std::span<const EsCmd> run(SystemFn fn,
 
     fn(reinterpret_cast<es_addr_t>(&arena.ctx_));
 
+    // Records past this arena's room moved to a buffer of the module's own (records.h): copied home, this arena
+    // grown to the room the call needed so the next one fits, and the module's buffer let go by the module.
+    if (arena.ctx_.cmdBuf != reinterpret_cast<es_addr_t>(arena.cmds_.data())) {
+        const es_addr_t grown = arena.ctx_.cmdBuf;
+        arena.cmds_.resize(static_cast<std::size_t>(arena.ctx_.cmdCap));
+        std::memcpy(arena.cmds_.data(), reinterpret_cast<const void*>(grown), sizeof(EsCmd) * arena.count_);
+        if (freeRecords != nullptr) freeRecords(grown);
+    }
+    if (arena.eventOut_.buf != reinterpret_cast<es_addr_t>(arena.events_.data())) {
+        const es_addr_t grown = arena.eventOut_.buf;
+        arena.events_.resize(static_cast<std::size_t>(arena.eventOut_.cap));
+        std::memcpy(arena.events_.data(), reinterpret_cast<const void*>(grown), sizeof(double) * arena.eventCount_);
+        if (freeRecords != nullptr) freeRecords(grown);
+    }
     return std::span<const EsCmd>(arena.cmds_.data(), arena.count_);
 }
 
@@ -382,7 +400,8 @@ inline std::span<const EsCmd> runBound(const BoundSystem& bound,
                                        std::span<const std::uint32_t> fallback,
                                        const ResourceLookup& resources,
                                        CallArena& arena,
-                                       WorldStamp world = {}, bool* runnable = nullptr) {
+                                       WorldStamp world = {}, bool* runnable = nullptr,
+                                       RecordsFree freeRecords = nullptr) {
     if (runnable) *runnable = false;
     if (bound.fn == nullptr) return {};
     auto& addresses = arena.resourcePointers_;
@@ -394,7 +413,7 @@ inline std::span<const EsCmd> runBound(const BoundSystem& bound,
         addresses.push_back(address);
     }
     if (runnable) *runnable = true;
-    return run(bound.fn, fallback, bound.queries, addresses, arena, world);
+    return run(bound.fn, fallback, bound.queries, addresses, arena, world, freeRecords);
 }
 
 /**

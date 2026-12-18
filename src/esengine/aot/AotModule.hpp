@@ -35,6 +35,8 @@ struct LinkedModule {
     /** A module whose systems may throw registers these too (es_aot_register_thrown). */
     int (*takeThrown)() = nullptr;
     std::uint32_t (*thrownField)() = nullptr;
+    /** And one whose systems append records, what lets a buffer they grew go (es_aot_register_records). */
+    void (*recordsFree)(es_addr_t) = nullptr;
 };
 
 /** What a call threw: 0 nothing, 1 a field of undefined read, 2 one written; the field's number in throwNames. */
@@ -65,6 +67,7 @@ public:
             contract_ = std::exchange(other.contract_, 0);
             takeThrown_ = std::exchange(other.takeThrown_, nullptr);
             thrownField_ = std::exchange(other.thrownField_, nullptr);
+            recordsFree_ = std::exchange(other.recordsFree_, nullptr);
         }
         return *this;
     }
@@ -95,6 +98,8 @@ public:
         // Present only where a system may throw.
         next.takeThrown_ = reinterpret_cast<int (*)()>(core::librarySymbol(next.handle_, "es_take_thrown"));
         next.thrownField_ = reinterpret_cast<std::uint32_t (*)()>(core::librarySymbol(next.handle_, "es_thrown_field_id"));
+        // Present only where a system appends records.
+        next.recordsFree_ = reinterpret_cast<void (*)(es_addr_t)>(core::librarySymbol(next.handle_, "es_records_free"));
         // A failed load leaves the current module and its library alive.
         *this = std::move(next);
         return true;
@@ -109,6 +114,9 @@ public:
     bool isOpen() const { return handle_ != nullptr || linked_; }
 
     std::span<const EsSystemDecl> systems() const { return systems_; }
+
+    /** What lets a record buffer a system grew go, or null for a module whose systems append none. */
+    void (*recordsFree() const)(es_addr_t) { return recordsFree_; }
 
     /** What the last call threw, taken so the next starts clear; nothing where no system of it may throw. */
     Thrown takeThrown() const {
@@ -130,6 +138,7 @@ public:
         contract_ = 0;
         takeThrown_ = nullptr;
         thrownField_ = nullptr;
+        recordsFree_ = nullptr;
         linked_ = false;
         core::closeLibrary(handle_);
         handle_ = nullptr;
@@ -150,6 +159,7 @@ private:
             ? (static_cast<std::uint64_t>(linked.contractHi()) << 32) | linked.contractLo() : 0;
         next.takeThrown_ = linked.takeThrown;
         next.thrownField_ = linked.thrownField;
+        next.recordsFree_ = linked.recordsFree;
         *this = std::move(next);
         return true;
     }
@@ -173,6 +183,7 @@ private:
     std::uint64_t contract_ = 0;
     int (*takeThrown_)() = nullptr;
     std::uint32_t (*thrownField_)() = nullptr;
+    void (*recordsFree_)(es_addr_t) = nullptr;
 };
 
 }  // namespace esengine::aot

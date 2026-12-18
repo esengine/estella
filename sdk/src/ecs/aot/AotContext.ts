@@ -60,14 +60,16 @@ export class AotContext {
     private block: PoolBlock | null = null;
     private disposed = false;
     private words: Uint32Array = EMPTY;
-    private cmdCap: number;
-    /** f64 slots a call may append across every writer it declared. */
-    private eventCap: number;
+    /** Commands this call's buffer holds before the system grows its own: as many as it has rows, at the least. */
+    private cmdCap = CMD_FLOOR;
+    /** f64 slots the same, across every writer it declared. */
+    private eventCap = EVENT_FLOOR;
 
-    constructor(private readonly memory: PoolMemory, cmdCap = 256, eventCap = 512) {
-        this.cmdCap = cmdCap;
-        this.eventCap = eventCap;
-    }
+    /**
+     * `releaseRecords` lets a record buffer the system grew go, once read (the module's es_records_free): records
+     * past what this arena holds move to one of the module's own (records.h), so none is dropped.
+     */
+    constructor(private readonly memory: PoolMemory, private readonly releaseRecords: (address: number) => void = () => {}) {}
 
     /** Hand the block back; the arena is dead after this. */
     dispose(): void {
@@ -88,6 +90,13 @@ export class AotContext {
     ): number {
         if (this.disposed) throw new Error('AotContext is disposed');
         const queryCount = counts.length;
+        // Room for a record per row and writer, so a call outgrows it only when a row appends more than one.
+        let rowCount = 0;
+        for (let k = 0; k < queryCount; k++) rowCount += counts[k]!;
+        let longest = 1;
+        for (const len of this.lengths_) longest = Math.max(longest, (len ?? 0) + 1);
+        this.cmdCap = Math.max(CMD_FLOOR, rowCount);
+        this.eventCap = Math.max(EVENT_FLOOR, rowCount * longest);
         const need = SYSCTX_WORDS
             + queryCount * QUERYROWS_WORDS
             + rowWords
@@ -142,15 +151,22 @@ export class AotContext {
         this.cmdAt_ = cmdBuf;
         this.evCountAt_ = evCountAt;
         this.evBufAt_ = evBuf;
+        this.evHeaderAt_ = evHeader;
         this.address_ = base;
         return base;
     }
 
-    /** What the call appended. Valid until the next `build`. */
+    /** What the call appended, wherever it grew to; a buffer the system grew is let go. Once per call. */
     commands(): AotCommand[] {
         if (this.block === null) return [];
         const w = this.view_();
-        return readCommands(w, this.cmdAt_, w[this.countAt_]!);
+        const at = w[2]!;
+        const own = this.block.byteOffset + this.cmdAt_ * 4;
+        if (at === own) return readCommands(w, this.cmdAt_, w[this.countAt_]!);
+        const out = readCommands(new Uint32Array(w.buffer), at >> 2, w[this.countAt_]!);
+        this.releaseRecords(at);
+        w[2] = own;
+        return out;
     }
 
     /**
@@ -160,9 +176,17 @@ export class AotContext {
     events(): AotEventRecord[] {
         if (this.block === null) return [];
         const w = this.view_();
-        const f64 = new Float64Array(w.buffer, w.byteOffset + this.evBufAt_ * 4,
-            Math.max(0, Math.floor((w.byteLength - this.evBufAt_ * 4) / 8)));
-        return readEvents(f64, w[this.evCountAt_]!, (slot) => this.lengthOf_(slot));
+        const at = w[this.evHeaderAt_]!;
+        const own = this.block.byteOffset + this.evBufAt_ * 4;
+        const used = w[this.evCountAt_]!;
+        const f64 = new Float64Array(w.buffer, at, used);
+        const out = readEvents(f64, used, (slot) => this.lengthOf_(slot));
+        if (at !== own) {
+            // Grown past this arena's room: the module's buffer, read, then let go.
+            this.releaseRecords(at);
+            w[this.evHeaderAt_] = own;
+        }
+        return out;
     }
 
     /** How long one writer's record is, set by the caller before the call. */
@@ -175,6 +199,7 @@ export class AotContext {
     }
 
     private lengths_: readonly number[] = [];
+    private evHeaderAt_ = 0;
     private countAt_ = 0;
     private cmdAt_ = 0;
     private evCountAt_ = 0;
@@ -210,3 +235,6 @@ export class AotContext {
 }
 
 const EMPTY = new Uint32Array(0);
+/** The least room a call's arena keeps for commands, and for event records in doubles. */
+const CMD_FLOOR = 256;
+const EVENT_FLOOR = 512;

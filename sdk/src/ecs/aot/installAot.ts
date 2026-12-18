@@ -141,7 +141,9 @@ export async function prepareAot(opts: Omit<InstallAotOptions, 'runner'> & {
         opts.world.poolForCompiledCode(queriedComponents(opts.manifest));
         const resources = new AotResources(memory, readResource, declaredResourceLayouts(opts.manifest));
         const events = new AotEvents(memory, opts.events ?? (() => undefined));
-        const ctx = new AotContext(memory);
+        // A record buffer a system grew is the module's, let go by the module's allocator.
+        const releaseRecords = exports['es_records_free'] as ((address: number) => void) | undefined;
+        const ctx = new AotContext(memory, (address) => releaseRecords?.(address));
         let disposed = false;
         const runtime: AotRuntime = {
             dispose() {

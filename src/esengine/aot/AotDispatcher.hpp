@@ -108,7 +108,7 @@ public:
         }
         if (bound_[i].fn == nullptr) return {};
         bool runnable = false;
-        const auto commands = runBound(bound_[i], candidates, resources, arenas_[i], world, &runnable);
+        const auto commands = runBound(bound_[i], candidates, resources, arenas_[i], world, &runnable, module_.recordsFree());
         if (!runnable) bound_[i].fn = nullptr;
         return commands;
     }
