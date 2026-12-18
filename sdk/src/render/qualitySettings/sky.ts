@@ -46,6 +46,19 @@ export const SKY_SETTINGS = [
         },
     },
     {
+        key: 'fogEdgeRays',
+        type: 'boolean',
+        defaults: { low: false, medium: false, high: true },
+        group: 'sky',
+        preference: false,
+        requires: { postProcess: true },
+        label: { en: 'Fog light at edges', zh: '雾光边缘逐像素计算' },
+        description: {
+            en: 'Where an object\'s edge stands in front of the fog light, the fog volume has no ray that fits the pixel. On, the pixel walks the sun\'s light through the fog itself; off, it takes the volume\'s ray nearest its own depth, which can leave a faint seam along edges. Walking them was most of the height fog\'s cost on a small phone GPU.',
+            zh: '物体边缘挡在雾光前面时，雾体积里没有和这个像素匹配的光线。开：这个像素自己沿视线走一遍阳光；关：取深度最接近的那条体积光线，边缘可能出现很淡的接缝。在小显卡手机上，边缘逐像素计算占了高度雾的大部分开销。',
+        },
+    },
+    {
         key: 'fogCloudSamples',
         type: 'number',
         defaults: { low: 2, medium: 3, high: 4 },

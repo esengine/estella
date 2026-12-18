@@ -9,6 +9,7 @@ import { effectSourcesOf, computeSourceOf } from './effectSources';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
 import type { EffectStage } from './effectStage';
 import type { QualitySettingGroup } from '../render/qualitySettings/types';
+import type { QualitySettingValues } from '../render/qualitySettings/index';
 import type { basicEffects } from './sources/basic';
 import type { atmosphereEffects } from './sources/atmosphere';
 import type { starfieldEffects } from './sources/starfield';
@@ -135,10 +136,25 @@ export interface EffectSubPass {
     /** @internal Whether this pass participates in the effect for the resolved volume. */
     when?: (uniforms: ReadonlyMap<string, number>) => boolean;
     /**
-     * A cheaper shader the pass draws with while `when` holds of the effect's values (the sky's clouds once their panorama is baked). A change
-     * of choice builds the stack again, so `when` should turn seldom; `key` names the shader in the cache.
+     * Other shaders the pass may draw with: the first whose `when` holds of the effect's values and the quality level in force (a flat height
+     * fog, one without the march at edges) is used, the pass's own factory when none does. A change of choice builds the stack again, so
+     * `when` should turn seldom; `key` names the shader in the cache.
      */
-    alternate?: { key: string; factory: () => ShaderHandle; when: (uniforms: ReadonlyMap<string, number>) => boolean };
+    alternates?: readonly PassAlternate[];
+}
+
+/** @internal One of a pass's other shaders (EffectPass.alternates). */
+export interface PassAlternate {
+    key: string;
+    factory: () => ShaderHandle;
+    when: (uniforms: ReadonlyMap<string, number>, level: Readonly<QualitySettingValues>) => boolean;
+}
+
+/** @internal The shader a pass draws with: the first alternate whose `when` holds, or null for the pass's own. */
+export function passAlternate(pass: { alternates?: readonly PassAlternate[] }, uniforms: ReadonlyMap<string, number>,
+                              level: Readonly<QualitySettingValues>): PassAlternate | null {
+    for (const alt of pass.alternates ?? []) if (alt.when(uniforms, level)) return alt;
+    return null;
 }
 
 /**
@@ -801,11 +817,17 @@ registerEffect({
             when: (u) => heightFogHasOpacity(u) && (u.get('u_volumetric') ?? 0) > 0 && (u.get('u_followSun') ?? 1) > 0.5
                 && (u.get('u_inscatter') ?? 0.6) !== 0
                 && (u.get('u_volumeRange') ?? 3000) > (u.get('u_startDistance') ?? 0),
-            alternate: { key: 'fog_volume_flat', factory: () => postProcessEffects.createHeightFogVolume(true), when: heightFogIsFlat },
+            alternates: [{ key: 'fog_volume_flat', factory: () => postProcessEffects.createHeightFogVolume(true), when: heightFogIsFlat }],
         },
         {
             name: 'fog_composite', factory: () => postProcessEffects.createHeightFog(), when: heightFogHasOpacity,
-            alternate: { key: 'fog_composite_flat', factory: () => postProcessEffects.createHeightFog(true), when: heightFogIsFlat },
+            // Without fogEdgeRays an edge takes the nearest volume ray and the march is left out of the program (createHeightFog).
+            alternates: [
+                { key: 'fog_composite_flat_edgeless', factory: () => postProcessEffects.createHeightFog(true, false),
+                  when: (u, level) => heightFogIsFlat(u) && !level.fogEdgeRays },
+                { key: 'fog_composite_flat', factory: () => postProcessEffects.createHeightFog(true), when: heightFogIsFlat },
+                { key: 'fog_composite_edgeless', factory: () => postProcessEffects.createHeightFog(false, false), when: (_u, level) => !level.fogEdgeRays },
+            ],
         },
     ],
     uniforms: [

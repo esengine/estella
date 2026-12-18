@@ -40,7 +40,7 @@ describe('the baked cloud panorama', () => {
         const pass = getEffectDef('skyAtmosphere')?.multiPass?.find(p => p.name === 'sky_clouds');
         const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(3 as never);
         try {
-            expect(pass?.alternate).toBeUndefined();
+            expect(pass?.alternates).toBeUndefined();
             expect(pass?.factory()).toBe(3);
             const source = compile.mock.lastCall?.[0];
             expect(source).toContain('u_cloudPanoramaOn > 0.5');

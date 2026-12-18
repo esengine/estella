@@ -16,7 +16,8 @@ import { Query } from '../ecs/query';
 import type { Entity, Vec3 } from '../types';
 import { PostProcessVolume, Transform, Camera, ProjectionType, ClearFlags, type PostProcessVolumeData, type TransformData, type CameraData } from '../ecs/component';
 import { PostProcess, deviceHasCompute, type PostProcessAPI } from './PostProcessAPI';
-import { getEffectDef, uniformInUnits } from './effects';
+import { getEffectDef, passAlternate, uniformInUnits } from './effects';
+import type { QualitySettingValues } from '../render/qualitySettings/index';
 import { blendVolumeEffects, computeVolumeFactor, fillWorldUnitDefaults, type ActiveVolume, type BlendedEffect, type VolumeTransform } from './volumeBlending';
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
@@ -288,7 +289,7 @@ function textureSignature(textures: ReadonlyMap<string, string>, resolved: Reado
     return sig;
 }
 
-function shapeSignature(effects: ResolvedEffects, resolved: ReadonlyMap<string, number> | undefined): string {
+function shapeSignature(effects: ResolvedEffects, resolved: ReadonlyMap<string, number> | undefined, level: Readonly<QualitySettingValues>): string {
     let sig = '';
     for (const [type, data] of effects) {
         if (!data.enabled) continue;
@@ -301,7 +302,7 @@ function shapeSignature(effects: ResolvedEffects, resolved: ReadonlyMap<string, 
         // Pass presence and shader choice are both part of the stack's shape.
         for (const pass of getEffectDef(type)?.multiPass ?? []) {
             if (pass.when && !pass.when(data.uniforms)) sig += '0';
-            else sig += pass.alternate?.when(data.uniforms) ? '2' : '1';
+            else sig += passAlternate(pass, data.uniforms, level)?.key ?? '1';
         }
         sig += '#';
     }
@@ -350,12 +351,14 @@ function writeValues(stack: ReturnType<PostProcessAPI['createStack']>, effects: 
 }
 
 /** Stable string of the enabled effects (type + uniforms + textures). */
-function effectsSignature(effects: ResolvedEffects, resolved: ReadonlyMap<string, number> | undefined): string {
+function effectsSignature(effects: ResolvedEffects, resolved: ReadonlyMap<string, number> | undefined, level: Readonly<QualitySettingValues>): string {
     let sig = '';
     for (const [type, data] of effects) {
         if (!data.enabled) continue;
         sig += type + ':' + (data.shader ?? 0) + ':';
         for (const [k, v] of data.uniforms) sig += k + '=' + v + ';';
+        // The shader a pass draws with can follow the quality level alone (createHeightFog's edgeless variant).
+        for (const pass of getEffectDef(type)?.multiPass ?? []) sig += passAlternate(pass, data.uniforms, level)?.key ?? '';
         sig += '|';
         sig += textureSignature(data.textures, resolved);
         sig += '|';
@@ -543,14 +546,14 @@ function applyBlendedEffects(
     // boundary; skip it when the resolved effect set is identical to last frame
     // (a static scene, or a fixed-weight global volume, never changes it).
     const textures = resolveEffectTextures(api, effects);
-    const sig = effectsSignature(effects, textures);
+    const sig = effectsSignature(effects, textures, api.levelValues);
     if (lastEffectSig.get(stack) === sig) return;
     lastEffectSig.set(stack, sig);
 
     const look = displayLutOf(effects, textures);
 
     // The same effects with other numbers: write the numbers.
-    const shape = shapeSignature(effects, textures);
+    const shape = shapeSignature(effects, textures, api.levelValues);
     if (lastShapeSig.get(stack) === shape) {
         writeValues(stack, effects);
         stack.setDisplayLut(look.texture, look.amount);
@@ -574,7 +577,7 @@ function applyBlendedEffects(
             let continuesEffect = false;
             for (const subPass of def.multiPass) {
                 if (subPass.when && !subPass.when(effectData.uniforms)) continue;
-                const alt = subPass.alternate?.when(effectData.uniforms) ? subPass.alternate : null;
+                const alt = passAlternate(subPass, effectData.uniforms, api.levelValues);
                 const shader = alt ? getOrCreateShader(api, alt.key, alt.factory) : getOrCreateShader(api, subPass.name, subPass.factory);
                 stack.addPass(subPass.name, shader, subPass.scale ?? 1, continuesEffect, subPass.minScale);
                 continuesEffect = true;

@@ -18,7 +18,7 @@ import { PostProcessAPI, initPostProcessAPI, shutdownPostProcessAPI } from '../s
 import { postProcessVolumeSystem } from '../src/postprocess/volumeSystem';
 import { qualityPassAllowed, qualityPassUniforms } from '../src/postprocess/qualityFilter';
 import { effectSourcesOf } from '../src/postprocess/effectSources';
-import { getEffectDef, registerEffect } from '../src/postprocess/effects';
+import { getEffectDef, passAlternate, registerEffect } from '../src/postprocess/effects';
 import { defaultQualityProfile, resolveQualityProfile, type QualityProfile } from '../src/render/quality';
 import { QUALITY_SETTINGS, qualityMaterialConstants, type QualityNumberSetting } from '../src/render/qualitySettings/index';
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
@@ -255,5 +255,31 @@ describe('what a level answers about a pass', () => {
         // Another level that skips nothing is its own answer.
         expect(qualityPassAllowed({ ...profile, skipEffects: [] } as never, 'la_measure')).toBe(true);
         expect(qualityPassAllowed(profile, 'la_measure')).toBe(false);
+    });
+});
+
+describe('the height fog at an edge the fog volume has no ray for', () => {
+    const composite = () => getEffectDef('heightFog')!.multiPass!.find((p) => p.name === 'fog_composite')!;
+    const flat = new Map([['u_planetRadius', 0]]);
+    const round = new Map([['u_planetRadius', 6000000]]);
+
+    it('is walked at high only: low and medium draw the composite without the march, flat or on a planet', () => {
+        expect(LEVELS.map((l) => defaultQualityProfile(l).fogEdgeRays)).toEqual([false, false, true]);
+        expect(passAlternate(composite(), flat, defaultQualityProfile('low'))?.key).toBe('fog_composite_flat_edgeless');
+        expect(passAlternate(composite(), round, defaultQualityProfile('medium'))?.key).toBe('fog_composite_edgeless');
+        expect(passAlternate(composite(), flat, defaultQualityProfile('high'))?.key).toBe('fog_composite_flat');
+        expect(passAlternate(composite(), round, defaultQualityProfile('high'))).toBeNull();
+    });
+
+    it('takes the volume ray nearest its own depth without the march in the program, and marches with it', () => {
+        const fx = effectSourcesOf<Record<string, (...a: unknown[]) => unknown>>('atmosphere');
+        const edgeless = compiled(() => fx.createHeightFog!(true, false));
+        expect(edgeless).toContain('#pragma shader "PP Height Fog Flat Edgeless"');
+        expect(edgeless).toMatch(/visibility = nearestGap >= 0\.0 \? nearest : closest;\s*return true;/);
+        expect(edgeless).not.toContain('volumeStepShare = 0.25;');
+        const marching = compiled(() => fx.createHeightFog!(true));
+        expect(marching).toContain('#pragma shader "PP Height Fog Flat"');
+        expect(marching).toContain('volumeStepShare = 0.25;');
+        expect(marching).not.toContain('nearestGap');
     });
 });

@@ -10000,6 +10000,7 @@ dynamicGIProbeRows: number
 dynamicGIReduced: boolean
 environmentMapSize: 16 | 32
 fogCloudSamples: number
+fogEdgeRays: boolean
 fogResolution: number
 fogVolumeSteps: number
 froxelFogResolution: number

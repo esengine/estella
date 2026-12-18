@@ -1721,12 +1721,18 @@ void main() {
      * Height fog composite (pass 2): upsamples the half-size sunlit haze by ray similarity and draws the analytic
      * haze at full size.
      */
-    createHeightFog(flatOnly = false): ShaderHandle {
+    /**
+     * The height fog's full-size pass. @p edgeRays: a pixel no half-size volume ray matches (an object's edge) walks the sun's light itself;
+     * without, it takes the ray nearest its own depth and the march is not in the program at all. On a Mali-G51 the march, though only a few
+     * pixels of each edge took it, held enough registers to spill for every pixel: the composite took 1.1 s of a 1.7 s frame with it and
+     * 0.2 s without (quality setting fogEdgeRays).
+     */
+    createHeightFog(flatOnly = false, edgeRays = true): ShaderHandle {
         const planetScattering = flatOnly ? '' : `if (spherical) {
         if (glowWeight > 0.0 || useVolume) planetShadow = planetFogShadow(entry, dir, sun, len);
         scattering = planetFogScattering(planetFogRay(entry, dir), planetShadow, volumeEnd, len);
     } else`;
-        const source = `#pragma shader "PP Height Fog${flatOnly ? ' Flat' : ''}"
+        const source = `#pragma shader "PP Height Fog${flatOnly ? ' Flat' : ''}${edgeRays ? '' : ' Edgeless'}"
 #pragma version 300 es
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
@@ -1839,13 +1845,18 @@ bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visib
     ivec2 base = ivec2(floor(hf));
     vec2 fr = hf - vec2(base);
     vec2 sum = vec2(0.0);
-    float wsum = 0.0;
+    float wsum = 0.0;${edgeRays ? '' : `
+    vec2 nearest = vec2(1.0);
+    float nearestGap = -1.0;
+    vec2 closest = vec2(1.0);
+    float closestW = 0.0;`}
     for (int j = 0; j < 4; ++j) {
         ivec2 o = ivec2(j & 1, j >> 1);
         ivec2 t = clamp(base + o, ivec2(0), hsize - ivec2(1));
         vec4 tap = texelFetch(u_texture, t, 0);
         if (tap.a == 0.0) continue;
-        float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
+        float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);${edgeRays ? '' : `
+        if (w >= closestW) { closestW = w; closest = tap.rg; }`}
         // The shadow visibility of a full-length ray is independent of what lies beyond the volume.
         if (!fullLength || tap.b >= 0.0) {
             if (sky != (tap.a < 0.0)) continue;
@@ -1857,7 +1868,9 @@ bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visib
                 // Rays that end before the fog starts hold no light for the surface behind them.
                 if (lj <= u_startDistance) continue;
                 if (depthReach == 0.0) depthReach = fogDepthReach(v_texCoord, 1.0 / vec2(hsize), depth, span);
-                w *= 1.0 - smoothstep(0.0, depthReach, abs(lj - len));
+                float gap = abs(lj - len);${edgeRays ? '' : `
+                if (nearestGap < 0.0 || gap < nearestGap) { nearestGap = gap; nearest = tap.rg; }`}
+                w *= 1.0 - smoothstep(0.0, depthReach, gap);
             }
         }
         sum += tap.rg * w;
@@ -1866,9 +1879,12 @@ bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visib
     if (wsum > 0.0) {
         visibility = sum / wsum;
         return true;
-    }
+    }${edgeRays ? `
     visibility = vec2(1.0);
-    return false;
+    return false;` : `
+    // An edge the volume has no ray for: the ray nearest its depth, or against the sky the nearest tap of any kind.
+    visibility = nearestGap >= 0.0 ? nearest : closest;
+    return true;`}
 }
 
 vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
@@ -1952,7 +1968,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
         bool cloudShadowed = cloudFade > 0.0;
         float shadowStrength = sunMeshShadowStrength(tiles);
         vec2 visibility = vec2(1.0);
-        // A pixel no half-size ray matches (a leaf edge or a thin ridge) marches its own ray
+${edgeRays ? `        // A pixel no half-size ray matches (a leaf edge or a thin ridge) marches its own ray
         // at a quarter of the steps. Vary the jitter so a temporal pass can average the noise.
         if ((shadowStrength > 0.0 || cloudShadowed) && !upsampledVolume(len, depth, span, sky, visibility)) {
             volumeStepShare = 0.25;
@@ -1961,7 +1977,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
             visibility = volumeVisibility(entry, dir, len, planetShadow, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed, unusedStep);
             volumeStepShare = 1.0;
             volumeJitterShift = 0.0;
-        }
+        }` : `        if (shadowStrength > 0.0 || cloudShadowed) upsampledVolume(len, depth, span, sky, visibility);`}
         float phase = phaseHG(dot(dir, sun));
         float lit = litVolumeOpacity * mix(visibility.r, visibility.g, u_cloudShade * cloudFade);
         result += sunlight * (lit * phase * u_inscatter * u_volumetric * fogWeight * coverage * sunVisible);
