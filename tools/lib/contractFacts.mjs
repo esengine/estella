@@ -128,7 +128,7 @@ export const FACTS = [
         what: 'One compiled system, checked in so the C++ harness builds without running the compiler.',
         surface: 'internal',
         authors: [
-            { path: 'compiler/core/src/codegen.ts', probe: /export function emitC/, kind: 'semantic' },
+            { path: 'compiler/core/src/codegen/systems.ts', probe: /export function emitC/, kind: 'semantic' },
         ],
         projections: [
             'tests/aot/generated/estella_offsets.h',
@@ -193,7 +193,7 @@ export const FACTS = [
         // is a copy that drifts, not a second implementation of anything.
         authors: [
             { path: 'sdk/src/math/exact.ts', probe: /function kernelSin/, kind: 'implementation' },
-            { path: 'compiler/core/src/codegen.ts', probe: /es_kernel_sin/, kind: 'implementation' },
+            { path: 'compiler/core/runtime/trig.h', probe: /es_kernel_sin/, kind: 'implementation' },
         ],
         projections: ['src/esengine/aot/estella_abi.h'],
         verification: [

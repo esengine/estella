@@ -221,7 +221,7 @@ target_include_directories(test_aot_host PRIVATE
 )
 # -ffp-contract=off is part of the contract, not a preference: a fused
 # multiply-add is more accurate than the two roundings JS does, and more
-# accurate is still a different number (compiler/src/codegen.ts CFLAGS).
+# accurate is still a different number (compiler/core/src/codegen/flags.ts CFLAGS).
 target_compile_options(test_aot_host PRIVATE
     $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>
@@ -283,7 +283,7 @@ target_include_directories(test_aot_conformance PRIVATE
 )
 # -ffp-contract=off is part of the contract, not a preference: a fused
 # multiply-add is more accurate than the two roundings JS does, and more
-# accurate is still a different number (compiler/src/codegen.ts CFLAGS).
+# accurate is still a different number (compiler/core/src/codegen/flags.ts CFLAGS).
 target_compile_options(test_aot_conformance PRIVATE
     $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>
