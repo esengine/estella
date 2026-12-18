@@ -1751,12 +1751,10 @@ void main() {
      * haze at full size.
      */
     /**
-     * The height fog's full-size pass. @p edgeRays: a pixel no half-size volume ray matches (an object's edge) walks the sun's light itself;
-     * without, it takes the ray nearest its own depth and the march is not in the program at all. On a Mali-G51 the march, though only a few
-     * pixels of each edge took it, held enough registers to spill for every pixel: the composite took 1.1 s of a 1.7 s frame with it and
-     * 0.2 s without (quality setting fogEdgeRays). @p skyEdges: a pixel at a silhouette against the sky fogs its geometry and the sky behind
-     * it each; without, only the part that covers more of the pixel is fogged, and fogLayer is evaluated once (quality setting fogSkyEdges).
-     * Evaluated twice it held 64 registers and spilled on a Mali-G51 for every pixel; once, 52 and no spill.
+     * The height fog's full-size pass. @p edgeRays: an edge pixel no half-size ray matches walks the sun itself; without, it takes the
+     * nearest-depth ray and the march leaves the program (on a Mali-G51 it spilled for every pixel: 1.1 s vs 0.2 s; fogEdgeRays).
+     * @p skyEdges: a silhouette pixel fogs geometry and sky each; without, only the larger part, fogLayer once (64 registers and a spill
+     * vs 52; fogSkyEdges).
      */
     createHeightFog(flatOnly = false, edgeRays = true, skyEdges = true): ShaderHandle {
         const planetScattering = flatOnly ? '' : `if (spherical) {

@@ -2480,6 +2480,8 @@ function uniformCloudShadow(samples) {
     expect: [{ x: 0.5, y: 0.5, rgb, tol: 1 }],
     count: [{ rgb, tol: 1, atLeast: SIZE * SIZE }],
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      // The Mobile lighting level draws one cascade, no cloud shadow and no caustics: this tests what Direct draws.
+      lighting: 'direct',
       skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, cloudShadowSamples: samples,
     } } },
     about: 'A uniform cloud casts an even shadow at oblique incidence with ' + samples + ' sample(s)' };
@@ -2653,6 +2655,8 @@ function cloudShadowRebasedGrid() {
   return { ...test, id, originStep: 63, steps: 8, expect,
     countersMin: { 'render.shadow.cloudRecentres': 2 },
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      // The Mobile lighting level draws one cascade, no cloud shadow and no caustics: this tests what Direct draws.
+      lighting: 'direct', sharpUpscale: true, // a 4-level tolerance: Low's bilinear present moves it
       skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, cloudShadowSamples: 3,
     } } },
     about: 'A staged cloud shadow atlas keeps its world-space texels when the camera crosses a render-origin boundary' };

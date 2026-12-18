@@ -2054,7 +2054,7 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
   return {
     id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: checkSharpness ? 56 : 40,
     ...(checkSharpness ? { quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
-      terrainSurfaceTexels: 64, skipEffects: [],
+      terrainSurfaceTexels: 64, skipEffects: [], sharpUpscale: true, // a texel pattern: Low's single bilinear present softens it
     } } } } : {}),
     countersMin: { 'render.bakes.drawn': 4 },
     expect: (orthographic ? [

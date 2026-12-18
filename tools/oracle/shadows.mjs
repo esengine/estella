@@ -158,6 +158,8 @@ function cascadeShadowScene(id, beamWidth, shadowDistance, depthOnly = false) {
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 92, z: 0 }, rotation: axisAngle([1, 0, 0], -13) });
   return { id, doc, width: CASCADE_SIZE, height: CASCADE_SIZE, colorSpace: 'linear',
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      // The Mobile lighting level draws one cascade, no cloud shadow and no caustics: this tests what Direct draws.
+      lighting: 'direct',
       skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, shadowCascades: 2, shadowDistance,
     } } } };
 }

@@ -31,9 +31,9 @@ __attribute__((import_module("env"), import_name("es_heap_alloc"))) void *es_hea
 __attribute__((import_module("env"), import_name("es_heap_free"))) void es_heap_free(void *p);
 #define ES_FREE(p) es_heap_free(p)
 #define ES_OUT_OF_MEMORY() __builtin_trap()
-static inline void *es_alloc(size_t n) { void *p = es_heap_alloc(n); if (!p) ES_OUT_OF_MEMORY(); return p; }
+static inline ES_MAYBE_UNUSED void *es_alloc(size_t n) { void *p = es_heap_alloc(n); if (!p) ES_OUT_OF_MEMORY(); return p; }
 /* n bytes for the old's, the first of them kept: the engine's allocator is not asked to resize. */
-static inline void *es_regrow(void *p, size_t old, size_t n) {
+static inline ES_MAYBE_UNUSED void *es_regrow(void *p, size_t old, size_t n) {
     void *q = es_alloc(n);
     if (p) { memcpy(q, p, old < n ? old : n); es_heap_free(p); }
     return q;
@@ -41,8 +41,8 @@ static inline void *es_regrow(void *p, size_t old, size_t n) {
 #else
 #define ES_FREE(p) free(p)
 #define ES_OUT_OF_MEMORY() abort()
-static inline void *es_alloc(size_t n) { void *p = malloc(n); if (!p) ES_OUT_OF_MEMORY(); return p; }
-static inline void *es_regrow(void *p, size_t old, size_t n) {
+static inline ES_MAYBE_UNUSED void *es_alloc(size_t n) { void *p = malloc(n); if (!p) ES_OUT_OF_MEMORY(); return p; }
+static inline ES_MAYBE_UNUSED void *es_regrow(void *p, size_t old, size_t n) {
     void *q = realloc(p, n);
     (void)old;
     if (!q) ES_OUT_OF_MEMORY();

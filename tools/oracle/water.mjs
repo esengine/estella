@@ -1928,6 +1928,8 @@ function raisedWaveCaustics() {
   } };
   return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      // The Mobile lighting level draws one cascade, no cloud shadow and no caustics: this tests what Direct draws.
+      lighting: 'direct',
       waterCaustics: true, waterCausticFieldSize: 64, waterDisplacement: true,
     } } }, expect: [
       // The fixture freezes the wave phase; the same crests focus light on the same parts of the bed at either altitude.
@@ -1980,6 +1982,8 @@ function distantCausticShore(wind = false) {
       webglExpect: [{ x: 142 / 255, y: 204 / 255, rgb: [207, 213, 220], tol: 16 }],
     } : {}),
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      // The Mobile lighting level draws one cascade, no cloud shadow and no caustics: this tests what Direct draws.
+      lighting: 'direct',
       waterCaustics: true, waterCausticFieldSize: 64, waterDisplacement: true,
     } } }, expect: wind ? [
       { x: 154 / 255, y: 69 / 255, rgb: [191, 196, 203], tol: 16 },
@@ -2032,6 +2036,8 @@ function localRippleWindow(far) {
       .map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
     waterDisturb: [shift - 0.85, shift + 0.45, 1.4, 0.4],
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      // The Mobile lighting level draws one cascade, no cloud shadow and no caustics: this tests what Direct draws.
+      lighting: 'direct',
       waterCaustics: false, waterDisplacement: true, waterRippleCells: 64,
     } } },
     files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
