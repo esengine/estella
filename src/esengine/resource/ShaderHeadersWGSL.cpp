@@ -1076,12 +1076,24 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
 #endif
     var gloss = vec3f(0.0);
     var coatGloss = vec3f(0.0);
-    var bakedHere = 0u;
+    // The lights this pixel leaves out, baked or out of reach of its screen tile: see the GLSL twin.
+    var leftOut = 0u;
 #ifdef MESH_LIGHTMAP
-    if (g_lightmap.z > 0.5) { bakedHere = lc.u_bakedLights.x; }
+    if (g_lightmap.z > 0.5) { leftOut = lc.u_bakedLights.x; }
+#endif
+#ifdef ES_SURFACE_3D
+    if (lc.tileInfo.w >= 2.0) {
+        let tileView = lc.u_tileView * vec4f(worldPos, 1.0);
+        let viewNdc = tileView.xy / max(tileView.w, 1e-4);
+        if (tileView.w > 1e-4 && abs(viewNdc.x) <= 1.0 && abs(viewNdc.y) <= 1.0) {
+            let viewTiles = vec2i(i32(lc.tileInfo.y), i32(lc.tileInfo.z));
+            let viewTile = clamp(vec2i(floor((viewNdc * 0.5 + 0.5) * vec2f(viewTiles))), vec2i(0), viewTiles - vec2i(1));
+            leftOut = leftOut | ~(lc.tileMask[viewTile.y * viewTiles.x + viewTile.x].w >> 16u);
+        }
+    }
 #endif
     let sunSlot = i32(lc.u_shadowParams.z) - 1;
-    if (sunSlot >= 0 && (bakedHere & (1u << u32(sunSlot))) == 0u) {
+    if (sunSlot >= 0 && (leftOut & (1u << u32(sunSlot))) == 0u) {
         let sun = lc.u_lights[sunSlot];
         let L = normalize(-vec3f(sun.posDir.xy, sun.posDir.w));
         let ndotl = max(dot(N, L), 0.0);
@@ -1114,7 +1126,7 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
     let lightCount = i32(lc.u_ambient.a);
     for (var i = 0; i < 16; i++) {
         if (i >= lightCount) { break; }
-        if (i == sunSlot || (bakedHere & (1u << u32(i))) != 0u) { continue; }
+        if (i == sunSlot || (leftOut & (1u << u32(i))) != 0u) { continue; }
         let lamp = lc.u_lights[i];
         if (lamp.color.a <= 0.0) { continue; }
         var Lv : vec3f;

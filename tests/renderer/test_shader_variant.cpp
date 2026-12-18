@@ -1019,12 +1019,17 @@ static void testBakedLightsLeftOut() {
         std::vector<std::string> mapped = base;
         mapped.push_back("MESH_LIGHTMAP");
         const std::string glslOn = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", mapped, ShaderTargetLanguage::GLSL_ES300);
-        const size_t at = glslOn.find("bakedHere = u_bakedLights");
+        const size_t at = glslOn.find("= u_bakedLights");
         CHECK(at != std::string::npos, mobile ? "GLSL mobile reads the baked lights" : "GLSL reads the baked lights");
         const std::string wOn = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", mapped, ShaderTargetLanguage::WGSL);
         const std::string wOff = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", base, ShaderTargetLanguage::WGSL);
-        CHECK(wOn.find("bakedHere = lc.u_bakedLights") != std::string::npos, mobile ? "WGSL mobile reads them with a lightmap" : "WGSL reads them with a lightmap");
-        CHECK(wOff.find("bakedHere = lc.u_bakedLights") == std::string::npos, "WGSL without a lightmap does not");
+        CHECK(wOn.find("lc.u_bakedLights") != std::string::npos, mobile ? "WGSL mobile reads them with a lightmap" : "WGSL reads them with a lightmap");
+        CHECK(wOff.find("lc.u_bakedLights") == std::string::npos, "WGSL without a lightmap does not");
+        if (mobile) {
+            const std::string glslOff = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", base, ShaderTargetLanguage::GLSL_ES300);
+            CHECK(glslOff.find("leftOut |= ~(u_tileMask[") != std::string::npos, "GLSL mobile leaves out the lights its screen tile cannot reach");
+            CHECK(wOff.find("leftOut = leftOut | ~(lc.tileMask[") != std::string::npos, "WGSL mobile leaves them out too");
+        }
     }
 }
 
