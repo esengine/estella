@@ -145,7 +145,8 @@ resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, bool pixel
 resource::ShaderHandle PostProcessPipeline::outputShader(bool sky) {
     // What the last pass is asked for, and then, where a variant would not compile, less of it: the look first (it is the part a flat frame
     // can do without), then the resampling, then the curve. Never a black frame.
-    const bool upscale = presentUpscales();
+    // The quality setting sharpUpscale: off, a stretched present is one bilinear tap instead of the nine of the sharp filter.
+    const bool upscale = presentUpscales() && context_.qualityValues().get(QualityValue::SharpUpscale) > 0.5f;
     if (compositesToScreen()) {
         for (const bool pixelArt : {present_pixel_art_, false}) {
             const auto shader = blitVariant(upscale, pixelArt, OutputTransform::None, false, true);

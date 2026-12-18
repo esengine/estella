@@ -274,6 +274,8 @@ int main() {
         CHECK(!q.set("noSuchValue", 1.0f), "a name the renderer does not read is refused");
         CHECK(q.set("shadowTiles", std::nanf("")) && q.count(QualityValue::ShadowTiles) == MAX_SHADOW_TILES,
               "a value that is not a number falls back");
+        CHECK(q.get(QualityValue::SharpUpscale) == 1.0f, "with no level a stretched present keeps the sharp filter");
+        CHECK(q.set("sharpUpscale", 0.0f) && q.get(QualityValue::SharpUpscale) == 0.0f, "a level can ask for the bilinear one");
     }
 
     {

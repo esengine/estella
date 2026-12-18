@@ -17,6 +17,19 @@ export const RESOLUTION_SETTINGS = [
         },
     },
     {
+        key: 'sharpUpscale',
+        type: 'boolean',
+        engine: 'sharpUpscale',
+        defaults: { low: false, medium: true, high: true },
+        group: 'resolution',
+        preference: false,
+        label: { en: 'Sharp upscale', zh: '锐化放大' },
+        description: {
+            en: 'When the scene is drawn below the screen\'s resolution, scale it up with a sharpening filter (Catmull-Rom, nine texture reads a screen pixel) instead of one bilinear read, which is softer. On a Mali-G51 phone the sharp filter cost 15 ms a frame at 2400x1080; a small GPU does better without it.',
+            zh: '场景按低于屏幕的分辨率绘制时，放大到屏幕用锐化滤波（Catmull-Rom，每个屏幕像素读 9 次贴图），关掉则只读 1 次双线性，画面略软。在 Mali-G51 手机上 2400x1080 时锐化滤波每帧要 15 毫秒，小显卡关掉更划算。',
+        },
+    },
+    {
         key: 'minRenderScale',
         type: 'number',
         defaults: { low: 0.5, medium: 0.65, high: 0.75 },
