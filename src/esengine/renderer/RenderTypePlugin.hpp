@@ -94,7 +94,7 @@ struct RenderFrameContext {
     glm::vec3 view_eye{0.0f};
     bool has_view_eye = false;
     bool lighting_direct = false;
-    /// lighting: mobile, on a GLSL device: a lit mesh with direct lighting takes the small-GPU composition (MESH_VARIANT_MOBILE).
+    /// lighting: mobile: a lit mesh with direct lighting takes the small-GPU composition (MESH_VARIANT_MOBILE).
     bool lighting_mobile = false;
     /// This shadow-depth collect is the RAIN's map of what stands overhead, not a light's: what keeps rain off is solid
     /// whether or not light passes it, so a see-through surface that casts no shadow (a glass roof) is in it all the same.

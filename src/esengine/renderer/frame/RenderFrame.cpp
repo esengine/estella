@@ -1612,8 +1612,7 @@ RenderFrameContext RenderFrame::makeContext() {
     ctx.depth_prepass = depth_prepass_;
     ctx.exact_programs = exact_programs_;
     ctx.lighting_direct = lighting_direct_;
-    // Only GLSL's lighting header has the composition, as with the material programs (MaterialStore::meshProgram).
-    ctx.lighting_mobile = lighting_mobile_ && resource_manager_.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300;
+    ctx.lighting_mobile = lighting_mobile_;
     const glm::vec4 eye = cameraFromViewProjection(view_projection_);
     ctx.has_view_eye = eye.w > 0.5f;
     if (ctx.has_view_eye) ctx.view_eye = glm::vec3(eye);

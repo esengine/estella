@@ -230,6 +230,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     // An opaque draw of a material that cuts and fades nothing: its program has no discard (hasSolidCoverage).
     constexpr u64 solidBit = 1ull << 56;
     if (opaque && !surfaceOnly && src != sources_.end() && src->second.mentionsSolid && hasSolidCoverage(*rec)) shape |= solidBit;
+    // Both lighting headers have the small-GPU composition.
+    if (!surfaceOnly && direct && lighting_mobile_ && src != sources_.end() && src->second.takesLight) shape |= mobileBit;
     if (!surfaceOnly && src != sources_.end() && src->second.takesLight
         && resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300) {
         // Chosen by this frame's lights, every frame: both programs stay made once made, so a light that comes and goes
@@ -237,7 +239,6 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (!lighting.waterSun) shape |= noWaterSunBit;
         if (!lighting.positionalLights) shape |= directionalOnlyBit;
         if (!lighting.distanceFog) shape |= noDistanceFogBit;
-        if (direct && lighting_mobile_) shape |= mobileBit;
         // The full program already handles an empty atlas. Keep using it once compiled,
         // so switching off the last shadow caster never starts a second link.
         if (!lighting.shadowAtlas) {

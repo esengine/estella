@@ -114,10 +114,6 @@ const SIGNATURE_GAPS = {
 /** Helpers only GLSL has, and why the WGSL twin does without. */
 const GLSL_ONLY = {
     tentWeight: 'ANGLE compiles a computed vector index into an emulated lookup on D3D; WGSL indexes the vector directly',
-    // lighting: mobile (ES_LIGHT_MOBILE) is WebGL and OpenGL ES only so far; the WGSL backend draws it as Direct.
-    mobileSunShadow: 'lighting: mobile is GLSL only (ES_LIGHT_MOBILE); the WGSL backend draws that level as Direct',
-    mobileEnvRadiance: 'lighting: mobile is GLSL only (ES_LIGHT_MOBILE); the WGSL backend draws that level as Direct',
-    mobileEnvIrradiance: 'lighting: mobile is GLSL only (ES_LIGHT_MOBILE); the WGSL backend draws that level as Direct',
 };
 
 /** A field name as the comparison sees it: the `u_` a shader adds is not part of it. */

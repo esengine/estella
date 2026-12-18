@@ -1007,12 +1007,116 @@ fn filmFresnel(F : vec3f, cosTheta : f32, film : vec4f) -> vec3f {
     let tint = vec3f(0.5) + vec3f(0.5) * cos(vec3f(6.28318531 * opd) / vec3f(650.0, 510.0, 475.0));
     return clamp(F * mix(vec3f(1.0), tint * 2.0, vec3f(film.x)), vec3f(0.0), vec3f(1.0));
 }
+// ES_LIGHT_MOBILE (lighting: mobile): the GLSL twin's small-GPU composition. The sun's shadow is its first cascade holding the point,
+// four taps; other lights add diffuse only; the environment is nine-term irradiance and one reflection mip.
+#ifdef ES_LIGHT_MOBILE
+fn mobileSunShadow(worldPos : vec3f, NoL : f32, first : i32, count : i32) -> f32 {
+#ifndef ES_RECEIVE_SHADOW
+    return 1.0;
+#else
+    for (var k = 0; k < 4; k++) {
+        if (k >= count) { break; }
+        let t = first + k;
+        let c = lc.u_shadowMatrix[t] * vec4f(worldPos, 1.0);
+        if (c.w <= 0.0) { continue; }
+        let proj = c.xyz / c.w;
+        let uv = proj.xy * 0.5 + 0.5;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || proj.z < 0.0 || proj.z > 1.0) { continue; }
+        let rect = lc.u_shadowTile[t];
+        let texelUv = lc.u_shadowParams.y;
+        let lo = rect.xy + texelUv * 0.5;
+        let hi = rect.xy + rect.z - texelUv * 0.5;
+        let here = clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0015 * (1.0 + 2.0 * sqrt(1.0 - NoL * NoL) / max(NoL, 0.2));
+        let f = (rect.xy + uv * rect.z) / texelUv - 0.5;
+        let base = (floor(f) + 0.5) * texelUv;
+        let w = fract(f);
+        let s00 = shadowTap(base, lo, hi, here);
+        let s10 = shadowTap(base + vec2f(texelUv, 0.0), lo, hi, here);
+        let s01 = shadowTap(base + vec2f(0.0, texelUv), lo, hi, here);
+        let s11 = shadowTap(base + vec2f(texelUv), lo, hi, here);
+        return mix(mix(s00, s10, w.x), mix(s01, s11, w.x), w.y);
+    }
+    return 1.0;
+#endif
+}
+fn mobileEnvRadiance(R : vec3f, roughness : f32) -> vec3f {
+    if (lc.u_envParams.x < 0.5) { return ambientFacing(R); }
+    let mip = floor(clamp(roughness, 0.0, 1.0) * lc.u_envParams.z + 0.5);
+    return lc.u_ambient.rgb + envSampleColumn(R, mip, 0.0) * lc.u_envTint.rgb;
+}
+fn mobileEnvIrradiance(Nw : vec3f) -> vec3f {
+    let N = envDirection(Nw);
+    let sh = lc.u_envIrradiance[0].rgb * 0.282095
+        + lc.u_envIrradiance[1].rgb * (0.488603 * N.y)
+        + lc.u_envIrradiance[2].rgb * (0.488603 * N.z)
+        + lc.u_envIrradiance[3].rgb * (0.488603 * N.x)
+        + lc.u_envIrradiance[4].rgb * (1.092548 * N.x * N.y)
+        + lc.u_envIrradiance[5].rgb * (1.092548 * N.y * N.z)
+        + lc.u_envIrradiance[6].rgb * (0.315392 * (3.0 * N.z * N.z - 1.0))
+        + lc.u_envIrradiance[7].rgb * (1.092548 * N.x * N.z)
+        + lc.u_envIrradiance[8].rgb * (0.546274 * (N.x * N.x - N.y * N.y));
+    return ambientFacing(Nw) + max(sh, vec3f(0.0)) * lc.u_envTint.rgb;
+}
+#endif
 fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : vec3f, V : vec3f,
                             roughness : f32, specular : f32, materialAO : f32, ext : SurfaceExt) -> vec3f {
 #ifdef ES_SURFACE_ONLY
     return diffuse;
 #else
     g_probePos = worldPos;
+#ifdef ES_LIGHT_MOBILE
+    let a = max(roughness * roughness, 1e-3);
+    let NdotV = max(dot(N, V), 1e-4);
+    var lit = mobileEnvIrradiance(N) * materialAO;
+#ifdef MESH_LIGHTMAP
+    if (g_lightmap.z > 0.5) { lit = bakedIrradiance() * lc.u_bakedTint.rgb * materialAO; }
+#endif
+    var gloss = vec3f(0.0);
+    let sunSlot = i32(lc.u_shadowParams.z) - 1;
+    if (sunSlot >= 0) {
+        let sun = lc.u_lights[sunSlot];
+        let L = normalize(-vec3f(sun.posDir.xy, sun.posDir.w));
+        let ndotl = max(dot(N, L), 0.0);
+        if (ndotl > 0.0 && sun.color.a > 0.0) {
+            let shadowed = sun.falloff.z;
+            let cascades = sun.shadowMap.y % 8.0;
+            var vis = 1.0;
+            if (cascades * shadowed > 0.0) {
+                vis = mix(1.0, mobileSunShadow(worldPos, ndotl, i32(sun.shadowMap.x), i32(cascades)), shadowed);
+            }
+            let radiance = sun.color.rgb * (sun.color.a * ndotl * vis);
+            lit += radiance;
+            if (specular > 0.0) {
+                let H = normalize(L + V);
+                let brdf = distributionGGX(max(dot(N, H), 0.0), a) * visibilitySmithGGX(NdotV, ndotl, a);
+                gloss += radiance * fresnelSchlick(max(dot(V, H), 0.0), F0) * (brdf * 3.14159265 * specular);
+            }
+        }
+    }
+    let lightCount = i32(lc.u_ambient.a);
+    for (var i = 0; i < 16; i++) {
+        if (i >= lightCount) { break; }
+        if (i == sunSlot) { continue; }
+        let lamp = lc.u_lights[i];
+        if (lamp.color.a <= 0.0) { continue; }
+        var Lv : vec3f;
+        var att = 1.0;
+        if (lamp.posDir.z > 0.5 && lamp.posDir.z < 1.5) {
+            Lv = normalize(-vec3f(lamp.posDir.xy, lamp.posDir.w));
+        } else {
+            let toL = lightVector(lamp.posDir, lamp.shadow, worldPos);
+            let dist = length(toL);
+            att = distanceFalloff(dist, max(lamp.posDir.w, 0.0001), lamp.falloff);
+            Lv = toL / max(dist, 1e-4);
+            if (lamp.posDir.z > 1.5) { att *= spotCone(lamp.spot, lamp.shadow, toL, dist); }
+        }
+        lit += lamp.color.rgb * (lamp.color.a * att * max(dot(N, Lv), 0.0));
+    }
+    let ab = envBRDFApprox(NdotV, roughness);
+    gloss += mobileEnvRadiance(reflect(-V, N), roughness)
+           * (specularOcclusion(NdotV, materialAO, roughness) * specular) * (F0 * ab.x + ab.y);
+    return diffuse * lit + gloss;
+#else
     let a = max(roughness * roughness, 1e-3);
     let NdotV = max(dot(N, V), 1e-4);
     // The screen's occlusion joins the material's (see the GLSL twin).
@@ -1140,6 +1244,7 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
         extra += ext.sheen.rgb * (indirectLight * sheenAlbedo);
     }
     return base * baseScale + extra;
+#endif
 #endif
 #endif
 }

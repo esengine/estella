@@ -996,6 +996,15 @@ static void testLightingMobile() {
             const size_t at = on.find(part);
             CHECK(at != std::string::npos && !underIfndef(on, at, "ES_LIGHT_MOBILE"), part);
         }
+        // WGSL has no preprocessor: the composition is in the text asked for it and gone from the text that was not.
+        const std::string wOn = ShaderParser::assembleStage(*shader, ShaderStage::Fragment, "", engine ? meshMobile : mobile, ShaderTargetLanguage::WGSL);
+        const std::string wOff = ShaderParser::assembleStage(*shader, ShaderStage::Fragment, "", engine ? meshLit : lit, ShaderTargetLanguage::WGSL);
+        for (const char* part : {"mobileSunShadow(worldPos, ndotl", "mobileEnvIrradiance(N)", "mobileEnvRadiance(reflect(-V, N), roughness)"}) {
+            CHECK(wOn.find(part) != std::string::npos, part);
+            CHECK(wOff.find(part) == std::string::npos, part);
+        }
+        CHECK(wOn.find("var reach3D") == std::string::npos && wOff.find("var reach3D") != std::string::npos,
+              "WGSL with the composition drops the full lighting body");
     }
 }
 

@@ -393,7 +393,7 @@ public:
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }
     bool lightingDirect() const { return lighting_direct_; }
-    /// The quality setting lighting: mobile. With direct lighting, a GLSL lit program is compiled with ES_LIGHT_MOBILE.
+    /// The quality setting lighting: mobile. With direct lighting, a lit program is compiled with ES_LIGHT_MOBILE.
     void setLightingMobile(bool on) { lighting_mobile_ = on; }
     bool lightingMobile() const { return lighting_mobile_; }
 

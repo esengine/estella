@@ -138,7 +138,7 @@ static constexpr u32 MESH_VARIANTS = 16384;
 static constexpr u32 MESH_VARIANT_SURFACE = 4096;
 // A depth-only mesh cannot write the G-buffer surface, so their combined bits identify the camera's prepass.
 static constexpr u32 MESH_VARIANT_PREPASS = 16u | MESH_VARIANT_SURFACE;
-/// The mesh shader's variant bit for the quality setting lighting: mobile (with direct, on GLSL): ES_LIGHT_MOBILE.
+/// The mesh shader's variant bit for the quality setting lighting: mobile (with direct): ES_LIGHT_MOBILE.
 static constexpr u32 MESH_VARIANT_MOBILE = 8192;
 /** @brief Vertex channel semantics, which are attribute locations; serialized in .esmesh, append only. */
 enum class MeshChannel : u8 {

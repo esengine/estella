@@ -17,8 +17,8 @@ export const LIGHT_SETTINGS = [
         preference: false,
         label: { en: '3D lighting', zh: '3D 光照' },
         description: {
-            en: 'Full lights a 3D surface with everything the engine has: lights past the sixteen of the light block, soft shadows, hair shadows. Direct keeps the same lighting model with the sixteen lights and hard shadows only, about half the cost of a full-screen lit surface on a phone. Mobile fits a small phone GPU: the sun with a simple shadow and highlight, the other per-pixel lights without shadow or highlight, the sky\'s light and one reflection; no light probes, mirrors or reflection boxes, and clear coat, sheen and the like are not drawn. On a Mali-G51 it drew a lit floor several times faster than Direct. A material with a light map keeps it. Only on WebGL and OpenGL ES; elsewhere it is Direct. Sprites keep their 2D lighting either way.',
-            zh: '完整：3D 表面用上引擎的全部光照，包括光源块十六盏之外的灯、软阴影、头发阴影。直接：同一套光照模型，只用十六盏灯和硬阴影，手机上铺满全屏的受光表面成本约减半。移动端：照顾小显卡的手机，只有太阳带简单阴影和高光，其余逐像素光源只算漫反射，加天空光和一次反射；不用光照探针、镜面和反射盒，清漆、绒面等不绘制。在 Mali-G51 上画受光地面比直接快数倍。带光照贴图的材质照常使用。只在 WebGL 和 OpenGL ES 上生效，其他后端按直接处理。精灵的 2D 光照都不变。',
+            en: 'Full lights a 3D surface with everything the engine has: lights past the sixteen of the light block, soft shadows, hair shadows. Direct keeps the same lighting model with the sixteen lights and hard shadows only, about half the cost of a full-screen lit surface on a phone. Mobile fits a small phone GPU: the sun with a simple shadow and highlight, the other per-pixel lights without shadow or highlight, the sky\'s light and one reflection; no light probes, mirrors or reflection boxes, and clear coat, sheen and the like are not drawn. On a Mali-G51 it drew a lit floor several times faster than Direct. A material with a light map keeps it. Sprites keep their 2D lighting either way.',
+            zh: '完整：3D 表面用上引擎的全部光照，包括光源块十六盏之外的灯、软阴影、头发阴影。直接：同一套光照模型，只用十六盏灯和硬阴影，手机上铺满全屏的受光表面成本约减半。移动端：照顾小显卡的手机，只有太阳带简单阴影和高光，其余逐像素光源只算漫反射，加天空光和一次反射；不用光照探针、镜面和反射盒，清漆、绒面等不绘制。在 Mali-G51 上画受光地面比直接快数倍。带光照贴图的材质照常使用。精灵的 2D 光照都不变。',
         },
     },
     {
