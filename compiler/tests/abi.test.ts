@@ -173,11 +173,14 @@ describe('which build a module is', () => {
     const shape = new Map([['Mover', { storage: 'host' as const, fields: new Map([['speed', 'f32']]) }]]);
 
     /** One system's plan, as `planFor` would hand it over. */
-    const plan = (over: Partial<SysPlan> = {}): SysPlan => ({
-        system: 'MoveSystem', queries: [[{ comp: 'Mover', mut: true }]],
-        resources: [], channels: [], readers: [], writers: [],
-        slots: new Map(), ...over,
-    } as SysPlan);
+    const plan = (over: Partial<SysPlan> = {}): SysPlan => {
+        const queries = over.queries ?? [[{ comp: 'Mover', mut: true }]];
+        return {
+            system: 'MoveSystem', queries, without: queries.map(() => []),
+            resources: [], channels: [], readers: [], writers: [],
+            slots: new Map(), ...over,
+        } as SysPlan;
+    };
 
     const contractOf = (p: SysPlan) => abiHandshake(shape as never, [p], 8).moduleContract;
 

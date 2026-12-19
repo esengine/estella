@@ -17,6 +17,7 @@ import { reflectEsshader, type ShaderParam } from './shaderReflect';
 import { readMaterialProperty } from './materialProperty';
 import type { AssetLease } from '../asset/AssetLease';
 import { disposeAll } from '../util/disposeAll';
+import { registerAotEngineTarget } from '../ecs/aot/engineCalls';
 
 export type { Vec2, Vec3, Vec4 } from '../types';
 
@@ -1164,6 +1165,9 @@ export const Material = {
         return { __textureRef: true, textureId, slot };
     },
 };
+
+// Its setters are calls a compiled system makes, deferred (ecs/aot/engineCalls.ts).
+registerAotEngineTarget('Material', Material);
 
 // =============================================================================
 // Built-in Shader Sources

@@ -6,7 +6,7 @@
  *
  * `Math.sin` / `Math.cos` become the engine's `exact` ones, which compiled code uses (ECMAScript leaves the last
  * bits to the host). With `moduleState`, shareable top-level `let`s gain the accessors compiled systems read them
- * through. Only the compiler's sources are touched.
+ * through, and so do the number and boolean members of top-level `const` objects. Only the compiler's sources are touched.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -22,8 +22,11 @@ const EXACT = '__esExact';
 
 /** The code appended to a module with shareable bindings. */
 export function moduleStateAccessors(state: ModuleState): string {
-    const members = state.fields.map(([name, kind]) =>
-        `get ${name}() { return ${name}; }, set ${name}(__esValue: ${kind}) { ${name} = __esValue; }`);
+    // A field is named for the place it is: `timer`, or `session.paused` for a member of a module object.
+    const members = state.fields.map(([name, kind]) => {
+        const key = JSON.stringify(name);
+        return `get ${key}() { return ${name}; }, set ${key}(__esValue: ${kind}) { ${name} = __esValue; }`;
+    });
     return '\n;import { registerModuleState as __esRegisterModuleState } from \'esengine\';\n'
         + `__esRegisterModuleState(${JSON.stringify(state.resource)}, { ${members.join(', ')} });\n`;
 }

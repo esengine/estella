@@ -837,7 +837,7 @@ ComponentDef<any> | BuiltinComponentDef<any>
 ```
 chain: readonly { readonly method: string; readonly args: readonly AotCallArg[]; }[]
 name: string
-receiver: { readonly kind: "resource"; readonly name: string; } | { readonly kind: "commands"; }
+receiver: { readonly kind: "resource"; readonly name: string; } | { readonly kind: "commands"; } | { readonly kind: "engine"; readonly name: string; }
 slots: readonly ("boolean" | "number" | "string")[]
 ```
 
@@ -869,6 +869,7 @@ sharedModule: Source | undefined
 commands: boolean | undefined
 name: string
 queries: readonly (readonly { comp: string; mut: boolean; }[])[]
+queryWithout: readonly (readonly string[])[] | undefined
 readers: readonly { slot: number; event: string; fields: readonly string[]; }[] | undefined
 resources: readonly { name: string; mut: boolean; fields?: readonly string[]; strings?: readonly string[]; }[]
 symbol: string

@@ -24,7 +24,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { World } from '../src/ecs/world';
-import { Transform } from '../src/ecs/component';
+import { Transform, defineTag } from '../src/ecs/component';
 import type { AnyComponentDef } from '../src/ecs/component';
 import { defineSystem, SystemRunner } from '../src/ecs/system';
 import { ResourceStorage } from '../src/ecs/resource';
@@ -72,7 +72,10 @@ const REGISTRY = {
  * A world whose `Transform` addresses this test can move, and whose engine can
  * be asked — or not asked — for its layout epoch.
  */
-function harness(options: { epochBinding?: boolean; readTime?: () => number | undefined } = {}) {
+/** What the filtered twin leaves out. */
+const Frozen = defineTag('RowCacheFrozen');
+
+function harness(options: { epochBinding?: boolean; readTime?: () => number | undefined; without?: boolean } = {}) {
     const heap = new Heap();
     const memory = new WasmPoolMemory(heap);
     const world = new World();
@@ -115,6 +118,7 @@ function harness(options: { epochBinding?: boolean; readTime?: () => number | un
             systems: [{
                 name: 'Move', symbol: 'es_sys_Move',
                 queries: [[{ comp: 'Transform', mut: false }]], resources: options.readTime ? [{ name: 'Time', mut: false }] : [],
+                ...(options.without ? { queryWithout: [['RowCacheFrozen']] } : {}),
             }],
         } satisfies AotManifest,
         { es_sys_Move: (at: number) => seen.push(rowsAt(heap, at)) },
@@ -123,7 +127,7 @@ function harness(options: { epochBinding?: boolean; readTime?: () => number | un
     const runtime: AotRuntime = {
         systems,
         addresses: {
-            componentNamed: () => Transform as unknown as AnyComponentDef,
+            componentNamed: (name) => (name === 'RowCacheFrozen' ? Frozen : Transform) as unknown as AnyComponentDef,
             resourceAt: () => options.readTime?.(),
             resourceWriteBack() {}, payloadRows: () => [], sendEvent() {}, releasePayloads() {},
         },
@@ -153,6 +157,21 @@ function rowsAt(heap: Heap, ctx: number): number[] {
     for (let i = 0; i < count; i++) out.push(words[(rows >> 2) + i * 2 + 1]!);
     return out;
 }
+
+describe('the rows of a query with a without() filter', () => {
+    it('leave out an entity that has the component, and take it back when it goes', () => {
+        const h = harness({ without: true });
+        const [a, b, c] = [h.spawn(), h.spawn(), h.spawn()];
+        h.world.insert(b, Frozen as unknown as AnyComponentDef, {});
+        h.runner.run(h.system);
+        h.world.remove(b, Frozen as unknown as AnyComponentDef);
+        h.runner.run(h.system);
+        h.world.insert(c, Frozen as unknown as AnyComponentDef, {});
+        h.runner.run(h.system);
+        const at = (e: Entity): number => h.state.base + (e as unknown as number) * STRIDE;
+        expect(h.seen).toEqual([[at(a), at(c)], [at(a), at(b), at(c)], [at(a), at(b)]]);
+    });
+});
 
 describe('the rows a compiled system reads, kept across frames', () => {
     it('packs the current component address when a resource read relocates the pool', () => {
@@ -278,5 +297,16 @@ describe('the rows a compiled system reads, kept across frames', () => {
         // SysCtx and one QueryRows record, cached or freshly packed.
         expect(h.seen[0]!.length).toBe(N);
         expect(SYSCTX_WORDS).toBe(7);
+    });
+});
+
+describe('which road packs a filtered query', () => {
+    it('is the wasm road; the loading host, whose rows come from the module table, leaves it to the interpreter', async () => {
+        const { missingCapabilities, nativeAotCapabilities, WEB_AOT } = await import('../src/ecs/aot/executorCapabilities');
+        const filtered = { name: 'S', symbol: 's', queries: [[{ comp: 'Transform', mut: false }]], resources: [], commands: false, queryWithout: [['X']] };
+        const plain = { ...filtered, queryWithout: [[]] };
+        expect(missingCapabilities(filtered, WEB_AOT)).toEqual([]);
+        expect(missingCapabilities(filtered, nativeAotCapabilities(true, true, true))).toEqual(['queryFilters']);
+        expect(missingCapabilities(plain, nativeAotCapabilities(true, true, true))).toEqual([]);
     });
 });

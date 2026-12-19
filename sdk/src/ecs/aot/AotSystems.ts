@@ -18,6 +18,8 @@ export interface AotSystemDecl {
     readonly symbol: string;
     /** One entry per declared Query, in the order the system names them. */
     readonly queries: readonly (readonly { comp: string; mut: boolean }[])[];
+    /** Per query, the components its rows must lack, as `Query(...).without(X)` says. Absent is none anywhere. */
+    readonly queryWithout?: readonly (readonly string[])[];
     /** One per declared Res/ResMut. `mut` is what makes a host write the mirror
      *  back after the call — without it the write is silently dropped. */
     /** `strings`: the fields of `fields` that hold a string, as its `stringId`. */

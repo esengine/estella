@@ -18,6 +18,8 @@ export interface AotExecutorCapabilities {
     readonly commands: boolean;
     /** A TypeError a call ended in, which the host has to throw after applying what the call wrote. */
     readonly throws: boolean;
+    /** Rows matched with a query's `without` filter, which the host packs. */
+    readonly queryFilters: boolean;
 }
 
 /**
@@ -29,6 +31,7 @@ export const WEB_AOT: AotExecutorCapabilities = {
     eventWrite: true,
     commands: true,
     throws: true,
+    queryFilters: true,
 };
 
 /**
@@ -41,6 +44,8 @@ export const NATIVE_AOT: AotExecutorCapabilities = {
     eventWrite: true,
     commands: true,
     throws: true,
+    // The host packs its rows from the module's own query table, which names no filter.
+    queryFilters: false,
 };
 
 /**
@@ -54,6 +59,7 @@ export function nativeAotCapabilities(handsBackCommands: boolean, takesThrows: b
         eventWrite: carriesEvents && NATIVE_AOT.eventWrite,
         commands: handsBackCommands && NATIVE_AOT.commands,
         throws: takesThrows && NATIVE_AOT.throws,
+        queryFilters: NATIVE_AOT.queryFilters,
     };
 }
 
@@ -68,6 +74,7 @@ export function requiredCapabilities(decl: AotSystemDecl): AotExecutorCapabiliti
         commands: decl.commands ?? true,
         // Absent is a manifest from before compiled systems could throw.
         throws: decl.throws ?? false,
+        queryFilters: decl.queryWithout?.some((w) => w.length > 0) ?? false,
     };
 }
 
@@ -94,4 +101,5 @@ const SAID: Record<string, string> = {
     eventWrite: 'to write events',
     commands: 'to append commands',
     throws: 'to throw a TypeError out of a call',
+    queryFilters: 'a query with a without() filter',
 };

@@ -22,8 +22,9 @@ beforeAll(() => {
         'let timer = 0;',
         'let armed = false;',
         'let label = "a string is not shared";',
-        'export function bump(): void { timer += 1; armed = !armed; }',
-        'export function read(): unknown { return { timer, armed, label }; }',
+        'export const session = { paused: false, restore: null as number | null };',
+        'export function bump(): void { timer += 1; armed = !armed; session.paused = !session.paused; }',
+        'export function read(): unknown { return { timer, armed, label, paused: session.paused }; }',
         '',
     ].join('\n'));
     writeFileSync(path.join(root, 'src', 'plain.ts'), 'export const N = 3;\n');
@@ -59,15 +60,17 @@ describe('the module-state accessors a build appends', () => {
         const registered = (globalThis as { __esRegistered?: Map<string, Record<string, unknown>> }).__esRegistered;
         expect([...(registered?.keys() ?? [])]).toEqual(['module:src/ticker.ts']);
         const state = registered!.get('module:src/ticker.ts')!;
-        expect(Object.keys(state)).toEqual(['timer', 'armed']);
+        expect(Object.keys(state)).toEqual(['timer', 'armed', 'session.paused']);
 
         game.bump();
         expect(state['timer']).toBe(1);
         expect(state['armed']).toBe(true);
+        expect(state['session.paused']).toBe(true);
         // Written through the accessor, read by the module's own code.
         state['timer'] = 41;
+        state['session.paused'] = false;
         game.bump();
-        expect(game.read()).toEqual({ timer: 42, armed: false, label: 'a string is not shared' });
+        expect(game.read()).toEqual({ timer: 42, armed: false, label: 'a string is not shared', paused: true });
 
         // The engine's trig, wherever the code names Math.sin or Math.cos — and
         // nowhere else: Math.max is the host's, and text is left as written.

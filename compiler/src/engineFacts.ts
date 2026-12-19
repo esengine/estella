@@ -24,6 +24,7 @@ import { mulberry32At, mulberry32Next, stringId } from '../../sdk/src/math/hash'
 import { AOT_RANDOM_RESOURCE } from '../../sdk/src/ecs/aot/randomState';
 import { SCRIPT_RESOURCES, SCRIPT_SHAPES } from '../../sdk/src/ecs/scriptShapes.generated';
 import * as WASM_TYPES from '../../sdk/src/wasm/wasm.generated';
+import { AOT_ENGINE_CALLS } from '../../sdk/src/ecs/aot/engineCalls';
 
 /** The engine's enums, generated from its C++ ones: each TS numeric enum, read off its object by its reverse names. */
 const ENGINE_ENUMS: Record<string, Record<string, number>> = Object.fromEntries(Object.entries(WASM_TYPES).flatMap(([name, v]) => {
@@ -53,6 +54,8 @@ export const estellaEngine: EngineFacts = {
     // ScriptPool stores a string field as this id; scriptStrings holds the text.
     strings: { id: stringId },
     enums: ENGINE_ENUMS,
+    // The engine setters a compiled system calls, deferred to after it as AotCalls makes them.
+    calls: AOT_ENGINE_CALLS,
     // The SDK's one mulberry32; the emitted C repeats its steps.
     random: { resource: AOT_RANDOM_RESOURCE, next: mulberry32Next, value: mulberry32At },
     exact: {

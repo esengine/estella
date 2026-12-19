@@ -71,7 +71,8 @@ export function featureOf(message: string, source = ''): string {
 /** Where a name a system reads but did not declare comes from, read off its file. */
 function outerValue(name: string, source: string): string {
     const word = `\\b${name}\\b`;
-    if (new RegExp(`^import\\b[^;]*${word}`, 'm').test(source)) return 'outer value: imported';
+    const imported = new RegExp(`^import\\b[^;]*${word}[^;]*;`, 'm').exec(source);
+    if (imported) return /from\s+['"]esengine['"]/.test(imported[0]) ? 'outer value: engine import' : 'outer value: imported';
     if (new RegExp(`^(?:export\\s+)?(?:let|var)\\s+${word}`, 'm').test(source)) return 'outer value: module let that is not a number or boolean';
     if (new RegExp(`^(?:export\\s+)?const\\s+${word}`, 'm').test(source)) return 'outer value: module const that is not a literal';
     return 'outer value: enclosing function variable';

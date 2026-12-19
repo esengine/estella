@@ -24,6 +24,8 @@ type PayloadRows = ReturnType<AotRuntime['addresses']['payloadRows']>;
 interface QueryPlan {
     /** The components it names, in the order the rows must carry them. */
     readonly comps: AnyComponentDef[];
+    /** The components a row must lack: the query's `without` filter. */
+    readonly without: AnyComponentDef[];
     /** One address resolver per component, hoisted out of the row loop. */
     readonly resolvers: ((entity: Entity) => number | undefined)[];
     /** The components it may write AND something is watching — the only ones
@@ -202,7 +204,7 @@ export class AotDispatch {
             // layout says whether one was sent, so the epoch cannot vouch for them.
             if (q.reader) { reuse = false; lists.push(EMPTY_ENTITIES); continue; }
             const entities = q.resolved
-                ? this.world.queryEntities(q.comps, NO_FILTERS, NO_FILTERS, q.key, undefined, q.depIds)
+                ? this.world.queryEntities(q.comps, NO_FILTERS, q.without, q.key, undefined, q.depIds)
                 : EMPTY_ENTITIES;
             lists.push(entities);
             if (entities !== plan.packedFrom[k]) reuse = false;
@@ -306,7 +308,7 @@ export class AotDispatch {
             // address, which is the shape `payloadRows` hands back.
             if (reader) {
                 return {
-                    comps: [], resolvers: [], mutated: [], key: '', depIds: [],
+                    comps: [], without: [], resolvers: [], mutated: [], key: '', depIds: [],
                     width: 2, resolved: true,
                     reader: { event: reader.event, fields: reader.fields },
                 };
@@ -317,12 +319,19 @@ export class AotDispatch {
                 if (def) comps.push(def);
             }
             const resolved = comps.length === args.length;
+            // A component this runtime never registered is on no entity, so leaving it out excludes nothing it should.
+            const without: AnyComponentDef[] = [];
+            for (const name of twin.decl.queryWithout?.[k] ?? []) {
+                const def = this.runtime.addresses.componentNamed(name);
+                if (def) without.push(def);
+            }
             return {
                 comps,
+                without,
                 resolvers: comps.map((c) => resolverFor(this.world, c)),
                 mutated: [...(twin.mutated[k] ?? [])],
-                key: computeQueryCacheKey(comps),
-                depIds: queryDepIds(comps, NO_FILTERS, NO_FILTERS),
+                key: computeQueryCacheKey(comps, NO_FILTERS, without),
+                depIds: queryDepIds(comps, NO_FILTERS, without),
                 width: 1 + comps.length,
                 resolved,
                 reader: null,

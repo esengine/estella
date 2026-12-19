@@ -4,7 +4,8 @@
  * @file    AotCalls.ts
  * @brief   The calls a compiled system deferred, made after it as it recorded them.
  * @details Compiled code calls the engine zero times. A call it cannot make —
- *          `tween.to(entity, ...)`, `cmds.spawn().insert(...)` — is a record on
+ *          `tween.to(entity, ...)`, `cmds.spawn().insert(...)`,
+ *          `Material.setUniform(...)` (see engineCalls.ts) — is a record on
  *          a synthetic event channel, and its template in the manifest says how
  *          to rebuild the call from the record's values. Made in order once the
  *          system returns, as its commands are.
@@ -14,6 +15,7 @@ import type { CommandsInstance } from '../commands';
 import { scriptStrings } from '../scriptStrings';
 import { builtinResource, declaredResource } from '../resource';
 import { log } from '../../util/logger';
+import { aotEngineTarget } from './engineCalls';
 
 /** One argument of a deferred call's template. @experimental */
 export type AotCallArg =
@@ -26,7 +28,8 @@ export type AotCallArg =
 /** One deferred call, as the compiler wrote it into the manifest. @experimental */
 export interface AotCallSite {
     readonly name: string;
-    readonly receiver: { readonly kind: 'resource'; readonly name: string } | { readonly kind: 'commands' };
+    readonly receiver: { readonly kind: 'resource'; readonly name: string } | { readonly kind: 'commands' }
+        | { readonly kind: 'engine'; readonly name: string };
     readonly chain: readonly { readonly method: string; readonly args: readonly AotCallArg[] }[];
     readonly slots: readonly ('number' | 'boolean' | 'string')[];
 }
@@ -77,6 +80,8 @@ export class AotCalls {
         if (site.receiver.kind === 'commands') {
             commands = this.commands?.();
             target = commands;
+        } else if (site.receiver.kind === 'engine') {
+            target = aotEngineTarget(site.receiver.name);
         } else {
             target = this.resource(site.receiver.name);
         }
