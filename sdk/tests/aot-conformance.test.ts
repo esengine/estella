@@ -101,7 +101,7 @@ type ThrowTrace = (string | null)[];
 
 async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null): Promise<{
     trace: Trace; resource: ResTrace; ticks: TickTrace; pop: PopTrace; probe: ProbeTrace; throws: ThrowTrace;
-    calls: number; delta: number;
+    calls: number; delta: number; label: unknown;
 }> {
     // One context for both roads on purpose: the fixture's `defineComponent`
     // runs once, at import, and a road that reset the registry under it would
@@ -191,7 +191,8 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     // would be a second opinion about the frame rather than a reading of it.
     const time = (app as unknown as { resources_: { get: (r: unknown) => { delta: number } } })
         .resources_.get(Time);
-    return { trace, resource, ticks, pop, probe, throws, calls: runtime?.systems.calls ?? 0, delta: time.delta };
+    const label = (app.getResource(fixture.Tally) as { label: unknown }).label;
+    return { trace, resource, ticks, pop, probe, throws, calls: runtime?.systems.calls ?? 0, delta: time.delta, label };
 }
 
 describe.skipIf(!EMCC || !HAS_WASM)('compiled rows in a growing registry', () => {
@@ -304,6 +305,9 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
             expect([f, twins.throws[f]]).toEqual([f, interpreted.throws[f]]);
             expect([f, twins.probe[f]]).toEqual([f, interpreted.probe[f]]);
         }
+        // The field the block does not carry, untouched by every copy back.
+        expect(twins.label).toBe('tally');
+        expect(interpreted.label).toBe('tally');
         // Some frames throw and some do not, or the comparison above holds nothing.
         expect(interpreted.throws.some((t) => t !== null)).toBe(true);
         expect(interpreted.throws.some((t) => t === null)).toBe(true);

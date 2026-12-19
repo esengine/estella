@@ -6,8 +6,8 @@
 /* Which BUILD this is, for a loader holding the sidecar written beside
    it. The two digests above answer "is this engine right" and "are the
    project shapes right"; neither answers "are these two the same pair". */
-ES_EXPORT uint32_t es_module_contract_lo(void) { return 0xd5701a2eu; }
-ES_EXPORT uint32_t es_module_contract_hi(void) { return 0xc3d0e057u; }
+ES_EXPORT uint32_t es_module_contract_lo(void) { return 0x25bd0106u; }
+ES_EXPORT uint32_t es_module_contract_hi(void) { return 0x7669c781u; }
 
 #include <stdlib.h>
 

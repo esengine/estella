@@ -55,6 +55,7 @@ export function featureOf(message: string, source = ''): string {
         [/^(\w+) is not a statement this subset lowers/, (r) => `statement: ${r[1]}`],
         [/^operator '([^']+)' is not in this subset/, (r) => `operator ${r[1]}`],
         [/^resource '([^']+)' has no field/, (r) => `resource field: ${r[1]}`],
+        [/^resource '([^']+)' keeps '[^']+' on the host/, (r) => `resource field kept on the host: ${r[1]}`],
         [/is not an event this program declares/, () => 'event declared elsewhere'],
         [/'([^']+)' is not a value this system declared/, (r) => outerValue(r[1]!, source)],
         [/is stored as (\w+), and this subset has no integer type/, (r) => `integer field (${r[1]})`],

@@ -34,6 +34,10 @@ export function Res(resource: unknown): unknown {
 export function Commands(): unknown {
     return { kind: 'commands' };
 }
+export function defineResource<T>(defaults: T, name: string): { _name: string } {
+    void defaults;
+    return { _name: name };
+}
 export function ResMut(resource: unknown): unknown {
     return { kind: 'resmut', resource };
 }

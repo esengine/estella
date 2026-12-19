@@ -18,8 +18,9 @@ import { defineComponent, defineSystem, Query, Mut, defineEvent, EventReader, Ev
 export const Mover = defineComponent('ConfMover', { x: 0, speed: 0, bounces: 0 });
 
 /** A resource the compiled code WRITES. A ResMut lands in the mirror and
- *  nowhere else, so it is in the world only if the road copied it back. */
-export const Tally = defineResource({ bounces: 0, frames: 0, census: 0 }, 'ConfTally');
+ *  nowhere else, so it is in the world only if the road copied it back. Its
+ *  `label` is a string, kept on the host: copying the block back leaves it. */
+export const Tally = defineResource({ bounces: 0, frames: 0, census: 0, label: 'tally' }, 'ConfTally');
 
 /** A second population, so the road that despawns never touches the rows the
  *  C++ harness models. */
@@ -63,14 +64,16 @@ export const clampSystem = defineSystem(
 );
 
 /**
+ * Both spellings of a ResMut write: `.get()` hands back the resource object, which a write through changes, and
+ * `.modify` does the same in a callback.
+ *
  * @compiled
  */
 export const tallySystem = defineSystem(
     [Query(Mover), ResMut(Tally)],
     (query, tally) => {
-        tally.modify((t) => {
-            t.frames = t.frames + 1;
-        });
+        const t = tally.get();
+        t.frames = t.frames + 1;
         for (const [, m] of query) {
             tally.modify((t) => {
                 t.bounces = t.bounces + m.bounces;

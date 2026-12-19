@@ -27,6 +27,8 @@ describe('the subset refuses, and says why', () => {
             'FixtureSwitching', 'FixtureTypo', 'FixtureTrig', 'FixtureCalling',
             'FixtureWritesReadOnly', 'FixtureWritesConst',
             'FixturePromised', 'FixturePromiseKept', 'FixtureIntegerField', 'FixturePartialWhole',
+            'FixtureLetsResource', 'FixtureGetsRes', 'FixtureWritesWrapper',
+            'FixtureReadsHostField', 'FixtureWritesMirrored',
         ]);
     });
 
@@ -39,6 +41,10 @@ describe('the subset refuses, and says why', () => {
         ['FixtureWritesConst', /'LIMIT' is a constant and cannot be assigned/],
         ['FixtureIntegerField', /'Camera\.priority' is stored as i32, and this subset has no integer type/],
         ['FixturePartialWhole', /'transform\.position' is written whole but 'z' is not given/],
+        ['FixtureLetsResource', /a resource from time\.get\(\) is held by a const, not a let/],
+        ['FixtureGetsRes', /'time' is a Res, read as itself; only a ResMut has \.get\(\)/],
+        ['FixtureWritesWrapper', /'time' is a resource, and a bare write to one is a no-op in the interpreter/],
+        ['FixtureReadsHostField', /resource 'FixtureMode' keeps 'label' on the host/],
     ])('refuses %s', (name, why) => {
         const d = diagOf(name);
         expect(d, `${name} compiled when it should not have`).toBeDefined();
@@ -46,6 +52,11 @@ describe('the subset refuses, and says why', () => {
         expect(d!.line).toBeGreaterThan(0);
         expect(d!.file).toContain('outside-subset');
         expect(compiled(name)).toBe(false);
+    });
+
+    it('compiles a write through .get() to a number of a resource that also holds a string', () => {
+        expect(diagOf('FixtureWritesMirrored')).toBeUndefined();
+        expect(compiled('FixtureWritesMirrored')).toBe(true);
     });
 
     it('lowers a write to a component the query did not ask to write…', () => {
