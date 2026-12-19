@@ -229,7 +229,7 @@ const fixtures = lowerProgram([FIXTURE], builtinShapes());
 function systemOf(result: typeof shipped, name: string): EirSystem {
     const sys = result.module.systems.find((s) => s.name === name);
     if (!sys) throw new Error(`no system '${name}': ${JSON.stringify(result.diagnostics)}`);
-    expect(verifySystem(sys, result.module.comps, result.module.fns), name).toEqual([]);
+    expect(verifySystem(sys, result.module.comps, result.module.fns, result.module.structs), name).toEqual([]);
     return inlineSystem(sys, result.module.fns);
 }
 

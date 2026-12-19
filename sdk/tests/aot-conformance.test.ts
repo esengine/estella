@@ -103,7 +103,7 @@ type ThrowTrace = (string | null)[];
 
 async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null): Promise<{
     trace: Trace; resource: ResTrace; ticks: TickTrace; pop: PopTrace; probe: ProbeTrace; throws: ThrowTrace;
-    calls: number; delta: number; label: unknown;
+    calls: number; delta: number; label: unknown; heap: number[][];
 }> {
     // One context for both roads on purpose: the fixture's `defineComponent`
     // runs once, at import, and a road that reset the registry under it would
@@ -125,6 +125,8 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     app.addSystemToSchedule(Schedule.Update, fixture.censusSystem);
     // Throws on some frames, part way through its rows; the App reports it and the frame goes on.
     app.addSystemToSchedule(Schedule.Update, fixture.probeSystem);
+    // Holds arrays, objects and text of its own, which every road lets go of by the end of each call.
+    app.addSystemToSchedule(Schedule.Update, fixture.heapSystem);
     let threw: string | null = null;
     app.onError((e) => { threw = e instanceof TypeError ? e.message : `not a TypeError: ${String(e)}`; });
     // Interpreted, and last: the Changed ticks a twin leaves are the one duty
@@ -168,10 +170,13 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     const pop: PopTrace = [];
     const probe: ProbeTrace = [];
     const throws: ThrowTrace = [];
+    const heap: number[][] = [];
     for (let f = 0; f < FRAMES; f++) {
         threw = null;
         await app.tick(DT);
         throws.push(threw);
+        const h = app.getResource(fixture.Heap) as { heaviest: number; chars: number };
+        heap.push([h.heaviest, h.chars]);
         probe.push([(app.getResource(fixture.Probe) as { marks: number }).marks]);
         trace.push(entities.map((e) => {
             const m = app.world.get(e, fixture.Mover) as { x: number; speed: number; bounces: number };
@@ -194,7 +199,7 @@ async function play(compiled: { wasm: Uint8Array; manifest: AotManifest } | null
     const time = (app as unknown as { resources_: { get: (r: unknown) => { delta: number } } })
         .resources_.get(Time);
     const label = (app.getResource(fixture.Tally) as { label: unknown }).label;
-    return { trace, resource, ticks, pop, probe, throws, calls: runtime?.systems.calls ?? 0, delta: time.delta, label };
+    return { trace, resource, ticks, pop, probe, throws, calls: runtime?.systems.calls ?? 0, delta: time.delta, label, heap };
 }
 
 describe.skipIf(!EMCC || !HAS_WASM)('compiled rows in a growing registry', () => {
@@ -288,7 +293,7 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
         // Installed is not the same question as ran, and a differential cannot
         // tell them apart — the closure that would have run produces the same
         // numbers. Three systems, every frame.
-        expect(twins.calls).toBe(FRAMES * 8);
+        expect(twins.calls).toBe(FRAMES * 9);
         expect(interpreted.calls).toBe(0);
 
         // Frame for frame, so a divergence names the frame it began on rather
@@ -306,9 +311,12 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
             // The TypeError a helper threw part way through its rows, and what the rows before it wrote back.
             expect([f, twins.throws[f]]).toEqual([f, interpreted.throws[f]]);
             expect([f, twins.probe[f]]).toEqual([f, interpreted.probe[f]]);
+            expect([f, twins.heap[f]]).toEqual([f, interpreted.heap[f]]);
         }
         // A string field compared and replaced by compiled code, copied back as its text.
         expect(interpreted.label).toBe('done');
+        // The heap system ran on both roads: its text grew every frame, and it chose a mover.
+        expect(interpreted.heap[FRAMES - 1]![1]).toBeGreaterThan(interpreted.heap[0]![1]!);
         expect(twins.label).toBe(interpreted.label);
         // Some frames throw and some do not, or the comparison above holds nothing.
         expect(interpreted.throws.some((t) => t !== null)).toBe(true);
@@ -451,10 +459,12 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
 function nativeArtifact(): ReturnType<typeof emitC> {
     const lowered = lowerProgram([FIXTURE], builtinShapes());
     expect(brokenPromises(lowered), 'the fixture must compile').toEqual([]);
-    // Not ConfProbe: the C++ harness runs ConfDrift alone, and builds this C with MSVC too, which has no statement
-    // expressions, as the emitter writes a call that may throw. The web and native-host roads hold it.
-    const inlined = lowered.module.systems.filter((s) => s.name !== 'ConfProbe')
-        .map((s) => inlineSystem(s, lowered.module.fns));
+    // Not a system that may throw (ConfProbe, ConfHeap): the C++ harness runs ConfDrift alone, and builds this C with
+    // MSVC too, which has no statement expressions, as the emitter writes a test that may throw. The web and
+    // native-host roads hold them.
+    const all = lowered.module.systems.map((s) => inlineSystem(s, lowered.module.fns));
+    const throwing = new Set(moduleDeclarations(lowered.module, all).filter((d) => d.throws).map((d) => d.name));
+    const inlined = all.filter((s) => !throwing.has(s.name));
     return emitC(lowered.module, packLayout(lowered.module.comps), inlined, 8);
 }
 
@@ -638,6 +648,9 @@ describe('the inputs a loading host builds against', () => {
             probeFields: ['marks'],
             probe: run.probe,
             throws: run.throws,
+            // What the system holding arrays, objects and text left in its resource.
+            heapFields: ['heaviest', 'chars'],
+            heap: run.heap,
         }, null, 2)}\n`);
     });
 

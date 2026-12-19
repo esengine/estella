@@ -44,7 +44,7 @@ const move = lowered.module.systems.find((s) => s.name === 'MoveSystem');
 describe('the compiled systems, as a module a native host loads', () => {
     it('lowers the system the module is built from', () => {
         expect(move, 'MoveSystem never lowered').toBeDefined();
-        expect(verifySystem(move!, lowered.module.comps, lowered.module.fns)).toEqual([]);
+        expect(verifySystem(move!, lowered.module.comps, lowered.module.fns, lowered.module.structs)).toEqual([]);
     });
 
     it.skipIf(!CC)('links with no undefined symbol, and exports what the manifest names', () => {

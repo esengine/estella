@@ -7,8 +7,8 @@ import {
 } from 'esengine';
 
 import {
-    Doomed, Mover, Probe, Tally, absorbSystem, announceSystem, censusSystem, clampSystem,
-    driftSystem, probeSystem, reapSystem, tallySystem,
+    Doomed, Heap, Mover, Probe, Tally, absorbSystem, announceSystem, censusSystem, clampSystem,
+    driftSystem, heapSystem, probeSystem, reapSystem, tallySystem,
 } from './systems.generated';
 import { DOOMED, SEED } from './seed.generated';
 
@@ -40,8 +40,8 @@ const watchSystem = defineSystem(
  *  is a different question from a road that computed the step wrong. What a
  *  frame threw the host logs as it happens, before this frame's line. */
 const reportSystem = defineSystem(
-    [Query(Mover), Query(Doomed), Res(Time), Res(Tally), Res(Probe)],
-    (query, doomed, time, tally, probe) => {
+    [Query(Mover), Query(Doomed), Res(Time), Res(Tally), Res(Probe), Res(Heap)],
+    (query, doomed, time, tally, probe, heap) => {
         const rows: number[][] = [];
         for (const [, m] of query) rows.push([m.x, m.speed, m.bounces]);
         let alive = 0;
@@ -49,7 +49,8 @@ const reportSystem = defineSystem(
         for (const [, d] of doomed) { alive++; ttl += d.ttl; }
         console.log(`CONF ${frame} ${time.delta} ${JSON.stringify(rows)} `
             + `${JSON.stringify([tally.bounces, tally.frames, tally.census])} ${ticked} `
-            + `${JSON.stringify([alive, ttl])} ${JSON.stringify([probe.marks])}`);
+            + `${JSON.stringify([alive, ttl])} ${JSON.stringify([probe.marks])} `
+            + `${JSON.stringify([heap.heaviest, heap.chars])}`);
         frame++;
     },
     { name: 'ConfReport' },
@@ -64,5 +65,6 @@ addSystemToSchedule(Schedule.Update, absorbSystem);
 addSystemToSchedule(Schedule.Update, reapSystem);
 addSystemToSchedule(Schedule.Update, censusSystem);
 addSystemToSchedule(Schedule.Update, probeSystem);
+addSystemToSchedule(Schedule.Update, heapSystem);
 addSystemToSchedule(Schedule.Update, watchSystem);
 addSystemToSchedule(Schedule.Update, reportSystem);

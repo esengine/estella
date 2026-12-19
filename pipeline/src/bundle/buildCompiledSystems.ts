@@ -223,7 +223,7 @@ export async function buildCompiledSystems(
     .map((d) => `${d.system}: ${d.message}`);
   const marked = lowered.module.systems.filter((s) => promised.has(s.name));
   // A promised system the verifier refuses fails the build; an unpromised one stays interpreted, said in a note.
-  const bad = marked.flatMap((s) => verifySystem(s, lowered.module.comps, lowered.module.fns));
+  const bad = marked.flatMap((s) => verifySystem(s, lowered.module.comps, lowered.module.fns, lowered.module.structs));
   if (bad.length > 0) {
     return {
       ok: false, modulePath: null, manifest: null, notes,
@@ -232,7 +232,7 @@ export async function buildCompiledSystems(
   }
   const unmarked = compileAll ? lowered.module.systems.filter((s) => !promised.has(s.name)) : [];
   const verified = unmarked.filter((s) => {
-    const errors = verifySystem(s, lowered.module.comps, lowered.module.fns);
+    const errors = verifySystem(s, lowered.module.comps, lowered.module.fns, lowered.module.structs);
     notes.push(...errors.map((e) => `${e.system}: ${e.message}`));
     return errors.length === 0;
   });

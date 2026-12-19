@@ -31,7 +31,7 @@ describe.skipIf(!CC)("compiled Math.random, against the SDK's generator", () => 
         const lowered = lowerProgram([FIXTURE], builtinShapes());
         const raw = lowered.module.systems.find((s) => s.name === 'FixtureJitter');
         expect(raw, JSON.stringify(lowered.diagnostics)).toBeDefined();
-        expect(verifySystem(raw!, lowered.module.comps, lowered.module.fns)).toEqual([]);
+        expect(verifySystem(raw!, lowered.module.comps, lowered.module.fns, lowered.module.structs)).toEqual([]);
         const sys = inlineSystem(raw!, lowered.module.fns);
         const layout = packLayout(lowered.module.comps);
         const world = (): AbiMemory => {

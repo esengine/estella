@@ -119,7 +119,7 @@ function measure(): { blocked: Blocked[]; compiled: number; perFrame: number } {
         for (const name of r.seen.filter((n) => frame.has(n))) {
             perFrame++;
             const sys = r.module.systems.find((s) => s.name === name);
-            const verify = sys ? verifySystem(sys, r.module.comps, r.module.fns) : [];
+            const verify = sys ? verifySystem(sys, r.module.comps, r.module.fns, r.module.structs) : [];
             if (sys && verify.length === 0) { compiled++; continue; }
             const ds = refusals.get(name) ?? [];
             const feature = (d: Diagnostic): string => featureOf(d.message, sourceOf(d.file));

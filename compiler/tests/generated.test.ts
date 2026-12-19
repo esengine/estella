@@ -58,7 +58,7 @@ describe('the C artifacts the engine builds against', () => {
     it('lowers the promised system', () => {
         expect(brokenPromises(result)).toEqual([]);
         expect(move).toBeDefined();
-        expect(verifySystem(move!, result.module.comps, result.module.fns)).toEqual([]);
+        expect(verifySystem(move!, result.module.comps, result.module.fns, result.module.structs)).toEqual([]);
     });
 
     const layout = packLayout(result.module.comps);

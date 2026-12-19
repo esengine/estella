@@ -145,7 +145,7 @@ function play(compiled) {
 }
 
 /**
- * `CONF <frame> <delta> <rows> <resource> <ticks> <pop> <probe>` — the reporter's line — and what the frame threw:
+ * `CONF <frame> <delta> <rows> <resource> <ticks> <pop> <probe> <heap>` — the reporter's line — and what the frame threw:
  * the host logs a system's error as it happens (`System "X" threw an error`, its TypeError on that line or after
  * it), before the frame's own line, so a throw belongs to the next CONF line.
  */
@@ -154,10 +154,11 @@ function framesIn(log) {
   let threw = null;
   let awaiting = false;
   for (const line of log.split('\n')) {
-    const m = /CONF (\d+) (\S+) (\[.*\]) (\[[^\]]*\]) (\d+) (\[[^\]]*\]) (\[[^\]]*\])\s*$/.exec(line);
+    const m = /CONF (\d+) (\S+) (\[.*\]) (\[[^\]]*\]) (\d+) (\[[^\]]*\]) (\[[^\]]*\]) (\[[^\]]*\])\s*$/.exec(line);
     if (m !== null) {
       out.push({ at: Number(m[1]), delta: Number(m[2]), rows: JSON.parse(m[3]),
-        resource: JSON.parse(m[4]), ticks: Number(m[5]), pop: JSON.parse(m[6]), probe: JSON.parse(m[7]), threw });
+        resource: JSON.parse(m[4]), ticks: Number(m[5]), pop: JSON.parse(m[6]), probe: JSON.parse(m[7]),
+        heap: JSON.parse(m[8]), threw });
       threw = null;
       awaiting = false;
       continue;
@@ -224,6 +225,14 @@ host        ${frame.pop[k]}`);
         fail(`${road} disagrees at frame ${f} about the probe, ${want.probeFields[k]}`,
           `interpreter ${want.probe[f][k]}
 host        ${frame.probe[k]}`);
+      }
+    }
+    // What the system holding arrays, objects and text left: one that leaked or misread an element disagrees here.
+    for (let k = 0; k < want.heap[f].length; k++) {
+      if (frame.heap[k] !== want.heap[f][k]) {
+        fail(`${road} disagrees at frame ${f} about the heap system, ${want.heapFields[k]}`,
+          `interpreter ${want.heap[f][k]}
+host        ${frame.heap[k]}`);
       }
     }
     // The Changed ticks a twin could not leave, which the host marks instead.

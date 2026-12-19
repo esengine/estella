@@ -177,3 +177,40 @@ export const probeSystem = defineSystem(
     },
     { name: 'ConfProbe' },
 );
+
+/** What the heap system leaves each frame: which mover weighed most, and the text it measured so far. */
+export const Heap = defineResource({ heaviest: 0, chars: 0 }, 'ConfHeap');
+
+interface Weighed { at: number; w: number }
+
+/** A module constant table: nothing writes it, so the body reads a copy made at the start of each call. */
+const WEIGHTS = [1, 3 | 4, 2];
+
+/** Text a helper makes from a number, which the system measures. */
+function caption(n: number): string {
+    return n > 1 ? `many ${n}` : `one ${n}`;
+}
+
+/**
+ * A system body on the heap: an array of objects it builds from its rows and lets go of by the end of the call, a
+ * constant table, and a helper's string.
+ *
+ * @compiled
+ */
+export const heapSystem = defineSystem(
+    [Query(Mover), ResMut(Heap)],
+    (query, heap) => {
+        const all: Weighed[] = [];
+        let k = 0;
+        for (const [, m] of query) {
+            all.push({ at: k, w: Math.abs(m.x) * WEIGHTS[k % WEIGHTS.length]! });
+            k = k + 1;
+        }
+        let best = 0;
+        for (let i = 1; i < all.length; i++) if (all[i]!.w > all[best]!.w) best = i;
+        const h = heap.get();
+        h.heaviest = all.length > 0 ? all[best]!.at : -1;
+        h.chars = h.chars + caption(all.length).length;
+    },
+    { name: 'ConfHeap' },
+);

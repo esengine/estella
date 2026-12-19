@@ -95,10 +95,10 @@ const diagnostics = results.flatMap(({ project, lowered }) => lowered.diagnostic
     ...d, system: d.system === undefined ? undefined : key(project, d.system),
 })));
 const verifiedNames = new Set(results.flatMap(({ project, lowered }) => lowered.module.systems
-    .filter((s) => verifySystem(s, lowered.module.comps, lowered.module.fns).length === 0)
+    .filter((s) => verifySystem(s, lowered.module.comps, lowered.module.fns, lowered.module.structs).length === 0)
     .map((s) => key(project, s.name))));
 const unverified = results.flatMap(({ project, lowered }) => lowered.module.systems
-    .map((s) => ({ name: key(project, s.name), errors: verifySystem(s, lowered.module.comps, lowered.module.fns) }))
+    .map((s) => ({ name: key(project, s.name), errors: verifySystem(s, lowered.module.comps, lowered.module.fns, lowered.module.structs) }))
     .filter((x) => x.errors.length > 0));
 
 const SCHEDULED = /addSystemToSchedule\s*\(\s*Schedule\.\w+\s*,\s*(\w+)\s*\)/g;

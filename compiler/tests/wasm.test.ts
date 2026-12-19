@@ -191,7 +191,7 @@ describe('the emitted C as wasm', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'estella-wasm-'));
     const layout = packLayout(shipped.module.comps);
     const move = shipped.module.systems.find((s) => s.name === 'MoveSystem')!;
-    expect(verifySystem(move, shipped.module.comps, shipped.module.fns)).toEqual([]);
+    expect(verifySystem(move, shipped.module.comps, shipped.module.fns, shipped.module.structs)).toEqual([]);
     const sys = inlineSystem(move, shipped.module.fns);
 
     const own = build(join(tmp, 'own'), sys, layout, shipped.module, 'own');

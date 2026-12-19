@@ -74,7 +74,7 @@ describe('the subset refuses, and says why', () => {
 
     it('…and the verifier refuses it on the IR alone', () => {
         const sys = result.module.systems.find((s) => s.name === 'FixtureWritesReadOnly')!;
-        const errors = verifySystem(sys, result.module.comps, result.module.fns);
+        const errors = verifySystem(sys, result.module.comps, result.module.fns, result.module.structs);
         expect(errors).toHaveLength(1);
         expect(errors[0]!.message).toMatch(/is written but the query asks for 'Transform' without Mut/);
     });
