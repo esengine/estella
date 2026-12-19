@@ -359,15 +359,21 @@ ${SCENE_LOG_DEPTH_GLSL}
     float foam = 0.0;
 #ifdef MESH_NORMALS
     vec4 bottom = sceneDepthAt(sceneCopyUv(P));
-    if (bottom.a < 0.75 && bottom.g < 0.5) {
-        float through = sceneDistance(bottom) - distanceToEye(P);
-        // At a multisampled silhouette, the resolved receiver can be in front of the visible water samples.
-        // Only just in front it is the shore itself, where the water has no depth left: taken for open sea it drew a dark line round every beach.
-        float band = max(u_shallowDepth * ${SEA_FOAM_DEPTH_FRACTION}, 1e-3);
-        float depth = through >= 0.0 ? seaReceiverDepth(P, up, V, through) : through > -0.5 * band ? 0.0 : -1.0;
+    bool bed = bottom.a < 0.75 && bottom.g < 0.5;
+    float through = bed ? sceneDistance(bottom) - distanceToEye(P) : -1.0;
+    // At a multisampled silhouette, the resolved receiver can be in front of the visible water samples.
+    // Only just in front it is the shore itself, where the water has no depth left: taken for open sea it drew a dark line round every beach.
+    float band = max(u_shallowDepth * ${SEA_FOAM_DEPTH_FRACTION}, 1e-3);
+    float depth = !bed ? -1.0 : through >= 0.0 ? seaReceiverDepth(P, up, V, through) : through > -0.5 * band ? 0.0 : -1.0;
+    float offshore = min(max(depth, 0.0) / band, 1.0);
+    // How much of the shore's band one pixel spans. Seen from high up over a gentle beach it is more than the white edge and the lines
+    // that run in are deep, so they are drawn as what the pixel holds of them: unfiltered, they fell between pixels and flipped as the eye moved.
+    // Taken here, outside the branches, where the neighbouring pixels have it too.
+    float spread = min(fwidth(offshore), 1.0);
+    float runSpread = fwidth(sqrt(offshore) * 2.6);
+    if (bed) {
         if (depth >= 0.0) {
             shallow = exp(-depth / max(u_shallowDepth, 1e-3) * 2.2);
-            float offshore = min(depth / band, 1.0);
             // Resolve the variation where the pixel can see it and keep the mean foam farther away.
             vec3 foamDirection = vec3(${SEA_FOAM_DIRECTION.join(', ')});
             float foamScale = L * ${SEA_FOAM_LENGTH};
@@ -377,7 +383,12 @@ ${SCENE_LOG_DEPTH_GLSL}
             // shore and a trail behind, fainter the deeper the water, torn into lace by the ripples.
             float run = fract(sqrt(offshore) * 2.6 + u_time.x * 0.14 + 0.22 * surge);
             float line = smoothstep(0.0, 0.07, run) * (1.0 - smoothstep(0.07, 0.45, run));
-            float body = max(1.0 - smoothstep(0.0, 0.055, offshore - 0.015 * surge), 0.72 * line * (1.0 - offshore));
+            // Lines closer than a pixel apart are their mean over one (0.225 of a run).
+            line = mix(0.225, line, 1.0 - smoothstep(0.15, 0.5, runSpread));
+            // The edge widened by the pixel's span, and dimmed so the white it adds stays what the pixel holds.
+            float edge = (1.0 - smoothstep(-0.5 * spread, 0.055 + 0.5 * spread, offshore - 0.015 * surge))
+                * min(1.0, 0.11 / (0.055 + spread));
+            float body = max(edge, 0.72 * line * (1.0 - offshore));
             float torn = smoothstep(0.3, 0.8, body + 0.34 * lace);
             foam = mix(0.35 * (1.0 - smoothstep(0.0, 0.6, offshore)), torn, keep) * u_foam;
         }
