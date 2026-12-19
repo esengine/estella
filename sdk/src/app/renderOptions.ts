@@ -23,6 +23,7 @@ export interface RenderOptionsApi {
     renderer_setColorSpace?(linear: number): void;
     renderer_setYSortLayers?(layers: number): void;
     renderer_setDepthLayers?(layers: number): void;
+    renderer_setFullResolutionLayers?(layers: number): void;
     postprocess_setOutputTransform?(code: number): void;
     postprocess_setMsaaSamples?(samples: number): void;
     renderer_setAsyncComputeEnabled?(enabled: boolean): void;
@@ -39,6 +40,7 @@ export interface RenderOptions {
     colorSpace?: 'gamma' | 'linear';
     ySortLayers?: number;
     depthLayers?: number;
+    fullResolutionLayers?: number;
     outputTransform?: OutputTransform;
     msaaSamples?: number;
     asyncCompute?: boolean;
@@ -60,6 +62,7 @@ export function applyColorSpace(api: RenderOptionsApi, options: RenderOptions | 
 export function applyFrameOptions(api: RenderOptionsApi, options: RenderOptions | undefined): void {
     api.renderer_setYSortLayers?.((options?.ySortLayers ?? 0) >>> 0);
     api.renderer_setDepthLayers?.((options?.depthLayers ?? 0) >>> 0);
+    api.renderer_setFullResolutionLayers?.((options?.fullResolutionLayers ?? 0) >>> 0);
     api.postprocess_setOutputTransform?.(outputTransformCode(options?.outputTransform));
     api.postprocess_setMsaaSamples?.((options?.msaaSamples ?? 4) >>> 0);
     api.renderer_setAsyncComputeEnabled?.(options?.asyncCompute ?? false);

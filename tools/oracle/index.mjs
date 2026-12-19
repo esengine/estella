@@ -60,6 +60,7 @@ export const oracleEntry = (o) => ({
     ...(o.msaa ? { ESTELLA_VERIFY_MSAA: String(o.msaa) } : {}),
     ...(o.prepass ? { ESTELLA_VERIFY_PREPASS: '1' } : {}),
     ...(o.depthLayers ? { ESTELLA_VERIFY_DEPTH_LAYERS: String(o.depthLayers) } : {}),
+    ...(o.fullResolutionLayers ? { ESTELLA_VERIFY_FULL_RESOLUTION_LAYERS: String(o.fullResolutionLayers) } : {}),
     ...(o.counters ? { ESTELLA_VERIFY_COUNTERS: JSON.stringify(o.counters) } : {}),
     ...(o.countersMin ? { ESTELLA_VERIFY_COUNTERS_MIN: JSON.stringify(o.countersMin) } : {}),
     ...(o.textureWrites?.length ? { ESTELLA_VERIFY_TEXTURE_WRITES: JSON.stringify(o.textureWrites) } : {}),

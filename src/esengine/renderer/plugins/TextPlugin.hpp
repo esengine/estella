@@ -17,6 +17,7 @@ class TextPlugin : public BatchPlugin {
 public:
     void collect(RenderCollectContext& ctx) override;
     const char* collectScope() const override { return "render.collect.text"; }
+    bool drawsAtFullResolution() const override { return true; }
 
 private:
     static constexpr u32 GLYPHS_PER_BLOCK = 64;

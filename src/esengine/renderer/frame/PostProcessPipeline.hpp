@@ -227,6 +227,19 @@ public:
     rg::ResourceId sceneResource() const { return inFrame_ ? sceneResource_ : rg::kNoResource; }
     /** @brief The editor's selection mask for this chain (RenderFrame::declareSelectionMask): outlined after the last pass. */
     void setSelectionMask(rg::ResourceId mask) { selectionMask_ = mask; }
+
+    /**
+     * @brief What this camera draws on its full-resolution layers, drawn after the chain (RenderFrame::setFullResolutionLayers).
+     *
+     * @details @p prepare sets the camera's constants (its view without the temporal shift) and is called before the scene's
+     *          depth is laid into the picture; @p draw submits the list into it. @p dependencies are what the draws read that the
+     *          graph must keep alive (the shadow atlas). Set before declareChain, for that camera only.
+     */
+    void setFullResolutionDraw(std::function<void()> prepare, std::function<void()> draw, std::vector<rg::ResourceId> dependencies) {
+        fullResolutionPrepare_ = std::move(prepare);
+        fullResolutionDraw_ = std::move(draw);
+        fullResolutionDependencies_ = std::move(dependencies);
+    }
     /** @brief The selection's outline over what the bound target holds, from its `mask`. Blended over; the caller sets the viewport. */
     void drawSelectionOutline(TextureHandle mask);
     /** @brief The selection mask's ground, into the bound mask target: the scene's `depth` in g, nothing covered. */
@@ -709,6 +722,15 @@ private:
     bool occlusionDepthTried_ = false;
     /// The selection outline, and the scene depth its mask is laid on.
     resource::ShaderHandle outlineShader_;
+    resource::ShaderHandle fullResolutionDepthShader_;
+    /// The composite over a picture that is still scene values (0), and over a display picture, one per output curve (1 + curve).
+    std::unordered_map<u32, resource::ShaderHandle> fullResolutionOverShaders_;
+    std::function<void()> fullResolutionPrepare_;
+    std::function<void()> fullResolutionDraw_;
+    std::vector<rg::ResourceId> fullResolutionDependencies_;
+    void declareFullResolutionPasses(rg::ResourceId out);
+    void drawFullResolutionDepth();
+    void drawFullResolutionOver(TextureHandle picture);
     resource::ShaderHandle outlineGroundShader_;
     rg::ResourceId selectionMask_ = rg::kNoResource;
 

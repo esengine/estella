@@ -1,0 +1,1260 @@
+{
+ "version": 4,
+ "name": "oracle-full-resolution-layer",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Stripe 100",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -21.484375,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Stripe 102",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -19.921875,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Stripe 104",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -18.359375,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Stripe 106",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -16.796875,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Stripe 108",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -15.234375,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Stripe 110",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -13.671875,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Stripe 112",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -12.109375,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "Stripe 114",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -10.546875,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "name": "Stripe 116",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -8.984375,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "name": "Stripe 118",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -7.421875,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "name": "Stripe 120",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -5.859375,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "name": "Stripe 122",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -4.296875,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "name": "Stripe 124",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -2.734375,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 14,
+   "name": "Stripe 126",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1.171875,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "name": "Stripe 128",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0.390625,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "name": "Stripe 130",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.953125,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 17,
+   "name": "Stripe 132",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 3.515625,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "name": "Stripe 134",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 5.078125,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "name": "Stripe 136",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 6.640625,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "name": "Stripe 138",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 8.203125,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 21,
+   "name": "Stripe 140",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 9.765625,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 22,
+   "name": "Stripe 142",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 11.328125,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "name": "Stripe 144",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 12.890625,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 24,
+   "name": "Stripe 146",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 14.453125,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 25,
+   "name": "Stripe 148",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 16.015625,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 26,
+   "name": "Stripe 150",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 17.578125,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 27,
+   "name": "Stripe 152",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 19.140625,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 28,
+   "name": "Stripe 154",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 20.703125,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.01,
+       "z": 0.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 29,
+   "name": "Slab",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 20,
+       "z": 30
+      },
+      "scale": {
+       "x": 0.6,
+       "y": 0.01,
+       "z": 0.2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.9,
+       "g": 0.05,
+       "b": 0.05,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false,
+      "layer": 0
+     }
+    }
+   ]
+  }
+ ]
+}

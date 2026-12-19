@@ -111,6 +111,13 @@ describe('packagedRuntimeFields', () => {
     expect(fields.depthLayers).toBe(0b110);
   });
 
+  it('carries the full-resolution layers into a build, and leaves them out when none is named', () => {
+    const rc = runtimeConfigOf({ features: { rendering: { fullResolutionLayers: [3, 40] } } });
+    expect(rc.fullResolutionLayers).toBe(0b1000);
+    expect(packagedRuntimeFields(rc).fullResolutionLayers).toBe(0b1000);
+    expect(packagedRuntimeFields(runtimeConfigOf({})).fullResolutionLayers).toBeUndefined();
+  });
+
   it('reads the neutral output transform and ships it', () => {
     const rc = runtimeConfigOf({ features: { rendering: { outputTransform: 'neutral' } } });
     expect(rc.outputTransform).toBe('neutral');

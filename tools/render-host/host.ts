@@ -62,6 +62,7 @@ const probesPerObject = params.get('probesPerObject') === '1';
 const seedParam = params.get('seed');
 const randomSeed = seedParam !== null && Number.isFinite(Number(seedParam)) ? Number(seedParam) : undefined;
 const depthLayers = Number(params.get('depthLayers')) || undefined;
+const fullResolutionLayers = Number(params.get('fullResolutionLayers')) || undefined;
 // `runtime`: images decode to pixels and upload through the engine, as a shipped
 // game and Play do, instead of through this page's WebGL context.
 const runtimeTextures = params.get('textures') === 'runtime';
@@ -516,6 +517,7 @@ async function boot(): Promise<void> {
         quality,
         randomSeed,
         depthLayers,
+        fullResolutionLayers,
         screenFit,
         getViewportSize: () => ({ width: canvas!.width, height: canvas!.height }),
         wasmBaseUrl: '/wasm',

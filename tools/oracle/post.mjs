@@ -7,7 +7,7 @@
  * `unlit colour -> effects -> output transform -> sRGB encode`. Each expectation applies the published curve (or, for the
  * engine's own effects, the formula their shader source states) to the patch colour; no frame was read to write it.
  */
-import { scene, camera, entity, transform, mesh, volume, ambient, probe, probeFrom, SIZE } from './scene.mjs';
+import { scene, camera, entity, transform, mesh, volume, ambient, probe, probeFrom, SIZE, HALF } from './scene.mjs';
 import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, srgbEncode, scale, smoothstep, axisAngle, highlightCompression } from './formulas.mjs';
 
 const SLOTS = [[-75, -50], [-25, -50], [25, -50], [75, -50], [-75, 50], [-25, 50], [25, 50], [75, 50]];
@@ -44,6 +44,36 @@ function pixelPerfectSplitQualityScale() {
   return { id, doc, width, height, colorSpace: 'gamma', msaa: 1, expect,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { renderScale: 0.5 } } },
     about: 'Both pixel-perfect panes keep every one-unit stripe three pixels wide under the low quality profile' };
+}
+
+/**
+ * A full-resolution layer (`fullResolutionLayers`) under a half-size render: stripes one screen pixel wide, on that layer, are drawn
+ * after the chain at the screen's size, so every other column stays white and the ones between stay black; drawn in the scene at
+ * half size and scaled up they would be a grey wash. A red slab on the plain layer, nearer the camera, covers the stripes' far
+ * half: the layer is depth-tested against the scene, so there it is red.
+ */
+function fullResolutionLayer() {
+  const id = 'oracle-full-resolution-layer';
+  const white = [1, 1, 1], red = [0.9, 0.05, 0.05];
+  const pixel = (2 * HALF) / SIZE;
+  const columns = [];
+  for (let c = 100; c < 156; c += 2) columns.push(c);
+  const centreOf = (c) => ((c + 0.5) / SIZE - 0.5) * 2 * HALF;
+  const doc = scene(id, () => [
+    camera(),
+    ...columns.map(c => mesh(`Stripe ${c}`, 'cube', [centreOf(c), 0, 0], [pixel / 100, 0.01, 0.8], white,
+      { lit: false, castShadows: false, layer: 1 })),
+    mesh('Slab', 'cube', [0, 20, 30], [0.6, 0.01, 0.2], red, { lit: false, castShadows: false, layer: 0 }),
+  ]);
+  const expect = [];
+  for (let c = 100; c < 156; c++) {
+    const x = centreOf(c);
+    expect.push({ ...probe(x, -20), rgb: encodeGamma8(columns.includes(c) ? white : [0, 0, 0]), tol: 6 });
+    expect.push({ ...probe(x, 30), rgb: encodeGamma8(red), tol: 6 });
+  }
+  return { id, doc, colorSpace: 'gamma', msaa: 1, expect, fullResolutionLayers: 1 << 1,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { renderScale: 0.5, msaaSamples: 1 } } },
+    about: 'Layer 1 drawn at full resolution after a half-size scene: one-pixel stripes stay black and white, and the nearer red slab on the scene hides them' };
 }
 
 function sharpenAfterUpscaling() {
@@ -802,6 +832,7 @@ export const POST_SCENES = [
   underwater('oracle-underwater', 0),
   underwater('oracle-underwater-ambient', 0.75),
   pixelPerfectSplitQualityScale(),
+  fullResolutionLayer(),
   sharpenAfterUpscaling(),
   sharpenHDRSilhouette(),
   patches({

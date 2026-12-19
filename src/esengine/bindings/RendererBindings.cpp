@@ -1623,6 +1623,10 @@ void renderer_setDepthLayers(u32 mask) {
     if (auto* frame = g_renderFrame) frame->setDepthLayers(mask);
 }
 
+void renderer_setFullResolutionLayers(u32 mask) {
+    if (auto* frame = g_renderFrame) frame->setFullResolutionLayers(mask);
+}
+
 void renderer_setViewLighting(u32 mode, f32 rotationDegrees, f32 keyIntensity, f32 fillIntensity,
                               f32 skyIntensity, bool showSky) {
     if (!g_renderFrame) return;

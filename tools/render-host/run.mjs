@@ -28,6 +28,7 @@
  *   ESTELLA_VERIFY_DEVICE_LOSS  1 | auto | roundtrip (lose the device; roundtrip compares the frame)
  *   ESTELLA_VERIFY_LOSS_GRID  draw the editor grid through a roundtrip (value = spacing)
  *   ESTELLA_VERIFY_DEPTH_LAYERS  bitmask of layers resolved by depth (2.5D)
+ *   ESTELLA_VERIFY_FULL_RESOLUTION_LAYERS  bitmask of layers drawn at full resolution after post-processing
  *   ESTELLA_VERIFY_RENDER_RESOLUTION  render at the scene's own resolution and
  *                                scale the finished image (1 = design, 2 = integer)
  *   ESTELLA_VERIFY_ORIGIN_STEP  rebase world positions on the given grid size
@@ -165,6 +166,7 @@ const SEED = process.env.ESTELLA_VERIFY_SEED ?? '';
 const SCALE = process.env.ESTELLA_VERIFY_SCALE ?? '';
 // ESTELLA_VERIFY_DEPTH_LAYERS=<mask> turns layers into depth-resolved ones (2.5D).
 const DEPTH_LAYERS = process.env.ESTELLA_VERIFY_DEPTH_LAYERS ?? '';
+const FULL_RESOLUTION_LAYERS = process.env.ESTELLA_VERIFY_FULL_RESOLUTION_LAYERS ?? '';
 // ESTELLA_VERIFY_RENDER_RESOLUTION=<RenderResolution> renders the scene at its own
 // resolution and scales the finished image to the surface (1 = design, 2 = integer).
 const RENDER_RESOLUTION = process.env.ESTELLA_VERIFY_RENDER_RESOLUTION ?? '';
@@ -365,7 +367,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
   try {
     if (electron) server = await serveHost(DIST);
     const origin = server ? `http://127.0.0.1:${server.address().port}` : FIXTURE_ORIGIN;
-    const url = `${origin}/${PAGE}?w=${W}&h=${H}&backend=${BACKEND}${COLORSPACE ? `&colorSpace=${COLORSPACE}` : ''}${OUTPUT_TRANSFORM ? `&outputTransform=${OUTPUT_TRANSFORM}` : ''}${MSAA ? `&msaa=${MSAA}` : ''}${PREPASS ? '&prepass=1' : ''}${PROBES_PER_OBJECT ? '&probesPerObject=1' : ''}${process.env.ESTELLA_VERIFY_WATER_WAVELETS ? `&waterWavelets=${process.env.ESTELLA_VERIFY_WATER_WAVELETS === '1' ? 1 : 0}` : ''}${TEXTURES ? `&textures=${TEXTURES}` : ''}${DEPTH_LAYERS ? `&depthLayers=${DEPTH_LAYERS}` : ''}${RENDER_RESOLUTION ? `&renderResolution=${RENDER_RESOLUTION}` : ''}${SEED ? `&seed=${SEED}` : ''}${process.env.ESTELLA_VERIFY_NO_COMPUTE === '1' ? '&noCompute=1' : ''}${process.env.ESTELLA_VERIFY_GL_TRACE ? '&gltrace=1' : ''}`;
+    const url = `${origin}/${PAGE}?w=${W}&h=${H}&backend=${BACKEND}${COLORSPACE ? `&colorSpace=${COLORSPACE}` : ''}${OUTPUT_TRANSFORM ? `&outputTransform=${OUTPUT_TRANSFORM}` : ''}${MSAA ? `&msaa=${MSAA}` : ''}${PREPASS ? '&prepass=1' : ''}${PROBES_PER_OBJECT ? '&probesPerObject=1' : ''}${process.env.ESTELLA_VERIFY_WATER_WAVELETS ? `&waterWavelets=${process.env.ESTELLA_VERIFY_WATER_WAVELETS === '1' ? 1 : 0}` : ''}${TEXTURES ? `&textures=${TEXTURES}` : ''}${DEPTH_LAYERS ? `&depthLayers=${DEPTH_LAYERS}` : ''}${FULL_RESOLUTION_LAYERS ? `&fullResolutionLayers=${FULL_RESOLUTION_LAYERS}` : ''}${RENDER_RESOLUTION ? `&renderResolution=${RENDER_RESOLUTION}` : ''}${SEED ? `&seed=${SEED}` : ''}${process.env.ESTELLA_VERIFY_NO_COMPUTE === '1' ? '&noCompute=1' : ''}${process.env.ESTELLA_VERIFY_GL_TRACE ? '&gltrace=1' : ''}`;
 
     const page = await openRenderPage();
     if (!page) return;

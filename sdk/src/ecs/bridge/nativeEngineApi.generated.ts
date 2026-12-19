@@ -300,6 +300,7 @@ export interface NativeEngineApi {
     renderer_setDepthLayers?(mask: number): void;
     renderer_setDepthPrepass?(on: boolean): void;
     renderer_setEntityDrawOrder?(registry: unknown, entitiesPtr: number, count: number): void;
+    renderer_setFullResolutionLayers?(mask: number): void;
     renderer_setImpostorAtlas?(entity: number, texture: number, frames: number): void;
     renderer_setLightingDirect?(on: boolean): void;
     renderer_setLightingMobile?(on: boolean): void;
@@ -799,6 +800,7 @@ export function createNativeEngineApi(
     bind('renderer_setDepthLayers', 'es_renderer_setDepthLayers', false);
     bind('renderer_setDepthPrepass', 'es_renderer_setDepthPrepass', false);
     bind('renderer_setEntityDrawOrder', 'es_renderer_setEntityDrawOrder', true);
+    bind('renderer_setFullResolutionLayers', 'es_renderer_setFullResolutionLayers', false);
     bind('renderer_setImpostorAtlas', 'es_renderer_setImpostorAtlas', false);
     bind('renderer_setLightingDirect', 'es_renderer_setLightingDirect', false);
     bind('renderer_setLightingMobile', 'es_renderer_setLightingMobile', false);

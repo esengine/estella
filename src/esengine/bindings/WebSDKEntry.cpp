@@ -956,6 +956,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_setYSortLayers", ES_RENDER_BIND(renderer_setYSortLayers));
     emscripten::function("renderer_setTreeSortLayers", ES_RENDER_BIND(renderer_setTreeSortLayers));
     emscripten::function("renderer_setDepthLayers", ES_RENDER_BIND(renderer_setDepthLayers));
+    emscripten::function("renderer_setFullResolutionLayers", ES_RENDER_BIND(renderer_setFullResolutionLayers));
     emscripten::function("renderer_setQualityBudgets", ES_RENDER_BIND(renderer_setQualityBudgets));
     emscripten::function("renderer_setShadowDistance", ES_RENDER_BIND(renderer_setShadowDistance));
     emscripten::function("renderer_setShadowView", ES_RENDER_BIND(renderer_setShadowView));

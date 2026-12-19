@@ -434,7 +434,7 @@ uniform sampler2D u_texture;
 #ifdef ES_OUTPUT_SKY
 uniform sampler2D u_sceneTexture;
 #endif
-#if defined(ES_COPY_DEPTH) || defined(ES_SELECTION_SCENE_DEPTH) || defined(ES_OCCLUSION_DEPTH)
+#if defined(ES_COPY_DEPTH) || defined(ES_SELECTION_SCENE_DEPTH) || defined(ES_OCCLUSION_DEPTH) || defined(ES_FULL_RES_DEPTH)
 uniform highp sampler2D u_sceneDepth;
 #endif
 #ifdef ES_SELECTION_OUTLINE
@@ -519,6 +519,39 @@ vec3 mapOutput(vec3 colour) {
 }
 
 void main() {
+#ifdef ES_FULL_RES_DEPTH
+
+
+
+    ivec2 depthSize = textureSize(u_sceneDepth, 0);
+    float sceneRaw = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(depthSize)), ivec2(0), depthSize - ivec2(1)), 0).r;
+    fragColor = vec4(0.0);
+    if (sceneRaw >= 1.0) {
+        gl_FragDepth = 1.0;
+        return;
+    }
+    vec4 clip = u_projection * vec4(worldFromDepth(v_texCoord, sceneRaw), 1.0);
+    float nearZ = sceneClipNearZ();
+    gl_FragDepth = clamp((clip.z / clip.w - nearZ) / (1.0 - nearZ), 0.0, 1.0);
+    return;
+#endif
+#ifdef ES_FULL_RES_OVER
+
+
+
+    vec4 layer = texture(u_texture, v_texCoord);
+    vec3 straight = layer.a > 0.0 ? layer.rgb / layer.a : vec3(0.0);
+#ifndef ES_FULL_RES_SCENE_VALUES
+    vec3 layerLight = mapOutput(straight);
+#if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
+    straight = linearToSrgb(layerLight);
+#else
+    straight = layerLight;
+#endif
+#endif
+    fragColor = vec4(straight * layer.a, layer.a);
+    return;
+#endif
 #ifdef ES_SELECTION_OUTLINE
 
 
@@ -728,7 +761,43 @@ fn mapOutput(inputColour : vec3f) -> vec3f {
 #endif
 }
 
+#ifdef ES_FULL_RES_DEPTH
+
+struct FullResDepthOut {
+    @location(0) colour : vec4f,
+    @builtin(frag_depth) depth : f32,
+};
+@fragment fn fs_main(v : VSOut) -> FullResDepthOut {
+    var out : FullResDepthOut;
+    out.colour = vec4f(0.0);
+    let depthSize = vec2i(textureDimensions(t7, 0));
+    let sceneRaw = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(depthSize)), vec2i(0), depthSize - vec2i(1)), 0);
+    if (sceneRaw >= 1.0) {
+        out.depth = 1.0;
+)esshader"
+    R"esshader(        return out;
+    }
+    let clip = frame.projection * vec4f(worldFromDepth(v.v_texCoord, sceneRaw), 1.0);
+    let nearZ = sceneClipNearZ();
+    out.depth = clamp((clip.z / clip.w - nearZ) / (1.0 - nearZ), 0.0, 1.0);
+    return out;
+}
+#else
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
+#ifdef ES_FULL_RES_OVER
+    let layer = textureSampleLevel(t0, s0, v.v_texCoord, 0.0);
+    var straight = vec3f(0.0);
+    if (layer.a > 0.0) { straight = layer.rgb / layer.a; }
+#ifndef ES_FULL_RES_SCENE_VALUES
+    let layerLight = mapOutput(straight);
+#if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
+    straight = linearToSrgb(layerLight);
+#else
+    straight = layerLight;
+#endif
+#endif
+    return vec4f(straight * layer.a, layer.a);
+#endif
 #ifdef ES_SELECTION_OUTLINE
 
     let maskSize = vec2i(textureDimensions(t15, 0));
@@ -763,8 +832,7 @@ fn mapOutput(inputColour : vec3f) -> vec3f {
 #ifdef ES_OCCLUSION_DEPTH
 
     let depthSize = vec2i(textureDimensions(t7, 0));
-)esshader"
-    R"esshader(    let cell = vec2i(v.pos.xy);
+    let cell = vec2i(v.pos.xy);
     let pad = select(vec2i(0), vec2i(1), depthSize < vec2i(64));
     let lo = max(cell * depthSize / 64 - pad, vec2i(0));
     let hi = min(((cell + vec2i(1)) * depthSize + vec2i(63)) / 64 + pad, depthSize);
@@ -833,6 +901,7 @@ fn mapOutput(inputColour : vec3f) -> vec3f {
 #endif
     return vec4f(shown, c.a);
 }
+#endif
 #pragma end
 )esshader";
 

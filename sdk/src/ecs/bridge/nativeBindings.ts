@@ -131,6 +131,8 @@ export const RENDERER_OPTIONAL_BINDINGS = {
     setParallaxAnchor: 'es_renderer_setParallaxAnchor',
     /** 2.5D depth layers; hosts predating the feature simply stay painter-ordered. */
     setDepthLayers: 'es_renderer_setDepthLayers',
+    /** Layers drawn at full resolution after the post chain; a host predating it keeps them in the scene. */
+    setFullResolutionLayers: 'es_renderer_setFullResolutionLayers',
     /** Layers painted in hierarchy order (cocos compat); hosts predating it paint them as before. */
     setTreeSortLayers: 'es_renderer_setTreeSortLayers',
     /** Camera culling mask; hosts predating it draw every layer, as they always did. */

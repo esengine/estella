@@ -280,6 +280,8 @@ public:
     }
     /** @brief Every retained label laid out for one domain into the open list, culled against @p projection (world, not rebased). */
     void submitRetainedText(ecs::Registry& registry, bool screen, const f32* projection, u32 onlyRoot = 0);
+    /** @brief This camera's full-resolution list (setFullResolutionLayers), into the pass that is open. */
+    void drawFullResolutionList();
 
     /**
      * @brief Asked after beginScreenOverlay and the layers: true, and the host submits nothing and endScreenOverlay draws what the
@@ -414,6 +416,17 @@ public:
         applySceneDepthNeed();
     }
     u32 depthLayers() const { return draw_list_.depthMask(); }
+
+    /**
+     * @brief The layers drawn at the screen's resolution after a camera's post chain (bit i is layer i).
+     *
+     * @details A camera whose chain is engaged draws what it sees on these layers into a picture the size of its rect on the
+     *          screen, depth-tested against its scene, and lays that over the finished frame: lettering and signs keep their
+     *          edges under a lowered render scale, temporal or fast antialiasing. They go through the output curve as the frame did,
+     *          not through the chain's effects (exposure, grade, bloom, fog). Sprites, text, shapes and meshes take part; other types stay in the scene.
+     */
+    void setFullResolutionLayers(u32 mask) { full_resolution_layers_ = mask; }
+    u32 fullResolutionLayers() const { return full_resolution_layers_; }
 
     /// Layers the camera about to be collected renders — see DrawList::setCullingMask.
     void setCullingMask(u32 mask) { draw_list_.setCullingMask(mask); }
@@ -935,6 +948,9 @@ private:
     std::array<const resource::ShaderHandle*, static_cast<usize>(BatchVariant::Count)> batch_variant_handles_{};
     TransientBufferPool pool_;
     DrawList draw_list_;
+    /// What this camera sees on the full-resolution layers (setFullResolutionLayers), from pool_, drawn after its chain.
+    DrawList full_list_;
+    u32 full_resolution_layers_ = 0;
     bool linear_color_ = false;
     ClipState clip_state_;
     std::vector<std::unique_ptr<RenderTypePlugin>> plugins_;

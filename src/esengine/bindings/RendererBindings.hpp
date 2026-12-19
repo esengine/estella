@@ -431,6 +431,8 @@ f64 renderer_getSkinCacheStat(i32 which);
 void renderer_setTreeSortLayers(u32 mask);
 /** 2.5D opt-in: bit i makes layer i resolve by real depth. */
 void renderer_setDepthLayers(u32 mask);
+/** Bit i draws layer i at the screen's resolution after a camera's post chain (RenderFrame::setFullResolutionLayers). */
+void renderer_setFullResolutionLayers(u32 mask);
 /** Sorting layers the next collect draws (bit i = layer i). Set per camera. */
 void renderer_setCullingMask(u32 mask);
 /** Names the view the next collect looks from, which its LOD levels are remembered

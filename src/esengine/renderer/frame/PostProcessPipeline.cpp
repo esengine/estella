@@ -2195,6 +2195,114 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         graph_->addPass(std::move(outline));
     }
     selectionMask_ = rg::kNoResource;
+    if (&passes == &passes_) declareFullResolutionPasses(out);
+}
+
+void PostProcessPipeline::declareFullResolutionPasses(rg::ResourceId out) {
+    std::function<void()> prepare = std::move(fullResolutionPrepare_);
+    std::function<void()> draw = std::move(fullResolutionDraw_);
+    std::vector<rg::ResourceId> dependencies = std::move(fullResolutionDependencies_);
+    fullResolutionPrepare_ = nullptr;
+    fullResolutionDraw_ = nullptr;
+    fullResolutionDependencies_.clear();
+    if (!draw || !graph_ || sceneResource_ == rg::kNoResource) return;
+    // The size of the rect the chain presents into: the screen's pixels, whatever size the chain itself was drawn at.
+    const u32 w = output_vp_w_ > 0 ? output_vp_w_ : width_;
+    const u32 h = output_vp_h_ > 0 ? output_vp_h_ : height_;
+    if (w == 0 || h == 0) return;
+    rg::TargetDesc desc = chainTarget(/*withDepth=*/true);
+    desc.scale = 1.0f;
+    desc.width = w;
+    desc.height = h;
+    desc.samples = 1;
+    desc.gbuffer = false;
+    const rg::ResourceId picture = graph_->createTarget(desc);
+
+    rg::PassDesc depth;
+    depth.name = "full-resolution-depth";
+    depth.write = picture;
+    depth.clear = true;
+    depth.clearDepth = true;
+    depth.clearColor[0] = depth.clearColor[1] = depth.clearColor[2] = depth.clearColor[3] = 0.0f;
+    depth.dependencies = {sceneResource_};
+    depth.execute = [this, prepare](const rg::PassContext&) {
+        if (prepare) prepare();
+        drawFullResolutionDepth();
+    };
+    graph_->addPass(std::move(depth));
+
+    rg::PassDesc layers;
+    layers.name = "full-resolution";
+    layers.write = picture;
+    layers.dependencies = dependencies;
+    layers.execute = [this, draw](const rg::PassContext&) {
+        device_.setViewport(0, 0, output_vp_w_ > 0 ? output_vp_w_ : width_, output_vp_h_ > 0 ? output_vp_h_ : height_);
+        draw();
+        device_.invalidatePipelineCache();
+        device_.setScissorTest(false);
+    };
+    graph_->addPass(std::move(layers));
+
+    rg::PassDesc over;
+    over.name = "full-resolution-over";
+    over.reads = {picture};
+    over.write = out;
+    over.execute = [this, picture](const rg::PassContext&) {
+        if (output_vp_w_ > 0 && output_vp_h_ > 0) device_.setViewport(output_vp_x_, output_vp_y_, output_vp_w_, output_vp_h_);
+        drawFullResolutionOver(graph_->textureOf(picture));
+    };
+    graph_->addPass(std::move(over));
+}
+
+void PostProcessPipeline::drawFullResolutionDepth() {
+    if (!fullResolutionDepthShader_.isValid()) {
+        fullResolutionDepthShader_ = compileBlit({"ES_FULL_RES_DEPTH"});
+        if (!fullResolutionDepthShader_.isValid()) return;
+    }
+    Shader* shader = resourceManager_.getShader(fullResolutionDepthShader_);
+    if (!shader) return;
+    // Not linked yet where programs link in the background: the layers are then drawn against no depth this frame, over all.
+    if (device_.skipPendingPrograms() && !device_.programReady(shader->handle())) return;
+    ensureScreenQuad();
+    PipelineDesc desc{};
+    desc.program = shader->handle();
+    desc.vertexLayout = screen_quad_layout_;
+    desc.blendEnabled = false;
+    desc.depthTest = true;
+    desc.depthWrite = true;
+    device_.setPipeline(device_.createPipeline(desc));
+    if (shader->hasUniform("u_texture")) shader->setUniform("u_texture", 0);
+    if (shader->hasUniform("u_sceneDepth")) shader->setUniform("u_sceneDepth", static_cast<i32>(kSceneDepthUnit));
+    shader->commitParams();
+    // After the blit's own inputs, which bind a default to every sampler the variant declares.
+    bindBlitInputs(fullResolutionDepthShader_);
+    device_.bindTexture(kSceneDepthUnit, graph_->depthTextureOf(sceneResource_));
+    drawScreenQuad();
+    device_.bindTexture(kSceneDepthUnit, TextureHandle::Invalid);
+}
+
+void PostProcessPipeline::drawFullResolutionOver(TextureHandle picture) {
+    if (picture == TextureHandle::Invalid) return;
+    const bool sceneValues = compositesToScreen();
+    const u32 key = sceneValues ? 0u : 1u + static_cast<u32>(output_transform_);
+    resource::ShaderHandle& handle = fullResolutionOverShaders_[key];
+    if (!handle.isValid()) {
+        std::vector<std::string> features{"ES_FULL_RES_OVER"};
+        if (sceneValues) features.push_back("ES_FULL_RES_SCENE_VALUES");
+        else if (output_transform_ == OutputTransform::Neutral) features.push_back("ES_TONEMAP_NEUTRAL");
+        else if (output_transform_ == OutputTransform::ACES) features.push_back("ES_TONEMAP");
+        handle = compileBlit(features);
+        if (!handle.isValid()) return;
+    }
+    Shader* shader = resourceManager_.getShader(handle);
+    if (!shader) return;
+    if (device_.skipPendingPrograms() && !device_.programReady(shader->handle())) return;
+    applyPassPipeline(*shader, /*over=*/true);
+    if (shader->hasUniform("u_texture")) shader->setUniform("u_texture", 0);
+    shader->commitParams();
+    bindBlitInputs(handle);
+    device_.bindTexture(0, picture);
+    drawScreenQuad();
 }
 
 void PostProcessPipeline::ensureScreenFBO(u32 width, u32 height) {

@@ -160,6 +160,10 @@ export interface ProjectFeatures {
     /** Indices of sorting layers that resolve by real depth instead of painter's
      *  order — the 2.5D opt-in. A layer listed in both keeps y-sorting. */
     depthLayers?: number[];
+    /** Indices of sorting layers a camera draws at the screen's resolution after
+     *  its post-processing, depth-tested against its scene: signs and lettering in a
+     *  3D scene stay sharp under a lowered render scale and temporal antialiasing. */
+    fullResolutionLayers?: number[];
     /** 'linear' = linear-light pipeline (sRGB decode on sample, linear blending,
      *  OETF at the final blit). Fixed at engine boot, since shaders compile against
      *  it. Absent ⇒ 'gamma'. */
@@ -819,6 +823,12 @@ export function parseManifest(raw: unknown): ProjectManifest {
       }
       if (Array.isArray(r.depthLayers)) {
         rendering.depthLayers = r.depthLayers.filter(
+          (n): n is number =>
+            typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < SORTING_LAYER_COUNT,
+        );
+      }
+      if (Array.isArray(r.fullResolutionLayers)) {
+        rendering.fullResolutionLayers = r.fullResolutionLayers.filter(
           (n): n is number =>
             typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < SORTING_LAYER_COUNT,
         );

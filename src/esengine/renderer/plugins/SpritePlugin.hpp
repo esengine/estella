@@ -17,6 +17,7 @@ public:
     bool drawsScreenUI() const override { return true; }
     void collect(RenderCollectContext& ctx) override;
     const char* collectScope() const override { return "render.collect.sprite"; }
+    bool drawsAtFullResolution() const override { return true; }
 
 private:
     void emitTiledQuads(

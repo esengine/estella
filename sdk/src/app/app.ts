@@ -2030,6 +2030,12 @@ export interface WebAppOptions {
      */
     depthLayers?: number;
     /**
+     * Render layers (bits 0..31) a camera draws at the screen's resolution after its post-processing, depth-tested against its
+     * scene: lettering and signs in a 3D scene stay sharp under a lowered render scale and temporal or fast antialiasing. They go
+     * through the project's output curve, but not the scene's effects (exposure effects, colour grade, bloom, fog). Sprites, text, shapes and meshes take part.
+     */
+    fullResolutionLayers?: number;
+    /**
      * 'linear' decodes sRGB on sample, blends linearly and encodes in the final blit. Fixed at app creation, since
      * shaders compile against it.
      */

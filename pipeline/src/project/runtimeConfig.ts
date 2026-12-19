@@ -52,6 +52,8 @@ export interface RuntimeProjectConfig {
   ySortLayers: number;
   /** Bitmask of sorting layers (0..31) that resolve by depth. */
   depthLayers: number;
+  /** Bitmask of sorting layers (0..31) drawn at full resolution after post-processing. */
+  fullResolutionLayers: number;
   /** Boot-fixed: shaders compile against it. */
   colorSpace: 'gamma' | 'linear';
   outputTransform: 'none' | 'aces' | 'neutral';
@@ -153,6 +155,7 @@ export function runtimeConfigOf(
     uiThemeColors: f?.ui?.colors ?? {},
     ySortLayers: layerMask(f?.rendering?.ySortLayers),
     depthLayers: layerMask(f?.rendering?.depthLayers),
+    fullResolutionLayers: layerMask(f?.rendering?.fullResolutionLayers),
     colorSpace: f?.rendering?.colorSpace === 'linear' ? 'linear' : 'gamma',
     outputTransform: f?.rendering?.outputTransform === 'aces' ? 'aces'
       : f?.rendering?.outputTransform === 'neutral' ? 'neutral' : 'none',
@@ -184,7 +187,7 @@ export function withAudioLoadTypes(
 /** The settings a shipped build carries, as `game.config.json` spells them. */
 export type PackagedRuntimeFields = Pick<
   PackagedGameConfig,
-  'ySortLayers' | 'depthLayers' | 'colorSpace' | 'outputTransform' | 'renderBackend' | 'threadedRendering' | 'vr' | 'screenFit'
+  'ySortLayers' | 'depthLayers' | 'fullResolutionLayers' | 'colorSpace' | 'outputTransform' | 'renderBackend' | 'threadedRendering' | 'vr' | 'screenFit'
   | 'msaaSamples' | 'quality' | 'skinCache' | 'asyncCompute'
   | 'uiTheme' | 'uiThemeColors'
   | 'physicsEnabled' | 'physics3dEnabled' | 'physicsConfig' | 'physics3dBackend' | 'physics3dWorld' | 'audioConfig' | 'achievements' | 'steamAppId' | 'runtime'
@@ -214,6 +217,7 @@ export function packagedRuntimeFields(
   return {
     ...(rc.ySortLayers ? { ySortLayers: rc.ySortLayers } : {}),
     ...(rc.depthLayers ? { depthLayers: rc.depthLayers } : {}),
+    ...(rc.fullResolutionLayers ? { fullResolutionLayers: rc.fullResolutionLayers } : {}),
     ...(rc.colorSpace === 'linear' ? { colorSpace: rc.colorSpace } : {}),
     ...(rc.outputTransform !== 'none' ? { outputTransform: rc.outputTransform } : {}),
     ...(rc.msaaSamples !== 4 ? { msaaSamples: rc.msaaSamples } : {}),

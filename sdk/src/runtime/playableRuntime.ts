@@ -43,6 +43,8 @@ export interface PlayableRuntimeConfig extends RuntimeProjectSettings {
     ySortLayers?: number;
     /** Bitmask of render layers (0..31) that resolve by real depth (2.5D). */
     depthLayers?: number;
+    /** Bitmask of render layers (0..31) drawn at full resolution after post-processing. */
+    fullResolutionLayers?: number;
     manifest?: AddressableManifest | null;
     /** Where each atlas-packed frame sits on its page; without it a packed sprite draws the whole page. */
     catalog?: CatalogData;
@@ -72,6 +74,7 @@ export async function initPlayableRuntime(config: PlayableRuntimeConfig): Promis
     // The playable boot pre-creates the app, so layers are applied here rather than through createWebApp options.
     if (config.ySortLayers) module.renderer_setYSortLayers?.(config.ySortLayers >>> 0);
     if (config.depthLayers) module.renderer_setDepthLayers?.(config.depthLayers >>> 0);
+    if (config.fullResolutionLayers) module.renderer_setFullResolutionLayers?.(config.fullResolutionLayers >>> 0);
 
     // Alias both spellings the cook may emit onto the same data-URL strings.
     const assets = { ...config.assets };

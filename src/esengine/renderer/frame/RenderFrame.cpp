@@ -478,6 +478,7 @@ void RenderFrame::begin(const glm::mat4& view_projection, RenderTargetManager::H
     pool_.beginFrame();
     projected_bake_resources_.clear();
     draw_list_.clear();
+    full_list_.clear();
     for (auto& plugin : plugins_) plugin->beginPass();
     clip_state_.clear();
     // A list collected now is this camera's; whether another may draw it again is decided when it is collected.
@@ -711,6 +712,7 @@ void RenderFrame::flush() {
         {
             ES_PROFILE_SCOPE("render.finalize.drawList");
             draw_list_.finalize(pool_);
+            if (full_list_.commandCount() > 0) full_list_.finalize(pool_);
         }
         {
             ES_PROFILE_SCOPE("render.finalize.upload");
@@ -1099,7 +1101,9 @@ void RenderFrame::end() {
             }
         }
 #endif
-        scene.execute = [this, glass, layered, ordered, depthFade, screen, aoLit](const rg::PassContext&) {
+        // Split off for a chain that is no longer there: drawn with the scene, which is then already at the screen's size.
+        const bool fullInScene = !usePostProcess && full_list_.commandCount() > 0;
+        scene.execute = [this, glass, layered, ordered, depthFade, screen, aoLit, fullInScene](const rg::PassContext&) {
             if (aoLit) prepass_split_ = PrepassSplit::ColorOnly;
             if (ordered) {
                 drawScene(DrawList::Phase::OpaqueOnly);
@@ -1109,6 +1113,7 @@ void RenderFrame::end() {
                 drawScene(layered || depthFade ? DrawList::Phase::OpaqueOnly : glass ? DrawList::Phase::WithoutSceneColor : DrawList::Phase::All);
             }
             prepass_split_ = PrepassSplit::Both;
+            if (fullInScene) drawFullResolutionList();
             if (!glass && !depthFade && !screen && presented_overlay_draw_) presented_overlay_draw_->flushDeferred();
         };
         graph_.addPass(std::move(scene));
@@ -1292,6 +1297,14 @@ void RenderFrame::end() {
     if (usePostProcess) {
 #ifdef ES_ENABLE_POSTPROCESS
         post_process_->setShadowAtlas(shadow_texture_id_, shadow_resource_);
+        if (full_list_.commandCount() > 0) {
+            std::vector<rg::ResourceId> reads;
+            if (shadow_resource_ != rg::kNoResource) reads.push_back(shadow_resource_);
+            // The camera's own view, without the shift a temporal effect gave the scene: the layers are not resolved by it.
+            post_process_->setFullResolutionDraw(
+                [this]() { context_.updateCameraConstants(view_projection_, glm::vec2(0.0f), glm::vec4(0.0f), {}, perspective_clip_planes_); },
+                [this]() { drawFullResolutionList(); }, std::move(reads));
+        }
         post_process_->declareChain(sceneAlphaIsCoverage);
 #endif
     }
@@ -1361,6 +1374,14 @@ void RenderFrame::end() {
     in_frame_ = false;
     flushed_ = false;
 
+}
+
+void RenderFrame::drawFullResolutionList() {
+    ES_PROFILE_SCOPE("render.submit.fullResolution");
+    ES_PROFILE_COUNTER("render.fullResolution.draws", full_list_.mergedDrawCallCount());
+    full_list_.execute(device_, pool_, context_.materials(), context_.getWhiteTextureId(), nullptr, context_.perDrawBlocks());
+    device_.invalidatePipelineCache();
+    device_.setScissorTest(false);
 }
 
 void RenderFrame::setEntityClipRect(u32 entity, i32 x, i32 y, i32 w, i32 h) {
@@ -1848,6 +1869,15 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
     // because the camera cannot see IT takes its shadow off the ground with it.
     collectCtx.occlusion = &occlusion_;
     if (!replay) {
+        // The full-resolution layers this camera draws (setFullResolutionLayers): left out of its scene and collected
+        // again below into their own list. Only where a chain comes after the scene: without one the scene is already
+        // drawn at the screen's size, straight onto it, and they stay in it.
+        const u32 cameraMask = draw_list_.cullingMask();
+        u32 fullMask = 0;
+#ifdef ES_ENABLE_POSTPROCESS
+        if (!data_pass_ && postEngaged()) fullMask = full_resolution_layers_ & cameraMask;
+#endif
+        if (fullMask != 0) draw_list_.setCullingMask(cameraMask & ~fullMask);
         { ES_PROFILE_SCOPE("render.collect.sky"); collectSky(collectCtx); }
         for (auto& plugin : plugins_) {
             ES_PROFILE_SCOPE(plugin->collectScope());
@@ -1857,6 +1887,31 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
         if (retainedTextCollected(registry)) {
             ES_PROFILE_SCOPE("render.collect.text");
             submitRetainedText(registry, false, glm::value_ptr(ctx.view_projection));
+        }
+        if (fullMask != 0) {
+            ES_PROFILE_SCOPE("render.collect.fullResolution");
+            draw_list_.setCullingMask(cameraMask);
+            // Collected through the frame's own list, swapped out, so every submit path writes where it always does. Drawn
+            // into a picture with no second output, unoccluded by the scene's coarse depth and with no motion of its own.
+            std::swap(draw_list_, full_list_);
+            draw_list_.copySettingsFrom(full_list_);
+            draw_list_.setCullingMask(fullMask);
+            draw_list_.setLayerlessVisible(false);
+            RenderFrameContext fullFrame = ctx;
+            fullFrame.gbuffer = false;
+            fullFrame.track_motion = false;
+            RenderCollectContext fullCtx{registry, collectCtx.frustum, clip_state_, pool_, draw_list_, fullFrame, collectCtx.camera};
+            fullCtx.screen_ui = collectCtx.screen_ui;
+            fullCtx.ui_tree_layers = collectCtx.ui_tree_layers;
+            fullCtx.lod = collectCtx.lod;
+            fullCtx.shading = collectCtx.shading;
+            fullCtx.weights = collectCtx.weights;
+            for (auto& plugin : plugins_) {
+                if (plugin->drawsAtFullResolution()) plugin->collect(fullCtx);
+            }
+            if (retainedTextCollected(registry)) submitRetainedText(registry, false, glm::value_ptr(ctx.view_projection));
+            stats_.culled += fullCtx.culled;
+            std::swap(draw_list_, full_list_);
         }
 
         // The other half of what the frame cost: what it did NOT draw. Accumulated

@@ -15,6 +15,7 @@ public:
 
     void collect(RenderCollectContext& ctx) override;
     const char* collectScope() const override { return "render.collect.shape"; }
+    bool drawsAtFullResolution() const override { return true; }
 
 private:
     struct ShapeVertex {

@@ -52,6 +52,7 @@ public:
     RenderPrewarmResult prewarmDocument(RenderFrameContext& ctx, const MeshDocumentRecord* rows,
                                         u32 count, bool shadowPasses) override;
     const char* collectScope() const override { return "render.collect.mesh"; }
+    bool drawsAtFullResolution() const override { return true; }
     bool clusterInspect(u32 entityId, u32& triangles, u32& clusters) const override;
 
 private:

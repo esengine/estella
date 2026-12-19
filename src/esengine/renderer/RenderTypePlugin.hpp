@@ -595,6 +595,14 @@ public:
     virtual const char* collectScope() const { return "render.collect.other"; }
 
     /**
+     * @brief Whether what this plugin draws can be on a full-resolution layer (RenderFrame::setFullResolutionLayers).
+     *
+     * @details Such draws are collected a second time, into a list drawn after the camera's post chain at the size of the
+     *          screen. A type that answers no keeps every draw of those layers in the scene, as before.
+     */
+    virtual bool drawsAtFullResolution() const { return false; }
+
+    /**
      * @brief What the last frames drew of the Cluster LOD mesh of the entity `entityId`.
      *
      * @details Its triangles and its clusters, as the cut picked for the scene view; false from a plugin that draws no

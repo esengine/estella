@@ -62,6 +62,8 @@ export interface PackagedGameConfig extends PackagedProjectSettings {
     ySortLayers?: number;
     /** Bitmask of render layers (0..31) that resolve by real depth (2.5D). */
     depthLayers?: number;
+    /** Bitmask of render layers (0..31) drawn at full resolution after post-processing. */
+    fullResolutionLayers?: number;
     /** Project color space — 'linear' boots the linear-light pipeline. */
     colorSpace?: 'gamma' | 'linear';
     /** The curve the frame applies on the way to the display; absent = none. */
@@ -152,11 +154,12 @@ export function glContextAttributes(preserveDrawingBuffer = false): WebGLContext
  */
 export function packagedAppOptions(
     config: Pick<PackagedGameConfig,
-        'ySortLayers' | 'depthLayers' | 'colorSpace' | 'outputTransform' | 'screenFit'
+        'ySortLayers' | 'depthLayers' | 'fullResolutionLayers' | 'colorSpace' | 'outputTransform' | 'screenFit'
         | 'msaaSamples' | 'quality' | 'skinCache' | 'asyncCompute'>,
 ): {
     ySortLayers?: number;
     depthLayers?: number;
+    fullResolutionLayers?: number;
     colorSpace?: 'gamma' | 'linear';
     outputTransform?: 'none' | 'aces' | 'neutral';
     msaaSamples?: number;
@@ -168,6 +171,7 @@ export function packagedAppOptions(
     return {
         ySortLayers: config.ySortLayers,
         depthLayers: config.depthLayers,
+        ...(config.fullResolutionLayers ? { fullResolutionLayers: config.fullResolutionLayers } : {}),
         colorSpace: config.colorSpace,
         outputTransform: config.outputTransform,
         msaaSamples: config.msaaSamples,

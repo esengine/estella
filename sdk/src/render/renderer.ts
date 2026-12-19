@@ -94,6 +94,7 @@ export interface RendererBackend {
     setSkinCache?(enabled: number, behavior: number, maxMegabytes: number): void;
     skinCacheStat?(which: number): number;
     setDepthLayers(mask: number): void;
+    setFullResolutionLayers?(mask: number): void;
     setTreeSortLayers(mask: number): void;
     setCullingMask(mask: number): void;
     setViewId(view: number): void;
@@ -367,6 +368,7 @@ function wasmBackend(m: ESEngineModule): RendererBackend {
         setSkinCache: (enabled, behavior, maxMegabytes) => m.renderer_setSkinCache?.(enabled, behavior, maxMegabytes),
         skinCacheStat: (which) => m.renderer_getSkinCacheStat?.(which) ?? 0,
         setDepthLayers: (mask) => m.renderer_setDepthLayers?.(mask >>> 0),
+        setFullResolutionLayers: (mask) => m.renderer_setFullResolutionLayers?.(mask >>> 0),
         setTreeSortLayers: (mask) => m.renderer_setTreeSortLayers?.(mask >>> 0),
         setCullingMask: (mask) => m.renderer_setCullingMask?.(mask >>> 0),
         setViewId: (view) => m.renderer_setViewId?.(view >>> 0),
@@ -976,6 +978,17 @@ export const Renderer = {
      */
     setDepthLayers(mask: number): void {
         backend?.setDepthLayers(mask);
+    },
+
+    /**
+     * Layers (bits 0..31) a camera draws at the screen's resolution after its post-processing: what it sees on them is drawn
+     * into a picture the size of its rect on the screen, hidden where its scene stands in front, and laid over the finished
+     * frame. Signs, labels and other lettering in a 3D scene keep their edges under a lowered render scale and under temporal
+     * or fast antialiasing, which soften everything the scene draws. They go through the project's output curve but not the
+     * scene's effects (exposure effects, colour grade, bloom, fog). Sprites, text, shapes and meshes take part. The live form of the `fullResolutionLayers` app option.
+     */
+    setFullResolutionLayers(mask: number): void {
+        backend?.setFullResolutionLayers?.(mask);
     },
 
     /**

@@ -655,6 +655,7 @@ renderer_setCullingMask: ((mask: number) => void) | undefined
 renderer_setDepthLayers: ((mask: number) => void) | undefined
 renderer_setDepthPrepass: ((on: boolean) => void) | undefined
 renderer_setEntityDrawOrder: ((registry: CppRegistry, entitiesPtr: number, count: number) => void) | undefined
+renderer_setFullResolutionLayers: ((mask: number) => void) | undefined
 renderer_setImpostorAtlas: ((entity: number, texture: number, frames: number) => void) | undefined
 renderer_setLightingDirect: ((on: boolean) => void) | undefined
 renderer_setLightingMobile: ((on: boolean) => void) | undefined
