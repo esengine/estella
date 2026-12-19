@@ -41,6 +41,8 @@ const SEA_RIPPLES = [
 ] as const;
 /** Cells after which a lattice repeats, so its phase at the render origin is a small number. */
 const SEA_LATTICE_PERIOD = 128;
+/** How much sooner than flat water's detail the sea's normals fade as the pixel grows over them. */
+const SEA_NORMAL_MINIFICATION = 1.8;
 /**
  * The groups the waves come in: noise on a lattice of `size` times the longest wave, which bends each train's crests and raises and lays it
  * its own way. Trains of one height with straight crests cross in a lattice, plain to see in the sun's glint from high up.
@@ -255,9 +257,10 @@ ${SCENE_COPY_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
 ${WATER_SURFACE_GLSL}
 ${WATER_DETAIL_VISIBILITY_GLSL}
-// A footprint along a crest stays in phase. Fade only what the pixel crosses.
+// A footprint along a crest stays in phase. Fade only what the pixel crosses. The sea's normals feed a sharp glint, which folds a pattern
+// near a pixel's size into moire before the pattern itself does, so they go sooner than the flat water's detail.
 float seaCrestVisibility(vec3 way, float period, vec3 dx, vec3 dy) {
-    return waterDetailVisibility(length(vec2(dot(way, dx), dot(way, dy))) / period);
+    return waterDetailVisibility(${SEA_NORMAL_MINIFICATION} * length(vec2(dot(way, dx), dot(way, dy))) / period);
 }
 
 vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, vec3 dx, vec3 dy) {
@@ -282,7 +285,7 @@ vec4 seaNoise(highp vec3 x) {
 float seaSwell(float at) { return 1.0 + 0.85 * sin(at); }
 // One layer of ripples, while the pixel can tell its cells apart. The lace is where the noise crosses its middle: thin lines that join up.
 void seaRipple(highp vec3 at, float cell, highp vec3 phase, float strength, vec3 dx, vec3 dy, inout vec3 slope, inout float lace) {
-    float keep = waterDetailVisibility(max(length(dx), length(dy)) / (cell * 2.0));
+    float keep = waterDetailVisibility(${SEA_NORMAL_MINIFICATION} * max(length(dx), length(dy)) / (cell * 2.0));
     if (keep <= 0.01) return;
     vec4 n = seaNoise(at / cell + phase);
     slope += n.xyz * (strength * keep);
