@@ -53,7 +53,8 @@ export const driftSystem = defineSystem(
 `;
 
 /** The same promise over something the subset refuses: a call it cannot lower. */
-const BROKEN = PROMISED.replace('drift.x += drift.step;', 'drift.x += Math.random();');
+// Math.tan, which ECMAScript does not specify exactly, so no compiled answer can promise the interpreter's.
+const BROKEN = PROMISED.replace('drift.x += drift.step;', 'drift.x += Math.tan(drift.step);');
 
 /** A project with no marker at all — the state every project starts in. */
 const UNMARKED = PROMISED.replace(/\n \* @compiled\n/, '\n');

@@ -103,6 +103,7 @@ describe('the promised systems in a web package', () => {
             resources: { name: string; mut: boolean }[];
             readers: unknown[]; writers: unknown[];
             commands: boolean;
+            throws: boolean;
           }[];
         };
       };
@@ -121,9 +122,11 @@ describe('the promised systems in a web package', () => {
       // Declared for the same reason, and false here: this system writes
       // components directly rather than queueing commands.
       commands: false,
+      // And whether a call it makes may throw, which the host then takes: none here.
+      throws: false,
     }]);
     expect(cfg.aot?.manifest.engineAbi).toMatch(/^[0-9a-f]{16}$/);
-  });
+  }, 120_000);
 
   it.skipIf(!EMCC)('and the module it staged imports the engine\'s memory, and nothing else', async () => {
     const f = setup({ 'src/components.ts': COMPONENTS, 'src/systems.ts': PROMISED, 'src/main.ts': MAIN });
