@@ -411,7 +411,9 @@ interface Built extends GroundLayerState {
     /** The share of its detail's range the ground is drawn at, so its nodes fit the pages there are (see fitRange). */
     fit: number;
     fitSaid?: boolean;
-    cut?: { input: readonly number[]; motion?: TerrainMotion; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
+    lastZoom?: TerrainZoomBounds;
+    zoomStillFrames?: number;
+    cut?: { input: readonly number[]; held: number; motion?: TerrainMotion; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
     /** Morph state of the cut that reached placement. */
     drawLod?: TerrainDrawEye & {
         tree: QuadtreeParams;
@@ -508,6 +510,10 @@ const PAGE_DRAW_PATIENCE = 240;
 
 /** The frames a ground goes unedited before it is sent to a worker: a brush stroke changes it every frame, and each send is the whole field. */
 const PAGER_QUIET_FRAMES = 30;
+
+/** Keep the moving camera's page reserve until a zoomed view has stopped changing. */
+const ZOOM_REST_FRAMES = 12;
+
 /**
  * The most samples of a field the workers hold between them, each with a copy of its own: a land of 2049 a side on one worker, one of
  * 1025 on four. A larger one is tiles.
@@ -1885,15 +1891,34 @@ export class TerrainPlugin implements Plugin {
         const reach = bounds ? Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) : Math.max(d.drawDistance, leafSize);
         const budget = Math.floor(built.table.capacity * PAGE_SHARE);
         // Keep the input share in the key. A fit can regain more range over subsequent frames at the same eye.
-        const input = [...eye, leafSize, range, reach, budget, built.fit, minHeight, maxHeight, ...(bounds ?? [])];
+        const input = [...eye, leafSize, range, reach, budget, minHeight, maxHeight, ...(bounds ?? [])];
         if (zoomBounds) input.push(baseRange);
         if (otherEyes) for (const other of otherEyes) input.push(...other);
         const previous = built.cut;
         // Only the primary eye (first three entries) may move inside the recorded radius.
-        if (previous && previous.input.length === input.length
+        const sameInputs = previous && previous.input.length === input.length
             && input.every((value, i) => i < 3 || Object.is(value, previous.input[i]))
-            && sameTerrainZoomCells(previous.tree.zoom?.bounds, zoomBounds, leafSize)) {
-            if (eye.every((value, i) => Object.is(value, previous.input[i]))) return previous;
+            && sameTerrainZoomCells(previous.tree.zoom?.bounds, zoomBounds, leafSize);
+        const sameEye = sameInputs && eye.every((value, i) => Object.is(value, previous.input[i]));
+        // A slow pan can stay in the same split cells. Compare the exact footprint
+        // before spending the reserve, and retry only once per stationary view.
+        const lastZoom = built.lastZoom;
+        built.lastZoom = zoomBounds;
+        let restore = false;
+        if (zoomBounds) {
+            if (built.fit === 1) {
+                // A full-range search already tested every larger share.
+                built.zoomStillFrames = ZOOM_REST_FRAMES;
+            } else if (!sameEye || !lastZoom || !zoomBounds.every((value, i) => value === lastZoom[i])) {
+                built.zoomStillFrames = 0;
+            } else if ((built.zoomStillFrames ?? 0) < ZOOM_REST_FRAMES) {
+                built.zoomStillFrames = (built.zoomStillFrames ?? 0) + 1;
+                restore = built.zoomStillFrames === ZOOM_REST_FRAMES;
+            }
+        }
+        const reusable = sameInputs && previous.held === built.fit;
+        if (reusable && !restore) {
+            if (sameEye) return previous;
             if (previous.motion && retainsTerrainCut(previous.tree, previous.motion, eye)) {
                 built.cut = { ...previous, input };
                 return built.cut;
@@ -1906,7 +1931,8 @@ export class TerrainPlugin implements Plugin {
             leafSize, levels, range0: range * share, bounds, reach: bounds ? undefined : reach, minHeight, maxHeight, otherEyes,
             zoom: zoomBounds ? { bounds: zoomBounds, baseRange: baseRange * share } : undefined,
         });
-        const fit = fitRange(tree, eye[0], eye[1], eye[2], budget, built.fit);
+        const fit = fitRange(tree, eye[0], eye[1], eye[2], budget, restore ? 1 : built.fit);
+        if (restore && reusable && fit.share <= previous.share) return previous;
         // Camera motion always updates LOD uniforms. A cut with the same patches can
         // keep its resident pages and mesh placement until their own inputs change.
         const sameNodes = previous?.tree.leafSize === leafSize && previous.nodes.length === fit.nodes.length
@@ -1914,7 +1940,7 @@ export class TerrainPlugin implements Plugin {
                 const next = fit.nodes[i]!;
                 return node.level === next.level && node.ix === next.ix && node.iz === next.iz;
             });
-        const cut = { input, motion: fit.motion, share: fit.share, nodes: sameNodes ? previous!.nodes : fit.nodes, tree: tree(fit.share) };
+        const cut = { input, held: built.fit, motion: fit.motion, share: fit.share, nodes: sameNodes ? previous!.nodes : fit.nodes, tree: tree(fit.share) };
         built.cut = cut;
         return cut;
     }

@@ -902,6 +902,36 @@ describe('incremental terrain pages', () => {
         expect(fits).toBeLessThan(15);
     });
 
+    it('recovers the original zoom detail after a turn settles without refitting during a slow pan', () => {
+        const terrain = new TerrainPlugin();
+        const source: TerrainSource = {
+            infinite: true, bounds: null, minHeight: 0, maxHeight: 100,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+        };
+        const built = { data: { cellSize: 1, detail: 2.5, drawDistance: 4096 }, drawQuality: { detailScale: 0.5 },
+            table: new PageTable(1024), fit: 1 };
+        const pitch = Math.PI / 15, eye = [10, 50 + 550 * Math.sin(pitch), 1250] as const;
+        const turn = (degrees: number) => {
+            const yaw = degrees * Math.PI / 180, s = Math.sin(yaw), c = Math.cos(yaw);
+            const forward = { x: -s * Math.cos(pitch), y: -Math.sin(pitch), z: -c * Math.cos(pitch) };
+            const bounds = terrainZoomBounds(eye, forward, 6, 16 / 9, 3500, 0, 100, { x: c, y: 0, z: -s });
+            const cut = terrain['cutOf'](built as never, source, eye, undefined, 6, bounds);
+            built.fit = cut.share;
+            return cut;
+        };
+        const original = turn(257);
+        turn(256);
+        const moving = turn(257);
+        expect(moving.share).toBeLessThan(original.share);
+        for (let i = 1; i <= 40; i++) expect(turn(257 + i * 0.00001).share).toBe(moving.share);
+        expect(turn(257).share).toBe(moving.share);
+        for (let i = 0; i < 30; i++) turn(257);
+        const still = turn(257);
+        expect(still.share).toBe(original.share);
+        expect(still.nodes).toEqual(original.nodes);
+        for (let i = 0; i < 40; i++) expect(turn(257)).toBe(still);
+    });
+
     it('keeps page-budget hysteresis identical to a fresh fit while moving and zooming', () => {
         const terrain = new TerrainPlugin();
         const source: TerrainSource = {
