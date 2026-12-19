@@ -196,7 +196,9 @@ function pageSlopeAxis(origin: number, step: number, lo: number, hi: number) {
             if (position === positions[0] && afterLow <= last) after = afterLow;
             else if (position === positions[last] && beforeHigh >= 0) before = beforeHigh;
         }
-        const span = lo === -Infinity && hi === Infinity ? 2 * step : positions[after]! - positions[before]!;
+        // The outermost atlas texels have a one-sided difference. Keep the
+        // index span for unbounded ground to avoid subtracting large coordinates.
+        const span = lo === -Infinity && hi === Infinity ? (after - before) * step : positions[after]! - positions[before]!;
         return { position, before, after, span };
     });
 }

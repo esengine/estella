@@ -27,6 +27,27 @@ function finiteTerrainShadow() {
     about: 'Only the visible footprint of a finite terrain projects a shadow onto the receiver' };
 }
 
+function terrainSlopeBorders() {
+  const id = 'oracle-terrain-slope-borders', width = 320, height = 128;
+  const doc = scene(id, () => {
+    const pitch = 0.55, colour = { r: 0.6, g: 0.6, b: 0.6, a: 1 };
+    const view = camera({ projectionType: 1, orthoSize: 48, nearPlane: 1, farPlane: 1500 });
+    view.components[0] = transform([0, 510 * Math.sin(pitch), 510 * Math.cos(pitch)], axisAngle([1, 0, 0], -pitch * 180 / Math.PI));
+    return [view, ambient(0.08), sun(sunAim(27, 0), 2.8),
+      entity('Uniform slope', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        extent: 1, provider: 'verify-terrain-slope', cellSize: 4, detail: 2, drawDistance: 1500, collision: false,
+        layerColor0: colour, layerColor1: colour, layerColor2: colour, layerColor3: colour,
+      } }]),
+    ];
+  });
+  // Orthographic view and constant slope. At this angle the footprint spans the guard texels.
+  // A half-strength border normal used to produce two full-width lines at code 116 instead of 67.
+  return { id, doc, width, height, colorSpace: 'linear', msaa: 1, warm: true, steps: 90,
+    quality: { mode: 'medium', asyncShaderCompile: false }, uniform: true,
+    count: [{ rgb: [67, 67, 67], tol: 4, atLeast: width * height }],
+    about: 'A uniformly lit slope stays uniform across infinite terrain page borders' };
+}
+
 function terrainGrazingNormals() {
   const { doc, width, height } = terrainZoomBudget();
   const id = 'oracle-terrain-grazing-normals';
@@ -295,7 +316,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), terrainSnowlinePaint(), proceduralTerrainLodLighting(), terrainBacklitRidge(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), terrainSnowlinePaint(), proceduralTerrainLodLighting(), terrainBacklitRidge(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainSlopeBorders(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';

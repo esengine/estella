@@ -67,6 +67,14 @@ const depthLayers = Number(params.get('depthLayers')) || undefined;
 const runtimeTextures = params.get('textures') === 'runtime';
 
 registerTerrainProvider({
+    id: 'verify-terrain-slope', versions: [1],
+    range: () => [-1024, 1024],
+    sample: ({ z0, spacing, count }) => ({
+        heights: Float32Array.from({ length: count * count }, (_, i) =>
+            Math.max(-1024, Math.min(1024, (z0 + Math.floor(i / count) * spacing) * 0.5))),
+    }),
+});
+registerTerrainProvider({
     id: 'verify-quantized-terrain-bounds', versions: [1],
     range: () => [0, 2_000_000],
     sample: ({ count }) => ({ heights: new Float32Array(count * count).fill(16) }),

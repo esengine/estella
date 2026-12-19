@@ -46,12 +46,15 @@ const heightOf = (page: PageImage, i: number, j: number): number => {
 };
 
 describe('ground from a provider', () => {
-    it.each([false, true])('keeps normals and slope paint on the true slope at clipped page edges (region: %s)', async bulk => {
-        const lo = -31.75, hi = 31.75;
+    it.each([
+        { infinite: false, bulk: false }, { infinite: false, bulk: true },
+        { infinite: true, bulk: false }, { infinite: true, bulk: true },
+    ])('preserves plane normals and slope paint through the page border (infinite: $infinite, region: $bulk)', async ({ infinite, bulk }) => {
+        const lo = infinite ? -33 : -31.75, hi = -lo;
         const clamp = (p: number) => Math.max(lo, Math.min(hi, p));
         const height = (x: number, z: number) => clamp(x) + clamp(z) - 2 * lo;
         const source: TerrainSource = {
-            infinite: false, bounds: [lo, lo, hi, hi], minHeight: 0, maxHeight: 127, height,
+            infinite, bounds: infinite ? null : [lo, lo, hi, hi], minHeight: 0, maxHeight: 2 * (hi - lo), height,
             normal: () => null, paint: (_x, _z, _h, ny) => ny < 0.6 ? [0, 0, 0, 1] : [1, 0, 0, 0],
             region: bulk ? (x, z, step, side) => ({
                 heights: Float32Array.from({ length: side * side }, (_, i) => height(x + i % side * step, z + Math.floor(i / side) * step)),
