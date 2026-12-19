@@ -124,6 +124,24 @@ function terrainZoomBudget() {
     about: 'A zoomed oblique camera keeps visible ridge detail under a small terrain page budget' };
 }
 
+function terrainDiagonalZoom() {
+  const shot = terrainZoomBudget(), id = 'oracle-terrain-diagonal-zoom';
+  const [view, , light, ground] = shot.doc.entities;
+  shot.doc.name = id;
+  view.components[0] = transform([10, 550 * Math.sin(12 * Math.PI / 180) + 50, 1250],
+    mulQ(axisAngle([0, 1, 0], 45), axisAngle([1, 0, 0], -12)));
+  view.components[1].data.fov = 6;
+  ground.components[1].data.cellSize = 1;
+  light.components[0] = transform([0, 0, 0], sunAim(17, 142).rotation);
+  light.components[1].data.intensity = 1.4;
+  // Ridge samples from the full cut with a 2048 atlas and identical lighting.
+  const points = [[187, 86, [117, 85, 53]], [354, 100, [89, 64, 38]], [16, 162, [161, 119, 75]],
+    [349, 224, [133, 97, 60]], [470, 175, [89, 64, 38]], [423, 255, [150, 110, 69]]];
+  return { ...shot, id, steps: 240,
+    expect: points.map(([x, y, rgb]) => ({ x: x / (shot.width - 1), y: y / (shot.height - 1), rgb, tol: 9 })),
+    about: 'A diagonal telephoto view spends its limited page budget on visible ridges' };
+}
+
 function terrainPerspectiveZoom() {
   const id = 'oracle-terrain-perspective-zoom';
   const { doc, quality } = proceduralTerrainLodLighting();
@@ -316,7 +334,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), terrainSnowlinePaint(), proceduralTerrainLodLighting(), terrainBacklitRidge(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainSlopeBorders(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
+TERRAIN_SCENES.push(finiteTerrainShadow(), terrainSnowlinePaint(), proceduralTerrainLodLighting(), terrainBacklitRidge(), terrainPerspectiveZoom(), terrainZoomBudget(), terrainDiagonalZoom(), terrainSlopeBorders(), terrainGrazingNormals(), terrainRolledNormals(), terrainLayeredNormals(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';

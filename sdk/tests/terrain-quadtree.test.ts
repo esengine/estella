@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { fitRange, levelRange, nodeKey, orthographicGroundEye, parentOf, selectNodes, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
+import { fitRange, levelRange, nodeKey, orthographicGroundEye, parentOf, sameTerrainZoomCells, selectNodes, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
 import { makePage, packPageHeightRange, PageRangeRow, pageRangesFit, PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { NoiseSource, noised, type TerrainSource } from '../src/terrain/source';
 
@@ -27,6 +27,28 @@ describe('the ground\'s quadtree', () => {
         expect(fit.nodes.length).toBeLessThanOrEqual(191);
         expect(covers(fit.nodes.filter(n => n.level === 0), 10, 0)).toBe(1);
         expect(covers(fit.nodes, 10, 1250)).toBe(1);
+    });
+
+    it('reserves detail for the visible diagonal ridge while keeping the surrounding ground covered', () => {
+        const pitch = Math.PI / 15, t = Math.tan(Math.PI / 60), q = Math.SQRT1_2;
+        const eye = [10, 550 * Math.sin(pitch) + 50, 1250] as const;
+        const forward = { x: -q * Math.cos(pitch), y: -Math.sin(pitch), z: -q * Math.cos(pitch) };
+        const bounds = terrainZoomBounds(eye, forward, 6, 16 / 9, 3500, 0, 100, { x: q, y: 0, z: -q });
+        const fit = fitRange(share => ({
+            leafSize: 32, levels: 8, range0: 100 * Math.tan(Math.PI / 6) / t * share,
+            bounds: null, reach: 4096, minHeight: 0, maxHeight: 100, zoom: { bounds, baseRange: 100 * share },
+        }), ...eye, 191);
+        expect(fit.nodes.length).toBeLessThanOrEqual(191);
+        const x = eye[0] + forward.x * 550, z = eye[2] + forward.z * 550;
+        expect(covers(fit.nodes.filter(n => n.level <= 1), x, z)).toBe(1);
+        expect(covers(fit.nodes, eye[0] + 500, eye[2] + 500)).toBe(1);
+    });
+
+    it('invalidates cached zoom splits when only a diagonal limit crosses a parent corner', () => {
+        const old = [-100, -100, 100, 100, -65, -80, 80, 80] as const;
+        expect(sameTerrainZoomCells(old, [-100, -100, 100, 100, -66, -80, 80, 80], 32)).toBe(true);
+        expect(sameTerrainZoomCells(old, [-100, -100, 100, 100, -63, -80, 80, 80], 32)).toBe(false);
+        expect(sameTerrainZoomCells(old, [-100, -100, 100, 100], 32)).toBe(false);
     });
 
     it('clips far edges when a rolled perspective view straddles a thin height slab', () => {

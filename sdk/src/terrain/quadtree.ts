@@ -43,7 +43,7 @@ export interface QuadtreeParams {
     /** The distance within which level 0 is drawn; each level's is twice the one below's. */
     range0: number;
     /** Keep the ordinary split range outside a zoomed camera's ground footprint. */
-    zoom?: { bounds: TerrainBounds; baseRange: number };
+    zoom?: { bounds: TerrainZoomBounds; baseRange: number };
     /** The finite source area, [minX, minZ, maxX, maxZ]. */
     bounds: readonly [number, number, number, number] | null;
     /** Streaming radius for an infinite source. Defaults to the top level's detail range. */
@@ -69,6 +69,8 @@ export function selectNodes(p: QuadtreeParams, ex: number, ey: number, ez: numbe
 }
 
 export type TerrainBounds = NonNullable<QuadtreeParams['bounds']>;
+/** The X/Z rectangle, optionally followed by the bounds along X+Z and X-Z. */
+export type TerrainZoomBounds = TerrainBounds | readonly [...TerrainBounds, ...TerrainBounds];
 type TerrainSelection = QuadtreeParams & { regions?: readonly TerrainBounds[] };
 
 /** A candidate over budget only needs one extra node to prove it cannot fit. */
@@ -101,7 +103,7 @@ function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: numbe
 
 /** Bound the extra zoom detail by the perspective frustum inside the terrain height slab. */
 export function terrainZoomBounds(eye: TerrainLodEye, forward: Vec3, fov: number, aspect: number, far: number,
-                                  minHeight: number, maxHeight: number, right?: Vec3): TerrainBounds {
+                                  minHeight: number, maxHeight: number, right?: Vec3): TerrainZoomBounds {
     const half = Math.tan(fov * Math.PI / 360);
     if (right) return clippedZoomBounds(eye, forward, right, half * aspect, half, far, minHeight, maxHeight);
     // Without roll information any corner can be on the circumscribed circle.
@@ -121,11 +123,19 @@ export function terrainZoomBounds(eye: TerrainLodEye, forward: Vec3, fov: number
 // corners and intersections of its eight edges with the two height planes.
 // Keep the apex instead of clipping at near so the result stays conservative.
 function clippedZoomBounds(eye: TerrainLodEye, f: Vec3, r: Vec3, width: number, height: number,
-                           far: number, low: number, high: number): TerrainBounds {
+                           far: number, low: number, high: number): TerrainZoomBounds {
     const ux = r.y * f.z - r.z * f.y, uy = r.z * f.x - r.x * f.z, uz = r.x * f.y - r.y * f.x;
     const bottom = low - eye[1], top = high - eye[1];
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    // A narrow diagonal view can spend most of its page budget in the
+    // invisible corners of the rectangle. Bound the same vertices on two
+    // more axes, still relative to the eye for distant worlds.
+    let minSum = Infinity, minDiff = Infinity, maxSum = -Infinity, maxDiff = -Infinity;
     const include = (x: number, z: number) => {
+        minSum = Math.min(minSum, x + z);
+        minDiff = Math.min(minDiff, x - z);
+        maxSum = Math.max(maxSum, x + z);
+        maxDiff = Math.max(maxDiff, x - z);
         minX = Math.min(minX, x);
         minZ = Math.min(minZ, z);
         maxX = Math.max(maxX, x);
@@ -148,7 +158,9 @@ function clippedZoomBounds(eye: TerrainLodEye, f: Vec3, r: Vec3, width: number, 
         if (w < 0) edge(x, y, z, 2 * width * r.x, 2 * width * r.y, 2 * width * r.z);
         if (h < 0) edge(x, y, z, 2 * height * ux, 2 * height * uy, 2 * height * uz);
     }
-    return [eye[0] + minX, eye[2] + minZ, eye[0] + maxX, eye[2] + maxZ];
+    const sum = eye[0] + eye[2], diff = eye[0] - eye[2];
+    return [eye[0] + minX, eye[2] + minZ, eye[0] + maxX, eye[2] + maxZ,
+        sum + minSum, diff + minDiff, sum + maxSum, diff + maxDiff];
 }
 
 /**
@@ -156,10 +168,10 @@ function clippedZoomBounds(eye: TerrainLodEye, f: Vec3, r: Vec3, width: number, 
  * coarser subset of it. A turn within those cells keeps every overlap test
  * identical, including the trials made while fitting the page budget.
  */
-export function sameTerrainZoomCells(a: TerrainBounds | undefined, b: TerrainBounds | undefined, leafSize: number): boolean {
+export function sameTerrainZoomCells(a: TerrainZoomBounds | undefined, b: TerrainZoomBounds | undefined, leafSize: number): boolean {
     if (a === b) return true;
-    if (!a || !b) return false;
-    for (let i = 0; i < 4; i++) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
         if (!sameGridCell(a[i]!, b[i]!, 2 * leafSize)) return false;
     }
     return true;
@@ -206,8 +218,16 @@ export function retainsTerrainCut(p: QuadtreeParams, motion: TerrainMotion, eye:
         && sameGridCell(z - r, eye[2] - r, p.leafSize) && sameGridCell(z + r, eye[2] + r, p.leafSize);
 }
 
-function overlapsTerrainBounds(bounds: TerrainBounds, x0: number, z0: number, size: number): boolean {
+function overlapsTerrainBounds(bounds: TerrainZoomBounds, x0: number, z0: number, size: number): boolean {
     return x0 < bounds[2] && z0 < bounds[3] && x0 + size > bounds[0] && z0 + size > bounds[1];
+}
+
+function overlapsZoom(bounds: TerrainZoomBounds, x: number, z: number, size: number): boolean {
+    if (!overlapsTerrainBounds(bounds, x, z, size)) return false;
+    if (bounds.length === 4) return true;
+    const sum = x + z, diff = x - z;
+    return sum <= bounds[6] && sum + 2 * size >= bounds[4]
+        && diff - size <= bounds[7] && diff + size >= bounds[5];
 }
 
 function withinTerrainBounds(p: TerrainSelection, x0: number, z0: number, size: number): boolean {
@@ -220,7 +240,7 @@ function visit(p: TerrainSelection, level: number, ix: number, iz: number, ex: n
     const size = p.leafSize * 2 ** level;
     const x0 = ix * size, z0 = iz * size;
     if (!withinTerrainBounds(p, x0, z0, size)) return false;
-    const split = p.zoom && !overlapsTerrainBounds(p.zoom.bounds, x0, z0, size) ? p.zoom.baseRange : p.range0;
+    const split = p.zoom && !overlapsZoom(p.zoom.bounds, x0, z0, size) ? p.zoom.baseRange : p.range0;
     const range = level > finest ? split * 2 ** (level - 1) : 0;
     const distance = level > finest ? boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) : 0;
     if (motion && level > finest) {

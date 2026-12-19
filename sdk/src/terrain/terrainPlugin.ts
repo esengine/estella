@@ -45,7 +45,7 @@ import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parse
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { PageJoins, pageJoinRows } from './pageJoins';
-import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, retainsTerrainCut, sameTerrainZoomCells, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type TerrainBounds, type QuadtreeParams, type TerrainLodEye, type TerrainMotion, type TerrainNode } from './quadtree';
+import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, retainsTerrainCut, sameTerrainZoomCells, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, terrainZoomBounds, type TerrainZoomBounds, type QuadtreeParams, type TerrainLodEye, type TerrainMotion, type TerrainNode } from './quadtree';
 import { orthographicLodDistance, perspectiveLodRangeScale } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { discardUnwantedPageReplies, uploadPageReplies, pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
@@ -1876,7 +1876,7 @@ export class TerrainPlugin implements Plugin {
 
     /** Select and retain the quadtree cut. */
     private cutOf(built: Built, source: TerrainSource, eye: TerrainLodEye, otherEyes?: readonly TerrainLodEye[],
-                  fov?: number, zoomBounds?: TerrainBounds) {
+                  fov?: number, zoomBounds?: TerrainZoomBounds) {
         const d = built.data;
         const leafSize = PATCH_CELLS * Math.max(d.cellSize, 1e-3);
         const baseRange = leafSize * 2.5 * Math.max(d.detail, 0.25) * (built.drawQuality?.detailScale ?? this.quality_.detailScale);
