@@ -3,7 +3,7 @@
 /**
  * @file  A texture whose content is a live canvas, over a fake WebGL2 context:
  *        the conventions it shares with a file texture (orientation, color
- *        space) and the ones it deliberately does not (no mipmaps, clamped),
+ *        space) and the ones it deliberately does not (no mipmaps unless asked, clamped),
  *        plus the property the whole thing exists for — the handle survives
  *        every re-take, because a component is holding it.
  */
@@ -148,6 +148,24 @@ describe('createCanvasTexture', () => {
         expect(minFilter?.[2]).not.toBe(LINEAR_MIPMAP_LINEAR);
         const wraps = gl.texParameteri.mock.calls.filter((c) => c[2] === CLAMP_TO_EDGE);
         expect(wraps).toHaveLength(2);
+    });
+
+    it('has a mip chain when asked, made at the first take and again at every re-take - a sign drawn small reads it', () => {
+        const gl = makeGl();
+        const tex = createCanvasTexture(makeApp(gl), makeSource(64, 32), { mipmaps: true })!;
+        const minFilter = gl.texParameteri.mock.calls.find((c) => c[1] === TEXTURE_MIN_FILTER);
+        expect(minFilter?.[2]).toBe(LINEAR_MIPMAP_LINEAR);
+        expect(gl.generateMipmap).toHaveBeenCalledTimes(1);
+        tex.update();
+        expect(gl.texImage2D).toHaveBeenCalledTimes(2);
+        expect(gl.generateMipmap).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not rebuild a chain it does not have on a re-take', () => {
+        const gl = makeGl();
+        const tex = createCanvasTexture(makeApp(gl), makeSource(8, 8))!;
+        tex.update();
+        expect(gl.generateMipmap).not.toHaveBeenCalled();
     });
 
     it('sets sampler state once, not on every re-take', () => {

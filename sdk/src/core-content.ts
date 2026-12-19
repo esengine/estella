@@ -228,7 +228,7 @@ export {
 export { AssetScope, type AssetLease } from './asset/AssetLease';
 /** A texture whose content is a canvas something else draws on, re-taken on demand:
  *  how a service outside the engine puts another runtime's pixels on a quad. */
-export { createCanvasTexture, type CanvasTexture } from './asset/canvasTexture';
+export { createCanvasTexture, type CanvasTexture, type CanvasTextureOptions } from './asset/canvasTexture';
 export { textureRecipeStats, type TextureRecipeStats } from './asset/textureRecipe';
 export {
     sheetCols, sheetRows, sheetCellCount, sheetCellRect, sheetCellUv, type SheetGrid,
