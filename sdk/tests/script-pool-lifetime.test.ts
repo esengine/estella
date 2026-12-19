@@ -22,7 +22,7 @@ describe('script pool lifetime',()=>{
         expect(app.world.entityCount()).toBe(0);expect(m.live.size).toBe(0);expect(held.value).toBe(7);
     });
     it('retired AOT arenas, resources and event payloads cannot allocate again',()=>{
-        const m=memory(),context=new AotContext(m.provider),resources=new AotResources(m.provider,()=>({value:7}),new Map([['Probe',['value']]])),events=new AotEvents(m.provider,()=>({read:()=>[{value:7}],send:()=>{}}));
+        const m=memory(),context=new AotContext(m.provider),resources=new AotResources(m.provider,()=>({value:7}),new Map([['Probe',{fields:['value'],strings:new Set<string>()}]])),events=new AotEvents(m.provider,()=>({read:()=>[{value:7}],send:()=>{}}));
         resources.addressOf('Probe');events.rowsFor('Probe',['value']);
         context.build(new Uint32Array(),0,new Uint32Array(),new Uint32Array(),[]);
         expect(m.live.size).toBe(3);context.dispose();resources.dispose();events.dispose();expect(m.live.size).toBe(0);

@@ -6,8 +6,8 @@
 /* Which BUILD this is, for a loader holding the sidecar written beside
    it. The two digests above answer "is this engine right" and "are the
    project shapes right"; neither answers "are these two the same pair". */
-ES_EXPORT uint32_t es_module_contract_lo(void) { return 0x25bd0106u; }
-ES_EXPORT uint32_t es_module_contract_hi(void) { return 0x7669c781u; }
+ES_EXPORT uint32_t es_module_contract_lo(void) { return 0x7b12a076u; }
+ES_EXPORT uint32_t es_module_contract_hi(void) { return 0x176be191u; }
 
 #include <stdlib.h>
 
@@ -189,6 +189,13 @@ ES_EXPORT void es_sys_ConfTally(es_addr_t es_ctx) {
     const es_addr_t *es_resources = (const es_addr_t *)ES_PTR(es_c->resources);
     unsigned char *tally_1 = ES_PTR(es_resources[0]);
     es_set_f64(tally_1 + ES_OFF_ConfTally_frames, (es_f64(tally_1 + ES_OFF_ConfTally_frames) + 1.0));
+    if (((es_f64(tally_1 + ES_OFF_ConfTally_label) == 1272398115856231.0) && (es_f64(tally_1 + ES_OFF_ConfTally_frames) > 3.0))) {
+        es_set_f64(tally_1 + ES_OFF_ConfTally_label, 3604634714491939.0);
+    } else {
+        if (((es_f64(tally_1 + ES_OFF_ConfTally_label) == 3604634714491939.0) && (es_f64(tally_1 + ES_OFF_ConfTally_frames) > 7.0))) {
+            es_set_f64(tally_1 + ES_OFF_ConfTally_label, 985651074331487.0);
+        }
+    }
     {
         const es_addr_t *es_rows0 = (const es_addr_t *)ES_PTR(es_queries[0].rows);
         const es_addr_t es_n0 = es_queries[0].count;

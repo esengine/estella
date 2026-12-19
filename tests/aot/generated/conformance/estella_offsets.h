@@ -13,6 +13,7 @@
 #define ES_OFF_ConfTally_bounces 0u
 #define ES_OFF_ConfTally_census 16u
 #define ES_OFF_ConfTally_frames 8u
+#define ES_OFF_ConfTally_label 24u
 #define ES_OFF_Time_delta 0u
 
 #endif /* ESTELLA_OFFSETS_H */

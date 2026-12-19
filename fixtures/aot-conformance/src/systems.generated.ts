@@ -19,7 +19,7 @@ export const Mover = defineComponent('ConfMover', { x: 0, speed: 0, bounces: 0 }
 
 /** A resource the compiled code WRITES. A ResMut lands in the mirror and
  *  nowhere else, so it is in the world only if the road copied it back. Its
- *  `label` is a string, kept on the host: copying the block back leaves it. */
+ *  `label` is a string, in the block as its id and copied back as text. */
 export const Tally = defineResource({ bounces: 0, frames: 0, census: 0, label: 'tally' }, 'ConfTally');
 
 /** A second population, so the road that despawns never touches the rows the
@@ -74,6 +74,8 @@ export const tallySystem = defineSystem(
     (query, tally) => {
         const t = tally.get();
         t.frames = t.frames + 1;
+        if (t.label === 'tally' && t.frames > 3) t.label = 'counted';
+        else if (t.label === 'counted' && t.frames > 7) t.label = 'done';
         for (const [, m] of query) {
             tally.modify((t) => {
                 t.bounces = t.bounces + m.bounces;

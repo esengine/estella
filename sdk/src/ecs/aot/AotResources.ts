@@ -9,6 +9,7 @@
 import { POOL_SLOT_BYTES, type PoolBlock, type PoolMemory } from '../ScriptPool';
 import { disposeAll } from '../../util/disposeAll';
 import type { AotManifest } from './AotSystems';
+import { scriptStrings } from '../scriptStrings';
 import {
     resourceBitSource, resourceBlockBytes, resourceLayout, type ResourceMember,
 } from '../resourceShapes';
@@ -22,17 +23,33 @@ export function resourceFieldNames(value: unknown): string[] | undefined {
     return value !== null && typeof value === 'object' ? Object.keys(value) : [];
 }
 
+/** A project resource's block as the compiler laid it out: its fields in order, and which of them hold a string. */
+export interface DeclaredResource {
+    readonly fields: readonly string[];
+    readonly strings: ReadonlySet<string>;
+}
+
 /** Project resource layouts in the field order emitted by the compiler. */
-export function declaredResourceLayouts(manifest: AotManifest): Map<string, readonly string[]> {
-    const layouts = new Map<string, readonly string[]>();
+export function declaredResourceLayouts(manifest: AotManifest): Map<string, DeclaredResource> {
+    const layouts = new Map<string, DeclaredResource>();
     for (const system of manifest.systems) {
-        for (const resource of system.resources) if (resource.fields) layouts.set(resource.name, resource.fields);
+        for (const resource of system.resources) {
+            if (resource.fields) layouts.set(resource.name, { fields: resource.fields, strings: new Set(resource.strings ?? []) });
+        }
     }
     return layouts;
 }
 
+/** A member of a mirror: an engine resource's, or a project string field, its slot the text's `stringId`. */
+type MirrorMember = ResourceMember | { readonly kind: 'string'; readonly name: string; readonly offset: number };
+
+/** The id a string field's value is stored as: 0, which no literal has, for anything that is not a string. */
+function stringSlot(value: unknown): number {
+    return typeof value === 'string' ? scriptStrings.intern(value) : 0;
+}
+
 interface ResourceMirror {
-    readonly layout: readonly ResourceMember[];
+    readonly layout: readonly MirrorMember[];
     readonly bytes: number;
     block?: PoolBlock;
     scratch?: Uint8Array;
@@ -55,15 +72,16 @@ export class AotResources {
          * The engine's own come from `resourceShapes.ts`; a project's cannot,
          * and a build is the only thing that knows the order it compiled for.
          */
-        private readonly declared: ReadonlyMap<string, readonly string[]> = new Map(),
+        private readonly declared: ReadonlyMap<string, DeclaredResource> = new Map(),
     ) {}
 
     private mirrorFor(name: string): ResourceMirror | undefined {
         const known = this.mirrors.get(name);
         if (known) return known;
-        const fields = this.declared.get(name);
-        const layout = resourceLayout(name) ?? fields?.map((field, i): ResourceMember =>
-            ({ kind: 'scalar', name: field, offset: i * POOL_SLOT_BYTES }));
+        const declared = this.declared.get(name);
+        const fields = declared?.fields;
+        const layout: readonly MirrorMember[] | undefined = resourceLayout(name) ?? fields?.map((field, i): MirrorMember =>
+            ({ kind: declared!.strings.has(field) ? 'string' : 'scalar', name: field, offset: i * POOL_SLOT_BYTES }));
         if (!layout) return undefined;
         const bytes = fields ? fields.length * POOL_SLOT_BYTES : resourceBlockBytes(name);
         const mirror = { layout, bytes };
@@ -98,6 +116,8 @@ export class AotResources {
                     const v = value[member.name];
                     f64[member.offset / POOL_SLOT_BYTES] =
                         typeof v === 'boolean' ? (v ? 1 : 0) : (typeof v === 'number' ? v : 0);
+                } else if (member.kind === 'string') {
+                    f64[member.offset / POOL_SLOT_BYTES] = stringSlot(value[member.name]);
                 } else {
                     this.fillBits(name, member.name, member.offset, member.bits, view, value);
                 }
@@ -150,11 +170,17 @@ export class AotResources {
         const value = this.read(name) as Record<string, unknown> | undefined;
         if (!value || this.disposed) return;
         for (const member of layout) {
+            const was = value[member.name];
+            const now = f64[member.offset / POOL_SLOT_BYTES]!;
+            // Compiled code only stores a literal, whose text is pinned: an id it left alone keeps the value it came
+            // from, which may be no string at all, or one that shares another's id.
+            if (member.kind === 'string') {
+                if (now !== stringSlot(was)) value[member.name] = scriptStrings.text(now);
+                continue;
+            }
             // Bit sets are a service's answers, not its state: there is nothing
             // on the other side to assign back to.
             if (member.kind !== 'scalar') continue;
-            const was = value[member.name];
-            const now = f64[member.offset / POOL_SLOT_BYTES]!;
             if (typeof was === 'boolean') value[member.name] = now !== 0;
             else if (typeof was === 'number') value[member.name] = now;
         }

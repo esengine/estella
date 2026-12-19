@@ -875,7 +875,7 @@ commands: boolean | undefined
 name: string
 queries: readonly (readonly { comp: string; mut: boolean; }[])[]
 readers: readonly { slot: number; event: string; fields: readonly string[]; }[] | undefined
-resources: readonly { name: string; mut: boolean; fields?: readonly string[]; }[]
+resources: readonly { name: string; mut: boolean; fields?: readonly string[]; strings?: readonly string[]; }[]
 symbol: string
 throws: boolean | undefined
 writers: readonly { slot: number; event: string; fields: readonly string[]; }[] | undefined

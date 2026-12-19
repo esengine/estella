@@ -81,6 +81,8 @@ function compileFixture(emcc: string, source = FIXTURE): { wasm: Uint8Array; man
             projectShapes: c.handshake.projectShapes,
             moduleContract: c.handshake.moduleContract,
             systems: moduleDeclarations(lowered.module, inlined),
+            // As a build writes it (buildCompiledSystems): the literals pinned, so the text behind an id is known.
+            ...(c.strings.length > 0 ? { strings: [...c.strings] } : {}),
             ...(c.throwNames.length > 0 ? { throwNames: [...c.throwNames] } : {}),
         },
     };
@@ -305,9 +307,9 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
             expect([f, twins.throws[f]]).toEqual([f, interpreted.throws[f]]);
             expect([f, twins.probe[f]]).toEqual([f, interpreted.probe[f]]);
         }
-        // The field the block does not carry, untouched by every copy back.
-        expect(twins.label).toBe('tally');
-        expect(interpreted.label).toBe('tally');
+        // A string field compared and replaced by compiled code, copied back as its text.
+        expect(interpreted.label).toBe('done');
+        expect(twins.label).toBe(interpreted.label);
         // Some frames throw and some do not, or the comparison above holds nothing.
         expect(interpreted.throws.some((t) => t !== null)).toBe(true);
         expect(interpreted.throws.some((t) => t === null)).toBe(true);

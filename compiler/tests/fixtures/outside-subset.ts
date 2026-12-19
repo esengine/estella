@@ -178,25 +178,26 @@ export const writesWrapper = defineSystem(
     { name: 'FixtureWritesWrapper' },
 );
 
-/** A resource with a string field: its numbers are in the block, the string stays on the host. */
-export const Mode = defineResource({ speed: 1, label: 'run' }, 'FixtureMode');
+/** A resource with an object field: its number and string are in the block, the object stays on the host. */
+export const Mode = defineResource({ speed: 1, label: 'run', spawn: { x: 0 } }, 'FixtureMode');
 
-/** Reads the string, which the block does not carry. */
+/** Reads the object, which the block does not carry. */
 export const readsHostField = defineSystem(
     [Res(Mode)],
     (mode) => {
-        const label = mode.label;
-        void label;
+        const x = mode.spawn.x;
+        void x;
     },
     { name: 'FixtureReadsHostField' },
 );
 
-/** Writes a number of the same resource through `.get()`: compiled. */
+/** Writes a number and a string of the same resource through `.get()`: compiled. */
 export const writesMirrored = defineSystem(
     [ResMut(Mode)],
     (modeMut) => {
         const m = modeMut.get();
         m.speed = m.speed * 2;
+        if (m.label === 'run') m.label = 'walk';
     },
     { name: 'FixtureWritesMirrored' },
 );

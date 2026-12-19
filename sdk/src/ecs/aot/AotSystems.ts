@@ -20,7 +20,8 @@ export interface AotSystemDecl {
     readonly queries: readonly (readonly { comp: string; mut: boolean }[])[];
     /** One per declared Res/ResMut. `mut` is what makes a host write the mirror
      *  back after the call — without it the write is silently dropped. */
-    readonly resources: readonly { name: string; mut: boolean; fields?: readonly string[] }[];
+    /** `strings`: the fields of `fields` that hold a string, as its `stringId`. */
+    readonly resources: readonly { name: string; mut: boolean; fields?: readonly string[]; strings?: readonly string[] }[];
     /**
      * Event readers, and the query slot each one's payloads go into. `fields`
      * is the payload's layout, in the order the compiled code reads it — the

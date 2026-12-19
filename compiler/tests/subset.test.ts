@@ -44,7 +44,7 @@ describe('the subset refuses, and says why', () => {
         ['FixtureLetsResource', /a resource from time\.get\(\) is held by a const, not a let/],
         ['FixtureGetsRes', /'time' is a Res, read as itself; only a ResMut has \.get\(\)/],
         ['FixtureWritesWrapper', /'time' is a resource, and a bare write to one is a no-op in the interpreter/],
-        ['FixtureReadsHostField', /resource 'FixtureMode' keeps 'label' on the host/],
+        ['FixtureReadsHostField', /resource 'FixtureMode' keeps 'spawn' on the host/],
     ])('refuses %s', (name, why) => {
         const d = diagOf(name);
         expect(d, `${name} compiled when it should not have`).toBeDefined();
@@ -54,7 +54,7 @@ describe('the subset refuses, and says why', () => {
         expect(compiled(name)).toBe(false);
     });
 
-    it('compiles a write through .get() to a number of a resource that also holds a string', () => {
+    it('compiles a write through .get() to a number and a string of a resource that also holds an object', () => {
         expect(diagOf('FixtureWritesMirrored')).toBeUndefined();
         expect(compiled('FixtureWritesMirrored')).toBe(true);
     });

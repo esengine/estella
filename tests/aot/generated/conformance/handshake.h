@@ -2,4 +2,4 @@
 /* The contract half of the handshake. The width half is the harness. */
 #define ES_CONF_EXPECTED_CONTRACT_HASH 0x2f8dacd1d3e56f21ULL
 /* And which BUILD the artifact beside this one is. */
-#define ES_CONF_EXPECTED_MODULE_CONTRACT 0x7669c78125bd0106ULL
+#define ES_CONF_EXPECTED_MODULE_CONTRACT 0x176be1917b12a076ULL

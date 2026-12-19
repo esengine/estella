@@ -18,7 +18,7 @@ describe('compiled frame data across engine memory growth', () => {
     it('mirrors all resource fields across a getter that grows the heap', () => {
         const heap = new GrowingHeap();
         const value = { x: 3, get y() { heap.grow(); return 7; } };
-        const resources = new AotResources(new WasmPoolMemory(heap), () => value, new Map([['Step', ['x', 'y']]]));
+        const resources = new AotResources(new WasmPoolMemory(heap), () => value, new Map([['Step', { fields: ['x', 'y'], strings: new Set<string>() }]]));
         try {
             const address = resources.addressOf('Step')!;
             expect([...new Float64Array(heap.memory.buffer, address, 2)]).toEqual([3, 7]);
@@ -40,7 +40,7 @@ describe('compiled frame data across engine memory growth', () => {
                 return 2;
             },
         };
-        const resources = new AotResources(new WasmPoolMemory(heap), () => value, new Map([['Step', ['x', 'y']]]));
+        const resources = new AotResources(new WasmPoolMemory(heap), () => value, new Map([['Step', { fields: ['x', 'y'], strings: new Set<string>() }]]));
         try {
             const at = resources.addressOf('Step')!;
             expect([...new Float64Array(heap.memory.buffer, at, 2)]).toEqual([1, 2]);
@@ -51,7 +51,7 @@ describe('compiled frame data across engine memory growth', () => {
         const heap = new GrowingHeap();
         let x = 1;
         const value = { get x() { return x; }, set x(v: number) { x = v; heap.grow(); }, y: 2 };
-        const resources = new AotResources(new WasmPoolMemory(heap), () => value, new Map([['Step', ['x', 'y']]]));
+        const resources = new AotResources(new WasmPoolMemory(heap), () => value, new Map([['Step', { fields: ['x', 'y'], strings: new Set<string>() }]]));
         try {
             const address = resources.addressOf('Step')!;
             heap.grow();
