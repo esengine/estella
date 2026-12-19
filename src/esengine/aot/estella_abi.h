@@ -146,6 +146,14 @@ static inline double es_f32(const unsigned char *p) { float v; memcpy(&v, p, 4);
 static inline void es_set_f32(unsigned char *p, double v) { float f = (float)v; memcpy(p, &f, 4); }
 static inline double es_f64(const unsigned char *p) { double v; memcpy(&v, p, 8); return v; }
 static inline void es_set_f64(unsigned char *p, double v) { memcpy(p, &v, 8); }
+/* The integer leaves: read as the double each is, exactly; written only a whole
+   number in range, which the frontend checked, so each cast is defined. */
+static inline double es_get_u8(const unsigned char *p) { return (double)*p; }
+static inline void es_put_u8(unsigned char *p, double v) { *p = (unsigned char)v; }
+static inline double es_get_u32(const unsigned char *p) { uint32_t v; memcpy(&v, p, 4); return (double)v; }
+static inline void es_put_u32(unsigned char *p, double v) { uint32_t u = (uint32_t)v; memcpy(p, &u, 4); }
+static inline double es_get_i32(const unsigned char *p) { int32_t v; memcpy(&v, p, 4); return (double)v; }
+static inline void es_put_i32(unsigned char *p, double v) { int32_t i = (int32_t)v; memcpy(p, &i, 4); }
 
 /* Math.random: mulberry32, the engine's own (EngineRandom). The state is a
    signed 32-bit integer held in an f64 slot of a host resource; every step is

@@ -55,6 +55,8 @@ export function EventReader(event: unknown): unknown {
     return { kind: 'event_reader', event };
 }
 export const Sprite = { _name: 'Sprite' };
+/** The engine's enum, as wasm.generated.ts has it: the compiler folds its members from the engine's facts. */
+export enum UIDisplay { Flex = 0, None = 1 }
 export const Camera = { _name: 'Camera' };
 export function defineSystem(
     params: readonly unknown[],

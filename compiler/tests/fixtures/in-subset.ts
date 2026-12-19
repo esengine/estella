@@ -10,7 +10,7 @@
  */
 import {
     defineComponent, defineEvent, defineSystem, EventReader, EventWriter,
-    exact, Query, Mut, Res, Camera, Input, Time, Transform,
+    exact, Query, Mut, Res, Camera, Input, Sprite, Time, Transform, UIDisplay,
 } from 'esengine';
 
 export const Drift = defineComponent('FixtureDrift', { rate: 40, wrap: 100, enabled: true });
@@ -230,4 +230,24 @@ export const stateSystem = defineSystem(
         for (const [, drift] of query) drift.rate = edgeHits;
     },
     { name: 'FixtureState' },
+);
+
+/**
+ * Integer leaves: an i32 read into arithmetic and written a choice of a literal and its own value, and a u32
+ * handle copied from the first row that has one to the rows after it.
+ */
+export const integerSystem = defineSystem(
+    [Query(Mut(Camera)), Query(Mut(Sprite))],
+    (cameras, sprites) => {
+        for (const [, camera] of cameras) {
+            camera.fov = camera.fov + camera.priority * 0.5;
+            camera.priority = camera.priority > 3 ? UIDisplay.None : camera.priority;
+        }
+        let texture = 0;
+        for (const [, sprite] of sprites) {
+            if (texture === 0) texture = sprite.texture;
+            else sprite.texture = texture;
+        }
+    },
+    { name: 'FixtureIntegers' },
 );

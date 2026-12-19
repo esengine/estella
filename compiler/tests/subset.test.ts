@@ -28,7 +28,7 @@ describe('the subset refuses, and says why', () => {
             'FixtureWritesReadOnly', 'FixtureWritesConst',
             'FixturePromised', 'FixturePromiseKept', 'FixtureIntegerField', 'FixturePartialWhole',
             'FixtureLetsResource', 'FixtureGetsRes', 'FixtureWritesWrapper',
-            'FixtureReadsHostField', 'FixtureWritesMirrored',
+            'FixtureReadsHostField', 'FixtureWritesMirrored', 'FixtureWritesFraction', 'FixtureGetPath',
         ]);
     });
 
@@ -39,7 +39,8 @@ describe('the subset refuses, and says why', () => {
         ['FixtureTrig', /Math\.tan is not exactly specified/],
         ['FixtureCalling', /'damp' cannot be lowered: parameter 'v' needs a type annotation/],
         ['FixtureWritesConst', /'LIMIT' is a constant and cannot be assigned/],
-        ['FixtureIntegerField', /'Camera\.priority' is stored as i32, and this subset has no integer type/],
+        ['FixtureIntegerField', /'priority' is stored as i32, and compiled code writes one only a whole number in \[-2147483648, 2147483647\]/],
+        ['FixtureWritesFraction', /'priority' is stored as i32, and compiled code writes one only a whole number/],
         ['FixturePartialWhole', /'transform\.position' is written whole but 'z' is not given/],
         ['FixtureLetsResource', /a resource from time\.get\(\) is held by a const, not a let/],
         ['FixtureGetsRes', /'time' is a Res, read as itself; only a ResMut has \.get\(\)/],
@@ -52,6 +53,11 @@ describe('the subset refuses, and says why', () => {
         expect(d!.line).toBeGreaterThan(0);
         expect(d!.file).toContain('outside-subset');
         expect(compiled(name)).toBe(false);
+    });
+
+    it('compiles a field read and written straight off .get()', () => {
+        expect(diagOf('FixtureGetPath')).toBeUndefined();
+        expect(compiled('FixtureGetPath')).toBe(true);
     });
 
     it('compiles a write through .get() to a number and a string of a resource that also holds an object', () => {

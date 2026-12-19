@@ -58,7 +58,7 @@ export function featureOf(message: string, source = ''): string {
         [/^resource '([^']+)' keeps '[^']+' on the host/, (r) => `resource field kept on the host: ${r[1]}`],
         [/is not an event this program declares/, () => 'event declared elsewhere'],
         [/'([^']+)' is not a value this system declared/, (r) => outerValue(r[1]!, source)],
-        [/is stored as (\w+), and this subset has no integer type/, (r) => `integer field (${r[1]})`],
+        [/is stored as (\w+), and compiled code writes one only/, (r) => `integer field write (${r[1]})`],
         [/a local cannot hold a (\w+)/, (r) => `local holding a ${r[1]}`],
     ];
     for (const [re, name] of rules) {

@@ -126,15 +126,15 @@ export const promiseKept = defineSystem(
 );
 
 /**
- * An integer leaf. `Camera.priority` is an i32 in the C++ struct, and this
- * subset has no integer type — narrowing a double back into one is undefined in
- * C where it wraps in JS, so the two could not be held to the same bits.
+ * An integer leaf written a sum. `Camera.priority` is an i32 in the C++ struct:
+ * a value past its range or a fraction is converted differently on each road, so
+ * compiled code writes one only a whole number it can show is in range.
  */
 export const integerField = defineSystem(
     [Query(Mut(Camera))],
     (query) => {
         for (const [, camera] of query) {
-            camera.fov = camera.priority + 1;
+            camera.priority = camera.priority + 1;
         }
     },
     { name: 'FixtureIntegerField' },
@@ -200,4 +200,22 @@ export const writesMirrored = defineSystem(
         if (m.label === 'run') m.label = 'walk';
     },
     { name: 'FixtureWritesMirrored' },
+);
+
+/** A fraction written to an integer leaf, which each road would convert its own way. */
+export const writesFraction = defineSystem(
+    [Query(Mut(Camera))],
+    (query) => {
+        for (const [, camera] of query) camera.priority = 2.5;
+    },
+    { name: 'FixtureWritesFraction' },
+);
+
+/** A field read and written straight off `.get()`: compiled, as through `const t = time.get()`. */
+export const getPath = defineSystem(
+    [ResMut(Time)],
+    (time) => {
+        if (time.get().delta > 1) time.get().delta = 1;
+    },
+    { name: 'FixtureGetPath' },
 );

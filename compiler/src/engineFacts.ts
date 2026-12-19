@@ -23,6 +23,15 @@ import { EXACT_COEFFICIENTS, exact } from '../../sdk/src/math/exact';
 import { mulberry32At, mulberry32Next, stringId } from '../../sdk/src/math/hash';
 import { AOT_RANDOM_RESOURCE } from '../../sdk/src/ecs/aot/randomState';
 import { SCRIPT_RESOURCES, SCRIPT_SHAPES } from '../../sdk/src/ecs/scriptShapes.generated';
+import * as WASM_TYPES from '../../sdk/src/wasm/wasm.generated';
+
+/** The engine's enums, generated from its C++ ones: each TS numeric enum, read off its object by its reverse names. */
+const ENGINE_ENUMS: Record<string, Record<string, number>> = Object.fromEntries(Object.entries(WASM_TYPES).flatMap(([name, v]) => {
+    if (v === null || typeof v !== 'object') return [];
+    const members = Object.entries(v as Record<string, unknown>)
+        .filter(([k, n]) => typeof n === 'number' && (v as Record<string, unknown>)[n] === k);
+    return members.length > 0 ? [[name, Object.fromEntries(members) as Record<string, number>]] : [];
+}));
 
 export const estellaEngine: EngineFacts = {
     components: PTR_LAYOUTS,
@@ -43,6 +52,7 @@ export const estellaEngine: EngineFacts = {
     },
     // ScriptPool stores a string field as this id; scriptStrings holds the text.
     strings: { id: stringId },
+    enums: ENGINE_ENUMS,
     // The SDK's one mulberry32; the emitted C repeats its steps.
     random: { resource: AOT_RANDOM_RESOURCE, next: mulberry32Next, value: mulberry32At },
     exact: {

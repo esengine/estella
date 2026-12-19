@@ -301,8 +301,10 @@ function fixtureWorld(layout: AbiLayout): AbiMemory {
         // fov at byte 4 (a repack would say 1) and isActive as one byte at 24.
         mem.addComponent('Camera', i, {
             fov: 40 + (i % 9) * 8, orthoSize: 1 + (i % 5), aspectRatio: 1.25 + (i % 3) * 0.5,
-            isActive: i % 3 !== 0,
+            isActive: i % 3 !== 0, priority: (i % 9) - 3,
         });
+        // A u32 handle past 2^31, where a signed read would go negative; none in the first row.
+        mem.addComponent('Sprite', i, { texture: i === 1 ? 0 : 4000000000 + i });
     }
     return mem;
 }
@@ -366,7 +368,7 @@ describe.skipIf(!CC)('the emitted C says what the interpreter says', () => {
     // ternaries, folded module constants with a shadowing local, an inlined
     // helper, and the Math arguments where libm and ECMAScript disagree.
     for (const name of ['FixtureDrift', 'FixtureClampSys', 'FixtureTuned', 'FixtureHelpers',
-        'FixtureMathOps', 'FixtureCamera', 'FixtureGate', 'FixturePong', 'FixtureTrig']) {
+        'FixtureMathOps', 'FixtureCamera', 'FixtureGate', 'FixturePong', 'FixtureTrig', 'FixtureIntegers']) {
         it(`${name}: the whole image agrees with the interpreter`, () => {
             const sys = systemOf(fixtures, name);
             const layout = packLayout(fixtures.module.comps);
@@ -488,7 +490,7 @@ describe.skipIf(!CC)('the emitted C says what the interpreter says', () => {
         expect(at('UINode', 'alignSelf'), 'a repack would say 73').toBe(76);
     });
 
-    it('a bool is one byte, and an integer leaf is refused rather than guessed', () => {
+    it('a bool is one byte, and an integer leaf is read and written at its own width', () => {
         const layout = packLayout(fixtures.module.comps);
         const cam = layout.comps.get('Camera')!;
         expect(cam.leaves.get('isActive')!.byteOffset).toBe(24);
@@ -502,6 +504,10 @@ describe.skipIf(!CC)('the emitted C says what the interpreter says', () => {
         // it, and produce a number rather than an error.
         expect(source).toMatch(/es_bool\(\w+ \+ ES_OFF_Camera_isActive\)/);
         expect(source).toMatch(/es_set_bool\(\w+ \+ ES_OFF_Camera_isActive/);
+        const ints = emitC(fixtures.module, layout, [systemOf(fixtures, 'FixtureIntegers')]).source;
+        expect(ints).toMatch(/es_get_i32\(\w+ \+ ES_OFF_Camera_priority\)/);
+        expect(ints).toMatch(/es_put_i32\(\w+ \+ ES_OFF_Camera_priority/);
+        expect(ints).toMatch(/es_put_u32\(\w+ \+ ES_OFF_Sprite_texture/);
     });
 
     it('the same source addressed as pointers gives the same image', () => {
