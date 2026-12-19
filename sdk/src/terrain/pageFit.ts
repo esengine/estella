@@ -14,7 +14,9 @@ export function fitPageRange<T>(
     let share = Math.min(Math.max(held, MIN_SHARE), 1);
     let nodes = select(share, most);
     while (nodes.length > most && share > MIN_SHARE) {
-        share *= FIT_STEP;
+        // A later frame clamps the held share to this floor. Test the same
+        // value now so a stationary eye doesn't switch cuts on the next frame.
+        share = Math.max(MIN_SHARE, share * FIT_STEP);
         nodes = select(share, most);
     }
     if (share < 1 && nodes.length <= most) {

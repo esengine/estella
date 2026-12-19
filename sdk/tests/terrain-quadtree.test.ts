@@ -44,6 +44,22 @@ describe('the ground\'s quadtree', () => {
         expect(covers(fit.nodes, eye[0] + 500, eye[2] + 500)).toBe(1);
     });
 
+    it('keeps the same patches on the next stationary frame at the minimum detail share', () => {
+        const eye = [10, 50, 1250] as const;
+        const q = Math.SQRT1_2;
+        const bounds = terrainZoomBounds(eye, { x: -q, y: 0, z: -q }, 1, 16 / 9, 16000, 0, 100, { x: q, y: 0, z: -q });
+        const scale = Math.tan(Math.PI / 6) / Math.tan(Math.PI / 360);
+        const tree = (share: number): QuadtreeParams => ({
+            leafSize: 32, levels: terrainLevelCount(32, 16384), range0: 320 * scale * share,
+            bounds: null, reach: 16384, minHeight: 0, maxHeight: 100, zoom: { bounds, baseRange: 320 * share },
+        });
+        const first = fitRange(tree, ...eye, 191);
+        const next = fitRange(tree, ...eye, 191, first.share);
+        expect(first.nodes.length).toBeLessThanOrEqual(191);
+        expect(next.share).toBe(first.share);
+        expect(next.nodes).toEqual(first.nodes);
+    });
+
     it('invalidates cached zoom splits when only a diagonal limit crosses a parent corner', () => {
         const old = [-100, -100, 100, 100, -65, -80, 80, 80] as const;
         expect(sameTerrainZoomCells(old, [-100, -100, 100, 100, -66, -80, 80, 80], 32)).toBe(true);
