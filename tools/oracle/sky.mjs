@@ -1113,6 +1113,15 @@ function overcastRidge(overcast, panorama = 0) {
       (srgbDecode(fog[i]) * (1 - glow) + srgbDecode(tint[i]) * glow));
     return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 3 };
   });
+  // Native 512px reference, no tone mapping. Check the solar direction,
+  // its shoulder and the falloff above it, independently of the ridge probes.
+  if (overcast === 1 && panorama === 0) {
+    expect.push(
+      { x: 128 / (SIZE - 1), y: 108 / (SIZE - 1), rgb: [199, 186, 177], tol: 5 },
+      { x: 24 / (SIZE - 1), y: 108 / (SIZE - 1), rgb: [177, 168, 163], tol: 5 },
+      { x: 128 / (SIZE - 1), y: 72 / (SIZE - 1), rgb: [170, 162, 160], tol: 5 },
+    );
+  }
   return { id, doc, colorSpace: 'linear', msaa: 1, steps: 8, expect,
     about: 'Height fog loses the shared sun glow in proportion to overcast and the visible procedural sky' };
 }

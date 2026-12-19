@@ -164,7 +164,7 @@ float skyStepFraction(float t, float turn) {
 float orbitalScatterWeight(float radius) {
     return smoothstep(R_A - 2.0 * H_R, R_A, radius);
 }
-vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
+vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, float diffuseHaze, bool stopAtGround) {
     vec3 o = vec3(0.0, R_E + alt, 0.0);
     float along = o.y * dir.y;
     float radiusSquared = o.y * o.y;
@@ -180,7 +180,9 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
     float turn = clamp((-along - start) / len, 0.0, 1.0) * (stopAtGround ? 1.0 : orbitalScatterWeight(o.y));
     float N = clamp(floor(u_scatterSteps), 1.0, float(SCATTER_STEPS_MAX));
     float mu = dot(dir, sun);
-    float g = 0.76;
+    // Approximate one extra scattering event beneath a thick deck with
+    // g squared. Broaden the normalized lobe without losing the sun direction.
+    float g = mix(0.76, 0.76 * 0.76, diffuseHaze);
     float phaseR = 3.0 / (16.0 * 3.14159265) * (1.0 + mu * mu);
     float phaseM = 3.0 / (8.0 * 3.14159265) * ((1.0 - g * g) * (1.0 + mu * mu)) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
     vec3 betaR = airBeta();
@@ -1564,6 +1566,8 @@ void main() {
     float overcast = clamp(u_overcast, 0.0, 1.0);
     float celestialVisibility = 1.0 - overcast;
     float haze = u_haze * (1.0 + overcast * 2.0);
+    float diffuseHaze = overcast * (1.0 - smoothstep(u_cloudBase,
+        u_cloudBase + max(u_cloudThickness, 1e-5), cloudOrigin.y));
 
     // Keep the tangent backdrop at terrestrial heights, fading to the near-side
     // atmospheric path as the eye rises through the thin upper atmosphere.
@@ -1587,7 +1591,7 @@ void main() {
     int paths = tangent && orbit > 0.0 ? 2 : 1;
     for (int i = 0; i < 2; ++i) {
         if (i >= paths) break;
-        vec3 light = scatter(path, sun, SKY_ALT, haze, belowHorizon && (!tangent || i == 1));
+        vec3 light = scatter(path, sun, SKY_ALT, haze, diffuseHaze, belowHorizon && (!tangent || i == 1));
         if (i == 0) col = light * shade;
         else col = mix(col, light, orbit);
         path = dir;

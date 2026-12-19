@@ -267,6 +267,23 @@ describe('sky environment', () => {
         expect(radiance(0.5, 1)[0]).toBeGreaterThan(radiance(0.5, 0)[0]!);
     });
 
+    it('diffuses the forward haze peak under an overcast deck and keeps it above the deck', () => {
+        const ray = sunAt(8);
+        const peak = (altitude: number, overcast: number, base: number) =>
+            at(clear(8, { u_altitude: altitude, u_cloudBase: base, u_cloudThickness: 1,
+                u_cloudBrightness: 0, u_cloud2Coverage: 0, u_overcast: overcast,
+                u_haze: 3 / (1 + 2 * overcast), u_intensity: 0.6 }), ray)[0]!;
+        // With equal extinction, even opaque clouds retain 70% of the dome as ambient.
+        // The forward lobe itself must lose directionality below the deck.
+        expect(peak(0.1, 1, 1.5)).toBeLessThan(peak(0.1, 0, 1.5) * 0.3);
+        const below = peak(1.5, 1, 2), inside = peak(1.5, 1, 1), above = peak(1.5, 1, 0.3);
+        expect(below).toBeLessThan(above * 0.4);
+        expect(inside).toBeGreaterThan(below);
+        expect(inside).toBeLessThan(above);
+        expect(above).toBeGreaterThan(peak(1.5, 0, 0.3) * 0.7);
+        expect(peak(1.5, 1, 0.5)).toBeCloseTo(above, 6);
+    });
+
     it('greys and dims under an overcast', () => {
         const sky = at(clear(35), [0, 1, 0]);
         const grey = at(clear(35, { u_overcast: 1 }), [0, 1, 0]);

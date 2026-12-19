@@ -235,13 +235,13 @@ function skyRayPath(viewY: number, alt: number, haze: number, stopAtGround: bool
 }
 
 /** Single scattering and an approximation to the remaining sky glow along one ray. */
-function scatter(dir: readonly number[], sun: readonly number[], alt: number, haze: number, stopAtGround: boolean,
+function scatter(dir: readonly number[], sun: readonly number[], alt: number, haze: number, diffuseHaze: number, stopAtGround: boolean,
                  out: Float64Array, path = skyRayPath(dir[1]!, alt, haze, stopAtGround)): void {
     if (path.steps.length === 0) { out.fill(0); return; }
     const mu = dir[0]! * sun[0]! + dir[1]! * sun[1]! + dir[2]! * sun[2]!;
     // The sun ray starts at the eye plus the view direction times the sample distance.
     const sunAtEye = (R_E + alt) * sun[1]!;
-    const g = 0.76;
+    const g = mix(0.76, 0.76 * 0.76, diffuseHaze);
     const phaseR = 3 / (16 * Math.PI) * (1 + mu * mu);
     const phaseM = 3 / (8 * Math.PI) * ((1 - g * g) * (1 + mu * mu)) / ((2 + g * g) * (1 + g * g - 2 * g * mu) ** 1.5);
     let rR = 0, rG = 0, rB = 0, mR = 0, mG = 0, mB = 0, gR = 0, gG = 0, gB = 0;
@@ -450,6 +450,8 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const dome = new Float64Array(3);
     // Cloud geometry stays in world kilometres. Only atmospheric paths use scaled heights.
     const cloudEye = P('u_altitude');
+    const base = P('u_cloudBase'), thick = P('u_cloudThickness');
+    const diffuseHaze = overcast * (1 - smoothstep(base, base + Math.max(thick, 1e-5), cloudEye));
     const airScale = airScaleOf(P);
     const altitude = cloudEye / airScale;
     const horizon = skyHorizonY(altitude);
@@ -462,16 +464,16 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
         const sdir = horizontal > 1e-6
             ? [tangent * dir[0]! / horizontal, horizon, tangent * dir[2]! / horizontal]
             : [0, horizon, tangent];
-        scatter(sdir, sun, altitude, haze, false, dome);
+        scatter(sdir, sun, altitude, haze, diffuseHaze, false, dome);
         const shade = 1 - 0.75 * smoothstep(0, 0.3, horizon - dir[1]!);
         for (let c = 0; c < 3; c++) dome[c]! *= shade;
         if (orbit > 0) {
             const groundRay = new Float64Array(3);
-            scatter(dir, sun, altitude, haze, true, groundRay);
+            scatter(dir, sun, altitude, haze, diffuseHaze, true, groundRay);
             for (let c = 0; c < 3; c++) dome[c] = mix(dome[c]!, groundRay[c]!, orbit);
         }
     } else {
-        scatter(dir, sun, altitude, haze, belowHorizon, dome, path);
+        scatter(dir, sun, altitude, haze, diffuseHaze, belowHorizon, dome, path);
     }
     const k = 0.55 * P('u_intensity');
     dome[0]! *= k; dome[1]! *= k; dome[2]! *= k;
@@ -485,7 +487,6 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const coverage = Math.max(P('u_clouds'), overcast * OVERCAST_CLOUD_COVERAGE);
     const upperCoverage = P('u_cloud2Coverage');
     if (orbit < 1 && (coverage > CLOUD_MIN_COVERAGE || upperCoverage > CLOUD_MIN_COVERAGE) && dir[1]! > 0.01) {
-        const base = P('u_cloudBase'), thick = P('u_cloudThickness');
         const upperBase = P('u_cloud2Base'), upperThick = P('u_cloud2Thickness');
         // Only slabs an upward ray can reach contribute to the environment.
         const lower = cloudSlabAbove(cloudEye, coverage, base, thick) ? coverage : 0;
