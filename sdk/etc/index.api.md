@@ -1199,7 +1199,7 @@ catalog: Catalog
 checkForUpdate: (options: CheckForUpdateOptions) => Promise<UpdatePlan>
 cleanDiskCache: (budgetBytes: number, execute?: boolean) => Promise<CacheCleanupResult>
 createMesh: (data: MeshData) => number
-createTexture: (image: { width: number; height: number; pixels: Uint8Array; }, options?: { srgb?: boolean; flipY?: boolean; }) => Promise<number>
+createTexture: (image: { width: number; height: number; pixels: Uint8Array; }, options?: { srgb?: boolean; flipY?: boolean; mipmaps?: boolean; }) => Promise<number>
 diskCacheReport: (rescan?: boolean) => Promise<ContentCacheReport>
 fetchBinary: (ref: string) => Promise<ArrayBuffer>
 fetchJson: <T = unknown>(ref: string) => Promise<T>

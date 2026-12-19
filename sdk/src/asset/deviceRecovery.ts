@@ -288,12 +288,12 @@ export class DeviceRecovery {
      * in). Returns its handle, to give a material (`Material.setUniform(m, 'u_map', { textureId })`) or a `MeshRenderer.texture`; give it back with
      * {@link releaseBuiltTexture} when done. The asset realm also releases it during {@link releaseAll}.
      */
-    async createTexture(image: { width: number; height: number; pixels: Uint8Array }, options: { srgb?: boolean; flipY?: boolean } = {}): Promise<number> {
+    async createTexture(image: { width: number; height: number; pixels: Uint8Array }, options: { srgb?: boolean; flipY?: boolean; mipmaps?: boolean } = {}): Promise<number> {
         if (image.pixels.length !== image.width * image.height * 4) throw new Error(`createTexture: ${image.width} by ${image.height} is ${image.width * image.height * 4} bytes of RGBA, and ${image.pixels.length} were given`);
         const epoch = this.host.epoch;
         this.host.assertLoading(epoch);
         const { handle } = this.host.textures.uploadPixels(image.width, image.height, image.pixels,
-            options.flipY ?? true, TextureContent.Retained, options.srgb ?? true);
+            options.flipY ?? true, TextureContent.Retained, options.srgb ?? true, options.mipmaps ?? false);
         // Teardown must already own the upload when it runs, while the pool is still live.
         if (handle !== 0) this.builtTextures_.add(handle);
         await Promise.resolve();

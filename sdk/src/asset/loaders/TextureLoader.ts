@@ -266,17 +266,22 @@ export class TextureLoader implements AssetLoader<TextureResult> {
         return this.uploadPixels(width, height, pixels, flipY, content, srgb);
     }
 
-    /** @internal Upload and hand ownership to the caller in the same turn. */
+    /** @internal Upload and hand ownership to the caller in the same turn. `mipmaps` adds a chain to the plain texture (linear, clamped). */
     uploadPixels(
-        width: number, height: number, pixels: Uint8Array, flipY: boolean, content: TextureContent, srgb: boolean,
+        width: number, height: number, pixels: Uint8Array, flipY: boolean, content: TextureContent, srgb: boolean, mipmaps = false,
     ): TextureResult {
         const rm = this.resourceManager_();
         // A collage of colour images, so colour, unless the caller says its texels are numbers: the engine takes the code as said.
         const format = samplesAsSrgb(srgb) ? 2 : 1;
+        // The codes of the plain texture with a chain added; without one the plain call, whose texture is the same less the chain.
+        const filter = textureFilterCode({ filterMode: 'linear', mipmaps: true });
+        const wrap = textureWrapCode('clamp');
         // Native (no wasm heap): upload the bytes directly. Web embind lacks this
         // method, so it takes the heap path below unchanged.
         if (rm.createTextureFromBytes) {
-            const handle = rm.createTextureFromBytes(width, height, pixels, format, flipY, content);
+            const handle = mipmaps
+                ? rm.createTextureFromBytes(width, height, pixels, format, flipY, content, filter, wrap)
+                : rm.createTextureFromBytes(width, height, pixels, format, flipY, content);
             return { handle, width, height };
         }
         if (!this.module_) {
@@ -285,7 +290,9 @@ export class TextureLoader implements AssetLoader<TextureResult> {
         const module = this.module_;
         const handle = withMalloc(module, pixels.length, ptr => {
             module.HEAPU8.set(pixels, ptr);
-            return rm.createTexture(width, height, ptr, pixels.length, format, flipY, content);
+            return mipmaps
+                ? rm.createTextureEx(width, height, ptr, pixels.length, format, flipY, filter, wrap, content)
+                : rm.createTexture(width, height, ptr, pixels.length, format, flipY, content);
         });
         return { handle, width, height };
     }
