@@ -422,8 +422,8 @@ public:
      *
      * @details A camera whose chain is engaged draws what it sees on these layers into a picture the size of its rect on the
      *          screen, depth-tested against its scene, and lays that over the finished frame: lettering and signs keep their
-     *          edges under a lowered render scale, temporal or fast antialiasing. They go through the output curve as the frame did,
-     *          not through the chain's effects (exposure, grade, bloom, fog). Sprites, text, shapes and meshes take part; other types stay in the scene.
+     *          edges under a lowered render scale, temporal or fast antialiasing. They take the scene's exposure and the output curve as
+     *          the frame did, not the chain's other effects (grade colour, bloom, fog). Sprites, text, shapes and meshes take part; other types stay in the scene.
      */
     void setFullResolutionLayers(u32 mask) { full_resolution_layers_ = mask; }
     u32 fullResolutionLayers() const { return full_resolution_layers_; }

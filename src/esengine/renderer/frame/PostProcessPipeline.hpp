@@ -682,7 +682,8 @@ private:
                                        bool intermediate = false, bool sky = false);
     bool compositesToScreen() const { return screenCaptureActive_ && output_target_fbo_ == FramebufferHandle::Default; }
     /// Binds what every variant of the blit declares: its parameter block (the display LUT's amount) and the table's texture.
-    void bindBlitInputs(const resource::ShaderHandle& shader);
+    /// @p layerExposure: the stops the full-resolution composite scales its layers by (u_layerExposure); every other variant reads 0.
+    void bindBlitInputs(const resource::ShaderHandle& shader, f32 layerExposure = 0.0f);
     /// One variant of blit.esshader, by feature.
     resource::ShaderHandle compileBlit(const std::vector<std::string>& features);
     /// Frees a pass's GPU-side param UBO (clearPasses/shutdown).
@@ -714,6 +715,7 @@ private:
     /// The last pass's parameter block (the display LUT's amount): one for every variant of the blit, written when the amount changes.
     BufferHandle blitParamUbo_ = BufferHandle::Invalid;
     f32 blitParamAmount_ = -1.0f;
+    f32 blitParamLayerExposure_ = 0.0f;
     resource::ShaderHandle copyShader_;
     /// The copy that keeps alpha (grabScene(false)): the opaque scene kept aside and put back around the blended draws.
     resource::ShaderHandle exactCopyShader_;
@@ -728,9 +730,9 @@ private:
     std::function<void()> fullResolutionPrepare_;
     std::function<void()> fullResolutionDraw_;
     std::vector<rg::ResourceId> fullResolutionDependencies_;
-    void declareFullResolutionPasses(rg::ResourceId out);
+    void declareFullResolutionPasses(rg::ResourceId out, rg::ResourceId exposureMap, f32 exposure);
     void drawFullResolutionDepth();
-    void drawFullResolutionOver(TextureHandle picture);
+    void drawFullResolutionOver(TextureHandle picture, TextureHandle exposureMap, f32 exposure);
     resource::ShaderHandle outlineGroundShader_;
     rg::ResourceId selectionMask_ = rg::kNoResource;
 

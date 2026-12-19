@@ -2032,7 +2032,7 @@ export interface WebAppOptions {
     /**
      * Render layers (bits 0..31) a camera draws at the screen's resolution after its post-processing, depth-tested against its
      * scene: lettering and signs in a 3D scene stay sharp under a lowered render scale and temporal or fast antialiasing. They go
-     * through the project's output curve, but not the scene's effects (exposure effects, colour grade, bloom, fog). Sprites, text, shapes and meshes take part.
+     * through the scene's exposure and the project's output curve, but not its other effects (colour grade, bloom, fog, vignette). Sprites, text, shapes and meshes take part.
      */
     fullResolutionLayers?: number;
     /**

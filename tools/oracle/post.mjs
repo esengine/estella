@@ -52,9 +52,10 @@ function pixelPerfectSplitQualityScale() {
  * half size and scaled up they would be a grey wash. A red slab on the plain layer, nearer the camera, covers the stripes' far
  * half: the layer is depth-tested against the scene, so there it is red.
  */
-function fullResolutionLayer() {
-  const id = 'oracle-full-resolution-layer';
+function fullResolutionLayer(id = 'oracle-full-resolution-layer', stops = 0) {
   const white = [1, 1, 1], red = [0.9, 0.05, 0.05];
+  // A grade's exposure scales the scene, and the layer takes it too: both come out at 2^stops.
+  const gain = 2 ** stops;
   const pixel = (2 * HALF) / SIZE;
   const columns = [];
   for (let c = 100; c < 156; c += 2) columns.push(c);
@@ -64,16 +65,19 @@ function fullResolutionLayer() {
     ...columns.map(c => mesh(`Stripe ${c}`, 'cube', [centreOf(c), 0, 0], [pixel / 100, 0.01, 0.8], white,
       { lit: false, castShadows: false, layer: 1 })),
     mesh('Slab', 'cube', [0, 20, 30], [0.6, 0.01, 0.2], red, { lit: false, castShadows: false, layer: 0 }),
+    ...(stops !== 0 ? [volume([fx('colorGrade', { u_exposure: stops })])] : []),
   ]);
   const expect = [];
   for (let c = 100; c < 156; c++) {
     const x = centreOf(c);
-    expect.push({ ...probe(x, -20), rgb: encodeGamma8(columns.includes(c) ? white : [0, 0, 0]), tol: 6 });
-    expect.push({ ...probe(x, 30), rgb: encodeGamma8(red), tol: 6 });
+    expect.push({ ...probe(x, -20), rgb: encodeGamma8(columns.includes(c) ? white.map(v => v * gain) : [0, 0, 0]), tol: 6 });
+    expect.push({ ...probe(x, 30), rgb: encodeGamma8(red.map(v => v * gain)), tol: 6 });
   }
   return { id, doc, colorSpace: 'gamma', msaa: 1, expect, fullResolutionLayers: 1 << 1,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { renderScale: 0.5, msaaSamples: 1 } } },
-    about: 'Layer 1 drawn at full resolution after a half-size scene: one-pixel stripes stay black and white, and the nearer red slab on the scene hides them' };
+    about: stops === 0
+      ? 'Layer 1 drawn at full resolution after a half-size scene: one-pixel stripes stay black and white, and the nearer red slab on the scene hides them'
+      : 'A grade\'s exposure scales the full-resolution layer as it does the scene: the stripes and the slab both at half' };
 }
 
 function sharpenAfterUpscaling() {
@@ -833,6 +837,7 @@ export const POST_SCENES = [
   underwater('oracle-underwater-ambient', 0.75),
   pixelPerfectSplitQualityScale(),
   fullResolutionLayer(),
+  fullResolutionLayer('oracle-full-resolution-layer-exposure', -1),
   sharpenAfterUpscaling(),
   sharpenHDRSilhouette(),
   patches({

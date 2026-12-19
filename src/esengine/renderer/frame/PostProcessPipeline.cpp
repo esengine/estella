@@ -1808,7 +1808,7 @@ void PostProcessPipeline::blitPass(bool sky) {
     drawScreenQuad();
 }
 
-void PostProcessPipeline::bindBlitInputs(const resource::ShaderHandle& handle) {
+void PostProcessPipeline::bindBlitInputs(const resource::ShaderHandle& handle, f32 layerExposure) {
     const MaterialUniformLayout* layout = context_.materials().layoutFor(handle);
     if (!layout) return;
     // Only the last pass applies the look: the copies share the file, and read the amount as none.
@@ -1816,10 +1816,11 @@ void PostProcessPipeline::bindBlitInputs(const resource::ShaderHandle& handle) {
         && handle.id() != copyDepthShader_[0].id() && handle.id() != copyDepthShader_[1].id();
     const f32 amount = lastPass && displayLutActive() ? display_lut_amount_ : 0.0f;
     if (layout->blockSize > 0) {
-        if (blitParamUbo_ == BufferHandle::Invalid || blitParamAmount_ != amount) {
+        if (blitParamUbo_ == BufferHandle::Invalid || blitParamAmount_ != amount || blitParamLayerExposure_ != layerExposure) {
             std::vector<u8> bytes(layout->blockSize, 0);
             for (const auto& p : layout->params) {
                 if (p.name == "u_displayLutAmount") std::memcpy(bytes.data() + p.offset, &amount, sizeof(f32));
+                if (p.name == "u_layerExposure") std::memcpy(bytes.data() + p.offset, &layerExposure, sizeof(f32));
             }
             if (blitParamUbo_ == BufferHandle::Invalid) {
                 blitParamUbo_ = device_.createBuffer({GfxBufferUsage::Uniform, layout->blockSize, /*dynamic=*/true},
@@ -1828,6 +1829,7 @@ void PostProcessPipeline::bindBlitInputs(const resource::ShaderHandle& handle) {
                 device_.updateBuffer(blitParamUbo_, 0, bytes.data(), static_cast<u32>(bytes.size()));
             }
             blitParamAmount_ = amount;
+            blitParamLayerExposure_ = layerExposure;
         }
         device_.setUniformBuffer(MATERIAL_CONSTANTS_BINDING, blitParamUbo_);
     }
@@ -1918,9 +1920,16 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     bool chainUpscaled = false;
     // The outputs of the current effect's passes so far, by pass name: what a `u_pass_<name>` texture reads.
     std::vector<std::pair<std::string, rg::ResourceId>> effectOutputs;
+    // What the chain scales the scene by before its curve, for the full-resolution layers to take too: the stops a grade or a
+    // manual tone map multiplies by, and the exposure auto exposure settled on (the adapt pass's one texel).
+    f32 chainExposure = 0.0f;
+    rg::ResourceId exposureMap = rg::kNoResource;
     for (usize i = 0; i < passes.size(); ++i) {
         auto& pass = passes[i];
         if (!live[i]) continue;
+        if (pass.enabled) {
+            if (const auto it = pass.floatUniforms.find("u_exposure"); it != pass.floatUniforms.end()) chainExposure += it->second;
+        }
         if (!pass.continuesEffect) {
             effectInput = input;
             effectOutputs.clear();
@@ -2160,6 +2169,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         }
         input = node.write;
         effectOutputs.emplace_back(pass.name, input);
+        if (pass.name == "ae_adapt") exposureMap = input;
         if (carrySkyGeometry) {
             rg::PassDesc geometry = node;
             geometry.name += "_geometry";
@@ -2195,10 +2205,10 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         graph_->addPass(std::move(outline));
     }
     selectionMask_ = rg::kNoResource;
-    if (&passes == &passes_) declareFullResolutionPasses(out);
+    if (&passes == &passes_) declareFullResolutionPasses(out, exposureMap, chainExposure);
 }
 
-void PostProcessPipeline::declareFullResolutionPasses(rg::ResourceId out) {
+void PostProcessPipeline::declareFullResolutionPasses(rg::ResourceId out, rg::ResourceId exposureMap, f32 exposure) {
     std::function<void()> prepare = std::move(fullResolutionPrepare_);
     std::function<void()> draw = std::move(fullResolutionDraw_);
     std::vector<rg::ResourceId> dependencies = std::move(fullResolutionDependencies_);
@@ -2246,10 +2256,12 @@ void PostProcessPipeline::declareFullResolutionPasses(rg::ResourceId out) {
     rg::PassDesc over;
     over.name = "full-resolution-over";
     over.reads = {picture};
+    if (exposureMap != rg::kNoResource) over.reads.push_back(exposureMap);
     over.write = out;
-    over.execute = [this, picture](const rg::PassContext&) {
+    over.execute = [this, picture, exposureMap, exposure](const rg::PassContext&) {
         if (output_vp_w_ > 0 && output_vp_h_ > 0) device_.setViewport(output_vp_x_, output_vp_y_, output_vp_w_, output_vp_h_);
-        drawFullResolutionOver(graph_->textureOf(picture));
+        drawFullResolutionOver(graph_->textureOf(picture),
+                               exposureMap != rg::kNoResource ? graph_->textureOf(exposureMap) : TextureHandle::Invalid, exposure);
     };
     graph_->addPass(std::move(over));
 }
@@ -2281,13 +2293,15 @@ void PostProcessPipeline::drawFullResolutionDepth() {
     device_.bindTexture(kSceneDepthUnit, TextureHandle::Invalid);
 }
 
-void PostProcessPipeline::drawFullResolutionOver(TextureHandle picture) {
+void PostProcessPipeline::drawFullResolutionOver(TextureHandle picture, TextureHandle exposureMap, f32 exposure) {
     if (picture == TextureHandle::Invalid) return;
     const bool sceneValues = compositesToScreen();
-    const u32 key = sceneValues ? 0u : 1u + static_cast<u32>(output_transform_);
+    const bool metered = exposureMap != TextureHandle::Invalid;
+    const u32 key = (sceneValues ? 0u : 1u + static_cast<u32>(output_transform_)) | (metered ? 8u : 0u);
     resource::ShaderHandle& handle = fullResolutionOverShaders_[key];
     if (!handle.isValid()) {
         std::vector<std::string> features{"ES_FULL_RES_OVER"};
+        if (metered) features.push_back("ES_FULL_RES_METERED");
         if (sceneValues) features.push_back("ES_FULL_RES_SCENE_VALUES");
         else if (output_transform_ == OutputTransform::Neutral) features.push_back("ES_TONEMAP_NEUTRAL");
         else if (output_transform_ == OutputTransform::ACES) features.push_back("ES_TONEMAP");
@@ -2299,9 +2313,11 @@ void PostProcessPipeline::drawFullResolutionOver(TextureHandle picture) {
     if (device_.skipPendingPrograms() && !device_.programReady(shader->handle())) return;
     applyPassPipeline(*shader, /*over=*/true);
     if (shader->hasUniform("u_texture")) shader->setUniform("u_texture", 0);
+    if (shader->hasUniform("u_sceneTexture")) shader->setUniform("u_sceneTexture", 1);
     shader->commitParams();
-    bindBlitInputs(handle);
+    bindBlitInputs(handle, exposure);
     device_.bindTexture(0, picture);
+    if (metered) device_.bindTexture(1, exposureMap);
     drawScreenQuad();
 }
 

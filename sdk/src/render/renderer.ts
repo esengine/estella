@@ -984,8 +984,8 @@ export const Renderer = {
      * Layers (bits 0..31) a camera draws at the screen's resolution after its post-processing: what it sees on them is drawn
      * into a picture the size of its rect on the screen, hidden where its scene stands in front, and laid over the finished
      * frame. Signs, labels and other lettering in a 3D scene keep their edges under a lowered render scale and under temporal
-     * or fast antialiasing, which soften everything the scene draws. They go through the project's output curve but not the
-     * scene's effects (exposure effects, colour grade, bloom, fog). Sprites, text, shapes and meshes take part. The live form of the `fullResolutionLayers` app option.
+     * or fast antialiasing, which soften everything the scene draws. They take the scene's exposure and the project's output
+     * curve, but not its other effects (colour grade, bloom, fog, vignette). Sprites, text, shapes and meshes take part. The live form of the `fullResolutionLayers` app option.
      */
     setFullResolutionLayers(mask: number): void {
         backend?.setFullResolutionLayers?.(mask);

@@ -426,12 +426,16 @@ inline constexpr const char* BLIT = R"esshader(#pragma shader "Blit"
 #pragma param u_displayLut texture default(white)
 #pragma param u_displayLutAmount float default(0)
 
+
+#pragma param u_layerExposure float default(0) ui(hidden)
+
 #pragma fragment
 precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
-#ifdef ES_OUTPUT_SKY
+#if defined(ES_OUTPUT_SKY) || defined(ES_FULL_RES_METERED)
+
 uniform sampler2D u_sceneTexture;
 #endif
 #if defined(ES_COPY_DEPTH) || defined(ES_SELECTION_SCENE_DEPTH) || defined(ES_OCCLUSION_DEPTH) || defined(ES_FULL_RES_DEPTH)
@@ -541,6 +545,14 @@ void main() {
 
     vec4 layer = texture(u_texture, v_texCoord);
     vec3 straight = layer.a > 0.0 ? layer.rgb / layer.a : vec3(0.0);
+
+
+    float layerStops = u_layerExposure;
+#ifdef ES_FULL_RES_METERED
+    vec3 evBytes = round(texelFetch(u_sceneTexture, ivec2(0), 0).rgb * 255.0);
+    layerStops += dot(evBytes, vec3(65536.0, 256.0, 1.0)) * (20.0 / 16777215.0) - 10.0;
+#endif
+    straight *= exp2(layerStops);
 #ifndef ES_FULL_RES_SCENE_VALUES
     vec3 layerLight = mapOutput(straight);
 #if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
@@ -765,7 +777,8 @@ fn mapOutput(inputColour : vec3f) -> vec3f {
 
 struct FullResDepthOut {
     @location(0) colour : vec4f,
-    @builtin(frag_depth) depth : f32,
+)esshader"
+    R"esshader(    @builtin(frag_depth) depth : f32,
 };
 @fragment fn fs_main(v : VSOut) -> FullResDepthOut {
     var out : FullResDepthOut;
@@ -774,8 +787,7 @@ struct FullResDepthOut {
     let sceneRaw = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(depthSize)), vec2i(0), depthSize - vec2i(1)), 0);
     if (sceneRaw >= 1.0) {
         out.depth = 1.0;
-)esshader"
-    R"esshader(        return out;
+        return out;
     }
     let clip = frame.projection * vec4f(worldFromDepth(v.v_texCoord, sceneRaw), 1.0);
     let nearZ = sceneClipNearZ();
@@ -788,6 +800,12 @@ struct FullResDepthOut {
     let layer = textureSampleLevel(t0, s0, v.v_texCoord, 0.0);
     var straight = vec3f(0.0);
     if (layer.a > 0.0) { straight = layer.rgb / layer.a; }
+    var layerStops = mc.u_layerExposure;
+#ifdef ES_FULL_RES_METERED
+    let evBytes = round(textureLoad(t1, vec2i(0), 0).rgb * 255.0);
+    layerStops += dot(evBytes, vec3f(65536.0, 256.0, 1.0)) * (20.0 / 16777215.0) - 10.0;
+#endif
+    straight *= exp2(layerStops);
 #ifndef ES_FULL_RES_SCENE_VALUES
     let layerLight = mapOutput(straight);
 #if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
