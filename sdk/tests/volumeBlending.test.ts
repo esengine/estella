@@ -291,6 +291,19 @@ describe('volumeBlending', () => {
                 .toEqual({ u_threshold: 0.8, u_radius: 2, u_intensity: 1.5 });
         });
 
+        it('fades highlight strength without changing the knee or curve of a single volume', () => {
+            const grade = (uniforms: Record<string, number>, factor: number, priority = 0) => ({
+                data: { ...volumeOf({}).data, priority, effects: [{ type: 'highlightCompression', enabled: true, uniforms }] },
+                factor,
+            });
+            const blended = (...volumes: ReturnType<typeof grade>[]) =>
+                Object.fromEntries(blendVolumeEffects(volumes).get('highlightCompression')!.uniforms);
+            const bounded = { u_threshold: 0.75, u_intensity: 4, u_reinhard: 1 };
+            expect(blended(grade({}, 1)).u_reinhard).toBe(0);
+            expect(blended(grade(bounded, 0.25))).toEqual({ ...bounded, u_intensity: 1 });
+            expect(blended(grade({}, 1), grade(bounded, 0.5, 1)).u_reinhard).toBeCloseTo(0.5);
+        });
+
         it('fades the strength of a lens flare while preserving its shape and tint', () => {
             const tint = { r: 0.25, g: 0.5, b: 1, a: 1 };
             const style = { u_threshold: 1.4, u_ghosts: 2, u_dispersal: 0.9, u_haloWidth: 0.32, u_chromatic: 0.03 };

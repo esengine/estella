@@ -59,8 +59,11 @@ own lookup tables (the `esengine/fx-agx` group).
 
 | Parameter | Label | Default | Description |
 |---|---|---|---|
-| `u_intensity` | Strength | 0.6 | Amount of logarithmic highlight compression. Zero leaves the frame unchanged. |
+| `u_intensity` | Strength | 0.6 | Highlight compression strength. Zero leaves the frame unchanged. |
 | `u_threshold` | Threshold | 0.8 | Scene-linear peak RGB value where compression starts. |
+| `u_reinhard` | Reinhard Mix | 0 | Blend from logarithmic compression (0) to a Reinhard curve applied only to the excess above the threshold (1). |
+
+For a backlit linear HDR scene with no output transform, try Threshold 0.75, Strength 4 and Reinhard Mix 1. This keeps ground midtones intact while the peak approaches 1. The upper bound `Threshold + 1 / Strength` applies only at full Reinhard Mix with positive strength. Fading a local volume reduces its effective strength, and later brightening can push highlights outside the display range again.
 
 ## Color Grade
 

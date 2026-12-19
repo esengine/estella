@@ -388,6 +388,7 @@ registerEffect({
     uniforms: [
         { name: 'u_intensity', label: 'Strength', min: 0, max: 4, step: 0.05, defaultValue: 0.6, neutralValue: 0, volumeBlend: 'strength' },
         { name: 'u_threshold', label: 'Threshold', min: 0, max: 8, step: 0.05, defaultValue: 0.8, volumeBlend: 'setting' },
+        { name: 'u_reinhard', label: 'Reinhard Mix', min: 0, max: 1, step: 0.01, defaultValue: 0, volumeBlend: 'setting' },
     ],
 });
 

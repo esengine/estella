@@ -458,6 +458,7 @@ void main() {
             params: [
                 '#pragma param u_intensity float default(0.6) range(0,4)',
                 '#pragma param u_threshold float default(0.8) range(0,8)',
+                '#pragma param u_reinhard float default(0) range(0,1)',
             ],
             fn: 'esHighlightCompression',
             separatesSky: true,
@@ -467,8 +468,13 @@ void main() {
     if (u_intensity <= 0.0 || peak <= u_threshold) return src;
     float excess = peak - u_threshold;
     float x = u_intensity * excess;
-    // Evaluate log(1 + x) / x near zero without losing the offset to rounding.
-    float scale = x < 1e-3 ? 1.0 - 0.5 * x : log(1.0 + x) / x;
+    // Reinhard on the excess tends to threshold + 1 / strength. Both
+    // curves have unit slope at the knee and leave darker colours alone.
+    float scale = 1.0 / (1.0 + x);
+    if (u_reinhard < 1.0) {
+        float logScale = x < 1e-3 ? 1.0 - 0.5 * x : log(1.0 + x) / x;
+        scale = mix(logScale, scale, max(0.0, u_reinhard));
+    }
     float compressed = u_threshold + excess * scale;
     return vec4(src.rgb * (compressed / peak), src.a);
 #else

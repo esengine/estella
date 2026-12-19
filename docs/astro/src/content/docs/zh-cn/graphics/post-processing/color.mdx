@@ -52,8 +52,11 @@ import { Aside } from '@astrojs/starlight/components';
 
 | 参数 | 界面名称 | 默认值 | 说明 |
 |---|---|---|---|
-| `u_intensity` | Strength | 0.6 | 对数高光压缩强度。为零时保持原始画面。 |
+| `u_intensity` | Strength | 0.6 | 高光压缩强度。为零时保持原始画面。 |
 | `u_threshold` | Threshold | 0.8 | 开始压缩的线性 RGB 峰值。 |
+| `u_reinhard` | Reinhard Mix | 0 | 从对数曲线（0）连续过渡到仅作用于超出阈值部分的 Reinhard 曲线（1）。 |
+
+逆光场景若使用线性 HDR、关闭输出变换，并希望保留地表中间调，可将 Threshold 设为 0.75、Strength 设为 4、Reinhard Mix 设为 1。此时线性峰值最高趋近于 1。只有在混合值为 1、强度为正时，峰值上限才是 `Threshold + 1 / Strength`。淡入局部体积会降低实际强度，后续增亮也可能使高光再次超出显示范围。
 
 ## 调色
 

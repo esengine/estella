@@ -735,6 +735,15 @@ export const POST_SCENES = [
     effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })],
     out: (c) => pbrNeutral(highlightCompression(c, 1.8, 0.4)), tol: 3,
     about: 'Highlight compression preserves shadow values and bright-pixel RGB ratios before Neutral output' }),
+  patches({ id: 'oracle-highlight-compression-reinhard',
+    colours: [...HIGHLIGHT_PATCHES.slice(0, 3), [0.75, 0.5, 0.25], [1, 0.5, 0.25], [2, 2, 2], [4, 0.8, 0.15], [400, 300, 200]],
+    effects: [fx('highlightCompression', { u_intensity: 4, u_threshold: 0.75, u_reinhard: 1 })],
+    out: c => {
+      const peak = Math.max(...c);
+      // With the knee at 3/4, the remaining headroom is 1/4 at the knee and tends to zero.
+      return peak <= 0.75 ? c : scale(c, (1 - 0.25 / (1 + 4 * (peak - 0.75))) / peak);
+    }, tol: 2,
+    about: 'A bounded shoulder keeps HDR ratios up to solar intensities without grading the ground' }),
   patches({ id: 'oracle-highlight-compression-gamma', colorSpace: 'gamma', colours: HIGHLIGHT_PATCHES,
     effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })], out: (c) => c,
     about: 'Scene-linear highlight compression leaves gamma output alone' }),
