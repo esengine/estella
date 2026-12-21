@@ -232,9 +232,32 @@ void RenderFrame::setLightingMobile(bool on) {
     context_.materials().setLightingMobile(on);
 }
 
-bool RenderFrame::distanceFogPossible() const {
+SceneFogDraw RenderFrame::sceneFogDraw() const {
 #ifdef ES_ENABLE_POSTPROCESS
-    return post_process_ && post_process_->sceneDistanceFog().range.z > 0.0f;
+    if (post_process_ && post_process_->sceneHeightFogPossible()) return SceneFogDraw::HeightVertex;
+    if (post_process_ && post_process_->sceneDistanceFog().range.z > 0.0f) return SceneFogDraw::Distance;
+#endif
+    return SceneFogDraw::None;
+}
+
+glm::dvec3 RenderFrame::sceneHeightFogAir() const {
+#ifdef ES_ENABLE_POSTPROCESS
+    if (post_process_) return post_process_->sceneHeightFogAir();
+#endif
+    return glm::dvec3(0.0);
+}
+
+bool RenderFrame::heightFogAtVertices(const glm::dvec3& air, f32 edge, f32 lowY) {
+    // How far a distance strays from a straight line between two corners is half the edge at most, with the eye against its middle; what
+    // that much air takes out is the most the fog on it can be wrong by.
+    constexpr f64 kStray = 0.08;
+    const f64 height = renderOrigin().y + static_cast<f64>(lowY) - air.z;
+    return 0.5 * edge * air.x * std::exp(std::clamp(-air.y * height, -60.0, 60.0)) <= kStray;
+}
+
+bool RenderFrame::fogWantsBackdrop() const {
+#ifdef ES_ENABLE_POSTPROCESS
+    return post_process_ && post_process_->sceneHeightFogPossible() && post_process_->sceneHeightFogOnSky();
 #else
     return false;
 #endif

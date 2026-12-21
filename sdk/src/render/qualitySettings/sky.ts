@@ -46,6 +46,19 @@ export const SKY_SETTINGS = [
         },
     },
     {
+        key: 'fogSunShafts',
+        type: 'boolean',
+        defaults: { low: false, medium: true, high: true },
+        group: 'sky',
+        preference: false,
+        requires: { postProcess: true },
+        label: { en: 'Sun shafts in height fog', zh: '高度雾里的光束' },
+        description: {
+            en: 'On, height fog with Volumetric Light walks the sun through the air against its shadow map, so a gap between two buildings is a beam. Off, the fog keeps its colour and its glow toward the sun, and what is drawn fogs itself instead of the whole screen being drawn again for it. On a Mali-G51 that is most of the fog\'s cost.',
+            zh: '开：设了「体积光」的高度雾会对照阴影贴图沿空气计算阳光，两栋楼之间的缝隙会形成光束。关：雾保留颜色和朝太阳方向的光晕，由物体绘制时自己上雾，不再为雾重画一遍全屏。在 Mali-G51 上这占了雾的大部分开销。',
+        },
+    },
+    {
         key: 'fogEdgeRays',
         type: 'boolean',
         defaults: { low: false, medium: false, high: true },

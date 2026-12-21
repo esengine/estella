@@ -1793,6 +1793,7 @@ ${FOG_SKY_DISTANCE_PARAM}
 #pragma param u_skyLit float default(0) range(0,1)
 #pragma param u_followSun float default(1) range(0,1)
 #pragma param u_requireSceneSun float default(0) ui(hidden)
+#pragma param u_sceneFog float default(0) ui(hidden)
 ${SKY_SUN_HORIZON_PARAMS}
 #pragma param u_fogSunOvercast float default(0) ui(hidden)
 #pragma param u_volumetric float default(0) range(0,1)

@@ -1242,6 +1242,113 @@ SceneDistanceFog PostProcessPipeline::sceneDistanceFog() const {
     return fog;
 }
 
+const PostProcessPass* PostProcessPipeline::sceneHeightFogPass() const {
+    if (!inFrame_ || bypass_ || !scene_has_depth_ || device_.clipDepthRange() != ClipDepthRange::MinusOneToOne) return nullptr;
+    // A marched light puts fog_volume ahead of the composite.
+    const auto first = std::find_if(passes_.begin(), passes_.end(), [this](const PostProcessPass& pass) { return runnable(pass); });
+    if (first == passes_.end() || first->name != "fog_composite") return nullptr;
+    const auto asked = first->floatUniforms.find("u_sceneFog");
+    if (asked == first->floatUniforms.end() || asked->second < 0.5f) return nullptr;
+    for (auto next = first + 1; next != passes_.end(); ++next) {
+        if (!runnable(*next)) continue;
+        const auto* consumer = context_.materials().layoutFor(next->shader);
+        if (consumer && consumer->findTexture("u_sceneColor")) return nullptr;
+    }
+    return &*first;
+}
+
+bool PostProcessPipeline::sceneHeightFogPossible() const { return sceneHeightFogPass() != nullptr; }
+
+glm::dvec3 PostProcessPipeline::sceneHeightFogAir() const {
+    const PostProcessPass* pass = sceneHeightFogPass();
+    const auto* layout = pass ? context_.materials().layoutFor(pass->shader) : nullptr;
+    if (!layout) return glm::dvec3(0.0);
+    const auto value = [&](const char* name) -> f64 {
+        if (const auto it = pass->floatUniforms.find(name); it != pass->floatUniforms.end()) return it->second;
+        const auto* param = layout->find(name);
+        return param ? param->defaults[0] : 0.0f;
+    };
+    return {value("u_density") * value("u_maxOpacity"), value("u_heightFalloff"), value("u_baseHeight") + value("u_fogBaseHeightLow")};
+}
+
+bool PostProcessPipeline::sceneHeightFogOnSky() const {
+    const PostProcessPass* pass = sceneHeightFogPass();
+    if (!pass) return false;
+    const auto it = pass->floatUniforms.find("u_skyFog");
+    return it == pass->floatUniforms.end() || it->second > 0.0f;
+}
+
+std::pair<SceneDistanceFog, SceneHeightFog> PostProcessPipeline::sceneHeightFog(const LightConstants& lights, const glm::vec4& camera,
+                                                                                const glm::dvec3& renderOrigin, bool linear, bool backdropDrawn) const {
+    const PostProcessPass* pass = sceneHeightFogPass();
+    const auto* layout = pass ? context_.materials().layoutFor(pass->shader) : nullptr;
+    if (!layout || camera.w < 0.5f) return {};
+    const auto value = [&](const char* name) {
+        if (const auto it = pass->floatUniforms.find(name); it != pass->floatUniforms.end()) return it->second;
+        const auto* param = layout->find(name);
+        return param ? param->defaults[0] : 0.0f;
+    };
+    const auto colour = [&](const char* name) {
+        glm::vec3 c(0.0f);
+        if (const auto it = pass->vec4Uniforms.find(name); it != pass->vec4Uniforms.end()) c = glm::vec3(it->second);
+        else if (const auto* param = layout->find(name)) c = {param->defaults[0], param->defaults[1], param->defaults[2]};
+        // srgbToLinear, as the shaders write it.
+        if (linear) c = glm::mix(c / 12.92f, glm::pow((glm::max(c, 0.0f) + 0.055f) / 1.055f, glm::vec3(2.4f)), glm::step(glm::vec3(0.04045f), c));
+        return c;
+    };
+    // The picture's empty pixels are fogged as sky: only a sky or a backdrop that is drawn can take it here.
+    const f32 skyFog = value("u_skyFog");
+    if (value("u_planetRadius") > 0.0f || value("u_volumetric") > 0.0f || (skyFog > 0.0f && !background_sky_ && !backdropDrawn)) return {};
+
+    glm::vec3 sun(0.0f), sunColor(0.0f);
+    const i32 slot = static_cast<i32>(lights.shadowParams.z) - 1;
+    const bool shining = slot >= 0;
+    f32 strength = 0.0f;
+    if (shining) {
+        const GpuLight& light = lights.lights[slot];
+        sun = -glm::normalize(glm::vec3(light.posDir.x, light.posDir.y, light.posDir.w));
+        sunColor = glm::vec3(light.color);
+        strength = std::clamp(light.color.a, 0.0f, 8.0f) * 0.5f;
+    }
+    const bool follow = value("u_followSun") > 0.5f && shining;
+    // skySunHorizonWeight and skySunVisibility (sdk/src/postprocess/sources/shared.ts).
+    f32 horizon = value("u_skyHorizonWeight");
+    if (!shining) {
+        horizon = value("u_skyHorizonFallbackWeight");
+    } else if (const f32 aligned = value("u_skyHorizonAlignedWeight"); aligned > 0.0f) {
+        const glm::vec3 authored{value("u_skyHorizonSunX"), value("u_skyHorizonSunY"), value("u_skyHorizonSunZ")};
+        if (glm::all(glm::lessThanEqual(glm::abs(sun - authored), glm::vec3(1e-5f)))) horizon = aligned;
+    }
+    if (!follow) {
+        const f32 az = glm::radians(value("u_sunAzimuth")), el = glm::radians(value("u_sunElevation"));
+        sun = {std::cos(el) * std::sin(az), std::sin(el), std::cos(el) * std::cos(az)};
+    }
+    f32 visible = 1.0f;
+    if (horizon > 0.0f) {
+        const f32 height = glm::dot(sun, glm::vec3(value("u_skyUpX"), value("u_skyUpY"), value("u_skyUpZ")));
+        visible = glm::mix(1.0f, glm::smoothstep(value("u_skyHorizonMin"), value("u_skyHorizonMax"), height), horizon);
+    }
+    const glm::vec3 sunlight = sunColor * strength;
+    const f32 peak = std::max({sunlight.r, sunlight.g, sunlight.b});
+
+    glm::vec3 fog = colour("u_fogColor");
+    if (const f32 skyLit = value("u_skyLit"); skyLit > 0.0f) {
+        const glm::vec3 irradiance = glm::vec3(lights.ambient) + 0.5f * glm::vec3(lights.ambientGround)
+            + 0.282095f * glm::vec3(lights.envIrradiance[0]) * glm::vec3(lights.envTint);
+        fog = glm::mix(fog, fog * glm::max(irradiance, glm::vec3(0.0f)), skyLit);
+    }
+    const f32 authored = value("u_followSun") > 0.5f && value("u_requireSceneSun") > 0.5f ? 0.0f : 1.0f;
+    SceneDistanceFog range;
+    range.range = {value("u_startDistance"), glm::mix(visible, 1.0f - horizon, value("u_fogSunOvercast")), value("u_maxOpacity"), 1.0f};
+    range.color = glm::vec4(fog, value("u_inscatter") * (follow ? peak : authored));
+    SceneHeightFog air;
+    air.heightFogSun = glm::vec4(sun, value("u_sunExponent"));
+    air.heightFogTint = glm::vec4(follow ? sunlight / std::max(peak, 1e-6f) : colour("u_sunColor"), skyFog);
+    const f64 height = renderOrigin.y - static_cast<f64>(value("u_baseHeight")) - static_cast<f64>(value("u_fogBaseHeightLow")) + static_cast<f64>(camera.y);
+    air.heightFogAir = {value("u_density"), static_cast<f32>(height), value("u_skyFogDistance"), value("u_heightFalloff")};
+    return {range, air};
+}
+
 void PostProcessPipeline::declareChain(bool sceneAlphaIsCoverage) {
     // Gated on inFrame_ alone, not on isEngaged(): whatever begin() opened has
     // to be resolved even if the answer changed underneath in between.
@@ -1876,7 +1983,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     if (&passes == &passes_ && scene_distance_fog_applied_) {
         const auto first = std::find_if(passes.begin(), passes.end(),
                                        [this](const PostProcessPass& pass) { return runnable(pass); });
-        if (first != passes.end() && first->name == "distanceFog") {
+        if (first != passes.end() && (first->name == "distanceFog" || first->name == "fog_composite")) {
             live[static_cast<usize>(first - passes.begin())] = 0;
         }
     }

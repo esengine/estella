@@ -157,7 +157,7 @@ function cppBlock(name, file) {
     const body = m[1].replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
     return [...body.matchAll(/^\s*([\w:]+)(?:<[^,>]+,\s*([^>]+)>)?\s+(\w+)\s*(?:\[([^\]]+)\])?\s*(?:\{[^}]*\}|=[^;]+)?\s*;/gm)]
         .flatMap(([, type, templateLength, field, nativeLength]) => {
-            if (type === 'FrameTimeValues' || type === 'SceneDistanceFog') return cppBlock(type, file) ?? [field];
+            if (type === 'FrameTimeValues' || type === 'SceneDistanceFog' || type === 'SceneHeightFog') return cppBlock(type, file) ?? [field];
             const length = templateLength ?? nativeLength;
             return [`${bare(field)}${length ? `[${length}]` : ''}`];
         });

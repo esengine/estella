@@ -128,6 +128,9 @@ public:
     void updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec4& raster = glm::vec4(0.0f),
                                const SceneDistanceFog& distanceFog = {}, const glm::vec4& perspectiveClipPlanes = glm::vec4(0.0f));
 
+    /** @brief The height fog the scene's shaders draw, for the next camera constants uploaded; one whose distance fog is off reads none of it. */
+    void setSceneHeightFog(const SceneHeightFog& fog) { scene_height_fog_ = fog; }
+
     /** @brief Frame constants for a pass whose projection already suits the device (shadow cascades), unconverted. */
     void updateFrameConstants(const glm::mat4& viewProjection);
 
@@ -201,6 +204,7 @@ private:
     void uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, const glm::vec4& raster = glm::vec4(0.0f),
                               const SceneDistanceFog& distanceFog = {}, const glm::vec4& perspectiveClipPlanes = glm::vec4(0.0f));
 
+    SceneHeightFog scene_height_fog_;
     glm::mat4 viewProjection_{1.0f};
     u64 program_epoch_ = 0;
 

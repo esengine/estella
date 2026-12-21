@@ -277,6 +277,8 @@ const VARYING_DECL = /^([ \t]*)(flat\s+)?(out|in)\s+((?:highp\s+)?(?:float|int|u
  * counts as live, and so does every other branch of its chain.
  */
 export function liveAt(src, defined) {
+  // The twin is what glslang makes of it, which defines VULKAN: text only a GL compile sees is not in it.
+  defined = new Set([...defined, 'VULKAN']);
   const edges = [];   // [offset, live] from each directive on, in order
   const stack = [];   // { outer, taken, unknown }
   let live = true;

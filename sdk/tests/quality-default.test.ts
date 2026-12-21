@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { QualityController, defaultQualityMode, defaultQualityProfile, parseQualityConfig } from '../src/render/quality';
 import { MiniGamePlatformAdapter } from '../src/platform/minigame/adapter';
 import { browserIsHandheld } from '../src/platform/web';
-import { withReducedDynamicGI, withTemporalAntialiasing } from '../src/postprocess/volumeSystem';
+import { withReducedDynamicGI, withoutFogSunShafts, withTemporalAntialiasing } from '../src/postprocess/volumeSystem';
 import type { PostProcessAPI } from '../src/postprocess/PostProcessAPI';
 
 describe('the level a project gets that names none', () => {
@@ -66,6 +66,25 @@ describe('the temporal smoothing a level asks for', () => {
         expect([...withTemporalAntialiasing(asking, exposed, true).keys()]).toEqual(['ssao', 'distanceFog', 'taa', 'autoExposure', 'tonemap']);
         const lit = new Map(['ssao', 'heightFog'].map((type) => [type, effect]));
         expect([...withTemporalAntialiasing(asking, lit, true).keys()]).toEqual(['ssao', 'heightFog', 'taa']);
+    });
+});
+
+describe('the height fog a level draws in the scene', () => {
+    const effect = (volumetric: number) => new Map([['heightFog', { enabled: true, uniforms: new Map([['u_volumetric', volumetric], ['u_density', 0.001]]),
+        textures: new Map(), colors: new Map() }]]);
+
+    it('is Low\'s, which marches no light through the air', () => {
+        expect(['low', 'medium', 'high'].map((l) => defaultQualityProfile(l as 'low').fogSunShafts)).toEqual([false, true, true]);
+        const out = withoutFogSunShafts({ fogSunShafts: false } as unknown as PostProcessAPI, effect(0.8)).get('heightFog')!.uniforms;
+        expect([out.get('u_volumetric'), out.get('u_sceneFog'), out.get('u_density')]).toEqual([0, 1, 0.001]);
+    });
+
+    it('is asked for where the author marched none either, and leaves the author\'s values and the other levels alone', () => {
+        expect(withoutFogSunShafts({ fogSunShafts: false } as unknown as PostProcessAPI, effect(0)).get('heightFog')!.uniforms.get('u_sceneFog')).toBe(1);
+        const authored = effect(0.8);
+        withoutFogSunShafts({ fogSunShafts: false } as unknown as PostProcessAPI, authored);
+        expect(authored.get('heightFog')!.uniforms.get('u_volumetric')).toBe(0.8);
+        expect(withoutFogSunShafts({ fogSunShafts: true } as unknown as PostProcessAPI, authored)).toBe(authored);
     });
 });
 

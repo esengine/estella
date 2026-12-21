@@ -115,8 +115,9 @@ public:
     /// a translucent mesh with an unblended material vanished from any scene with water in it.
     void setBlendedDepthWrites(bool on) { blended_depth_writes_ = on; }
     void setLayerAlpha(bool layer) { layer_alpha_ = layer; }
-    void setSceneDistanceFog(bool enabled) { scene_distance_fog_ = enabled; }
-    bool supportsSceneDistanceFog(GfxDevice& device) const;
+    void setSceneDistanceFog(bool enabled, bool height = false) { scene_distance_fog_ = enabled; scene_height_fog_ = height; }
+    /// Whether every draw can fog itself, so the full-screen pass is not needed. A @p height fog also takes blended draws and the sky.
+    bool supportsSceneDistanceFog(GfxDevice& device, bool height = false) const;
     void setLayerlessVisible(bool visible) { layerless_visible_ = visible; }
     bool layerlessVisible() const { return layerless_visible_; }
     /** @brief Whether a draw is of a material that does not work without a picture of the scene (MaterialStore::needsScenePicture). */
@@ -296,6 +297,7 @@ private:
     bool blended_depth_writes_ = true;
     bool layer_alpha_ = false;
     bool scene_distance_fog_ = false;
+    bool scene_height_fog_ = false;
     bool explicit_sample_coverage_ = false;
     bool layerless_visible_ = true;
 

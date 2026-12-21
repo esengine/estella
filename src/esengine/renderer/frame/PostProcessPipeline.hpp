@@ -7,6 +7,7 @@
 #pragma once
 
 #include "../../core/Derived.hpp"
+#include "../store/LightConstants.hpp"
 #include "../../core/Types.hpp"
 #include "../../resource/Handle.hpp"
 #include "../../math/Math.hpp"
@@ -372,6 +373,15 @@ public:
 
     /** @brief Whether the scene writes a surface attachment, because some effect declares `#pragma gbuffer`. */
     SceneDistanceFog sceneDistanceFog() const;
+    /** @brief Whether the chain opens with a height fog the scene's own shaders draw instead at the level in force (u_sceneFog): flat, no marched light. */
+    bool sceneHeightFogPossible() const;
+    /** @brief That fog resolved for them as createHeightFog resolves it; zero intensity where this frame's cannot be. */
+    std::pair<SceneDistanceFog, SceneHeightFog> sceneHeightFog(const LightConstants& lights, const glm::vec4& camera,
+                                                               const glm::dvec3& renderOrigin, bool linear, bool backdropDrawn) const;
+    /** @brief Whether it also fogs what lies behind everything. */
+    bool sceneHeightFogOnSky() const;
+    /** @brief Its density at the base height times its most opacity, the falloff, and that height in the world. */
+    glm::dvec3 sceneHeightFogAir() const;
     void setSceneDistanceFogApplied(bool applied) { scene_distance_fog_applied_ = applied; }
 
     bool sceneHasGBuffer() const { return inFrame_ && scene_gbuffer_; }
@@ -657,6 +667,7 @@ private:
     void computePass(PostProcessPass& pass, const rg::PassContext& ctx);
     /// Whether a pass has anything to run on this device: a drawn pass always, a compute one only where there is compute.
     bool runnable(const PostProcessPass& pass) const;
+    const PostProcessPass* sceneHeightFogPass() const;
     /// Whether a drawn pass is waiting on its program: compiles run in the background (the device skips pending programs) and the
     /// browser has not finished this one. Such a pass draws nothing that frame - its whole effect, and anything that borrows its shader.
     bool programPending(const PostProcessPass& pass) const;

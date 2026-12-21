@@ -9382,6 +9382,7 @@ drawsBelowOutputSize: boolean
 dynamicGIReduced: boolean
 effectAllowed: (type: string) => boolean
 end: () => void
+fogSunShafts: boolean
 fusePasses: boolean
 getStack: (camera: Entity) => PostProcessStack | null
 hdrFormat: () => HdrFormat | null
@@ -10080,6 +10081,7 @@ fogCloudSamples: number
 fogEdgeRays: boolean
 fogResolution: number
 fogSkyEdges: boolean
+fogSunShafts: boolean
 fogVolumeSteps: number
 froxelFogResolution: number
 froxelFogSlices: number

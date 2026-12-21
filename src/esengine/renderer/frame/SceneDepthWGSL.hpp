@@ -18,6 +18,10 @@ struct FrameConstants {
     perspectiveClipPlanes : vec4f,
     renderOriginLow : vec4f,
     sceneCamera : vec4f,
+    heightFogSun : vec4f,
+    heightFogTint : vec4f,
+    heightFogAir : vec4f,
+    heightFogClear : vec4f,
 };
 @group(0) @binding(0) var<uniform> frame : FrameConstants;
 )WGSL";

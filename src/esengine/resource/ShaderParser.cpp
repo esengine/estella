@@ -858,7 +858,8 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
     if (coverageSamples > 32 || coverageSamples == 1) return "";
     if (target != ShaderTargetLanguage::WGSL) {
         const std::string out = glslColourOutput(fragment);
-        const usize fogEntry = fragment.find("#undef main\nuniform highp float u_esFogDepthWriter;");
+        usize fogEntry = fragment.find("#undef main\nuniform highp float u_esFogDepthWriter;");
+        if (fogEntry == std::string::npos) fogEntry = fragment.find("#undef main\nuniform highp float u_esHeightFog;");
         usize at = findWord(fragment, "main", fogEntry == std::string::npos ? 0 : fogEntry + sizeof("#undef main"));
         // The definition, not a mention: `void main` followed by its parameter list.
         while (at != std::string::npos) {
@@ -1477,6 +1478,55 @@ bool ShaderParser::fragmentWritesDepth(const std::string& fragment, ShaderTarget
 void ShaderParser::setLinearColorSpace(bool linear) { s_linearColor = linear; }
 bool ShaderParser::linearColorSpace() { return s_linearColor; }
 
+/// The camera fog a variant draws itself in place of the full-screen pass (SceneDistanceFog, SceneHeightFog), one kind to a program:
+/// code no draw takes still holds a small GPU's registers. HeightVertex costs a pixel one multiply-add; HeightPixel is for triangles
+/// too long for that (RenderFrame::heightFogAtVertices), HeightSky for a quad whose corners are nowhere.
+enum class SceneFog { None, Distance, HeightVertex, HeightPixel, HeightSky };
+
+static SceneFog sceneFogOf(const ParsedShader& parsed, const std::vector<std::string>& features, ShaderTargetLanguage target) {
+    const auto has = [&](const char* name) { return std::find(features.begin(), features.end(), name) != features.end(); };
+    if (target != ShaderTargetLanguage::GLSL_ES300 || (parsed.domain != "Lit" && parsed.domain != "Unlit")) return SceneFog::None;
+    if (has("SHADOW_DEPTH") || has("ES_SCENE_DEPTH") || has("ES_VELOCITY") || has("ES_SURFACE_ONLY")) return SceneFog::None;
+    if (has("ES_FOG_HEIGHT_SKY")) return SceneFog::HeightSky;
+    if (has("ES_FOG_HEIGHT_PIXEL")) return SceneFog::HeightPixel;
+    // A particle writes no depth, so a distance fog never fogs it.
+    if (has("ES_FOG_HEIGHT_VERTEX") || has("PARTICLE")) return SceneFog::HeightVertex;
+    return SceneFog::Distance;
+}
+
+/// The colour output a fog can be laid on, or empty where the fragment has none to name or writes a depth of its own.
+static std::string sceneFogOutput(const ParsedShader& parsed, const std::vector<std::string>& features) {
+    const auto stage = parsed.stages.find(ShaderStage::Fragment);
+    if (stage == parsed.stages.end()) return {};
+    const auto visible = preprocessConditionals(stage->second, features);
+    if (findWord(visible, "gl_FragDepth") != std::string::npos) return {};
+    std::string out = glslColourOutput(visible);
+    if (!std::all_of(out.begin(), out.end(), isIdent)) out.clear();
+    return out;
+}
+
+/// createHeightFog without its marched light, resolved on the CPU (PostProcessPipeline::sceneHeightFog). esHeightFogDensity is what a unit
+/// of a ray takes out, averaged from the fog's start to the ray's end: it turns only on the heights of the two, so between the corners of a
+/// flat ground it is exact.
+static constexpr const char* kHeightFogGLSL = R"glsl(
+highp float esHeightFogDensity(highp float rayY, highp float len) {
+    highp float dirY = rayY / max(len, 1e-6);
+    highp float start = u_sceneDistanceFogRange.x;
+    highp float rise = dirY * max(len - start, 0.0);
+    highp float lower = u_heightFogAir.y + dirY * start + min(rise, 0.0);
+    highp float kd = u_heightFogAir.w * abs(rise);
+    return u_heightFogAir.x * exp(clamp(-u_heightFogAir.w * lower, -60.0, 60.0)) * (kd < 1e-3 ? 1.0 - 0.5 * kd : (1.0 - exp(-kd)) / kd);
+}
+// The fog along a ray of that length: its colour, and how much of it stands before what the ray meets.
+highp vec4 esHeightFog(highp vec3 dir, highp float len, highp float density) {
+    highp float tau = density * max(len - u_sceneDistanceFogRange.x, 0.0);
+    highp float opacity = clamp((tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - exp(-tau)) * u_sceneDistanceFogRange.z, 0.0, 1.0);
+    highp float glow = clamp(pow(max(dot(dir, u_heightFogSun.xyz), 0.0), u_heightFogSun.w) * u_sceneDistanceFogColor.w, 0.0, 1.0)
+        * u_sceneDistanceFogRange.y;
+    return vec4(mix(u_sceneDistanceFogColor.rgb, u_heightFogTint.rgb, glow), opacity);
+}
+)glsl";
+
 ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& parsed,
                                                            ShaderStage stage,
                                                            const std::string& platform,
@@ -1686,23 +1736,43 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     }
     // A hand-written vertex stage says where the shared morph helpers go (see morphHelpersGLSL).
     if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_MORPH@@", morphHelpersGLSL());
-    std::string fogOutput;
-    if (stage == ShaderStage::Fragment && target == ShaderTargetLanguage::GLSL_ES300
-        && (parsed.domain == "Lit" || parsed.domain == "Unlit")
-        && !has(features, "SHADOW_DEPTH") && !has(features, "ES_SCENE_DEPTH") && !has(features, "ES_VELOCITY")
-        && !has(features, "ES_SURFACE_ONLY")) {
-        const auto visibleBody = preprocessConditionals(bodyText, features);
-        if (findWord(visibleBody, "gl_FragDepth") == std::string::npos) {
-            fogOutput = glslColourOutput(visibleBody);
-            if (!std::all_of(fogOutput.begin(), fogOutput.end(), isIdent)) fogOutput.clear();
-        }
-    }
-    if (!fogOutput.empty()) {
-        assembled << "#ifndef VULKAN\n#define main es_sceneMaterialFragment\n#endif\n";
+    const SceneFog fog = sceneFogOf(parsed, features, target);
+    const bool heightFog = fog == SceneFog::HeightVertex || fog == SceneFog::HeightPixel || fog == SceneFog::HeightSky;
+    const std::string fogOutput = fog == SceneFog::None || (stage == ShaderStage::Vertex && !heightFog)
+        ? std::string() : sceneFogOutput(parsed, features);
+    const bool fogFragment = stage == ShaderStage::Fragment && !fogOutput.empty();
+    const bool fogVertex = stage == ShaderStage::Vertex && !fogOutput.empty() && fog != SceneFog::HeightSky;
+    if (fogFragment || fogVertex) {
+        assembled << "#ifndef VULKAN\n#define main " << (fogVertex ? "es_sceneMaterialVertex" : "es_sceneMaterialFragment") << "\n#endif\n";
         headerLines += 3;
     }
     assembled << blankUniformBlock(bodyText, "FrameConstants");
-    if (!fogOutput.empty()) {
+    if (fogFragment && heightFog) {
+        // What the draw covers of the pixel (DrawList's heightFogDraw): all where it is opaque or its blend multiplies by alpha, its alpha
+        // where that is in the colour already, nothing where it only adds light.
+        const char* covers = has(features, "ES_OPAQUE") ? "1.0"
+            : "(u_esHeightFog < 1.5 ? (ES_FOG_OUT.a < 0.995 ? ES_FOG_OUT.a : 1.0) : u_esHeightFog > 2.5 && u_esHeightFog < 4.5 ? "
+              "(u_esHeightFog < 3.5 ? ES_FOG_OUT.a : 0.0) : 1.0)";
+        assembled << "\n#ifndef VULKAN\n#undef main\nuniform highp float u_esHeightFog;\n#define ES_FOG_OUT " << fogOutput << "\n";
+        if (fog == SceneFog::HeightVertex) {
+            // The colour comes with the share already in it, and an alpha of what is let through.
+            assembled << "in highp vec4 v_esFog;\nvoid main() {\n    es_sceneMaterialFragment();\n    ES_FOG_OUT.rgb = ES_FOG_OUT.rgb * v_esFog.a"
+                      << " + v_esFog.rgb * " << covers << ";\n}\n#endif\n";
+        } else {
+            assembled << (fog == SceneFog::HeightPixel ? "in highp vec4 v_esFog;\n" : "") << kHeightFogGLSL
+                      << "void main() {\n    es_sceneMaterialFragment();\n    if (u_sceneDistanceFogRange.w < 0.5) return;\n"
+                      << (fog == SceneFog::HeightPixel ? R"glsl(
+    highp float squared = dot(v_esFog.xyz, v_esFog.xyz);
+    highp float inverse = inversesqrt(max(squared, 1e-12));
+    highp vec4 fog = esHeightFog(v_esFog.xyz * inverse, squared * inverse, v_esFog.w);
+)glsl" : R"glsl(
+    if (u_esHeightFog < 0.5) return;
+    highp vec3 dir = normalize(perspectiveRayPerViewDepth((gl_FragCoord.xy - u_sceneDistanceFogRect.xy) * u_sceneDistanceFogRect.zw));
+    highp vec4 fog = esHeightFog(dir, u_heightFogAir.z, esHeightFogDensity(dir.y * u_heightFogAir.z, u_heightFogAir.z));
+    fog.a *= u_heightFogTint.w;
+)glsl") << "    ES_FOG_OUT.rgb = mix(ES_FOG_OUT.rgb, fog.rgb * " << covers << ", fog.a);\n}\n#endif\n";
+        }
+    } else if (fogFragment) {
         assembled << R"glsl(
 #ifndef VULKAN
 #undef main
@@ -1731,6 +1801,28 @@ void main() {
         assembled << "    highp float coverage = " << fogOutput << ".a < 0.995 ? " << fogOutput << ".a : 1.0;\n";
         // ES_NO_DISTANCE_FOG: a frame whose post chain has no distance fog (MeshSceneLighting) leaves the fog out of the program.
         assembled << "    " << fogOutput << ".rgb = mix(" << fogOutput << ".rgb, fog * coverage, factor);\n#endif\n}\n#endif\n";
+    }
+    if (fogVertex) {
+        assembled << "\n#ifndef VULKAN\n#undef main\nuniform highp float u_esHeightFog;\nout highp vec4 v_esFog;\n" << kHeightFogGLSL << R"glsl(
+void main() {
+    es_sceneMaterialVertex();
+    v_esFog = vec4(0.0, 0.0, 0.0, 1.0);
+    if (u_esHeightFog < 0.5 || u_sceneDistanceFogRange.w < 0.5) return;
+    // Back from clip space, so whatever placed the vertex: linear in the clip position, right for one behind the eye as well.
+    highp vec3 x = vec3(u_projection[0].x, u_projection[1].x, u_projection[2].x);
+    highp vec3 y = vec3(u_projection[0].y, u_projection[1].y, u_projection[2].y);
+    highp vec3 w = vec3(u_projection[0].w, u_projection[1].w, u_projection[2].w);
+    highp vec3 rayX = cross(y, w);
+    highp vec3 ray = (rayX * gl_Position.x + cross(w, x) * gl_Position.y + cross(x, y) * gl_Position.w) / dot(x, rayX);
+    highp float len = length(ray);
+    highp float density = esHeightFogDensity(ray.y, len);
+)glsl";
+        assembled << (fog == SceneFog::HeightPixel ? "    v_esFog = vec4(ray, density);\n}\n#endif\n" : R"glsl(
+    highp vec4 fog = esHeightFog(ray / max(len, 1e-6), len, density);
+    v_esFog = vec4(fog.rgb * fog.a, 1.0 - fog.a);
+}
+#endif
+)glsl");
     }
     if (stage == ShaderStage::Vertex && namesRecords(stageIt->second)) {
         assembled << instanceRecordGLSLBodies();

@@ -7,12 +7,14 @@
  * @details sqrt(UV area / surface area) over all triangles, so a texture `side` texels across puts `side * density`
  *          texels on a world unit; a view compares that with the pixels a world unit covers to choose a texture size. It is
  *          a mean over the whole mesh. 0 for a mesh without float positions and a float first UV set.
+ *          Beside it, how long the mesh's triangles get, which the same walk of the same bytes answers.
  */
 #pragma once
 
 #include "../core/Types.hpp"
 #include "../renderer/rhi/GfxEnums.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -44,6 +46,30 @@ inline f32 meshUvDensity(const u8* vertexBytes, usize vertexByteCount, u32 verte
         tex += std::abs(static_cast<f64>(su) * tv - static_cast<f64>(sv) * tu) * 0.5;
     }
     return world > 0.0 ? static_cast<f32>(std::sqrt(tex / world)) : 0.0f;
+}
+
+/// The longest edge any triangle has, in the mesh's own units (Mesh::longestEdge).
+inline f32 meshLongestEdge(const u8* vertexBytes, usize vertexByteCount, u32 vertexStride, u32 positionOffset,
+                           const u32* indices, usize indexCount) {
+    if (!vertexBytes || vertexStride == 0) return 0.0f;
+    const usize vertexCount = vertexByteCount / vertexStride;
+    f32 longest = 0.0f;
+    for (usize i = 0; i + 2 < indexCount; i += 3) {
+        f32 p[3][3];
+        bool whole = true;
+        for (usize k = 0; k < 3 && whole; ++k) {
+            whole = indices[i + k] < vertexCount;
+            if (whole) std::memcpy(p[k], vertexBytes + static_cast<usize>(indices[i + k]) * vertexStride + positionOffset, sizeof(p[k]));
+        }
+        if (!whole) continue;
+        for (usize k = 0; k < 3; ++k) {
+            const f32* a = p[k];
+            const f32* b = p[(k + 1) % 3];
+            const f32 x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2];
+            longest = std::max(longest, x * x + y * y + z * z);
+        }
+    }
+    return std::sqrt(longest);
 }
 
 }  // namespace esengine::resource

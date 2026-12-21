@@ -258,13 +258,19 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         // links each once. (Only GLSL's lighting header has these switches.)
         if (!lighting.waterSun) shape |= noWaterSunBit;
         if (!lighting.positionalLights) shape |= directionalOnlyBit;
-        if (!lighting.distanceFog) shape |= noDistanceFogBit;
+        if (lighting.fog == SceneFogDraw::None) shape |= noDistanceFogBit;
         // The full program already handles an empty atlas. Keep using it once compiled,
         // so switching off the last shadow caster never starts a second link.
         if (!lighting.shadowAtlas) {
             const auto bucket = mesh_programs_.find(shaderId);
             if (bucket == mesh_programs_.end() || !bucket->second.contains(shape)) shape |= noAtlasBit;
         }
+    }
+    constexpr u64 heightFogVertexBit = 1ull << 48;
+    constexpr u64 heightFogPixelBit = 1ull << 60;
+    if (!surfaceOnly && resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300) {
+        if (lighting.fog == SceneFogDraw::HeightVertex) shape |= heightFogVertexBit;
+        if (lighting.fog == SceneFogDraw::HeightPixel) shape |= heightFogPixelBit;
     }
     constexpr u64 noDirectLightBit = 1ull << 59;
     constexpr u64 standardBit = 1ull << 47;
@@ -300,6 +306,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (programShape & noWaterSunBit) features.push_back("ES_NO_WATER_SUN");
         if (programShape & directionalOnlyBit) features.push_back("ES_DIRECTIONAL_LIGHTS_ONLY");
         if (programShape & noDistanceFogBit) features.push_back("ES_NO_DISTANCE_FOG");
+        if (programShape & heightFogVertexBit) features.push_back("ES_FOG_HEIGHT_VERTEX");
+        if (programShape & heightFogPixelBit) features.push_back("ES_FOG_HEIGHT_PIXEL");
         if (programShape & mobileBit) features.push_back("ES_LIGHT_MOBILE");
         if (programShape & noDirectLightBit) features.push_back("ES_NO_DIRECT_LIGHT");
         if (programShape & solidBit) features.push_back("ES_SOLID");
@@ -540,10 +548,10 @@ u32 MaterialStore::wrappedMaterialProgram(u32 programId, u32 wrap) const {
     }
     u32 out = programId;
     if (origin.shaderId != 0) {
-        // Output transforms take bits 57–59, above every program shape bit (meshProgram's reach 56): sharing a bit made a
+        // Output transforms take bits 61–63, above every program shape bit (meshProgram's reach 60): sharing a bit made a
         // wrapped variant's key the plain program's, so a directional-only cut-out was drawn without its sample coverage.
         // A transform adds to the original shape, including when the source is an outline.
-        constexpr u32 outputTransformShift = 57;
+        constexpr u32 outputTransformShift = 61;
         const bool sampleMask = (wrap & WRAP_SAMPLE_COVERAGE) != 0;
         const u64 shape = origin.shape | (static_cast<u64>(wrap) << outputTransformShift);
         const u32 twin = sampleMask && (origin.shape & (1ull << 41))

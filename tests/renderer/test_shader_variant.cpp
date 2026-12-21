@@ -1193,6 +1193,44 @@ void main() { gl_FragDepth = 0.5; color = vec4(1.0); }
     CHECK(depth.find("u_esFogDepthWriter") == std::string::npos, "authored depth keeps the post-process path");
 }
 
+static void testSceneHeightFogPrograms() {
+    const auto has = [](const std::string& text, const char* what) { return text.find(what) != std::string::npos; };
+    const auto material = ShaderParser::parse(R"shader(#pragma shader "Height fog material"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma vertex
+layout(location = 0) in vec3 a_position;
+void main() { gl_Position = vec4(a_position, 1.0); }
+#pragma end
+#pragma fragment
+out vec4 color;
+void main() { color = vec4(1.0); }
+#pragma end
+)shader");
+    const auto stages = [&](std::vector<std::string> features) {
+        return std::pair{ShaderParser::assembleStage(material, ShaderStage::Vertex, "", features),
+                         ShaderParser::assembleStage(material, ShaderStage::Fragment, "", features)};
+    };
+    const auto [plainVertex, plain] = stages({});
+    CHECK(!has(plainVertex, "v_esFog") && !has(plain, "u_esHeightFog"), "a program with no height fog of its own carries none of its code");
+
+    const auto [vertex, fragment] = stages({"ES_FOG_HEIGHT_VERTEX"});
+    CHECK(has(vertex, "out highp vec4 v_esFog;") && has(vertex, "esHeightFog(ray / max(len, 1e-6), len, density)")
+          && has(fragment, "ES_FOG_OUT.rgb = ES_FOG_OUT.rgb * v_esFog.a"),
+          "the vertices work the fog out and the pixel lays it on");
+    CHECK(!has(fragment, "perspectiveRayPerViewDepth(uv)) / gl_FragCoord.w") && !has(fragment, "esHeightFogDensity("),
+          "the pixel of that program holds neither the distance fog nor the fog's integral");
+    const auto [pixelVertex, pixel] = stages({"ES_FOG_HEIGHT_PIXEL"});
+    CHECK(has(pixelVertex, "v_esFog = vec4(ray, density);") && has(pixel, "vec4 fog = esHeightFog("),
+          "a coarse mesh keeps its distance and glow at the pixel");
+    CHECK(has(stages({"ES_FOG_HEIGHT_VERTEX", "ES_OPAQUE"}).second, "v_esFog.rgb * 1.0"), "an opaque draw covers its pixel");
+    const auto [depthVertex, depth] = stages({"ES_FOG_HEIGHT_VERTEX", "SHADOW_DEPTH"});
+    CHECK(!has(depthVertex, "v_esFog") && !has(depth, "v_esFog"), "a depth program takes no fog");
+    const auto soft = ShaderParser::wrapFragmentOutput(fragment, ShaderTargetLanguage::GLSL_ES300, false, true);
+    CHECK(soft.find("#undef main") != std::string::npos && soft.find("#undef main") < soft.find("void es_author_fragment()"),
+          "soft clipping wraps the entry the fog leaves");
+}
+
 static void testSampleCoverageWrapper() {
     const std::string source = "#version 300 es\n"
         "out vec4 fragColor;\nvoid main() { fragColor = vec4(0.5); }\n";
@@ -1330,6 +1368,7 @@ int main() {
     testFeaturesRead();
     testSoftClipWrap();
     testSceneDistanceFogOutput();
+    testSceneHeightFogPrograms();
     testSampleCoverageWrapper();
     testBatchSceneDepth();
     testShadowSpinByPixel();

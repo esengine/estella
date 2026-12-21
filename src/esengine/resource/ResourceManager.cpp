@@ -703,6 +703,7 @@ bool ResourceManager::realizeMesh(Mesh& mesh, ConstSpan<u8> vertexBytes, ConstSp
             if (c.location == static_cast<u32>(MeshChannel::Position) && c.type == GfxDataType::Float && c.components >= 3) position = &c;
             if (c.location == static_cast<u32>(MeshChannel::TexCoord0) && c.type == GfxDataType::Float && c.components >= 2) uv = &c;
         }
+        mesh.longestEdge = position ? meshLongestEdge(vertexBytes.data(), vertexBytes.size(), vertexStride, position->offset, indices.data(), indices.size()) : 0.0f;
         mesh.uvDensity = position && uv
             ? meshUvDensity(vertexBytes.data(), vertexBytes.size(), vertexStride, position->offset, uv->offset, indices.data(), indices.size())
             : 0.0f;
@@ -885,6 +886,7 @@ bool ResourceManager::followSource(Mesh& mesh, const Mesh& source) {
     // source would. A chunked skin is not followed (its chunks are runs of the source's own indices).
     mesh.inverseBind = source.isChunked() ? std::vector<glm::mat4>{} : source.inverseBind;
     mesh.uvDensity = source.uvDensity;
+    mesh.longestEdge = source.longestEdge;
     mesh.localMin = source.localMin;
     mesh.localMax = source.localMax;
     mesh.revision = nextRevision();

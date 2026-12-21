@@ -363,7 +363,7 @@ void main() {
     materials.define(1, record);
     const auto programFor = [&](bool distanceFog) {
         MaterialStore::MeshSceneLighting lighting;
-        lighting.distanceFog = distanceFog;
+        lighting.fog = distanceFog ? SceneFogDraw::Distance : SceneFogDraw::None;
         return materials.meshProgram(1, resources, true, false, false, false, false, false, false, false, false,
                                      true, false, lighting);
     };

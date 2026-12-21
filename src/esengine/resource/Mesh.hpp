@@ -138,6 +138,9 @@ public:
      *  float positions and a float first UV set. */
     f32 uvDensity = 0.0f;
 
+    /** The longest edge of its triangles, in its own units: how coarse a thing worked out at the vertices is on it. 0 without float positions. */
+    f32 longestEdge = 0.0f;
+
     glm::vec3 localMin{0.0f, 0.0f, 0.0f};
     glm::vec3 localMax{0.0f, 0.0f, 0.0f};
 

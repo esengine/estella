@@ -286,13 +286,17 @@ struct MaterialRecord {
     mutable u32 switches = 0;
 };
 
+/// The camera fog the scene's own shaders draw this frame (ShaderParser's SceneFog), and for a height fog where a draw works it out.
+enum class SceneFogDraw : u8 { None, Distance, HeightVertex, HeightPixel };
+
 /// What the frame's lighting can ask of a lit mesh program. Each false leaves code out of a GLSL program (a variant of its
 /// own): on a GPU with few registers, a branch no draw takes still holds registers for its values. The default is all of it.
 struct MeshSceneLighting {
     bool shadowAtlas = true;       ///< false: ES_NO_SHADOW_ATLAS, unless the full program is already made.
     bool waterSun = true;          ///< false: ES_NO_WATER_SUN, no underwater sun.
     bool positionalLights = true;  ///< false: ES_DIRECTIONAL_LIGHTS_ONLY, no point or spot light.
-    bool distanceFog = true;       ///< false: ES_NO_DISTANCE_FOG, the post chain folds no distance fog into the scene.
+    /// None: ES_NO_DISTANCE_FOG, the post chain folds no fog into the scene. A height fog's two are a draw's own.
+    SceneFogDraw fog = SceneFogDraw::Distance;
     /// false: ES_NO_DIRECT_LIGHT, no light reaches the draw (LightStore::reachesBox). A draw's own, not the frame's, and only under the
     /// mobile lighting. While that program links, the full one draws the same picture if it is already made.
     bool directLight = true;

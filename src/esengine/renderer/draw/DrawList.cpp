@@ -686,7 +686,30 @@ bool DrawList::anyUsesSurfaceDepth(const MaterialStore& materials) const {
     return false;
 }
 
-bool DrawList::supportsSceneDistanceFog(GfxDevice& device) const {
+/// How a draw takes a height fog in its own shader (u_esHeightFog, read in ShaderParser's fog epilogues), or 0 where its blend has no
+/// fogged form: 1 an opaque surface, 2 a blend that multiplies by alpha itself, 3 premultiplied, 4 light that is added, 5 the sky.
+static f32 heightFogDraw(const DrawCommand& cmd) {
+    if (cmd.layout_id == LayoutId::Sky) return 5.0f;
+    switch (cmd.blend_mode) {
+        case BlendMode::None: return 1.0f;
+        case BlendMode::Normal: return 2.0f;
+        case BlendMode::PremultipliedAlpha: return 3.0f;
+        case BlendMode::Additive:
+        case BlendMode::PmaAdditive: return 4.0f;
+        default: return 0.0f;
+    }
+}
+
+bool DrawList::supportsSceneDistanceFog(GfxDevice& device, bool height) const {
+    if (height) {
+        for (u32 i = 0; i < merged_draw_calls_; ++i) {
+            const DrawCommand& cmd = commands_[i];
+            const ShaderHandle program{cmd.shader_id};
+            if (heightFogDraw(cmd) == 0.0f || cmd.clip_index != 0 || stencilModeOf(cmd.state_flags) != GfxStencilMode::Off
+                || !device.programReady(program) || device.getUniformLocation(program, "u_esHeightFog") < 0) return false;
+        }
+        return merged_draw_calls_ > 0;
+    }
     bool hasDepthWriter = false;
     for (u32 i = 0; i < merged_draw_calls_; ++i) {
         const DrawCommand& cmd = commands_[i];
@@ -884,11 +907,11 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             if (boundPipeline == PipelineHandle::Invalid || boundPipeline != lastHandle) {
                 device.setPipeline(lastHandle);
                 if (scene_distance_fog_ && pipe.colorWrite && !pipe.surfaceOverlay) {
-                    const i32 slot = device.getUniformLocation(pipe.program, "u_esFogDepthWriter");
+                    const i32 slot = device.getUniformLocation(pipe.program, scene_height_fog_ ? "u_esHeightFog" : "u_esFogDepthWriter");
                     if (slot >= 0) {
                         const bool depthWriter = pipe.depthTest && pipe.depthWrite && !pipe.blendEnabled
                             && pipe.stencil != GfxStencilMode::Write;
-                        device.setUniform1f(slot, depthWriter ? 1.0f : 0.0f);
+                        device.setUniform1f(slot, scene_height_fog_ ? heightFogDraw(cmd) : depthWriter ? 1.0f : 0.0f);
                     }
                 }
                 // Draw resources and dynamic state below do not change the program or its sampler uniforms.

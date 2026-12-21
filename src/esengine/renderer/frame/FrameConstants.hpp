@@ -24,10 +24,20 @@ namespace esengine {
 struct SceneDistanceFog {
     // Near distance, far distance and intensity. Zero intensity keeps the
     // scene shader inert in passes that never apply camera fog.
+    // A height fog (w = 1) keeps its start distance, how much of the sun's glow shows, and its opacity here.
     glm::vec4 range{0.0f};
+    // A height fog's is in the pipeline's space, with the strength of its glow in w.
     glm::vec4 color{0.0f};
     // Viewport origin followed by its reciprocal extent.
     glm::vec4 rasterRect{0.0f};
+};
+
+/// The rest of a height fog the scene's own shaders draw (SceneDistanceFog::range.w), at the block's end so a shorter copy of it still fits.
+struct SceneHeightFog {
+    glm::vec4 heightFogSun{0.0f};   ///< xyz toward the sun, w the glow's exponent.
+    glm::vec4 heightFogTint{0.0f};  ///< rgb the glow's colour, w the share of the sky that is fogged.
+    glm::vec4 heightFogAir{0.0f};   ///< x density at the base, y the eye's height above it, z the sky's distance, w the falloff.
+    glm::vec4 heightFogClear{0.0f}; ///< What the scene was cleared to, for the backdrop that fogs its empty pixels (RenderFrame::collectSky).
 };
 
 struct FrameConstants {
@@ -51,6 +61,7 @@ struct FrameConstants {
     glm::vec4 renderOriginLow{0.0f};
     /// The scene eye for view-dependent geometry in a shadow pass. Same convention as camera.
     glm::vec4 sceneCamera{0.0f, 0.0f, 1.0f, 0.0f};
+    SceneHeightFog heightFog;
 };
 
 /**

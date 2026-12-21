@@ -2766,7 +2766,12 @@ layout(location = 0) in vec3 a_position;
 out highp vec3 v_worldPos;
 
 void main() {
+#ifdef ES_SKY_CLEAR
+
+    gl_Position = vec4(a_position.xy, 0.999999, 1.0);
+#else
     gl_Position = u_projection * vec4(a_position, 1.0);
+#endif
     v_worldPos = a_position;
 }
 #pragma end
@@ -2803,7 +2808,9 @@ highp vec3 skyPanorama(in highp vec3 d) {
 #endif
 
 void main() {
-#ifdef ES_SKY_PANORAMA
+#if defined(ES_SKY_CLEAR)
+    fragColor = u_heightFogClear;
+#elif defined(ES_SKY_PANORAMA)
     fragColor = vec4(skyPanorama(envDirection(-viewDirection(v_worldPos))), 1.0);
 #else
 

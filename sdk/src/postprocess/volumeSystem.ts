@@ -415,6 +415,21 @@ export function withReducedDynamicGI(api: PostProcessAPI, effects: ResolvedEffec
 }
 
 /**
+ * The effects with a height fog that marches no light through its air, where the quality level in force leaves that out (`fogSunShafts`),
+ * and that the scene's own shaders draw where they can (`u_sceneFog`, PostProcessPipeline::sceneHeightFog).
+ */
+export function withoutFogSunShafts(api: PostProcessAPI, effects: ResolvedEffects): ResolvedEffects {
+    const fog = effects.get('heightFog');
+    if (!fog || !fog.enabled || api.fogSunShafts) return effects;
+    const uniforms = new Map(fog.uniforms);
+    uniforms.set('u_volumetric', 0);
+    uniforms.set('u_sceneFog', 1);
+    const out: ResolvedEffects = new Map(effects);
+    out.set('heightFog', { ...fog, uniforms });
+    return out;
+}
+
+/**
  * Effects that work on light other than the sun's: ambient occlusion and the bounce, reflection and voxel GI. Contact
  * shadows take the sun's share out of a pixel, judged against the picture as the lit pass left it; after one of these the
  * picture is already scaled (an occluded crease by its ambient occlusion), the sun's light there is more than is left of the
@@ -524,7 +539,7 @@ function applyBlendedEffects(
 ): void {
     // Both views read the wetness owned by their own post-process pipeline.
     applyWetGroundToEffects(api, blended);
-    const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
+    const ordered = withContactShadowsFirst(withoutFogSunShafts(api, withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective))));
     const effects = withVolumeFogAfterSky(withDistanceFogBeforeSky(ordered));
     anchorUnderwaterPlane(effects.get('underwater'), eye);
     if (effects.size === 0) {

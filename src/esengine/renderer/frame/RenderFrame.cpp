@@ -282,6 +282,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
                      sharpened ? -context_.qualityValues().get(QualityValue::CutoutMipSharpen) : 0.0f,
                      screen_ao_lit_ ? static_cast<f32>(screen_ao_layer_ + 1) : 0.0f, 0.0f};
 #endif
+    context_.setSceneHeightFog(scene_height_fog_);
     context_.updateCameraConstants(view_projection_, jitter, scene_raster_, scene_distance_fog_, perspective_clip_planes_);
     // Where THIS camera's pixels sit inside the 2D shadow mask. Per camera because the
     // mask is screen space: two cameras drew into two parts of one target, and a
@@ -337,7 +338,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
         draw_list_.setGBufferPass(post_process_ && post_process_->sceneHasGBuffer());
 #endif
         draw_list_.setLayerAlpha(true);
-        draw_list_.setSceneDistanceFog(scene_distance_fog_.range.z > 0.0f);
+        draw_list_.setSceneDistanceFog(scene_distance_fog_.range.z > 0.0f, scene_distance_fog_.range.w > 0.5f);
         submitColorList(draw_list_, pool_, &frame_capture_, phase, "render.prepass.draws");
         draw_list_.setLayerAlpha(false);
         draw_list_.setSceneDistanceFog(false);
@@ -567,6 +568,9 @@ void RenderFrame::openView(const glm::mat4& view_projection, RenderTargetManager
     // whatever the collect between left there, and one camera covered the other.
     scene_viewport_ = {clear.x, clear.y, clear.w, clear.h};
     scene_distance_fog_ = {};
+    scene_height_fog_ = {};
+    scene_height_fog_.heightFogClear = scene_clear_;
+    fog_backdrop_drawn_ = false;
     scene_clears_depth_ = clear.depth;
 
     // What the scene pass writes. With a chain engaged the capture is already a
@@ -995,18 +999,26 @@ void RenderFrame::end() {
         }
         if (usePostProcess && scene_clears_depth_ && !glass && !screen && !depthFade) {
             SceneDistanceFog fog = post_process_->sceneDistanceFog();
-            if (fog.range.z > 0.0f && draw_list_.supportsSceneDistanceFog(device_)) {
+            SceneHeightFog air;
+            if (fog.range.z <= 0.0f && post_process_->sceneHeightFogPossible()) {
+                std::tie(fog, air) = post_process_->sceneHeightFog(context_.lights().data(), cameraFromViewProjection(view_projection_),
+                                                                   renderOrigin(), linear_color_, fog_backdrop_drawn_);
+            }
+            if (fog.range.z > 0.0f && draw_list_.supportsSceneDistanceFog(device_, fog.range.w > 0.5f)) {
                 const auto width = scene_viewport_.w > 0 ? scene_viewport_.w : width_;
                 const auto height = scene_viewport_.h > 0 ? scene_viewport_.h : height_;
                 if (width > 0 && height > 0) {
                     fog.rasterRect = {static_cast<f32>(scene.viewportX), static_cast<f32>(scene.viewportY),
                                       1.0f / static_cast<f32>(width), 1.0f / static_cast<f32>(height)};
                     scene_distance_fog_ = fog;
+                    air.heightFogClear = scene_clear_;
+                    scene_height_fog_ = air;
                     post_process_->setSceneDistanceFogApplied(true);
                 }
             }
         }
 #endif
+        ES_PROFILE_COUNTER("render.fog.inScene", scene_distance_fog_.range.z > 0.0f ? 1 : 0);
         rg::PassDesc glassPass;
         rg::PassDesc blendedPass, overPass;
         rg::ResourceId grabOpaque = rg::kNoResource;
@@ -1670,18 +1682,22 @@ bool RenderFrame::setQualityValue(const std::string& name, f32 value) {
  * from the eye through it — which viewDirection() already answers.
  */
 void RenderFrame::collectSky(RenderCollectContext& ctx) {
-    if (!draw_sky_) return;
+    // A fog the scene draws itself reaches what nothing was drawn on only through a draw, so an empty background gets one.
+    const bool image = draw_sky_ && (sky_texture_id_ != 0 || environment_texture_id_ != 0);
+    const bool backdrop = !image && fogWantsBackdrop();
+    if (!image && !backdrop) return;
     // The panorama where the environment carries one; the atlas' mip 0 is a
     // reflection's resolution, too coarse to look at, and only the fallback.
     const bool panorama = sky_texture_id_ != 0;
-    if (!panorama && environment_texture_id_ == 0) return;
-    u32& program = sky_programs_[panorama ? 1 : 0];
-    bool& compiled = sky_compiled_[panorama ? 1 : 0];
+    const usize kind = backdrop ? 2 : panorama ? 1 : 0;
+    u32& program = sky_programs_[kind];
+    bool& compiled = sky_compiled_[kind];
     if (!compiled) {
         compiled = true;
         auto parsed = resource::ShaderParser::parse(ShaderEmbeds::SKY);
         const auto target = resource_manager_.preferredShaderTarget();
-        std::vector<std::string> features{"ES_ENV_MAP"};
+        std::vector<std::string> features{"ES_FOG_HEIGHT_SKY"};
+        features.push_back(backdrop ? "ES_SKY_CLEAR" : "ES_ENV_MAP");
         if (panorama) features.push_back("ES_SKY_PANORAMA");
         resource::ShaderHandle handle = resource_manager_.createShaderWithBindings(
             resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Vertex, "",
@@ -1711,7 +1727,7 @@ void RenderFrame::collectSky(RenderCollectContext& ctx) {
     const glm::vec2 ndc[4] = {{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}};
     for (u32 i = 0; i < 4; ++i) {
         const glm::vec4 p = invVP * glm::vec4(ndc[i], 0.5f, 1.0f);
-        corners[i] = glm::vec3(p) / p.w;
+        corners[i] = backdrop ? glm::vec3(ndc[i], 0.0f) : glm::vec3(p) / p.w;
     }
 
     BatchDrawKey key{};
@@ -1727,10 +1743,15 @@ void RenderFrame::collectSky(RenderCollectContext& ctx) {
     key.type = RenderType::Mesh;
     // Neither tested nor written: the sky is behind everything by being first, and
     // depth of its own would fight the geometry that draws over it.
-    key.depthTest = false;
+    // The backdrop is tested, so after a depth prepass it is shaded only where nothing stands.
+    key.depthTest = backdrop;
     key.depthWrite = false;
     appendIndexedDraw(ctx.buffer_pool, ctx.draw_list, ctx.clip_state, corners, 4,
                       BATCH_QUAD_INDICES, 6, key);
+    if (backdrop) {
+        fog_backdrop_drawn_ = true;
+        return;
+    }
 #ifdef ES_ENABLE_POSTPROCESS
     if (post_process_) post_process_->setBackgroundSky(true);
 #endif

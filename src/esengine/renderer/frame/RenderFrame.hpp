@@ -552,7 +552,12 @@ public:
     bool waterSunPossible() const { return water_sun_.target != 0 || !material_bakes_.empty(); }
     /// Whether the scene pass can fold the post chain's distance fog into the lit programs this frame (it decides at the
     /// end of the frame, after the programs were chosen, from the same post chain).
-    bool distanceFogPossible() const;
+    /// What a colour program of this frame draws of the camera's fog itself; HeightVertex stands for either way of a height fog.
+    SceneFogDraw sceneFogDraw() const;
+    /// That height fog's density at its base height (times its most opacity), its falloff, and that height in the world.
+    glm::dvec3 sceneHeightFogAir() const;
+    /// Whether one of that @p air worked out at the vertices is right on a mesh whose longest edge is @p edge, its lowest point at @p lowY.
+    static bool heightFogAtVertices(const glm::dvec3& air, f32 edge, f32 lowY);
 
     struct CasterCacheStats {
         u32 shadowHeldBuilds = 0;
@@ -1669,6 +1674,9 @@ private:
     glm::vec2 scene_jitter_{0.0f};
     glm::vec4 scene_raster_{0.0f};
     SceneDistanceFog scene_distance_fog_;
+    SceneHeightFog scene_height_fog_;
+    bool fog_backdrop_drawn_ = false;  ///< collectSky gave the empty background a draw for the fog to reach.
+    bool fogWantsBackdrop() const;
     glm::vec4 perspective_clip_planes_{0.0f};
     bool scene_clears_depth_ = false;
     u32 scene_open_depth_tested_draws_ = 0;
@@ -1782,8 +1790,8 @@ private:
     /// The far-plane quad's program, compiled on first use.
     u32 sky_texture_id_ = 0;
     /// The atlas variant, then the panorama one; each compiled when first drawn.
-    u32 sky_programs_[2] = {};
-    bool sky_compiled_[2] = {};
+    u32 sky_programs_[3] = {};
+    bool sky_compiled_[3] = {};
     /// Emits the background quad when an environment asked to be seen behind the scene.
     void collectSky(RenderCollectContext& ctx);
 

@@ -446,6 +446,11 @@ export class PostProcessAPI {
         return this.qualityFilter_?.dynamicGIReduced ?? false;
     }
 
+    /** Whether the quality level in force lets a height fog march the sun's light (`fogSunShafts`). */
+    get fogSunShafts(): boolean {
+        return this.qualityFilter_?.fogSunShafts ?? true;
+    }
+
     get levelValues(): Readonly<QualitySettingValues> {
         return this.qualityFilter_ ?? HIGHEST_LEVEL;
     }

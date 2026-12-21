@@ -276,6 +276,7 @@ void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat
     FrameConstants frame{upload, cameraFromViewProjection(engine), inverseForFrame(upload), {},
                          raster, distanceFog, perspectiveClipPlanes};
     frame.sceneCamera = frame.camera;
+    frame.heightFog = scene_height_fog_;
     setFrameRenderOrigin(frame);
     frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
     // Once a float step can consume the near distance, the translated Z row

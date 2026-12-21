@@ -31,7 +31,10 @@ function dial(parent) {
         [1.79,.055,.018,pearl],[1.93,.09,.019,slate],[2.04,.033,.02,pearl],
     ]) {
         const a = s*x, b = s*(x+w);
-        m.inlay([[a,-8.54],[b,-8.54],[b,13.16],[a,13.16]],y,c);
+        for (let i=0; i<4; i++) {
+            const from = -8.54+5.425*i, to = from+5.425;
+            m.inlay([[a,from],[b,from],[b,to],[a,to]],y,c);
+        }
     }
     part('wind-rose',m,{stone:true,shadows:false})('Wind rose',parent,[0,0,center]);
 }
@@ -82,7 +85,13 @@ export function pavement() {
     // the four down the nave begin.
     const choir = new Mesh(), nave = new Mesh();
     const joint = 10.5*.925-2.43;
-    for (const [m,a,b] of [[choir,-3,joint],[nave,joint,27]]) m.box(0,-.152,(a+b)/2,30,.262,b-a,rgb(0x443c3b));
+    // The bed under the joints, in slabs no longer than the walls' own: what is worked out at a vertex needs one now and then.
+    for (const [m,a,b,rows] of [[choir,-3,joint,2],[nave,joint,27,3]]) {
+        for (let i=0; i<5; i++) for (let j=0; j<rows; j++) {
+            const deep = (b-a)/rows;
+            m.box(6*i-12,-.152,a+(j+.5)*deep,6,.262,deep,rgb(0x443c3b));
+        }
+    }
     for (let row=0; row<32; row++) {
         const m = row<11 ? choir : nave;
         const z = row*.925-2.43;
