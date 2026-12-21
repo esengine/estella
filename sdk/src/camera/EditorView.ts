@@ -11,6 +11,14 @@ import { defineResource } from '../ecs/resource';
 import { invertViewOrbit } from '../math/mat4';
 import type { Entity, Vec3 } from '../types';
 
+/** What the editor's own view shows where nothing is drawn. Straight RGB, 0..1. */
+export interface EditorViewBackdrop {
+  /** The ground the scene is laid on, as authored (sRGB). */
+  color: [number, number, number];
+  /** What it lifts toward at the horizon of a perspective view, in the frame's own colour space as the grid's colours are. */
+  horizon: [number, number, number];
+}
+
 export interface EditorViewData {
   /** When true, the framebuffer + screen<->world use this view, not scene cameras. */
   active: boolean;
@@ -64,6 +72,11 @@ export interface EditorViewData {
    * that, and a HUD there is a board floating in the sky. Absent is shown.
    */
   screenUi?: boolean;
+  /**
+   * Drawn in place of an empty canvas's black, so an empty scene is not a void. A Canvas with a background colour of its
+   * own keeps it, and a sky covers it. Absent clears to the canvas's colour, as a game camera does.
+   */
+  backdrop?: EditorViewBackdrop;
 }
 
 export const DEFAULT_EDITOR_VIEW: EditorViewData = {
@@ -71,6 +84,14 @@ export const DEFAULT_EDITOR_VIEW: EditorViewData = {
   // Off by default so existing projects open on the same view.
   perspective: false, fov: 60, distance: 1000, yaw: 0, pitch: 0,
 };
+
+type ClearColor = { x: number; y: number; z: number; w: number };
+
+/** The view's backdrop when it is what shows behind the scene: null when there is none, or the canvas has a colour of its own. @internal */
+export function editorViewShownBackdrop(view: EditorViewData, canvas: ClearColor | undefined): EditorViewBackdrop | null {
+  if (!view.active || !view.backdrop) return null;
+  return canvas && (canvas.x > 0 || canvas.y > 0 || canvas.z > 0) ? null : view.backdrop;
+}
 
 /**
  * Half-height in world units of what the view sees on the z = 0 plane: `orthoSize` when orthographic, the

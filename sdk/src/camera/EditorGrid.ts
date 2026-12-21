@@ -24,6 +24,8 @@ export interface EditorGridData {
   /** One color per world axis, indexed the way a WorldAxis is: x, y, z. Which two
    *  get drawn is the work plane's answer, not this resource's. */
   axisColors: [GridColor, GridColor, GridColor];
+  /** The backdrop's horizon colour for this frame, null when no backdrop shows. Written by the camera pass. @internal */
+  horizon?: [number, number, number] | null;
 }
 
 export const DEFAULT_EDITOR_GRID: EditorGridData = {

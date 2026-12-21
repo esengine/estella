@@ -37,7 +37,7 @@ import { uiLayoutRect, EDITOR_VIEW_ENTITY, type CanvasScale } from './uiLayoutRe
 import { EditorViewLighting, DEFAULT_EDITOR_VIEW_LIGHTING, pushEditorViewLighting } from './EditorViewLighting';
 import { EditorViewShading, DEFAULT_EDITOR_VIEW_SHADING, pushEditorViewShading, pushEditorViewWeights, pushEditorViewSelection } from './EditorViewShading';
 import type { ViewShading } from '../render/renderer';
-import { EditorView, DEFAULT_EDITOR_VIEW, editorViewStandoff, editorViewEye, editorViewClipFar, editorViewClipNear, type EditorViewData } from './EditorView';
+import { EditorView, DEFAULT_EDITOR_VIEW, editorViewStandoff, editorViewEye, editorViewClipFar, editorViewClipNear, editorViewShownBackdrop, type EditorViewData } from './EditorView';
 import { ScreenScaling, SCREEN_FIT_OFF } from './ScreenScaling';
 import { RenderResolution } from './presentPlan';
 import { cameraFarPlane, cameraViewportPixels, isFullFrame, orthographicFrame } from './cameraAspect';
@@ -47,6 +47,7 @@ import { Input } from '../input/input';
 import { pendingScenePreparation, pendingShaders } from '../render/shaderWarmup';
 import { renderTargetSize } from '../render/renderTexture';
 import { cameraClearColor } from './cameraClear';
+import { EditorGrid } from './EditorGrid';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { Renderer, hasQueuedMaterialBakes } from '../render/renderer';
 import type { RenderPipeline, Viewport } from '../render/renderPipeline';
@@ -1013,6 +1014,19 @@ function publishScreenOverlay(
     overlay.active = true;
 }
 
+type ClearColor = { x: number; y: number; z: number; w: number };
+
+/** The colour a camera of this frame clears to; the editor's own eye has a backdrop in place of an empty canvas's black. */
+function frameClearColor(app: App, camera: Entity, canvas: ClearColor | undefined): ClearColor | undefined {
+    if ((camera as number) === EDITOR_VIEW_ENTITY && app.hasResource(EditorView)) {
+        const shown = editorViewShownBackdrop(app.getResource(EditorView), canvas);
+        // The grid's pass draws the horizon over this clear, and only over this clear.
+        if (app.hasResource(EditorGrid)) app.getResource(EditorGrid).horizon = shown?.horizon ?? null;
+        if (shown) return { x: shown.color[0], y: shown.color[1], z: shown.color[2], w: 1 };
+    }
+    return cameraClearColor(camera, canvas);
+}
+
 /**
  * Draws `rig` through each eye of a headset: the rig camera's position and heading, then the eye's own pose and the headset's
  * projection, into the eye's rectangle of the session's framebuffer. The rig's clip planes are handed to the session for the
@@ -1287,7 +1301,7 @@ export function cameraPlugin(
                                     clearFlags: cam.clearFlags,
                                     elapsed,
                                     cameraEntity: cam.entity,
-                                    clearColor: cameraClearColor(cam.entity as Entity, clearColor),
+                                    clearColor: frameClearColor(app, cam.entity as Entity, clearColor),
                                     cullingMask: cam.cullingMask,
                                     renderTarget: target,
                                     // Matching render size to world height keeps worldPerPixel at 1.
@@ -1428,7 +1442,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
                 colorOnlyTarget: colorOnlyTarget && passTarget === target,
                 renderOrigin: cam.renderOrigin, parallaxCenter: parallaxCenterFor(anchor, cam.renderOrigin),
                 viewportPixels: framebufferViewport(cam, height), clearFlags: cam.clearFlags, elapsed, cameraEntity: cam.entity,
-                clearColor: cameraClearColor(cam.entity as Entity, clearColor), cullingMask: cam.cullingMask,
+                clearColor: frameClearColor(app, cam.entity as Entity, clearColor), cullingMask: cam.cullingMask,
                 worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget,
                 pixelArt: cam.pixelPerfect });
             drewCamera = true;

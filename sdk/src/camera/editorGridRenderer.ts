@@ -5,12 +5,12 @@
  * @brief   Infinite editor grid drawn on the view's grid plane, before the scene.
  *
  * The ray comes from the view basis (four vec4 params), so one shader path serves both projections; fading uses
- * `fwidth`. Call `installEditorGrid(app)` once and toggle the `EditorGrid` resource.
+ * `fwidth`. The same pass lifts the view's backdrop toward its horizon. Call `installEditorGrid(app)` once and toggle the `EditorGrid` resource.
  */
 import type { App } from '../app/app';
 import { Draw } from '../render/draw';
 import { Geometry, type GeometryHandle } from '../render/geometry';
-import { Material, type MaterialHandle } from '../render/material';
+import { Material, shaderDeclaresUniform, type MaterialHandle } from '../render/material';
 import { BlendMode } from '../render/blend';
 import { registerPreSceneDrawCallback } from '../render/customDraw';
 import {
@@ -18,6 +18,9 @@ import {
   editorViewStandoff, editorViewGridPlane, worldAxisVector,
 } from './EditorView';
 import { EditorGrid, DEFAULT_EDITOR_GRID } from './EditorGrid';
+import { EDITOR_VIEW_ENTITY } from './uiLayoutRect';
+import { PostProcess } from '../postprocess/PostProcessAPI';
+import type { Entity } from '../types';
 
 /** The grid's dual-language material shader (exported for the twins structure guard). */
 export const GRID_ESSHADER = `#pragma shader "EditorGrid"
@@ -30,6 +33,7 @@ export const GRID_ESSHADER = `#pragma shader "EditorGrid"
 #pragma param u_rayUp vec4 default(0,1,0,0)
 #pragma param u_rayForward vec4 default(0,0,-1,0)
 #pragma param u_gridParams vec4 default(32,10,0,0)
+#pragma param u_horizon vec4 default(0,0,0,0)
 #pragma param u_minorColor color default(1,1,1,0.05)
 #pragma param u_majorColor color default(1,1,1,0.1)
 #pragma param u_axisUColor color default(0.812,0.357,0.325,0.55)
@@ -67,6 +71,13 @@ float axisCov(float coord, float wpp) {
     return 1.0 - smoothstep(0.5, 1.5, abs(coord) / max(wpp, 1e-8));
 }
 
+// How much of the horizon's colour shows along a ray: most at eye level, gone overhead, and less of it below, so the
+// ground and the sky meet at a line.
+float horizonCov(vec3 dir) {
+    float e = normalize(dir).y;
+    return e >= 0.0 ? 1.0 - smoothstep(0.0, 0.5, e) : 0.45 * (1.0 - smoothstep(0.0, 0.35, -e));
+}
+
 vec4 over(vec4 top, vec4 bot) {
     float a = top.a + bot.a * (1.0 - top.a);
     if (a <= 0.0) return vec4(0.0);
@@ -101,7 +112,7 @@ void main() {
     float axisUC = axisCov(p.y, wpp.y) * fade(wpp.y, major) * inFront;
     float axisVC = axisCov(p.x, wpp.x) * fade(wpp.x, major) * inFront;
 
-    vec4 c = vec4(0.0);
+    vec4 c = vec4(u_horizon.rgb, u_horizon.a * horizonCov(rd));
     c = over(vec4(u_minorColor.rgb, u_minorColor.a * minorC), c);
     c = over(vec4(u_majorColor.rgb, u_majorColor.a * majorC), c);
     c = over(vec4(u_axisUColor.rgb, u_axisUColor.a * axisUC), c);
@@ -151,6 +162,11 @@ fn axisCov(coord : f32, wpp : f32) -> f32 {
     return 1.0 - smoothstep(0.5, 1.5, abs(coord) / max(wpp, 1e-8));
 }
 
+fn horizonCov(dir : vec3f) -> f32 {
+    let e = normalize(dir).y;
+    return select(0.45 * (1.0 - smoothstep(0.0, 0.35, -e)), 1.0 - smoothstep(0.0, 0.5, e), e >= 0.0);
+}
+
 fn over(top : vec4f, bot : vec4f) -> vec4f {
     let a = top.a + bot.a * (1.0 - top.a);
     if (a <= 0.0) { return vec4f(0.0, 0.0, 0.0, 0.0); }
@@ -182,7 +198,7 @@ fn over(top : vec4f, bot : vec4f) -> vec4f {
     let axisUC = axisCov(p.y, wpp.y) * fade(wpp.y, major) * inFront;
     let axisVC = axisCov(p.x, wpp.x) * fade(wpp.x, major) * inFront;
 
-    var c = vec4f(0.0, 0.0, 0.0, 0.0);
+    var c = vec4f(mc.u_horizon.rgb, mc.u_horizon.a * horizonCov(rd));
     c = over(vec4f(mc.u_minorColor.rgb, mc.u_minorColor.a * minorC), c);
     c = over(vec4f(mc.u_majorColor.rgb, mc.u_majorColor.a * majorC), c);
     c = over(vec4f(mc.u_axisUColor.rgb, mc.u_axisUColor.a * axisUC), c);
@@ -216,6 +232,13 @@ function ensureResources(): boolean {
   return true;
 }
 
+/** Whether the view's effects lay a sky under the scene: that sky reads the scene's alpha as its coverage, which nothing may paint. */
+function skyCovers(app: App): boolean {
+  const stack = app.hasResource(PostProcess) ? app.getResource(PostProcess).getStack(EDITOR_VIEW_ENTITY as Entity) : null;
+  return !!stack && !stack.isDestroyed
+    && stack.passes.some((pass) => pass.enabled && shaderDeclaresUniform(pass.shader, 'u_sceneCoverage'));
+}
+
 /**
  * Register the editor grid renderer on this App. Idempotent per App: inserts the
  * default `EditorGrid` resource if absent and registers the pre-scene draw pass.
@@ -229,7 +252,10 @@ export function installEditorGrid(app: App): void {
     if (height <= 0 || !app.hasResource(EditorGrid) || !app.hasResource(EditorView)) return;
     const grid = app.getResource(EditorGrid);
     const view = app.getResource(EditorView);
-    if (!grid.enabled || !view.active || grid.spacing <= 0) return;
+    if (!view.active) return;
+    const lines = grid.enabled && grid.spacing > 0;
+    const horizon = view.perspective && grid.horizon && !skyCovers(app) ? grid.horizon : null;
+    if (!lines && !horizon) return;
     if (!ensureResources()) return;
 
     const plane = editorViewGridPlane(view);
@@ -251,16 +277,18 @@ export function installEditorGrid(app: App): void {
     setParam('u_rayUp', basis.up.x * halfH, basis.up.y * halfH, basis.up.z * halfH, 0);
     setParam('u_rayForward', basis.forward.x * reach, basis.forward.y * reach,
              basis.forward.z * reach, perspective);
-    setParam('u_gridParams', grid.spacing, grid.majorEvery, 0, 0);
+    setParam('u_gridParams', lines ? grid.spacing : 1, grid.majorEvery, 0, 0);
+    setParam('u_horizon', horizon?.[0] ?? 0, horizon?.[1] ?? 0, horizon?.[2] ?? 0, horizon ? 1 : 0);
 
     const minor = grid.color;
     const major = grid.majorColor;
     const axisU = grid.axisColors[plane.u];
     const axisV = grid.axisColors[plane.v];
-    setParam('u_minorColor', minor[0], minor[1], minor[2], minor[3]);
-    setParam('u_majorColor', major[0], major[1], major[2], major[3]);
-    setParam('u_axisUColor', axisU[0], axisU[1], axisU[2], axisU[3]);
-    setParam('u_axisVColor', axisV[0], axisV[1], axisV[2], axisV[3]);
+    const shown = lines ? 1 : 0;
+    setParam('u_minorColor', minor[0], minor[1], minor[2], minor[3] * shown);
+    setParam('u_majorColor', major[0], major[1], major[2], major[3] * shown);
+    setParam('u_axisUColor', axisU[0], axisU[1], axisU[2], axisU[3] * shown);
+    setParam('u_axisVColor', axisV[0], axisV[1], axisV[2], axisV[3] * shown);
 
     Draw.drawMeshWithMaterial(quad_, material_);
   }, { world: app.world });

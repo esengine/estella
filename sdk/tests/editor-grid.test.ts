@@ -12,7 +12,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { World } from '../src/ecs/world';
 import { EditorGrid, DEFAULT_EDITOR_GRID } from '../src/camera/EditorGrid';
-import { EditorView } from '../src/camera/EditorView';
+import { DEFAULT_EDITOR_VIEW, EditorView, editorViewShownBackdrop } from '../src/camera/EditorView';
 import { installEditorGrid } from '../src/camera/editorGridRenderer';
 import {
   registerPreSceneDrawCallback,
@@ -84,5 +84,22 @@ describe('installEditorGrid', () => {
     installEditorGrid(app as never); // inserts EditorGrid disabled by default
     const cb = [...getPreSceneDrawCallbacks().values()].find(entry => entry.world === app.world)!.fn;
     expect(() => cb({ width: 800, height: 600, elapsed: 0 })).not.toThrow();
+  });
+});
+
+describe('the editor view backdrop', () => {
+  const backdrop = { color: [0.1, 0.1, 0.1] as [number, number, number], horizon: [0.2, 0.2, 0.2] as [number, number, number] };
+  const black = { x: 0, y: 0, z: 0, w: 1 };
+
+  it('stands in for an empty canvas, and gives way to one with a colour', () => {
+    const view = { ...DEFAULT_EDITOR_VIEW, active: true, backdrop };
+    expect(editorViewShownBackdrop(view, undefined)).toBe(backdrop);
+    expect(editorViewShownBackdrop(view, black)).toBe(backdrop);
+    expect(editorViewShownBackdrop(view, { x: 0.22, y: 0.22, z: 0.26, w: 1 })).toBeNull();
+  });
+
+  it('is nothing unless a host asks for it and the editor is looking', () => {
+    expect(editorViewShownBackdrop({ ...DEFAULT_EDITOR_VIEW, active: true }, undefined)).toBeNull();
+    expect(editorViewShownBackdrop({ ...DEFAULT_EDITOR_VIEW, active: false, backdrop }, undefined)).toBeNull();
   });
 });
