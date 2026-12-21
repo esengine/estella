@@ -106,6 +106,8 @@ struct PassDesc {
     bool keep = false;
     /// Its target's depth is only for testing while it draws, and nothing reads it afterwards (see RenderPassDesc::discardDepth).
     bool discardDepth = false;
+    /// Draws a picture over its target without its depth or stencil (see RenderPassDesc::colorOnly).
+    bool colorOnly = false;
     bool clear = false;
     /// Clears the depth attachment with the colour, for a target that has one.
     /// A geometry pass writes depth, so the frame before it is not what it

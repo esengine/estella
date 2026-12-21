@@ -244,6 +244,8 @@ void WebGPUDevice::releaseDeviceObjects() {
     if (frame_texture_) { wgpuTextureRelease(frame_texture_); frame_texture_ = nullptr; }
     capture_id_ = 0;
     capture_copied_ = false;
+    deferred_clear_.reset();
+    surface_depth_kept_ = false;
     pass_is_surface_ = false;
     pass_timed_ = false;
     span_open_ = false;
@@ -757,9 +759,10 @@ bool WebGPUDevice::acquireFrameView() {
 
 void WebGPUDevice::presentSurfaceProxy() {
     if (!surface_proxy_drawn_) return;
+    if (pass_) endRenderPass();
+    flushDeferredClear();
     surface_proxy_drawn_ = false;
     if (!device_ || !surface_proxy_view_ || !isDeviceUsable() || !acquireFrameView()) return;
-    if (pass_) endRenderPass();
     WGPURenderPipeline pipeline = ensureFlipPipeline(surface_format_, /*flip=*/true);
     if (!pipeline) return;
     WGPUBindGroupEntry entry{};
@@ -1911,6 +1914,7 @@ void WebGPUDevice::buildMipChain(const TextureRec& rec) {
     WGPURenderPipeline pipeline = ensureMipPipeline(rec.format);
     if (!pipeline) return;
 
+    flushDeferredClear();
     // Its own encoder, submitted at once: an upload can land in the middle of a
     // frame, and the frame's encoder may have a pass open.
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
@@ -2158,6 +2162,7 @@ void WebGPUDevice::drawInternalClear(bool color, bool depth, bool stencil,
         wgpuRenderPassEncoderSetStencilReference(pass_, static_cast<u32>(stencilValue));
     }
     wgpuRenderPassEncoderDraw(pass_, 3, 1, 0, 0);
+    pass_drawn_ = true;
     if (region) setScissorTest(false);
     if (stencil) {
         wgpuRenderPassEncoderSetStencilReference(pass_, static_cast<u32>(stencil_ref_));
@@ -2283,6 +2288,7 @@ bool WebGPUDevice::copyColorSamples(FramebufferHandle source, FramebufferHandle 
         wgpuRenderPassEncoderSetPipeline(pass_, pipeline);
         wgpuRenderPassEncoderSetBindGroup(pass_, 0, group, 0, nullptr);
         wgpuRenderPassEncoderDraw(pass_, 3, 1, 0, 0);
+        pass_drawn_ = true;
         endRenderPass();
     }
     wgpuBindGroupRelease(group);
@@ -2308,6 +2314,7 @@ bool WebGPUDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle 
     const auto to = textures_.find(static_cast<u32>(dst));
     if (to == textures_.end() || to->second.samples > 1 || to->second.array || to->second.volume) return false;
     if (pass_) endRenderPass();
+    flushDeferredClear();
 
     WGPUTexture from = nullptr;
     WGPUTextureFormat fromFormat = WGPUTextureFormat_Undefined;
@@ -2755,6 +2762,7 @@ void WebGPUDevice::drawArrays(u32 firstVertex, u32 vertexCount) {
     if (!isDeviceUsable() || !pass_) return;
     flushBindGroup();
     countDraw(!pass_pipeline_ || pass_depth_tested_);
+    pass_drawn_ = true;
     wgpuRenderPassEncoderDraw(pass_, vertexCount, 1, firstVertex, 0);
 }
 
@@ -2772,6 +2780,7 @@ void WebGPUDevice::drawElementsInstanced(u32 indexCount, GfxDataType indexType, 
     flushBindGroup();
     const u32 indexSize = (indexType == GfxDataType::UnsignedShort) ? 2 : 4;
     countDraw(!pass_pipeline_ || pass_depth_tested_);
+    pass_drawn_ = true;
     wgpuRenderPassEncoderDrawIndexed(pass_, indexCount, instanceCount,
                                      indexByteOffset / indexSize, 0, 0);
 }
@@ -2797,6 +2806,12 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
     if (!isDeviceUsable()) return;
     if (!device_) return;
     if (pass_) endRenderPass();  // defensive: a dangling pass would deadlock the queue
+    // Another target's pass may read the one that is still to be cleared.
+    // A pass without the depth leaves its clear undone (the surface's needs none: see surface_depth_kept_).
+    if (deferred_clear_ && (firstColorOnly || deferred_clear_->target != desc.target
+                            || (desc.colorOnly && desc.target != FramebufferHandle::Default && (deferred_clear_->clearDepth || deferred_clear_->clearStencil)))) {
+        flushDeferredClear();
+    }
 
     WGPUTextureView targetView = nullptr;
     WGPUTextureView resolveView = nullptr;
@@ -2877,7 +2892,7 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
                 }
             }
         }
-        if (!firstColorOnly && depthStencil != 0) {
+        if (!firstColorOnly && !desc.colorOnly && depthStencil != 0) {
             auto dsIt = textures_.find(depthStencil);
             if (dsIt != textures_.end()) {
                 dsView = dsIt->second.view;
@@ -2921,8 +2936,10 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
         } else {
             targetView = surface_proxy_view_;
         }
-        dsView = surface_depth_view_;
-        pass_ds_format_ = WGPUTextureFormat_Depth24PlusStencil8;
+        if (!desc.colorOnly) {
+            dsView = surface_depth_view_;
+            pass_ds_format_ = WGPUTextureFormat_Depth24PlusStencil8;
+        }
     }
 
     encoder_ = wgpuDeviceCreateCommandEncoder(device_, nullptr);
@@ -2932,15 +2949,26 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
     pass_time_slot_ = takePassTimeSlot();
     pass_timed_ = pass_time_slot_ == kNoPassSlot && spanTakesPass();
 
-    const bool scoped = desc.clearW != 0;
+    // A region's clears are drawn below; what is left to the load-op is the whole target's, this pass's or one before it that drew nothing.
+    const bool scoped = clearsRegion(desc, pass_width_, pass_height_);
+    RenderPassDesc whole = desc;
+    whole.clearW = whole.clearH = 0;
+    if (scoped) whole.clearColor = whole.clearDepth = whole.clearStencil = false;
+    if (deferred_clear_) {
+        whole = withClearsOf(*deferred_clear_, whole);
+        deferred_clear_.reset();
+    }
+    pass_clears_ = whole;
+    pass_first_color_only_ = firstColorOnly;
+    pass_drawn_ = false;
     WGPURenderPassColorAttachment color{};
     color.view = targetView;
     color.resolveTarget = resolveView;
     color.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-    color.loadOp = toWGPULoadOp(desc.clearColor, scoped);
+    color.loadOp = toWGPULoadOp(whole.clearColor, false);
     // Resolved into its single-sample twin by the pass itself; when nothing continues on this target the samples need not be kept.
     color.storeOp = (desc.discardMultisampled && resolveView) ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
-    color.clearValue = toWGPUClearColor(desc);
+    color.clearValue = toWGPUClearColor(whole);
 
     // The surface record clears to zero — "nothing wrote here" — whatever the background is.
     WGPURenderPassColorAttachment colors[3]{};
@@ -2949,7 +2977,7 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
         colors[1].view = gbufferView;
         colors[1].resolveTarget = gbufferResolveView;
         colors[1].depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-        colors[1].loadOp = toWGPULoadOp(desc.clearColor, scoped);
+        colors[1].loadOp = toWGPULoadOp(whole.clearColor, false);
         colors[1].storeOp = (desc.discardMultisampled && gbufferResolveView) ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
         colors[1].clearValue = {0.0, 0.0, 0.0, 0.0};
     }
@@ -2957,7 +2985,7 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
         colors[2].view = albedoView;
         colors[2].resolveTarget = albedoResolveView;
         colors[2].depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-        colors[2].loadOp = toWGPULoadOp(desc.clearColor, scoped);
+        colors[2].loadOp = toWGPULoadOp(whole.clearColor, false);
         colors[2].storeOp = (desc.discardMultisampled && albedoResolveView) ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
         colors[2].clearValue = {0.0, 0.0, 0.0, 0.0};
     }
@@ -2969,14 +2997,18 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
     WGPURenderPassDepthStencilAttachment ds{};
     if (dsView) {
         ds.view = dsView;
-        ds.depthLoadOp = toWGPULoadOp(desc.clearDepth, scoped);
+        ds.depthLoadOp = toWGPULoadOp(whole.clearDepth, false);
         // Kept unless the pass said it is only for testing, and unless a multisampled one is resolved by hand after the pass.
         ds.depthStoreOp = (desc.discardDepth && pass_depth_msaa_ == 0) ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
         ds.depthClearValue = 1.0f;  // GL's default clear depth; no RHI override exists
         if (hasStencilPlanes(pass_ds_format_)) {
-            ds.stencilLoadOp = toWGPULoadOp(desc.clearStencil, scoped);
+            ds.stencilLoadOp = toWGPULoadOp(whole.clearStencil, false);
             ds.stencilStoreOp = WGPUStoreOp_Store;
-            ds.stencilClearValue = static_cast<u32>(desc.clearStencilValue);
+            ds.stencilClearValue = static_cast<u32>(whole.clearStencilValue);
+        }
+        if (pass_is_surface_ && !surface_depth_kept_) {
+            ds.depthLoadOp = WGPULoadOp_Clear;
+            if (ds.stencilLoadOp != WGPULoadOp_Undefined) ds.stencilLoadOp = WGPULoadOp_Clear;
         }
         rp.depthStencilAttachment = &ds;
     }
@@ -3011,6 +3043,26 @@ void WebGPUDevice::endRenderPass() {
     wgpuRenderPassEncoderRelease(pass_);
     pass_ = nullptr;
     pass_pipeline_ = nullptr;
+
+    // Nothing was drawn: the pass is let go unsubmitted and its clears wait for the next one here. One with samples to resolve and nothing
+    // cleared still has them to resolve, one that is timed has to be there to be timed, and a capture reads the surface as it is left.
+    const bool clears = pass_clears_.clearColor || pass_clears_.clearDepth || pass_clears_.clearStencil;
+    if (!pass_drawn_ && !pass_first_color_only_ && pass_time_slot_ == kNoPassSlot && !(capture_id_ && pass_is_surface_) &&
+        (clears || pass_samples_ == 1)) {
+        if (clears) deferred_clear_ = pass_clears_;
+        pass_depth_msaa_ = pass_depth_resolve_ = 0;
+        pass_timed_ = pass_is_surface_ = false;
+        wgpuCommandEncoderRelease(encoder_);
+        encoder_ = nullptr;
+        ++passes_folded_;
+        if (span_closing_) {
+            span_closing_ = false;
+            finishSpan();
+        }
+        return;
+    }
+    ++passes_submitted_;
+    if (pass_is_surface_ && pass_ds_format_ != WGPUTextureFormat_Undefined) surface_depth_kept_ = true;
 
     // Depth, on the same encoder and after the pass that wrote it: colour was
     // resolved by the pass itself, and this is the half WebGPU leaves to us.
@@ -3051,6 +3103,19 @@ void WebGPUDevice::endRenderPass() {
     }
 }
 
+void WebGPUDevice::flushDeferredClear() {
+    if (!deferred_clear_) return;
+    const RenderPassDesc clear = *deferred_clear_;
+    deferred_clear_.reset();
+    if (clear.target != FramebufferHandle::Default) {
+        const FramebufferDesc* fb = framebufferDesc(clear.target);
+        if (!fb || !textures_.contains(static_cast<u32>(fb->color0))) return;   // deleted since
+    }
+    beginRenderPassImpl(clear, /*firstColorOnly=*/false);
+    pass_drawn_ = true;
+    endRenderPass();
+}
+
 /** Give the swapchain texture back: the frame is over (see GfxDevice::endFrame).
  *  A frame may have opened several passes on it, so no single pass may do this. */
 bool WebGPUDevice::framePending() {
@@ -3064,12 +3129,16 @@ void WebGPUDevice::endFrame() {
     ES_PROFILE_COUNTER("webgpu.bindGroupCacheHits", bind_group_cache_hits_);
     ES_PROFILE_COUNTER("webgpu.bindGroupCreates", bind_group_creates_);
     bind_group_cache_hits_ = bind_group_creates_ = 0;
+    ES_PROFILE_COUNTER("webgpu.passes", passes_submitted_);
+    ES_PROFILE_COUNTER("webgpu.passesFolded", passes_folded_);
+    passes_submitted_ = passes_folded_ = 0;
     ES_PROFILE_COUNTER("webgpu.uniformGroupSets", uniform_group_sets_);
     ES_PROFILE_COUNTER("webgpu.textureGroupSets", texture_group_sets_);
     uniform_group_sets_ = texture_group_sets_ = 0;
     drainCompletions();
     ++bind_group_frame_;
     presentSurfaceProxy();
+    surface_depth_kept_ = false;
     // Told when the queue has finished everything submitted so far: this frame and all before it.
     if (queue_) {
         const u64 frame = ++frames_ended_;
@@ -3240,6 +3309,7 @@ void WebGPUDevice::mapReadback(u32 id) {
 
 void WebGPUDevice::submitReadbackCopy(u32 id, WGPUTexture source) {
     if (readbacks_.find(id) == readbacks_.end() || !source) return;
+    flushDeferredClear();
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
     encodeReadbackCopy(encoder, id, source);
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
@@ -3652,6 +3722,7 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
         ES_LOG_ERROR("WebGPUDevice::dispatchCompute: must be called outside a render pass");
         return false;
     }
+    flushDeferredClear();
     auto program = computes_.find(id);
     if (program == computes_.end() || !program->second.module) return false;
     if (groupsX > kMaxWorkgroupsPerDimension || groupsY > kMaxWorkgroupsPerDimension ||

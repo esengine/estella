@@ -537,6 +537,7 @@ void RenderGraph::execute() {
         rp.target = fbo;
         rp.discardMultisampled = target.kind == Kind::Transient && lastWriter[pass.write] == static_cast<i32>(i);
         rp.discardDepth = pass.discardDepth;
+        rp.colorOnly = pass.colorOnly;
         rp.clearColor = pass.clear;
         rp.clearDepth = pass.clearDepth;
         if (pass.clear) {

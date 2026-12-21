@@ -209,6 +209,43 @@ TEST_CASE("pass load-ops: full-target clear is a real load-op, a scoped clear is
     CHECK(color.a == doctest::Approx(0.5));
 }
 
+TEST_CASE("a clear region that covers its target is a load-op clear") {
+    RenderPassDesc desc{};
+    desc.clearColor = true;
+    CHECK_FALSE(clearsRegion(desc, 640, 360));
+    desc.clearW = 640;
+    desc.clearH = 360;
+    CHECK_FALSE(clearsRegion(desc, 640, 360));
+    CHECK(clearsRegion(desc, 640, 361));
+    desc.clearX = 1;
+    CHECK(clearsRegion(desc, 640, 360));
+    desc.clearX = -1;
+    desc.clearW = 0xFFFFFFFFu;
+    CHECK_FALSE(clearsRegion(desc, 640, 360));
+}
+
+TEST_CASE("a pass takes the clears of one before it that drew nothing, and its own win") {
+    RenderPassDesc before{};
+    before.clearColor = before.clearDepth = before.clearStencil = true;
+    before.clearColorValue[0] = 0.25f;
+    before.clearStencilValue = 3;
+
+    const RenderPassDesc kept = withClearsOf(before, RenderPassDesc{});
+    CHECK(kept.clearColor);
+    CHECK(kept.clearDepth);
+    CHECK(kept.clearStencil);
+    CHECK(kept.clearColorValue[0] == doctest::Approx(0.25f));
+    CHECK(kept.clearStencilValue == 3);
+
+    RenderPassDesc own{};
+    own.clearColor = true;
+    own.clearColorValue[0] = 0.75f;
+    const RenderPassDesc both = withClearsOf(before, own);
+    CHECK(both.clearColorValue[0] == doctest::Approx(0.75f));
+    CHECK(both.clearDepth);
+    CHECK_FALSE(withClearsOf(RenderPassDesc{}, RenderPassDesc{}).clearColor);
+}
+
 TEST_CASE("a lost device still issues handles, for the recovery to realize") {
     WebGPUDevice device;
     device.init();

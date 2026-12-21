@@ -472,6 +472,8 @@ struct RenderPassDesc {
     bool discardMultisampled = false;
     /** The pass's depth attachment was there to test against and nothing reads it afterwards (a shadow map keeps its depth in colour). */
     bool discardDepth = false;
+    /** Draws a picture over the target and neither tests nor writes its depth or stencil, which a tile-based GPU then need not read and write back. */
+    bool colorOnly = false;
 };
 
 // =============================================================================

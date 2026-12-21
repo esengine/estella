@@ -346,6 +346,26 @@ inline WGPULoadOp toWGPULoadOp(bool clearRequested, bool scoped) {
     return (clearRequested && !scoped) ? WGPULoadOp_Clear : WGPULoadOp_Load;
 }
 
+/** @brief Whether @p desc clears a part of a @p width by @p height target; a region that covers it is a load-op clear like any other. */
+inline bool clearsRegion(const RenderPassDesc& desc, u32 width, u32 height) {
+    return desc.clearW != 0 && !(desc.clearX <= 0 && desc.clearY <= 0 &&
+        static_cast<i64>(desc.clearX) + desc.clearW >= width && static_cast<i64>(desc.clearY) + desc.clearH >= height);
+}
+
+/** @brief The whole-target clears @p desc makes after those of @p before, which nothing was drawn over. */
+inline RenderPassDesc withClearsOf(const RenderPassDesc& before, RenderPassDesc desc) {
+    if (!desc.clearColor && before.clearColor) {
+        desc.clearColor = true;
+        for (u32 i = 0; i < 4; ++i) desc.clearColorValue[i] = before.clearColorValue[i];
+    }
+    if (!desc.clearStencil && before.clearStencil) {
+        desc.clearStencil = true;
+        desc.clearStencilValue = before.clearStencilValue;
+    }
+    desc.clearDepth |= before.clearDepth;
+    return desc;
+}
+
 inline WGPUColor toWGPUClearColor(const RenderPassDesc& desc) {
     return WGPUColor{ desc.clearColorValue[0], desc.clearColorValue[1],
                       desc.clearColorValue[2], desc.clearColorValue[3] };

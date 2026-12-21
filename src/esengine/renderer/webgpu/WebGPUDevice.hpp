@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -456,6 +457,23 @@ private:
      *         @p region is given), the user's stencil reference, and forces
      *         pipeline + bind groups to re-establish on the next user draw. */
     void beginRenderPassImpl(const RenderPassDesc& desc, bool firstColorOnly);
+    /**
+     * @brief The clears of a pass that drew nothing, kept for the next pass on its target to open with.
+     *
+     * A frame clears its target when it opens it and draws in a later pass. A GL driver makes one of the two; here each pass is
+     * read from memory and written back whole, which on a phone cost more than what was drawn. Whatever reads or writes a target
+     * some other way calls flushDeferredClear() first.
+     */
+    std::optional<RenderPassDesc> deferred_clear_;
+    /** The whole-target clears the open pass began with, and whether anything was drawn in it. */
+    RenderPassDesc pass_clears_{};
+    bool pass_first_color_only_ = false;
+    bool pass_drawn_ = false;
+    u32 passes_submitted_ = 0;
+    u32 passes_folded_ = 0;
+    /** The surface's depth holds something of this frame. What a frame before left there is not read back. */
+    bool surface_depth_kept_ = false;
+    void flushDeferredClear();
     bool copyFramebufferColor(FramebufferHandle source, TextureHandle dst) override;
     WGPURenderPipeline ensureFlipPipeline(WGPUTextureFormat format, bool flip = true, u32 samples = 1);
     bool surfaceAllowsCopy() const;

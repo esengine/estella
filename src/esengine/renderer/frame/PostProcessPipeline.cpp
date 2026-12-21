@@ -2295,6 +2295,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     const bool blitReadsSky = outputReadsSky && skyLayers.geometry != rg::kNoResource;
     if (blitReadsSky) blit.reads.push_back(skyLayers.geometry);
     blit.write = out;
+    blit.colorOnly = true;
     blit.execute = [this, blitReadsSky](const rg::PassContext&) { blitPass(blitReadsSky); };
     graph_->addPass(std::move(blit));
 
@@ -2365,6 +2366,7 @@ void PostProcessPipeline::declareFullResolutionPasses(rg::ResourceId out, rg::Re
     over.reads = {picture};
     if (exposureMap != rg::kNoResource) over.reads.push_back(exposureMap);
     over.write = out;
+    over.colorOnly = true;
     over.execute = [this, picture, exposureMap, exposure](const rg::PassContext&) {
         if (output_vp_w_ > 0 && output_vp_h_ > 0) device_.setViewport(output_vp_x_, output_vp_y_, output_vp_w_, output_vp_h_);
         drawFullResolutionOver(graph_->textureOf(picture),
