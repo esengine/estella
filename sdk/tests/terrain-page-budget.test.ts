@@ -82,7 +82,7 @@ describe('incremental terrain pages', () => {
         const keys = ['0:0:0', '0:1:0'];
         for (const key of keys.slice(0, resident)) built.table.claim(key, 0, 40);
         plugin['eye'] = () => null;
-        plugin['cutOf'] = () => ({ nodes: [left, right], share: 1, tree, input: [] });
+        plugin['cutOf'] = () => ({ nodes: [left, right], share: 1, held: 1, tree, input: [] });
         plugin['makePages'] = () => {
             expect([...built.wanted.keys()]).toEqual(keys.slice(resident));
             for (const key of keys.slice(resident, resident + uploaded)) {
@@ -121,7 +121,7 @@ describe('incremental terrain pages', () => {
         const draw = () => plugin['draw'](app, 1 as never, { x: 0, y: 0, z: 0 }, next as never);
         plugin['eye'] = () => null;
         plugin['makePages'] = () => {};
-        plugin['cutOf'] = () => ({ nodes: [left, right], share: 1, tree, input: [] });
+        plugin['cutOf'] = () => ({ nodes: [left, right], share: 1, held: 1, tree, input: [] });
         const bakedSurfaces = new Map([['0:0:0', 0]]);
         plugin['surfaces'] = () => bakedSurfaces;
         plugin['place'] = (_app, _root, built) => { placed.push(built.instance); };
@@ -184,7 +184,7 @@ describe('incremental terrain pages', () => {
         const retire = vi.fn();
         plugin['eye'] = () => null;
         plugin['makePages'] = () => {};
-        plugin['cutOf'] = () => ({ nodes: chosen, share: 1, tree, input: [] });
+        plugin['cutOf'] = () => ({ nodes: chosen, share: 1, held: 1, tree, input: [] });
         plugin['surfaces'] = () => new Map();
         plugin['place'] = (_app, _root, built) => place(built.instance);
         plugin['destroy'] = (_app, built) => retire(built.instance);
@@ -225,7 +225,7 @@ describe('incremental terrain pages', () => {
         next.table.claim('1:0:0', 0, 180);
         const makePages = vi.fn(), place = vi.fn(), retire = vi.fn();
         plugin['eye'] = () => null;
-        plugin['cutOf'] = () => ({ nodes: [node, other], share: 1, tree: source, input: [] });
+        plugin['cutOf'] = () => ({ nodes: [node, other], share: 1, held: 1, tree: source, input: [] });
         plugin['surfaces'] = () => new Map();
         plugin['makePages'] = (_app, built) => makePages(built.instance);
         plugin['place'] = (_app, _root, built) => place(built.instance);
@@ -682,7 +682,7 @@ describe('incremental terrain pages', () => {
         const state = built as unknown as Parameters<TerrainPlugin['draw']>[3];
         terrain['eye'] = () => null;
         terrain['makePages'] = () => {};
-        terrain['cutOf'] = () => ({ ...view, share: 1, input: [] });
+        terrain['cutOf'] = () => ({ ...view, share: 1, held: 1, input: [] });
         terrain['surfaces'] = () => new Map();
         terrain['place'] = () => {};
         const draw = () => {

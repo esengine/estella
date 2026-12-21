@@ -62,6 +62,17 @@ export const DUTIES = [
         },
     },
     {
+        id: 'query-filters',
+        what: "a query's rows leave out what its without() names",
+        web: ['world.queryEntities'],
+        // The host packs its rows from the module's query table, which names no filter.
+        native: null,
+        excusedBy: 'queryFilters',
+        differential: {
+            web: [{ path: 'sdk/tests/aot-row-cache.test.ts', probe: /leave out an entity that has the component, and take it back when it goes/ }],
+        },
+    },
+    {
         id: 'composition-stale',
         what: 'a compiled write to a transform input says the composition is stale',
         // Not behind `isChangeTracked`: with no Changed(Transform) consumer, transforms would move and nothing recompose.

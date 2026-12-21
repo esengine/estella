@@ -408,8 +408,8 @@ describe.skipIf(!EMCC)('one source, interpreted and compiled', () => {
             const entity = app.world.spawn();
             app.world.insert(entity, fixture.Doomed, { ttl: 8 });
             let packed = false, replayed = false;
-            const replacement = { bounces: 0, frames: 0, census: 42 };
-            app.insertResource(fixture.Tally, { bounces: 0, frames: 0, get census() {
+            const replacement = { bounces: 0, frames: 0, census: 42, label: 'tally' };
+            app.insertResource(fixture.Tally, { bounces: 0, frames: 0, label: 'tally', get census() {
                 if (!packed) {
                     packed = true;
                     app.connectCpp(next, engine);

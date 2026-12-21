@@ -654,12 +654,10 @@ export class Assets {
     }
 
     /**
-     * A texture made here from pixels and not read from a file: RGBA, a byte a channel, rows from the top (`flipY` false keeps them as given, for
-     * a texture a shader reads by its own coordinates). `srgb` false says its texels are numbers and not colours (a map a shader looks values up
-     * in). Returns its handle, to give a material (`Material.setUniform(m, 'u_map', { textureId })`) or a `MeshRenderer.texture`; give it back with
-     * {@link releaseBuiltTexture} when done. The asset realm also releases it during {@link releaseAll}. `mipmaps` gives it a mip chain: ask for
-     * it when the texture is drawn smaller than its own size or at a slant, as lettering on a sign seen across a 3D scene is, or each screen pixel
-     * reads a few texels of the full image and the lettering goes soft and crawls as the camera moves.
+     * A texture made from RGBA bytes, rows from the top. Returns its handle, for a material (`Material.setUniform(m, 'u_map', { textureId })`) or a
+     * `MeshRenderer.texture`; give it back with {@link releaseBuiltTexture}, or let {@link releaseAll} do it. `flipY: false` keeps the rows as given,
+     * `srgb: false` says the texels are numbers and not colours, and `mipmaps` keeps a texture seen small or at a slant (lettering on a sign
+     * across a 3D scene) sharp and steady.
      */
     createTexture(image: { width: number; height: number; pixels: Uint8Array }, options: { srgb?: boolean; flipY?: boolean; mipmaps?: boolean } = {}): Promise<number> {
         return this.recovery_.createTexture(image, options);

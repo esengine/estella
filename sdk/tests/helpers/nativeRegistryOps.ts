@@ -28,6 +28,7 @@ export function installRegistryOpDefaults(scope: Record<string, unknown>, alive?
         setParent: () => true,
         markComponentChanged: () => undefined,
         componentChangedSince: () => false,
+        anyChangedSince: () => false,
         changeTick: () => 1,
         beginChangeRead: () => 1,
         setChangeAudit: () => undefined,
