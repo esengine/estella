@@ -294,6 +294,7 @@ createTextureFromBytes: ((width: number, height: number, pixels: Uint8Array, for
 createTextureFromKTX2: ((bytes: Uint8Array, srgb: boolean, mipmaps?: boolean, maxEdge?: number, content?: TextureContent) => { handle: number; width: number; height: number; format?: number; blockRefused?: boolean; } | null) | undefined
 forgoTextureContent: ((handle: number) => void) | undefined
 getBitmapFontRefCount: (handle: number) => number
+getClockReads: (() => number) | undefined
 getContentRevision: (() => number) | undefined
 getResourceStats: () => { shaderCount: number; textureCount: number; vertexBufferCount: number; indexBufferCount: number; cacheHits: number; cacheMisses: number; textureBytes: number; textureBudget: number; textureEvictableCount: number; retainedBytes: number; }
 getShaderRefCount: (handle: number) => number

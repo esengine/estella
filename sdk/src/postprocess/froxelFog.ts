@@ -108,7 +108,7 @@ void main() {
     float b = boundary(slice + 1);
     vec3 offset = vec3(0.5);
     if (u_blend < 1.0) {
-        float frame = mod(floor(u_time.x * 60.0 + 0.5), 1024.0);
+        float frame = mod(floor(u_time.w * 60.0 + 0.5), 1024.0);
         vec3 seed = vec3(float(cell.x), float(cell.y), float(slice));
         offset = fract(vec3(hash(seed), hash(seed.zxy), hash(seed.yzx)) + frame * vec3(0.8191725, 0.6710436, 0.5497005));
     }

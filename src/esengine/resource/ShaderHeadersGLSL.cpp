@@ -193,7 +193,7 @@ const char* const kFragmentSceneDepth =
     "}\n";
 
 // Engine-owned frame block, injected into every stage (identical in both, so the
-// program links). u_time = (elapsed s, delta s, view exposure EV, 0); u_viewport = canvas
+// program links). u_time = (elapsed s, delta s, view exposure EV, elapsed s for noise: ShaderClock.hpp); u_viewport = canvas
 // (w, h, 1/w, 1/h) in pixels; binding 3 (Shader::compile).
 const char* const kTimeHeader =
     "layout(std140) uniform TimeConstants { highp vec4 u_time; highp vec4 u_viewport; highp vec4 u_quality; highp vec4 u_shadowTaps[61]; };\n";

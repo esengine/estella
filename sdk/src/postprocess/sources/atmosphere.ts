@@ -1102,7 +1102,7 @@ void main() {
     }
     if (reused) {
         cloudStepShare = 0.5;
-        cloudJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
+        cloudJitterShift = fract(float(int(u_time.w * 60.0) & 63) * 0.6180339887);
     }
     vec3 eye = skyEye();
     bool spherical = u_planetRadius > 0.0;
@@ -2039,7 +2039,7 @@ ${edgeRays ? `        // A pixel no half-size ray matches (a leaf edge or a thin
         // at a quarter of the steps. Vary the jitter so a temporal pass can average the noise.
         if ((shadowStrength > 0.0 || cloudShadowed) && !upsampledVolume(len, depth, span, sky, visibility)) {
             volumeStepShare = 0.25;
-            volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
+            volumeJitterShift = fract(float(int(u_time.w * 60.0) & 63) * 0.6180339887);
             float unusedStep;
             visibility = volumeVisibility(entry, dir, len, planetShadow, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed, unusedStep);
             volumeStepShare = 1.0;
@@ -2295,7 +2295,7 @@ void main() {
     }
     if (reused) {
         volumeStepShare = 0.5;
-        volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
+        volumeJitterShift = fract(float(int(u_time.w * 60.0) & 63) * 0.6180339887);
     }
     float largestStep;
     vec2 planetShadow = ${planetShadow};

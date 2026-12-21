@@ -400,6 +400,11 @@ public:
     /** @brief Counts every texture made, deleted, or given new storage under its handle (a restore, an adopt): what changes the
      *         size a handle answers, never what its pixels hold. */
     u64 textureShapes() const { return texture_shapes_; }
+    /** @brief Counts each bind of a program that reads the frame clock (ShaderClock.hpp): a frame it moved in is a picture that moves
+     *         with nothing written. */
+    u64 clockReads() const { return clock_reads_; }
+    /** @brief For what is drawn from the clock under a flag no program's source shows. */
+    void noteClockRead() { ++clock_reads_; }
     /** @brief Says a host wrote @p texture's pixels itself (a video frame, a canvas), past updateTexture: its revision moves as for one. */
     void noteTextureWritten(TextureHandle texture);
     /** @brief Moves whenever textureRevision() of any texture does, or a texture is made or deleted: "was any picture written". */
@@ -1056,6 +1061,7 @@ private:
     u64 geometry_writes_ = 0;
     u64 texture_shapes_ = 0;
     u64 textures_revision_ = 0;
+    u64 clock_reads_ = 0;
     void countTextureShape() {
         ++texture_shapes_;
         textures_revision_ = nextRevision();

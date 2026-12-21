@@ -61,7 +61,7 @@ void waterIncidentSun(inout Light lamp, vec3 position) {
         if (near > 0.0 && u_waterSun.w != 0.0) {
             float soften = 1.0 / (1.0 + depth / max(reach, 1e-4));
             // Subtract the pattern's mean so it redistributes rather than adds light.
-            float far = (waterSunPattern(position.xz + u_waterSun.xy * depth, u_time.x * 0.35) - 0.310) * soften;
+            float far = (waterSunPattern(position.xz + u_waterSun.xy * depth, u_time.w * 0.35) - 0.310) * soften;
             lamp.color.rgb *= max(0.0, 1.0 + (1.0 - fade) * near * far * u_waterSun.w);
         }
     }
@@ -154,7 +154,7 @@ fn waterIncidentSun(input : Light, position : vec3f) -> Light {
         let near = 1.0 - smoothstep(1.0, 2.0, out_);
         if (near > 0.0 && lc.u_waterSun.w != 0.0) {
             let soften = 1.0 / (1.0 + depth / max(reach, 1e-4));
-            let far = (waterSunPattern(position.xz + lc.u_waterSun.xy * depth, tc.u_time.x * 0.35) - 0.310) * soften;
+            let far = (waterSunPattern(position.xz + lc.u_waterSun.xy * depth, tc.u_time.w * 0.35) - 0.310) * soften;
             lamp.color = vec4f(lamp.color.rgb * max(0.0, 1.0 + (1.0 - fade) * near * far * lc.u_waterSun.w), lamp.color.a);
         }
     }

@@ -73,6 +73,8 @@ struct GfxProgramRecord {
     std::vector<std::string> blockNames;
     /// Binding point per block name, or GFX_UNBOUND_BLOCK.
     std::vector<u32> blockBindings;
+    /// Its picture moves with no write: see ShaderClock.hpp.
+    bool readsClock = false;
     bool realized = false;
     /// What the owner of a program created with GfxShaderSource::deferLink does once it has linked (the block bindings, the pinned samplers). Run once.
     std::function<void()> onLinked;

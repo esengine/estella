@@ -1198,12 +1198,13 @@ export function cameraPlugin(
                         if (!pipeline.shouldRender({
                             width, height,
                             worldVersion: app.world.getWorldVersion(),
-                            contentChanged: drawnContent.changed(cppRegistry),
+                            contentChanged: drawnContent.changed(cppRegistry, elapsed),
                             pendingShaders: pendingShaders(app),
                             materialBaking: hasQueuedMaterialBakes(),
                             scenePreparing: pendingScenePreparation(app) > 0,
                             input: app.hasResource(Input) ? app.getResource(Input) : null,
                         })) return;
+                        drawnContent.begin();
                     }
 
                     if (width !== lastResizeW || height !== lastResizeH) {
@@ -1321,7 +1322,7 @@ export function cameraPlugin(
                         nextDemandPool = available;
                         drawnDemandViews = demandViews;
                         drawnDemandPolicy = renderPolicy;
-                        drawnContent.take(cppRegistry);
+                        drawnContent.take(cppRegistry, elapsed);
                     }
                     commitCamera(app, primaryScreenCamera(cameras), app.getResource(UICameraInfo), anchor ?? undefined);
                 },

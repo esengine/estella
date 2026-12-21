@@ -224,7 +224,7 @@ void main() {
         if (near) {
             // Then the pixels in its footprint whose surface is inside it. The grid is jittered per voxel and per frame, so what the
             // memory averages is the whole footprint and not one fixed pattern of it.
-            float frameSeed = floor(u_time.x * 30.0);
+            float frameSeed = floor(u_time.w * 30.0);
             vec2 jit = vec2(hash1(vec3(cell) + frameSeed), hash1(vec3(cell.zxy) * 1.7 + frameSeed * 3.1)) - 0.5;
             for (int j = -2; j <= 2; ++j) {
                 for (int i = -2; i <= 2; ++i) {
@@ -272,7 +272,7 @@ void main() {
         vec3 n = f.w > 0.5 ? normalize((f.xyz / f.w) * 2.0 - 1.0) : vec3(0.0);
         if (dot(n, n) > 0.5) {
             vec3 o = centre + n * (vs * u_bias);
-            float seed = hash1(vec3(cell) * 0.37 + floor(u_time.x * 30.0));
+            float seed = hash1(vec3(cell) * 0.37 + floor(u_time.w * 30.0));
             vec3 up = abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
             vec3 tx = normalize(cross(up, n));
             vec3 ty = cross(n, tx);
@@ -379,7 +379,7 @@ void main() {
     ivec2 gatherSize = ivec2(u_passSize.xy);
     ivec2 p = screenTexel(v_texCoord, gatherSize);
     ivec2 size = textureSize(u_sceneDepth, 0);
-    int frame = int(u_time.x * 60.0);
+    int frame = int(u_time.w * 60.0);
     ivec2 t = gatherSceneTexel(p, gatherSize, size, frame);
     float d = depthAt(t, size);
     Surface s = readSurface(t);
@@ -466,7 +466,7 @@ void main() {
     ivec2 t = screenTexel(v_texCoord, size);
     vec4 src = texelFetch(u_sceneTexture, screenTexel(v_texCoord, textureSize(u_sceneTexture, 0)), 0);
     ivec2 low = textureSize(u_texture, 0);
-    int frame = int(u_time.x * 60.0);
+    int frame = int(u_time.w * 60.0);
     float depth = depthAt(t, size);
     vec3 light = vec3(0.0);
     if (depth < 1.0) {

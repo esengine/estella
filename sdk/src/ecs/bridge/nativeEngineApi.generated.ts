@@ -373,6 +373,7 @@ export interface NativeEngineApi {
     rm_createTextureEx?(rm: unknown, width: number, height: number, pixelsPtr: number, pixelsLen: number, format: number, flipY: boolean, filterMode: number, wrapMode: number, content: number): number;
     rm_forgoTextureContent?(rm: unknown, handle: number): void;
     rm_getBitmapFontRefCount?(rm: unknown, handleId: number): number;
+    rm_getClockReads?(rm: unknown): number;
     rm_getContentRevision?(rm: unknown): number;
     rm_getShaderRefCount?(rm: unknown, handleId: number): number;
     rm_getTextureGLId?(rm: unknown, handleId: number): number;
@@ -875,6 +876,7 @@ export function createNativeEngineApi(
     bind('rm_createTextureEx', 'es_rm_createTextureEx', true);
     bind('rm_forgoTextureContent', 'es_rm_forgoTextureContent', true);
     bind('rm_getBitmapFontRefCount', 'es_rm_getBitmapFontRefCount', true);
+    bind('rm_getClockReads', 'es_rm_getClockReads', true);
     bind('rm_getContentRevision', 'es_rm_getContentRevision', true);
     bind('rm_getShaderRefCount', 'es_rm_getShaderRefCount', true);
     bind('rm_getTextureGLId', 'es_rm_getTextureGLId', true);

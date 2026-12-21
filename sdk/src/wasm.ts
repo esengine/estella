@@ -144,6 +144,8 @@ export interface CppResourceManager {
     noteTextureWritten?(handle: number): void;
     /** Moves whenever any texture or mesh is made, written or released. */
     getContentRevision?(): number;
+    /** Moves while what is drawn reads the frame clock: a picture that moves with nothing written. */
+    getClockReads?(): number;
     /** S and T wrap ordinals packed in two bits each, or -1 for an unknown texture. */
     getTextureWrap?(handle: number): number;
     /** The backend's own name for the texture's object (an emscripten GL texture id),

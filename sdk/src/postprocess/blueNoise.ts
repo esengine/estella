@@ -44,7 +44,7 @@ export const BLUE_NOISE_GLSL = `
 bool blueNoiseBound() { return textureSize(u_blueNoise, 0).x >= ${BLUE_NOISE_SIZE * BLUE_NOISE_FRAMES}; }
 
 /// Which frame of the mask this is: the time at sixty a second while a temporal pass averages frames, and the first one otherwise.
-int blueNoiseFrame() { return u_temporalActive > 0.5 ? int(mod(floor(u_time.x * 60.0), 512.0)) : 0; }
+int blueNoiseFrame() { return u_temporalActive > 0.5 ? int(mod(floor(u_time.w * 60.0), 512.0)) : 0; }
 
 /// A value in (0, 1) for a texel and a frame. Past the mask's own frames it starts again, moved on by the golden ratio.
 float blueNoise(ivec2 p, int frame, int stream) {

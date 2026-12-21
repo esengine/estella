@@ -166,7 +166,7 @@ vec3 project(vec3 P) {
 /// The roughest surface a ray is traced from; past it the environment answers alone.
 const float SSR_TRACE_ROUGHNESS = 0.5;
 /// Which frame this is, for noise that moves on from one frame to the next: the time, at sixty a second. A paused game holds it.
-float ssrFrame() { return mod(floor(u_time.x * 60.0), 64.0); }`;
+float ssrFrame() { return mod(floor(u_time.w * 60.0), 64.0); }`;
 
 
 /**
@@ -873,7 +873,7 @@ const CONTACT_MARCH_MAIN = `void main() {
     // and not one fixed pattern of it: the blue-noise mask, or where none was handed over the interleaved gradient moved on each frame.
     bool masked = blueNoiseBound();
     ivec2 own = ivec2(gl_FragCoord.xy);
-    float jitter = masked ? blueNoise(own, blueNoiseFrame(), 0) : ign(gl_FragCoord.xy + 5.588238 * float(int(u_time.x * 60.0) & 63));
+    float jitter = masked ? blueNoise(own, blueNoiseFrame(), 0) : ign(gl_FragCoord.xy + 5.588238 * float(int(u_time.w * 60.0) & 63));
     float steps = clamp(floor(u_contactShadowSteps), 1.0, float(CONTACT_SHADOW_STEPS_MAX));
     // The sun is a disc, not a point: rays to the edges of a cone u_softness degrees wide, each from its own start, averaged. Where a
     // blocker's outline crosses the cone the shadow comes out partial, so its edge is graded instead of the staircase of the depth
@@ -886,7 +886,7 @@ const CONTACT_MARCH_MAIN = `void main() {
         vec3 B = cross(L, T);
         float spread = tan(radians(min(u_softness, 20.0)));
         // Turned every frame as well as every pixel, so a temporal pass averages more of the disc than the rays one frame draws.
-        float turn = (masked ? blueNoise(own, blueNoiseFrame(), 1) : ign(gl_FragCoord.yx + 17.0 + 3.718 * float(int(u_time.x * 60.0) & 63))) * 6.2831853;
+        float turn = (masked ? blueNoise(own, blueNoiseFrame(), 1) : ign(gl_FragCoord.yx + 17.0 + 3.718 * float(int(u_time.w * 60.0) & 63))) * 6.2831853;
         float rays = clamp(floor(u_contactShadowRays), 1.0, float(CONTACT_SOFT_RAYS));
         for (int r = 0; r < CONTACT_SOFT_RAYS; ++r) {
             if (float(r) >= rays) break;
@@ -1530,7 +1530,7 @@ void main() {
     if (dot(N, viewDirection(P)) < 0.0) N = -N;
 
     float rot = ign(gl_FragCoord.xy);
-    float turn = ign(gl_FragCoord.yx + vec2(5.588238 * u_time.x * 60.0, 0.0));
+    float turn = ign(gl_FragCoord.yx + vec2(5.588238 * u_time.w * 60.0, 0.0));
     vec3 gathered = vec3(0.0);
     float rays = clamp(floor(u_ssgiRays + 0.5), 1.0, float(SSGI_RAYS_MAX));
     float marchSteps = clamp(floor(u_ssgiSteps + 0.5), 1.0, float(SSGI_STEPS_MAX));

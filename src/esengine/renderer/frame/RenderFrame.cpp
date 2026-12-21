@@ -310,6 +310,8 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     field.sun.z = static_cast<f32>(cloud_sun_slot_);
     glm::vec4 patternPhase(0.0f);
     if (field.rect.z > 0.0 && field.sun.w != 0.0f) {
+        // The pattern past the window moves by the clock in whatever lit program is drawn (WaterSunShader.hpp).
+        device_.noteClockRead();
         const f32 cell = std::max(static_cast<f32>(field.rect.z) / 21.0f, 1e-4f);
         const glm::dvec2 p = glm::dvec2(origin.x, origin.z) / static_cast<f64>(cell);
         // Match the two frequencies and the integer hash period in WaterSunShader.hpp.

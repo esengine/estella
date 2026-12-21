@@ -300,6 +300,11 @@ f64 rm_getContentRevision(resource::ResourceManager& rm) {
     return static_cast<f64>(std::max(rm.meshesRevision(), device ? device->texturesRevision() : u64{0}));
 }
 
+f64 rm_getClockReads(resource::ResourceManager& rm) {
+    const auto* device = rm.device();
+    return device ? static_cast<f64>(device->clockReads()) : 0.0;
+}
+
 i32 rm_getTextureWrap(resource::ResourceManager& rm, u32 handleId) {
     const auto* texture = rm.getTexture(resource::TextureHandle(handleId));
     const auto* device = rm.device();

@@ -59,6 +59,7 @@ export const RESOURCE_BINDINGS = {
     getTextureDimensions: 'es_getTextureDimensions',
     getTextureRevision: 'es_rm_getTextureRevision',
     getContentRevision: 'es_rm_getContentRevision',
+    getClockReads: 'es_rm_getClockReads',
     getTextureWrap: 'es_rm_getTextureWrap',
     setTextureMetadata: 'es_rm_setTextureMetadata',
     setTextureOutlinePoint: 'es_rm_setTextureOutlinePoint',

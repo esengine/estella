@@ -4,8 +4,7 @@
  * @file  renderDemand.ts
  * @brief Render-on-demand: draw only frames that can look different.
  * @details A frame draws on request or hold, input, resize, a view change, a write to any engine component, texture, mesh or
- *          material, and pending shaders and bakes, then for `tailFrames` more. Opt-in: a picture that moves with no write
- *          (a shader that reads the clock) is held by its owner.
+ *          material, a shader on screen that reads the clock, and pending shaders and bakes, then for `tailFrames` more.
  */
 import type { InputState } from '../input/input';
 import type { CppRegistry } from '../wasm';
@@ -20,17 +19,29 @@ export class DrawnContent {
     private registry_: CppRegistry | null = null;
     private tick_ = 0;
     private resources_ = 0;
+    private clockReads_ = 0;
+    private moves_ = false;
+    private elapsed_ = 0;
 
-    take(registry: CppRegistry): void {
+    /** Before the frame is drawn: what it draws from the clock is counted from here. */
+    begin(): void {
+        this.clockReads_ = getResourceManager()?.getClockReads?.() ?? 0;
+    }
+
+    /** After it is, with the seconds it was drawn at. */
+    take(registry: CppRegistry, elapsed: number): void {
+        this.moves_ = (getResourceManager()?.getClockReads?.() ?? 0) !== this.clockReads_;
+        this.elapsed_ = elapsed;
         flushEngineStamps(registry);
         this.registry_ = registry;
         this.tick_ = registry.beginChangeRead?.() ?? 0;
         this.resources_ = getResourceManager()?.getContentRevision?.() ?? 0;
     }
 
-    /** Whether a component, texture or mesh was written since the last take. */
-    changed(registry: CppRegistry): boolean {
+    /** Whether a component, texture or mesh was written since the last take, or what it drew moves by a clock that has moved. */
+    changed(registry: CppRegistry, elapsed: number): boolean {
         if (registry !== this.registry_) return true;
+        if (this.moves_ && elapsed !== this.elapsed_) return true;
         flushEngineStamps(registry);
         return registry.anyChangedSince?.(this.tick_) === true
             || (getResourceManager()?.getContentRevision?.() ?? 0) !== this.resources_;
@@ -49,7 +60,7 @@ export interface RenderDemandProbe {
     height: number;
     /** The world's structural version (entities and components added or removed). */
     worldVersion: number;
-    /** A component, texture or mesh was written since the frame on screen was drawn (see DrawnContent). */
+    /** The frame on screen is out of date: something in it was written, or moves by the clock (see DrawnContent). */
     contentChanged?: boolean;
     /** Shaders still compiling in the background. */
     pendingShaders: number;

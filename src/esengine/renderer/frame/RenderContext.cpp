@@ -306,7 +306,7 @@ void RenderContext::setFrameTime(f32 elapsedSec, u32 viewportW, u32 viewportH) {
     const f32 w = static_cast<f32>(viewportW);
     const f32 h = static_cast<f32>(viewportH);
     FrameTimeValues time{
-        glm::vec4(elapsedSec, dt, viewExposure_, 0.0f),
+        glm::vec4(elapsedSec, dt, viewExposure_, elapsedSec),
         glm::vec4(w, h, w > 0.0f ? 1.0f / w : 0.0f, h > 0.0f ? 1.0f / h : 0.0f),
         qualityConstants_,
     };

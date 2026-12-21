@@ -6,6 +6,7 @@
 
 #include "MockGfxDevice.hpp"
 #include "esengine/renderer/rhi/Shader.hpp"
+#include "esengine/renderer/rhi/ShaderClock.hpp"
 #include "esengine/renderer/rhi/GfxEnums.hpp"
 #include "esengine/renderer/store/EngineTextureUnits.hpp"
 #include "esengine/renderer/store/InstanceConstants.hpp"
@@ -55,6 +56,33 @@ int main() {
         auto fallback = Shader::createEx(eager, "vs", "fs", {}, glsl, false, true);
         CHECK(fallback.shader && eager.getActiveUniformsCalls == 1,
               "devices without deferred links still finish optional programs immediately");
+    }
+
+    // --- Whether a program's picture moves by itself ---
+    {
+        CHECK(readsFrameClock("vec2 uv = v_uv + u_time.x * u_speed;"), "seconds read in GLSL are motion");
+        CHECK(readsFrameClock("let t = tc.u_time.x;"), "and in WGSL");
+        CHECK(readsFrameClock("drift(u_time, uv)") && readsFrameClock("_e4 = global.u_time[0u];"),
+              "a use whose component it cannot rule out counts");
+        CHECK(!readsFrameClock("layout(std140) uniform TimeConstants { highp vec4 u_time; };"), "its declaration does not");
+        CHECK(!readsFrameClock("struct TimeConstants { u_time : vec4f, u_viewport : vec4f };"), "nor in WGSL");
+        CHECK(!readsFrameClock("n = floor(u_time.w * 60.0); ev += u_time.y; c *= exp2(u_time.z); _e4 = u_time[3];"),
+              "noise, the frame's length and the exposure are no motion");
+        CHECK(!readsFrameClock("// u_time.x is the clock\n/* u_time.x */ float my_u_time = 0.0;"), "nor a comment or a longer name");
+
+        MockGfxDevice device;
+        const auto glsl = GfxShaderLanguage::GLSL_ES300;
+        auto still = Shader::createEx(device, "vs", "o = u_time.w;", {}, glsl, false, false);
+        auto moving = Shader::createEx(device, "p += u_time.x;", "fs", {}, glsl, false, false);
+        const u64 made = device.clockReads();  // linking binds a program too
+        still.shader->bind();
+        CHECK(device.clockReads() == made, "binding a still program counts nothing");
+        moving.shader->bind();
+        CHECK(device.clockReads() == made + 1, "binding one that moves does");
+        PipelineDesc desc;
+        desc.program = moving.shader->handle();
+        device.setPipeline(device.createPipeline(desc));
+        CHECK(device.clockReads() == made + 2, "and so does a pipeline over it");
     }
 
     MockGfxDevice d;

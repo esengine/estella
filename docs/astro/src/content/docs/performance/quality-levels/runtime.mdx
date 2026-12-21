@@ -22,14 +22,14 @@ included. They are saved under `features.rendering.quality`.
 
 | Setting | Key | Default | Description |
 |---|---|---|---|
-| **Draw only changing frames** | `renderOnDemand` | off | A still screen costs only the game's logic. A frame is drawn when something requests it, a component, text, texture, mesh or material changes, the view moves, the player provides input, the surface is resized, entities are created or destroyed, or shaders are still compiling. |
+| **Draw only changing frames** | `renderOnDemand` | off | A still screen costs only the game's logic. A frame is drawn when something requests it, a component, text, texture, mesh or material changes, a material or effect that moves by the clock is on screen, the view moves, the player provides input, the surface is resized, entities are created or destroyed, or shaders are still compiling. |
 | **Frames kept after a change** | `renderOnDemandTail` | 30 | Frames still drawn after the last reason to draw, so fades and settling motion complete. |
 
 A script that writes a component is seen without asking: a colour set, an entity moved, an animation or a tween playing.
-What the engine cannot see is a picture that moves with nothing written, such as a custom material that reads the clock.
-Request a frame with `RenderDemand.request()`, or hold drawing on with `RenderDemand.hold()`, which returns a function that
-releases the hold. Without either, such motion stops until something else causes a frame. This is why the setting is
-opt-in.
+So is a shader that reads `u_time.x`, for as long as something on screen is drawn with it and the game is not paused. What
+the engine cannot see is what a script draws itself, through the `Draw` API. Request a frame with
+`RenderDemand.request()`, or hold drawing on with `RenderDemand.hold()`, which returns a function that releases the hold.
+Without either, such a drawing stays as it was until something else causes a frame. This is why the setting is opt-in.
 
 ## Power saving
 

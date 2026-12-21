@@ -162,7 +162,7 @@ The engine injects these into every compiled `.esshader`; they must not be decla
 
 | Injected | Available | Description |
 |---|---|---|
-| `u_time` | always | `vec4` frame clock: `.x` elapsed seconds, `.y` delta seconds. |
+| `u_time` | always | `vec4` frame clock: `.x` elapsed seconds, `.y` delta seconds, `.w` the elapsed seconds again, for noise. With [render on demand](/docs/performance/quality-levels/runtime/#render-on-demand), a shader that reads `.x` keeps the screen drawing and one that reads only `.w` lets it rest. |
 | `u_viewport` | always | `vec4` canvas: `.xy` size in pixels, `.zw` = 1/size (screen UV = `gl_FragCoord.xy * u_viewport.zw`). |
 | MaterialConstants block | when the shader has params | The `#pragma param` values. |
 | `applyLighting2D(albedo, N, worldPos)` | `Lit` | Applies every scene light, with shadows; returns the lit color. |

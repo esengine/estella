@@ -6,6 +6,7 @@
  */
 
 #include "./GfxDevice.hpp"
+#include "./ShaderClock.hpp"
 #include "../../core/Log.hpp"
 
 #include <algorithm>
@@ -444,6 +445,8 @@ void GfxDevice::setPipeline(PipelineHandle handle) {
     if (!record) return;
     current_pipeline_ = handle;
     current_program_ = record->desc.program;
+    const auto* program = registry_.programs.find(static_cast<u32>(current_program_));
+    if (program && program->readsClock) noteClockRead();
     backendSetPipeline(static_cast<u32>(handle), record->desc);
 }
 
@@ -704,6 +707,7 @@ ShaderHandle GfxDevice::createProgram(const GfxShaderSource& source,
     record.language = source.language;
     record.vertex = source.vertexSrc ? source.vertexSrc : "";
     record.fragment = source.fragmentSrc ? source.fragmentSrc : "";
+    record.readsClock = readsFrameClock(record.vertex) || readsFrameClock(record.fragment);
     for (u32 i = 0; i < bindingCount; ++i) {
         record.attribBindings.emplace_back(bindings[i].index, bindings[i].name ? bindings[i].name : "");
     }
@@ -841,6 +845,7 @@ void GfxDevice::useProgram(ShaderHandle program) {
     if (!record) {
         backendUseProgram(0);
     } else if (record->realized) {
+        if (record->readsClock) noteClockRead();
         backendUseProgram(id);
     }
 }

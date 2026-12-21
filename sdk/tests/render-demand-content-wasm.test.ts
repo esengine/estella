@@ -8,6 +8,8 @@ import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { Sprite, Transform, type SpriteData } from '../src/ecs/component';
 import { DrawnContent } from '../src/render/renderDemand';
 import type { CppRegistry, ESEngineModule } from '../src/wasm';
+import { getResourceManager, initResourceManager } from '../src/wasm/resourceManager';
+import type { CppResourceManager } from '../src/wasm';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 describe.skipIf(!HAS_WASM)('what was written since the frame on screen', () => {
@@ -29,11 +31,11 @@ describe.skipIf(!HAS_WASM)('what was written since the frame on screen', () => {
     });
 
     it('a first look, and a look at another world, are changes', () => {
-        expect(drawn.changed(registry)).toBe(true);
-        drawn.take(registry);
-        expect(drawn.changed(registry)).toBe(false);
+        expect(drawn.changed(registry, 0)).toBe(true);
+        drawn.take(registry, 0);
+        expect(drawn.changed(registry, 0)).toBe(false);
         const other = new engine.Registry();
-        expect(drawn.changed(other)).toBe(true);
+        expect(drawn.changed(other, 0)).toBe(true);
         other.delete();
     });
 
@@ -41,26 +43,44 @@ describe.skipIf(!HAS_WASM)('what was written since the frame on screen', () => {
         const entity = app.world.spawn();
         app.world.insert(entity, Transform);
         app.world.insert(entity, Sprite);
-        drawn.take(registry);
+        drawn.take(registry, 0);
         app.world.get(entity, Sprite);
-        expect(drawn.changed(registry)).toBe(false);
+        expect(drawn.changed(registry, 0)).toBe(false);
         app.world.update(entity, Sprite, (s: SpriteData) => { s.color.r = 0.25; });
-        expect(drawn.changed(registry)).toBe(true);
-        expect(drawn.changed(registry)).toBe(true);
-        drawn.take(registry);
-        expect(drawn.changed(registry)).toBe(false);
+        expect(drawn.changed(registry, 0)).toBe(true);
+        expect(drawn.changed(registry, 0)).toBe(true);
+        drawn.take(registry, 0);
+        expect(drawn.changed(registry, 0)).toBe(false);
     });
 
     it('a removed component and a despawned entity are seen', () => {
         const entity = app.world.spawn();
         app.world.insert(entity, Transform);
         app.world.insert(entity, Sprite);
-        drawn.take(registry);
+        drawn.take(registry, 0);
         app.world.remove(entity, Sprite);
-        expect(drawn.changed(registry)).toBe(true);
+        expect(drawn.changed(registry, 0)).toBe(true);
         app.world.insert(entity, Sprite);
-        drawn.take(registry);
+        drawn.take(registry, 0);
         app.world.despawn(entity);
-        expect(drawn.changed(registry)).toBe(true);
+        expect(drawn.changed(registry, 0)).toBe(true);
+    });
+
+    it('a frame that drew by the clock is stale once the clock moves, and one that did not is not', () => {
+        const before = getResourceManager();
+        let reads = 0;
+        initResourceManager({ getClockReads: () => reads } as unknown as CppResourceManager);
+        try {
+            drawn.begin();
+            ++reads;
+            drawn.take(registry, 1);
+            expect(drawn.changed(registry, 1)).toBe(false);  // a paused game holds the clock, and the picture with it
+            expect(drawn.changed(registry, 1.016)).toBe(true);
+            drawn.begin();
+            drawn.take(registry, 2);
+            expect(drawn.changed(registry, 3)).toBe(false);
+        } finally {
+            if (before) initResourceManager(before);
+        }
     });
 });

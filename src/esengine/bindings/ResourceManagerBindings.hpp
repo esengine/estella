@@ -90,6 +90,8 @@ f64 rm_getTextureRevision(resource::ResourceManager& rm, u32 handleId);
 void rm_noteTextureWritten(resource::ResourceManager& rm, u32 handleId);
 /// Moves whenever any texture or mesh is made, written or released.
 f64 rm_getContentRevision(resource::ResourceManager& rm);
+/// Moves while what is drawn reads the frame clock: a picture that moves with nothing written.
+f64 rm_getClockReads(resource::ResourceManager& rm);
 /// S and T wrap ordinals packed in two bits each, or -1 for an unknown texture.
 i32 rm_getTextureWrap(resource::ResourceManager& rm, u32 handleId);
 #ifdef __EMSCRIPTEN__

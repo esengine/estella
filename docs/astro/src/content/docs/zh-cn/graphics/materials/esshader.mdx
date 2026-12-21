@@ -139,7 +139,7 @@ void main() {
 
 | 注入项 | 可用范围 | 说明 |
 |---|---|---|
-| `u_time` | 总是 | `vec4` 帧时钟：`.x` 累计秒数，`.y` 帧间隔秒数。 |
+| `u_time` | 总是 | `vec4` 帧时钟：`.x` 累计秒数，`.y` 帧间隔秒数，`.w` 同样是累计秒数，供噪点使用。开启[按需渲染](/docs/zh-cn/performance/quality-levels/runtime/#按需渲染)时，读取 `.x` 的着色器会让画面持续绘制，只读取 `.w` 的则允许画面停下。 |
 | `u_viewport` | 总是 | `vec4` 画布：`.xy` 像素尺寸，`.zw` = 1/尺寸（屏幕 UV = `gl_FragCoord.xy * u_viewport.zw`）。 |
 | MaterialConstants 块 | 着色器有参数时 | `#pragma param` 的值。 |
 | `applyLighting2D(albedo, N, worldPos)` | `Lit` | 应用场景所有灯光（含阴影），返回受光颜色。 |
