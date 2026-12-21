@@ -284,11 +284,18 @@ static inline double es_round(double x) {
 /* fmin/fmax return the non-NaN operand and are free to pick either zero;
    Math.min/max propagate NaN and distinguish -0 from +0. */
 static inline double es_min(double a, double b) {
+#ifdef __wasm__
+    /* The instruction is Math.min: a NaN for either, and -0 under 0. */
+    return __builtin_wasm_min_f64(a, b);
+#endif
     if (isnan(a) || isnan(b)) return (double)NAN;
     if (a == b) return signbit(a) ? a : b;
     return a < b ? a : b;
 }
 static inline double es_max(double a, double b) {
+#ifdef __wasm__
+    return __builtin_wasm_max_f64(a, b);
+#endif
     if (isnan(a) || isnan(b)) return (double)NAN;
     if (a == b) return signbit(a) ? b : a;
     return a > b ? a : b;
@@ -313,14 +320,32 @@ static inline double es_rem(double a, double b) {
    signed overflow is too, so each step is done on uint32_t, where wrapping is
    the definition, and turned signed by arithmetic rather than by a cast.
    --------------------------------------------------------------------------- */
-static inline uint32_t es_u32(double x) {
-    /* Below 2^63 either way, the int64 truncation's low 32 bits are ToUint32's answer, negatives included:
-       two's complement is the same arithmetic modulo 2^32. One instruction where fmod was a call. */
-    if (x > -9223372036854775808.0 && x < 9223372036854775808.0) return (uint32_t)(uint64_t)(int64_t)x;
+/* ToUint32 of what no int64 holds: out of line, as next to nothing comes to it, and it is written in every place that does. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline, cold, unused))
+#endif
+static uint32_t es_u32_far(double x) {
+    double m;
     if (!isfinite(x)) return 0u;
-    double m = fmod(trunc(x), 4294967296.0);
+    m = fmod(trunc(x), 4294967296.0);
     if (m < 0.0) m += 4294967296.0;
     return (uint32_t)m;
+}
+static inline uint32_t es_u32(double x) {
+#ifdef __wasm__
+    /* What is left of the point under 2^51, added to 2^52 + 2^51, has its low 32 bits in the double's own. WebAssembly's
+       conversions to an integer cost more: each is checked for what it cannot hold. NaN goes the long way. */
+    double t = trunc(x);
+    uint64_t u;
+    if (!(fabs(t) < 2251799813685248.0)) return es_u32_far(x);
+    t += 6755399441055744.0;
+    memcpy(&u, &t, 8);
+    return (uint32_t)u;
+#else
+    /* Below 2^63 either way, the int64 truncation's low 32 bits are ToUint32's answer, negatives included:
+       two's complement is the same arithmetic modulo 2^32. One instruction where fmod was a call. */
+    return x > -9223372036854775808.0 && x < 9223372036854775808.0 ? (uint32_t)(uint64_t)(int64_t)x : es_u32_far(x);
+#endif
 }
 /* The int32_t with u's bits: by memcpy, as a cast of a uint32_t past INT32_MAX
    is implementation-defined. */
