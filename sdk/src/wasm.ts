@@ -633,6 +633,7 @@ export interface ESEngineModule extends TilemapBindings {
     postprocess_setGIScene?(headerPtr: number, headerCount: number, sdfPtr: number, sdfCount: number, instancesPtr: number, instanceCount: number, pixelsPtr: number, pixelCount: number): boolean;
     postprocess_setPassScale(name: string, scale: number): void;
     postprocess_setPassContinuesEffect(name: string): void;
+    postprocess_setPassDisplay?(name: string, shaderHandle: number, tableShaderHandle: number): void;
     postprocess_requestSkyCapture?(passName: string, width: number, height: number): void;
     renderer_setWorldUnitsPerMeter?(units: number): void;
     renderer_requestProbeCapture?(x: number, y: number, z: number, face: number): void;

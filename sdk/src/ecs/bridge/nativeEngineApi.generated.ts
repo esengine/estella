@@ -155,6 +155,7 @@ export interface NativeEngineApi {
     postprocess_setOutputTransform?(transform: number): void;
     postprocess_setOutputViewport?(x: number, y: number, w: number, h: number): void;
     postprocess_setPassContinuesEffect?(passName: string): void;
+    postprocess_setPassDisplay?(passName: string, shaderHandle: number, tableShaderHandle: number): void;
     postprocess_setPassScale?(passName: string, scale: number): void;
     postprocess_setPassTexture?(passName: string, uniform: string, textureHandle: number): void;
     postprocess_setPresentPixelArt?(pixelArt: boolean): void;
@@ -658,6 +659,7 @@ export function createNativeEngineApi(
     bind('postprocess_setOutputTransform', 'es_postprocess_setOutputTransform', false);
     bind('postprocess_setOutputViewport', 'es_postprocess_setOutputViewport', false);
     bind('postprocess_setPassContinuesEffect', 'es_postprocess_setPassContinuesEffect', false);
+    bind('postprocess_setPassDisplay', 'es_postprocess_setPassDisplay', false);
     bind('postprocess_setPassScale', 'es_postprocess_setPassScale', false);
     bind('postprocess_setPassTexture', 'es_postprocess_setPassTexture', false);
     bind('postprocess_setPresentPixelArt', 'es_postprocess_setPresentPixelArt', false);

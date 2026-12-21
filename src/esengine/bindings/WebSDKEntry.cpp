@@ -695,6 +695,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("postprocess_updateGIField", ES_RENDER_BIND(postprocess_updateGIField));
     emscripten::function("postprocess_setPassScale", ES_RENDER_BIND(postprocess_setPassScale));
     emscripten::function("postprocess_setPassContinuesEffect", ES_RENDER_BIND(postprocess_setPassContinuesEffect));
+    emscripten::function("postprocess_setPassDisplay", ES_RENDER_BIND(postprocess_setPassDisplay));
     emscripten::function("postprocess_requestSkyCapture", ES_RENDER_BIND(postprocess_requestSkyCapture));
     emscripten::function("postprocess_pollSkyCapture", ES_RENDER_BIND(postprocess_pollSkyCapture));
     emscripten::function("postprocess_takeSkyCapture", ES_RENDER_BIND(postprocess_takeSkyCapture));

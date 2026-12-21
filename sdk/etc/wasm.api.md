@@ -503,6 +503,7 @@ postprocess_setMsaaSamples: (samples: number) => void
 postprocess_setOutputTransform: ((transform: number) => void) | undefined
 postprocess_setOutputViewport: (x: number, y: number, w: number, h: number) => void
 postprocess_setPassContinuesEffect: (name: string) => void
+postprocess_setPassDisplay: ((name: string, shaderHandle: number, tableShaderHandle: number) => void) | undefined
 postprocess_setPassScale: (name: string, scale: number) => void
 postprocess_setPassTexture: (passName: string, uniform: string, textureHandle: number) => void
 postprocess_setPresentPixelArt: ((pixelArt: boolean) => void) | undefined

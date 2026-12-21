@@ -199,6 +199,12 @@ void postprocess_setPassContinuesEffect(const std::string& passName) {
     }
 }
 
+void postprocess_setPassDisplay(const std::string& passName, u32 shaderHandle, u32 tableShaderHandle) {
+    if (g_postProcessPipeline) {
+        g_postProcessPipeline->setPassDisplay(passName, resource::ShaderHandle(shaderHandle), resource::ShaderHandle(tableShaderHandle));
+    }
+}
+
 void postprocess_setUniformFloat(const std::string& passName,
                                   const std::string& uniform, f32 value) {
     if (g_postProcessPipeline) {

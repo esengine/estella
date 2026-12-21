@@ -66,6 +66,7 @@ export function sceneWatchdogMs(backend, host, softwareRaster = false) {
  * verbatim — an empty one is the default sprite scene.
  */
 const POST_ONE_PASS = JSON.stringify([{ x: 0.1, y: 0.05, rgb: [2, 1, 0], tol: 3 }, { x: 0.5, y: 0.05, rgb: [0, 0, 0], tol: 3 }, { x: 0.9, y: 0.05, rgb: [0, 0, 0], tol: 3 }, { x: 0.5, y: 0.3, rgb: [101, 123, 181], tol: 3 }, { x: 0.27, y: 0.4, rgb: [255, 255, 255], tol: 3 }, { x: 0.12, y: 0.4, rgb: [122, 118, 94], tol: 3 }, { x: 0.6, y: 0.45, rgb: [106, 117, 100], tol: 3 }, { x: 0.4, y: 0.75, rgb: [112, 117, 97], tol: 3 }, { x: 0.9, y: 0.9, rgb: [76, 84, 71], tol: 3 }, { x: 0.62, y: 0.58, rgb: [105, 116, 99], tol: 3 }]);
+const POST_COLOR_TABLE = JSON.stringify([{ x: 0.1, y: 0.05, rgb: [0, 0, 0], tol: 2 }, { x: 0.53, y: 0.34, rgb: [128, 160, 211], tol: 2 }, { x: 0.27, y: 0.4, rgb: [255, 253, 247], tol: 2 }, { x: 0.12, y: 0.4, rgb: [147, 142, 107], tol: 2 }, { x: 0.6, y: 0.45, rgb: [125, 141, 116], tol: 2 }, { x: 0.4, y: 0.75, rgb: [134, 140, 111], tol: 2 }, { x: 0.9, y: 0.9, rgb: [79, 92, 72], tol: 2 }, { x: 0.62, y: 0.58, rgb: [124, 140, 115], tol: 2 }]);
 
 export const SCENES = [
   ...[
@@ -1372,6 +1373,13 @@ export const SCENES = [
     ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "low", profiles: { low: { postOnePass: false } } }),
     ESTELLA_VERIFY_W: "384", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "30", ESTELLA_VERIFY_EXPECT: POST_ONE_PASS,
   } },
+  // The same picture under the ACES curve, its grade, the curve and the encoding read off a table (Low) and worked out at each pixel.
+  ...[true, false].map((colorTable) => ({ id: colorTable ? "post-color-table" : "post-color-table-off", tier: "pr", webgpu: true, env: {
+    ESTELLA_VERIFY_SCENE: "/scenes/post-one-pass.esscene", ESTELLA_VERIFY_COLORSPACE: "linear", ESTELLA_VERIFY_OUTPUT_TRANSFORM: "aces",
+    ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "low", profiles: { low: { colorTable } } }),
+    ESTELLA_VERIFY_W: "384", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "30",
+    ESTELLA_VERIFY_COUNTERS: JSON.stringify({ "render.post.colorTable": colorTable ? 1 : 0 }), ESTELLA_VERIFY_EXPECT: POST_COLOR_TABLE,
+  } })),
   { id: "distance-fog", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/distance-fog.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/depth-outline.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "4", ESTELLA_VERIFY_EXPECT: "[{\"x\": 0.5, \"y\": 0.5, \"rgb\": [107, 176, 143], \"tol\": 10}, {\"x\": 0.0625, \"y\": 0.5, \"rgb\": [134, 174, 176], \"tol\": 10}, {\"x\": 0.4375, \"y\": 0.5, \"rgb\": [190, 85, 92], \"tol\": 14}, {\"x\": 0.6875, \"y\": 0.5, \"rgb\": [200, 60, 62], \"tol\": 14}]" } },
   // An opaque Model surface whose base alpha is 0.5 (a map's alpha is often a mask for something else; glTF's OPAQUE ignores it). Drawn
   // unblended, its alpha lands in the frame, and Sky Atmosphere reads a pixel's alpha as how much of it the sky shows through: the quad

@@ -11,6 +11,20 @@ export interface EffectStage {
     neighbours?: boolean;
     /** The stage can transform the straight colour of the sky and surface independently. */
     separatesSky?: boolean;
+    /** For a function of the colour alone: whether a table of 32 colours a side comes near enough to it at the values the pass has. */
+    colour?: (values: StageValues) => boolean;
+    /** For a stage that only multiplies the colour by a factor of the place on the screen: the function of `at` that gives it. */
+    gain?: string;
+    /**
+     * For a colour stage under which a colour times k comes out times k to one of its params: that param, at the values the pass has, or
+     * null where it is no such power. A gain after the stage can then be taken before it.
+     */
+    power?: (values: StageValues) => string | null;
+}
+
+export interface StageValues {
+    readonly floatUniforms: ReadonlyMap<string, number>;
+    readonly vec4Uniforms: ReadonlyMap<string, { x: number; y: number; z: number; w: number }>;
 }
 
 /**
@@ -187,20 +201,106 @@ ${apply(0, k, 'uv')}    return c;
     return shaderSource(name, [...rendererParams, ...parts.flatMap((p) => p.params)], body.join('\n\n'));
 }
 
-/** The finishing pass: the picture read (through an antialiasing filter when there is one), the light added, then each stage on the pixel. */
-export function finishShaderSource(parts: readonly { effect: string; part: FinishPart }[], stages: readonly FusedStage[]): string {
+type FusedPart = { effect: string; part: FinishPart };
+
+/** What the finishing pass has before its stages: how it reads the picture and what light it adds. */
+function finishStart(parts: readonly FusedPart[]): { params: string[]; declares: string; glsl: string[]; colour: string } {
     const add = parts.find(({ part }) => part.kind === 'add');
     const read = parts.find(({ part }) => part.kind === 'read');
-    const own = (one: { effect: string; part: FinishPart } | undefined): { params: string[]; glsl: string } => (one
-        ? renamed({ effect: one.effect, stage: one.part }) : { params: [], glsl: '' });
-    const pieces = [own(read), own(add), ...stages.map(renamed)];
-    const name = `PP Finish ${[...parts, ...stages].map((s) => s.effect).join(' + ')}`;
-    const rendererParams = new Set(stages.flatMap(({ stage }) => stage.rendererParams ?? []));
+    const own = [read, add].flatMap((one) => (one ? [renamed({ effect: one.effect, stage: one.part })] : []));
     // An effect that adds light gathers it in passes of its own, and its last one is handed the picture it began with beside it.
     const picture = add ? 'u_sceneTexture' : 'u_texture';
-    return shaderSource(name, [...rendererParams, ...pieces.flatMap((p) => p.params)], [add ? 'uniform sampler2D u_sceneTexture;' : '',
-        ...pieces.map((p) => p.glsl.replace(/\besBase\b/g, picture)), `void main() {
-    vec4 c = ${read ? `${read.part.fn}(v_texCoord)` : `texture(${picture}, v_texCoord)`};
-${add ? `    c.rgb += ${add.part.fn}(v_texCoord);\n` : ''}${stages.map(({ stage }) => `    c = ${stage.fn}(c, v_texCoord);\n`).join('')}    fragColor = esStageOutput(c);
+    return {
+        params: own.flatMap((p) => p.params),
+        declares: add ? 'uniform sampler2D u_sceneTexture;' : '',
+        glsl: own.map((p) => p.glsl.replace(/\besBase\b/g, picture)),
+        colour: `    vec4 c = ${read ? `${read.part.fn}(v_texCoord)` : `texture(${picture}, v_texCoord)`};
+${add ? `    c.rgb += ${add.part.fn}(v_texCoord);\n` : ''}`,
+    };
+}
+
+/** Stops of light the table's axes span over its smallest step, evenly but for the first, which starts at black: log2(32 * 512 + 1). */
+const TABLE_RANGE = '14.000088';
+const TABLE_STEPS = '512.0';
+
+/**
+ * Where the stages that a table of colours can stand for begin: from there on each is a function of the colour alone, or a gain that can be
+ * taken before the ones it follows. `stages.length`: only the output curve is left to the table.
+ */
+export function tableStart(stages: readonly (FusedStage & { values: StageValues })[]): number {
+    const holds = (from: number): boolean => stages.slice(from).every(({ stage, values }, k) => (stage.gain
+        ? stages.slice(from, from + k).every((before) => before.stage.gain || before.stage.power?.(before.values))
+        : stage.colour?.(values)));
+    let from = 0;
+    while (!holds(from)) from++;
+    return from;
+}
+
+/**
+ * The finishing pass where it is the last thing before the display: what the stages from @p from on, the output curve and the display's
+ * encoding make of a colour is read off a table (colorTableShaderSource) in two taps.
+ */
+export function displayShaderSource(parts: readonly FusedPart[], stages: readonly (FusedStage & { values: StageValues })[], from: number): string {
+    const start = finishStart(parts);
+    const drawn = stages.slice(0, from);
+    const params = new Set([...drawn.flatMap(({ stage }) => stage.rendererParams ?? []), ...start.params, '#pragma param u_pass_colorTable texture default(white)']);
+    const glsl = [...start.glsl];
+    for (const one of drawn.map(renamed)) {
+        one.params.forEach((p) => params.add(p));
+        glsl.push(one.glsl);
+    }
+    let gains = '';
+    const powers: string[] = [];
+    for (const { effect, stage, values } of stages.slice(from)) {
+        const own = renamed({ effect, stage });
+        if (stage.gain) {
+            own.params.forEach((p) => params.add(p));
+            glsl.push(own.glsl);
+            const gain = `${stage.gain}(v_texCoord)`;
+            gains += `    c.rgb *= ${powers.length > 0 ? `pow(max(${gain}, 0.0001), 1.0 / (${powers.join(' * ')}))` : gain};\n`;
+        } else {
+            const power = stage.power?.(values);
+            if (!power) continue;
+            powers.push(fusedParamName(effect, power));
+            own.params.filter((p) => PARAM.exec(p)?.[1] === powers[powers.length - 1]).forEach((p) => params.add(p));
+        }
+    }
+    const name = `PP Display ${[...parts, ...stages].map((s) => s.effect).join(' + ')}`;
+    return shaderSource(name, [...params], [start.declares, ...glsl, `vec3 esDisplayed(vec3 colour) {
+    vec3 at = log2(clamp(colour, 0.0, 32.0) * ${TABLE_STEPS} + 1.0) * (31.0 / ${TABLE_RANGE});
+    float slice = min(floor(at.b), 30.0);
+    vec2 uv = vec2((at.r + 0.5 + slice * 32.0) / 1024.0, (at.g + 0.5) / 32.0);
+    return mix(texture(u_pass_colorTable, uv).rgb, texture(u_pass_colorTable, uv + vec2(0.03125, 0.0)).rgb, at.b - slice);
+}`, `void main() {
+${start.colour}${drawn.map(({ stage }) => `    c = ${stage.fn}(c, v_texCoord);\n`).join('')}${gains}    fragColor = vec4(esDisplayed(c.rgb), c.a);
+}`].filter((s) => s !== '').join('\n\n'));
+}
+
+/** Every colour the display shader may ask for, taken through @p stages, the view's exposure, the output curve (u_tableCurve) and the encoding. */
+export function colorTableShaderSource(stages: readonly FusedStage[]): string {
+    const pieces = stages.map(renamed);
+    const rendererParams = new Set(stages.flatMap(({ stage }) => stage.rendererParams ?? []));
+    return shaderSource(`PP Color Table ${stages.map((s) => s.effect).join(' + ')}`,
+        [...rendererParams, '#pragma param u_tableCurve float default(0) ui(hidden)', ...pieces.flatMap((p) => p.params)], [...pieces.map((p) => p.glsl), `void main() {
+    vec2 texel = floor(v_texCoord * vec2(1024.0, 32.0));
+    float slice = floor(texel.x / 32.0);
+    vec3 at = vec3(texel.x - slice * 32.0, texel.y, slice);
+    vec4 c = vec4((exp2(at * (${TABLE_RANGE} / 31.0)) - 1.0) / ${TABLE_STEPS}, 1.0);
+${stages.map(({ stage }) => `    c = ${stage.fn}(c, v_texCoord);\n`).join('')}    vec3 light = c.rgb * exp2(u_time.z);
+    if (u_tableCurve > 1.5) { light = pbrNeutral(light); }
+    else if (u_tableCurve > 0.5) { light = acesFilmic(light); }
+    fragColor = vec4(linearToSrgb(light), 1.0);
+}`].join('\n\n'));
+}
+
+/** The finishing pass: the picture read (through an antialiasing filter when there is one), the light added, then each stage on the pixel. */
+export function finishShaderSource(parts: readonly FusedPart[], stages: readonly FusedStage[]): string {
+    const start = finishStart(parts);
+    const pieces = stages.map(renamed);
+    const name = `PP Finish ${[...parts, ...stages].map((s) => s.effect).join(' + ')}`;
+    const rendererParams = new Set(stages.flatMap(({ stage }) => stage.rendererParams ?? []));
+    return shaderSource(name, [...rendererParams, ...start.params, ...pieces.flatMap((p) => p.params)], [start.declares, ...start.glsl,
+        ...pieces.map((p) => p.glsl), `void main() {
+${start.colour}${stages.map(({ stage }) => `    c = ${stage.fn}(c, v_texCoord);\n`).join('')}    fragColor = esStageOutput(c);
 }`].filter((s) => s !== '').join('\n\n'));
 }

@@ -102,6 +102,10 @@ struct PostProcessPass {
     /** @brief The size paramUbo was made with: what lets the next chain's pass of the same size take it over. */
     u32 paramUboBytes = 0;
     bool paramDirty = true;
+
+    /// Two programs that together stand for this one and the present's output curve where it is the last of the chain: the pass itself, putting
+    /// out what the display shows, and the table of colours it reads that off (see setPassDisplay). Empty, or both.
+    std::vector<PostProcessPass> display;
 };
 
 /** @brief Scene capture and effect chains, declared to a RenderGraph. */
@@ -178,6 +182,14 @@ public:
     void setPassScale(const std::string& passName, f32 scale);
     /// Mark @p passName as a later pass of the effect the pass before it began.
     void setPassContinuesEffect(const std::string& passName);
+    /**
+     * @brief How @p passName is drawn where it is the last pass and the present would add nothing but its curve.
+     *
+     * @p table draws every colour, through the pass's own grade, the view's exposure, the output curve and the display's encoding, into a
+     * 32x32x32 table laid out as the display LUT is; @p shader draws the pass, its last colour read off it (`u_pass_colorTable`). The present
+     * is then a copy. The pass's params go to both.
+     */
+    void setPassDisplay(const std::string& passName, resource::ShaderHandle shader, resource::ShaderHandle table);
 
 
 
@@ -685,7 +697,12 @@ private:
     void runChain(std::vector<PostProcessPass>& passes, rg::ResourceId scene, bool sceneAlphaIsCoverage = false);
     /// The chain's last pass: the output transform, then the copy into the
     /// output target's viewport.
-    void blitPass(bool sky);
+    /// @p encoded: the picture is what the display shows already (setPassDisplay).
+    void blitPass(bool sky, bool encoded);
+    /// Whether the present would do to the picture nothing a table of colours cannot, and @p pass has one that is ready.
+    bool drawsForDisplay(const PostProcessPass& pass) const;
+    void recycleParamUbos(PostProcessPass& pass);
+    resource::ShaderHandle exactCopyShader();
     /// The blit variant the current output transform, present and display LUT need, compiled on demand.
     resource::ShaderHandle outputShader(bool sky);
     /// The variant of the blit with these features, or an invalid handle when it does not compile.

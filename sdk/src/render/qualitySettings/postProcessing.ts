@@ -29,6 +29,19 @@ export const POST_PROCESSING_SETTINGS = [
         },
     },
     {
+        key: 'colorTable',
+        type: 'boolean',
+        defaults: { low: true, medium: false, high: false },
+        group: 'postProcessing',
+        preference: false,
+        requires: { postProcess: true, postOnePass: true },
+        label: { en: 'Colors from a table', zh: '查表调色' },
+        description: {
+            en: 'Work Color Grade, the output curve and the display\'s encoding out once a frame for a table of 32,768 colors, and look each pixel up in it, instead of working them out at every pixel of the screen. In linear color with an output curve, where nothing comes between the effects and the display; elsewhere the picture is drawn as without it. With the ACES curve the colors are within 2 of 255 of the exact ones, with Neutral mostly within 5. A grade that adds saturation or sinks the blacks is too sharp for the table and is still worked out at each pixel.',
+            zh: '调色、输出曲线和显示编码每帧只对一张 32768 种颜色的表算一次，每个像素查表，而不是在屏幕上逐像素计算。用于线性颜色空间、设了输出曲线、并且效果之后直接显示的画面；其他情况按原来的方式画。ACES 曲线下颜色与精确值相差不超过 255 级里的 2 级，Neutral 大多在 5 级以内。加饱和度或压黑的调色变化太陡，查表不准，仍逐像素计算。',
+        },
+    },
+    {
         key: 'lensFlareResolution',
         type: 'number',
         defaults: { low: 0.25, medium: 0.5, high: 1 },

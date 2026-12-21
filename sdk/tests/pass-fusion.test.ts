@@ -3,6 +3,7 @@
 vi.mock('../src/render/material', () => {
     let next = 100;
     return {
+        shaderParameters: () => undefined,
         shaderDeclaresUniform: (shader: number, uniform: string) => shader === 99 && uniform === 'u_skyLayers',
         Material: {
             createShader: vi.fn(() => ++next),
@@ -17,6 +18,7 @@ import { PostProcessAPI, PostProcessStack, initPostProcessAPI, shutdownPostProce
 import { postProcessVolumeSystem } from '../src/postprocess/volumeSystem';
 import { resolveQualityProfile } from '../src/render/quality';
 import { Material } from '../src/render/material';
+import { setLinearColorSpace } from '../src/ecs/env';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
 import type { ESEngineModule } from '../src/wasm';
@@ -36,6 +38,7 @@ function core(pending: { count: number; linked?: boolean }) {
         postprocess_addPass: vi.fn().mockReturnValue(0),
         postprocess_setPassScale: vi.fn(),
         postprocess_setPassContinuesEffect: vi.fn(),
+        postprocess_setPassDisplay: vi.fn(),
         postprocess_setPassTexture: vi.fn(),
         postprocess_setUniformFloat: vi.fn(),
         postprocess_setUniformVec4: vi.fn(),
@@ -129,6 +132,54 @@ describe('adjacent effects drawn as one pass', () => {
         expect(source).toContain('#pragma param u_bloom_intensity');
         expect(source).toContain('#pragma param u_fxaa_intensity');
         expect(withWgslTwin(source)).toContain('fn fs_main(');
+    });
+
+    describe('with its colours read off a table', () => {
+        const compiled = (name: string): string => (Material.compileShader as ReturnType<typeof vi.fn>).mock.calls
+            .map((c) => c[0] as string).filter((s) => s.includes(name)).at(-1)!;
+        const grade = (uniforms: Record<string, number>): Effect => ({ type: 'colorGrade', uniforms });
+
+        beforeEach(() => {
+            (Material.compileShader as ReturnType<typeof vi.fn>).mockClear();
+            setLinearColorSpace(true);
+            api.setQualityFilter(resolveQualityProfile('low', { skipEffects: [] }));
+        });
+        afterEach(() => setLinearColorSpace(false));
+
+        it('hands the last pass the programs that put out what the display shows', () => {
+            frame(api, [{ type: 'bloom' }, grade({ u_contrast: 1.1, u_saturation: 0.9 }), LOOK[3]!, { type: 'fxaa' }]);
+            expect(mock.postprocess_setPassDisplay).toHaveBeenCalledWith('bloom_composite+colorGrade+vignette+fxaa', expect.any(Number), expect.any(Number));
+            const display = compiled('PP Display'), table = compiled('PP Color Table');
+            // The grade is the table's; the vignette, which was after it, is taken before, by the root the grade's contrast raises it to.
+            expect(display).not.toContain('esColorGrade(');
+            expect(display).toContain('pow(max(esVignetteGain(v_texCoord), 0.0001), 1.0 / (u_colorGrade_contrast))');
+            expect(table).toContain('esColorGrade(c, v_texCoord)');
+            expect(table).not.toContain('esVignette');
+            for (const source of [display, table]) expect(withWgslTwin(source)).toContain('fn fs_main(');
+        });
+
+        it('works a grade the table is too coarse for out at each pixel, and leaves the table the output curve', () => {
+            frame(api, [grade({ u_saturation: 1.3 }), LOOK[3]!, { type: 'fxaa' }]);
+            expect(compiled('PP Display')).toContain('esColorGrade(c, v_texCoord)');
+            expect(compiled('PP Color Table')).not.toContain('esColorGrade');
+        });
+
+        it('keeps a gain after a grade that lifts the blacks where it was', () => {
+            frame(api, [{ ...grade({ u_contrast: 1.1 }), colors: { u_lift: { r: 0.3, g: 0, b: 0.2, a: 1 } } }, LOOK[3]!, { type: 'fxaa' }]);
+            const main = compiled('PP Display').split('void main()')[1]!;
+            expect(main.indexOf('esColorGrade(')).toBeLessThan(main.indexOf('esVignette(') < 0 ? main.indexOf('esVignetteGain(') : main.indexOf('esVignette('));
+        });
+
+        it('is not used in gamma colour, below the last pass, or where the level turns it off', () => {
+            frame(api, [LOOK[3]!, { type: 'fxaa' }, { type: 'pixelate' }]);
+            expect(mock.postprocess_setPassDisplay).not.toHaveBeenCalled();
+            api.setQualityFilter(resolveQualityProfile('low', { skipEffects: [], colorTable: false }));
+            frame(api, [LOOK[3]!, { type: 'fxaa' }]);
+            setLinearColorSpace(false);
+            api.setQualityFilter(resolveQualityProfile('low', { skipEffects: [] }));
+            frame(api, [LOOK[3]!, { type: 'fxaa' }]);
+            expect(mock.postprocess_setPassDisplay).not.toHaveBeenCalled();
+        });
     });
 
     it('leaves a chain it cannot finish, and every other level\'s, a pass each', () => {

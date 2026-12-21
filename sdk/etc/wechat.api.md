@@ -10073,6 +10073,7 @@ bloomLevels: number
 cloudShadowSamples: number
 cloudSteps: number
 cloudUpperSteps: number
+colorTable: boolean
 contactShadowRays: number
 contactShadowResolution: number
 contactShadowSteps: number

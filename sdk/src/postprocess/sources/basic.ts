@@ -257,12 +257,17 @@ void main() {
             ],
             fn: 'esVignette',
             separatesSky: true,
-            glsl: `vec4 esVignette(vec4 color, vec2 at) {
+            gain: 'esVignetteGain',
+            glsl: `float esVignetteGain(vec2 at) {
     vec2 uv = at * 2.0 - 1.0;
     vec2 round = vec2(u_viewport.x / max(u_viewport.y, 1.0), 1.0);
     float dist = mix(length(uv), length(uv * round) / length(round), u_roundness);
     float vig = 1.0 - smoothstep(u_radius - u_softness, u_radius, dist);
-    return vec4(color.rgb * mix(1.0, vig, u_intensity), color.a);
+    return mix(1.0, vig, u_intensity);
+}
+
+vec4 esVignette(vec4 color, vec2 at) {
+    return vec4(color.rgb * esVignetteGain(at), color.a);
 }`,
         };
     },
@@ -433,6 +438,13 @@ void main() {
             rendererParams: [SCENE_ALPHA_COVERAGE_PARAM],
             fn: 'esColorGrade',
             separatesSky: true,
+            // More saturation, or an offset under black, takes a channel to nothing between two of the table's colours.
+            colour: ({ floatUniforms: f }) => (f.get('u_saturation') ?? 1) <= 1.05 && (f.get('u_offset') ?? 0) >= -0.02,
+            power: ({ floatUniforms: f, vec4Uniforms: v }) => {
+                const is = (name: string, value: number): boolean => { const c = v.get(name); return !c || (c.x === value && c.y === value && c.z === value); };
+                return !f.get('u_curve') && !f.get('u_offset') && (f.get('u_contrast') ?? 1) > 0.01
+                    && is('u_lift', 0) && is('u_shadowTint', 1) && is('u_highlightTint', 1) ? 'u_contrast' : null;
+            },
             glsl: `vec4 esColorGrade(vec4 src, vec2 at) {
     // Grade the covered surface and premultiply again for the sky composite.
     // Preserve empty pixels and additive light when there is no surface to grade.

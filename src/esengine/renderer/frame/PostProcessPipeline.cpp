@@ -24,6 +24,7 @@
 #include <cstring>
 
 #include "../rhi/GfxEnums.hpp"
+#include "../../core/FrameProfiler.hpp"
 
 namespace esengine {
 
@@ -423,6 +424,25 @@ void PostProcessPipeline::setPassScale(const std::string& passName, f32 scale) {
 
 void PostProcessPipeline::setPassContinuesEffect(const std::string& passName) {
     if (auto* pass = findPass(passName)) pass->continuesEffect = true;
+}
+
+void PostProcessPipeline::setPassDisplay(const std::string& passName, resource::ShaderHandle shader, resource::ShaderHandle table) {
+    auto* pass = findPass(passName);
+    if (!pass || !shader.isValid() || !table.isValid()) return;
+    pass->display.assign(2, {});
+    pass->display[0].name = passName;
+    pass->display[0].shader = shader;
+    pass->display[1].name = "color-table";
+    pass->display[1].shader = table;
+}
+
+bool PostProcessPipeline::drawsForDisplay(const PostProcessPass& pass) const {
+    // With no curve the colours are flat art's own, and are to come out exactly.
+    if (pass.display.size() != 2 || !linear_output_ || output_transform_ == OutputTransform::None || compositesToScreen() || displayLutActive()) return false;
+    if (presentUpscales() && (present_pixel_art_ || context_.qualityValues().get(QualityValue::SharpUpscale) > 0.5f)) return false;
+    return std::none_of(pass.display.begin(), pass.display.end(), [this](const PostProcessPass& p) {
+        return !resourceManager_.getShader(p.shader) || programPending(p);
+    });
 }
 
 bool PostProcessPipeline::passHasTexture(const PostProcessPass& pass, const char* name) {
@@ -948,6 +968,7 @@ bool PostProcessPipeline::drawMaterialOver(u32 material) {
 }
 
 void PostProcessPipeline::releasePassResources(PostProcessPass& pass) {
+    for (auto& part : pass.display) releasePassResources(part);
     if (pass.skyGeometryUbo != BufferHandle::Invalid) {
         device_.deleteBuffer(pass.skyGeometryUbo);
         pass.skyGeometryUbo = BufferHandle::Invalid;
@@ -1743,6 +1764,19 @@ void PostProcessPipeline::computePass(PostProcessPass& pass, const rg::PassConte
     device_.dispatchCompute(pass.compute, bindings, 6, groupsX, groupsY, 1);
 }
 
+void PostProcessPipeline::recycleParamUbos(PostProcessPass& pass) {
+    for (auto& part : pass.display) recycleParamUbos(part);
+    if (pass.skyGeometryUbo != BufferHandle::Invalid) {
+        spare_param_ubos_.push_back({pass.skyGeometryUbo, pass.paramUboBytes, 0});
+        pass.skyGeometryUbo = BufferHandle::Invalid;
+    }
+    if (pass.paramUbo == BufferHandle::Invalid) return;
+    if (pass.paramUboBytes > 0) spare_param_ubos_.push_back({pass.paramUbo, pass.paramUboBytes, 0});
+    else device_.deleteBuffer(pass.paramUbo);
+    pass.paramUbo = BufferHandle::Invalid;
+    pass.paramUboBytes = 0;
+}
+
 void PostProcessPipeline::clearPasses() {
     // What no chain took over in the last few clears is nobody's; what this chain holds is a later one's to take.
     constexpr u32 kSpareClears = 8;
@@ -1752,17 +1786,7 @@ void PostProcessPipeline::clearPasses() {
         spare_param_ubos_[i] = spare_param_ubos_.back();
         spare_param_ubos_.pop_back();
     }
-    for (auto& pass : passes_) {
-        if (pass.skyGeometryUbo != BufferHandle::Invalid) {
-            spare_param_ubos_.push_back({pass.skyGeometryUbo, pass.paramUboBytes, 0});
-            pass.skyGeometryUbo = BufferHandle::Invalid;
-        }
-        if (pass.paramUbo == BufferHandle::Invalid) continue;
-        if (pass.paramUboBytes > 0) spare_param_ubos_.push_back({pass.paramUbo, pass.paramUboBytes, 0});
-        else device_.deleteBuffer(pass.paramUbo);
-        pass.paramUbo = BufferHandle::Invalid;
-        pass.paramUboBytes = 0;
-    }
+    for (auto& pass : passes_) recycleParamUbos(pass);
     passes_.clear();
     // The display look is the chain's, like its passes: the next camera says its own.
     display_lut_texture_ = 0;
@@ -1780,10 +1804,15 @@ void PostProcessPipeline::setOutputViewport(u32 x, u32 y, u32 w, u32 h) {
     output_vp_h_ = h;
 }
 
+resource::ShaderHandle PostProcessPipeline::exactCopyShader() {
+    if (!exactCopyShader_.isValid()) exactCopyShader_ = compileBlit({"ES_COPY_EXACT"});
+    return exactCopyShader_;
+}
+
 void PostProcessPipeline::grabScene(bool marked) {
-    resource::ShaderHandle& handle = marked ? copyShader_ : exactCopyShader_;
+    resource::ShaderHandle handle = marked ? copyShader_ : exactCopyShader();
     if (!handle.isValid()) {
-        handle = compileBlit({marked ? "ES_COPY" : "ES_COPY_EXACT"});
+        if (marked) handle = copyShader_ = compileBlit({"ES_COPY"});
         if (!handle.isValid()) {
             ES_LOG_ERROR("PostProcessPipeline: no copy shader; a refractive surface sees nothing behind it");
             return;
@@ -1894,8 +1923,8 @@ void PostProcessPipeline::reduceOcclusionDepth(TextureHandle sceneDepth) {
     device_.bindTexture(kSceneDepthUnit, TextureHandle::Invalid);
 }
 
-void PostProcessPipeline::blitPass(bool sky) {
-    const resource::ShaderHandle outputHandle = outputShader(sky);
+void PostProcessPipeline::blitPass(bool sky, bool encoded) {
+    const resource::ShaderHandle outputHandle = encoded ? exactCopyShader() : outputShader(sky);
     Shader* shader = resourceManager_.getShader(outputHandle);
     if (!shader) return;
 
@@ -2031,6 +2060,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     // manual tone map multiplies by, and the exposure auto exposure settled on (the adapt pass's one texel).
     f32 chainExposure = 0.0f;
     rg::ResourceId exposureMap = rg::kNoResource;
+    bool encoded = false;
     for (usize i = 0; i < passes.size(); ++i) {
         auto& pass = passes[i];
         if (!live[i]) continue;
@@ -2271,8 +2301,35 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                 temporal->writtenRenderFrame = renderFrame_;
             };
         } else {
+            PostProcessPass* drawn = &pass;
+            encoded = i == lastEnabled && &passes == &passes_ && !sceneAlphaIsCoverage && skyLayersForEffect.geometry == rg::kNoResource
+                && drawsForDisplay(pass) && exactCopyShader().isValid();
+            if (encoded) {
+                drawn = &pass.display[0];
+                PostProcessPass& colours = pass.display[1];
+                for (auto& part : pass.display) {
+                    part.floatUniforms = pass.floatUniforms;
+                    part.vec4Uniforms = pass.vec4Uniforms;
+                    part.paramDirty = true;
+                }
+                colours.floatUniforms["u_tableCurve"] = static_cast<f32>(output_transform_);
+                rg::PassDesc table;
+                table.name = colours.name;
+                rg::TargetDesc tableDesc = desc;
+                tableDesc.scale = 1.0f;
+                tableDesc.width = 1024;
+                tableDesc.height = 32;
+                table.write = graph_->createTarget(tableDesc);
+                table.execute = [this, &colours](const rg::PassContext& ctx) { renderPass(colours, ctx); };
+                drawn->earlierInputs = {{"u_pass_colorTable", table.write}};
+                node.dependencies.push_back(table.write);
+                graph_->addPass(std::move(table));
+                // Encoded for the display, the picture needs no more than the display takes.
+                writeDesc.format = GfxPixelFormat::RGBA8;
+            }
+            if (i == lastEnabled && &passes == &passes_) ES_PROFILE_COUNTER("render.post.colorTable", encoded ? 1.0 : 0.0);
             node.write = graph_->createTarget(writeDesc);
-            node.execute = [this, &pass](const rg::PassContext& ctx) { renderPass(pass, ctx); };
+            node.execute = [this, drawn](const rg::PassContext& ctx) { renderPass(*drawn, ctx); };
         }
         input = node.write;
         effectOutputs.emplace_back(pass.name, input);
@@ -2296,7 +2353,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     if (blitReadsSky) blit.reads.push_back(skyLayers.geometry);
     blit.write = out;
     blit.colorOnly = true;
-    blit.execute = [this, blitReadsSky](const rg::PassContext&) { blitPass(blitReadsSky); };
+    blit.execute = [this, blitReadsSky, encoded](const rg::PassContext&) { blitPass(blitReadsSky, encoded); };
     graph_->addPass(std::move(blit));
 
     // The editor's selection, ringed over the finished picture: after the look, so the outline keeps its colour.

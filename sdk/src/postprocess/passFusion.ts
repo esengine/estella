@@ -3,7 +3,8 @@
 import type { ShaderHandle } from '../render/material';
 import { Material, shaderDeclaresUniform } from '../render/material';
 import { getEffectDef } from './effects';
-import { finishShaderSource, fusedParamName, fusedShaderSource, type EffectStage, type FinishPart } from './effectStage';
+import { colorTableShaderSource, displayShaderSource, finishShaderSource, fusedParamName, fusedShaderSource, tableStart, type EffectStage,
+    type FinishPart } from './effectStage';
 import type { PassConfig } from './PostProcessStack';
 
 export interface FusedPass {
@@ -12,6 +13,8 @@ export interface FusedPass {
     members: readonly PassConfig[];
     /** It ends an effect of several passes, whose last one is its first member. */
     continuesEffect?: boolean;
+    /** Drawn instead where the pass is the last before the display: with its colours read off a table, and the table (postprocess_setPassDisplay). */
+    display?: { shader: ShaderHandle; table: ShaderHandle };
 }
 
 export type PlannedPass = PassConfig | FusedPass;
@@ -34,11 +37,14 @@ export class PassFusion {
         return this.waiting_;
     }
 
-    /** @param onePass The quality level's `postOnePass`: the end of the chain is drawn as one pass where it can be (finish). */
-    plan(passes: readonly PassConfig[], onePass = false): PlannedPass[] {
+    /**
+     * @param onePass The quality level's `postOnePass`: the end of the chain is drawn as one pass where it can be (finish).
+     * @param colorTable Its `colorTable`: that pass is also given the programs that read its colours off a table.
+     */
+    plan(passes: readonly PassConfig[], onePass = false, colorTable = false): PlannedPass[] {
         this.waiting_ = false;
         if (onePass) {
-            const found = this.finish(passes);
+            const found = this.finish(passes, colorTable);
             if (found) {
                 const before = this.plan(passes.slice(0, found.from));
                 const waiting = this.waiting_;
@@ -91,9 +97,9 @@ export class PassFusion {
     /**
      * The first run of an effect that adds light, stages that work on a pixel alone, and an antialiasing filter, in that order, that is worth
      * a pass of its own: two of them or more, one of the two ends among them. Not after a pass that hands on the sky apart from what stands
-     * before it, which this one would merge.
+     * before it, which this one would merge. With a table of colours the end of the chain is worth it whatever is there: the present is part of it.
      */
-    private finish(passes: readonly PassConfig[]): { from: number; to: number; pass: FusedPass } | null {
+    private finish(passes: readonly PassConfig[], colorTable: boolean): { from: number; to: number; pass: FusedPass } | null {
         for (let from = 0; from < passes.length; from++) {
             const effect = passes[from]!.effect;
             const owned = passes[from]!.continuesEffect && effect !== undefined;
@@ -103,12 +109,23 @@ export class PassFusion {
             while (to < passes.length && this.pointStage(passes[to]!)) to++;
             if (to < passes.length && this.partOf(passes[to]!)?.kind === 'read') to++;
             const members = passes.slice(from, to);
-            if (members.length < 2 || !members.some((p) => this.partOf(p))) continue;
+            const table = colorTable && members.length > 0 && to === passes.length;
+            if (!table && (members.length < 2 || !members.some((p) => this.partOf(p)))) continue;
             const key = `finish:${members.map((p) => p.effect).join('+')}`;
-            const shader = this.compiled(key, () => finishShaderSource(
-                members.flatMap((p) => { const part = this.partOf(p); return part ? [{ effect: p.effect!, part }] : []; }),
-                members.flatMap((p) => { const stage = this.pointStage(p); return stage ? [{ effect: p.effect!, stage }] : []; })));
-            return shader ? { from, to, pass: { name: members.map((p) => p.name).join('+'), shader, members, continuesEffect: members[0]!.continuesEffect } } : null;
+            const parts = members.flatMap((p) => { const part = this.partOf(p); return part ? [{ effect: p.effect!, part }] : []; });
+            const stages = members.flatMap((p) => { const stage = this.pointStage(p); return stage ? [{ effect: p.effect!, stage, values: p }] : []; });
+            const shader = this.compiled(key, () => finishShaderSource(parts, stages));
+            if (!shader) return null;
+            const pass: FusedPass = { name: members.map((p) => p.name).join('+'), shader, members, continuesEffect: members[0]!.continuesEffect };
+            if (table) {
+                const at = tableStart(stages);
+                const tabled = stages.slice(at).filter(({ stage }) => stage.colour);
+                pass.display = {
+                    shader: this.program(`display:${at}:${key}`, () => displayShaderSource(parts, stages, at)),
+                    table: this.program(`table:${tabled.map((s) => s.effect).join('+')}`, () => colorTableShaderSource(tabled)),
+                };
+            }
+            return { from, to, pass };
         }
         return null;
     }
@@ -151,12 +168,7 @@ export class PassFusion {
 
     /** The program under @p key, or null until it has linked. */
     private compiled(key: string, source: () => string): ShaderHandle | null {
-        let shader = this.shaders_.get(key);
-        if (shader === undefined) {
-            shader = Material.compileShader(source());
-            this.shaders_.set(key, shader);
-            this.ready_.delete(shader);
-        }
+        const shader = this.program(key, source);
         if (!shader) return null;
         if (!this.ready_.has(shader)) {
             // Its members are drawn one by one until the program that combines them has linked. Waiting instead for the whole
@@ -166,6 +178,16 @@ export class PassFusion {
                 return null;
             }
             this.ready_.add(shader);
+        }
+        return shader;
+    }
+
+    private program(key: string, source: () => string): ShaderHandle {
+        let shader = this.shaders_.get(key);
+        if (shader === undefined) {
+            shader = Material.compileShader(source());
+            this.shaders_.set(key, shader);
+            this.ready_.delete(shader);
         }
         return shader;
     }

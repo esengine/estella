@@ -16,6 +16,7 @@ import { qualitySettingDefaults, type QualitySettingValues } from '../render/qua
 import { qualityPassAllowed, qualityPassScale, qualityPassUniforms } from './qualityFilter';
 import { canGradeBeforeUpscale } from './effectSources';
 import { effectPassNames } from './effects';
+import { linearColorSpace } from '../ecs/env';
 import { PassFusion, isFusedPass, type FusedPass } from './passFusion';
 import { SURFACE_NOISE_FIELDS, surfaceNoisePhaseParam } from './surfaceNoise';
 import { depthSampleOffset } from './depthSample';
@@ -40,7 +41,7 @@ type PostProcessCore = Required<Pick<NonNullable<EngineApi>,
     | 'postprocess_executeScreenPasses' | 'postprocess_addScreenPass'
     | 'postprocess_clearScreenPasses' | 'postprocess_setScreenUniformFloat'
     | 'postprocess_setScreenUniformVec4'>>
-    & Pick<NonNullable<EngineApi>, 'postprocess_effectiveMsaaSamples' | 'renderer_deviceGeneration' | 'postprocess_addComputePass' | 'postprocess_supportsCompute' | 'postprocess_addNativePass' | 'postprocess_setDisplayLut'
+    & Pick<NonNullable<EngineApi>, 'postprocess_effectiveMsaaSamples' | 'postprocess_setPassDisplay' | 'renderer_deviceGeneration' | 'postprocess_addComputePass' | 'postprocess_supportsCompute' | 'postprocess_addNativePass' | 'postprocess_setDisplayLut'
         | 'postprocess_setUniformFloats' | 'renderer_getPendingShaders' | 'renderer_shaderReady' | 'HEAPF32' | '_malloc' | '_free'>;
 
 /** Guarded view of the core: after a wasm abort a call throws instead of reaching
@@ -148,7 +149,7 @@ function getModule(): PostProcessCore {
  */
 export function syncStackToWasm(stack: PostProcessStack, force = false,
     allow: (name: string) => boolean = () => true): void {
-    pushStack(stack, force, allow, null, { scaleOf: (pass) => pass.scale, uniformsOf: () => [], onePass: () => false });
+    pushStack(stack, force, allow, null, { scaleOf: (pass) => pass.scale, uniformsOf: () => [], onePass: () => false, colorTable: () => false });
 }
 
 // The engine uploads uniforms as float32. Keep the remainder of authored world coordinates in the shader's low part.
@@ -289,6 +290,7 @@ function pushFused(m: PostProcessCore, pass: FusedPass, fusion: PassFusion, unif
     try {
         m.postprocess_addPass(pass.name, pass.shader);
         if (pass.continuesEffect) m.postprocess_setPassContinuesEffect(pass.name);
+        if (pass.display) m.postprocess_setPassDisplay?.(pass.name, pass.display.shader, pass.display.table);
     } catch (e) {
         handleWasmError(e, `PostProcess._applyForCamera:addPass("${pass.name}")`);
         return;
@@ -315,6 +317,7 @@ interface QualityPush {
     scaleOf: (pass: PassConfig) => number;
     uniformsOf: (passName: string) => [string, number][];
     onePass: () => boolean;
+    colorTable: () => boolean;
 }
 
 function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string) => boolean, fusion: PassFusion | null,
@@ -331,7 +334,7 @@ function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string
     }
 
     const live = stack.passes.filter((pass) => pass.enabled && allow(pass.name));
-    for (const pass of fusion ? fusion.plan(live, quality.onePass()) : live) {
+    for (const pass of fusion ? fusion.plan(live, quality.onePass(), quality.colorTable()) : live) {
         if (isFusedPass(pass)) pushFused(m, pass, fusion!, quality.uniformsOf);
         else pushPass(m, pass, quality.scaleOf(pass), quality.uniformsOf(pass.name), origin, requestFrame);
     }
@@ -474,6 +477,7 @@ export class PostProcessAPI {
         scaleOf: (pass) => qualityPassScale(this.qualityFilter_, pass),
         uniformsOf: (passName) => qualityPassUniforms(this.qualityFilter_, passName),
         onePass: () => this.qualityFilter_?.postOnePass ?? false,
+        colorTable: () => (this.qualityFilter_?.colorTable ?? false) && linearColorSpace(),
     };
 
     // -- per-App state (stacks / bindings / screen stack) --------------------
