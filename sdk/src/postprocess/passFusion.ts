@@ -3,13 +3,15 @@
 import type { ShaderHandle } from '../render/material';
 import { Material, shaderDeclaresUniform } from '../render/material';
 import { getEffectDef } from './effects';
-import { fusedParamName, fusedShaderSource, type EffectStage } from './effectStage';
+import { finishShaderSource, fusedParamName, fusedShaderSource, type EffectStage, type FinishPart } from './effectStage';
 import type { PassConfig } from './PostProcessStack';
 
 export interface FusedPass {
     name: string;
     shader: ShaderHandle;
     members: readonly PassConfig[];
+    /** It ends an effect of several passes, whose last one is its first member. */
+    continuesEffect?: boolean;
 }
 
 export type PlannedPass = PassConfig | FusedPass;
@@ -20,6 +22,7 @@ export function isFusedPass(pass: PlannedPass): pass is FusedPass {
 
 export class PassFusion {
     private readonly stages_ = new Map<string, EffectStage | null>();
+    private readonly parts_ = new Map<string, FinishPart | null>();
     private readonly ready_ = new Set<ShaderHandle>();
     private readonly names_ = new Map<string, Map<string, string>>();
     private waiting_ = false;
@@ -31,8 +34,19 @@ export class PassFusion {
         return this.waiting_;
     }
 
-    plan(passes: readonly PassConfig[]): PlannedPass[] {
+    /** @param onePass The quality level's `postOnePass`: the end of the chain is drawn as one pass where it can be (finish). */
+    plan(passes: readonly PassConfig[], onePass = false): PlannedPass[] {
         this.waiting_ = false;
+        if (onePass) {
+            const found = this.finish(passes);
+            if (found) {
+                const before = this.plan(passes.slice(0, found.from));
+                const waiting = this.waiting_;
+                const after = this.plan(passes.slice(found.to));
+                this.waiting_ ||= waiting;
+                return [...before, found.pass, ...after];
+            }
+        }
         const out: PlannedPass[] = [];
         let run: PassConfig[] = [];
         let fullInput = true;
@@ -74,6 +88,43 @@ export class PassFusion {
         return out;
     }
 
+    /**
+     * The first run of an effect that adds light, stages that work on a pixel alone, and an antialiasing filter, in that order, that is worth
+     * a pass of its own: two of them or more, one of the two ends among them. Not after a pass that hands on the sky apart from what stands
+     * before it, which this one would merge.
+     */
+    private finish(passes: readonly PassConfig[]): { from: number; to: number; pass: FusedPass } | null {
+        for (let from = 0; from < passes.length; from++) {
+            const effect = passes[from]!.effect;
+            const owned = passes[from]!.continuesEffect && effect !== undefined;
+            if (!owned && shaderDeclaresUniform(passes[from]!.shader, 'u_skyLayers') && this.partOf(passes[from]!)?.kind !== 'read') return null;
+            let to = from;
+            if (this.partOf(passes[to]!)?.kind === 'add') to++;
+            while (to < passes.length && this.pointStage(passes[to]!)) to++;
+            if (to < passes.length && this.partOf(passes[to]!)?.kind === 'read') to++;
+            const members = passes.slice(from, to);
+            if (members.length < 2 || !members.some((p) => this.partOf(p))) continue;
+            const key = `finish:${members.map((p) => p.effect).join('+')}`;
+            const shader = this.compiled(key, () => finishShaderSource(
+                members.flatMap((p) => { const part = this.partOf(p); return part ? [{ effect: p.effect!, part }] : []; }),
+                members.flatMap((p) => { const stage = this.pointStage(p); return stage ? [{ effect: p.effect!, stage }] : []; })));
+            return shader ? { from, to, pass: { name: members.map((p) => p.name).join('+'), shader, members, continuesEffect: members[0]!.continuesEffect } } : null;
+        }
+        return null;
+    }
+
+    private partOf(pass: PassConfig): FinishPart | null {
+        if (!pass.effect || pass.scale !== 1 || pass.native || pass.compute || pass.textureUniforms.size > 0) return null;
+        let part = this.parts_.get(pass.effect);
+        if (part === undefined) this.parts_.set(pass.effect, part = getEffectDef(pass.effect)?.finish?.() ?? null);
+        return part;
+    }
+
+    private pointStage(pass: PassConfig): EffectStage | null {
+        const stage = this.stageOf(pass);
+        return stage && !stage.neighbours ? stage : null;
+    }
+
     paramName(effect: string, name: string): string {
         let names = this.names_.get(effect);
         if (!names) this.names_.set(effect, names = new Map());
@@ -93,10 +144,16 @@ export class PassFusion {
     }
 
     private fuse(run: readonly PassConfig[]): FusedPass | null {
-        const key = `fused:${run.map((p) => p.effect).join('+')}`;
+        const shader = this.compiled(`fused:${run.map((p) => p.effect).join('+')}`,
+            () => fusedShaderSource(run.map((p) => ({ effect: p.effect!, stage: this.stageOf(p)! }))));
+        return shader ? { name: run.map((p) => p.name).join('+'), shader, members: run } : null;
+    }
+
+    /** The program under @p key, or null until it has linked. */
+    private compiled(key: string, source: () => string): ShaderHandle | null {
         let shader = this.shaders_.get(key);
         if (shader === undefined) {
-            shader = Material.compileShader(fusedShaderSource(run.map((p) => ({ effect: p.effect!, stage: this.stageOf(p)! }))));
+            shader = Material.compileShader(source());
             this.shaders_.set(key, shader);
             this.ready_.delete(shader);
         }
@@ -110,6 +167,6 @@ export class PassFusion {
             }
             this.ready_.add(shader);
         }
-        return { name: run.map((p) => p.name).join('+'), shader, members: run };
+        return shader;
     }
 }

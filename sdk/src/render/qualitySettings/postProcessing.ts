@@ -16,6 +16,19 @@ export const POST_PROCESSING_SETTINGS = [
         },
     },
     {
+        key: 'postOnePass',
+        type: 'boolean',
+        defaults: { low: true, medium: false, high: false },
+        group: 'postProcessing',
+        preference: false,
+        requires: { postProcess: true },
+        label: { en: 'Finish in one pass', zh: '一步收尾' },
+        description: {
+            en: 'Lay the bloom on, grade the picture and smooth its edges in one pass over the screen instead of one each. The edges are then smoothed before the bloom and the grade instead of after, and the bloom is gathered and read back with fewer taps: close to the same picture. A phone\'s GPU pays for every full-screen pass in memory it reads and writes, whatever the pass does.',
+            zh: '叠加泛光、调色、抹平边缘合成一次全屏处理，而不是各画一遍。这样抗锯齿会先于泛光和调色，泛光的收集和读回也用更少的采样：画面基本相同。手机显卡每多一遍全屏，不管这一遍做什么，都要付出读写显存的代价。',
+        },
+    },
+    {
         key: 'lensFlareResolution',
         type: 'number',
         defaults: { low: 0.25, medium: 0.5, high: 1 },

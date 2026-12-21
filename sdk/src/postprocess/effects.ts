@@ -7,7 +7,7 @@ import { WET_MAP_TEXTURE, WET_MAP_UNIFORMS, WET_TIME_UNIFORMS } from './wetGroun
 import { RAIN_SHELTER_UNIFORMS, RAIN_SHELTER_MASK_TEXTURE, RAIN_SHELTER_MASK_SIZE, RAIN_SHELTER_MASK_MIN, RAIN_SHELTER_MASK_MAX } from './rainShelterMask';
 import { effectSourcesOf, computeSourceOf } from './effectSources';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_UNITS_PER_KM, CLOUD_VERTICAL_DEFAULTS, emptyCloudView } from './cloudShadowParams';
-import type { EffectStage } from './effectStage';
+import type { EffectStage, FinishPart } from './effectStage';
 import type { QualitySettingGroup } from '../render/qualitySettings/types';
 import type { QualitySettingValues } from '../render/qualitySettings/index';
 import type { basicEffects } from './sources/basic';
@@ -205,6 +205,8 @@ export interface EffectDef {
     colors?: EffectColorDef[];
     multiPass?: EffectSubPass[];
     inline?: () => EffectStage;
+    /** Its part in a pass that finishes the picture; of an effect of several passes, its last one's. */
+    finish?: () => FinishPart;
 }
 
 const effectRegistry = new Map<string, EffectDef>();
@@ -303,6 +305,7 @@ registerEffect({
     type: 'bloom',
     label: 'Bloom',
     factory: () => postProcessEffects.createBloomExtract(),
+    finish: () => postProcessEffects.bloomFinish(),
     uniforms: [
         // Threshold reaches past 1: under the linear pipeline's HDR intermediates
         // only over-range energy (bright lights) blooms, leaving LDR art crisp.
@@ -314,7 +317,8 @@ registerEffect({
     // adding the step of its own size back. The glow reaches far and falls off softly, near light stays tight, and almost
     // all of the work is done on small targets (about a third of the five full-size blurs it replaces).
     multiPass: [
-        { name: 'bloom_prefilter', factory: () => postProcessEffects.createBloomPrefilter(), scale: 0.5 },
+        { name: 'bloom_prefilter', factory: () => postProcessEffects.createBloomPrefilter(), scale: 0.5,
+            alternates: [{ key: 'bloom_prefilter_quick', factory: () => postProcessEffects.createBloomPrefilter(true), when: (_u: ReadonlyMap<string, number>, level: Readonly<QualitySettingValues>) => level.postOnePass }] },
         { name: 'bloom_down_1', factory: () => postProcessEffects.createBloomDown(1), scale: 0.25, levelStep: { key: 'bloomLevels', atLeast: 1 } },
         { name: 'bloom_down_2', factory: () => postProcessEffects.createBloomDown(2), scale: 0.125, levelStep: { key: 'bloomLevels', atLeast: 2 } },
         { name: 'bloom_down_3', factory: () => postProcessEffects.createBloomDown(3), scale: 0.0625, levelStep: { key: 'bloomLevels', atLeast: 3 } },
@@ -415,6 +419,7 @@ registerEffect({
     type: 'fxaa',
     label: 'FXAA',
     factory: () => postProcessEffects.createFxaa(),
+    finish: () => postProcessEffects.fxaaFinish(),
     uniforms: [
         { name: 'u_intensity', label: 'Intensity', min: 0, max: 1, step: 0.01, defaultValue: 1 },
     ],

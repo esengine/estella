@@ -8,14 +8,14 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { linearColorSpace } from '../../ecs/env';
 import { noteLinearGrade, registerEffectSources, registerComputeSource } from '../effectSources';
-import { stageShaderSource, viewTransformShaderSource, type EffectStage } from '../effectStage';
+import { stageShaderSource, viewTransformShaderSource, type EffectStage, type FinishPart } from '../effectStage';
 import { SHARPEN_TAP_COLOR, SHARPEN_WGSL } from '../computeEffects';
 import { lensEffects } from '../lensEffects';
 import { ADDITIVE_SKY_LAYER_GLSL, SKY_GEOMETRY_PASS_PARAMS, SSAO_GLSL, GBUFFER_GLSL, sceneCoverageGlsl, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
 
 /** Extract light before filtering it into the half-size bloom target. */
-function bloomPrefilterSource(): string {
-    return `#pragma shader "PP Bloom Prefilter"
+function bloomPrefilterSource(quick: boolean): string {
+    return `#pragma shader "PP Bloom Prefilter${quick ? ' Quick' : ''}"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma highprecision
@@ -29,7 +29,23 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 void main() {
-    ivec2 size = textureSize(u_texture, 0);
+${quick ? `    // Four filtered taps cover the same four texels a side: each is a block of them already averaged.
+    vec2 texel = 1.0 / vec2(textureSize(u_texture, 0));
+    float knee = max(u_threshold * 0.5, 1e-4);
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec3 radiance = texture(u_texture, v_texCoord + (vec2(float(i & 1), float(i >> 1)) * 2.0 - 1.0) * texel).rgb;
+        if (!all(lessThanEqual(abs(radiance), vec3(65504.0)))) radiance = vec3(0.0);
+        radiance = max(radiance, vec3(0.0));
+        float weight = 1.0 / (1.0 + dot(radiance, vec3(0.2126, 0.7152, 0.0722)));
+        float peak = max(radiance.r, max(radiance.g, radiance.b));
+        float soft = clamp(peak - u_threshold + knee, 0.0, 2.0 * knee);
+        float bright = max(soft * soft / (4.0 * knee), peak - u_threshold);
+        sum += radiance * (weight * bright / max(peak, 1e-5));
+        weights += weight;
+    }
+` : `    ivec2 size = textureSize(u_texture, 0);
     vec2 centre = v_texCoord * vec2(size) - 0.5;
     ivec2 first = ivec2(floor(centre)) - 1;
     float knee = max(u_threshold * 0.5, 1e-4);
@@ -52,7 +68,7 @@ void main() {
             weights += weight;
         }
     }
-    fragColor = vec4(sum / weights, 1.0);
+`}    fragColor = vec4(sum / weights, 1.0);
 }
 #pragma end
 
@@ -323,8 +339,9 @@ void main() {
         return Material.compileShader(source);
     },
     /** Extracts over-range light per pixel and filters it into the first level of the pyramid. */
-    createBloomPrefilter(): ShaderHandle {
-        return Material.compileShader(bloomPrefilterSource());
+    /** @p quick: four filtered taps of the picture instead of sixteen texels (postOnePass). */
+    createBloomPrefilter(quick = false): ShaderHandle {
+        return Material.compileShader(bloomPrefilterSource(quick));
     },
     /** One step down the pyramid, with thirteen filtered taps at a quarter of the previous level's texels. */
     createBloomDown(level: number): ShaderHandle {
@@ -336,6 +353,17 @@ void main() {
      */
     createBloomUp(level: number, from: string): ShaderHandle {
         return Material.compileShader(bloomUpSource(`PP Bloom Up ${level}`, from));
+    },
+    /** What the composite adds, read with one filtered tap: the pyramid's last step up has been through the tent already. */
+    bloomFinish(): FinishPart {
+        return {
+            kind: 'add',
+            params: ['#pragma param u_intensity float default(1.5) range(0,5)'],
+            fn: 'esBloomLight',
+            glsl: `vec3 esBloomLight(vec2 at) {
+    return texture(u_texture, at).rgb * u_intensity;
+}`,
+        };
     },
     createBloomComposite(): ShaderHandle {
         const source = `#pragma shader "PP Bloom Composite"
@@ -530,6 +558,37 @@ vec3 esViewTransform(vec3 c) {
     c *= exp2(u_exposure);
     return u_curve > 0.5 ? acesFitted(c) : acesFilmic(c);
 }`));
+    },
+    /** createFxaa's filter on the picture alone. A pixel with no edge about it is left after its five taps. */
+    fxaaFinish(): FinishPart {
+        return {
+            kind: 'read',
+            params: ['#pragma param u_intensity float default(1) range(0,1)'],
+            fn: 'esFxaa',
+            glsl: `vec4 esFxaa(vec2 at) {
+    vec2 inv = 1.0 / vec2(textureSize(esBase, 0));
+    vec4 m = textureLod(esBase, at, 0.0);
+    vec4 nw = textureLod(esBase, at + vec2(-1.0, -1.0) * inv, 0.0);
+    vec4 ne = textureLod(esBase, at + vec2(1.0, -1.0) * inv, 0.0);
+    vec4 sw = textureLod(esBase, at + vec2(-1.0, 1.0) * inv, 0.0);
+    vec4 se = textureLod(esBase, at + vec2(1.0, 1.0) * inv, 0.0);
+    // Coverage shows a black silhouette before the background is composed.
+    float minAlpha = min(m.a, min(min(nw.a, ne.a), min(sw.a, se.a)));
+    float maxAlpha = max(m.a, max(max(nw.a, ne.a), max(sw.a, se.a)));
+    vec4 guide = maxAlpha - minAlpha >= 1.0 / 255.0 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(0.299, 0.587, 0.114, 0.0);
+    float lM = dot(m, guide), lNW = dot(nw, guide), lNE = dot(ne, guide), lSW = dot(sw, guide), lSE = dot(se, guide);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin <= max(lMax * 0.03, 1.0 / 512.0)) return m;
+    vec2 dir = vec2((lSW + lSE) - (lNW + lNE), (lNW + lSW) - (lNE + lSE));
+    float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), vec2(-8.0), vec2(8.0)) * inv;
+    vec4 near = 0.5 * (textureLod(esBase, at - dir / 6.0, 0.0) + textureLod(esBase, at + dir / 6.0, 0.0));
+    vec4 wide = 0.5 * near + 0.25 * (textureLod(esBase, at - dir * 0.5, 0.0) + textureLod(esBase, at + dir * 0.5, 0.0));
+    float lWide = dot(wide, guide);
+    return mix(m, lWide < lMin || lWide > lMax ? near : wide, clamp(u_intensity, 0.0, 1.0));
+}`,
+        };
     },
     createFxaa(): ShaderHandle {
         // Luma-based FXAA (Lottes' classic edge-directed blur). Reads only the

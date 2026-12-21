@@ -113,6 +113,30 @@ describe('adjacent effects drawn as one pass', () => {
         expect(added(mock)).toEqual(['colorGrade+filmGrain+vignette']);
     });
 
+    it('finishes the picture in one pass at a level that asks for it: the bloom added, the stages, the edges smoothed first', () => {
+        api.setQualityFilter(resolveQualityProfile('low', { skipEffects: [] }));
+        frame(api, [{ type: 'bloom' }, LOOK[0]!, LOOK[3]!, { type: 'fxaa' }]);
+        const passes = added(mock);
+        expect(passes[0]).toBe('bloom_prefilter');
+        expect(passes.at(-1)).toBe('bloom_composite+colorGrade+vignette+fxaa');
+        expect(passes.filter((name) => /composite|colorGrade|vignette|fxaa/.test(name))).toHaveLength(1);
+        // It ends the bloom, so it is handed the picture the bloom began with.
+        expect(mock.postprocess_setPassContinuesEffect.mock.calls.map((c: unknown[]) => c[0])).toContain('bloom_composite+colorGrade+vignette+fxaa');
+        const source = (Material.compileShader as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as string).find((s) => s.includes('PP Finish'))!;
+        const main = source.slice(source.indexOf('void main()'));
+        expect(main.indexOf('esFxaa(')).toBeLessThan(main.indexOf('esBloomLight('));
+        expect(main.indexOf('esBloomLight(')).toBeLessThan(main.indexOf('esColorGrade('));
+        expect(source).toContain('#pragma param u_bloom_intensity');
+        expect(source).toContain('#pragma param u_fxaa_intensity');
+        expect(withWgslTwin(source)).toContain('fn fs_main(');
+    });
+
+    it('leaves a chain it cannot finish, and every other level\'s, a pass each', () => {
+        api.setQualityFilter(resolveQualityProfile('low', { skipEffects: [], postOnePass: false }));
+        frame(api, [{ type: 'bloom' }, LOOK[0]!, { type: 'fxaa' }]);
+        expect(added(mock).slice(-3)).toEqual(['bloom_composite', 'colorGrade', 'fxaa']);
+    });
+
     it('draws effects with another pass between them as passes of their own', () => {
         frame(api, [LOOK[0]!, { type: 'fxaa' }, LOOK[3]!]);
         expect(added(mock)).toEqual(['colorGrade', 'fxaa', 'vignette']);

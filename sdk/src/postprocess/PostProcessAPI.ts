@@ -148,7 +148,7 @@ function getModule(): PostProcessCore {
  */
 export function syncStackToWasm(stack: PostProcessStack, force = false,
     allow: (name: string) => boolean = () => true): void {
-    pushStack(stack, force, allow, null, { scaleOf: (pass) => pass.scale, uniformsOf: () => [] });
+    pushStack(stack, force, allow, null, { scaleOf: (pass) => pass.scale, uniformsOf: () => [], onePass: () => false });
 }
 
 // The engine uploads uniforms as float32. Keep the remainder of authored world coordinates in the shader's low part.
@@ -288,6 +288,7 @@ function pushFloatBatch(m: PostProcessCore, passName: string, floats: [string, n
 function pushFused(m: PostProcessCore, pass: FusedPass, fusion: PassFusion, uniformsOf: (name: string) => [string, number][]): void {
     try {
         m.postprocess_addPass(pass.name, pass.shader);
+        if (pass.continuesEffect) m.postprocess_setPassContinuesEffect(pass.name);
     } catch (e) {
         handleWasmError(e, `PostProcess._applyForCamera:addPass("${pass.name}")`);
         return;
@@ -313,6 +314,7 @@ function pushFused(m: PostProcessCore, pass: FusedPass, fusion: PassFusion, unif
 interface QualityPush {
     scaleOf: (pass: PassConfig) => number;
     uniformsOf: (passName: string) => [string, number][];
+    onePass: () => boolean;
 }
 
 function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string) => boolean, fusion: PassFusion | null,
@@ -329,7 +331,7 @@ function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string
     }
 
     const live = stack.passes.filter((pass) => pass.enabled && allow(pass.name));
-    for (const pass of fusion ? fusion.plan(live) : live) {
+    for (const pass of fusion ? fusion.plan(live, quality.onePass()) : live) {
         if (isFusedPass(pass)) pushFused(m, pass, fusion!, quality.uniformsOf);
         else pushPass(m, pass, quality.scaleOf(pass), quality.uniformsOf(pass.name), origin, requestFrame);
     }
@@ -471,6 +473,7 @@ export class PostProcessAPI {
     private qualityPush_: QualityPush = {
         scaleOf: (pass) => qualityPassScale(this.qualityFilter_, pass),
         uniformsOf: (passName) => qualityPassUniforms(this.qualityFilter_, passName),
+        onePass: () => this.qualityFilter_?.postOnePass ?? false,
     };
 
     // -- per-App state (stacks / bindings / screen stack) --------------------

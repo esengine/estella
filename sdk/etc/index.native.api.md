@@ -4711,6 +4711,7 @@ colors: EffectColorDef[] | undefined
 compute: ComputeEffectSource | undefined
 factory: (() => ShaderHandle) | undefined
 fallback: EffectSubPass[] | undefined
+finish: (() => FinishPart) | undefined
 inline: (() => EffectStage) | undefined
 label: string
 labelZh: string | undefined
@@ -10330,6 +10331,7 @@ planarReflectionUpdatesPerSecond: number
 planetDrawLevels: number
 plantInteractionActive: number
 plantInteractionPerFrame: number
+postOnePass: boolean
 postProcess: boolean
 probeCaptureSize: 8 | 16 | 32
 probesPerPixel: boolean

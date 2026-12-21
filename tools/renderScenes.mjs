@@ -65,6 +65,8 @@ export function sceneWatchdogMs(backend, host, softwareRaster = false) {
  * Every pixel gate. `env` is handed to desktop/scripts/headless-verify.mjs
  * verbatim — an empty one is the default sprite scene.
  */
+const POST_ONE_PASS = JSON.stringify([{ x: 0.1, y: 0.05, rgb: [2, 1, 0], tol: 3 }, { x: 0.5, y: 0.05, rgb: [0, 0, 0], tol: 3 }, { x: 0.9, y: 0.05, rgb: [0, 0, 0], tol: 3 }, { x: 0.5, y: 0.3, rgb: [101, 123, 181], tol: 3 }, { x: 0.27, y: 0.4, rgb: [255, 255, 255], tol: 3 }, { x: 0.12, y: 0.4, rgb: [122, 118, 94], tol: 3 }, { x: 0.6, y: 0.45, rgb: [106, 117, 100], tol: 3 }, { x: 0.4, y: 0.75, rgb: [112, 117, 97], tol: 3 }, { x: 0.9, y: 0.9, rgb: [76, 84, 71], tol: 3 }, { x: 0.62, y: 0.58, rgb: [105, 116, 99], tol: 3 }]);
+
 export const SCENES = [
   ...[
     { id: 'mesh-shadow-placements', scene: 'mesh-shadow', shadowX: 0.708 },
@@ -1363,6 +1365,17 @@ export const SCENES = [
     ESTELLA_VERIFY_SCENE: "/scenes/height-fog-scene.esscene", ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "low" }), ESTELLA_VERIFY_COLORSPACE: "linear",
     ESTELLA_VERIFY_W: "384", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "40",
     ESTELLA_VERIFY_COUNTERS: JSON.stringify({ "render.fog.inScene": 1 }), ESTELLA_VERIFY_EXPECT: JSON.stringify([{ x: 0.6, y: 0.45, rgb: [166, 159, 153], tol: 3 }]),
+  } },
+  // Bloom, a grade, a vignette and FXAA drawn as one pass (Low) and as a pass each: one set of colours for both.
+  { id: "post-one-pass", tier: "pr", webgpu: true, env: {
+    ESTELLA_VERIFY_SCENE: "/scenes/post-one-pass.esscene", ESTELLA_VERIFY_COLORSPACE: "linear",
+    ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "low", profiles: { low: { postOnePass: true } } }),
+    ESTELLA_VERIFY_W: "384", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "30", ESTELLA_VERIFY_EXPECT: POST_ONE_PASS,
+  } },
+  { id: "post-one-pass-apart", tier: "pr", webgpu: true, env: {
+    ESTELLA_VERIFY_SCENE: "/scenes/post-one-pass.esscene", ESTELLA_VERIFY_COLORSPACE: "linear",
+    ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "low", profiles: { low: { postOnePass: false } } }),
+    ESTELLA_VERIFY_W: "384", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "30", ESTELLA_VERIFY_EXPECT: POST_ONE_PASS,
   } },
   { id: "distance-fog", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/distance-fog.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/depth-outline.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "4", ESTELLA_VERIFY_EXPECT: "[{\"x\": 0.5, \"y\": 0.5, \"rgb\": [107, 176, 143], \"tol\": 10}, {\"x\": 0.0625, \"y\": 0.5, \"rgb\": [134, 174, 176], \"tol\": 10}, {\"x\": 0.4375, \"y\": 0.5, \"rgb\": [190, 85, 92], \"tol\": 14}, {\"x\": 0.6875, \"y\": 0.5, \"rgb\": [200, 60, 62], \"tol\": 14}]" } },
   // An opaque Model surface whose base alpha is 0.5 (a map's alpha is often a mask for something else; glTF's OPAQUE ignores it). Drawn

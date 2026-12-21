@@ -13,6 +13,17 @@ export interface EffectStage {
     separatesSky?: boolean;
 }
 
+/**
+ * An effect's part in a pass that finishes the picture (PassFusion's one-pass plan): bloom lays its light on (`add`, reading u_texture, the
+ * light it gathered), an antialiasing filter reads the picture (`read`). `glsl` names the picture esBase.
+ */
+export interface FinishPart {
+    kind: 'add' | 'read';
+    params: readonly string[];
+    glsl: string;
+    fn: string;
+}
+
 export interface FusedStage {
     effect: string;
     stage: EffectStage;
@@ -135,7 +146,7 @@ export function fusedParamName(effect: string, param: string): string {
     return `u_${effect}_${param.startsWith('u_') ? param.slice(2) : param}`;
 }
 
-function renamed({ effect, stage }: FusedStage): { params: string[]; glsl: string } {
+function renamed({ effect, stage }: { effect: string; stage: Pick<EffectStage, 'params' | 'glsl'> }): { params: string[]; glsl: string } {
     let params = [...stage.params];
     let glsl = stage.glsl;
     for (const line of stage.params) {
@@ -174,4 +185,22 @@ ${apply(0, k, 'uv')}    return c;
     const rendererParams = new Set(stages.flatMap(({ stage }) => stage.rendererParams ?? []));
     if (separatesSky) SKY_STAGE_PARAMS.forEach(param => rendererParams.add(param));
     return shaderSource(name, [...rendererParams, ...parts.flatMap((p) => p.params)], body.join('\n\n'));
+}
+
+/** The finishing pass: the picture read (through an antialiasing filter when there is one), the light added, then each stage on the pixel. */
+export function finishShaderSource(parts: readonly { effect: string; part: FinishPart }[], stages: readonly FusedStage[]): string {
+    const add = parts.find(({ part }) => part.kind === 'add');
+    const read = parts.find(({ part }) => part.kind === 'read');
+    const own = (one: { effect: string; part: FinishPart } | undefined): { params: string[]; glsl: string } => (one
+        ? renamed({ effect: one.effect, stage: one.part }) : { params: [], glsl: '' });
+    const pieces = [own(read), own(add), ...stages.map(renamed)];
+    const name = `PP Finish ${[...parts, ...stages].map((s) => s.effect).join(' + ')}`;
+    const rendererParams = new Set(stages.flatMap(({ stage }) => stage.rendererParams ?? []));
+    // An effect that adds light gathers it in passes of its own, and its last one is handed the picture it began with beside it.
+    const picture = add ? 'u_sceneTexture' : 'u_texture';
+    return shaderSource(name, [...rendererParams, ...pieces.flatMap((p) => p.params)], [add ? 'uniform sampler2D u_sceneTexture;' : '',
+        ...pieces.map((p) => p.glsl.replace(/\besBase\b/g, picture)), `void main() {
+    vec4 c = ${read ? `${read.part.fn}(v_texCoord)` : `texture(${picture}, v_texCoord)`};
+${add ? `    c.rgb += ${add.part.fn}(v_texCoord);\n` : ''}${stages.map(({ stage }) => `    c = ${stage.fn}(c, v_texCoord);\n`).join('')}    fragColor = esStageOutput(c);
+}`].filter((s) => s !== '').join('\n\n'));
 }

@@ -595,6 +595,7 @@ function applyBlendedEffects(
                 const alt = passAlternate(subPass, effectData.uniforms, api.levelValues);
                 const shader = alt ? getOrCreateShader(api, alt.key, alt.factory) : getOrCreateShader(api, subPass.name, subPass.factory);
                 stack.addPass(subPass.name, shader, subPass.scale ?? 1, continuesEffect, subPass.minScale);
+                if (def.finish && subPass === def.multiPass[def.multiPass.length - 1]) stack.setEffect(subPass.name, effectType);
                 continuesEffect = true;
                 writePassFloats(stack, subPass.name, effectData.uniforms, subPass.uniforms);
                 applyTextures(stack, subPass.name, effectData.textures, textures);
@@ -619,12 +620,12 @@ function applyBlendedEffects(
                 params: def.uniforms.map((u) => u.name),
                 workgroupSize: def.compute.workgroupSize ?? [8, 8],
             });
-            if (def.inline) stack.setEffect(effectType, effectType);
+            if (def.inline || def.finish) stack.setEffect(effectType, effectType);
             for (const u of def.uniforms) stack.setUniform(effectType, u.name, effectData.uniforms.get(u.name) ?? uniformInUnits(u).defaultValue);
         } else if (def.factory) {
             const shader = effectData.shader || getOrCreateShader(api, effectType, def.factory);
             stack.addPass(effectType, shader);
-            if (def.inline) stack.setEffect(effectType, effectType);
+            if (def.inline || def.finish) stack.setEffect(effectType, effectType);
             for (const [uniformName, uniformValue] of effectData.uniforms) {
                 stack.setUniform(effectType, uniformName, uniformValue);
             }
