@@ -58,7 +58,7 @@ Gizmo behaviour:
 
 ## Pivot modes
 
-The pivot button cycles **Center → Pivot → Individual Origins** (also in the **View** menu and the Command Palette):
+The pivot menu on the toolbar chooses **Center**, **Pivot** or **Individual Origins** (also in the **View** menu and the Command Palette):
 
 | Mode | Rotate / scale about |
 |---|---|
@@ -112,8 +112,8 @@ Canvas. With a Canvas, UI is additionally laid out inside the frame according to
 | Control | Function |
 |---|---|
 | **Design resolution** (toolbar, e.g. `800×600`) | Sets the design resolution and reframes. Edits the Canvas if one exists, otherwise the project value. Undoable. |
-| **Device** (reads `Design` when no device is simulated) | Selects a target screen (iPhone, iPad, 1080p, …). In edit mode it draws the screen's aspect as letterbox bars and safe-area insets; in play mode the running game is letterboxed to the same shape, in the scene view and the Game panel. The design resolution is not changed. |
-| **Orientation** (Device dropdown) | Swaps the device's width and height. Disabled while `Design` is selected. |
+| **Target screen** (title bar, reads **Free Aspect** when no device is simulated) | Selects a target screen (iPhone, iPad, 1080p, …). In edit mode it draws the screen's aspect as letterbox bars and safe-area insets; in play mode the running game is letterboxed to the same shape, in the scene view and the Game panel. The design resolution is not changed. |
+| **Orientation** (target screen menu) | Swaps the device's width and height. Disabled while `Design` is selected. |
 | **Camera Fit** (Settings → Project → Game → Display) | How the main camera scales the design resolution, independent of any Canvas. `None` (default) keeps the camera's own `orthoSize`; other modes letterbox identically on every device, and the device preview shows the actual framing. |
 
 `Design` means no simulation: the game fills the available panel area. Selecting a device applies its shape to both
