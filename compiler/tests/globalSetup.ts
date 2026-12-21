@@ -10,9 +10,11 @@
  *          suite compiles a module for the engine's own.
  */
 import { proveHostCC } from '../src/index';
+import { runQuietly } from '../core/tests/quiet';
 import { proveEmcc } from '../../build-tools/utils/emscripten.js';
 
-export default async function setup(): Promise<void> {
+export default async function setup(): Promise<() => void> {
     proveHostCC('compiler-tests');
     proveEmcc('compiler-tests');
+    return runQuietly('compiler');
 }

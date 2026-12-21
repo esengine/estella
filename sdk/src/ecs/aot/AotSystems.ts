@@ -47,7 +47,7 @@ export interface AotSystemDecl {
     readonly throws?: boolean;
 }
 
-/** What a compiled call threw: 1 a field of undefined read, 2 one written, and the field's name. */
+/** What a compiled call threw: 1 a field of undefined read, 2 one written, 3 and 4 the same of null, and the field's name. */
 export interface AotThrown {
     readonly kind: number;
     readonly field: string;
@@ -55,9 +55,10 @@ export interface AotThrown {
 
 /** The TypeError JS throws for the same read or write, so a compiled throw is the interpreted one. */
 export function aotTypeError(thrown: AotThrown): TypeError {
-    return new TypeError(thrown.kind === 2
-        ? `Cannot set properties of undefined (setting '${thrown.field}')`
-        : `Cannot read properties of undefined (reading '${thrown.field}')`);
+    const of = thrown.kind > 2 ? 'null' : 'undefined';
+    return new TypeError(thrown.kind % 2 === 0
+        ? `Cannot set properties of ${of} (setting '${thrown.field}')`
+        : `Cannot read properties of ${of} (reading '${thrown.field}')`);
 }
 
 /**
