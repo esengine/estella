@@ -47,14 +47,16 @@ export interface AotSystemDecl {
     readonly throws?: boolean;
 }
 
-/** What a compiled call threw: 1 a field of undefined read, 2 one written, 3 and 4 the same of null, and the field's name. */
+/** What a compiled call threw: 1 a field of undefined read, 2 one written, 3 and 4 the same of null, 5 a typed array's length
+ *  that is none and 6 elements set where they do not fit, and the field's name. */
 export interface AotThrown {
     readonly kind: number;
     readonly field: string;
 }
 
-/** The TypeError JS throws for the same read or write, so a compiled throw is the interpreted one. */
-export function aotTypeError(thrown: AotThrown): TypeError {
+/** The error JS throws for the same read or write, so a compiled throw is the interpreted one. */
+export function aotTypeError(thrown: AotThrown): TypeError | RangeError {
+    if (thrown.kind > 4) return new RangeError(thrown.kind === 5 ? 'Invalid typed array length' : 'offset is out of bounds');
     const of = thrown.kind > 2 ? 'null' : 'undefined';
     return new TypeError(thrown.kind % 2 === 0
         ? `Cannot set properties of ${of} (setting '${thrown.field}')`
