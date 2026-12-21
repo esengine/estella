@@ -13610,4 +13610,126 @@ export const NOTED = {
     { note: "set_field stores a colour or a rotation exactly as given, and a spot light's inner cone stays within its outer one." },
   "fix(inspector): a field written as the component holds it is stored as given, and a spot light's inner cone stays within its outer one":
     { note: "set_field stores a colour or a rotation exactly as given, and a spot light's inner cone stays within its outer one." },
+  "fix(aot): an object or a string read out of a Map or a Set stays valid when the variable holding the collection is given another one":
+    { note: "Compiled code no longer reads freed memory after a `Map` or `Set` variable is reassigned." },
+  "perf(aot): compiled code skips the bounds check on an array read that comparisons joined by &&, || or ! already hold inside the array":
+    { note: "Compiled code drops more array bounds checks." },
+  "feat(aot): compiled functions throw, catch and take type parameters":
+    { note: "Compiled TypeScript now has exceptions and generics." },
+  "feat(aot): compiled functions hold functions as values, call array methods with them, and let go of values that hold each other":
+    { note: "Compiled TypeScript now has functions as values." },
+  "feat(aot): compiled functions take classes that extend others, WeakMaps, and variables set up as the module loads":
+    { note: "Compiled TypeScript now has inheritance." },
+  "feat(aot): compiled systems read and write engine integer fields such as texture and material handles, and use engine enum constants":
+    { note: "Compiled systems can use engine integer fields and enum constants." },
+  "feat(aot): compiled functions take unknown, and a loop left by name keeps what it wrote":
+    { note: "A compiled loop left with `break outer`, or by a throw caught outside it, no longer loses the numbers it wrote." },
+  "feat(aot): compiled systems share module objects across files, call Material setters, and run queries with .without()":
+    { note: "Compiled systems can share module objects, set material properties and run `.without()` queries." },
+  "feat(aot): compiled functions use module variables, classes and assignments as values":
+    { note: "Compiled TypeScript now has module variables and classes." },
+  "feat(aot): compiled functions take collections of anything, and constants the module reads as it loads":
+    { note: "Compiled TypeScript's collections hold anything." },
+  "feat(aot): systems that write a ResMut through .get(), or use a resource that also holds strings or objects, can be compiled":
+    { note: "Compiled systems can write a resource through `.get()`." },
+  "feat(aot): compiled systems compare and assign a resource's string fields":
+    { note: "Compiled systems can use a resource's string fields." },
+  "feat(aot): compiled systems use Set and Map and walk arrays, Sets and Maps with for...of":
+    { note: "Compiled systems can use `Set` and `Map`." },
+  "feat(aot): compiled functions take classes that extend others, WeakMaps, and variables set up as the module loads":
+    { note: "Compiled code no longer misses a change made while the module loads through another name." },
+  "fix(aot): compiled code that sets an array's length and then slices it builds without a GCC warning":
+    { note: "No more spurious GCC warning when compiled code slices an array right after setting its length." },
+  "feat(aot): compiled systems build arrays, objects and text within a call and read constant arrays, and an early return no longer drops the commands appended before it":
+    { note: "Compiled systems can use arrays, objects and strings." },
+  "feat(aot): compiled functions take objects used as tables, spreads, and more string and array methods":
+    { note: "Compiled TypeScript now has objects used as tables." },
+  "feat(aot): compiled functions use tuples, patterns and typed arrays they make, keep and return":
+    { note: "Compiled TypeScript now has tuples, destructuring and typed arrays as values." },
+  "feat(aot): compiled functions take and return undefined and null, optional fields and parameters, ?? and ?.":
+    { note: "Compiled TypeScript now handles `undefined` and `null`." },
+  "feat(aot): compiled functions take unions, switch and object spread":
+    { note: "Compiled TypeScript now has union types." },
+  "feat(aot): compiled functions take unknown, and a loop left by name keeps what it wrote":
+    { note: "Compiled TypeScript now has `unknown`." },
+  "feat(asset): a canvas texture can have a mip chain - createCanvasTexture takes { mipmaps: true }, rebuilt at every update and filtered anisotropically, so lettering drawn into a canvas stays sharp and steady on a sign seen small or at a slant across a 3D scene":
+    { note: "A canvas texture can have mipmaps." },
+  "feat(asset): a texture made from pixels can have a mip chain - Assets.createTexture takes { mipmaps: true }, so a sign whose lettering a game draws into a canvas and uploads stays sharp and steady where it is seen small or at a slant":
+    { note: "A texture made from pixels can have mipmaps." },
+  "feat(editor): controls come in three heights, panel headers in one, and a new layout gives the scene more of the window":
+    { note: "The editor's controls line up." },
+  "feat(editor): a component's fields are a table - rows ruled across the panel, a line between label and value, and the enable box and reset arrows in one column on the right":
+    { note: "Details reads as a table." },
+  "feat(editor): surfaces are lit from one side and move on one clock - soft seams, raised buttons, shaded wells that light their edge under the pointer, menus that fade in and out, and a selection that steps back in a panel you are not in":
+    { note: "The editor looks and feels finer." },
+  "feat(editor): buttons are flat again and toolbars carry no boxes, components have marks of their own, the status bar counts problems and opens them whole, folders are solid, and an empty launcher offers templates and examples":
+    { note: "It is easier to tell things apart in the editor." },
+  "feat(editor): the title bar has one Preview menu and one target screen, the viewport toolbar folds its axes and pivot, and Details folds its component list":
+    { note: "More room for the scene and its properties." },
+  "feat(editor): one typeface, one icon weight and a quieter accent - figures line up in the interface's own face, icons that name a thing have a body, checkboxes are ticked in the accent instead of filled with it, and the frame is a step darker":
+    { note: "The editor is drawn in one hand." },
+  "feat(editor): the clock, weather, UI node, flex and particle panels are rows of the Details table, and every heading inside a component looks the same":
+    { note: "Every component's fields sit in one table." },
+  "fix(editor): the window no longer keeps a timing entry for every frame and, in a development build, for every React commit - hours of use filled its memory until it crashed":
+    { note: "The editor window's memory no longer grows with every frame it draws." },
+  "fix(postprocess): Dynamic GI and local-light volumetric fog are listed under Light and Atmosphere in the Add Effect menu, not Other":
+    { note: "Add Effect lists Dynamic GI and Volumetric Fog (Local Lights) where they belong." },
+  "feat(render): full-resolution layers - what a camera sees on the layers a project names is drawn after its post chain at the size of the screen, depth-tested against its scene, so signs and lettering in a 3D scene stay sharp under a lowered render scale and temporal or fast antialiasing":
+    { note: "Full-resolution layers keep signs and lettering in a 3D scene sharp." },
+  "feat(settings): Project Settings > Rendering > Full-resolution layers - the layers a camera draws at the screen's resolution after post-processing, applied to the scene view and forwarded to Play":
+    { note: "Full-resolution layers keep signs and lettering in a 3D scene sharp." },
+  "fix(render): a full-resolution layer takes the exposure its scene was given - auto exposure's and a grade's or tone map's stops - so a bright sign face sits in the picture as it did in the scene instead of saturating white":
+    { note: "Full-resolution layers keep signs and lettering in a 3D scene sharp." },
+  "fix(settings): the Full-resolution layers description says they take the scene's exposure":
+    { note: "Full-resolution layers keep signs and lettering in a 3D scene sharp." },
+  "perf(render): at Low a height fog is drawn by the scene's own shaders instead of a full-screen pass, and marches no sun shafts - its air is worked out at the vertices, or at the pixel on a mesh whose triangles are long against it":
+    { note: "Height fog costs almost nothing at Low." },
+  "feat(render): add a Reinhard mix to highlight compression":
+    { note: "Highlight Compression" },
+  "perf(app): a frame costs less when nothing is happening - systems whose components no entity has are skipped without asking a query, more of the engine's own are, and a query reads the core's activity epoch from its heap":
+    { note: "A frame where nothing happens costs less CPU." },
+  "fix(terrain): preserve slopes at infinite page borders":
+    { note: "Infinite terrain" },
+  "feat(editor): the taskbar button flashes when an install question or a finished update waits behind another window":
+    { note: "The editor's taskbar button flashes when an install is waiting for you." },
+  "perf(render): under the mobile lighting a mesh no light reaches draws with a program that has no lights in it - a wall whose lights are all baked, a prop out of every lamp's radius":
+    { note: "At Low, a mesh no light reaches costs less to draw." },
+  "fix(render): soften forward haze beneath overcast skies":
+    { note: "Overcast skies retain more detail near the sun." },
+  "perf(particle): noise on CPU particles costs about half - the gradients at the points of its grid are kept instead of worked out with a sine and a cosine at every sample, and the flow is the same to the bit":
+    { note: "Particle noise costs about half on the CPU." },
+  "fix(terrain): a planet's sea seen from high up no longer shimmers in moire - its waves and ripples fade before they reach a pixel's size, as the sun's sharp glint folds a pattern near that size into rings well before the pattern itself aliases":
+    { note: "A planet's sea no longer shimmers in moire when seen from high up." },
+  "fix(terrain): a planet's shore foam seen from high up no longer flickers as the camera moves - the white edge and the lines that run in were thinner than a pixel there, so each pixel caught them or not; they are now drawn as what a pixel holds of them":
+    { note: "A planet's shore foam no longer flickers when the camera is high up." },
+  "perf(postprocess): at Low the bloom, the grade and the edge smoothing are laid on in one pass over the screen instead of three, and the bloom gathers its light with four taps instead of sixteen":
+    { note: "Effects at the end of the picture cost less at Low." },
+  "feat(render): render-on-demand draws whenever a component, text, texture or mesh was written, so a game's own changes need no request":
+    { note: "Drawing only changing frames now sees what a game changes." },
+  "feat(render): render-on-demand keeps drawing while a shader on screen reads the clock, and noise that only steps from frame to frame lets it rest":
+    { note: "Drawing only changing frames now sees what a game changes." },
+  "perf(render): at Low a rough surface its lightmap lights whole is drawn as its colour times that light and a plain reflection, and the engine's own mesh program leaves its lights out where none reaches":
+    { note: "Baked levels run up to twice as fast at Low." },
+  "feat(lightmap): a Stationary light is baked and keeps its brightness - each surface holds where the light falls and its shadow in a channel of its own, and the draw multiplies it by the light's colour and intensity as they are; Rose Abbey's flames are baked so":
+    { note: "A torch that flickers can be baked." },
+  "feat(lightmap): a bake writes the Stationary lights a surface follows, and Mobility no longer says Stationary is lit as Realtime":
+    { note: "A torch that flickers can be baked." },
+  "fix(native): a field a bake writes reaches the component on native - the generated setters left every readonly field out, so a phone lit a surface's Stationary lights from the wrong place in the lightmap":
+    { note: "A torch that flickers can be baked." },
+  "fix(lightmap): a surface's edge takes no light from the patch beside it in the atlas - spreading into empty texels stops at the patch, and a Stationary light's patch stands a texel clear of the rest; Rose Abbey's floor is two meshes, so every flame flickers on it":
+    { note: "A torch that flickers can be baked." },
+  "fix(terrain): keep page selection stable at the detail floor":
+    { note: "Terrain" },
+  "fix(terrain): focus zoom detail on diagonal camera views":
+    { note: "Terrain" },
+  "fix(terrain): restore zoom detail when the camera settles":
+    { note: "Terrain" },
+  "feat(camera): the editor's view takes a backdrop - a ground colour in place of an empty canvas's black and a horizon a perspective view lifts toward - and a canvas's own colour or a sky covers it":
+    { note: "The editor's viewport is easier to read." },
+  "feat(viewport): an empty scene is dark grey with a horizon instead of black, the move arrows are smooth and shaded as cones, and the readout is legible over a bright scene":
+    { note: "The editor's viewport is easier to read." },
+  "perf(webgpu): a pass that only clears is folded into the next one on its target, and the last picture leaves the depth alone":
+    { note: "WebGPU and Vulkan draw a frame with less memory traffic." },
+  "perf(render): at Low a height fog is drawn by the scene's own shaders under WebGPU and Vulkan too":
+    { note: "WebGPU and Vulkan draw a frame with less memory traffic." },
 };

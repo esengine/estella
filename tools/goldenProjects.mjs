@@ -2098,6 +2098,50 @@ export const SHIPPED = {
     { notCertifiable: "Shaping and painting a land is authoring whose output is terrain data, not a game act. No test of its own draws the beds; the terrain material compiles in every terrain render scene." },
   "A material's vertex hook works on skinned meshes.":
     { notCertifiable: "Which meshes a material hook reaches is a rendering contract, not a game act. tests/renderer/test_shader_variant.cpp, tests/resource/test_mesh_recovery.cpp hold it." },
+  "Compiled TypeScript now has exceptions and generics.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/errors.test.ts, tests/generics.test.ts hold it." },
+  "Compiled TypeScript now has functions as values.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/closures.test.ts, tests/cycles.test.ts hold it." },
+  "Compiled TypeScript now has inheritance.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/inherit.test.ts, tests/weak.test.ts, tests/loading.test.ts hold it." },
+  "Compiled systems can use engine integer fields and enum constants.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. compiler/tests/subset.test.ts, compiler/tests/codegen.test.ts hold it." },
+  "Compiled systems can share module objects, set material properties and run `.without()` queries.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. sdk/tests/aot-engine-calls.test.ts, compiler/tests/abi.test.ts, the compiler core's tests/module-session.test.ts and tests/filters.test.ts hold it." },
+  "Compiled TypeScript now has module variables and classes.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/classes.test.ts holds it." },
+  "Compiled TypeScript's collections hold anything.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/nested.test.ts, tests/lists.test.ts, tests/constants.test.ts hold it." },
+  "Compiled systems can write a resource through `.get()`.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. compiler/tests/subset.test.ts, sdk/tests/aot-conformance.test.ts hold it." },
+  "Compiled systems can use a resource's string fields.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. sdk/tests/aot-resource-strings.test.ts, sdk/tests/aot-conformance.test.ts hold it." },
+  "Compiled systems can use `Set` and `Map`.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/collections.test.ts, tests/system-heap.test.ts hold it." },
+  "Compiled systems can use arrays, objects and strings.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/system-heap.test.ts, tests/early-return.test.ts hold it." },
+  "Compiled TypeScript now has objects used as tables.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/tables.test.ts, tests/lib.test.ts hold it." },
+  "Compiled TypeScript now has tuples, destructuring and typed arrays as values.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/tuples.test.ts, tests/bufs.test.ts hold it." },
+  "Compiled TypeScript now handles `undefined` and `null`.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/nil.test.ts holds it." },
+  "Compiled TypeScript now has union types.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/unions.test.ts holds it." },
+  "Compiled TypeScript now has `unknown`.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/unknowns.test.ts holds it." },
+  "A canvas texture can have mipmaps.":
+    { notCertifiable: "How sharp a texture is drawn is a look, not a game act. sdk/tests/canvas-texture.test.ts holds the mip chain and that it is rebuilt at an update." },
+  "A texture made from pixels can have mipmaps.":
+    { notCertifiable: "How sharp a texture is drawn is a look, not a game act. sdk/tests/texture-pixels-mipmaps.test.ts holds the mip chain." },
+  "Full-resolution layers keep signs and lettering in a 3D scene sharp.":
+    { notCertifiable: "How sharp a layer is drawn is a look, not a game act. The oracle-full-resolution-layer scene of the render verification draws one, and pipeline/tests/runtime-config.test.ts holds the setting." },
+  "Highlight Compression":
+    { notCertifiable: "How a bright sky rolls off is a look, not a game act. The oracle-highlight-compression-reinhard scene of the render verification draws the mix, and sdk/tests/volumeBlending.test.ts holds the setting." },
+  "The editor's taskbar button flashes when an install is waiting for you.":
+    { notCertifiable: "The editor asking for attention is an editor workflow, not a game act. desktop/tests/attention.test.ts and desktop/tests/update-toast.test.ts hold it." },
+  "A torch that flickers can be baked.":
+    { notCertifiable: "How a baked light falls is a look and baking is authoring, not a game act. sdk/tests/lightmap-bake.test.ts and sdk/tests/lightmap-light-mobility.test.ts hold what a bake writes and how a Stationary light is followed." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
