@@ -5,32 +5,13 @@
   "rawFontSize": {},
   "iconScale": {
     "sizes": [
-      "8",
-      "9",
-      "10",
       "12",
       "14",
       "16",
-      "18",
       "20",
-      "22",
       "30"
     ],
-    "strokes": [
-      "1.4",
-      "1.6",
-      "1.7",
-      "1.8",
-      "1.9",
-      "2",
-      "2.2",
-      "2.4",
-      "2.5",
-      "2.6",
-      "3",
-      "3.2",
-      "3.5"
-    ]
+    "strokes": []
   },
   "handRolled": {
     "components/AudioWavePreview.tsx": 1,
@@ -47,7 +28,7 @@
     "layout/ActivityBar.tsx": 1,
     "layout/DockLayout.tsx": 3,
     "layout/MenuBar.tsx": 1,
-    "layout/StatusBar.tsx": 4,
+    "layout/StatusBar.tsx": 3,
     "layout/Transport.tsx": 5,
     "layout/WindowControls.tsx": 3,
     "panels/AnimatorEditor.tsx": 2,
