@@ -10437,6 +10437,7 @@ shadowSoftSamples: number
 shadowTiles: number
 sharpUpscale: boolean
 shelterMaskSize: number
+simpleBakedSurfaces: boolean
 skipEffects: readonly string[]
 skyEnvironmentCloudSteps: number
 skyEnvironmentInterval: number

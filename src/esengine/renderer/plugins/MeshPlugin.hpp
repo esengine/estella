@@ -28,6 +28,13 @@ struct MeshRenderer;
 struct Transform;
 }  // namespace ecs
 
+/// What a draw asks of the engine's mesh program past its variant, as MeshSceneLighting does of a material's.
+struct MeshDrawAsk {
+    SceneFogDraw fog = SceneFogDraw::Distance;
+    bool directLight = true;
+    bool simpleBaked = false;
+};
+
 /** @brief MeshRenderer geometry streamed through the Batch face, sorting and lighting like sprites. */
 class MeshPlugin : public RenderTypePlugin {
 public:
@@ -75,12 +82,11 @@ private:
     std::array<resource::ShaderHandle, MESH_VARIANTS> mesh_shaders_{};
     std::unordered_map<u32, u32> variant_by_program_;
     std::unordered_map<u32, resource::ShaderHandle> logarithmic_shaders_;
-    /// The variants that draw a height fog of their own, by variant and SceneFogDraw: few scenes have one, so not in the arrays.
-    std::unordered_map<u64, resource::ShaderHandle> fogged_shaders_;
+    /// The variants a MeshDrawAsk changed, by both: few scenes have one, so not in the arrays.
+    std::unordered_map<u64, resource::ShaderHandle> asked_shaders_;
     /// One entity's bone matrices while they are being built; reused per draw.
     std::vector<glm::mat4> pose_scratch_;
-    /// @p fog: a height fog's two draw it themselves; any other is the variant's one program.
-    u32 meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithmic = false, SceneFogDraw fog = SceneFogDraw::Distance);
+    u32 meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithmic = false, const MeshDrawAsk& ask = {});
     /**
      * The program a mesh draws with while its own is still compiling in the background: the mesh shader unlit, so the
      * texture, the vertex colour and the bake and nothing else, for the same vertex source and the same outputs. Small, and

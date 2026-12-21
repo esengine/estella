@@ -1451,6 +1451,10 @@ void meshFragment() {
     vec4 base = texture(u_texture, v_texCoord) * v_color;
 #ifdef LIT
     highp vec3 N = normalize(v_worldNormal);
+#ifdef ES_BAKED_SIMPLE
+    if (!gl_FrontFacing) N = -N;
+    fragColor = vec4(bakedSurface(base.rgb, N, v_worldPos, 1.0, 1.0), base.a);
+#else
 #ifdef NORMAL_MAP
     N = perturbNormal(N, v_worldPos, v_texCoord, sampleNormal(u_normalMap, v_texCoord));
 #endif
@@ -1468,6 +1472,7 @@ void meshFragment() {
 #ifdef ES_GBUFFER
     fragSurface = vec4(packNormal(normalize(N)), 1.0, 0.75);
     fragAlbedo = vec4(base.rgb, 1.0);
+#endif
 #endif
 #else
 #ifdef MESH_LIGHTMAP
@@ -1555,7 +1560,8 @@ struct VSOut {
     @location(4) v_velCur : vec4f,
     @location(7) v_velPrev : vec4f,
 #endif
-#ifdef MESH_LIGHTMAP
+)esshader"
+    R"esshader(#ifdef MESH_LIGHTMAP
     @location(5) v_lightmap : vec3f,
 #endif
 
@@ -1565,8 +1571,7 @@ struct VSOut {
 #endif
 };
 
-)esshader"
-    R"esshader(#ifdef ES_MATERIAL_VERTEX
+#ifdef ES_MATERIAL_VERTEX
 var<private> es_vertexColor : vec4f;
 var<private> es_vertexUv1 : vec2f;
 var<private> es_vertexToWorld : mat4x4f;
@@ -1918,6 +1923,10 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
     let base = textureSampleGrad(t0, s0, v.v_texCoord, duvx, duvy) * v.v_color;
 #ifdef LIT
     var N = normalize(v.v_worldNormal);
+#ifdef ES_BAKED_SIMPLE
+    if (!front) { N = -N; }
+    return vec4f(bakedSurface(base.rgb, N, v.v_worldPos, 1.0, 1.0), base.a);
+#else
 #ifdef NORMAL_MAP
     N = perturbNormal(N, v.v_worldPos, v.v_texCoord, sampleNormalGrad(t1, s1, v.v_texCoord, duvx, duvy));
 #endif
@@ -1936,6 +1945,7 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
     return frag;
 #else
     return vec4f(shaded, base.a);
+#endif
 #endif
 #else
 #ifdef MESH_LIGHTMAP
@@ -1982,7 +1992,8 @@ struct MeshDepthOut {
 #else
 @fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> @location(0) vec4f {
 #endif
-    return meshFragment(v, front);
+)esshader"
+    R"esshader(    return meshFragment(v, front);
 }
 #endif
 #pragma end

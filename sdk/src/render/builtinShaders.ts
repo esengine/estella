@@ -886,6 +886,32 @@ ${SCENE_LOG_DEPTH_GLSL}
 
 `;
 
+/**
+ * Model with ES_BAKED_SIMPLE: what MaterialStore draws a rough dielectric with where its lightmap is its whole light (bakedSurface). Not in what is
+ * derived from MODEL, whose colour is more than the base map. Its conditions are MaterialStore::materialSwitches'.
+ */
+function withBakedSurface(model: string): string {
+    const start = `void main() {
+${SCENE_LOG_DEPTH_GLSL}
+`;
+    const end = '\n}\n#pragma end';
+    const from = model.indexOf(start) + start.length, to = model.lastIndexOf(end);
+    if (from < start.length || to < from) throw new Error('Model: no fragment to give a baked surface');
+    return `${model.slice(0, from)}#ifdef ES_BAKED_SIMPLE
+    highp vec2 bakedUv = v_texCoord * u_uvTiling;
+    if (u_uvRotation != 0.0) {
+        float c = cos(u_uvRotation), sn = sin(u_uvRotation);
+        bakedUv = vec2(c * bakedUv.x + sn * bakedUv.y, -sn * bakedUv.x + c * bakedUv.y);
+    }
+    vec3 bakedBase = (texture(u_textures[0], bakedUv + u_uvOffset) * v_color * u_tint).rgb;
+    highp vec3 bakedN = normalize(v_worldNormal);
+    if (!gl_FrontFacing) bakedN = -bakedN;
+    fragColor = vec4(bakedSurface(bakedBase, bakedN, v_worldXYZ, u_roughness, u_specular), 1.0);
+#else
+${model.slice(from, to)}
+#endif${model.slice(to)}`;
+}
+
 const TOON = `#pragma shader "Toon"
 #pragma version 300 es
 #pragma domain Lit
@@ -1199,7 +1225,7 @@ export const BUILTIN_SHADER_TEMPLATES: readonly BuiltinShaderTemplate[] = [
         GRADIENT),
     template('model', 'Model',
         'What an imported model\'s material says: normal map, emission, occlusion, alpha cutoff.',
-        MODEL),
+        withBakedSurface(MODEL)),
     template('ground-blend', 'Ground Blend',
         'Model, for what stands in the ground: fades into whatever is behind where it meets it, and can bring a second layer up from there or paint one with vertex colours.',
         deriveGroundBlend(MODEL)),

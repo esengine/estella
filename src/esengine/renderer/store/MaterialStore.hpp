@@ -300,6 +300,8 @@ struct MeshSceneLighting {
     /// false: ES_NO_DIRECT_LIGHT, no light reaches the draw (LightStore::reachesBox). A draw's own, not the frame's, and only under the
     /// mobile lighting. While that program links, the full one draws the same picture if it is already made.
     bool directLight = true;
+    /// true: ES_BAKED_SIMPLE where the material takes it (BakedSimple). A draw's own: its lightmap is its whole light (@ref directLight is false).
+    bool simpleBaked = false;
 };
 
 /**
@@ -374,9 +376,11 @@ public:
             const bool mentionsSolid = source.find("ES_SOLID") != std::string::npos;
             const bool mentionsNoDetail = source.find("ES_NO_DETAIL") != std::string::npos;
             const bool mentionsNoWetness = source.find("ES_NO_WETNESS") != std::string::npos;
+            const bool mentionsBakedSimple = source.find("ES_BAKED_SIMPLE") != std::string::npos
+                && features.find("ES_SPECULAR_GLOSSINESS") == std::string::npos;
             sources_[shader.id()] = { std::move(source), std::move(features), mentionsGbuffer, writesAlbedo,
                                      takesLight, mentionsOpaque, standardModel, writesFragmentDepth, optionalSceneDepth, readsUv1,
-                                     mentionsSolid, mentionsNoDetail, mentionsNoWetness };
+                                     mentionsSolid, mentionsNoDetail, mentionsNoWetness, mentionsBakedSimple };
         }
     }
 
@@ -394,17 +398,18 @@ public:
     u64 meshProgramFamily(const MaterialRecord& material, bool surfaceOnly) const {
         const bool standard = !surfaceOnly && device_ && (material.standardModelRevision == material.revision
             ? material.standardModel : hasStandardModelInputs(material));
-        return (static_cast<u64>(material.shaderRef.id()) << 4) | (u64{materialSwitches(material)} << 1) | u64{standard};
+        return (static_cast<u64>(material.shaderRef.id()) << 5) | (u64{materialSwitches(material)} << 1) | u64{standard};
     }
     /// What a material's current parameters leave out of its programs, a bit each (MaterialSwitch): what it cuts and fades
     /// (none: ES_SOLID), its detail layer (size zero: ES_NO_DETAIL), its wetness (zero: ES_NO_WETNESS). A part a parameter turns
     /// off by a branch still holds registers on a small GPU, and on a Mali-G51 the Model program drew 9% faster without these two.
-    enum MaterialSwitch : u32 { SolidCoverage = 1, NoDetail = 2, NoWetness = 4 };
+    enum MaterialSwitch : u32 { SolidCoverage = 1, NoDetail = 2, NoWetness = 4, BakedSimple = 8 };
     u32 materialSwitches(const MaterialRecord& material) const;
     /// Whether @p material cuts nothing (its shader's coverage param, if it has one, is zero) and fades nothing near the eye (u_nearFade
     /// zero, if it has one). Its opaque draws may then use a program without the discards (ES_SOLID): a discard keeps a tiled GPU from
     /// dropping the fragments a later opaque one covers (Mali's forward pixel kill), so every layer is shaded.
     bool hasSolidCoverage(const MaterialRecord& material) const;
+    bool plainRoughDielectric(const MaterialRecord& material, const MaterialUniformLayout& layout) const;
     u32 logarithmicDepthProgram(u32 program) const;
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }
@@ -875,6 +880,8 @@ private:
         bool mentionsSolid = false;
         bool mentionsNoDetail = false;
         bool mentionsNoWetness = false;
+        /// Whether it has an ES_BAKED_SIMPLE branch, and is not the specular-glossiness permutation, whose colour maps are others.
+        bool mentionsBakedSimple = false;
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;

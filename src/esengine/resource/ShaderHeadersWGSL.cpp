@@ -1083,7 +1083,16 @@ fn mobileEnvIrradiance(Nw : vec3f) -> vec3f {
 #endif
 )"
 // Split again: the composition below would carry the literal past MSVC's cap.
-R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : vec3f, V : vec3f,
+R"(// See the GLSL twin.
+#ifdef ES_BAKED_SIMPLE
+fn bakedSurface(albedo : vec3f, N : vec3f, worldPos : vec3f, roughness : f32, specular : f32) -> vec3f {
+    let V = viewDirection(worldPos);
+    let ab = envBRDFApprox(max(dot(N, V), 1e-4), roughness);
+    return albedo * ((bakedIrradiance() + bakedLamps()) * lc.u_bakedTint.rgb)
+        + mobileEnvRadiance(reflect(-V, N), roughness) * (specular * (0.04 * ab.x + ab.y));
+}
+#endif
+fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : vec3f, V : vec3f,
                             roughness : f32, specular : f32, materialAO : f32, ext : SurfaceExt) -> vec3f {
 #ifdef ES_SURFACE_ONLY
     return diffuse;

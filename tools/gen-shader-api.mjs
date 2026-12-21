@@ -26,6 +26,7 @@ const READINGS = [
   [],
   ['MESH', 'MESH_NORMALS', 'LIT', 'ES_RECEIVE_SHADOW', 'ES_ENV_MAP', 'ES_SURFACE_3D', 'ES_LINEAR', 'ES_GBUFFER', 'MESH_TANGENTS', 'MESH_LIGHTMAP', 'MESH_OBJECT_AXES'],
   ['SKINNED', 'MESH_NORMALS', 'LIT', 'ES_LIGHT_DIRECT', 'PARTICLE'],
+  ['MESH', 'MESH_NORMALS', 'LIT', 'ES_SURFACE_3D', 'MESH_LIGHTMAP', 'ES_LIGHT_DIRECT', 'ES_LIGHT_MOBILE', 'ES_BAKED_SIMPLE'],
   // A resident 3D surface that reads no bake: the only variant that declares the probe atlas and reads it per pixel.
   ['MESH', 'MESH_NORMALS', 'LIT', 'ES_RECEIVE_SHADOW', 'ES_SURFACE_3D'],
 ];

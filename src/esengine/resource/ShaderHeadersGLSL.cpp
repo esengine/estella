@@ -1268,6 +1268,16 @@ const char* const kLitHeader =
     "    return ambientFacing(Nw) + max(sh, vec3(0.0)) * u_envTint.rgb;\n"
     "}\n"
     "#endif\n"
+    // ES_BAKED_SIMPLE: the mobile composition's answer for a rough dielectric its lightmap lights whole and no realtime light reaches
+    // (MeshPlugin), its normal the vertices' own. The composition itself, with its layers at zero, is what costs a small GPU.
+    "#ifdef ES_BAKED_SIMPLE\n"
+    "highp vec3 bakedSurface(in highp vec3 albedo, in highp vec3 N, in highp vec3 worldPos, in highp float roughness, in highp float specular) {\n"
+    "    highp vec3 V = viewDirection(worldPos);\n"
+    "    mediump vec2 ab = envBRDFApprox(max(dot(N, V), 1e-4), roughness);\n"
+    "    return albedo * ((bakedIrradiance() + bakedLamps()) * u_bakedTint.rgb)\n"
+    "        + mobileEnvRadiance(reflect(-V, N), roughness) * (specular * (0.04 * ab.x + ab.y));\n"
+    "}\n"
+    "#endif\n"
     // The lighting model in its general form; a lit 2D surface is its zero
     // (metallic 0, roughness 1, specular 0 leaves albedo * NdotL, pixel for pixel
     // what this engine has always drawn), so there is one model and not two.

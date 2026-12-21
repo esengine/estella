@@ -173,6 +173,30 @@ bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const
     return true;
 }
 
+/// Whether a Model material shades as its base colour, its roughness and a dielectric's reflection alone: no metal, glow or occlusion, no
+/// roughness from a map, and rough enough that the normal map it may have would show in nothing but that reflection, which is faint.
+bool MaterialStore::plainRoughDielectric(const MaterialRecord& material, const MaterialUniformLayout& layout) const {
+    const auto value = [&](const char* name, u32 component = 0) -> std::optional<f32> {
+        for (usize i = 0; i < layout.params.size(); ++i) {
+            if (layout.params[i].name == name) return paramValue(material, layout, static_cast<i32>(i), component);
+        }
+        return std::nullopt;
+    };
+    const auto mapped = [&](const char* name) {
+        const auto* slot = layout.findTexture(name);
+        const auto* bound = slot ? material.textures.find(slot->unit) : nullptr;
+        return bound && bound->texture.isValid();
+    };
+    constexpr f32 kRough = 0.6f;
+    if (value("u_metallic") != 0.0f || value("u_subsurface") != 0.0f || mapped("u_metallicRoughnessMap")) return false;
+    if (mapped("u_normalMap") && value("u_normalScale") != 0.0f && value("u_roughness").value_or(0.0f) < kRough) return false;
+    if (mapped("u_occlusionMap") && value("u_occlusionStrength") != 0.0f) return false;
+    for (u32 k = 0; k < 3; ++k) {
+        if (value("u_emissive", k) != 0.0f) return false;
+    }
+    return value("u_roughness").has_value();
+}
+
 u32 MaterialStore::materialSwitches(const MaterialRecord& material) const {
     if (material.switchesRevision == material.revision) return material.switches;
     material.switchesRevision = material.revision;
@@ -184,6 +208,8 @@ u32 MaterialStore::materialSwitches(const MaterialRecord& material) const {
         }
         if (zero(layout->named.detailSize)) out |= NoDetail;
         if (zero(layout->named.wetness)) out |= NoWetness;
+        if ((out & (SolidCoverage | NoDetail | NoWetness)) == (SolidCoverage | NoDetail | NoWetness) && hasStandardModelInputs(material)
+            && plainRoughDielectric(material, *layout)) out |= BakedSimple;
     }
     material.switches = out;
     return out;
@@ -273,6 +299,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (lighting.fog == SceneFogDraw::HeightPixel) shape |= heightFogPixelBit;
     }
     constexpr u64 noDirectLightBit = 1ull << 59;
+    constexpr u64 bakedSimpleBit = 1ull << 49;
     constexpr u64 standardBit = 1ull << 47;
     const auto programForShape = [&](u64 programShape, bool create) -> u32 {
         // The feature strings are only assembled on a cache miss.
@@ -310,6 +337,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (programShape & heightFogPixelBit) features.push_back("ES_FOG_HEIGHT_PIXEL");
         if (programShape & mobileBit) features.push_back("ES_LIGHT_MOBILE");
         if (programShape & noDirectLightBit) features.push_back("ES_NO_DIRECT_LIGHT");
+        if (programShape & bakedSimpleBit) features.push_back("ES_BAKED_SIMPLE");
         if (programShape & solidBit) features.push_back("ES_SOLID");
         if (programShape & noDetailBit) features.push_back("ES_NO_DETAIL");
         if (programShape & noWetnessBit) features.push_back("ES_NO_WETNESS");
@@ -321,8 +349,15 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
 
     if (mobile && !lighting.directLight) {
         const u64 unlit = shape | noDirectLightBit;
-        const u32 made = programForShape(unlit, build);
+        // Its colour and its bake; until that has linked, whichever of the fuller two is made draws the same picture but for the normal map.
+        const bool simple = lighting.simpleBaked && lightmapped && withNormals && opaque && !gbuffer && !tipPass && !outlinePass
+            && src->second.mentionsBakedSimple && (materialSwitches(*rec) & BakedSimple);
+        const u32 made = programForShape(simple ? unlit | bakedSimpleBit : unlit, build);
         if (!device_ || (made != 0 && device_->programReady(ShaderHandle{made}))) return made;
+        if (simple) {
+            const u32 whole = programForShape(unlit, false);
+            if (whole != 0 && device_->programReady(ShaderHandle{whole})) return whole;
+        }
         const u32 full = programForShape(shape, false);
         return full != 0 && device_->programReady(ShaderHandle{full}) ? full : made;
     }

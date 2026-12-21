@@ -444,10 +444,10 @@ void MeshPlugin::init(RenderFrameContext& ctx) {
         if (shader.isValid()) ctx.resources.releaseShader(shader);
     }
     logarithmic_shaders_.clear();
-    for (const auto& [key, shader] : fogged_shaders_) {
+    for (const auto& [key, shader] : asked_shaders_) {
         if (shader.isValid()) ctx.resources.releaseShader(shader);
     }
-    fogged_shaders_.clear();
+    asked_shaders_.clear();
     variant_by_program_.clear();
     // A renderer rebuilt has resources rebuilt under it: nothing derived before is kept.
     proxies_.clear();
@@ -471,7 +471,7 @@ u32 MeshPlugin::logarithmicDepthProgram(RenderFrameContext& ctx, u32 program) {
     return original != variant_by_program_.end() ? meshProgram(ctx, original->second, true) : 0;
 }
 
-u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithmic, SceneFogDraw fog) {
+u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithmic, const MeshDrawAsk& ask) {
     const bool normals = (variant & 1u) != 0, lit = (variant & 2u) != 0;
     const bool normalMapped = (variant & 4u) != 0, skinned = (variant & 8u) != 0;
     const bool depthOnly = (variant & 16u) != 0, envMapped = (variant & 32u) != 0;
@@ -481,9 +481,13 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
     const bool mobile = (variant & MESH_VARIANT_MOBILE) != 0;
     const bool scenePrepass = (variant & MESH_VARIANT_PREPASS) == MESH_VARIANT_PREPASS;
     const bool surfaceOnly = !scenePrepass && (variant & MESH_VARIANT_SURFACE) != 0;
-    const bool heightFog = (fog == SceneFogDraw::HeightVertex || fog == SceneFogDraw::HeightPixel) && !logarithmic && !depthOnly && !motion
-        && !surfaceOnly && ctx.resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300;
-    const u64 foggedKey = (static_cast<u64>(fog) << 32) | variant;
+    const bool colour = !logarithmic && !depthOnly && !motion && !surfaceOnly;
+    const bool heightFog = colour && (ask.fog == SceneFogDraw::HeightVertex || ask.fog == SceneFogDraw::HeightPixel)
+        && ctx.resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300;
+    const bool unlit = colour && mobile && lit && !ask.directLight;
+    const bool simpleBaked = unlit && ask.simpleBaked && lightmapped && normals && !gbuffer;
+    const bool asked = heightFog || unlit;
+    const u64 askedKey = variant | (heightFog ? static_cast<u64>(ask.fog) << 32 : 0ull) | (unlit ? 1ull << 40 : 0ull) | (simpleBaked ? 1ull << 41 : 0ull);
     if (logarithmic) {
         if (depthOnly && !scenePrepass) return 0;
         const auto existing = logarithmic_shaders_.find(variant);
@@ -491,9 +495,9 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
             const Shader* shader = ctx.resources.getShader(existing->second);
             return shader && shader->isValid() ? shader->getProgramId() : 0;
         }
-    } else if (heightFog) {
-        const auto existing = fogged_shaders_.find(foggedKey);
-        if (existing != fogged_shaders_.end()) {
+    } else if (asked) {
+        const auto existing = asked_shaders_.find(askedKey);
+        if (existing != asked_shaders_.end()) {
             const Shader* shader = ctx.resources.getShader(existing->second);
             return shader && shader->isValid() ? shader->getProgramId() : 0;
         }
@@ -536,7 +540,9 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
     if (surfaceOnly) features.emplace_back("ES_SURFACE_ONLY");
     if (direct) features.emplace_back("ES_LIGHT_DIRECT");
     if (mobile && lit && !surfaceOnly) features.emplace_back("ES_LIGHT_MOBILE");
-    if (heightFog) features.emplace_back(fog == SceneFogDraw::HeightVertex ? "ES_FOG_HEIGHT_VERTEX" : "ES_FOG_HEIGHT_PIXEL");
+    if (unlit) features.emplace_back("ES_NO_DIRECT_LIGHT");
+    if (simpleBaked) features.emplace_back("ES_BAKED_SIMPLE");
+    if (heightFog) features.emplace_back(ask.fog == SceneFogDraw::HeightVertex ? "ES_FOG_HEIGHT_VERTEX" : "ES_FOG_HEIGHT_PIXEL");
 
     // Authored as mesh.esshader, WGSL twin included. Its vertex stage is the one
     // that reads a model matrix, which is what lets the vertices stay local.
@@ -546,7 +552,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
         const bool normalMapped = std::find(features.begin(), features.end(), "NORMAL_MAP")
                                 != features.end();
         resource::ShaderHandle& handle = logarithmic ? logarithmic_shaders_[variant]
-            : heightFog ? fogged_shaders_[foggedKey] : mesh_shaders_[variant];
+            : asked ? asked_shaders_[askedKey] : mesh_shaders_[variant];
         handle = ctx.resources.createShaderWithBindings(
             resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Vertex, "", features, target),
             resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Fragment, "", features, target),
@@ -567,7 +573,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
         return shader->getProgramId();
     };
     const u32 program = compile(features);
-    if (heightFog) {
+    if (asked) {
         if (program != 0) variant_by_program_.emplace(program, variant);
     } else if (!logarithmic) {
         mesh_programs_[variant] = program;
@@ -643,7 +649,7 @@ RenderPrewarmResult MeshPlugin::prewarmFacts(RenderFrameContext& ctx,
             ++out.asks;
             if (out.addKey(variant)) ++out.uniqueKeys;
             if (!mesh_compiled_[variant]) ++out.compiles;
-            meshProgram(ctx, variant, false, shadowDepth || !ctx.frame ? SceneFogDraw::Distance : ctx.frame->sceneFogDraw());
+            meshProgram(ctx, variant, false, {.fog = shadowDepth || !ctx.frame ? SceneFogDraw::Distance : ctx.frame->sceneFogDraw()});
         };
         if (!materialProgram) readyStock(false);
         if (shadowPasses && residentGeometry) readyStock(true);
@@ -1732,23 +1738,24 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     std::array<u64, 3> placementTriangles{};
     u32 eligibleReceivers = 0, causticCullReused = 0;
     u32 materialProgramLookups = 0;
-    u32 directLit = 0, directSpared = 0;
+    u32 directLit = 0, directSpared = 0, simpleBaked = 0;
+    const bool simpleBakedSurfaces = ctx.render_context.qualityValues().get(QualityValue::SimpleBakedSurfaces) > 0.5f;
     const SceneFogDraw frameFog = ctx.frame ? ctx.frame->sceneFogDraw() : SceneFogDraw::Distance;
     const glm::dvec3 frameAir = frameFog == SceneFogDraw::HeightVertex ? ctx.frame->sceneHeightFogAir() : glm::dvec3(0.0);
     const auto resolveShadingProgram = [&](const MaterialRecord& material, u32 materialId, const Mesh& mesh,
-                                           bool skinned, bool envMapped, bool opaque, bool surfaceOnly, bool directLight = true,
-                                           SceneFogDraw fog = SceneFogDraw::Distance) {
+                                           bool skinned, bool envMapped, bool opaque, bool surfaceOnly, const MeshDrawAsk& ask = {}) {
         const u32 shape = u32{mesh.hasNormals} | (u32{skinned} << 1) | (u32{envMapped} << 2)
             | (u32{mesh.hasLightmapUV} << 3) | (u32{mesh.hasTangents} << 5) | (u32{opaque} << 6) | (u32{surfaceOnly} << 7)
-            | (u32{mesh.hasUv1} << 8) | (u32{!directLight} << 9) | (static_cast<u32>(fog) << 10);
+            | (u32{mesh.hasUv1} << 8) | (u32{!ask.directLight} << 9) | (static_cast<u32>(ask.fog) << 10) | (u32{ask.simpleBaked} << 12);
         const u64 family = ctx.materials->meshProgramFamily(material, surfaceOnly);
         const u64 hash = family + shape * 17u + (surfaceOnly ? 67u : 0u);
         auto& selected = shadingPrograms[hash % shadingPrograms.size()];
         if (selected.family != family || selected.shape != shape) {
             ++materialProgramLookups;
             MaterialStore::MeshSceneLighting lighting = meshSceneLightingFor(ctx);
-            lighting.directLight = directLight;
-            lighting.fog = fog;
+            lighting.directLight = ask.directLight;
+            lighting.fog = ask.fog;
+            lighting.simpleBaked = ask.simpleBaked;
             selected = {family, shape, ctx.materials->meshProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
                 envMapped, mesh.hasLightmapUV, false, mesh.hasTangents, false, opaque, surfaceOnly, true, false,
                 lighting, mesh.hasUv1)};
@@ -2207,28 +2214,31 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
 
             tick(4);
             ++programAsks;
-            // Under the mobile lighting a draw no light reaches takes a program without the lights: a baked wall, a prop in the dark.
-            bool directLight = true;
-            if (ctx.lighting_mobile && !depthPass && !motion && ctx.frame && key.materialId != 0) {
+            // Under the mobile lighting a draw no light reaches takes a program without the lights: a baked wall, a prop in the dark. Where its
+            // lightmap is its light, the quality level may have it drawn as its colour and that light alone.
+            MeshDrawAsk ask;
+            if (ctx.lighting_mobile && !depthPass && !motion && ctx.frame && (key.materialId != 0 || (drawVariant & MESH_VARIANT_MOBILE) != 0)) {
                 const bool lightmapped = resident->hasLightmapUV && !skinned && !cached && drawsLightmap(ctx, registry, entity);
-                directLight = ctx.frame->directLightReaches(aabbCenter, halfExtents, lightmapped);
-                ++(directLight ? directLit : directSpared);
+                ask.directLight = ctx.frame->directLightReaches(aabbCenter, halfExtents, lightmapped);
+                ask.simpleBaked = !ask.directLight && lightmapped && simpleBakedSurfaces;
+                ++(ask.directLight ? directLit : directSpared);
+                simpleBaked += ask.simpleBaked;
             }
-            SceneFogDraw fog = frameFog;
+            ask.fog = frameFog;
             if (frameFog == SceneFogDraw::HeightVertex && !depthPass && !motion) {
                 // Its edges at the size it stands at: the world's box over its own.
                 const f32 own = glm::length(resident->localMax - resident->localMin);
                 const f32 edge = own > 0.0f ? resident->longestEdge * 2.0f * glm::length(halfExtents) / own : std::numeric_limits<f32>::max();
-                if (!RenderFrame::heightFogAtVertices(frameAir, edge, aabbCenter.y - halfExtents.y)) fog = SceneFogDraw::HeightPixel;
+                if (!RenderFrame::heightFogAtVertices(frameAir, edge, aabbCenter.y - halfExtents.y)) ask.fog = SceneFogDraw::HeightPixel;
             }
             // The batch program uses a different vertex layout. A material with a mesh
             // program of its own can draw without linking the stock colour program.
             const u32 materialProgram = key.materialId != 0 && ctx.materials
                 ? resolveShadingProgram(*material, key.materialId, *resident, skinned,
-                                        key.envTextureId != 0, key.blend == BlendMode::None, false, directLight, fog)
+                                        key.envTextureId != 0, key.blend == BlendMode::None, false, ask)
                 : 0;
             // The surface record (256) has its own pass after the colour draw.
-            const u32 program = materialProgram != 0 ? materialProgram : meshProgram(ctx, drawVariant & ~256u, false, fog);
+            const u32 program = materialProgram != 0 ? materialProgram : meshProgram(ctx, drawVariant & ~256u, false, ask);
             tick(3);
             if (program != 0) {
                 if (key.materialId != 0 && materialProgram == 0) {
@@ -2723,6 +2733,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // Draws under the mobile lighting a light reaches, and those that took the program without the lights.
         ES_PROFILE_COUNTER("render.mesh.directLit", directLit);
         ES_PROFILE_COUNTER("render.mesh.directSpared", directSpared);
+        ES_PROFILE_COUNTER("render.mesh.simpleBaked", simpleBaked);
     if (ctx.purpose == RenderPurpose::Scene) {
         // Clustered meshes the scene drew, the clusters and triangles they were drawn with, the triangles they have at
         // level 0, and how many of them had their index buffer rewritten because the pick changed.

@@ -440,7 +440,7 @@ export const SCENES = [
     ESTELLA_VERIFY_MESH_MATERIAL: "/scenes/lightmap-model/rough.esmaterial", ESTELLA_VERIFY_SCENE: "/scenes/lightmap-lamps.esscene",
     ESTELLA_VERIFY_MANIFEST: "/scenes/lightmap-lamps.textures.json", ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "low" }),
     ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2",
-    ESTELLA_VERIFY_COUNTERS: JSON.stringify({ "render.mesh.directSpared": 2, "render.mesh.directLit": 0 }),
+    ESTELLA_VERIFY_COUNTERS: JSON.stringify({ "render.mesh.directSpared": 2, "render.mesh.directLit": 0, "render.mesh.simpleBaked": 2 }),
     ESTELLA_VERIFY_EXPECT: JSON.stringify([{ x: 0.25, y: 0.5, rgb: [77, 127, 96], tol: 4 }, { x: 0.75, y: 0.5, rgb: [0, 51, 191], tol: 4 }]),
   } },
   // The same under the full lighting.

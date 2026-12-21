@@ -22,6 +22,19 @@ export const LIGHT_SETTINGS = [
         },
     },
     {
+        key: 'simpleBakedSurfaces',
+        type: 'boolean',
+        engine: 'simpleBakedSurfaces',
+        defaults: { low: true, medium: false, high: false },
+        group: 'lights',
+        preference: false,
+        label: { en: 'Simple baked surfaces', zh: '烘焙表面简化着色' },
+        description: {
+            en: 'With the Mobile lighting, a surface whose whole light is in its lightmap (no realtime light reaches it) is drawn as its colour times that light and a plain reflection of the sky, without its normal map. Only for a rough, opaque surface that is no metal and glows, cuts and wets nothing; any other keeps its full shading. On a Mali-G51 phone the full shading of such surfaces was half the frame.',
+            zh: '用「移动端」光照时，光照全部在光照贴图里的表面（没有实时灯照到）按“颜色 × 烘焙光 + 简单的天空反射”绘制，不读法线贴图。只用于粗糙、不透明、非金属，且没有自发光、镂空和湿润效果的表面，其他表面仍完整着色。在 Mali-G51 手机上，这类表面的完整着色占了半帧时间。',
+        },
+    },
+    {
         key: 'loopLights',
         type: 'number',
         defaults: { low: 8, medium: 12, high: 16 },

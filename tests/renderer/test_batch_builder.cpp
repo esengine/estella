@@ -467,6 +467,105 @@ void main() {
     materials.clear();
 }
 
+TEST_CASE("a rough dielectric its lightmap lights whole takes the simple baked program, and nothing else does") {
+    struct Capture : MockGfxDevice {
+        std::string fragment;
+        bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* binds,
+                                  u32 count, std::string* log, GfxShaderStage* stage) override {
+            fragment = source.fragmentSrc;
+            return MockGfxDevice::backendCreateProgram(id, source, binds, count, log, stage);
+        }
+    } device;
+    resource::ResourceManager resources;
+    resources.init(device);
+    MaterialStore materials;
+    materials.setDevice(&device);
+    materials.setResourceManager(&resources);
+    constexpr const char* source = R"(#pragma shader "Baked"
+#pragma version 300 es
+#pragma domain Lit
+#pragma param u_ior float default(1.5)
+#pragma param u_clearcoat float default(0)
+#pragma param u_anisotropy float default(0)
+#pragma param u_translucency float default(0)
+#pragma param u_iridescence float default(0)
+#pragma param u_transmission float default(0)
+#pragma param u_sheenColor color default(0,0,0,1)
+#pragma param u_detailSize float default(0)
+#pragma param u_wetness float default(0)
+#pragma param u_metallic float default(0)
+#pragma param u_roughness float default(1)
+#pragma param u_subsurface float default(0)
+#pragma param u_emissive color default(0,0,0,1)
+#pragma param u_normalScale float default(1)
+#pragma param u_occlusionStrength float default(1)
+#pragma param u_normalMap texture default(flatnormal)
+#pragma param u_occlusionMap texture default(white)
+#pragma param u_metallicRoughnessMap texture default(white)
+#pragma fragment
+out vec4 fragColor;
+void main() {
+#ifdef ES_BAKED_SIMPLE
+    fragColor = vec4(1.0);
+#else
+    fragColor = vec4(applyLightingPBR(vec3(1.0), vec3(0,1,0), vec3(0.0), vec3(0,1,0), 0.0, 0.5, 0.5, 1.0), 1.0);
+#endif
+#ifdef ES_OPAQUE
+    fragColor.a = 1.0;
+#endif
+}
+#pragma end
+)";
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(shader, source, "");
+    materials.registerLayout(shader, MaterialStore::layoutOf(resource::ShaderParser::parse(source)));
+    materials.setLightingDirect(true);
+    materials.setLightingMobile(true);
+    u32 next = 1;
+    const auto simple = [&](const std::function<void(u32)>& author, bool lightmapped = true, bool asked = true, bool lit = false) {
+        const u32 id = next++;
+        MaterialRecord record;
+        record.shaderRef = shader;
+        materials.define(id, record);
+        author(id);
+        MaterialStore::MeshSceneLighting lighting;
+        lighting.directLight = lit;
+        lighting.simpleBaked = asked;
+        device.fragment.clear();
+        const u32 program = materials.meshProgram(id, resources, true, false, false, lightmapped, false, false, false, /*opaque=*/true, false,
+                                                  true, false, lighting);
+        REQUIRE(program != 0);
+        static std::unordered_map<u32, bool> made;
+        if (!device.fragment.empty()) made[program] = device.fragment.find("#define ES_BAKED_SIMPLE") != std::string::npos;
+        return made.at(program);
+    };
+    const auto set = [&](const char* name, std::vector<f32> v) {
+        return [&materials, name, v](u32 id) { materials.setUniform(id, name, v.data(), static_cast<u32>(v.size())); };
+    };
+    const auto mapped = [&](const char* name, f32 roughness) {
+        return [&materials, name, roughness](u32 id) {
+            materials.setTexture(id, name, resource::TextureHandle(1));
+            materials.setUniform(id, "u_roughness", &roughness, 1);
+        };
+    };
+    const auto plain = [](u32) {};
+    CHECK(simple(plain));
+    CHECK_FALSE(simple(plain, /*lightmapped=*/false));
+    CHECK_FALSE(simple(plain, true, /*asked=*/false));
+    CHECK_FALSE(simple(plain, true, true, /*lit=*/true));
+    CHECK_FALSE(simple(set("u_metallic", {0.5f})));
+    CHECK_FALSE(simple(set("u_emissive", {0.0f, 0.2f, 0.0f, 1.0f})));
+    CHECK_FALSE(simple(set("u_clearcoat", {1.0f})));
+    CHECK_FALSE(simple(set("u_wetness", {1.0f})));
+    CHECK_FALSE(simple(set("u_subsurface", {1.0f})));
+    // Smooth is as good as rough until a normal map breaks its reflection up.
+    CHECK(simple(set("u_roughness", {0.2f})));
+    CHECK(simple(mapped("u_normalMap", 0.9f)));
+    CHECK_FALSE(simple(mapped("u_normalMap", 0.2f)));
+    CHECK_FALSE(simple(mapped("u_occlusionMap", 0.9f)));
+    CHECK_FALSE(simple(mapped("u_metallicRoughnessMap", 0.9f)));
+}
+
 TEST_CASE("a material whose detail size or wetness is zero draws with a program that leaves that part out") {
     struct Capture : MockGfxDevice {
         std::string fragment;

@@ -882,6 +882,10 @@ add_executable(test_batch_builder
     ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/GfxDevice.cpp
 )
 target_link_libraries(test_batch_builder PRIVATE esengine)
+if(MSVC)
+    # More sections than an object file holds without it.
+    target_compile_options(test_batch_builder PRIVATE /bigobj)
+endif()
 target_include_directories(test_batch_builder PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/third_party/glm
