@@ -135,12 +135,12 @@ static void es_body_es_sys_ConfClamp_0(void *es_job, uint32_t es_lo, uint32_t es
     for (uint32_t es_i0 = es_lo; es_i0 < es_hi; ++es_i0) {
         const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
         unsigned char *m_1 = ES_PTR(es_row0[1]);
-        if ((es_f64(m_1 + ES_OFF_ConfMover_x) > 10.0)) {
+        if (es_f64(m_1 + ES_OFF_ConfMover_x) > 10.0) {
             es_set_f64(m_1 + ES_OFF_ConfMover_x, 10.0);
             es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
             es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
         } else {
-            if ((es_f64(m_1 + ES_OFF_ConfMover_x) < (-10.0))) {
+            if (es_f64(m_1 + ES_OFF_ConfMover_x) < (-10.0)) {
                 es_set_f64(m_1 + ES_OFF_ConfMover_x, (-10.0));
                 es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
                 es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
@@ -167,12 +167,12 @@ ES_EXPORT void es_sys_ConfClamp(es_addr_t es_ctx) {
             for (es_addr_t es_i0 = 0; es_i0 < es_n0; ++es_i0) {
                 const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
                 unsigned char *m_1 = ES_PTR(es_row0[1]);
-                if ((es_f64(m_1 + ES_OFF_ConfMover_x) > 10.0)) {
+                if (es_f64(m_1 + ES_OFF_ConfMover_x) > 10.0) {
                     es_set_f64(m_1 + ES_OFF_ConfMover_x, 10.0);
                     es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
                     es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
                 } else {
-                    if ((es_f64(m_1 + ES_OFF_ConfMover_x) < (-10.0))) {
+                    if (es_f64(m_1 + ES_OFF_ConfMover_x) < (-10.0)) {
                         es_set_f64(m_1 + ES_OFF_ConfMover_x, (-10.0));
                         es_set_f64(m_1 + ES_OFF_ConfMover_speed, (-es_f64(m_1 + ES_OFF_ConfMover_speed)));
                         es_set_f64(m_1 + ES_OFF_ConfMover_bounces, (es_f64(m_1 + ES_OFF_ConfMover_bounces) + 1.0));
@@ -189,10 +189,10 @@ ES_EXPORT void es_sys_ConfTally(es_addr_t es_ctx) {
     const es_addr_t *es_resources = (const es_addr_t *)ES_PTR(es_c->resources);
     unsigned char *tally_1 = ES_PTR(es_resources[0]);
     es_set_f64(tally_1 + ES_OFF_ConfTally_frames, (es_f64(tally_1 + ES_OFF_ConfTally_frames) + 1.0));
-    if (((es_f64(tally_1 + ES_OFF_ConfTally_label) == 1272398115856231.0) && (es_f64(tally_1 + ES_OFF_ConfTally_frames) > 3.0))) {
+    if ((es_f64(tally_1 + ES_OFF_ConfTally_label) == 1272398115856231.0) && (es_f64(tally_1 + ES_OFF_ConfTally_frames) > 3.0)) {
         es_set_f64(tally_1 + ES_OFF_ConfTally_label, 3604634714491939.0);
     } else {
-        if (((es_f64(tally_1 + ES_OFF_ConfTally_label) == 3604634714491939.0) && (es_f64(tally_1 + ES_OFF_ConfTally_frames) > 7.0))) {
+        if ((es_f64(tally_1 + ES_OFF_ConfTally_label) == 3604634714491939.0) && (es_f64(tally_1 + ES_OFF_ConfTally_frames) > 7.0)) {
             es_set_f64(tally_1 + ES_OFF_ConfTally_label, 985651074331487.0);
         }
     }
@@ -222,7 +222,7 @@ ES_EXPORT void es_sys_ConfAnnounce(es_addr_t es_ctx) {
         for (es_addr_t es_i0 = 0; es_i0 < es_n0; ++es_i0) {
             const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
             unsigned char *m_2 = ES_PTR(es_row0[1]);
-            if ((es_f64(m_2 + ES_OFF_ConfMover_bounces) > 0.0)) {
+            if (es_f64(m_2 + ES_OFF_ConfMover_bounces) > 0.0) {
                 {
                     double *es_rec = (double *)es_records_at((void **)&es_ev_buf, &es_ev_cap, es_ev_n, 2u, sizeof(double), &es_ev_grown);
                     if (es_rec) {
@@ -302,7 +302,7 @@ ES_EXPORT void es_sys_ConfReap(es_addr_t es_ctx) {
             const es_addr_t *es_row0 = es_rows0 + es_i0 * 2u;
             const uint32_t e_2 = (uint32_t)es_row0[0];
             unsigned char *d_3 = ES_PTR(es_row0[1]);
-            if ((es_f64(d_3 + ES_OFF_ConfDoomed_ttl) >= 8.0)) {
+            if (es_f64(d_3 + ES_OFF_ConfDoomed_ttl) >= 8.0) {
                 {
                     EsCmd *es_at = (EsCmd *)es_records_at((void **)&es_cmd_buf, &es_cmd_cap, es_cmd_n, 1u, sizeof(EsCmd), &es_cmd_grown);
                     if (es_at) {
