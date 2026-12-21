@@ -136,8 +136,11 @@ export function createTooltipSystem(world: World, prefabHost?: TooltipPrefabHost
             // Resume hover only on fresh mouse activity, never from that stale position.
             touchBlocksHover = false;
         }
+        // The pointer's history above is kept with no tooltip on screen: one may appear under the finger that opened its panel.
+        const hosts = world.getEntitiesWithComponents([UITooltip, UINode]);
+        if (hosts.length === 0 && states.size === 0) return;
         const hidden = createLiveVisibilityQuery(world, () => false);
-        const live = new Set(world.getEntitiesWithComponents([UITooltip, UINode]));
+        const live = new Set(hosts);
         for (const [e, s] of states) if (!live.has(e)) { close(s); states.delete(e); }
         for (const e of live) {
             let s = states.get(e);

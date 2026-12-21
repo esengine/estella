@@ -115,6 +115,7 @@ app.addSystemToSchedule(Schedule.Update, camera, {
 | `runBefore` / `runAfter` | 附加的排序边。 |
 | `runIf` | 每帧检查的运行条件；为 `false` 时跳过该系统。 |
 | `activeWhen` | 系统工作所依赖的组件。没有任何实体带有其中任一组件时跳过该系统；最后一个被移除后，系统再运行一帧。 |
+| `activeWhile` | 与 `activeWhen` 搭配：返回 `true` 期间系统继续运行，用于组件没了但工作尚未结束的情况。 |
 | `profileDomain` | 性能剖析器归档该系统开销的领域（[性能剖析](/docs/zh-cn/performance/profiling/overview/#性能剖析器面板)）。默认取在其 `build()` 中注册它的插件的领域。 |
 
 指向本阶段中不存在的系统的排序边会被忽略。排序边成环时，调度器抛出带有成环路径的错误，

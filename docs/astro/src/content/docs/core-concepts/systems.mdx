@@ -119,6 +119,7 @@ app.addSystemToSchedule(Schedule.Update, camera, {
 | `runBefore` / `runAfter` | Additional ordering edges. |
 | `runIf` | Run condition checked every frame; `false` skips the system. |
 | `activeWhen` | Components the system's work depends on. While no entity has any of them the system is skipped; it runs for one more frame after the last one is removed. |
+| `activeWhile` | With `activeWhen`: a function that keeps the system running while it returns `true`, for work that outlives its components. |
 | `profileDomain` | Profiler domain the system's cost is filed under ([Profiling](/docs/performance/profiling/overview/#profiler-panel)). Defaults to the domain of the plugin whose `build()` registers it. |
 
 An edge naming a system that is not in the phase is ignored. Edges that form a cycle make the scheduler throw with

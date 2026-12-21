@@ -526,6 +526,7 @@ probe_volume_setSkyVisibility: ((volumeHandle: number, visibilityPtr: number) =>
 provideReplacementDevice: (() => boolean) | undefined
 recoverDevice: (() => boolean) | undefined
 registryLayoutEpoch: (registry: CppRegistry) => number
+registry_activityEpochAddress: ((registry: CppRegistry) => number) | undefined
 registry_batchSyncPhysicsTransforms: (registry: CppRegistry, bufferPtr: number, count: number, ppu: number) => void
 registry_componentMutationRevision: ((registry: CppRegistry, component: number, topology: boolean) => number) | undefined
 registry_entityChangeResetEpoch: ((registry: CppRegistry) => number) | undefined

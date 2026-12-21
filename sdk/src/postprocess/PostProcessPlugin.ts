@@ -10,7 +10,7 @@ import { TextureContent } from '../wasm';
 import { weatherSystem, resetWeatherSystem } from './weatherSystem';
 import { defineSystem } from '../ecs/system';
 import { Query } from '../ecs/query';
-import { Light, LightProbeVolume, Transform, type LightData, type TransformData } from '../ecs/component';
+import { Light, LightProbeVolume, PostProcessVolume, Transform, type LightData, type TransformData } from '../ecs/component';
 import { LightType } from '../wasm/wasm.generated';
 import { EditorView } from '../camera/EditorView';
 import { linearColorSpace } from '../ecs/env';
@@ -151,7 +151,7 @@ export class PostProcessPlugin implements Plugin {
                 finally { gi.dispose(); }
             }
         });
-        app.addSystemToSchedule(Schedule.PostUpdate, gi.system);
+        app.addSystemToSchedule(Schedule.PostUpdate, gi.system, { activeWhen: [PostProcessVolume] });
     }
 
     cleanup(app?: App): void {

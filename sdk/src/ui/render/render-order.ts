@@ -5,6 +5,9 @@ import { defineSystem, Schedule } from '../../ecs/system';
 import type { CppRegistry } from '../../wasm';
 import { engineApi } from '../../ecs/bridge/engineApi';
 import { PluginName } from '../../ecs/systemLabels';
+import { Canvas } from '../../ecs/component';
+import { UINode } from '../core/ui-node';
+import { UIVisual } from '../core/ui-visual';
 
 export class UIRenderOrderPlugin implements Plugin {
     name = PluginName.UIRenderOrder;
@@ -23,7 +26,7 @@ export class UIRenderOrderPlugin implements Plugin {
             [],
             () => { engine?.uiRenderOrder_update?.(registry); },
             { name: 'UIRenderOrderSystem', runWhenPaused: true }
-        ));
+        ), { activeWhen: [UINode, UIVisual, Canvas] });
     }
 }
 

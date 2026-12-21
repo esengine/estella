@@ -248,6 +248,9 @@ export class World {
     private inactiveVersion_ = -1;
     private activityHolds_: Map<Entity, symbol | Set<symbol>> | undefined;
     private coreActivityEpoch_ = -1;
+    /** Where the core keeps its activity epoch, in words (-1 when it has to be asked), and the view it was last read through. */
+    private activityEpochWord_ = -1;
+    private activityEpochHeap_: Uint32Array | undefined;
     private readonly hierarchyQueryStamps_ = new Map<symbol, { type: number; revision: number }>();
     private hierarchyContentStamp_ = -1;
     private readonly coreDisconnect_ = new Set<() => void>();
@@ -307,6 +310,9 @@ export class World {
         this.builtin_.connect(cppRegistry, module, options);
         for (const e of this.scripts_.getStorageById(Disabled._id)?.keys() ?? []) cppRegistry.setEntityEnabled?.(e, false);
         this.coreActivityEpoch_ = cppRegistry.activityEpoch?.() ?? -1;
+        const address = module?.registry_activityEpochAddress?.(cppRegistry);
+        this.activityEpochWord_ = address ? address >>> 2 : -1;
+        this.activityEpochHeap_ = undefined;
         this.queries_.markComponentDirty(Disabled._id);
     }
 
@@ -412,6 +418,8 @@ export class World {
             this.engineTypeIds_.clear();
             this.addressOf_.clear();
             this.coreActivityEpoch_ = -1;
+            this.activityEpochWord_ = -1;
+            this.activityEpochHeap_ = undefined;
             this.hierarchyQueryStamps_.clear();
             this.hierarchyContentStamp_ = -1;
             this.queries_.markComponentDirty(Disabled._id);
@@ -2440,7 +2448,11 @@ export class World {
     }
 
     private syncActivityEpoch_(): void {
-        const epoch = this.builtin_.getCppRegistry()?.activityEpoch?.();
+        // Every query passes here, so the standing answer is one read of the core's own counter. A heap that grew detached
+        // the view, which then answers undefined and is asked for again.
+        if (this.activityEpochHeap_?.[this.activityEpochWord_] === this.coreActivityEpoch_) return;
+        this.activityEpochHeap_ = this.activityEpochWord_ >= 0 ? this.getWasmModule()?.HEAPU32 : undefined;
+        const epoch = this.activityEpochHeap_?.[this.activityEpochWord_] ?? this.builtin_.getCppRegistry()?.activityEpoch?.();
         if (epoch === undefined || epoch === this.coreActivityEpoch_) return;
         if (this.coreActivityEpoch_ === -1) { this.coreActivityEpoch_ = epoch; return; }
         this.coreActivityEpoch_ = epoch;

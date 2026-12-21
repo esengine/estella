@@ -264,7 +264,11 @@ export class UIWorldAnchorPlugin implements Plugin {
             [GetWorld(), Res(ScreenLayout)],
             (world: World, screen: ScreenLayoutData) => stepWorldAnchors(world, screen, renderScreenCamera(app)),
             { name: 'UIWorldAnchorSystem', touches: { reads: ['Camera', 'Transform'], writes: ['UINode', 'UIWorldAnchor'] } },
-        ), { runBefore: [SystemLabel.UILayoutLate] });
+        ), {
+            runBefore: [SystemLabel.UILayoutLate], activeWhen: [UIWorldAnchor],
+            // A node it hid is given back to its owner whenever the anchor goes, seen or not.
+            activeWhile: () => (hiddenByAnchor.get(app.world)?.size ?? 0) > 0,
+        });
     }
 }
 

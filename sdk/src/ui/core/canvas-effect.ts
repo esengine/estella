@@ -40,7 +40,7 @@ export class CanvasEffectPlugin implements Plugin {
             [GetWorld(), Res(ScreenOverlay)],
             (world: World, overlay: ScreenOverlayData) => publishCanvasEffects(world, overlay),
             { name: 'CanvasEffectSystem', touches: { reads: ['Canvas', 'CanvasEffect'] } },
-        ));
+        ), { activeWhen: [CanvasEffect] });
     }
 }
 

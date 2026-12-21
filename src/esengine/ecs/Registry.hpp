@@ -102,6 +102,8 @@ public:
         return static_cast<i32>(written);
     }
     u32 activityEpoch() const { return activity_epoch_; }
+    /** Stable for this registry's lifetime: every query asks, so WASM reads the counter instead of calling. */
+    const u32* activityEpochAddress() const { return &activity_epoch_; }
     void invalidateActivityHierarchy(Entity root = INVALID_ENTITY) {
         if (disabled_count_) ++activity_epoch_;
         recordEntityChange(root, root == INVALID_ENTITY ? ENTITY_CHANGE_RESET : ENTITY_CHANGE_SUBTREE);

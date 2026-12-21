@@ -237,7 +237,7 @@ export function installBlobShadows(app: App): () => void {
             disc.shown = true;
         }
     }, { name: 'BlobShadowSystem' });
-    app.addSystemToSchedule(Schedule.PostUpdate, system);
+    app.addSystemToSchedule(Schedule.PostUpdate, system, { activeWhen: [BlobShadow], activeWhile: () => discs.size > 0 });
 
     return () => {
         offDespawn();

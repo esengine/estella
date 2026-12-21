@@ -1030,6 +1030,9 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("registry_entityChangeResetEpochAddress", emscripten::optional_override([](const esengine::ecs::Registry& registry) -> uintptr_t {
         return reinterpret_cast<uintptr_t>(registry.entityChangeResetEpochAddress());
     }));
+    emscripten::function("registry_activityEpochAddress", emscripten::optional_override([](const esengine::ecs::Registry& registry) -> uintptr_t {
+        return reinterpret_cast<uintptr_t>(registry.activityEpochAddress());
+    }));
     emscripten::function("registry_componentMutationRevision", &esengine::registry_componentMutationRevision);
     emscripten::function("registry_hierarchyRevision", &esengine::registry_hierarchyRevision);
     emscripten::function("registry_readHierarchyMembers", &esengine::registry_readHierarchyMembers);

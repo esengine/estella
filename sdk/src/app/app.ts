@@ -133,11 +133,19 @@ interface InflightSystem {
 /** One plugin's {@link Plugin.activeWhen}, decided once a frame for all its systems. */
 interface ActivityGate {
     readonly components: readonly AnyComponentDef[];
+    /** Keeps it open with none of them left: work under way, or something still held (see activeWhile). */
+    readonly busy?: () => boolean;
     frame: number;
+    /** The world's structural version `present` was read at: until it moves, no query is asked. */
+    version: number;
     open: boolean;
     /** Whether any of them existed when last decided: the frame after the last goes still runs. */
     present: boolean;
 }
+
+/** Open until the first frame that looks: what a build left behind gets its one run. */
+const activityGate = (components: readonly AnyComponentDef[], busy?: () => boolean): ActivityGate =>
+    ({ components, busy, frame: -1, version: -1, open: true, present: true });
 
 interface SystemEntry {
     startupInvoked?: boolean;
@@ -367,7 +375,7 @@ export class App {
         this.buildingPlugin_ = plugin.name ?? null;
         this.buildingDomain_ = plugin.profileDomain ?? plugin.name ?? null;
         this.buildingGate_ = plugin.activeWhen?.length
-            ? { components: plugin.activeWhen, frame: -1, open: true, present: true } : null;
+            ? activityGate(plugin.activeWhen) : null;
         try {
             plugin.build(this);
             // A sync plugin is ready once build() returns; an async one already left `registered`.
@@ -426,17 +434,22 @@ export class App {
         const frame = this.hasResource(Time) ? this.getResource(Time).frameCount : 0;
         if (gate.frame === frame) return gate.open;
         const world = this.world;
-        let present = false;
-        for (const c of gate.components) {
-            // A cached query. A core that compiled the component out keeps the plugin running, ungated.
-            try {
-                if (world.queryEntities([c]).length > 0) { present = true; break; }
-            } catch {
-                present = true;
-                break;
+        const version = world.getWorldVersion();
+        let present = gate.present;
+        if (gate.version !== version) {
+            present = false;
+            for (const c of gate.components) {
+                // A core that compiled the component out keeps the plugin running, ungated.
+                try {
+                    if (world.queryEntities([c]).length > 0) { present = true; break; }
+                } catch {
+                    present = true;
+                    break;
+                }
             }
+            gate.version = version;
         }
-        gate.open = present || gate.present;
+        gate.open = present || gate.present || gate.busy?.() === true;
         gate.present = present;
         gate.frame = frame;
         return gate.open;
@@ -476,6 +489,8 @@ export class App {
             runBefore?: string[]; runAfter?: string[]; runIf?: RunCondition; profileDomain?: string;
             /** Gates this system as Plugin.activeWhen gates a plugin; overrides the building plugin's gate. */
             activeWhen?: readonly AnyComponentDef[];
+            /** With `activeWhen`: also runs while this answers true, for work that outlives its components. */
+            activeWhile?: () => boolean;
         }
     ): this {
         const name = system._name || `System_${++this.systemCounter_}`;
@@ -489,7 +504,7 @@ export class App {
             fromBundle: this.addingBundleSystems_ || undefined,
             domain: options?.profileDomain ?? this.registeringDomain_(),
             ...(options?.activeWhen?.length
-                ? { gate: { components: options.activeWhen, frame: -1, open: true, present: true } }
+                ? { gate: activityGate(options.activeWhen, options.activeWhile) }
                 : this.buildingGate_ ? { gate: this.buildingGate_ } : {}),
         });
         this.sortedSystemsCache_.delete(schedule);

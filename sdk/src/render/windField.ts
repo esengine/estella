@@ -246,6 +246,10 @@ export function installWindField(app: App): () => void {
         },
         { name: 'WindFieldSystem' },
     );
-    app.addSystemToSchedule(Schedule.PostUpdate, system);
+    app.addSystemToSchedule(Schedule.PostUpdate, system, {
+        activeWhen: [WindWake, WindBurst],
+        // A front started from code has no entity, and one that is blowing outlives its own.
+        activeWhile: () => publishedTime !== null || memory.passes.length > 0 || memory.fronts.length > 0 || memory.last.size > 0 || fired.size > 0,
+    });
     return () => { stopRebase(); clear(); memories.delete(app); };
 }

@@ -35,7 +35,7 @@ exported from `esengine/wasm` rather than `esengine`.
 |---|---|
 | `app.addSystem(sys)` | Registers on `Schedule.Update`. |
 | `app.addStartupSystem(sys)` | Registers on `Schedule.Startup` (runs once, before the first frame's schedules). |
-| `app.addSystemToSchedule(schedule, sys, { runBefore?, runAfter?, runIf?, activeWhen? })` | Registers on any schedule. Edges are added to those the definition declares ([Systems](/docs/core-concepts/systems/#ordering-edges)). |
+| `app.addSystemToSchedule(schedule, sys, { runBefore?, runAfter?, runIf?, activeWhen?, activeWhile? })` | Registers on any schedule. Edges are added to those the definition declares ([Systems](/docs/core-concepts/systems/#ordering-edges)). |
 | `app.addSystemSet(set)` / `app.addSystemSetToSchedule(schedule, set)` | Registers a `SystemSet`. Members inherit the set's `runIf` and edges, and other systems can order against the set's name. |
 | `app.removeSystem(systemId)` | Removes a system by its definition's `_id` symbol. |
 | `app.addEvent(eventDef)` | Registers an event channel (double-buffered, swapped each frame). |

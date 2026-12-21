@@ -890,6 +890,7 @@ export interface ESEngineModule extends TilemapBindings {
     registry_entityChangeSequence?(registry: CppRegistry): number;
     registry_entityChangeResetEpoch?(registry: CppRegistry): number;
     registry_entityChangeResetEpochAddress?(registry: CppRegistry): number;
+    registry_activityEpochAddress?(registry: CppRegistry): number;
     registry_componentMutationRevision?(registry: CppRegistry, component: number, topology: boolean): number;
     registry_hierarchyRevision?(registry: CppRegistry): number;
     registry_readHierarchyMembers?(registry: CppRegistry, children: boolean, outputPtr: number, capacity: number): number;

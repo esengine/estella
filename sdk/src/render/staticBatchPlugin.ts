@@ -211,7 +211,11 @@ export class StaticBatchPlugin implements Plugin {
                 return;
             }
             if (frame % qualityProfileOf(app).batchScanFrames === 0) this.sweep(app, state, assets);
-        }, { name: 'StaticBatchSystem' }), { runIf: playModeOnly });
+        }, { name: 'StaticBatchSystem' }), {
+            runIf: playModeOnly, activeWhen: [StaticBatch],
+            // What it merged is swept some frames after its parts have gone.
+            activeWhile: () => state.dirty_ || state.busy_ || state.groups_.length > 0 || state.seen_.size > 0,
+        });
     }
 
     cleanup(app?: App): void {

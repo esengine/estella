@@ -33,7 +33,7 @@ import { Aside } from '@astrojs/starlight/components';
 |---|---|
 | `app.addSystem(sys)` | 注册到 `Schedule.Update`。 |
 | `app.addStartupSystem(sys)` | 注册到 `Schedule.Startup`（在第一帧的各调度之前运行一次）。 |
-| `app.addSystemToSchedule(schedule, sys, { runBefore?, runAfter?, runIf?, activeWhen? })` | 注册到任意调度。排序边追加到定义所声明的排序边之上（[系统](/docs/zh-cn/core-concepts/systems/#排序边)）。 |
+| `app.addSystemToSchedule(schedule, sys, { runBefore?, runAfter?, runIf?, activeWhen?, activeWhile? })` | 注册到任意调度。排序边追加到定义所声明的排序边之上（[系统](/docs/zh-cn/core-concepts/systems/#排序边)）。 |
 | `app.addSystemSet(set)` / `app.addSystemSetToSchedule(schedule, set)` | 注册 `SystemSet`。成员继承集合的 `runIf` 与排序边，其他系统可以相对于集合名称排序。 |
 | `app.removeSystem(systemId)` | 按定义的 `_id` symbol 移除系统。 |
 | `app.addEvent(eventDef)` | 注册事件通道（双缓冲，每帧交换）。 |

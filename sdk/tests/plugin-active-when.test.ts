@@ -5,7 +5,7 @@
  * is about (Plugin.activeWhen), and for one frame after the last one goes, so it can
  * let go of what it held. A game without water pays nothing for the water plugin.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { App, type Plugin } from '../src/app/app';
 import { defineSystem, Schedule } from '../src/ecs/system';
 import { defineComponent } from '../src/ecs/component';
@@ -66,5 +66,39 @@ describe('Plugin.activeWhen', () => {
         app.world.insert(e, Lamp, { on: true });
         await app.tick(1 / 60);
         expect([gated, always]).toEqual([1, 2]);
+    });
+
+    it('asks its queries only when the structure of the world has moved', async () => {
+        const Kite = defineComponent('ActiveWhenKite', { height: 1 });
+        const app = App.new();
+        app.addPlugin({ name: 'kite', activeWhen: [Kite], build(a) { a.addSystemToSchedule(Schedule.Update, defineSystem([], () => {}, { name: 'KiteSystem' })); } });
+        const e = app.world.spawn();
+        app.world.insert(e, Kite, { height: 2 });
+        await app.tick(1 / 60);
+        const asked = vi.spyOn(app.world, 'queryEntities');
+        const forKite = () => asked.mock.calls.filter(([components]) => (components as unknown[]).includes(Kite)).length;
+        app.world.insert(e, Kite, { height: 3 });  // a write is not structure
+        await app.tick(1 / 60);
+        await app.tick(1 / 60);
+        expect(forKite()).toBe(0);
+        app.world.spawn();
+        await app.tick(1 / 60);
+        expect(forKite()).toBe(1);
+    });
+
+    it('activeWhile keeps a system running for work that outlives its components', async () => {
+        const Gust = defineComponent('ActiveWhenGust', { force: 1 });
+        let blowing = 0, runs = 0;
+        const app = App.new();
+        app.addPlugin({ name: 'gust', build(a) {
+            a.addSystemToSchedule(Schedule.Update, defineSystem([], () => { runs++; if (blowing > 0) blowing--; }, { name: 'GustSystem' }),
+                { activeWhen: [Gust], activeWhile: () => blowing > 0 });
+        } });
+        await app.tick(1 / 60);
+        await app.tick(1 / 60);
+        runs = 0;
+        blowing = 3;  // started from code, with no entity
+        for (let i = 0; i < 6; i++) await app.tick(1 / 60);
+        expect(runs).toBe(3);
     });
 });

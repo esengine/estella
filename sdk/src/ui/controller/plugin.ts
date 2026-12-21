@@ -9,6 +9,8 @@ import { Schedule } from '../../ecs/system';
 import { SystemLabel } from '../../ecs/systemLabels';
 import { createGearApplySystem, createInteractionControllerDriverSystem } from './gear-apply';
 import { ensureControllerAiRegistrations } from './ai-builtins';
+import { UIController } from './ui-controller';
+import { UIGear } from './ui-gear';
 
 export class UIControllerPlugin implements Plugin {
     name = 'uiController';
@@ -22,12 +24,12 @@ export class UIControllerPlugin implements Plugin {
         app.addSystemToSchedule(
             Schedule.Update,
             createInteractionControllerDriverSystem(app.world),
-            { runAfter: [SystemLabel.UIInteraction] },
+            { runAfter: [SystemLabel.UIInteraction], activeWhen: [UIController] },
         );
         app.addSystemToSchedule(
             Schedule.Update,
             createGearApplySystem(app.world),
-            { runAfter: ['InteractionControllerDriverSystem'] },
+            { runAfter: ['InteractionControllerDriverSystem'], activeWhen: [UIGear] },
         );
     }
 }

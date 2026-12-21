@@ -194,7 +194,7 @@ export class SafeAreaPlugin implements Plugin {
                 }
             },
             { name: 'SafeAreaSystem', runWhenPaused: true }
-        ), { runBefore: [SystemLabel.UILayout] });
+        ), { runBefore: [SystemLabel.UILayout], activeWhen: [SafeArea] });
     }
 }
 
