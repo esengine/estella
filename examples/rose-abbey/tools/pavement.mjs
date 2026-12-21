@@ -78,9 +78,13 @@ function runner(parent) {
 
 export function pavement() {
     const parent = group('Nave floor');
-    const m = new Mesh();
-    m.box(0,-.152,12,30,.262,30,rgb(0x443c3b));
+    // Two pieces, met in the joint after row 10: a baked surface follows six flames, and the altar's six stop short of where
+    // the four down the nave begin.
+    const choir = new Mesh(), nave = new Mesh();
+    const joint = 10.5*.925-2.43;
+    for (const [m,a,b] of [[choir,-3,joint],[nave,joint,27]]) m.box(0,-.152,(a+b)/2,30,.262,b-a,rgb(0x443c3b));
     for (let row=0; row<32; row++) {
+        const m = row<11 ? choir : nave;
         const z = row*.925-2.43;
         for (let i=-15; i<15; i++) {
             const x = i+.5*(row%2);
@@ -96,7 +100,8 @@ export function pavement() {
             m.inlay([[a,f],[b-cut,f],[b-cut,f-.011],[a,f-.011]],.002,tint(color,.69));
         }
     }
-    part('paving',m,{stone:true})('Limestone flags',parent);
+    part('paving-choir',choir,{stone:true})('Choir flags',parent);
+    part('paving',nave,{stone:true})('Nave flags',parent);
     dial(parent);
     runner(parent);
 }

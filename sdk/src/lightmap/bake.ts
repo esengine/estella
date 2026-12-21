@@ -220,21 +220,36 @@ function collect(lit: readonly BakeSurface[], litPatches: readonly SurfacePatch[
                        backReach: texelsPerUnit > 0 ? 0.5 / texelsPerUnit : 0 } };
 }
 
+/** Marks the texels of a square as one patch's. */
+function own(owner: Int32Array, size: number, x: number, y: number, side: number, patch: number): void {
+    for (let row = Math.max(y, 0); row < Math.min(y + side, size); row++) {
+        owner.fill(patch, row * size + Math.max(x, 0), row * size + Math.min(x + side, size));
+    }
+}
+
+/** Whose each texel is, a patch's ring of one past it included where no other patch stands; -1 for nobody's. */
+function patchOwners(patches: readonly SurfacePatch[], size: number): Int32Array {
+    const owner = new Int32Array(size * size).fill(-1);
+    patches.forEach((p, i) => own(owner, size, p.x - 1, p.y - 1, p.side + 2, i));
+    patches.forEach((p, i) => own(owner, size, p.x, p.y, p.side, i));
+    return owner;
+}
+
 /** Smears solved texels outwards so a bilinear tap near a chart edge reads light, not the gap. */
-function dilate(radiance: Float32Array, solved: Uint8Array, size: number, rounds: number): void {
+function dilate(radiance: Float32Array, solved: Uint8Array, owner: Int32Array, size: number, rounds: number): void {
     for (let round = 0; round < rounds; round++) {
         const filled = solved.slice();
         for (let y = 0; y < size; y++) {
             for (let x = 0; x < size; x++) {
                 const at = y * size + x;
-                if (solved[at]) continue;
+                if (solved[at] || owner[at]! < 0) continue;
                 let r = 0, g = 0, b = 0, n = 0;
                 for (let dy = -1; dy <= 1; dy++) {
                     for (let dx = -1; dx <= 1; dx++) {
                         const nx = x + dx, ny = y + dy;
                         if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
                         const near = ny * size + nx;
-                        if (!solved[near]) continue;
+                        if (!solved[near] || owner[near] !== owner[at]) continue;
                         r += radiance[near * 3]; g += radiance[near * 3 + 1]; b += radiance[near * 3 + 2];
                         n++;
                     }
@@ -357,12 +372,13 @@ const LAMP_FLOOR = 1 / 1024;
  * space of the atlas and the rest added to its own patch as they shine. `write` puts both into the atlas before it is dilated.
  */
 function* solveStationary(scene: BakeScene, surfaces: readonly BakeSurface[], patches: readonly SurfacePatch[]): Generator<BakeStep,
-    { lamps: Array<BakedLamps | null>; notes: string[]; write: (stored: Float32Array, solved: Uint8Array) => void }, void> {
+    { lamps: Array<BakedLamps | null>; notes: string[]; owner: Int32Array; write: (stored: Float32Array, solved: Uint8Array) => void }, void> {
     const { lumels, atlasSize: size } = scene;
     const lamps: Array<BakedLamps | null> = surfaces.map(() => null);
     const notes: string[] = [];
+    const owner = patchOwners(patches, size);
     const lights = scene.lights.filter((l) => l.mobility === 'stationary');
-    if (lights.length === 0 || !surfaces.some((s) => s.realtimeDirect === true)) return { lamps, notes, write: () => {} };
+    if (lights.length === 0 || !surfaces.some((s) => s.realtimeDirect === true)) return { lamps, notes, owner, write: () => {} };
 
     // A surface's lumels are one run of the field.
     const from = new Int32Array(surfaces.length).fill(-1), to = new Int32Array(surfaces.length);
@@ -399,10 +415,15 @@ function* solveStationary(scene: BakeScene, surfaces: readonly BakeSurface[], pa
         }
         for (let page = 0; page * 3 < Math.min(list.length, MAX_SURFACE_LAMPS); page++) wanted.push({ surface, page });
     });
-    const places = packBeside(size, patches.map((p) => ({ x: p.x, y: p.y, width: p.side, height: p.side })),
-                              wanted.map((w) => patches[w.surface]!.side));
+    // A texel apart on every side: a filtered read at a patch's edge takes half of the texel past it.
+    const places = packBeside(size, patches.map((p) => ({ x: p.x - 1, y: p.y - 1, width: p.side + 2, height: p.side + 2 })),
+                              wanted.map((w) => patches[w.surface]!.side + 2));
     const pages: ({ x: number; y: number } | null)[][] = surfaces.map(() => []);
-    wanted.forEach((w, i) => { pages[w.surface]![w.page] = places[i]!; });
+    wanted.forEach((w, i) => {
+        const at = places[i];
+        if (at) own(owner, size, at.x, at.y, patches[w.surface]!.side + 2, patches.length + i);
+        pages[w.surface]![w.page] = at ? { x: at.x + 1, y: at.y + 1 } : null;
+    });
 
     const held: number[] = arriving.map((list, s) => {
         const placed = pages[s]!.findIndex((p) => !p);
@@ -438,7 +459,7 @@ function* solveStationary(scene: BakeScene, surfaces: readonly BakeSurface[], pa
             }
         }));
     };
-    return { lamps, notes, write };
+    return { lamps, notes, owner, write };
 }
 
 /**
@@ -505,8 +526,8 @@ export function* bakeLightmapSteps(surfaces: readonly BakeSurface[], lights: rea
     const solvedStored = solved.slice();
     stationary.write(stored, solvedStored);
     // The patches of the stationary lights are no light of their own: nothing gathers or probes them.
-    dilate(radiance, solved, size, opts.dilate);
-    dilate(stored, solvedStored, size, opts.dilate);
+    dilate(radiance, solved, stationary.owner, size, opts.dilate);
+    dilate(stored, solvedStored, stationary.owner, size, opts.dilate);
     const pixels = encodeLightmap(stored, size * size);
 
     // Probes read the full-precision atlas after all bounces. Bricks are fine

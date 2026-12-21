@@ -403,6 +403,33 @@ describe('the indirect half of a bake', () => {
         expect(sampleFloor(crowded, ground, 3)).toBeCloseTo(sampleFloor(whole, ground, 3), 2);
     });
 
+    it('lets no light of one patch spread into another', () => {
+        // Half a floor, so half of each patch is empty for a neighbour's light to spread into.
+        const quad = floor(4), ground = baked({ ...quad, indices: quad.indices.slice(0, 3) });
+        const at = (x: number, light: Partial<BakeLight>): BakeLight => ({ kind: 'point', position: [x, 2, 0], color: [1, 1, 1],
+            intensity: 2, radius: 12, mobility: 'stationary', ...light });
+        // One floor lit red as it shines, one that only follows a lamp: their patches, and the lamps', all touch or nearly do.
+        const surfaces = [0, 100, 200].map((x) => ({ mesh: ground, transform: translated(x, 0, 0), albedo: [1, 1, 1] as [number, number, number],
+            realtimeDirect: true }));
+        const result = bakeLightmap(surfaces, [at(0, { color: [1, 0, 0], mobility: 'static' }), at(100, { source: 1 }), at(200, { source: 2 })],
+            { ...LIT, dilate: 4 });
+        const texels = (surface: number, du: number, dv: number, ring: number): number[][] => {
+            const [su, , ou, ov] = result.scaleOffset[surface]!, side = Math.round(su * result.size), out: number[][] = [];
+            const x0 = Math.round((ou + du) * result.size), y0 = Math.round((ov + dv) * result.size);
+            for (let y = Math.max(y0 - ring, 0); y < y0 + side + ring; y++) {
+                for (let x = Math.max(x0 - ring, 0); x < x0 + side + ring; x++) out.push(decodeLightmap(result.pixels, y * result.size + x));
+            }
+            return out;
+        };
+        expect(Math.max(...texels(0, 0, 0, 0).map((c) => c[0]!))).toBeGreaterThan(0.1);
+        for (const surface of [1, 2]) {
+            expect(Math.max(...texels(surface, 0, 0, 0).flat())).toBe(0);
+            const [u, v] = result.lamps[surface]!.patches;
+            // The lamp's one channel, and nothing of a neighbour's even a texel past the patch.
+            expect(Math.max(...texels(surface, u, v, 1).flatMap((c) => c.slice(1)))).toBe(0);
+        }
+    });
+
     it('packs beside what an atlas already holds, over none of it', () => {
         const held = [{ x: 0, y: 0, width: 40, height: 40 }, { x: 40, y: 0, width: 24, height: 24 }];
         const sides = [24, 40, 12, 70, 24];
