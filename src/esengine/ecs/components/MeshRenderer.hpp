@@ -256,7 +256,22 @@ struct MeshLightmap {
     ES_PROPERTY(advanced, tooltip="Atlas rectangle: xy scales the second UV set, zw offsets it.")
     glm::vec4 scaleOffset{1.0f, 1.0f, 0.0f, 0.0f};
 
+    /** @brief The Stationary lights the bake kept apart for this surface, up to six: each a channel of a patch of its own, multiplied
+     *         by the light's colour and brightness as they are when the surface is drawn. */
+    ES_PROPERTY(entity_ref, readonly, optional, advanced, tooltip="Set by the lightmap bake: the Stationary lights whose brightness this surface follows.")
+    std::vector<Entity> lamps;
+
+    /** @brief Where their patches are, as an offset from this surface's own in the atlas: xy for lights 0-2, zw for 3-5. */
+    ES_PROPERTY(readonly, optional, advanced, tooltip="Set by the lightmap bake: where in the atlas those lights' patches are.")
+    glm::vec4 lampPatches{0.0f};
+
+    /** @brief The most of each that arrives anywhere on the surface: what its channel is a share of. */
+    ES_PROPERTY(readonly, optional, advanced, tooltip="Set by the lightmap bake: how strongly each of those lights reaches the surface at most.")
+    std::vector<f32> lampPeaks;
+
     MeshLightmap() = default;
+
+    bool operator==(const MeshLightmap&) const = default;
 };
 
 }  // namespace esengine::ecs

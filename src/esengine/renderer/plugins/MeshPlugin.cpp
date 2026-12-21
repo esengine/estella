@@ -579,6 +579,17 @@ static bool drawsLightmap(const RenderFrameContext& ctx, const ecs::Registry& re
     return baked && ctx.resources.getTexture(baked->lightmap) && baked->scaleOffset.x > 0.0f;
 }
 
+/// The Stationary lights a lightmapped draw follows, in the run such a draw reads no irradiance from (bakedLamps in the lit header).
+static void bakedLampRun(const RenderFrame& frame, const ecs::MeshLightmap& baked, ProbeConstants& run) {
+    constexpr usize kLamps = 6;
+    const usize count = std::min({baked.lamps.size(), baked.lampPeaks.size(), kLamps});
+    run.irradiance[0].y = static_cast<f32>((count + 2) / 3);
+    for (usize i = 0; i < count; ++i) {
+        run.irradiance[1 + i] = glm::vec4(frame.bakedLampLight(baked.lamps[i]) * baked.lampPeaks[i], 0.0f);
+    }
+    run.irradiance[7] = baked.lampPatches;
+}
+
 static MaterialStore::MeshSceneLighting meshSceneLightingFor(const RenderFrameContext& ctx) {
     MaterialStore::MeshSceneLighting lighting;
     if (!ctx.frame) return lighting;
@@ -2266,6 +2277,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         }
                     }
                 }
+                const ecs::MeshLightmap* lampedBy = nullptr;
                 if (!plainShadow && !skinned && lightmapped) {
                     // A zero scale where this object has no bake — the shader
                     // reads it as "none" rather than as an atlas of black, which
@@ -2275,6 +2287,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         if (Texture* atlas = ctx.resources.getTexture(baked->lightmap)) {
                             rect = baked->scaleOffset;
                             key.lightmapTextureId = atlas->getId();
+                            lampedBy = baked;
                         }
                     }
                     if (dst) std::memcpy(dst + MESH_INSTANCE_TEXEL_LIGHTMAP * 16, &rect, 16);
@@ -2328,8 +2341,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 // A draw reading its own atlas does not ask for IRRADIANCE, and asks
                 // for its reflection either way — a lightmapped wall mirrors the room
                 // like anything else. At the ENTITY's position: bones place a skin.
-                if (sampleProbes || sampleReflections) {
+                const bool lamped = !depthPass && ctx.frame && lampedBy && !lampedBy->lamps.empty();
+                if (sampleProbes || sampleReflections || lamped) {
                     ProbeConstants probe;
+                    if (lamped) bakedLampRun(*ctx.frame, *lampedBy, probe);
                     // Per pixel where the program can read the atlas: a mesh with lightmap UVs is compiled with
                     // the bake's sampler on that unit, so it keeps the one value its position reads.
                     // By the mesh's world box, not its origin: an imported level's origins are wherever the file put them.
@@ -2339,7 +2354,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                     if (volume) probes.noteDraw(probe.irradiance[0].w > 1.5f);
                     const u32 slot = sampleReflections ? reflections.slotForBox(aabbCenter, halfExtents) : 0;
                     probe.reflection.x = static_cast<f32>(slot);
-                    if (volume || slot != 0) key.probeIndex = draw_list.addProbe(probe);
+                    if (volume || slot != 0 || lamped) key.probeIndex = draw_list.addProbe(probe);
                 }
 
                 // While a program compiles, draw with the preview program and skip the prepass, which would leave nothing.

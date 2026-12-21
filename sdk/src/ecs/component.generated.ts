@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = 'b4f4f76b92443fc5';
+export const ABI_LAYOUT_HASH = '4bf6990ebead56fc';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -651,7 +651,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             pulse: { enum: [{ label: 'None', value: 0 }, { label: 'Sine', value: 1 }, { label: 'Flicker', value: 2 }], tooltip: "Moves the brightness on its own: Sine swells and dims smoothly, Flicker wanders like a flame. The intensity you set is the brightest it gets.", shownWhen: { field: "type", values: [0, 1, 3] } },
             pulseRate: { min: 0, unit: "Hz", tooltip: "Sine: full swells a second. Flicker: how many times a second it changes direction, roughly.", shownWhen: { field: "pulse", values: [1, 2] } },
             pulseDepth: { min: 0, max: 1, slider: true, tooltip: "How far it dims below the intensity: 0 does not move, 1 goes fully dark at the bottom of each pulse.", shownWhen: { field: "pulse", values: [1, 2] } },
-            mobility: { enum: [{ label: 'Realtime', value: 0 }, { label: 'Stationary', value: 1 }, { label: 'Static', value: 2 }], tooltip: "Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour; a bake does not hold its shadow yet, so for now it is lit as Realtime. Static: never changes, so a bake holds its light and shadow on what does not move, which stops working it out there.", shownWhen: { field: "type", values: [0, 1, 3] } },
+            mobility: { enum: [{ label: 'Realtime', value: 0 }, { label: 'Stationary', value: 1 }, { label: 'Static', value: 2 }], tooltip: "Realtime: may move or change, lit every frame. Stationary: stays put but may change its brightness and colour (a torch, a lamp that is switched); a bake holds where it falls and its shadow on what does not move, which then only follows its brightness. Static: never changes, so a bake holds its light and shadow on what does not move, which stops working it out there.", shownWhen: { field: "type", values: [0, 1, 3] } },
             bakedDirect: { tooltip: "Set by the lightmap bake: this light's direct light is in the lightmap, so surfaces that draw it do not add it again. Rebake after changing the light.", shownWhen: { field: "type", values: [0, 1, 3] } },
             radius: { min: 0, tooltip: "Falloff reach in world units (Point / Spot).", shownWhen: { field: "type", values: [0, 3] } },
             innerRadius: { min: 0, tooltip: "Radius held at full strength before the falloff starts.", shownWhen: { field: "type", values: [0, 3] } },
@@ -758,14 +758,23 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
         defaults: {
             lightmap: 0,
             scaleOffset: { x: 1, y: 1, z: 0, w: 0 },
+            lamps: [],
+            lampPatches: { x: 0, y: 0, z: 0, w: 0 },
+            lampPeaks: [],
         },
         assetFields: [{ field: 'lightmap', type: 'texture' as AssetFieldType }],
-        entityFields: [],
+        entityFields: ['lamps'],
+        listFields: ['lamps', 'lampPeaks'],
+        numberListFields: ['lampPeaks'],
         colorFields: [],
         animatableFields: [],
+        readonlyFields: ['lamps', 'lampPatches', 'lampPeaks'],
         fields: {
             lightmap: { tooltip: "Baked lightmap atlas. Needs a mesh with a second UV set." },
             scaleOffset: { tooltip: "Atlas rectangle: xy scales the second UV set, zw offsets it.", advanced: true },
+            lamps: { tooltip: "Set by the lightmap bake: the Stationary lights whose brightness this surface follows.", advanced: true },
+            lampPatches: { tooltip: "Set by the lightmap bake: where in the atlas those lights' patches are.", advanced: true },
+            lampPeaks: { tooltip: "Set by the lightmap bake: how strongly each of those lights reaches the surface at most.", advanced: true },
         },
     },
     MeshMorph: {
@@ -1975,6 +1984,9 @@ export interface MeshInstancesData {
 export interface MeshLightmapData {
     lightmap: number;
     scaleOffset: Vec4;
+    lamps?: Entity[];
+    lampPatches?: Vec4;
+    lampPeaks?: number[];
 }
 
 export interface MeshMorphData {

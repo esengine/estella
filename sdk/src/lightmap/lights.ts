@@ -40,7 +40,8 @@ export type BakeLightProblem = 'pulse' | 'environmentSun';
 export function bakeLightProblem(authored: AuthoredLight | undefined): BakeLightProblem | null {
     const v = withLightDefaults(authored);
     if ((v.mobility ?? LightMobility.Realtime) === LightMobility.Realtime || v.type === LightType.Ambient) return null;
-    if ((v.pulse ?? LightPulse.None) !== LightPulse.None) return 'pulse';
+    // A Stationary light may change its brightness: that is what the bake leaves to the frame.
+    if (v.mobility === LightMobility.Static && (v.pulse ?? LightPulse.None) !== LightPulse.None) return 'pulse';
     if (v.type === LightType.Directional && v.followEnvironmentSun) return 'environmentSun';
     return null;
 }
@@ -48,7 +49,7 @@ export function bakeLightProblem(authored: AuthoredLight | undefined): BakeLight
 /** The bake's report of a {@link BakeLightProblem}, one sentence every collector prints alike. */
 export function bakeLightProblemText(problem: BakeLightProblem): string {
     return problem === 'pulse'
-        ? 'its brightness pulses, so it is baked as Realtime; set Pulse to None or Mobility to Realtime'
+        ? 'its brightness pulses, so it is baked as Realtime; set Mobility to Stationary, or Pulse to None'
         : 'it follows the environment\'s sun, which can move, so it is baked as Realtime; set Mobility to Realtime';
 }
 

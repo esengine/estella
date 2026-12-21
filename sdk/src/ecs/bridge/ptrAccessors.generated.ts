@@ -1368,6 +1368,7 @@ export function createMeshInstancesData(): MeshInstancesPtrData {
 export interface MeshLightmapPtrData {
     lightmap: number;
     scaleOffset: Vec4;
+    lampPatches: Vec4;
 }
 
 export function fillMeshLightmap(
@@ -1376,6 +1377,7 @@ export function fillMeshLightmap(
 ): void {
     out.lightmap = u32[ptr >> 2];
     const scaleOffset_ = out.scaleOffset; scaleOffset_.x = f32[(ptr + 4) >> 2]; scaleOffset_.y = f32[((ptr + 4) >> 2) + 1]; scaleOffset_.z = f32[((ptr + 4) >> 2) + 2]; scaleOffset_.w = f32[((ptr + 4) >> 2) + 3];
+    const lampPatches_ = out.lampPatches; lampPatches_.x = f32[(ptr + 32) >> 2]; lampPatches_.y = f32[((ptr + 32) >> 2) + 1]; lampPatches_.z = f32[((ptr + 32) >> 2) + 2]; lampPatches_.w = f32[((ptr + 32) >> 2) + 3];
 }
 
 export function writeMeshLightmap(
@@ -1384,12 +1386,14 @@ export function writeMeshLightmap(
 ): void {
     u32[ptr >> 2] = data.lightmap;
     f32[(ptr + 4) >> 2] = data.scaleOffset.x; f32[((ptr + 4) >> 2) + 1] = data.scaleOffset.y; f32[((ptr + 4) >> 2) + 2] = data.scaleOffset.z; f32[((ptr + 4) >> 2) + 3] = data.scaleOffset.w;
+    f32[(ptr + 32) >> 2] = data.lampPatches.x; f32[((ptr + 32) >> 2) + 1] = data.lampPatches.y; f32[((ptr + 32) >> 2) + 2] = data.lampPatches.z; f32[((ptr + 32) >> 2) + 3] = data.lampPatches.w;
 }
 
 export function createMeshLightmapData(): MeshLightmapPtrData {
     return {
         lightmap: 0,
         scaleOffset: { x: 0, y: 0, z: 0, w: 0 },
+        lampPatches: { x: 0, y: 0, z: 0, w: 0 },
     };
 }
 

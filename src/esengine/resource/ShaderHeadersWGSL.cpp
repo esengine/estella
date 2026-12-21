@@ -728,6 +728,28 @@ fn bakedIrradiance() -> vec3f {
     let c = textureSampleLevel(t5, s5, g_lightmap.xy, 0.0).rgb;
     return c * c * 8.0;
 }
+// The Stationary lights the bake kept apart: see the GLSL twin.
+fn bakedLamps() -> vec3f {
+#ifdef ES_SURFACE_3D
+    let base = clamp(i32(g_probeSlot), 0, 99) * 10;
+    let patches = pc.u_probeIrradiance[base].y;
+    if (patches < 0.5) { return vec3f(0.0); }
+    let at = pc.u_probeIrradiance[base + 7];
+    var share = textureSampleLevel(t5, s5, g_lightmap.xy + at.xy, 0.0).rgb;
+    share *= share;
+    var sum = pc.u_probeIrradiance[base + 1].rgb * share.r + pc.u_probeIrradiance[base + 2].rgb * share.g
+        + pc.u_probeIrradiance[base + 3].rgb * share.b;
+    if (patches > 1.5) {
+        share = textureSampleLevel(t5, s5, g_lightmap.xy + at.zw, 0.0).rgb;
+        share *= share;
+        sum += pc.u_probeIrradiance[base + 4].rgb * share.r + pc.u_probeIrradiance[base + 5].rgb * share.g
+            + pc.u_probeIrradiance[base + 6].rgb * share.b;
+    }
+    return sum;
+#else
+    return vec3f(0.0);
+#endif
+}
 #endif
 #ifdef ES_SURFACE_3D
 #ifndef MESH_LIGHTMAP
@@ -808,7 +830,7 @@ R"(fn indirectIrradiance(N : vec3f) -> vec3f {
     result = envIrradiance(N);
 #endif
 #ifdef MESH_LIGHTMAP
-    if (g_lightmap.z > 0.5) { result = bakedIrradiance() * lc.u_bakedTint.rgb; }
+    if (g_lightmap.z > 0.5) { result = (bakedIrradiance() + bakedLamps()) * lc.u_bakedTint.rgb; }
 #endif
     return result;
 }
@@ -1072,7 +1094,7 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
     let NdotV = max(dot(N, V), 1e-4);
     var lit = mobileEnvIrradiance(N) * materialAO;
 #ifdef MESH_LIGHTMAP
-    if (g_lightmap.z > 0.5) { lit = bakedIrradiance() * lc.u_bakedTint.rgb * materialAO; }
+    if (g_lightmap.z > 0.5) { lit = (bakedIrradiance() + bakedLamps()) * lc.u_bakedTint.rgb * materialAO; }
 #endif
     var gloss = vec3f(0.0);
     var coatGloss = vec3f(0.0);

@@ -4911,7 +4911,7 @@
           "key": "mobility",
           "type": "enum",
           "default": "Realtime",
-          "doc": "Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour; a bake does not hold its shadow yet, so for now it is lit as Realtime. Static: never changes, so a bake holds its light and shadow on what does not move, which stops working it out there.",
+          "doc": "Realtime: may move or change, lit every frame. Stationary: stays put but may change its brightness and colour (a torch, a lamp that is switched); a bake holds where it falls and its shadow on what does not move, which then only follows its brightness. Static: never changes, so a bake holds its light and shadow on what does not move, which stops working it out there.",
           "values": [
             "Realtime",
             "Stationary",
@@ -5492,6 +5492,30 @@
           "type": "Vec4",
           "default": "(1, 1, 0, 0)",
           "doc": "Atlas rectangle: xy scales the second UV set, zw offsets it.",
+          "advanced": true
+        },
+        {
+          "key": "lamps",
+          "type": "Entity",
+          "default": "",
+          "doc": "Set by the lightmap bake: the Stationary lights whose brightness this surface follows.",
+          "readonly": true,
+          "advanced": true
+        },
+        {
+          "key": "lampPatches",
+          "type": "Vec4",
+          "default": "(0, 0, 0, 0)",
+          "doc": "Set by the lightmap bake: where in the atlas those lights' patches are.",
+          "readonly": true,
+          "advanced": true
+        },
+        {
+          "key": "lampPeaks",
+          "type": "array",
+          "default": "empty",
+          "doc": "Set by the lightmap bake: how strongly each of those lights reaches the surface at most.",
+          "readonly": true,
           "advanced": true
         }
       ]

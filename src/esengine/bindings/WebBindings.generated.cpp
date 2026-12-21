@@ -960,11 +960,19 @@ MeshInstancesJS meshinstancesToJS(const esengine::ecs::MeshInstances& c) {
 struct MeshLightmapJS {
     u32 lightmap;
     glm::vec4 scaleOffset;
+    std::vector<u32> lamps;
+    glm::vec4 lampPatches;
+    std::vector<f32> lampPeaks;
 };
 
 void meshlightmapApplyJS(esengine::ecs::MeshLightmap& c, const MeshLightmapJS& js) {
     c.lightmap = resource::TextureHandle(js.lightmap);
     c.scaleOffset = js.scaleOffset;
+    c.lamps.clear();
+    c.lamps.reserve(js.lamps.size());
+    for (auto v : js.lamps) c.lamps.push_back(Entity(v));
+    c.lampPatches = js.lampPatches;
+    c.lampPeaks = js.lampPeaks;
 }
 
 esengine::ecs::MeshLightmap meshlightmapFromJS(const MeshLightmapJS& js) {
@@ -977,6 +985,10 @@ MeshLightmapJS meshlightmapToJS(const esengine::ecs::MeshLightmap& c) {
     MeshLightmapJS js;
     js.lightmap = c.lightmap.id();
     js.scaleOffset = c.scaleOffset;
+    js.lamps.reserve(c.lamps.size());
+    for (auto e : c.lamps) js.lamps.push_back(static_cast<u32>(e));
+    js.lampPatches = c.lampPatches;
+    js.lampPeaks = c.lampPeaks;
     return js;
 }
 
@@ -2282,7 +2294,10 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
 
     value_object<MeshLightmapJS>("MeshLightmap")
         .field("lightmap", &MeshLightmapJS::lightmap)
-        .field("scaleOffset", &MeshLightmapJS::scaleOffset);
+        .field("scaleOffset", &MeshLightmapJS::scaleOffset)
+        .field("lamps", &MeshLightmapJS::lamps)
+        .field("lampPatches", &MeshLightmapJS::lampPatches)
+        .field("lampPeaks", &MeshLightmapJS::lampPeaks);
 
     value_object<esengine::ecs::MeshMorph>("MeshMorph")
         .field("weights", &esengine::ecs::MeshMorph::weights);
@@ -4530,11 +4545,6 @@ EMSCRIPTEN_BINDINGS(esengine_ptr_access) {
         if (!c) return 0;
         return static_cast<int>(reinterpret_cast<uintptr_t>(c));
     }));
-    emscripten::function("getMeshLightmapPtr", optional_override([](Registry& r, u32 e) -> int {
-        auto* c = r.tryGet<esengine::ecs::MeshLightmap>(static_cast<Entity>(e));
-        if (!c) return 0;
-        return static_cast<int>(reinterpret_cast<uintptr_t>(c));
-    }));
     emscripten::function("getMeshRendererPtr", optional_override([](Registry& r, u32 e) -> int {
         auto* c = r.tryGet<esengine::ecs::MeshRenderer>(static_cast<Entity>(e));
         if (!c) return 0;
@@ -4956,6 +4966,7 @@ static_assert(offsetof(esengine::ecs::MeshInstances, distanceRange) == 28, "ABI 
 static_assert(offsetof(esengine::ecs::MeshInstances, fadeShare) == 32, "ABI offset drift: esengine::ecs::MeshInstances.fadeShare (EHT expected 32)");
 static_assert(offsetof(esengine::ecs::MeshLightmap, lightmap) == 0, "ABI offset drift: esengine::ecs::MeshLightmap.lightmap (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::MeshLightmap, scaleOffset) == 4, "ABI offset drift: esengine::ecs::MeshLightmap.scaleOffset (EHT expected 4)");
+static_assert(offsetof(esengine::ecs::MeshLightmap, lampPatches) == 32, "ABI offset drift: esengine::ecs::MeshLightmap.lampPatches (EHT expected 32)");
 static_assert(offsetof(esengine::ecs::MeshRenderer, texture) == 0, "ABI offset drift: esengine::ecs::MeshRenderer.texture (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::MeshRenderer, normalMap) == 4, "ABI offset drift: esengine::ecs::MeshRenderer.normalMap (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::MeshRenderer, color) == 8, "ABI offset drift: esengine::ecs::MeshRenderer.color (EHT expected 8)");
@@ -5265,7 +5276,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "b4f4f76b92443fc5";
+static const char* kEsAbiLayoutHash = "4bf6990ebead56fc";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

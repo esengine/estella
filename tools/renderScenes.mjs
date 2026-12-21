@@ -432,6 +432,21 @@ export const SCENES = [
     ESTELLA_VERIFY_EXPECT: JSON.stringify([{ x: 0.25, y: 0.4, rgb: [0, 0, 255], tol: 20 }, { x: 0.25, y: 0.6, rgb: [128, 0, 0], tol: 20 },
       { x: 0.75, y: 0.4, rgb: [29, 255, 61], tol: 20 }, { x: 0.75, y: 0.6, rgb: [29, 255, 61], tol: 20 }]),
   } },
+  // The Stationary lights a bake kept apart: each surface adds its own of them at the brightness they have now, one dimmed and one switched
+  // off, from patches beside its own in one atlas (the mesh is half red itself). Both quads draw from one mesh and one atlas, so they are one draw; no light shades either.
+  { id: "lightmap-lamps", tier: "pr", webgpu: true, env: {
+    ESTELLA_VERIFY_MESH_MATERIAL: "/scenes/lightmap-model/rough.esmaterial", ESTELLA_VERIFY_SCENE: "/scenes/lightmap-lamps.esscene",
+    ESTELLA_VERIFY_MANIFEST: "/scenes/lightmap-lamps.textures.json", ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "low" }),
+    ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2",
+    ESTELLA_VERIFY_COUNTERS: JSON.stringify({ "render.mesh.directSpared": 2, "render.mesh.directLit": 0 }),
+    ESTELLA_VERIFY_EXPECT: JSON.stringify([{ x: 0.25, y: 0.5, rgb: [77, 127, 96], tol: 4 }, { x: 0.75, y: 0.5, rgb: [0, 51, 191], tol: 4 }]),
+  } },
+  // The same under the full lighting.
+  { id: "lightmap-lamps-full", tier: "pr", webgpu: true, env: {
+    ESTELLA_VERIFY_MESH_MATERIAL: "/scenes/lightmap-model/rough.esmaterial", ESTELLA_VERIFY_SCENE: "/scenes/lightmap-lamps.esscene",
+    ESTELLA_VERIFY_MANIFEST: "/scenes/lightmap-lamps.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2",
+    ESTELLA_VERIFY_EXPECT: JSON.stringify([{ x: 0.25, y: 0.5, rgb: [77, 127, 96], tol: 4 }, { x: 0.75, y: 0.5, rgb: [0, 51, 191], tol: 4 }]),
+  } },
   // Why the rectangle rides the per-object record: ONE mesh and ONE atlas, and
   // the two objects drawn from them read different halves of it. A rectangle
   // that belonged to the mesh would paint these two the same colour.

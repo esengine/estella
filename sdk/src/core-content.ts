@@ -186,7 +186,7 @@ export {
  */
 export {
     BakedLighting, type BakedLightingData, bakeFingerprint, type BakeInputs, bakePlacements, type BakePlacement, type BakeEntityLike,
-    bakeKeepsDirect, bakeLightOf, bakeLightForward, bakeLightProblem, bakeLightProblemText, type AuthoredLight, type BakeLightContribution, type BakeLightProblem,
+    bakeKeepsDirect, meshLightmapFields, MAX_SURFACE_LAMPS, type BakedLamps, bakeLightOf, bakeLightForward, bakeLightProblem, bakeLightProblemText, type AuthoredLight, type BakeLightContribution, type BakeLightProblem,
     sceneAmbientLights, sceneEnvironment, carriesEnvironment, type SceneAmbientLight, type AmbientSkip,
     type EnvironmentLightEntity,
 } from './lightmap';

@@ -82,6 +82,45 @@ export function packSkyline(sizes: ReadonlyArray<readonly [number, number]>,
     return out;
 }
 
+/** A rectangle already placed in a square atlas. */
+export interface HeldRect { x: number; y: number; width: number; height: number }
+
+/**
+ * Places more squares into what a square of side `extent` has left beside `held`, moving none of those. Each is answered with its corner,
+ * or null where nothing left is large enough. Largest first, each into the free rectangle it fits tightest.
+ */
+export function packBeside(extent: number, held: readonly HeldRect[], sides: readonly number[]): ({ x: number; y: number } | null)[] {
+    let free: HeldRect[] = [{ x: 0, y: 0, width: extent, height: extent }];
+    const take = (r: HeldRect): void => {
+        const cut: HeldRect[] = [];
+        for (const f of free) {
+            const right = f.x + f.width, top = f.y + f.height;
+            if (r.x >= right || r.x + r.width <= f.x || r.y >= top || r.y + r.height <= f.y) { cut.push(f); continue; }
+            if (r.x > f.x) cut.push({ ...f, width: r.x - f.x });
+            if (r.x + r.width < right) cut.push({ ...f, x: r.x + r.width, width: right - r.x - r.width });
+            if (r.y > f.y) cut.push({ ...f, height: r.y - f.y });
+            if (r.y + r.height < top) cut.push({ ...f, y: r.y + r.height, height: top - r.y - r.height });
+        }
+        const inside = (a: HeldRect, b: HeldRect): boolean =>
+            a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+        free = cut.filter((a, i) => !cut.some((b, j) => i !== j && inside(a, b) && (!inside(b, a) || j < i)));
+    };
+    for (const r of held) if (r.width > 0 && r.height > 0) take(r);
+    const out: ({ x: number; y: number } | null)[] = sides.map(() => null);
+    for (const i of sides.map((_, k) => k).sort((a, b) => sides[b]! - sides[a]! || a - b)) {
+        const side = sides[i]!;
+        let best: HeldRect | null = null;
+        for (const f of free) {
+            if (f.width < side || f.height < side) continue;
+            if (!best || Math.min(f.width, f.height) < Math.min(best.width, best.height)) best = f;
+        }
+        if (!best) continue;
+        out[i] = { x: best.x, y: best.y };
+        take({ x: best.x, y: best.y, width: side, height: side });
+    }
+    return out;
+}
+
 /** One chart for {@link packOutlines}: its triangles, in its own units with its lowest corner at the origin. */
 export interface ChartOutline {
     /** Six numbers a triangle: x, y three times. */

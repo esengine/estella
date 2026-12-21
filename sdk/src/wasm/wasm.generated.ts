@@ -813,6 +813,9 @@ export interface MeshInstances {
 export interface MeshLightmap {
     lightmap: number;
     scaleOffset: Vec4;
+    lamps: VectorEntity;
+    lampPatches: Vec4;
+    lampPeaks: VectorFloat;
 }
 
 export interface MeshMorph {

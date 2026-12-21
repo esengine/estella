@@ -9,10 +9,11 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { bakeKeepsDirect,
+import { bakeKeepsDirect, MAX_SURFACE_LAMPS, meshLightmapFields,
     unwrapLightmapUV, bakeLightmap, decodeLightmap, flatSky, LIGHTMAP_RANGE,
     type BakeSurface, type BakeLight,
 } from '../src/lightmap';
+import { packBeside } from '../src/lightmap/pack';
 import { MeshChannel, MeshChannelType, type MeshData } from '../src/asset/meshFormat';
 
 const IDENTITY = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -349,6 +350,71 @@ describe('the indirect half of a bake', () => {
         expect(floorOf([point('static'), { ...sun, mobility: 'static' }], true)).toBeCloseTo(unlit, 3);
         expect(bakeKeepsDirect(point('static'))).toBe(true);
         expect(bakeKeepsDirect(point())).toBe(false);
+    });
+
+    it('keeps each stationary light apart, so a draw can add it at the brightness it has then', () => {
+        const ground = baked(floor(4));
+        const surface = { mesh: ground, transform: IDENTITY, albedo: [1, 1, 1] as [number, number, number], realtimeDirect: true };
+        const lamp = (source: number, x: number, intensity: number): BakeLight => ({ kind: 'point', position: [x, 2, 0], color: [1, 0.5, 0.25],
+            intensity, radius: 12, mobility: 'stationary', source });
+        const four = [lamp(11, -2, 1), lamp(12, 2, 4), lamp(13, 0, 2), lamp(14, 1, 3)];
+        const together = bakeLightmap([surface], four, LIT);
+        const lamps = together.lamps[0]!;
+        expect(lamps.sources).toEqual([12, 14, 13, 11]);
+        // The surface's own patch holds none of their direct light.
+        expect(sampleFloor(together, ground, 0)).toBe(0);
+        const [su, sv, ou, ov] = together.scaleOffset[0]!;
+        lamps.sources.forEach((source, n) => {
+            const light = four.find((l) => l.source === source)!;
+            const alone = bakeLightmap([surface], [{ ...light, color: [1, 1, 1], intensity: 1, mobility: 'static' }], LIT);
+            const [u, v] = uvAtWorld(ground, 1, 0, 0.5)!;
+            const page = Math.floor(n / 3) * 2;
+            const at = (r: typeof together, du: number, dv: number) => decodeLightmap(r.pixels,
+                Math.floor((ov + dv + v * sv) * r.size) * r.size + Math.floor((ou + du + u * su) * r.size));
+            const share = at(together, lamps.patches[page]!, lamps.patches[page + 1]!)[n % 3]! / LIGHTMAP_RANGE;
+            const [au, av, aou, aov] = alone.scaleOffset[0]!;
+            const direct = decodeLightmap(alone.pixels,
+                Math.floor((aov + v * av) * alone.size) * alone.size + Math.floor((aou + u * au) * alone.size))[0]!;
+            expect(direct).toBeGreaterThan(0.01);
+            expect(Math.abs(share * lamps.peaks[n]! - direct)).toBeLessThan(0.02);
+        });
+        expect(meshLightmapFields(together.scaleOffset[0]!, lamps)).toMatchObject({ lamps: lamps.sources, lampPeaks: lamps.peaks });
+        expect(meshLightmapFields(together.scaleOffset[0]!, null)).not.toHaveProperty('lamps');
+        // A realtime light is still the frame's, and one that reaches nothing here is not listed.
+        expect(bakeLightmap([surface], [{ ...four[0]!, mobility: undefined }, { ...lamp(9, 500, 4) }], LIT).lamps[0]).toBeNull();
+    });
+
+    it('holds what a surface cannot follow at the brightness it was baked at, and says so', () => {
+        const ground = baked(floor(4));
+        const surface = { mesh: ground, transform: IDENTITY, albedo: [1, 1, 1] as [number, number, number], realtimeDirect: true, label: 'Floor' };
+        const lights = Array.from({ length: MAX_SURFACE_LAMPS + 2 }, (_, i): BakeLight => ({ kind: 'point', position: [0, 2, 0], color: [1, 1, 1],
+            intensity: 1 + i, radius: 12, mobility: 'stationary', source: i }));
+        const result = bakeLightmap([surface], lights, LIT);
+        expect(result.lamps[0]!.sources).toEqual([7, 6, 5, 4, 3, 2]);
+        expect(result.notes.join()).toMatch(/Floor: 8 Stationary lights/);
+        const weakest = bakeLightmap([surface], lights.slice(0, 2).map((l) => ({ ...l, mobility: 'static' as const })), LIT);
+        expect(sampleFloor(result, ground, 0)).toBeCloseTo(sampleFloor(weakest, ground, 0), 2);
+        // No room beside the patches: every one of them is held, none lost.
+        const tight = { ...LIT, atlasSize: 32 };
+        const crowded = bakeLightmap([surface], lights, tight);
+        const whole = bakeLightmap([surface], lights.map((l) => ({ ...l, mobility: 'static' as const })), tight);
+        expect(crowded.lamps[0]).toBeNull();
+        expect(crowded.notes.join()).toMatch(/atlasSize/);
+        expect(sampleFloor(crowded, ground, 3)).toBeCloseTo(sampleFloor(whole, ground, 3), 2);
+    });
+
+    it('packs beside what an atlas already holds, over none of it', () => {
+        const held = [{ x: 0, y: 0, width: 40, height: 40 }, { x: 40, y: 0, width: 24, height: 24 }];
+        const sides = [24, 40, 12, 70, 24];
+        const placed = packBeside(100, held, sides);
+        expect(placed.map((p) => p !== null)).toEqual([true, true, true, false, true]);
+        const all = [...held, ...placed.flatMap((p, i) => (p ? [{ ...p, width: sides[i]!, height: sides[i]! }] : []))];
+        for (const [i, a] of all.entries()) {
+            expect(a.x + a.width <= 100 && a.y + a.height <= 100).toBe(true);
+            for (const b of all.slice(i + 1)) {
+                expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+            }
+        }
     });
 
     it('keeps light brighter than one', () => {

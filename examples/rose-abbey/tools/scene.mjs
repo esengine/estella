@@ -120,8 +120,8 @@ export function falloff(name, color, alpha, floor = false) {
 export function lamp(name, parent, position, color, intensity, radius, flicker = true) {
     node(name, parent, {position:cm(position)}, {type:'Light',data:{
         type:0, color:rgba(color), intensity, radius:radius*100, innerRadius:12, falloff:1.8, enabled:true,
-        // A flame's light moves with it; a lamp that does not flicker is baked.
-        ...flicker ? {} : {mobility:2},
+        // Baked, every one: a flame's light stays where it is and only its brightness moves, which Stationary leaves to the frame.
+        mobility: flicker ? 1 : 2,
     }}, ...flicker ? [{type:'Firelight', data:{intensity, phase:rand()*27}}] : []);
 }
 export function particles(name, parent, p, fire = false) {

@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
 import { bakeLightmapSteps, bakeRunner, lightmapImage, decodeMesh, builtinMeshTemplate, MeshChannel,
-         type MeshData, type BakeSurface, type BakeLight, type BakeOptions,
+         type MeshData, type BakeSurface, type BakeLight, type BakeOptions, type BakedLamps,
          type BakeStep, type CapturedPanorama, type ProbeGrid, encodeProbeFile, PROBE_FILE_VERSION,
          PROBE_FILE_SPARSE_VERSION, jobLength,
          type ProbeVolumeDocument } from 'esengine';
@@ -27,7 +27,7 @@ import { bakeSceneReflections, bakeSky, irradianceSky, type BakeEnvironment,
 
 // Re-exported so the CLI reaches them through one module. A second composeTRS
 // would put the CLI and editor bakes a rounding error apart.
-export { bakeHoldsStill, bakeKeepsDirect, bakePlacements, bakeReceiverOf, bakeFingerprint, bakeLightOf, bakeLightProblem, bakeLightProblemText, composeTRS,
+export { bakeHoldsStill, bakeKeepsDirect, meshLightmapFields, bakePlacements, bakeReceiverOf, bakeFingerprint, bakeLightOf, bakeLightProblem, bakeLightProblemText, composeTRS,
          BAKE_DEFAULTS, sceneAmbientLights, sceneEnvironment,
          type BakeMobility, type BakeReceiver, type BakeInputs } from 'esengine';
 
@@ -111,6 +111,8 @@ export interface SceneBakeResult {
     atlasBytes: Uint8Array;
     /** Atlas rectangle per input surface, in input order; `null` for a skipped one. */
     scaleOffset: Array<[number, number, number, number] | null>;
+    /** Per input surface, the Stationary lights it follows (`meshLightmapFields`); `null` for none. */
+    lamps: Array<BakedLamps | null>;
     /** Texels the bake solved. Zero means nothing was lit. */
     lumels: number;
     size: number;
@@ -426,6 +428,7 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
         return {
             atlasBytes: encodeRgbaPng(1, 1, new Uint8Array([0, 0, 0, 255])),
             scaleOffset: input.surfaces.map(() => null),
+            lamps: input.surfaces.map(() => null),
             lumels: 0, size: 1, probes,
             reflection: packReflections(empty.reflections),
             warnings,
@@ -444,7 +447,9 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
     });
     const scaleOffset: Array<[number, number, number, number] | null> =
         input.surfaces.map(() => null);
-    slot.forEach((at, k) => { scaleOffset[at] = result.scaleOffset[k]; });
+    const lamps: Array<BakedLamps | null> = input.surfaces.map(() => null);
+    slot.forEach((at, k) => { scaleOffset[at] = result.scaleOffset[k]; lamps[at] = result.lamps[k] ?? null; });
+    warnings.push(...result.notes);
     gridSlot.forEach((at, k) => {
         probes[at] = asDocument(grids[k], result.probes[k], result.probeSkyVisibility[k], result.probeBricks[k] ?? null);
     });
@@ -452,6 +457,7 @@ function* sceneBakeSteps(input: SceneBakeInput, averages = new Map<string, Textu
     return {
         atlasBytes: encodeRgbaPng(result.size, result.size, lightmapImage(result.pixels, result.size)),
         scaleOffset,
+        lamps,
         lumels: result.lumels,
         size: result.size,
         probes,

@@ -85,11 +85,11 @@ struct Light {
 
     /** @brief What the light may change while the scene runs (see LightMobility); what a lightmap bake may assume. */
     ES_PROPERTY(enum=LightMobility, optional, shown_when=type:Point|Directional|Spot,
-                tooltip="Realtime: may move or change, lit every frame. Stationary: stays put and keeps its colour; a bake does not hold its shadow yet, so for now it is lit as Realtime. Static: never changes, so a bake holds its light and shadow on what does not move, which stops working it out there.")
+                tooltip="Realtime: may move or change, lit every frame. Stationary: stays put but may change its brightness and colour (a torch, a lamp that is switched); a bake holds where it falls and its shadow on what does not move, which then only follows its brightness. Static: never changes, so a bake holds its light and shadow on what does not move, which stops working it out there.")
     i32 mobility{0};
 
-    /** @brief Written by a lightmap bake: this light's direct light is in the scene's lightmap, so a surface that draws the
-     *         lightmap does not add it again. What the bake holds, not what @ref mobility asks for: a light set Static and
+    /** @brief Written by a lightmap bake: this light's direct light is in the scene's lightmap (a Stationary one's as
+     *         MeshLightmap::lamps), so a surface that draws the lightmap does not add it again. What the bake holds, not what @ref mobility asks for: a light set Static and
      *         not yet baked still lights everything, and one baked Static keeps out of baked surfaces until the next bake. */
     ES_PROPERTY(readonly, optional, shown_when=type:Point|Directional|Spot,
                 tooltip="Set by the lightmap bake: this light's direct light is in the lightmap, so surfaces that draw it do not add it again. Rebake after changing the light.")

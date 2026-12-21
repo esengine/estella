@@ -24,6 +24,10 @@ describe('a light\'s mobility in a bake', () => {
         const pulsing = { type: LightType.Point, mobility: LightMobility.Static, pulse: LightPulse.Flicker };
         expect(bakeLightProblem(pulsing)).toBe('pulse');
         expect(lamp(pulsing)?.mobility).toBeUndefined();
+        // A stationary light keeps its place; how bright it is stays the frame's.
+        const flicker = { ...pulsing, mobility: LightMobility.Stationary };
+        expect(bakeLightProblem(flicker)).toBeNull();
+        expect(lamp(flicker)?.mobility).toBe('stationary');
         const sun = { type: LightType.Directional, mobility: LightMobility.Stationary, followEnvironmentSun: true };
         expect(bakeLightProblem(sun)).toBe('environmentSun');
         expect(lamp(sun)?.mobility).toBeUndefined();

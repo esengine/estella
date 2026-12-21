@@ -459,7 +459,7 @@ async function bakeScene(baker, meta, sceneFile, check) {
       if (problem) inputWarnings.push(`${entity.name ?? entity.id}: ${baker.bakeLightProblemText(problem)}`);
       const made = baker.bakeLightOf(light.data, placed.position, placed.rotation, linearColor);
       if (made?.lamp) {
-        lights.push(made.lamp);
+        lights.push({ ...made.lamp, source: entity.id });
         if (baker.bakeKeepsDirect(made.lamp)) keptLights.add(entity.id);
       } else if (made?.ambient) {
         ambient[0] += made.ambient[0];
@@ -549,16 +549,15 @@ async function bakeScene(baker, meta, sceneFile, check) {
   const reflectionRef = reflectionText ? (refTo(reflectionDocFile) || reflectionDocName) : '';
 
   const placed = new Map();
-  result.scaleOffset.forEach((rect, i) => { if (rect) placed.set(surfaces[i].entity, rect); });
+  result.scaleOffset.forEach((rect, i) => { if (rect) placed.set(surfaces[i].entity, baker.meshLightmapFields(rect, result.lamps[i])); });
   for (const entity of scene.entities ?? []) {
-    const rect = placed.get(entity.id);
+    const fields = placed.get(entity.id);
     const at = entity.components.findIndex((c) => c.type === 'MeshLightmap');
-    if (!rect) {
+    if (!fields) {
       if (at >= 0) entity.components.splice(at, 1);
       continue;
     }
-    const data = { lightmap: atlasRef || atlasName,
-                   scaleOffset: { x: rect[0], y: rect[1], z: rect[2], w: rect[3] } };
+    const data = { lightmap: atlasRef || atlasName, ...fields };
     if (at >= 0) entity.components[at] = { type: 'MeshLightmap', data };
     else entity.components.push({ type: 'MeshLightmap', data });
   }

@@ -166,6 +166,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
     positional_lights_ = false;
     cloud_sun_slot_ = -1;
     light_cap_.clear();
+    baked_lamps_.clear();
     environment_texture_id_ = 0;
     environment_awaited_ = false;
     sky_texture_id_ = 0;
@@ -350,6 +351,10 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
             }
         }
         collected.push_back({gpu, castsMeshShadow, caster, light.bakedDirect});
+        // Whatever the light limit leaves out below: a surface that follows a baked light takes no slot for it.
+        if (light.bakedDirect && light.mobility == static_cast<i32>(ecs::LightMobility::Stationary)) {
+            baked_lamps_.emplace_back(entity, glm::vec3(gpu.color) * std::max(gpu.color.a, 0.0f));
+        }
     }
 
     const QualityValues& quality = context_.qualityValues();

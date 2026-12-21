@@ -364,10 +364,10 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
         ],
     },
     MeshLightmap: {
-        ptrFn: 'getMeshLightmapPtr',
         fields: [
             { name: 'lightmap', type: 'u32', offset: 0 },
             { name: 'scaleOffset', type: 'vec4', offset: 4 },
+            { name: 'lampPatches', type: 'vec4', offset: 32 },
         ],
     },
     MeshRenderer: {

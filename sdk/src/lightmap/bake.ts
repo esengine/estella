@@ -10,9 +10,10 @@ import { Bvh, type TriangleSoup } from './bvh';
 import {
     layoutAtlas, rasterizeLumels, atlasDemand, SPARSE_LIGHTMAP_UV, type BakeSurface, type SurfacePatch,
 } from './atlas';
-import { bakeKeepsDirect, solveDirect, solveGather, type BakeLight, type HitLookup } from './solve';
+import { solveDirect, solveGather, type BakeLight, type HitLookup } from './solve';
 import { skyRadiance, type SkySpec } from './sky';
 import type { LumelField } from './atlas';
+import { packBeside } from './pack';
 import { planProbes, gatherBricks, stitchBricks, solveProbesAt, type ProbeGrid } from './probes';
 import { captureReflection, flatSky, type CapturedPanorama, type SkyRadiance }
     from './reflection';
@@ -63,6 +64,10 @@ export interface BakeResult {
     size: number;
     /** Each surface's `MeshLightmap.scaleOffset`, in order. */
     scaleOffset: Array<[number, number, number, number]>;
+    /** Per surface: the lights whose brightness its draw still follows, or null where it has none. */
+    lamps: Array<BakedLamps | null>;
+    /** What did not go as the scene asked, one sentence each. */
+    notes: string[];
     /** Texels the surfaces cover. */
     lumels: number;
     /** Per surface: the share of its texels its own lightmap UVs laid twice. */
@@ -79,6 +84,31 @@ export interface BakeResult {
     /** One captured sphere per {@link BakeOptions.reflectionProbes}, in order, for
      *  the caller to prefilter into an atlas column. */
     reflections: CapturedPanorama[];
+}
+
+/** The most stationary lights one surface keeps apart; past them the weakest are held at the brightness they were baked at. */
+export const MAX_SURFACE_LAMPS = 6;
+
+/**
+ * The stationary lights of one surface. Each has a channel of a patch beside the surface's own (three lights a patch): the share of
+ * the light that arrives, shadowed, over the most that does, as a square root. What a `MeshLightmap` carries.
+ */
+export interface BakedLamps {
+    /** {@link BakeLight.source} of each, strongest first. */
+    sources: number[];
+    /** Where the patches are, as an offset in UV from the surface's own: `[u, v]` for lights 0-2, then for 3-5. */
+    patches: [number, number, number, number];
+    /** The most of each light that arrives anywhere on the surface, per unit of its colour and brightness. */
+    peaks: number[];
+}
+
+/** The `MeshLightmap` fields a bake writes beside the atlas itself, the same from the command line and the editor. */
+export function meshLightmapFields(rect: readonly [number, number, number, number], lamps: BakedLamps | null | undefined): {
+    scaleOffset: { x: number; y: number; z: number; w: number };
+    lamps?: number[]; lampPatches?: { x: number; y: number; z: number; w: number }; lampPeaks?: number[];
+} {
+    const vec = (v: readonly [number, number, number, number]) => ({ x: v[0], y: v[1], z: v[2], w: v[3] });
+    return { scaleOffset: vec(rect), ...(lamps ? { lamps: [...lamps.sources], lampPatches: vec(lamps.patches), lampPeaks: [...lamps.peaks] } : {}) };
 }
 
 /** Bake defaults, shared with `BakedLighting` so the two cannot drift apart. */
@@ -319,6 +349,98 @@ export function bakeRunner(scene: BakeScene): (job: BakeJob, from: number, to: n
     };
 }
 
+/** A stationary light reaching less than this anywhere on a surface, at the brightness it was baked at, is not on it. */
+const LAMP_FLOOR = 1 / 1024;
+
+/**
+ * The stationary lights of every lit surface: each solved alone as a share of itself, the strongest of a surface given channels in free
+ * space of the atlas and the rest added to its own patch as they shine. `write` puts both into the atlas before it is dilated.
+ */
+function* solveStationary(scene: BakeScene, surfaces: readonly BakeSurface[], patches: readonly SurfacePatch[]): Generator<BakeStep,
+    { lamps: Array<BakedLamps | null>; notes: string[]; write: (stored: Float32Array, solved: Uint8Array) => void }, void> {
+    const { lumels, atlasSize: size } = scene;
+    const lamps: Array<BakedLamps | null> = surfaces.map(() => null);
+    const notes: string[] = [];
+    const lights = scene.lights.filter((l) => l.mobility === 'stationary');
+    if (lights.length === 0 || !surfaces.some((s) => s.realtimeDirect === true)) return { lamps, notes, write: () => {} };
+
+    // A surface's lumels are one run of the field.
+    const from = new Int32Array(surfaces.length).fill(-1), to = new Int32Array(surfaces.length);
+    for (let i = 0; i < lumels.count; i++) {
+        const s = lumels.surface[i]!;
+        if (from[s] < 0) from[s] = i;
+        to[s] = i + 1;
+    }
+    interface Arrival { light: BakeLight; share: Float32Array; peak: number; strength: number }
+    const arriving: Arrival[][] = surfaces.map(() => []);
+    const out = new Float32Array(lumels.count * 3);
+    for (const light of lights) {
+        out.fill(0);
+        yield { scene, job: { kind: 'direct', out, lights: [{ ...light, color: [1, 1, 1], intensity: 1 }] } };
+        const brightness = Math.max(light.color[0], light.color[1], light.color[2]) * light.intensity;
+        for (let s = 0; s < surfaces.length; s++) {
+            if (surfaces[s]!.realtimeDirect !== true || from[s] < 0) continue;
+            let peak = 0, sum = 0;
+            for (let i = from[s]; i < to[s]; i++) { const v = out[i * 3]!; sum += v; if (v > peak) peak = v; }
+            if (peak * brightness < LAMP_FLOOR) continue;
+            const share = new Float32Array(to[s] - from[s]);
+            for (let i = 0; i < share.length; i++) share[i] = out[(from[s] + i) * 3]!;
+            arriving[s]!.push({ light, share, peak, strength: sum * brightness });
+        }
+    }
+
+    const wanted: { surface: number; page: number }[] = [];
+    arriving.forEach((list, surface) => {
+        list.sort((a, b) => b.strength - a.strength);
+        if (list.length > MAX_SURFACE_LAMPS) {
+            notes.push(`${surfaces[surface]!.label ?? `surface ${surface}`}: ${list.length} Stationary lights reach it and a surface follows`
+                + ` ${MAX_SURFACE_LAMPS}; the weakest ${list.length - MAX_SURFACE_LAMPS} stay at the brightness they were baked at. Split the mesh so`
+                + ' each part has fewer');
+        }
+        for (let page = 0; page * 3 < Math.min(list.length, MAX_SURFACE_LAMPS); page++) wanted.push({ surface, page });
+    });
+    const places = packBeside(size, patches.map((p) => ({ x: p.x, y: p.y, width: p.side, height: p.side })),
+                              wanted.map((w) => patches[w.surface]!.side));
+    const pages: ({ x: number; y: number } | null)[][] = surfaces.map(() => []);
+    wanted.forEach((w, i) => { pages[w.surface]![w.page] = places[i]!; });
+
+    const held: number[] = arriving.map((list, s) => {
+        const placed = pages[s]!.findIndex((p) => !p);
+        return Math.min(list.length, MAX_SURFACE_LAMPS, (placed < 0 ? pages[s]!.length : placed) * 3);
+    });
+    const crowded = arriving.filter((list, s) => held[s]! < Math.min(list.length, MAX_SURFACE_LAMPS)).length;
+    if (crowded > 0) {
+        notes.push(`${crowded} surface(s) found no room in the ${size}px atlas for their Stationary lights, which stay at the brightness`
+            + ' they were baked at there; raise BakedLighting atlasSize');
+    }
+    arriving.forEach((list, s) => {
+        const count = held[s]!;
+        if (count === 0) return;
+        const own = patches[s]!;
+        const at = (page: number): [number, number] => {
+            const p = page * 3 < count ? pages[s]![page]! : own;
+            return [(p.x - own.x) / size, (p.y - own.y) / size];
+        };
+        lamps[s] = { sources: list.slice(0, count).map((a) => a.light.source ?? -1), patches: [...at(0), ...at(1)],
+                     peaks: list.slice(0, count).map((a) => Number(a.peak.toPrecision(6))) };
+    });
+
+    const write = (stored: Float32Array, solved: Uint8Array): void => {
+        arriving.forEach((list, s) => list.forEach((lamp, n) => {
+            const live = n < held[s]!, page = live ? pages[s]![Math.floor(n / 3)]! : null, own = patches[s]!;
+            const shift = page ? (page.y - own.y) * size + (page.x - own.x) : 0;
+            for (let i = 0; i < lamp.share.length; i++) {
+                const texel = lumels.texel[from[s]! + i]!, v = lamp.share[i]!;
+                if (page) {
+                    stored[(texel + shift) * 3 + n % 3] = v / lamp.peak * LIGHTMAP_RANGE;
+                    solved[texel + shift] = 1;
+                } else for (let k = 0; k < 3; k++) stored[texel * 3 + k] += v * lamp.light.color[k]! * lamp.light.intensity;
+            }
+        }));
+    };
+    return { lamps, notes, write };
+}
+
 /**
  * A bake as its passes: the driver runs each yielded job fully before asking for
  * the next. Throws when the surfaces do not fit rather than shrinking one to a
@@ -340,7 +462,7 @@ export function* bakeLightmapSteps(surfaces: readonly BakeSurface[], lights: rea
     yield { scene, job: { kind: 'direct', out: direct } };
     // A lit surface's draw adds the lamps itself, except the static ones: their direct light is what its patch keeps
     // (the frame leaves a light with Light.bakedDirect out of a surface that draws a lightmap).
-    const staticLights = lights.filter(bakeKeepsDirect);
+    const staticLights = lights.filter((l) => l.mobility === 'static');
     let staticDirect: Float32Array | null = null;
     if (staticLights.length > 0 && surfaces.some((s) => s.realtimeDirect === true)) {
         if (staticLights.length === lights.length) staticDirect = direct;
@@ -349,6 +471,8 @@ export function* bakeLightmapSteps(surfaces: readonly BakeSurface[], lights: rea
             yield { scene, job: { kind: 'direct', out: staticDirect, lights: staticLights } };
         }
     }
+
+    const stationary = yield* solveStationary(scene, surfaces, patches);
 
     // Pass n gathers what texels gave off after pass n-1. With no bounce the
     // single pass is the sky alone, still shadowed.
@@ -379,6 +503,8 @@ export function* bakeLightmapSteps(surfaces: readonly BakeSurface[], lights: rea
         solved[lumels.texel[i]] = 1;
     }
     const solvedStored = solved.slice();
+    stationary.write(stored, solvedStored);
+    // The patches of the stationary lights are no light of their own: nothing gathers or probes them.
     dilate(radiance, solved, size, opts.dilate);
     dilate(stored, solvedStored, size, opts.dilate);
     const pixels = encodeLightmap(stored, size * size);
@@ -420,6 +546,8 @@ export function* bakeLightmapSteps(surfaces: readonly BakeSurface[], lights: rea
         pixels,
         size,
         scaleOffset: patches.map((p) => p.scaleOffset),
+        lamps: stationary.lamps,
+        notes: stationary.notes,
         lumels: lumels.count,
         shared: lumels.shared,
         probes,

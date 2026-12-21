@@ -92,7 +92,8 @@ function sconces() {
         flame.lathe(0,0,[[0,.072],[.124,.086],[h*.64,.047],[h,.002]],5,[1,.69,.3]);
         flame.move(begin,j===0?0:.148*sin(j*2.1),.03,j===0?0:.14*cos(j*2.1),0,j?.28:-.095);
     }
-    const bowl = part('sconce',s), heat = part('fire',flame,{glow:9.64});
+    // The flame stands in the bowl: its shadow would be the whole floor under it.
+    const bowl = part('sconce',s,{shadows:false}), heat = part('fire',flame,{glow:9.64});
     const haze = falloff('brazier-haze',[1,.401,.156],.185);
     return (parent,i,bay) => {
         const fire = group('Brazier '+i,parent,[1.026,2.2,0],quarter);

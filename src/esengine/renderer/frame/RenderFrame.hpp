@@ -542,6 +542,11 @@ public:
     bool directLightReaches(const glm::vec3& centre, const glm::vec3& half, bool lightmapped) const {
         return context_.lights().reachesBox(centre, half, lightmapped);
     }
+    /// What a baked Stationary light shines at in this frame, its colour times its brightness: black for one that is off or not here.
+    glm::vec3 bakedLampLight(Entity light) const {
+        for (const auto& [entity, radiance] : baked_lamps_) if (entity == light) return radiance;
+        return glm::vec3(0.0f);
+    }
     /// Whether the underwater sun can reach this frame's draws: a field is held, or a queued bake may make one before the
     /// scene is drawn (the bakes run first in the frame's graph, after the programs were chosen).
     bool waterSunPossible() const { return water_sun_.target != 0 || !material_bakes_.empty(); }
@@ -1264,6 +1269,7 @@ private:
         u32 index;
     };
     std::vector<LightOrder> light_order_scratch_;
+    std::vector<std::pair<Entity, glm::vec3>> baked_lamps_;  ///< See bakedLampLight.
     bool mesh_shadows_requested_ = true;
     bool positional_lights_ = true;
     /// Every light that asked for a map this frame, in UBO slot order. Written by
