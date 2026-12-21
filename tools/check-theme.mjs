@@ -264,6 +264,22 @@ const offGridByFile = () => {
   return out;
 };
 
+/**
+ * Heights a control could have, written as a number. There are three (`--h-ctl-sm`,
+ * `--h-ctl`, `--h-ctl-lg`); written per rule they had become eight, and a search field
+ * stood 2px short of the button beside it. What is banked is not a control: a row a list
+ * measures in code, a divider, a thumbnail.
+ */
+const CONTROL_HEIGHTS = /(?<![-\w])(?:min-)?height:\s*(?:1[89]|2\d|30)px/g;
+const rawHeightByFile = () => {
+  const out = {};
+  for (const f of readdirSync(THEME_DIR).filter((n) => n.endsWith('.css') && n !== 'tokens.css')) {
+    const n = [...uncomment(readFileSync(path.join(THEME_DIR, f), 'utf8')).matchAll(CONTROL_HEIGHTS)].length;
+    if (n > 0) out[f] = n;
+  }
+  return out;
+};
+
 /** Colour written where a token belongs. tokens.css is the one place they are
  *  DEFINED, so it is the one file exempt. */
 /**
@@ -478,6 +494,7 @@ const current = offGridByFile();
 const colours = colourLiteralsByFile();
 const colourCode = colourLiteralInCodeByFile();
 const fontSizes = rawFontSizeByFile();
+const heights = rawHeightByFile();
 const icons = iconScale();
 const handRolled = handRolledByFile();
 /**
@@ -599,6 +616,7 @@ if (process.argv.includes('--update')) {
     colourLiterals: byName(colours),
     colourLiteralsInCode: byName(colourCode),
     rawFontSize: byName(fontSizes),
+    rawHeight: byName(heights),
     iconScale: icons,
     handRolled: byName(handRolled),
   };
@@ -613,7 +631,7 @@ if (process.argv.includes('--update')) {
 }
 
 let banked = {
-  spacing: {}, colourLiterals: {}, colourLiteralsInCode: {}, rawFontSize: {},
+  spacing: {}, colourLiterals: {}, colourLiteralsInCode: {}, rawFontSize: {}, rawHeight: {},
   iconScale: { sizes: [], strokes: [] }, handRolled: {},
 };
 if (!existsSync(BASELINE)) {
@@ -634,6 +652,7 @@ if (!existsSync(BASELINE)) {
   ratchet(colourCode, banked.colourLiteralsInCode,
     'colour literal(s) in code — read the token, do not restate it', 'desktop/src/');
   ratchet(fontSizes, banked.rawFontSize, 'raw font-size(s) — use a step of the scale');
+  ratchet(heights, banked.rawHeight, 'raw height(s) a control could have — use --h-ctl-sm, --h-ctl or --h-ctl-lg');
   ratchet(handRolled, banked.handRolled,
     'hand-rolled <button> — the editor has <Button>/<IconButton>', 'desktop/src/');
   // Not per file: a new icon size anywhere is one more size the editor has.
@@ -666,6 +685,7 @@ console.log(
   + `(${Object.keys(NOT_THE_PALETTE).length} file(s) declared not the palette's), `
   + `${Object.values(fontSizes).reduce((a, b) => a + b, 0)} raw font-size(s) `
   + `(${Object.values(NOT_TYPE).reduce((a, o) => a + Object.keys(o).length, 0)} declared icon glyph(s)), `
+  + `${Object.values(heights).reduce((a, b) => a + b, 0)} raw height(s), `
   + `${icons.sizes.length} icon size(s) / ${icons.strokes.length} stroke width(s), `
   + `${Object.values(handRolled).reduce((a, b) => a + b, 0)} hand-rolled control(s).`,
 );
