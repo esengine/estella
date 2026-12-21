@@ -181,6 +181,24 @@ int main() {
         CHECK(r.auditChanges() == 1, "while its value written without a stamp still is");
     }
 
+    // --- One question for every type: did anything at all change ---
+    {
+        Registry r;
+        const Entity a = r.create();
+        r.emplace<Pos>(a);
+        r.emplace<Rank>(a);
+        const u32 seen = r.beginChangeRead();
+        CHECK(!r.anyComponentChangedSince(seen), "nothing written since the look");
+        r.get<Rank>(a).value = 3;
+        CHECK(!r.anyComponentChangedSince(seen), "a reference taken announces nothing");
+        r.patch<Rank>(a).value = 4;
+        CHECK(r.anyComponentChangedSince(seen), "a write to any type is seen");
+        const u32 again = r.beginChangeRead();
+        CHECK(!r.anyComponentChangedSince(again), "and seen once");
+        r.remove<Pos>(a);
+        CHECK(r.anyComponentChangedSince(again), "a removal counts too");
+    }
+
     // --- The audit names a type as the code spells it ---
     {
         const std::string_view name = esengine::ecs::componentTypeName<Pos>();

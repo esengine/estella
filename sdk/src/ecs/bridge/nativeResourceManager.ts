@@ -90,6 +90,9 @@ export function createNativeResourceManager(
 
         getTextureRevision: (handle): number =>
             (hostCallOpt(scope, RESOURCE_BINDINGS.getTextureRevision, [handle]) as number | undefined) ?? 0,
+        // Undefined from a host built before it: a frame then relies on what asks for one.
+        getContentRevision: (): number =>
+            (hostCallOpt(scope, RESOURCE_BINDINGS.getContentRevision, []) as number | undefined) ?? 0,
         getTextureWrap: (handle): number =>
             (hostCallOpt(scope, RESOURCE_BINDINGS.getTextureWrap, [handle]) as number | undefined) ?? -1,
 

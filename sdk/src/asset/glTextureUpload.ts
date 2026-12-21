@@ -192,6 +192,7 @@ export function writeDeviceTexture(
     const texture = id ? module.GL.textures[id] : null;
     if (!texture) return false;
     withBoundTexture(gl, texture, () => write(gl));
+    requireResourceManager().noteTextureWritten?.(handle);
     return true;
 }
 

@@ -10114,7 +10114,7 @@ minHeight: number
 otherEyes: readonly TerrainLodEye[] | undefined
 range0: number
 reach: number | undefined
-zoom: { bounds: TerrainBounds; baseRange: number; } | undefined
+zoom: { bounds: TerrainZoomBounds; baseRange: number; } | undefined
 ```
 
 ## Quality — const @experimental
@@ -10543,7 +10543,7 @@ TextureUploadDecision
 
 ## REGISTRY_OPS — const @experimental
 ```
-{ readonly create: "es_registry_create"; readonly destroy: "es_registry_destroy"; readonly valid: "es_registry_valid"; readonly entityCount: "es_registry_entityCount"; readonly reserveDestruction: "es_registry_reserveDestruction"; readonly releaseDestruction: "es_registry_releaseDestruction"; readonly destructionPending: "es_registry_destructionPending"; readonly setEntityEnabled: "es_registry_setEntityEnabled"; readonly isEntityActive: "es_registry_isEntityActive"; readonly isEntityEnabled: "es_registry_isEntityEnabled"; readonly hasInactiveEntities: "es_registry_hasInactiveEntities"; readonly activityEpoch: "es_registry_activityEpoch"; readonly markComponentChanged: "es_registry_markComponentChanged"; readonly componentChangedSince: "es_registry_componentChangedSince"; readonly changeTick: "es_registry_changeTick"; readonly beginChangeRead: "es_registry_beginChangeRead"; readonly setChangeAudit: "es_registry_setChangeAudit"; readonly auditChanges: "es_registry_auditChanges"; readonly changeAuditTotal: "es_registry_changeAuditTotal"; readonly setParent: "es_registry_setParent"; }
+{ readonly create: "es_registry_create"; readonly destroy: "es_registry_destroy"; readonly valid: "es_registry_valid"; readonly entityCount: "es_registry_entityCount"; readonly reserveDestruction: "es_registry_reserveDestruction"; readonly releaseDestruction: "es_registry_releaseDestruction"; readonly destructionPending: "es_registry_destructionPending"; readonly setEntityEnabled: "es_registry_setEntityEnabled"; readonly isEntityActive: "es_registry_isEntityActive"; readonly isEntityEnabled: "es_registry_isEntityEnabled"; readonly hasInactiveEntities: "es_registry_hasInactiveEntities"; readonly activityEpoch: "es_registry_activityEpoch"; readonly markComponentChanged: "es_registry_markComponentChanged"; readonly componentChangedSince: "es_registry_componentChangedSince"; readonly anyChangedSince: "es_registry_anyChangedSince"; readonly changeTick: "es_registry_changeTick"; readonly beginChangeRead: "es_registry_beginChangeRead"; readonly setChangeAudit: "es_registry_setChangeAudit"; readonly auditChanges: "es_registry_auditChanges"; readonly changeAuditTotal: "es_registry_changeAuditTotal"; readonly setParent: "es_registry_setParent"; }
 ```
 
 ## RENAMED_COMPONENT_TYPES — const @experimental
@@ -10553,7 +10553,7 @@ ReadonlyMap<string, string>
 
 ## RESOURCE_BINDINGS — const @experimental
 ```
-{ readonly createTexture: "es_rm_createTextureEx"; readonly createTextureBytes: "es_createTextureFromBytes"; readonly createTextureArray: "es_rm_createTextureArray"; readonly createTextureArrayBytes: "es_createTextureArrayFromBytes"; readonly createTextureKTX2: "es_createTextureKTX2"; readonly releaseTexture: "es_rm_releaseTexture"; readonly registerTextureWithPath: "es_rm_registerTextureWithPath"; readonly getTextureDimensions: "es_getTextureDimensions"; readonly getTextureRevision: "es_rm_getTextureRevision"; readonly getTextureWrap: "es_rm_getTextureWrap"; readonly setTextureMetadata: "es_rm_setTextureMetadata"; readonly setTextureOutlinePoint: "es_rm_setTextureOutlinePoint"; readonly wrapDeviceTexture: "es_rm_wrapDeviceTexture"; }
+{ readonly createTexture: "es_rm_createTextureEx"; readonly createTextureBytes: "es_createTextureFromBytes"; readonly createTextureArray: "es_rm_createTextureArray"; readonly createTextureArrayBytes: "es_createTextureArrayFromBytes"; readonly createTextureKTX2: "es_createTextureKTX2"; readonly releaseTexture: "es_rm_releaseTexture"; readonly registerTextureWithPath: "es_rm_registerTextureWithPath"; readonly getTextureDimensions: "es_getTextureDimensions"; readonly getTextureRevision: "es_rm_getTextureRevision"; readonly getContentRevision: "es_rm_getContentRevision"; readonly getTextureWrap: "es_rm_getTextureWrap"; readonly setTextureMetadata: "es_rm_setTextureMetadata"; readonly setTextureOutlinePoint: "es_rm_setTextureOutlinePoint"; readonly wrapDeviceTexture: "es_rm_wrapDeviceTexture"; }
 ```
 
 ## RETIRED_COMPONENT_TYPES — const @experimental

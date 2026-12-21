@@ -373,6 +373,7 @@ export interface NativeEngineApi {
     rm_createTextureEx?(rm: unknown, width: number, height: number, pixelsPtr: number, pixelsLen: number, format: number, flipY: boolean, filterMode: number, wrapMode: number, content: number): number;
     rm_forgoTextureContent?(rm: unknown, handle: number): void;
     rm_getBitmapFontRefCount?(rm: unknown, handleId: number): number;
+    rm_getContentRevision?(rm: unknown): number;
     rm_getShaderRefCount?(rm: unknown, handleId: number): number;
     rm_getTextureGLId?(rm: unknown, handleId: number): number;
     rm_getTextureNativeId?(rm: unknown, handle: number): number;
@@ -383,6 +384,7 @@ export interface NativeEngineApi {
     rm_loadBitmapFont?(rm: unknown, fntContent: string, textureHandle: number, texWidth: number, texHeight: number): number;
     rm_meshRealizations?(rm: unknown): string;
     rm_meshesAwaitingRemat?(rm: unknown): string;
+    rm_noteTextureWritten?(rm: unknown, handleId: number): void;
     rm_registerExternalTexture?(rm: unknown, glTextureId: number, width: number, height: number, content: number): number;
     rm_registerExternalTextureSized?(rm: unknown, glTextureId: number, width: number, height: number, bytes: number, content: number): number;
     rm_registerTextureWithPath?(rm: unknown, handleId: number, path: string): void;
@@ -873,6 +875,7 @@ export function createNativeEngineApi(
     bind('rm_createTextureEx', 'es_rm_createTextureEx', true);
     bind('rm_forgoTextureContent', 'es_rm_forgoTextureContent', true);
     bind('rm_getBitmapFontRefCount', 'es_rm_getBitmapFontRefCount', true);
+    bind('rm_getContentRevision', 'es_rm_getContentRevision', true);
     bind('rm_getShaderRefCount', 'es_rm_getShaderRefCount', true);
     bind('rm_getTextureGLId', 'es_rm_getTextureGLId', true);
     bind('rm_getTextureNativeId', 'es_rm_getTextureNativeId', true);
@@ -883,6 +886,7 @@ export function createNativeEngineApi(
     bind('rm_loadBitmapFont', 'es_rm_loadBitmapFont', true);
     bind('rm_meshRealizations', 'es_rm_meshRealizations', true);
     bind('rm_meshesAwaitingRemat', 'es_rm_meshesAwaitingRemat', true);
+    bind('rm_noteTextureWritten', 'es_rm_noteTextureWritten', true);
     bind('rm_registerExternalTexture', 'es_rm_registerExternalTexture', true);
     bind('rm_registerExternalTextureSized', 'es_rm_registerExternalTextureSized', true);
     bind('rm_registerTextureWithPath', 'es_rm_registerTextureWithPath', true);

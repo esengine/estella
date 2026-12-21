@@ -27,9 +27,14 @@ export function addSkeletalSubmit(
     const pipeline = app.pipeline;
     if (!pipeline) return null;
     const world = app.world;
+    // A skeleton poses inside its own runtime, where no change stamp sees it move: a frame that drew one asks for the next.
+    const shown = (include: boolean): boolean => {
+        if (include) pipeline.demand.request();
+        return include;
+    };
     const camera = pipeline.addPreFlushCallback(({ _cpp }) => {
         const core = worldEngineApi(world);
-        if (core) submit(core, _cpp, e => world.isEntityActive(e) && !core.ui_isScreenDomain?.(_cpp, e));
+        if (core) submit(core, _cpp, e => shown(world.isEntityActive(e) && !core.ui_isScreenDomain?.(_cpp, e)));
     }, app);
     // A previously empty pass can gain a skeleton when its side module finishes loading, with no ECS write.
     let drewScreen = true;
@@ -43,7 +48,7 @@ export function addSkeletalSubmit(
         const core = worldEngineApi(world);
         if (!core?.ui_isScreenDomain) return;
         submit(core, _cpp, e => {
-            const include = world.isEntityActive(e) && core.ui_isScreenDomain!(_cpp, e);
+            const include = shown(world.isEntityActive(e) && core.ui_isScreenDomain!(_cpp, e));
             if (include) drewScreen = true;
             return include;
         });

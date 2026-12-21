@@ -289,6 +289,17 @@ f64 rm_getTextureRevision(resource::ResourceManager& rm, u32 handleId) {
     return texture && device ? static_cast<f64>(device->textureRevision(texture->handle())) : 0.0;
 }
 
+void rm_noteTextureWritten(resource::ResourceManager& rm, u32 handleId) {
+    const auto* texture = rm.getTexture(resource::TextureHandle(handleId));
+    if (auto* device = rm.device(); texture && device) device->noteTextureWritten(texture->handle());
+}
+
+f64 rm_getContentRevision(resource::ResourceManager& rm) {
+    // Both draw from one counter that only grows (core/Revision.hpp), so the later of the two moves when either does.
+    const auto* device = rm.device();
+    return static_cast<f64>(std::max(rm.meshesRevision(), device ? device->texturesRevision() : u64{0}));
+}
+
 i32 rm_getTextureWrap(resource::ResourceManager& rm, u32 handleId) {
     const auto* texture = rm.getTexture(resource::TextureHandle(handleId));
     const auto* device = rm.device();

@@ -3,10 +3,39 @@
 /**
  * @file  renderDemand.ts
  * @brief Render-on-demand: draw only frames that can look different.
- * @details A frame draws on request or hold, input, resize, view or entity changes, material edits or pending
- *          shaders and bakes, then for `tailFrames` more. Opt-in: scripts request what is not tracked.
+ * @details A frame draws on request or hold, input, resize, a view change, a write to any engine component, texture, mesh or
+ *          material, and pending shaders and bakes, then for `tailFrames` more. Opt-in: a picture that moves with no write
+ *          (a shader that reads the clock) is held by its owner.
  */
 import type { InputState } from '../input/input';
+import type { CppRegistry } from '../wasm';
+import { flushEngineStamps } from '../ecs/engineStamps';
+import { getResourceManager } from '../wasm/resourceManager';
+
+/**
+ * What the engine held when the frame on screen was drawn. Taken after the draw, so what drawing itself writes (a render target, a
+ * lazily filled field) is not a reason to draw again; whatever is written later is, whoever wrote it.
+ */
+export class DrawnContent {
+    private registry_: CppRegistry | null = null;
+    private tick_ = 0;
+    private resources_ = 0;
+
+    take(registry: CppRegistry): void {
+        flushEngineStamps(registry);
+        this.registry_ = registry;
+        this.tick_ = registry.beginChangeRead?.() ?? 0;
+        this.resources_ = getResourceManager()?.getContentRevision?.() ?? 0;
+    }
+
+    /** Whether a component, texture or mesh was written since the last take. */
+    changed(registry: CppRegistry): boolean {
+        if (registry !== this.registry_) return true;
+        flushEngineStamps(registry);
+        return registry.anyChangedSince?.(this.tick_) === true
+            || (getResourceManager()?.getContentRevision?.() ?? 0) !== this.resources_;
+    }
+}
 
 /** @experimental */
 export interface RenderOnDemandOptions {
@@ -20,6 +49,8 @@ export interface RenderDemandProbe {
     height: number;
     /** The world's structural version (entities and components added or removed). */
     worldVersion: number;
+    /** A component, texture or mesh was written since the frame on screen was drawn (see DrawnContent). */
+    contentChanged?: boolean;
     /** Shaders still compiling in the background. */
     pendingShaders: number;
     /** Material bakes waiting for the renderer to run them. */
@@ -94,7 +125,7 @@ export class RenderDemand {
     /** Asked once per frame, by the frame that would draw. False leaves the frame out; the screen keeps the last picture. */
     shouldRender(probe: RenderDemandProbe): boolean {
         if (!this.enabled_) return true;
-        let reason = this.requested_ || this.holds_ > 0 || probe.pendingShaders > 0 || probe.materialBaking === true
+        let reason = this.requested_ || this.holds_ > 0 || probe.contentChanged === true || probe.pendingShaders > 0 || probe.materialBaking === true
             || probe.scenePreparing === true;
         this.requested_ = false;
         if (probe.width !== this.lastWidth_ || probe.height !== this.lastHeight_) reason = true;

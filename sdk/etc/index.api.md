@@ -9906,7 +9906,7 @@ minHeight: number
 otherEyes: readonly TerrainLodEye[] | undefined
 range0: number
 reach: number | undefined
-zoom: { bounds: TerrainBounds; baseRange: number; } | undefined
+zoom: { bounds: TerrainZoomBounds; baseRange: number; } | undefined
 ```
 
 ## Quality — const @experimental

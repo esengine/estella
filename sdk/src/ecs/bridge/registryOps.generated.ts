@@ -21,6 +21,7 @@ export const REGISTRY_OPS = {
     activityEpoch: 'es_registry_activityEpoch',
     markComponentChanged: 'es_registry_markComponentChanged',
     componentChangedSince: 'es_registry_componentChangedSince',
+    anyChangedSince: 'es_registry_anyChangedSince',
     changeTick: 'es_registry_changeTick',
     beginChangeRead: 'es_registry_beginChangeRead',
     setChangeAudit: 'es_registry_setChangeAudit',

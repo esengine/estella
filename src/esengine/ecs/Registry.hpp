@@ -226,6 +226,14 @@ public:
         return false;
     }
 
+    /** @brief Whether any component of any type was written, added or removed after @p tick: a look at each pool, never at an entity. */
+    bool anyComponentChangedSince(u32 tick) const {
+        for (const auto& pool : pools_) {
+            if (pool && tickAfter(pool->lastChangedTick(), tick)) return true;
+        }
+        return false;
+    }
+
     /** @brief T's pool version: moves when a T is removed or the pool's storage moves (SparseSetBase::version). 0 with no pool. */
     template<typename T>
     u32 poolVersion() const {

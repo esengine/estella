@@ -400,6 +400,10 @@ public:
     /** @brief Counts every texture made, deleted, or given new storage under its handle (a restore, an adopt): what changes the
      *         size a handle answers, never what its pixels hold. */
     u64 textureShapes() const { return texture_shapes_; }
+    /** @brief Says a host wrote @p texture's pixels itself (a video frame, a canvas), past updateTexture: its revision moves as for one. */
+    void noteTextureWritten(TextureHandle texture);
+    /** @brief Moves whenever textureRevision() of any texture does, or a texture is made or deleted: "was any picture written". */
+    u64 texturesRevision() const { return textures_revision_; }
     const TextureDesc* textureDesc(TextureHandle texture) const;
 
     /** @brief Activates a texture slot and binds a 2D texture */
@@ -1051,6 +1055,11 @@ private:
     DeviceSource device_source_{device_generation_};
     u64 geometry_writes_ = 0;
     u64 texture_shapes_ = 0;
+    u64 textures_revision_ = 0;
+    void countTextureShape() {
+        ++texture_shapes_;
+        textures_revision_ = nextRevision();
+    }
     void countGeometryWrite(const BufferDesc& desc) {
         if (!desc.dynamic && (desc.usage == GfxBufferUsage::Vertex || desc.usage == GfxBufferUsage::Index)) ++geometry_writes_;
     }

@@ -233,9 +233,9 @@ void GfxDevice::payTexture(u32 id, GfxTextureRecord& record) {
     // Only a texture that was owed its storage is given any here: one written whole every frame (a picture a game draws
     // into) keeps its size, and counted as a new shape it had everything kept by texture shapes made again every frame.
     if (!record.owed) return;
-    ++texture_shapes_;
+    countTextureShape();
     record.owed = false;
-    record.revision = nextRevision();
+    record.revision = textures_revision_ = nextRevision();
     --owed_count_;
     if (record.desc.mipmaps && record.realized) {
         backendGenerateMipmaps(id, retainedMipPixels(record));
@@ -457,7 +457,7 @@ void GfxDevice::invalidatePipelineCache() {
 // =============================================================================
 
 TextureHandle GfxDevice::createTexture(const TextureDesc& desc, GfxContent content, const void* pixels) {
-    ++texture_shapes_;
+    countTextureShape();
     if (device_status_ == GfxDeviceStatus::Dead) return TextureHandle::Invalid;
     if (content.kind() == GfxContentKind::Transient) readSource(device_source_);
     if (desc.layered() && (desc.samples > 1 || desc.storage || (desc.volume && desc.mipmaps) || isDepthFormat(desc.format))) {
@@ -485,7 +485,7 @@ TextureHandle GfxDevice::createTexture(const TextureDesc& desc, GfxContent conte
 TextureHandle GfxDevice::createCompressedTexture(const TextureDesc& desc, GfxContent content,
                                                  GfxCompressedFormat format, const void* data,
                                                  u32 byteLength, u32 mipLevels) {
-    ++texture_shapes_;
+    countTextureShape();
     if (device_status_ == GfxDeviceStatus::Dead) return TextureHandle::Invalid;
     const bool usable = isDeviceUsable();
     GfxTextureRecord record{desc, content};
@@ -508,7 +508,7 @@ TextureHandle GfxDevice::createCompressedTexture(const TextureDesc& desc, GfxCon
 
 bool GfxDevice::restoreCompressedTexture(TextureHandle texture, GfxCompressedFormat format,
                                          const void* data, u32 byteLength, u32 mipLevels) {
-    ++texture_shapes_;
+    countTextureShape();
     const u32 id = static_cast<u32>(texture);
     auto* record = registry_.textures.find(id);
     if (!record || !isDeviceUsable()) return false;
@@ -521,13 +521,13 @@ bool GfxDevice::restoreCompressedTexture(TextureHandle texture, GfxCompressedFor
         keepBytes(record->bytes, std::vector<u8>(first, first + byteLength));
     }
     record->realized = backendCreateCompressedTexture(id, record->desc, format, data, byteLength, mipLevels);
-    record->revision = nextRevision();
+    record->revision = textures_revision_ = nextRevision();
     if (record->realized) payTexture(id, *record);
     return record->realized;
 }
 
 TextureHandle GfxDevice::importExternalTexture(u32 nativeId, const TextureDesc& desc, GfxContent content) {
-    ++texture_shapes_;
+    countTextureShape();
     if (device_status_ == GfxDeviceStatus::Dead) return TextureHandle::Invalid;
     if (content.kind() == GfxContentKind::Retained) {
         ES_LOG_ERROR("GfxDevice::importExternalTexture: the device never saw these pixels to keep them");
@@ -545,20 +545,20 @@ TextureHandle GfxDevice::importExternalTexture(u32 nativeId, const TextureDesc& 
 }
 
 bool GfxDevice::restoreTextureFromNative(TextureHandle texture, u32 nativeId) {
-    ++texture_shapes_;
+    countTextureShape();
     const u32 id = static_cast<u32>(texture);
     auto* record = registry_.textures.find(id);
     if (!record || !isDeviceUsable()) return false;
     if (record->realized) backendDeleteTexture(id);
     record->externallyWritable = true;
     record->realized = backendAdoptTexture(id, nativeId, record->desc);
-    record->revision = nextRevision();
+    record->revision = textures_revision_ = nextRevision();
     if (record->realized) payTexture(id, *record);
     return record->realized;
 }
 
 bool GfxDevice::adoptTextureContent(TextureHandle into, TextureHandle from) {
-    ++texture_shapes_;
+    countTextureShape();
     const u32 intoId = static_cast<u32>(into);
     const u32 fromId = static_cast<u32>(from);
     auto* target = registry_.textures.find(intoId);
@@ -578,7 +578,7 @@ bool GfxDevice::adoptTextureContent(TextureHandle into, TextureHandle from) {
     target->compressedFormat = source->compressedFormat;
     target->mipLevels = source->mipLevels;
     target->realized = true;
-    target->revision = nextRevision();
+    target->revision = textures_revision_ = nextRevision();
     std::vector<u8> sourceBytes = takeBytes(source->bytes);
     if (target->content.kind() == GfxContentKind::Retained) {
         keepBytes(target->bytes, std::move(sourceBytes));
@@ -596,8 +596,12 @@ bool GfxDevice::adoptTextureContent(TextureHandle into, TextureHandle from) {
     return true;
 }
 
+void GfxDevice::noteTextureWritten(TextureHandle texture) {
+    if (auto* record = registry_.textures.find(static_cast<u32>(texture))) record->revision = textures_revision_ = nextRevision();
+}
+
 void GfxDevice::deleteTexture(TextureHandle texture) {
-    ++texture_shapes_;
+    countTextureShape();
     const u32 id = static_cast<u32>(texture);
     auto* record = registry_.textures.find(id);
     if (!record) return;
@@ -632,7 +636,7 @@ bool GfxDevice::updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u3
         upload.flipY = flipY;
         keepBytes(record->bytes, uploadOrderImage(upload, pixels));
     }
-    record->revision = nextRevision();
+    record->revision = textures_revision_ = nextRevision();
     // An owed texture's chain is rebuilt when it is paid.
     const bool rebuildChain = record->realized && desc.mipmaps && !record->owed;
     if (whole) payTexture(id, *record);
@@ -655,7 +659,7 @@ void GfxDevice::setTextureParams(TextureHandle texture, TextureFilter min, Textu
     record->desc.magFilter = mag;
     record->desc.wrapS = wrapS;
     record->desc.wrapT = wrapT;
-    record->revision = nextRevision();
+    record->revision = textures_revision_ = nextRevision();
     if (record->realized) backendSetTextureParams(id, record->desc);
 }
 
@@ -664,7 +668,7 @@ void GfxDevice::generateMipmaps(TextureHandle texture) {
     auto* record = registry_.textures.find(id);
     if (!record) return;
     record->desc.mipmaps = true;
-    record->revision = nextRevision();
+    record->revision = textures_revision_ = nextRevision();
     if (record->realized) {
         backendGenerateMipmaps(id, retainedMipPixels(*record));
     }

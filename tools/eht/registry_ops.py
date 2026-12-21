@@ -75,6 +75,8 @@ REGISTRY_OPS: Tuple[RegistryOp, ...] = (
     RegistryOp('componentChangedSince', (('component', 'number'), _e(), ('tick', 'number')), 'bool',
                'r.changedSinceById({0}, {1}, {2})',
                "Whether the entity's component of that type id was written after the tick (an answer of beginChangeRead)."),
+    RegistryOp('anyChangedSince', (('tick', 'number'),), 'bool', 'r.anyComponentChangedSince({0})',
+               'Whether any component of any entity was written, added or removed after the tick (an answer of beginChangeRead).'),
     RegistryOp('changeTick', (), 'number', 'r.changeTick()',
                'The tick a component write made now is stamped with.'),
     RegistryOp('beginChangeRead', (), 'number', 'r.beginChangeRead()',

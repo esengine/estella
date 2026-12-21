@@ -73,6 +73,7 @@ addUINode: (entity: Entity, component: UINode) => void
 addUIScroll: (entity: Entity, component: UIScroll) => void
 addUIVisual: (entity: Entity, component: UIVisual) => void
 addVelocity: (entity: Entity, component: Velocity) => void
+anyChangedSince: (tick: number) => boolean
 auditChanges: () => number
 beginChangeRead: () => number
 changeAuditTotal: () => number
@@ -293,6 +294,7 @@ createTextureFromBytes: ((width: number, height: number, pixels: Uint8Array, for
 createTextureFromKTX2: ((bytes: Uint8Array, srgb: boolean, mipmaps?: boolean, maxEdge?: number, content?: TextureContent) => { handle: number; width: number; height: number; format?: number; blockRefused?: boolean; } | null) | undefined
 forgoTextureContent: ((handle: number) => void) | undefined
 getBitmapFontRefCount: (handle: number) => number
+getContentRevision: (() => number) | undefined
 getResourceStats: () => { shaderCount: number; textureCount: number; vertexBufferCount: number; indexBufferCount: number; cacheHits: number; cacheMisses: number; textureBytes: number; textureBudget: number; textureEvictableCount: number; retainedBytes: number; }
 getShaderRefCount: (handle: number) => number
 getTextureDimensions: (handle: number) => { width: number; height: number; } | null
@@ -306,6 +308,7 @@ loadBitmapFont: (fntContent: string, textureHandle: number, texWidth: number, te
 measureBitmapText: (fontHandle: number, text: string, fontSize: number, spacing: number) => { width: number; height: number; }
 meshRealizations: (() => string) | undefined
 meshesAwaitingRemat: (() => string) | undefined
+noteTextureWritten: ((handle: number) => void) | undefined
 registerExternalTexture: (glTextureId: number, width: number, height: number, content: TextureContent) => number
 registerExternalTextureSized: (glTextureId: number, width: number, height: number, bytes: number, content: TextureContent) => number
 registerTextureWithPath: (handle: number, path: string) => void

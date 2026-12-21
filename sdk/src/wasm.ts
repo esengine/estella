@@ -140,6 +140,10 @@ export interface CppResourceManager {
     getTextureGLId(handle: number): number;
     /** Changes when the device receives new texture pixels or sampling parameters. Zero for an unknown handle. */
     getTextureRevision?(handle: number): number;
+    /** The host wrote the texture's pixels itself, past the engine: its revision moves as for an update. */
+    noteTextureWritten?(handle: number): void;
+    /** Moves whenever any texture or mesh is made, written or released. */
+    getContentRevision?(): number;
     /** S and T wrap ordinals packed in two bits each, or -1 for an unknown texture. */
     getTextureWrap?(handle: number): number;
     /** The backend's own name for the texture's object (an emscripten GL texture id),

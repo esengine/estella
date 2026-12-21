@@ -582,6 +582,7 @@ export class TextPlugin implements Plugin {
         }
         for (const [entity, label] of retained) {
             if (seen.has(entity)) continue;
+            app.pipeline?.demand.request();
             api.renderer_retainedTextClearInWorld!(registry, entity);
             label.renderer.forget(entity);
             retained.delete(entity);
@@ -624,6 +625,7 @@ export class TextPlugin implements Plugin {
                 const t = alive ? world.get(entity as Entity, Text) as TextData : null;
                 if (!t || !t.content || t.enabled === false) {
                     this.forgetContentSize(app, api, entity);
+                    app.pipeline?.demand.request();
                     api.renderer_retainedTextClearInWorld!(registry, entity);
                     label?.renderer.forget(entity);
                     appState.retained.delete(entity);
@@ -648,6 +650,8 @@ export class TextPlugin implements Plugin {
         app: App, api: EngineApi,
         entity: Entity, t: TextData, screen: boolean, engineAsked = false,
     ): void {
+        // Quads are handed to the engine beside the components, so no change stamp says a label was laid out again.
+        app.pipeline?.demand.request();
         const appState = this.stateFor(app);
         const world = app.world;
         const dpr = platformDevicePixelRatio();

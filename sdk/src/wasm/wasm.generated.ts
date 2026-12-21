@@ -1250,6 +1250,8 @@ export interface Registry {
     markComponentChanged(component: number, entity: Entity): void;
     /** Whether the entity's component of that type id was written after the tick (an answer of beginChangeRead). */
     componentChangedSince(component: number, entity: Entity, tick: number): boolean;
+    /** Whether any component of any entity was written, added or removed after the tick (an answer of beginChangeRead). */
+    anyChangedSince(tick: number): boolean;
     /** The tick a component write made now is stamped with. */
     changeTick(): number;
     /** For a reader about to look for changes: the tick it looks at; the clock then moves on. */

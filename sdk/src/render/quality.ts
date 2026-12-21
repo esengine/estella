@@ -58,8 +58,9 @@ export interface QualityConfig {
      */
     prewarmShaders?: boolean;
     /**
-     * Draw only the frames that can look different (see `RenderDemand`): a still screen costs the game's logic and nothing else. Off unless a game
-     * turns it on, because what the engine cannot see change (a script setting a colour, an animation) has to be said with `request` or `hold`.
+     * Draw only the frames that can look different (see `RenderDemand`): a still screen costs the game's logic and nothing else. A write to an
+     * engine component, a texture, a mesh or a material draws, whoever made it. Off unless a game turns it on, because a picture that moves with
+     * no write (a material that reads the clock) has to be said with `request` or `hold`.
      */
     renderOnDemand?: boolean;
     /**

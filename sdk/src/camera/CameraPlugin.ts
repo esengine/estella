@@ -50,6 +50,7 @@ import { cameraClearColor } from './cameraClear';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { Renderer, hasQueuedMaterialBakes } from '../render/renderer';
 import type { RenderPipeline, Viewport } from '../render/renderPipeline';
+import { DrawnContent } from '../render/renderDemand';
 import { xrPresentation, placeEye, headingOf, sharedEyeView, type XRPresentationState } from '../xr/xrPresentation';
 import { XRController, XRHead, syncXRPoses } from '../xr/xrComponents';
 import { worldUnitsPerMeter } from '../ecs/worldUnits';
@@ -1112,6 +1113,7 @@ export function cameraPlugin(
             let nextDemandPool: CameraInfo[] = [], drawnDemandPool: CameraInfo[] = [];
             let drawnDemandViews: readonly CameraInfo[] = [];
             let drawnDemandPolicy: RenderResolution | undefined;
+            const drawnContent = new DrawnContent();
             // Last size sent to the renderer; resize only on change.
             let lastResizeW = 0;
             let lastResizeH = 0;
@@ -1196,6 +1198,7 @@ export function cameraPlugin(
                         if (!pipeline.shouldRender({
                             width, height,
                             worldVersion: app.world.getWorldVersion(),
+                            contentChanged: drawnContent.changed(cppRegistry),
                             pendingShaders: pendingShaders(app),
                             materialBaking: hasQueuedMaterialBakes(),
                             scenePreparing: pendingScenePreparation(app) > 0,
@@ -1318,6 +1321,7 @@ export function cameraPlugin(
                         nextDemandPool = available;
                         drawnDemandViews = demandViews;
                         drawnDemandPolicy = renderPolicy;
+                        drawnContent.take(cppRegistry);
                     }
                     commitCamera(app, primaryScreenCamera(cameras), app.getResource(UICameraInfo), anchor ?? undefined);
                 },
