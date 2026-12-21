@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 #pragma once
 
+#include "ParticleNoise.hpp"
 #include "../core/Types.hpp"
 #include "../math/Math.hpp"
 #include "../ecs/RegistrySystems.hpp"
@@ -290,6 +291,7 @@ private:
     std::unordered_set<u32> gpu_children_;
     u32 particle_limit_ = 0xffffffffu;
     std::vector<u32> dead_particle_indices_;
+    noise::GradientCache noise_gradients_;
     // Rebuilt each update(); applied to world-space particles only.
     std::vector<ForceFieldInstance> force_fields_;
     std::vector<SdfColliderInstance> sdf_colliders_;

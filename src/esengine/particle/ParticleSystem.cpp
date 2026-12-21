@@ -777,7 +777,7 @@ void ParticleSystem::updateParticles(const ecs::ParticleEmitter& emitter,
         if (noiseOn) {
             // The curl field is a 2D flow; depth passes through it.
             glm::vec2 sample = glm::vec2(p.position) * emitter.noiseFrequency + noiseScroll;
-            glm::vec2 flow = noise::curl(sample, emitter.noiseOctaves);
+            glm::vec2 flow = noise::curl(sample, emitter.noiseOctaves, noise_gradients_);
             p.position += glm::vec3(flow, 0.0f) * emitter.noiseStrength * dt;
         }
 

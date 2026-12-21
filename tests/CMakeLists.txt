@@ -430,6 +430,15 @@ target_include_directories(test_particle_stretch PRIVATE
 )
 add_test(NAME test_particle_stretch COMMAND test_particle_stretch)
 
+# Particle noise: the gradients it keeps answer what the field does, to the bit. Header-only.
+add_executable(test_particle_noise particle/test_particle_noise.cpp)
+target_include_directories(test_particle_noise PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/third_party/glm
+    ${CMAKE_SOURCE_DIR}/third_party/doctest/doctest
+)
+add_test(NAME test_particle_noise COMMAND test_particle_noise)
+
 # Particle speed limit: the braking arithmetic, and that it does not depend on the frame rate. Header-only.
 add_executable(test_particle_speed_limit particle/test_particle_speed_limit.cpp)
 target_include_directories(test_particle_speed_limit PRIVATE
