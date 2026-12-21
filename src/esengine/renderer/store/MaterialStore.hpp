@@ -293,6 +293,9 @@ struct MeshSceneLighting {
     bool waterSun = true;          ///< false: ES_NO_WATER_SUN, no underwater sun.
     bool positionalLights = true;  ///< false: ES_DIRECTIONAL_LIGHTS_ONLY, no point or spot light.
     bool distanceFog = true;       ///< false: ES_NO_DISTANCE_FOG, the post chain folds no distance fog into the scene.
+    /// false: ES_NO_DIRECT_LIGHT, no light reaches the draw (LightStore::reachesBox). A draw's own, not the frame's, and only under the
+    /// mobile lighting. While that program links, the full one draws the same picture if it is already made.
+    bool directLight = true;
 };
 
 /**

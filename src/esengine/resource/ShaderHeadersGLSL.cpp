@@ -1262,6 +1262,8 @@ const char* const kLitHeader =
     "        highp vec3 coatGloss = vec3(0.0);\n"
     // The lights this pixel leaves out: those whose direct light its lightmap holds, and those whose sphere reaches no part
     // of its screen tile (LightStore::markLoopLights, the masks' upper half), which the loop would only find out light by light.
+    // ES_NO_DIRECT_LIGHT: no light reaches the draw at all (LightStore::reachesBox), and the code itself is what costs.
+    "#ifndef ES_NO_DIRECT_LIGHT\n"
     "        highp uint leftOut = 0u;\n"
     "#ifdef MESH_LIGHTMAP\n"
     "        if (v_lightmap.z > 0.5) leftOut = u_bakedLights.x;\n"
@@ -1329,6 +1331,7 @@ const char* const kLitHeader =
     "            }\n"
     "            lit += col.rgb * (col.a * att * max(dot(N, Lv), 0.0));\n"
     "        }\n"
+    "#endif\n"
     "        mediump vec2 ab = envBRDFApprox(NdotV, roughness);\n"
     "        gloss += mobileEnvRadiance(reflect(-V, N), roughness)\n"
     "               * (specularOcclusion(NdotV, ao, roughness) * specular) * (F0 * ab.x + ab.y);\n"

@@ -10,6 +10,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -380,6 +381,33 @@ int main() {
         store.setTiledView(reflected);
         CHECK(store.data().tileInfo.w == 0.0f && store.data().tileView == reflected,
               "the view can still be changed when neither half excludes a light");
+    }
+
+    // --- Which draws no light reaches ---
+    {
+        LightStore store;
+        const glm::vec3 here(0.0f), half(1.0f);
+        CHECK(!store.reachesBox(here, half, false), "no light reaches anything in a frame without one");
+        GpuLight lamp;
+        lamp.posDir = glm::vec4(6.0f, 0.0f, 0.0f, 4.0f);
+        lamp.color = glm::vec4(1.0f);
+        lamp.shadow.z = 0.0f;
+        store.addLight(lamp);
+        CHECK(!store.reachesBox(here, half, false), "a lamp whose sphere ends short of the box does not");
+        CHECK(store.reachesBox(glm::vec3(1.5f, 0.0f, 0.0f), half, false), "one that touches it does");
+        CHECK(!store.reachesBox(glm::vec3(6.0f, 0.0f, 9.0f), half, false), "its height counts: far above the box is far");
+        CHECK(store.reachesBox(glm::vec3(std::nanf("")), half, false), "a box that is not a number is taken as reached");
+        GpuLight sun;
+        sun.posDir = glm::vec4(0.0f, -1.0f, 1.0f, 0.0f);
+        sun.color = glm::vec4(1.0f);
+        store.addLight(sun, /*baked=*/true);
+        CHECK(store.reachesBox(here, half, false), "a sun reaches every box");
+        CHECK(!store.reachesBox(here, half, true), "but not a surface whose lightmap holds it");
+        CHECK(store.reachesBox(glm::vec3(1.5f, 0.0f, 0.0f), half, true), "which a lamp the bake does not hold still reaches");
+        store.clear();
+        sun.color.a = 0.0f;
+        store.addLight(sun);
+        CHECK(!store.reachesBox(here, half, false), "a light turned down to nothing reaches nothing");
     }
 
     CHECK(sizeof(LightConstants) <= 16384, "the whole block fits the 16 KB a uniform block is guaranteed");

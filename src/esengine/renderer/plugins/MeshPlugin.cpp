@@ -573,6 +573,12 @@ u32 MeshPlugin::previewProgram(RenderFrameContext& ctx, u32 variant) {
     return program;
 }
 
+/// Whether the entity's draw reads a lightmap: what its instance record says (v_lightmap.z).
+static bool drawsLightmap(const RenderFrameContext& ctx, const ecs::Registry& registry, Entity entity) {
+    const auto* baked = registry.tryGet<ecs::MeshLightmap>(entity);
+    return baked && ctx.resources.getTexture(baked->lightmap) && baked->scaleOffset.x > 0.0f;
+}
+
 static MaterialStore::MeshSceneLighting meshSceneLightingFor(const RenderFrameContext& ctx) {
     MaterialStore::MeshSceneLighting lighting;
     if (!ctx.frame) return lighting;
@@ -1698,19 +1704,22 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     std::array<u64, 3> placementTriangles{};
     u32 eligibleReceivers = 0, causticCullReused = 0;
     u32 materialProgramLookups = 0;
+    u32 directLit = 0, directSpared = 0;
     const auto resolveShadingProgram = [&](const MaterialRecord& material, u32 materialId, const Mesh& mesh,
-                                           bool skinned, bool envMapped, bool opaque, bool surfaceOnly) {
+                                           bool skinned, bool envMapped, bool opaque, bool surfaceOnly, bool directLight = true) {
         const u32 shape = u32{mesh.hasNormals} | (u32{skinned} << 1) | (u32{envMapped} << 2)
             | (u32{mesh.hasLightmapUV} << 3) | (u32{mesh.hasTangents} << 5) | (u32{opaque} << 6) | (u32{surfaceOnly} << 7)
-            | (u32{mesh.hasUv1} << 8);
+            | (u32{mesh.hasUv1} << 8) | (u32{!directLight} << 9);
         const u64 family = ctx.materials->meshProgramFamily(material, surfaceOnly);
         const u64 hash = family + shape * 17u + (surfaceOnly ? 67u : 0u);
         auto& selected = shadingPrograms[hash % shadingPrograms.size()];
         if (selected.family != family || selected.shape != shape) {
             ++materialProgramLookups;
+            MaterialStore::MeshSceneLighting lighting = meshSceneLightingFor(ctx);
+            lighting.directLight = directLight;
             selected = {family, shape, ctx.materials->meshProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
                 envMapped, mesh.hasLightmapUV, false, mesh.hasTangents, false, opaque, surfaceOnly, true, false,
-                meshSceneLightingFor(ctx), mesh.hasUv1)};
+                lighting, mesh.hasUv1)};
         }
         return selected.program;
     };
@@ -2166,11 +2175,18 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
 
             tick(4);
             ++programAsks;
+            // Under the mobile lighting a draw no light reaches takes a program without the lights: a baked wall, a prop in the dark.
+            bool directLight = true;
+            if (ctx.lighting_mobile && !depthPass && !motion && ctx.frame && key.materialId != 0) {
+                const bool lightmapped = resident->hasLightmapUV && !skinned && !cached && drawsLightmap(ctx, registry, entity);
+                directLight = ctx.frame->directLightReaches(aabbCenter, halfExtents, lightmapped);
+                ++(directLight ? directLit : directSpared);
+            }
             // The batch program uses a different vertex layout. A material with a mesh
             // program of its own can draw without linking the stock colour program.
             const u32 materialProgram = key.materialId != 0 && ctx.materials
                 ? resolveShadingProgram(*material, key.materialId, *resident, skinned,
-                                        key.envTextureId != 0, key.blend == BlendMode::None, false)
+                                        key.envTextureId != 0, key.blend == BlendMode::None, false, directLight)
                 : 0;
             // The surface record (256) has its own pass after the colour draw.
             const u32 program = materialProgram != 0 ? materialProgram : meshProgram(ctx, drawVariant & ~256u);
@@ -2661,6 +2677,9 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     ES_PROFILE_COUNTER("render.mesh.lodGathers", lodGathers);
         ES_PROFILE_COUNTER("render.mesh.programAsks", programAsks);
         ES_PROFILE_COUNTER("render.mesh.materialProgramLookups", materialProgramLookups);
+        // Draws under the mobile lighting a light reaches, and those that took the program without the lights.
+        ES_PROFILE_COUNTER("render.mesh.directLit", directLit);
+        ES_PROFILE_COUNTER("render.mesh.directSpared", directSpared);
     if (ctx.purpose == RenderPurpose::Scene) {
         // Clustered meshes the scene drew, the clusters and triangles they were drawn with, the triangles they have at
         // level 0, and how many of them had their index buffer rewritten because the pick changed.

@@ -422,6 +422,16 @@ export const SCENES = [
   // of the lower. The reach is under the least a gust this strong pushes, so the top is at its reach on any frame.
   { id: "tree-sway", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_MESH_MATERIAL: "/scenes/tree-sway/sway.esmaterial", ESTELLA_VERIFY_SCENE: "/scenes/tree-sway.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.45,\"y\":0.3,\"rgb\":[0,0,0],\"tol\":20},{\"x\":0.7,\"y\":0.3,\"rgb\":[255,64,66],\"tol\":20},{\"x\":0.45,\"y\":0.7,\"rgb\":[255,64,66],\"tol\":20},{\"x\":0.7,\"y\":0.7,\"rgb\":[0,0,0],\"tol\":20}]" } },
   { id: "lightmap-model", tier: "pr", webgpu: true, env: { "ESTELLA_VERIFY_MESH_MATERIAL": "/scenes/lightmap-model/rough.esmaterial", "ESTELLA_VERIFY_SCENE": "/scenes/lightmap-model.esscene", "ESTELLA_VERIFY_MANIFEST": "/scenes/lightmap-model.textures.json", "ESTELLA_VERIFY_W": "256", "ESTELLA_VERIFY_H": "256", "ESTELLA_VERIFY_STEPS": "2", "ESTELLA_VERIFY_EXPECT": "[{\"x\":0.25,\"y\":0.4,\"rgb\":[0,255,255],\"tol\":20},{\"x\":0.25,\"y\":0.6,\"rgb\":[128,255,0],\"tol\":20},{\"x\":0.75,\"y\":0.4,\"rgb\":[29,255,61],\"tol\":20},{\"x\":0.75,\"y\":0.6,\"rgb\":[29,255,61],\"tol\":20}]" } },
+  // The mobile lighting, the sun held by the bake and a lamp whose reach ends short of both quads: no light shades the baked one, which
+  // draws with the program without the lights, and the sun shades the other. The baked quad keeps its atlas's colours, with no green over them.
+  { id: "lightmap-model-baked-sun", tier: "pr", webgpu: true, env: {
+    ESTELLA_VERIFY_MESH_MATERIAL: "/scenes/lightmap-model/rough.esmaterial", ESTELLA_VERIFY_SCENE: "/scenes/lightmap-model-baked-sun.esscene",
+    ESTELLA_VERIFY_MANIFEST: "/scenes/lightmap-model.textures.json", ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "low" }),
+    ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2",
+    ESTELLA_VERIFY_COUNTERS: JSON.stringify({ "render.mesh.directSpared": 1, "render.mesh.directLit": 1 }),
+    ESTELLA_VERIFY_EXPECT: JSON.stringify([{ x: 0.25, y: 0.4, rgb: [0, 0, 255], tol: 20 }, { x: 0.25, y: 0.6, rgb: [128, 0, 0], tol: 20 },
+      { x: 0.75, y: 0.4, rgb: [29, 255, 61], tol: 20 }, { x: 0.75, y: 0.6, rgb: [29, 255, 61], tol: 20 }]),
+  } },
   // Why the rectangle rides the per-object record: ONE mesh and ONE atlas, and
   // the two objects drawn from them read different halves of it. A rectangle
   // that belonged to the mesh would paint these two the same colour.

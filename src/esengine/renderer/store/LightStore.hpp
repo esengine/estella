@@ -139,6 +139,25 @@ public:
         dirty_ = true;
     }
 
+    /**
+     * @brief Whether a loop light shades a surface somewhere in the box (centre, half extents) directly: one it is inside the reach of,
+     *        and, where the surface draws a lightmap, one whose direct light the bake does not hold.
+     * @details The tiled lights are not asked: the lighting that leaves this code out (ES_LIGHT_MOBILE) does not draw them.
+     */
+    bool reachesBox(const glm::vec3& centre, const glm::vec3& half, bool lightmapped) const {
+        for (u32 i = 0; i < count_; ++i) {
+            const GpuLight& light = data_.lights[i];
+            if (light.color.a <= 0.0f || (lightmapped && (data_.bakedLights.x & (1u << i)))) continue;
+            if (light.posDir.z >= 0.5f && light.posDir.z < 1.5f) return true;
+            // The hair markLoopLights widens a sphere by.
+            const f32 radius = std::max(light.posDir.w, 0.0001f) * 1.001f + 0.001f;
+            const glm::vec3 away = glm::max(glm::abs(glm::vec3(light.posDir.x, light.posDir.y, light.shadow.z) - centre) - half, glm::vec3(0.0f));
+            // Written so that a box or a light that is not a number is reached.
+            if (!(glm::dot(away, away) > radius * radius)) return true;
+        }
+        return false;
+    }
+
     u32 tiledCount() const { return tiledCount_; }
 
     /// How many (screen tile, loop light) pairs the last markLoopLights left set: 192 tiles times the lights when nothing could be

@@ -538,6 +538,10 @@ public:
     /// Whether a point or spot light, lit or waiting to be, is in the frame's lighting: without one a lit mesh's program
     /// leaves those branches out. True until the first light collection.
     bool positionalLightsPossible() const { return positional_lights_; }
+    /// Whether a light shades a surface in this box directly: see LightStore::reachesBox.
+    bool directLightReaches(const glm::vec3& centre, const glm::vec3& half, bool lightmapped) const {
+        return context_.lights().reachesBox(centre, half, lightmapped);
+    }
     /// Whether the underwater sun can reach this frame's draws: a field is held, or a queued bake may make one before the
     /// scene is drawn (the bakes run first in the frame's graph, after the programs were chosen).
     bool waterSunPossible() const { return water_sun_.target != 0 || !material_bakes_.empty(); }

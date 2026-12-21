@@ -1077,6 +1077,7 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
     var gloss = vec3f(0.0);
     var coatGloss = vec3f(0.0);
     // The lights this pixel leaves out, baked or out of reach of its screen tile: see the GLSL twin.
+#ifndef ES_NO_DIRECT_LIGHT
     var leftOut = 0u;
 #ifdef MESH_LIGHTMAP
     if (g_lightmap.z > 0.5) { leftOut = lc.u_bakedLights.x; }
@@ -1142,6 +1143,7 @@ R"(fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos 
         }
         lit += lamp.color.rgb * (lamp.color.a * att * max(dot(N, Lv), 0.0));
     }
+#endif
     let ab = envBRDFApprox(NdotV, roughness);
     gloss += mobileEnvRadiance(reflect(-V, N), roughness)
            * (specularOcclusion(NdotV, materialAO, roughness) * specular) * (F0 * ab.x + ab.y);

@@ -1005,6 +1005,16 @@ static void testLightingMobile() {
         }
         CHECK(wOn.find("var reach3D") == std::string::npos && wOff.find("var reach3D") != std::string::npos,
               "WGSL with the composition drops the full lighting body");
+        // A draw no light reaches: the lights leave the program, and what the surface answers its surroundings with stays.
+        std::vector<std::string> unlit = engine ? meshMobile : mobile;
+        unlit.push_back("ES_NO_DIRECT_LIGHT");
+        const std::string dark = ShaderParser::assembleStage(*shader, ShaderStage::Fragment, "", unlit, ShaderTargetLanguage::GLSL_ES300);
+        CHECK(underIfndef(dark, dark.find("mobileSunShadow(worldPos, ndotl"), "ES_NO_DIRECT_LIGHT"), "GLSL puts the sun under the switch");
+        CHECK(!underIfndef(dark, dark.find("mobileEnvRadiance(reflect(-V, N), roughness)"), "ES_NO_DIRECT_LIGHT"), "and not the reflection");
+        const std::string wDark = ShaderParser::assembleStage(*shader, ShaderStage::Fragment, "", unlit, ShaderTargetLanguage::WGSL);
+        CHECK(wDark.find("mobileSunShadow(worldPos, ndotl") == std::string::npos && wDark.find("var leftOut") == std::string::npos && wOn.find("var leftOut") != std::string::npos,
+              "WGSL drops the sun and the loop");
+        CHECK(wDark.find("mobileEnvRadiance(reflect(-V, N), roughness)") != std::string::npos, "and keeps the reflection");
     }
 }
 

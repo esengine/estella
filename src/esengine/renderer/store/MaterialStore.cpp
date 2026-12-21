@@ -250,7 +250,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (src->second.mentionsNoWetness && (switches & NoWetness)) shape |= noWetnessBit;
     }
     // Both lighting headers have the small-GPU composition.
-    if (!surfaceOnly && direct && lighting_mobile_ && src != sources_.end() && src->second.takesLight) shape |= mobileBit;
+    const bool mobile = !surfaceOnly && direct && lighting_mobile_ && src != sources_.end() && src->second.takesLight;
+    if (mobile) shape |= mobileBit;
     if (!surfaceOnly && src != sources_.end() && src->second.takesLight
         && resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300) {
         // Chosen by this frame's lights, every frame: both programs stay made once made, so a light that comes and goes
@@ -265,6 +266,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
             if (bucket == mesh_programs_.end() || !bucket->second.contains(shape)) shape |= noAtlasBit;
         }
     }
+    constexpr u64 noDirectLightBit = 1ull << 59;
     constexpr u64 standardBit = 1ull << 47;
     const auto programForShape = [&](u64 programShape, bool create) -> u32 {
         // The feature strings are only assembled on a cache miss.
@@ -299,6 +301,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (programShape & directionalOnlyBit) features.push_back("ES_DIRECTIONAL_LIGHTS_ONLY");
         if (programShape & noDistanceFogBit) features.push_back("ES_NO_DISTANCE_FOG");
         if (programShape & mobileBit) features.push_back("ES_LIGHT_MOBILE");
+        if (programShape & noDirectLightBit) features.push_back("ES_NO_DIRECT_LIGHT");
         if (programShape & solidBit) features.push_back("ES_SOLID");
         if (programShape & noDetailBit) features.push_back("ES_NO_DETAIL");
         if (programShape & noWetnessBit) features.push_back("ES_NO_WETNESS");
@@ -308,6 +311,13 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         return program;
     };
 
+    if (mobile && !lighting.directLight) {
+        const u64 unlit = shape | noDirectLightBit;
+        const u32 made = programForShape(unlit, build);
+        if (!device_ || (made != 0 && device_->programReady(ShaderHandle{made}))) return made;
+        const u32 full = programForShape(shape, false);
+        return full != 0 && device_->programReady(ShaderHandle{full}) ? full : made;
+    }
     if (!device_ || surfaceOnly || src == sources_.end() || !src->second.standardModel || !hasStandardModelInputs(*rec)) {
         return programForShape(shape, build);
     }
