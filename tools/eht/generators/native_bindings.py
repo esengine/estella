@@ -186,7 +186,9 @@ class NativeBindingsGenerator:
                '    const esjs::Val o = a[1];',
                '    (void)c; (void)o;']
         for prop in comp.properties:
-            if 'readonly' not in prop.annotations:
+            # A readonly field is no person's to edit, but a scene still carries what a bake wrote in one. Only a composition's
+            # own output (WRITE_HOOKS) is the engine's alone.
+            if 'readonly' not in prop.annotations or comp.name not in WRITE_HOOKS:
                 out.append(self._field(prop))
         if comp.name in WRITE_HOOKS:
             out.append(f'    {WRITE_HOOKS[comp.name]}')

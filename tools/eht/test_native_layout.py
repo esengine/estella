@@ -49,6 +49,16 @@ class NativeLayoutTests(unittest.TestCase):
         self.assertIn('dest.size != 24', reader)
         self.assertLess(reader.index('c->ensureDecomposed()'), reader.index('std::memmove(dest.data, c, 24)'))
 
+    def test_a_readonly_field_a_bake_writes_reaches_the_component(self):
+        code = NativeBindingsGenerator([Component('MeshLightmap', 'esengine::ecs', [
+            Property('lamps', 'std::vector<Entity>', annotations={'entity_ref': '', 'readonly': ''}),
+            Property('lampPatches', 'glm::vec4', annotations={'readonly': ''}),
+            Property('lampPeaks', 'std::vector<f32>', annotations={'readonly': ''}),
+        ])], []).generate()
+        self.assertIn('c.lampPatches.w =', code)
+        self.assertIn('es_MeshLightmap_lamps_set', code)
+        self.assertIn('es_MeshLightmap_lampPeaks_set', code)
+
     def test_mesh_skin_joint_names_share_the_generated_bindings(self):
         code = NativeBindingsGenerator([Component('MeshSkin', 'esengine::ecs', [
             Property('joints', 'std::vector<Entity>', annotations={'entity_ref': ''}),

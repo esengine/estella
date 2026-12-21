@@ -907,8 +907,6 @@ const char* const kLitHeader =
     "    }\n"
     "    return clamp(v, 0.0, 1.0);\n"
     "}\n"
-    // A baked grid holds lights without the sky, which is added through sky occlusion. Single exit, or D3D's
-    // compiler overflows its stack; only ES_SURFACE_3D draws index a run, which also halves D3D compile time.
     // The Stationary lights the bake kept apart (MeshLightmap::lamps): a share of each, three to a patch beside the surface's own, times
     // its light as it shines now. A lightmapped draw reads no irradiance, so its run carries them: [0].y patches, [1..6] lights, [7] offsets.
     "#ifdef MESH_LIGHTMAP\n"
@@ -934,6 +932,8 @@ const char* const kLitHeader =
     "#endif\n"
     "}\n"
     "#endif\n"
+    // A baked grid holds lights without the sky, which is added through sky occlusion. Single exit, or D3D's
+    // compiler overflows its stack; only ES_SURFACE_3D draws index a run, which also halves D3D compile time.
     "highp vec3 indirectIrradiance(in highp vec3 N) {\n"
     "    highp vec3 result;\n"
     "#ifdef ES_SURFACE_3D\n"

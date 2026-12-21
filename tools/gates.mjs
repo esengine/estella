@@ -62,7 +62,7 @@ export const GATES = [
   { id: 'worker-bundles-fresh', run: 'node sdk/scripts/build-worker.mjs --check' },
   // The generator's own cases had no runner at all — the file said how to run it
   // and nothing did, which is the shape check-verifier-owners exists to refuse.
-  { id: 'eht-validation', run: 'python3 tools/eht/test_validation.py' },
+  { id: 'eht-validation', run: 'python3 tools/eht/test_validation.py && python3 tools/eht/test_native_layout.py' },
   { id: 'transform-seam', run: 'node tools/check-transform-seam.mjs' },
   // …and the other direction: every C++ writer of a composition input is a
   // seam somebody classified, rather than a count that moves with a refactor.
