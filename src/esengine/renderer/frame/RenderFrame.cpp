@@ -1004,7 +1004,7 @@ void RenderFrame::end() {
                 std::tie(fog, air) = post_process_->sceneHeightFog(context_.lights().data(), cameraFromViewProjection(view_projection_),
                                                                    renderOrigin(), linear_color_, fog_backdrop_drawn_);
             }
-            if (fog.range.z > 0.0f && draw_list_.supportsSceneDistanceFog(device_, fog.range.w > 0.5f)) {
+            if (fog.range.z > 0.0f && draw_list_.supportsSceneDistanceFog(device_, context_.materials(), fog.range.w > 0.5f)) {
                 const auto width = scene_viewport_.w > 0 ? scene_viewport_.w : width_;
                 const auto height = scene_viewport_.h > 0 ? scene_viewport_.h : height_;
                 if (width > 0 && height > 0) {
@@ -1707,6 +1707,7 @@ void RenderFrame::collectSky(RenderCollectContext& ctx) {
             {}, resource_manager_.preferredShaderLanguage(), resource_manager_.deferLinks());
         if (auto* shader = resource_manager_.getShader(handle)) {
             program = shader->getProgramId();
+            if (shader->language() == GfxShaderLanguage::WGSL) context_.materials().markHeightFogProgram(program);
             // After it links: at once, or (where shaders are not waited for) when it first draws.
             if (panorama && shader->language() == GfxShaderLanguage::GLSL_ES300) shader->whenLinked([](Shader& s) {
                 s.bind();

@@ -482,12 +482,13 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
     const bool scenePrepass = (variant & MESH_VARIANT_PREPASS) == MESH_VARIANT_PREPASS;
     const bool surfaceOnly = !scenePrepass && (variant & MESH_VARIANT_SURFACE) != 0;
     const bool colour = !logarithmic && !depthOnly && !motion && !surfaceOnly;
-    const bool heightFog = colour && (ask.fog == SceneFogDraw::HeightVertex || ask.fog == SceneFogDraw::HeightPixel)
-        && ctx.resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300;
+    const auto language = ctx.resources.preferredShaderLanguage();
+    const bool heightFog = colour && (ask.fog == SceneFogDraw::HeightVertex || ask.fog == SceneFogDraw::HeightPixel);
     const bool unlit = colour && mobile && lit && !ask.directLight;
     const bool simpleBaked = unlit && ask.simpleBaked && lightmapped && normals && !gbuffer;
     const bool asked = heightFog || unlit;
-    const u64 askedKey = variant | (heightFog ? static_cast<u64>(ask.fog) << 32 : 0ull) | (unlit ? 1ull << 40 : 0ull) | (simpleBaked ? 1ull << 41 : 0ull);
+    const u64 askedKey = variant | (heightFog ? static_cast<u64>(ask.fog) << 32 : 0ull) | (unlit ? 1ull << 40 : 0ull) | (simpleBaked ? 1ull << 41 : 0ull)
+        | (heightFog && language == GfxShaderLanguage::WGSL ? static_cast<u64>(ask.fogCovers) << 42 : 0ull);
     if (logarithmic) {
         if (depthOnly && !scenePrepass) return 0;
         const auto existing = logarithmic_shaders_.find(variant);
@@ -542,7 +543,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
     if (mobile && lit && !surfaceOnly) features.emplace_back("ES_LIGHT_MOBILE");
     if (unlit) features.emplace_back("ES_NO_DIRECT_LIGHT");
     if (simpleBaked) features.emplace_back("ES_BAKED_SIMPLE");
-    if (heightFog) features.emplace_back(ask.fog == SceneFogDraw::HeightVertex ? "ES_FOG_HEIGHT_VERTEX" : "ES_FOG_HEIGHT_PIXEL");
+    if (heightFog) pushHeightFogFeatures(features, ask.fog, ask.fogCovers, language);
 
     // Authored as mesh.esshader, WGSL twin included. Its vertex stage is the one
     // that reads a model matrix, which is what lets the vertices stay local.
@@ -575,6 +576,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
     const u32 program = compile(features);
     if (asked) {
         if (program != 0) variant_by_program_.emplace(program, variant);
+        if (program != 0 && heightFog && ctx.materials && language == GfxShaderLanguage::WGSL) ctx.materials->markHeightFogProgram(program);
     } else if (!logarithmic) {
         mesh_programs_[variant] = program;
         if (program != 0) variant_by_program_.emplace(program, variant);
@@ -1746,7 +1748,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                                            bool skinned, bool envMapped, bool opaque, bool surfaceOnly, const MeshDrawAsk& ask = {}) {
         const u32 shape = u32{mesh.hasNormals} | (u32{skinned} << 1) | (u32{envMapped} << 2)
             | (u32{mesh.hasLightmapUV} << 3) | (u32{mesh.hasTangents} << 5) | (u32{opaque} << 6) | (u32{surfaceOnly} << 7)
-            | (u32{mesh.hasUv1} << 8) | (u32{!ask.directLight} << 9) | (static_cast<u32>(ask.fog) << 10) | (u32{ask.simpleBaked} << 12);
+            | (u32{mesh.hasUv1} << 8) | (u32{!ask.directLight} << 9) | (static_cast<u32>(ask.fog) << 10) | (u32{ask.simpleBaked} << 12) | (static_cast<u32>(ask.fogCovers) << 13);
         const u64 family = ctx.materials->meshProgramFamily(material, surfaceOnly);
         const u64 hash = family + shape * 17u + (surfaceOnly ? 67u : 0u);
         auto& selected = shadingPrograms[hash % shadingPrograms.size()];
@@ -1755,6 +1757,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             MaterialStore::MeshSceneLighting lighting = meshSceneLightingFor(ctx);
             lighting.directLight = ask.directLight;
             lighting.fog = ask.fog;
+            lighting.fogCovers = ask.fogCovers;
             lighting.simpleBaked = ask.simpleBaked;
             selected = {family, shape, ctx.materials->meshProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
                 envMapped, mesh.hasLightmapUV, false, mesh.hasTangents, false, opaque, surfaceOnly, true, false,
@@ -2225,6 +2228,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 simpleBaked += ask.simpleBaked;
             }
             ask.fog = frameFog;
+            ask.fogCovers = fogCoversOf(key.blend).value_or(FogCovers::Surface);
             if (frameFog == SceneFogDraw::HeightVertex && !depthPass && !motion) {
                 // Its edges at the size it stands at: the world's box over its own.
                 const f32 own = glm::length(resident->localMax - resident->localMin);

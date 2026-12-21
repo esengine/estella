@@ -1243,7 +1243,7 @@ SceneDistanceFog PostProcessPipeline::sceneDistanceFog() const {
 }
 
 const PostProcessPass* PostProcessPipeline::sceneHeightFogPass() const {
-    if (!inFrame_ || bypass_ || !scene_has_depth_ || device_.clipDepthRange() != ClipDepthRange::MinusOneToOne) return nullptr;
+    if (!inFrame_ || bypass_ || !scene_has_depth_) return nullptr;
     // A marched light puts fog_volume ahead of the composite.
     const auto first = std::find_if(passes_.begin(), passes_.end(), [this](const PostProcessPass& pass) { return runnable(pass); });
     if (first == passes_.end() || first->name != "fog_composite") return nullptr;

@@ -289,6 +289,30 @@ struct MaterialRecord {
 /// The camera fog the scene's own shaders draw this frame (ShaderParser's SceneFog), and for a height fog where a draw works it out.
 enum class SceneFogDraw : u8 { None, Distance, HeightVertex, HeightPixel };
 
+/// What a draw covers of its pixel, which is how much of a fog's own colour lies on it: whole, or its alpha where it is an unblended edge
+/// (Surface); All where its blend multiplies by alpha itself; Alpha where its colour has been; None where it only adds light.
+enum class FogCovers : u8 { Surface, All, Alpha, None };
+
+/// std::nullopt: a blend with no fogged form.
+inline std::optional<FogCovers> fogCoversOf(BlendMode blend) {
+    switch (blend) {
+        case BlendMode::None: return FogCovers::Surface;
+        case BlendMode::Normal: return FogCovers::All;
+        case BlendMode::PremultipliedAlpha: return FogCovers::Alpha;
+        case BlendMode::Additive:
+        case BlendMode::PmaAdditive: return FogCovers::None;
+        default: return std::nullopt;
+    }
+}
+
+/// The features that give a program the height fog @p fog. WGSL has the covering in the program; GLSL is told it at each draw (u_esHeightFog).
+inline void pushHeightFogFeatures(std::vector<std::string>& features, SceneFogDraw fog, FogCovers covers, GfxShaderLanguage language) {
+    if (fog != SceneFogDraw::HeightVertex && fog != SceneFogDraw::HeightPixel) return;
+    features.emplace_back(fog == SceneFogDraw::HeightVertex ? "ES_FOG_HEIGHT_VERTEX" : "ES_FOG_HEIGHT_PIXEL");
+    if (language != GfxShaderLanguage::WGSL || covers == FogCovers::Surface) return;
+    features.emplace_back(covers == FogCovers::All ? "ES_FOG_COVERS_ALL" : covers == FogCovers::Alpha ? "ES_FOG_COVERS_ALPHA" : "ES_FOG_COVERS_NONE");
+}
+
 /// What the frame's lighting can ask of a lit mesh program. Each false leaves code out of a GLSL program (a variant of its
 /// own): on a GPU with few registers, a branch no draw takes still holds registers for its values. The default is all of it.
 struct MeshSceneLighting {
@@ -297,6 +321,7 @@ struct MeshSceneLighting {
     bool positionalLights = true;  ///< false: ES_DIRECTIONAL_LIGHTS_ONLY, no point or spot light.
     /// None: ES_NO_DISTANCE_FOG, the post chain folds no fog into the scene. A height fog's two are a draw's own.
     SceneFogDraw fog = SceneFogDraw::Distance;
+    FogCovers fogCovers = FogCovers::Surface;
     /// false: ES_NO_DIRECT_LIGHT, no light reaches the draw (LightStore::reachesBox). A draw's own, not the frame's, and only under the
     /// mobile lighting. While that program links, the full one draws the same picture if it is already made.
     bool directLight = true;
@@ -429,6 +454,9 @@ public:
         return albedo_programs_.count(programId) != 0;
     }
     /// A program that is not a material's — the engine's own mesh shader — says it writes the record.
+    /// A program that fogs what it draws with the frame's height fog. GLSL's say so by the uniform they take; WebGPU has none to ask for.
+    void markHeightFogProgram(u32 programId) const { height_fog_programs_.insert(programId); }
+    bool programDrawsHeightFog(u32 programId) const { return height_fog_programs_.contains(programId); }
     void markGBufferProgram(u32 programId, bool albedo) const {
         gbuffer_programs_.insert(programId);
         if (albedo) albedo_programs_.insert(programId);
@@ -546,7 +574,8 @@ public:
     /// The program that draws @p materialId on PARTICLE geometry — the instanced
     /// quad an emitter streams. Same source, same author's fragment, a different
     /// engine vertex stage; 0 on the same terms as {@link meshProgram}.
-    u32 particleProgram(u32 materialId, resource::ResourceManager& resources) const;
+    u32 particleProgram(u32 materialId, resource::ResourceManager& resources, SceneFogDraw fog = SceneFogDraw::None,
+                        FogCovers covers = FogCovers::Surface) const;
 
     /// Register a shader's param layout under its handle, which survives program rebuilds.
     void registerLayout(resource::ShaderHandle shader, MaterialUniformLayout layout) {
@@ -886,6 +915,7 @@ private:
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;
     bool lighting_mobile_ = false;
+    mutable std::unordered_set<u32> height_fog_programs_;
     /// Per source shader, then (handle, vertex source) → program (0 failed); handles survive device recovery.
     mutable std::unordered_map<u32, std::unordered_map<u64, resource::ShaderHandle>> mesh_programs_;
     mutable std::unordered_map<u32, std::unordered_map<u64, resource::ShaderHandle>> variant_sources_;

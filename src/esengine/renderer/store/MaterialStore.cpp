@@ -173,6 +173,9 @@ bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const
     return true;
 }
 
+/// Where a shape says what its draws cover (FogCovers), below the shape bits meshProgram starts at.
+static constexpr u64 fogCoversBits(FogCovers covers) { return static_cast<u64>(covers) << 20; }
+
 /// Whether a Model material shades as its base colour, its roughness and a dielectric's reflection alone: no metal, glow or occlusion, no
 /// roughness from a map, and rough enough that the normal map it may have would show in nothing but that reflection, which is faint.
 bool MaterialStore::plainRoughDielectric(const MaterialRecord& material, const MaterialUniformLayout& layout) const {
@@ -294,9 +297,11 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     }
     constexpr u64 heightFogVertexBit = 1ull << 48;
     constexpr u64 heightFogPixelBit = 1ull << 60;
-    if (!surfaceOnly && resources.preferredShaderLanguage() == GfxShaderLanguage::GLSL_ES300) {
-        if (lighting.fog == SceneFogDraw::HeightVertex) shape |= heightFogVertexBit;
-        if (lighting.fog == SceneFogDraw::HeightPixel) shape |= heightFogPixelBit;
+    const auto language = resources.preferredShaderLanguage();
+    const bool heightFog = !surfaceOnly && (lighting.fog == SceneFogDraw::HeightVertex || lighting.fog == SceneFogDraw::HeightPixel);
+    if (heightFog) {
+        shape |= lighting.fog == SceneFogDraw::HeightVertex ? heightFogVertexBit : heightFogPixelBit;
+        if (language == GfxShaderLanguage::WGSL) shape |= fogCoversBits(lighting.fogCovers);
     }
     constexpr u64 noDirectLightBit = 1ull << 59;
     constexpr u64 bakedSimpleBit = 1ull << 49;
@@ -333,8 +338,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (programShape & noWaterSunBit) features.push_back("ES_NO_WATER_SUN");
         if (programShape & directionalOnlyBit) features.push_back("ES_DIRECTIONAL_LIGHTS_ONLY");
         if (programShape & noDistanceFogBit) features.push_back("ES_NO_DISTANCE_FOG");
-        if (programShape & heightFogVertexBit) features.push_back("ES_FOG_HEIGHT_VERTEX");
-        if (programShape & heightFogPixelBit) features.push_back("ES_FOG_HEIGHT_PIXEL");
+        if (heightFog) pushHeightFogFeatures(features, lighting.fog, lighting.fogCovers, language);
         if (programShape & mobileBit) features.push_back("ES_LIGHT_MOBILE");
         if (programShape & noDirectLightBit) features.push_back("ES_NO_DIRECT_LIGHT");
         if (programShape & bakedSimpleBit) features.push_back("ES_BAKED_SIMPLE");
@@ -555,8 +559,15 @@ u32 MaterialStore::logarithmicDepthProgram(u32 program) const {
     return alternate;
 }
 
-u32 MaterialStore::particleProgram(u32 materialId, resource::ResourceManager& resources) const {
-    return variantProgram(materialId, resources, 1ull << 35, { "PARTICLE" }, "particles");
+u32 MaterialStore::particleProgram(u32 materialId, resource::ResourceManager& resources, SceneFogDraw fog, FogCovers covers) const {
+    std::vector<std::string> features{ "PARTICLE" };
+    u64 shape = 1ull << 35;
+    // A GLSL one always can (ShaderParser's sceneFogOf), so it is one program with a fog and without.
+    if (fog == SceneFogDraw::HeightVertex && resources.preferredShaderLanguage() == GfxShaderLanguage::WGSL) {
+        pushHeightFogFeatures(features, fog, covers, GfxShaderLanguage::WGSL);
+        shape |= (1ull << 48) | fogCoversBits(covers);
+    }
+    return variantProgram(materialId, resources, shape, std::move(features), "particles");
 }
 
 u32 MaterialStore::variantProgram(u32 materialId, resource::ResourceManager& resources,
@@ -699,6 +710,7 @@ u32 MaterialStore::variantForShader(u32 shaderId, resource::ResourceManager& res
     }
     seedSamplers(*shader, parsed);
     const u32 program = shader->getProgramId();
+    if (target == resource::ShaderTargetLanguage::WGSL && frag.find("fn es_sceneMaterialFragment(") != std::string::npos) markHeightFogProgram(program);
     variants[shape] = handle;
     same[text] = handle;
     if (!premultiply) {

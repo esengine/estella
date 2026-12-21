@@ -4,8 +4,11 @@
 
 #include "../RenderTypePlugin.hpp"
 #include "../draw/BatchVertex.hpp"
+#include "../store/MaterialStore.hpp"
 #include "../../resource/Handle.hpp"
 
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace esengine {
@@ -37,6 +40,11 @@ private:
     /// is, so a clear texel of a straight-alpha texture must come out black, or it whitens what is behind it.
     u32 particle_premultiplied_id_ = 0;
     resource::ShaderHandle particle_premultiplied_handle_;
+    /// The two again drawing the frame's height fog, by FogCovers and whether premultiplied. GLSL's own always can.
+    std::unordered_map<u32, resource::ShaderHandle> fogged_shaders_;
+
+    u32 compileProgram(RenderFrameContext& ctx, const std::vector<std::string>& features, resource::ShaderHandle& handle);
+    u32 foggedProgram(RenderFrameContext& ctx, FogCovers covers, bool premultiplied);
 
     // Reused per-frame scratch for per-particle trail ribbons.
     std::vector<glm::vec3> trail_center_;   ///< Centerline relative to the render origin, oldest→head.

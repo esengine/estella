@@ -38,32 +38,50 @@ void ParticlePlugin::init(RenderFrameContext& ctx) {
     // are explicit, so no name bindings.
     if (particle_shader_handle_.isValid()) ctx.resources.releaseShader(particle_shader_handle_);
     if (particle_premultiplied_handle_.isValid()) ctx.resources.releaseShader(particle_premultiplied_handle_);
+    for (const auto& entry : fogged_shaders_) {
+        if (entry.second.isValid()) ctx.resources.releaseShader(entry.second);
+    }
+    fogged_shaders_.clear();
+    particle_shader_id_ = compileProgram(ctx, { "PARTICLE" }, particle_shader_handle_);
+    particle_premultiplied_id_ = compileProgram(ctx, { "PARTICLE", "PREMULTIPLY_OUTPUT" }, particle_premultiplied_handle_);
+}
+
+u32 ParticlePlugin::compileProgram(RenderFrameContext& ctx, const std::vector<std::string>& features, resource::ShaderHandle& handle) {
+    // The same feature a material's particle variant is compiled with, so the built-in fragment and an authored one sit on one vertex stage.
     const auto target = ctx.resources.preferredShaderTarget();
-    auto parsed = resource::ShaderParser::parse(ShaderEmbeds::PARTICLE);
-    // The same feature a material's particle variant is compiled with, so the
-    // built-in fragment and an authored one sit on one vertex stage.
-    const auto compile = [&](const std::vector<std::string>& features, resource::ShaderHandle& handle) -> u32 {
-        handle = ctx.resources.createShaderWithBindings(
-            resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Vertex, "", features, target),
-            resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Fragment, "", features, target),
-            {}, ctx.resources.preferredShaderLanguage(), ctx.resources.deferLinks());
-        Shader* shader = ctx.resources.getShader(handle);
-        if (!shader || !shader->isValid()) return 0;
-        if (shader->language() == GfxShaderLanguage::GLSL_ES300) {
-            // Sampler seeding is a GLSL concept; on WGSL the texture rides the
-            // bind group. After it links: at once, or when a draw first needs it.
-            shader->whenLinked([](Shader& s) {
-                s.bind();
-                for (i32 unit = 0; unit < 8; ++unit) {
-                    s.setUniform("u_textures[" + std::to_string(unit) + "]", unit);
-                }
-                s.unbind();
-            });
-        }
-        return shader->getProgramId();
-    };
-    particle_shader_id_ = compile({ "PARTICLE" }, particle_shader_handle_);
-    particle_premultiplied_id_ = compile({ "PARTICLE", "PREMULTIPLY_OUTPUT" }, particle_premultiplied_handle_);
+    const auto parsed = resource::ShaderParser::parse(ShaderEmbeds::PARTICLE);
+    handle = ctx.resources.createShaderWithBindings(
+        resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Vertex, "", features, target),
+        resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Fragment, "", features, target),
+        {}, ctx.resources.preferredShaderLanguage(), ctx.resources.deferLinks());
+    Shader* shader = ctx.resources.getShader(handle);
+    if (!shader || !shader->isValid()) return 0;
+    if (shader->language() == GfxShaderLanguage::GLSL_ES300) {
+        // Sampler seeding is a GLSL concept; on WGSL the texture rides the
+        // bind group. After it links: at once, or when a draw first needs it.
+        shader->whenLinked([](Shader& s) {
+            s.bind();
+            for (i32 unit = 0; unit < 8; ++unit) {
+                s.setUniform("u_textures[" + std::to_string(unit) + "]", unit);
+            }
+            s.unbind();
+        });
+    }
+    return shader->getProgramId();
+}
+
+u32 ParticlePlugin::foggedProgram(RenderFrameContext& ctx, FogCovers covers, bool premultiplied) {
+    const auto [entry, added] = fogged_shaders_.try_emplace(static_cast<u32>(covers) * 2u + u32{premultiplied});
+    if (added) {
+        std::vector<std::string> features{ "PARTICLE" };
+        if (premultiplied) features.emplace_back("PREMULTIPLY_OUTPUT");
+        pushHeightFogFeatures(features, SceneFogDraw::HeightVertex, covers, GfxShaderLanguage::WGSL);
+        const u32 program = compileProgram(ctx, features, entry->second);
+        if (program != 0 && ctx.materials) ctx.materials->markHeightFogProgram(program);
+        return program;
+    }
+    const Shader* shader = ctx.resources.getShader(entry->second);
+    return shader && shader->isValid() ? shader->getProgramId() : 0;
 }
 
 void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
@@ -213,6 +231,11 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
         // A material replaces the program with one for the particle vertex source; unknown handles draw plainly.
         const bool takesColourAsIs = blendMode == BlendMode::Multiply || blendMode == BlendMode::Screen;
         u32 shaderId = takesColourAsIs && particle_premultiplied_id_ != 0 ? particle_premultiplied_id_ : particle_shader_id_;
+        const SceneFogDraw fog = ctx.frame && ctx.resources.preferredShaderLanguage() == GfxShaderLanguage::WGSL
+            ? ctx.frame->sceneFogDraw() : SceneFogDraw::None;
+        if (const auto covers = fogCoversOf(blendMode); fog == SceneFogDraw::HeightVertex && covers) {
+            if (const u32 program = foggedProgram(ctx, *covers, takesColourAsIs); program != 0) shaderId = program;
+        }
         u32 materialId = 0;
         BlendMode blend = blendMode;
         // A material says how its particles meet the depth of the scene, as it does for a sprite or a trail: without one they are the
@@ -220,7 +243,8 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
         bool materialDepth = false, depthTest = false, depthWrite = false;
         if (emitter.material != 0 && ctx.materials) {
             if (const MaterialRecord* m = ctx.materials->find(emitter.material)) {
-                const u32 program = ctx.materials->particleProgram(emitter.material, ctx.resources);
+                const u32 program = ctx.materials->particleProgram(emitter.material, ctx.resources, fog,
+                                                                       fogCoversOf(m->blend).value_or(FogCovers::Surface));
                 if (program != 0) {
                     shaderId = program;
                     materialId = emitter.material;

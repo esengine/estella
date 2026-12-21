@@ -2842,7 +2842,11 @@ struct VSOut {
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
+#ifdef ES_SKY_CLEAR
+    out.pos = vec4f(v.a_position.xy, 0.9999995, 1.0);
+#else
     out.pos = frame.projection * vec4f(v.a_position, 1.0);
+#endif
     out.v_worldPos = v.a_position;
 
     out.pos.y = -out.pos.y;
@@ -2891,7 +2895,9 @@ fn skyPanorama(d : vec3f) -> vec3f {
 #endif
 
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
-#ifdef ES_SKY_PANORAMA
+#if defined(ES_SKY_CLEAR)
+    return frame.heightFogClear;
+#elif defined(ES_SKY_PANORAMA)
     return vec4f(skyPanorama(envDirection(-viewDirection(v.v_worldPos))), 1.0);
 #else
     return vec4f(envSampleMip(-viewDirection(v.v_worldPos), 0.0), 1.0);

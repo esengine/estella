@@ -117,7 +117,7 @@ public:
     void setLayerAlpha(bool layer) { layer_alpha_ = layer; }
     void setSceneDistanceFog(bool enabled, bool height = false) { scene_distance_fog_ = enabled; scene_height_fog_ = height; }
     /// Whether every draw can fog itself, so the full-screen pass is not needed. A @p height fog also takes blended draws and the sky.
-    bool supportsSceneDistanceFog(GfxDevice& device, bool height = false) const;
+    bool supportsSceneDistanceFog(GfxDevice& device, const MaterialStore& materials, bool height = false) const;
     void setLayerlessVisible(bool visible) { layerless_visible_ = visible; }
     bool layerlessVisible() const { return layerless_visible_; }
     /** @brief Whether a draw is of a material that does not work without a picture of the scene (MaterialStore::needsScenePicture). */

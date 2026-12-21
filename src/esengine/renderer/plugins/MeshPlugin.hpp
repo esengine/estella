@@ -31,6 +31,7 @@ struct Transform;
 /// What a draw asks of the engine's mesh program past its variant, as MeshSceneLighting does of a material's.
 struct MeshDrawAsk {
     SceneFogDraw fog = SceneFogDraw::Distance;
+    FogCovers fogCovers = FogCovers::Surface;
     bool directLight = true;
     bool simpleBaked = false;
 };

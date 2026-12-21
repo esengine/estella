@@ -7,6 +7,8 @@
 
 #include "WaterSunShader.hpp"
 #include "ShaderParser.hpp"
+
+#include <functional>
 #include "ShaderCanonicalStages.hpp"
 #include "ShaderHeaders.hpp"
 #include "../core/Log.hpp"
@@ -850,6 +852,145 @@ std::string ShaderParser::mirrorFragmentColor(const std::string& fragment) {
     return source;
 }
 
+namespace {
+
+/// What a wrapper does to the colour before anything else: given its name and that of the entry's VSOut parameter.
+using WgslColourStep = std::function<std::string(const std::string& colour, const std::string& varyings)>;
+
+/// @p fragment with its entry wrapped: the author's, renamed @p author, then @p first and the output transforms on its colour. "" where
+/// there is no entry or colour output to wrap.
+std::string wrapFragmentWGSL(const std::string& fragment, const char* author, bool premultiply, bool softClip, u32 coverageSamples,
+                             const WgslColourStep& first) {
+    // WGSL: `@fragment fn NAME(PARAMS) -> RET {`.
+    const usize attr = fragment.find("@fragment");
+    if (attr == std::string::npos) return "";
+    const usize fn = findWord(fragment, "fn", attr);
+    const usize open = fn == std::string::npos ? std::string::npos : fragment.find('(', fn);
+    if (open == std::string::npos) return "";
+    usize close = open, depth = 0;
+    for (; close < fragment.size(); ++close) {
+        if (fragment[close] == '(') ++depth;
+        else if (fragment[close] == ')' && --depth == 0) break;
+    }
+    const usize arrow = fragment.find("->", close);
+    const usize body = fragment.find('{', close);
+    if (close >= fragment.size() || arrow == std::string::npos || body == std::string::npos || arrow > body) return "";
+    const std::string name = trimmed(fragment.substr(fn + 2, open - fn - 2));
+    const std::string params = fragment.substr(open + 1, close - open - 1);
+    const std::string ret = trimmed(fragment.substr(arrow + 2, body - arrow - 2));
+    // The arguments, by name: each parameter is `[@attrs] name : type`, split at the top level. And where the fragment's position
+    // is: a parameter that is it, or the field of a parameter's struct that carries it (the engine's VSOut has `pos`).
+    std::vector<std::string> args;
+    std::string position, varyings;
+    {
+        usize level = 0, from = 0;
+        for (usize i = 0; i <= params.size(); ++i) {
+            const char c = i < params.size() ? params[i] : ',';
+            if (c == '(' || c == '<') ++level;
+            else if (c == ')' || c == '>') --level;
+            else if (c == ',' && level == 0) {
+                const std::string p = params.substr(from, i - from);
+                from = i + 1;
+                const usize colon = p.find(':');
+                if (colon == std::string::npos) continue;
+                std::string head = trimmed(p.substr(0, colon));
+                usize s = head.size();
+                while (s > 0 && isIdent(head[s - 1])) --s;
+                if (s >= head.size()) continue;
+                const std::string arg = head.substr(s);
+                args.push_back(arg);
+                if (trimmed(p.substr(colon + 1)) == "VSOut") varyings = arg;
+                if (!position.empty()) continue;
+                if (p.find("@builtin(position)") != std::string::npos) {
+                    position = arg;
+                } else if (const std::string field = positionFieldOf(fragment, trimmed(p.substr(colon + 1))); !field.empty()) {
+                    position = arg + "." + field;
+                }
+            }
+        }
+    }
+    std::string call = std::string(author) + "(";
+    for (usize i = 0; i < args.size(); ++i) call += (i ? ", " : "") + args[i];
+    call += ")";
+    std::string wrapperParams = params;
+    if ((softClip || coverageSamples != 0) && position.empty()) {
+        // No parameter of the author's carries the position: the wrapper takes it for itself.
+        wrapperParams = trimmed(params).empty() ? "@builtin(position) es_frag_pos : vec4f"
+                                                : params + ", @builtin(position) es_frag_pos : vec4f";
+        position = "es_frag_pos";
+    }
+    // What a colour becomes: premultiplied, then faded (the whole of a premultiplied one, the coverage of a straight one).
+    const auto finish = [&](const std::string& c) {
+        std::string lines = first ? first(c, varyings) : std::string{};
+        if (premultiply) lines += "    " + c + " = vec4f(" + c + ".rgb * " + c + ".a, " + c + ".a);\n";
+        if (softClip) {
+            lines += premultiply ? "    " + c + " = " + c + " * es_softClip(" + position + ".xy);\n"
+                                 : "    " + c + " = vec4f(" + c + ".rgb, " + c + ".a * es_softClip(" + position + ".xy));\n";
+        }
+        return lines;
+    };
+    // What it returns: a colour at location 0, or a struct with one there.
+    std::string returnType = ret;
+    if (const usize space = ret.rfind(' '); space != std::string::npos && ret[0] == '@') returnType = trimmed(ret.substr(space));
+    const auto maskCode = [&](const std::string& colour) {
+        if (coverageSamples == 0) return std::string{};
+        return "    let samples = " + std::to_string(coverageSamples) + "u;\n"
+            "    let count = u32(clamp(" + colour + ".a, 0.0, 1.0) * f32(samples) + 0.5);\n"
+            "    let valid = 0xffffffffu >> (32u - samples);\n"
+            "    var mask = valid;\n"
+            "    if (count < samples) {\n"
+            "        let bits = (1u << count) - 1u;\n"
+            "        let rotation = (u32(" + position + ".x) + 2u * u32(" + position + ".y)) % samples;\n"
+            "        mask = bits;\n"
+            "        if (rotation != 0u) { mask = ((bits << rotation) | (bits >> (samples - rotation))) & valid; }\n"
+            "    }\n"
+            "    " + colour + " = vec4f(" + colour + ".rgb, 1.0);\n";
+    };
+    std::string tail;
+    std::string resultDecl;
+    if (returnType == "vec4f" || returnType == "vec4<f32>") {
+        tail = "    var c = " + call + ";\n" + finish("c");
+        if (coverageSamples != 0) {
+            resultDecl = "@location(0) color : vec4f,";
+            tail += maskCode("c") + "    return EsCoverageOutput(c, mask);\n";
+        } else tail += "    return c;\n";
+    } else {
+        const usize decl = fragment.find("struct " + returnType);
+        const usize open2 = decl == std::string::npos ? std::string::npos : fragment.find('{', decl);
+        const usize close2 = open2 == std::string::npos ? std::string::npos : fragment.find('}', open2);
+        const usize loc = open2 == std::string::npos ? std::string::npos : fragment.find("@location(0)", open2);
+        if (loc == std::string::npos || loc > close2) return "";
+        const usize colon = fragment.find(':', loc);
+        const std::string field = trimmed(fragment.substr(loc + 12, colon - loc - 12));
+        if (field.empty()) return "";
+        tail = "    var o = " + call + ";\n" + finish("o." + field);
+        if (coverageSamples != 0) {
+            resultDecl = trimmed(fragment.substr(open2 + 1, close2 - open2 - 1));
+            if (resultDecl.find("@builtin(sample_mask)") != std::string::npos) return "";
+            if (resultDecl.back() != ',') resultDecl += ',';
+            tail += maskCode("o." + field) + "    return EsCoverageOutput(";
+            for (const auto& member : ShaderParser::splitFeatures(withoutAttributes(resultDecl))) {
+                const auto end = member.find(':');
+                if (end == std::string::npos) return "";
+                tail += "o." + trimmed(member.substr(0, end)) + ", ";
+            }
+            tail += "mask);\n";
+        } else tail += "    return o;\n";
+    }
+    std::string src = fragment;
+    // The author's entry, renamed and no longer the stage's: an ordinary function, so its parameters and its result lose the
+    // stage attributes only an entry point may carry.
+    src.replace(attr, body - attr, "fn " + std::string(author) + "(" + withoutAttributes(params) + ") -> " +
+                                       trimmed(withoutAttributes(ret)) + " ");
+    if (softClip) src += std::string("\n") + kSoftClipWgsl;
+    if (!resultDecl.empty()) src += "\nstruct EsCoverageOutput { " + resultDecl + " @builtin(sample_mask) mask : u32 };\n";
+    src += "\n@fragment fn " + name + "(" + wrapperParams + ") -> "
+        + (resultDecl.empty() ? ret : "EsCoverageOutput") + " {\n" + tail + "}\n";
+    return src;
+}
+
+}  // namespace
+
 std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, ShaderTargetLanguage target,
                                              bool premultiply, bool softClip, u32 coverageSamples) {
     static const char* kAuthor = "es_author_fragment";
@@ -908,131 +1049,7 @@ std::string ShaderParser::wrapFragmentOutput(const std::string& fragment, Shader
         src += coverage + "}\n";
         return src;
     }
-    // WGSL: `@fragment fn NAME(PARAMS) -> RET {`.
-    const usize attr = fragment.find("@fragment");
-    if (attr == std::string::npos) return "";
-    const usize fn = findWord(fragment, "fn", attr);
-    const usize open = fn == std::string::npos ? std::string::npos : fragment.find('(', fn);
-    if (open == std::string::npos) return "";
-    usize close = open, depth = 0;
-    for (; close < fragment.size(); ++close) {
-        if (fragment[close] == '(') ++depth;
-        else if (fragment[close] == ')' && --depth == 0) break;
-    }
-    const usize arrow = fragment.find("->", close);
-    const usize body = fragment.find('{', close);
-    if (close >= fragment.size() || arrow == std::string::npos || body == std::string::npos || arrow > body) return "";
-    const std::string name = trimmed(fragment.substr(fn + 2, open - fn - 2));
-    const std::string params = fragment.substr(open + 1, close - open - 1);
-    const std::string ret = trimmed(fragment.substr(arrow + 2, body - arrow - 2));
-    // The arguments, by name: each parameter is `[@attrs] name : type`, split at the top level. And where the fragment's position
-    // is: a parameter that is it, or the field of a parameter's struct that carries it (the engine's VSOut has `pos`).
-    std::vector<std::string> args;
-    std::string position;
-    {
-        usize level = 0, from = 0;
-        for (usize i = 0; i <= params.size(); ++i) {
-            const char c = i < params.size() ? params[i] : ',';
-            if (c == '(' || c == '<') ++level;
-            else if (c == ')' || c == '>') --level;
-            else if (c == ',' && level == 0) {
-                const std::string p = params.substr(from, i - from);
-                from = i + 1;
-                const usize colon = p.find(':');
-                if (colon == std::string::npos) continue;
-                std::string head = trimmed(p.substr(0, colon));
-                usize s = head.size();
-                while (s > 0 && isIdent(head[s - 1])) --s;
-                if (s >= head.size()) continue;
-                const std::string arg = head.substr(s);
-                args.push_back(arg);
-                if (!position.empty()) continue;
-                if (p.find("@builtin(position)") != std::string::npos) {
-                    position = arg;
-                } else if (const std::string field = positionFieldOf(fragment, trimmed(p.substr(colon + 1))); !field.empty()) {
-                    position = arg + "." + field;
-                }
-            }
-        }
-    }
-    std::string call = std::string(kAuthor) + "(";
-    for (usize i = 0; i < args.size(); ++i) call += (i ? ", " : "") + args[i];
-    call += ")";
-    std::string wrapperParams = params;
-    if ((softClip || coverageSamples != 0) && position.empty()) {
-        // No parameter of the author's carries the position: the wrapper takes it for itself.
-        wrapperParams = trimmed(params).empty() ? "@builtin(position) es_frag_pos : vec4f"
-                                                : params + ", @builtin(position) es_frag_pos : vec4f";
-        position = "es_frag_pos";
-    }
-    // What a colour becomes: premultiplied, then faded (the whole of a premultiplied one, the coverage of a straight one).
-    const auto finish = [&](const std::string& c) {
-        std::string lines;
-        if (premultiply) lines += "    " + c + " = vec4f(" + c + ".rgb * " + c + ".a, " + c + ".a);\n";
-        if (softClip) {
-            lines += premultiply ? "    " + c + " = " + c + " * es_softClip(" + position + ".xy);\n"
-                                 : "    " + c + " = vec4f(" + c + ".rgb, " + c + ".a * es_softClip(" + position + ".xy));\n";
-        }
-        return lines;
-    };
-    // What it returns: a colour at location 0, or a struct with one there.
-    std::string returnType = ret;
-    if (const usize space = ret.rfind(' '); space != std::string::npos && ret[0] == '@') returnType = trimmed(ret.substr(space));
-    const auto maskCode = [&](const std::string& colour) {
-        if (coverageSamples == 0) return std::string{};
-        return "    let samples = " + std::to_string(coverageSamples) + "u;\n"
-            "    let count = u32(clamp(" + colour + ".a, 0.0, 1.0) * f32(samples) + 0.5);\n"
-            "    let valid = 0xffffffffu >> (32u - samples);\n"
-            "    var mask = valid;\n"
-            "    if (count < samples) {\n"
-            "        let bits = (1u << count) - 1u;\n"
-            "        let rotation = (u32(" + position + ".x) + 2u * u32(" + position + ".y)) % samples;\n"
-            "        mask = bits;\n"
-            "        if (rotation != 0u) { mask = ((bits << rotation) | (bits >> (samples - rotation))) & valid; }\n"
-            "    }\n"
-            "    " + colour + " = vec4f(" + colour + ".rgb, 1.0);\n";
-    };
-    std::string tail;
-    std::string resultDecl;
-    if (returnType == "vec4f" || returnType == "vec4<f32>") {
-        tail = "    var c = " + call + ";\n" + finish("c");
-        if (coverageSamples != 0) {
-            resultDecl = "@location(0) color : vec4f,";
-            tail += maskCode("c") + "    return EsCoverageOutput(c, mask);\n";
-        } else tail += "    return c;\n";
-    } else {
-        const usize decl = fragment.find("struct " + returnType);
-        const usize open2 = decl == std::string::npos ? std::string::npos : fragment.find('{', decl);
-        const usize close2 = open2 == std::string::npos ? std::string::npos : fragment.find('}', open2);
-        const usize loc = open2 == std::string::npos ? std::string::npos : fragment.find("@location(0)", open2);
-        if (loc == std::string::npos || loc > close2) return "";
-        const usize colon = fragment.find(':', loc);
-        const std::string field = trimmed(fragment.substr(loc + 12, colon - loc - 12));
-        if (field.empty()) return "";
-        tail = "    var o = " + call + ";\n" + finish("o." + field);
-        if (coverageSamples != 0) {
-            resultDecl = trimmed(fragment.substr(open2 + 1, close2 - open2 - 1));
-            if (resultDecl.find("@builtin(sample_mask)") != std::string::npos) return "";
-            if (resultDecl.back() != ',') resultDecl += ',';
-            tail += maskCode("o." + field) + "    return EsCoverageOutput(";
-            for (const auto& member : splitFeatures(withoutAttributes(resultDecl))) {
-                const auto end = member.find(':');
-                if (end == std::string::npos) return "";
-                tail += "o." + trimmed(member.substr(0, end)) + ", ";
-            }
-            tail += "mask);\n";
-        } else tail += "    return o;\n";
-    }
-    std::string src = fragment;
-    // The author's entry, renamed and no longer the stage's: an ordinary function, so its parameters and its result lose the
-    // stage attributes only an entry point may carry.
-    src.replace(attr, body - attr, "fn " + std::string(kAuthor) + "(" + withoutAttributes(params) + ") -> " +
-                                       trimmed(withoutAttributes(ret)) + " ");
-    if (softClip) src += std::string("\n") + kSoftClipWgsl;
-    if (!resultDecl.empty()) src += "\nstruct EsCoverageOutput { " + resultDecl + " @builtin(sample_mask) mask : u32 };\n";
-    src += "\n@fragment fn " + name + "(" + wrapperParams + ") -> "
-        + (resultDecl.empty() ? ret : "EsCoverageOutput") + " {\n" + tail + "}\n";
-    return src;
+    return wrapFragmentWGSL(fragment, kAuthor, premultiply, softClip, coverageSamples, {});
 }
 
 std::vector<std::string> ShaderParser::splitFeatures(const std::string& csv) {
@@ -1340,6 +1357,128 @@ const char* stageName(ShaderStage stage) {
     return stage == ShaderStage::Vertex ? "vertex" : "fragment";
 }
 
+/// The camera fog a variant draws itself in place of the full-screen pass (SceneDistanceFog, SceneHeightFog), one kind to a program:
+/// code no draw takes still holds a small GPU's registers. HeightVertex costs a pixel one multiply-add; HeightPixel is for triangles
+/// too long for that (RenderFrame::heightFogAtVertices), HeightSky for a quad whose corners are nowhere.
+enum class SceneFog { None, Distance, HeightVertex, HeightPixel, HeightSky };
+
+static SceneFog sceneFogOf(const ParsedShader& parsed, const std::vector<std::string>& features, ShaderTargetLanguage target) {
+    const auto has = [&](const char* name) { return std::find(features.begin(), features.end(), name) != features.end(); };
+    if (parsed.domain != "Lit" && parsed.domain != "Unlit") return SceneFog::None;
+    if (has("SHADOW_DEPTH") || has("ES_SCENE_DEPTH") || has("ES_VELOCITY") || has("ES_SURFACE_ONLY")) return SceneFog::None;
+    if (has("ES_FOG_HEIGHT_SKY")) return SceneFog::HeightSky;
+    if (has("ES_FOG_HEIGHT_PIXEL")) return SceneFog::HeightPixel;
+    if (has("ES_FOG_HEIGHT_VERTEX")) return SceneFog::HeightVertex;
+    // Only GLSL draws a distance fog. A particle writes no depth, so one never fogs it.
+    if (target != ShaderTargetLanguage::GLSL_ES300) return SceneFog::None;
+    return has("PARTICLE") ? SceneFog::HeightVertex : SceneFog::Distance;
+}
+
+/// The colour output a fog can be laid on, or empty where the fragment has none to name or writes a depth of its own.
+static std::string sceneFogOutput(const ParsedShader& parsed, const std::vector<std::string>& features) {
+    const auto stage = parsed.stages.find(ShaderStage::Fragment);
+    if (stage == parsed.stages.end()) return {};
+    const auto visible = preprocessConditionals(stage->second, features);
+    if (findWord(visible, "gl_FragDepth") != std::string::npos) return {};
+    std::string out = glslColourOutput(visible);
+    if (!std::all_of(out.begin(), out.end(), isIdent)) out.clear();
+    return out;
+}
+
+/// createHeightFog without its marched light, resolved on the CPU (PostProcessPipeline::sceneHeightFog). esHeightFogDensity is what a unit
+/// of a ray takes out, averaged from the fog's start to the ray's end: it turns only on the heights of the two, so between the corners of a
+/// flat ground it is exact.
+static constexpr const char* kHeightFogGLSL = R"glsl(
+highp float esHeightFogDensity(highp float rayY, highp float len) {
+    highp float dirY = rayY / max(len, 1e-6);
+    highp float start = u_sceneDistanceFogRange.x;
+    highp float rise = dirY * max(len - start, 0.0);
+    highp float lower = u_heightFogAir.y + dirY * start + min(rise, 0.0);
+    highp float kd = u_heightFogAir.w * abs(rise);
+    return u_heightFogAir.x * exp(clamp(-u_heightFogAir.w * lower, -60.0, 60.0)) * (kd < 1e-3 ? 1.0 - 0.5 * kd : (1.0 - exp(-kd)) / kd);
+}
+// The fog along a ray of that length: its colour, and how much of it stands before what the ray meets.
+highp vec4 esHeightFog(highp vec3 dir, highp float len, highp float density) {
+    highp float tau = density * max(len - u_sceneDistanceFogRange.x, 0.0);
+    highp float opacity = clamp((tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - exp(-tau)) * u_sceneDistanceFogRange.z, 0.0, 1.0);
+    highp float glow = clamp(pow(max(dot(dir, u_heightFogSun.xyz), 0.0), u_heightFogSun.w) * u_sceneDistanceFogColor.w, 0.0, 1.0)
+        * u_sceneDistanceFogRange.y;
+    return vec4(mix(u_sceneDistanceFogColor.rgb, u_heightFogTint.rgb, glow), opacity);
+}
+)glsl";
+
+/// kHeightFogGLSL's twin.
+static constexpr const char* kHeightFogWGSL = R"wgsl(
+fn esHeightFogDensity(rayY : f32, len : f32) -> f32 {
+    let dirY = rayY / max(len, 1e-6);
+    let start = frame.sceneDistanceFogRange.x;
+    let rise = dirY * max(len - start, 0.0);
+    let lower = frame.heightFogAir.y + dirY * start + min(rise, 0.0);
+    let kd = frame.heightFogAir.w * abs(rise);
+    return frame.heightFogAir.x * exp(clamp(-frame.heightFogAir.w * lower, -60.0, 60.0)) * select((1.0 - exp(-kd)) / max(kd, 1e-6), 1.0 - 0.5 * kd, kd < 1e-3);
+}
+fn esHeightFog(dir : vec3f, len : f32, density : f32) -> vec4f {
+    let tau = density * max(len - frame.sceneDistanceFogRange.x, 0.0);
+    let opacity = clamp(select(1.0 - exp(-tau), tau * (1.0 - 0.5 * tau), tau < 1e-3) * frame.sceneDistanceFogRange.z, 0.0, 1.0);
+    let glow = clamp(pow(max(dot(dir, frame.heightFogSun.xyz), 0.0), frame.heightFogSun.w) * frame.sceneDistanceFogColor.w, 0.0, 1.0)
+        * frame.sceneDistanceFogRange.y;
+    return vec4f(mix(frame.sceneDistanceFogColor.rgb, frame.heightFogTint.rgb, glow), opacity);
+}
+)wgsl";
+
+/// @p source, an assembled WGSL stage, drawing its height fog as the GLSL epilogues do. Every engine stage hands its varyings over in a
+/// VSOut whose `pos` is the position, turned over in y. What a draw covers of its pixel is in the program: WebGPU has no uniform to set it.
+static std::string withHeightFogWGSL(const std::string& source, ShaderStage stage, SceneFog fog, const std::vector<std::string>& features) {
+    const auto has = [&](const char* name) { return std::find(features.begin(), features.end(), name) != features.end(); };
+    std::string out = source;
+    if (fog != SceneFog::HeightSky) {
+        const usize decl = out.find("struct VSOut {");
+        if (decl == std::string::npos) return source;
+        out.insert(decl + 14, "\n    @location(14) v_esFog : vec4f,");
+    }
+    if (stage == ShaderStage::Vertex) {
+        if (fog == SceneFog::HeightSky) return source;
+        const usize entry = out.find("@vertex fn vs_main(");
+        const usize close = entry == std::string::npos ? std::string::npos : out.find(") -> VSOut", entry);
+        if (close == std::string::npos) return source;
+        const usize open = entry + 18;
+        const std::string params = out.substr(open + 1, close - open - 1);
+        std::string args;
+        for (const auto& p : ShaderParser::splitFeatures(withoutAttributes(params))) args += (args.empty() ? "" : ", ") + trimmed(p.substr(0, p.find(':')));
+        out.replace(entry, close - entry, "fn es_sceneMaterialVertex(" + withoutAttributes(params));
+        out += std::string(kHeightFogWGSL) + "@vertex fn vs_main(" + params + ") -> VSOut {\n    var o = es_sceneMaterialVertex(" + args + R"wgsl();
+    o.v_esFog = vec4f(0.0, 0.0, 0.0, 1.0);
+    if (frame.sceneDistanceFogRange.w < 0.5) { return o; }
+    let x = vec3f(frame.projection[0].x, frame.projection[1].x, frame.projection[2].x);
+    let y = vec3f(frame.projection[0].y, frame.projection[1].y, frame.projection[2].y);
+    let w = vec3f(frame.projection[0].w, frame.projection[1].w, frame.projection[2].w);
+    let rayX = cross(y, w);
+    let ray = (rayX * o.pos.x - cross(w, x) * o.pos.y + cross(x, y) * o.pos.w) / dot(x, rayX);
+    let len = length(ray);
+    let density = esHeightFogDensity(ray.y, len);
+)wgsl" + (fog == SceneFog::HeightPixel ? "    o.v_esFog = vec4f(ray, density);\n" : R"wgsl(    let fog = esHeightFog(ray / max(len, 1e-6), len, density);
+    o.v_esFog = vec4f(fog.rgb * fog.a, 1.0 - fog.a);
+)wgsl") + "    return o;\n}\n";
+        return out;
+    }
+    const std::string wrapped = wrapFragmentWGSL(out, "es_sceneMaterialFragment", false, false, 0, [&](const std::string& c, const std::string& v) {
+        if (v.empty()) return std::string{};
+        const std::string covers = has("ES_FOG_COVERS_ALL") || has("ES_OPAQUE") || fog == SceneFog::HeightSky ? "1.0"
+            : has("ES_FOG_COVERS_ALPHA") ? c + ".a" : has("ES_FOG_COVERS_NONE") ? "0.0" : "select(1.0, " + c + ".a, " + c + ".a < 0.995)";
+        if (fog == SceneFog::HeightVertex) {
+            return "    " + c + " = vec4f(" + c + ".rgb * " + v + ".v_esFog.a + " + v + ".v_esFog.rgb * " + covers + ", " + c + ".a);\n";
+        }
+        const std::string along = fog == SceneFog::HeightPixel
+            ? "        let far = length(" + v + ".v_esFog.xyz);\n        let fog = esHeightFog(" + v + ".v_esFog.xyz / max(far, 1e-6), far, " + v + ".v_esFog.w);\n"
+              "        let share = fog.a;\n"
+            : "        let at = (" + v + ".pos.xy - frame.sceneDistanceFogRect.xy) * frame.sceneDistanceFogRect.zw;\n"
+              "        let dir = normalize(perspectiveRayPerViewDepth(at));\n        let far = frame.heightFogAir.z;\n"
+              "        let fog = esHeightFog(dir, far, esHeightFogDensity(dir.y * far, far));\n        let share = fog.a * frame.heightFogTint.w;\n";
+        return "    if (frame.sceneDistanceFogRange.w > 0.5) {\n" + along + "        " + c + " = vec4f(mix(" + c + ".rgb, fog.rgb * " + covers + ", share), " + c + ".a);\n    }\n";
+    });
+    return wrapped.empty() ? source : wrapped + (fog == SceneFog::HeightVertex ? "" : kHeightFogWGSL);
+}
+
 // The WGSL assembly: twin body behind the injected headers, then the feature preprocessor. headerLineCount is
 // exact only for bodies without #if lines.
 ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
@@ -1452,6 +1591,9 @@ fn sceneFragmentLogDepth(viewDepth : f32, clipPlanes : vec2f, prepass : bool) ->
     assembled << bodyText;
 
     result.source = preprocessConditionals(assembled.str(), features);
+    if (const SceneFog fog = sceneFogOf(parsed, features, ShaderTargetLanguage::WGSL); fog != SceneFog::None) {
+        result.source = withHeightFogWGSL(result.source, stage, fog, features);
+    }
     // The Lit header's shadowSpin reads the pixel: the entry hands it over.
     if (stage == ShaderStage::Fragment && lit) result.source = exposeFragCoordWGSL(result.source);
     result.headerLineCount = headerLines;
@@ -1477,55 +1619,6 @@ bool ShaderParser::fragmentWritesDepth(const std::string& fragment, ShaderTarget
 
 void ShaderParser::setLinearColorSpace(bool linear) { s_linearColor = linear; }
 bool ShaderParser::linearColorSpace() { return s_linearColor; }
-
-/// The camera fog a variant draws itself in place of the full-screen pass (SceneDistanceFog, SceneHeightFog), one kind to a program:
-/// code no draw takes still holds a small GPU's registers. HeightVertex costs a pixel one multiply-add; HeightPixel is for triangles
-/// too long for that (RenderFrame::heightFogAtVertices), HeightSky for a quad whose corners are nowhere.
-enum class SceneFog { None, Distance, HeightVertex, HeightPixel, HeightSky };
-
-static SceneFog sceneFogOf(const ParsedShader& parsed, const std::vector<std::string>& features, ShaderTargetLanguage target) {
-    const auto has = [&](const char* name) { return std::find(features.begin(), features.end(), name) != features.end(); };
-    if (target != ShaderTargetLanguage::GLSL_ES300 || (parsed.domain != "Lit" && parsed.domain != "Unlit")) return SceneFog::None;
-    if (has("SHADOW_DEPTH") || has("ES_SCENE_DEPTH") || has("ES_VELOCITY") || has("ES_SURFACE_ONLY")) return SceneFog::None;
-    if (has("ES_FOG_HEIGHT_SKY")) return SceneFog::HeightSky;
-    if (has("ES_FOG_HEIGHT_PIXEL")) return SceneFog::HeightPixel;
-    // A particle writes no depth, so a distance fog never fogs it.
-    if (has("ES_FOG_HEIGHT_VERTEX") || has("PARTICLE")) return SceneFog::HeightVertex;
-    return SceneFog::Distance;
-}
-
-/// The colour output a fog can be laid on, or empty where the fragment has none to name or writes a depth of its own.
-static std::string sceneFogOutput(const ParsedShader& parsed, const std::vector<std::string>& features) {
-    const auto stage = parsed.stages.find(ShaderStage::Fragment);
-    if (stage == parsed.stages.end()) return {};
-    const auto visible = preprocessConditionals(stage->second, features);
-    if (findWord(visible, "gl_FragDepth") != std::string::npos) return {};
-    std::string out = glslColourOutput(visible);
-    if (!std::all_of(out.begin(), out.end(), isIdent)) out.clear();
-    return out;
-}
-
-/// createHeightFog without its marched light, resolved on the CPU (PostProcessPipeline::sceneHeightFog). esHeightFogDensity is what a unit
-/// of a ray takes out, averaged from the fog's start to the ray's end: it turns only on the heights of the two, so between the corners of a
-/// flat ground it is exact.
-static constexpr const char* kHeightFogGLSL = R"glsl(
-highp float esHeightFogDensity(highp float rayY, highp float len) {
-    highp float dirY = rayY / max(len, 1e-6);
-    highp float start = u_sceneDistanceFogRange.x;
-    highp float rise = dirY * max(len - start, 0.0);
-    highp float lower = u_heightFogAir.y + dirY * start + min(rise, 0.0);
-    highp float kd = u_heightFogAir.w * abs(rise);
-    return u_heightFogAir.x * exp(clamp(-u_heightFogAir.w * lower, -60.0, 60.0)) * (kd < 1e-3 ? 1.0 - 0.5 * kd : (1.0 - exp(-kd)) / kd);
-}
-// The fog along a ray of that length: its colour, and how much of it stands before what the ray meets.
-highp vec4 esHeightFog(highp vec3 dir, highp float len, highp float density) {
-    highp float tau = density * max(len - u_sceneDistanceFogRange.x, 0.0);
-    highp float opacity = clamp((tau < 1e-3 ? tau * (1.0 - 0.5 * tau) : 1.0 - exp(-tau)) * u_sceneDistanceFogRange.z, 0.0, 1.0);
-    highp float glow = clamp(pow(max(dot(dir, u_heightFogSun.xyz), 0.0), u_heightFogSun.w) * u_sceneDistanceFogColor.w, 0.0, 1.0)
-        * u_sceneDistanceFogRange.y;
-    return vec4(mix(u_sceneDistanceFogColor.rgb, u_heightFogTint.rgb, glow), opacity);
-}
-)glsl";
 
 ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& parsed,
                                                            ShaderStage stage,
