@@ -374,6 +374,7 @@ async function measure(browser, dir) {
       await cdp.send('Profiler.start');
       await page.evaluate(async ({ frames }) => { const c = window.__estellaCooked; for (let i = 0; i < 4; i++) await c.step(frames, 1 / 60); }, { frames: FRAMES });
       profile = (await cdp.send('Profiler.stop')).profile;
+      await nameByText(page, profile);
     }
     if (SHOT) { await mkdir(path.dirname(path.resolve(SHOT)), { recursive: true }); await page.locator('canvas').first().screenshot({ path: path.resolve(SHOT) }); }
     const keys = new Set(result.scopes.flatMap((s) => Object.keys(s ?? {})));
@@ -384,6 +385,23 @@ async function measure(browser, dir) {
   } finally {
     await context.close();
     await new Promise((r) => server.close(r));
+  }
+}
+
+/**
+ * An exported package is mangled, so a function's name says little: beside it goes the source text it starts at, which can be found in
+ * the SDK. Fetched while the page's server still answers.
+ */
+async function nameByText(page, profile) {
+  const urls = [...new Set(profile.nodes.map((n) => n.callFrame.url).filter((u) => /^http.*\.js(\?|$)/.test(u)))];
+  const text = new Map();
+  for (const url of urls) {
+    const body = await page.evaluate((u) => fetch(u).then((r) => (r.ok ? r.text() : '')).catch(() => ''), url);
+    text.set(url, body.split('\n'));
+  }
+  for (const { callFrame: f } of profile.nodes) {
+    const line = text.get(f.url)?.[f.lineNumber];
+    if (line) f.functionName = `${f.functionName || '(anonymous)'} «${line.slice(Math.max(0, f.columnNumber - 20), f.columnNumber + 60).trim()}»`;
   }
 }
 
@@ -466,7 +484,8 @@ try {
     const breaks = Object.entries(c).filter(([k]) => k.startsWith('batch.break.')).map(([k, v]) => `${k.slice(12)}=${v}`).join(' ');
     if (breaks) console.log(`         merge breaks: ${breaks}`);
     const sys = (r.systems ?? []).slice().sort((a, b) => b.ms - a.ms).slice(0, Number(ARGS.systems)).map((s) => `${s.name} ${s.ms.toFixed(3)}`).join(', ');
-    if (sys) console.log(`         top systems: ${sys}`);
+    // Reading the clock round every system and scope is itself most of what a small one shows: for a cost, use --wall or --profile.
+    if (sys) console.log(`         top systems (each with its own timing cost, so not a share of the frame): ${sys}`);
     if (r.meanScopes?.length) console.log(`         scopes: ${r.meanScopes.sort((a, b) => b.ms - a.ms).slice(0, Number(ARGS.systems)).map((x) => `${x.name} ${x.ms.toFixed(3)}`).join(', ')}`);
     if (r.audit) {
       console.log(`         change audit: ${r.audit.total} unstamped write(s) in 120 frames`);
