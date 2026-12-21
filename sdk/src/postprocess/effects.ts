@@ -1444,8 +1444,8 @@ registerEffect({
 const CATEGORIES: Record<EffectCategory, string[]> = {
     lens: ['bloom', 'depthOfField', 'motionBlur', 'lensFlare', 'filmGrain', 'chromaticAberration', 'lensDistortion', 'vignette', 'sharpen'],
     color: ['tonemap', 'agx', 'colorGrade', 'highlightCompression', 'lutGrade', 'displayLut', 'autoExposure', 'localExposure', 'grayscale'],
-    light: ['ssao', 'gtao', 'ssgi', 'ssr', 'voxelGI', 'contactShadows', 'lightShafts', 'subsurface'],
-    atmosphere: ['mist2d', 'rain2d', 'fog2d', 'distanceFog', 'heightFog', 'skyAtmosphere', 'starfield', 'rain', 'snowCover'],
+    light: ['ssao', 'gtao', 'ssgi', 'ssr', 'voxelGI', 'dynamicGI', 'contactShadows', 'lightShafts', 'subsurface'],
+    atmosphere: ['mist2d', 'rain2d', 'fog2d', 'distanceFog', 'heightFog', 'froxelFog', 'skyAtmosphere', 'starfield', 'rain', 'snowCover'],
     aa: ['fxaa', 'taa', 'tsr'],
     stylize: ['blur', 'pixelate', 'palette', 'outline', 'depthOutline', 'edgeOutline'],
 };
