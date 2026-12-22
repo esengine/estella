@@ -8,114 +8,28 @@
  * piece stands along the local up, and a fitted piece takes its neighbour's up, so a base stays square to its
  * foundation.
  */
-import { defineComponent, getComponent, Transform, Parent, Children, MeshRenderer, type ComponentDef } from '../ecs/component';
+import { getComponent, Transform, Children, MeshRenderer, Parent } from '../ecs/component';
 import type { World } from '../ecs/world';
 import type { Entity, Quat, Vec3 } from '../types';
 import { q } from '../math/quat';
+import { worldUnitScale } from '../ecs/worldUnits';
 import { standingOn } from './movement';
 import { gravityAt } from '../physics3d/gravityField';
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import type { PrefabServer, PreparedSpawnable } from '../prefab/prefabServer';
+import type { BuildClient, BuildVerdict } from './buildAuthority';
+import { buildIndexOf } from './buildIndex';
+import { keepPieceZones, pieceZoneId, type BuildZones } from './pieceZones';
+import {
+    BuildGhost, BuildPiece, BuildSocket, composeFrame, pieceBox, pieceFrame, pieceOf, socketsOf,
+    type BuildFrame, type BuildPieceData, type BuiltSocket, type SocketSpec,
+} from './buildPiece';
 
-/** The fields of the `BuildPiece` component. @experimental */
-export interface BuildPieceData {
-    /** The body's box in the piece's frame; nothing else may be inside it where it is set down. */
-    size: Vec3;
-    /** The box centre, from the piece's origin. */
-    centre: Vec3;
-    /** May stand on the ground by itself. Off, it only fits to a built piece (a window to a wall). */
-    grounded: boolean;
-    /** Shrinks the clear test's box so a touching neighbour, or ground it sinks into, does not count. */
-    inset: number;
-    /**
-     * Distance round the footprint that generated-world plants, grass and stones thin out over; 0 keeps nothing off.
-     * Needs a Builder given the world's zones.
-     */
-    clearance: number;
-    /**
-     * Depth a foundation's footing reaches below its base. The ground is untouched: the base sits at the highest
-     * ground under the footprint, and placement fails where the ground drops further than this. 0 stands it as aimed.
-     */
-    footing: number;
-}
-
-/** The root of a prefab whose {@link BuildSocket}s are where neighbours fit. @experimental */
-export const BuildPiece: ComponentDef<BuildPieceData> = defineComponent<BuildPieceData>('BuildPiece', {
-    size: { x: 400, y: 20, z: 400 },
-    centre: { x: 0, y: 10, z: 0 },
-    grounded: true,
-    inset: 10,
-    clearance: 0,
-    footing: 0,
-}, {
-    worldUnitFields: ['size', 'centre', 'inset', 'clearance', 'footing'],
-    fields: {
-        size: { tooltip: 'The box the piece fills, in its own frame. Placement asks that nothing else is in it.' },
-        centre: { tooltip: 'Where the box\'s centre is, from the piece\'s origin.' },
-        grounded: { tooltip: 'May stand on the ground by itself. Off, it only fits to a built piece.' },
-        inset: { min: 0, advanced: true, tooltip: 'How far in from the box\'s faces the clear test starts: a neighbour that only touches it, or ground it sinks into, does not count.' },
-        clearance: { min: 0, tooltip: 'How far round its footprint plants, grass and stones of a generated world are kept off, thinning out to this distance. 0 keeps nothing off.' },
-        footing: { min: 0, tooltip: 'How deep its footing reaches below its base, on the ground (a foundation). The ground is left as it is: the base stands at the highest ground under the footprint and the footing reaches down to the rest; where the ground falls further than this it may not go. 0 stands it where it is aimed.' },
-    },
-});
-
-/** The fields of the `BuildSocket` component. @experimental */
-export interface BuildSocketData {
-    /** Such as 'floor-edge' or 'wall-top'. */
-    kind: string;
-    /** Comma separated; empty fits its own kind. Two sockets fit when each names the other's kind. */
-    mates: string;
-    /** Engine-written: the joined socket, 0 while open. */
-    link: Entity;
-}
-
-/**
- * On an entity under a piece where a neighbour meets it: +Z points out toward the neighbour, +Y is the shared up.
- * @experimental
- */
-export const BuildSocket: ComponentDef<BuildSocketData> = defineComponent<BuildSocketData>('BuildSocket', {
-    kind: 'edge',
-    mates: '',
-    link: 0 as Entity,
-}, {
-    entityFields: ['link'],
-    readonlyFields: ['link'],
-    fields: {
-        kind: { tooltip: 'What this socket is, such as floor-edge or wall-top.' },
-        mates: { tooltip: 'The kinds it fits, comma separated. Empty fits its own kind.' },
-        link: { advanced: true, tooltip: 'The socket it is joined to; 0 while open. Written when a piece is set down.' },
-    },
-});
-
-/** Marks a {@link Builder}'s held preview: its sockets are not fit targets and it never blocks. @experimental */
-export const BuildGhost: ComponentDef<{ blocked: boolean }> = defineComponent<{ blocked: boolean }>('BuildGhost', { blocked: false }, {
-    readonlyFields: ['blocked'],
-});
-
-export interface BuildFrame {
-    position: Vec3;
-    rotation: Quat;
-}
-
-/** A socket in a piece's frame or the world's. */
-export interface SocketSpec extends BuildFrame {
-    kind: string;
-    /** Empty fits its own kind. */
-    mates: readonly string[];
-}
-
-/**
- * A built piece's socket, in the world frame. Fitting does not use it up (a floor edge holds the next floor and the
- * wall along it); the clear test decides what may still go there.
- */
-export interface BuiltSocket extends SocketSpec {
-    socket: Entity;
-    piece: Entity;
-    /** A piece fitted here keeps square with this rotation where it can. */
-    pieceRotation: Quat;
-    /** The socket it was first joined to, or 0. */
-    link: Entity;
-}
+export {
+    BuildGhost, BuildPiece, BuildSocket, composeFrame, matesOf, pieceBox, pieceFrame, pieceOf, socketsOf,
+    type BuildFrame, type BuildPieceData, type BuildSocketData, type BuiltSocket, type SocketSpec,
+} from './buildPiece';
+export { pieceZone, pieceZoneId, type BuildZone, type BuildZones } from './pieceZones';
 
 /** `target` is null for a piece stood on the ground. */
 export interface BuildSnap {
@@ -127,25 +41,11 @@ export interface BuildSnap {
 
 const HALF_TURN_ABOUT_UP: Quat = { w: 0, x: 0, y: 1, z: 0 };
 
-export function matesOf(kind: string, mates: string): string[] {
-    const named = mates.split(',').map((m) => m.trim()).filter((m) => m.length > 0);
-    return named.length > 0 ? named : [kind];
-}
-
 /** Each must name the other's kind among its mates. */
 export function socketsFit(a: Pick<SocketSpec, 'kind' | 'mates'>, b: Pick<SocketSpec, 'kind' | 'mates'>): boolean {
     const am = a.mates.length > 0 ? a.mates : [a.kind];
     const bm = b.mates.length > 0 ? b.mates : [b.kind];
     return am.includes(b.kind) && bm.includes(a.kind);
-}
-
-/** Expresses `local`, given in `parent`'s frame, in the frame `parent` itself is in. */
-export function composeFrame(parent: BuildFrame, local: BuildFrame): BuildFrame {
-    const turned = q.rotate(parent.rotation, local.position);
-    return {
-        position: { x: parent.position.x + turned.x, y: parent.position.y + turned.y, z: parent.position.z + turned.z },
-        rotation: q.normalize(q.mul(parent.rotation, local.rotation)),
-    };
 }
 
 /** The piece pose that lays its socket `local` on `target`: their +Z point at each other and their +Y agree. */
@@ -163,11 +63,16 @@ export function groundPose(point: Vec3, up: readonly [number, number, number] | 
     return { position: { ...point }, rotation: q.normalize(q.mul(standingOn(up), q.axis('y', yaw))) };
 }
 
+/** A pose moved along its own up. */
+export function raised(pose: BuildFrame, by: number): BuildFrame {
+    return composeFrame(pose, { position: { x: 0, y: by, z: 0 }, rotation: q.create() });
+}
+
 function distance(a: Vec3, b: Vec3): number {
     return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
-/** Candidates whose bodies are within this of each other's aim distance tie, and squareness breaks the tie. */
+/** Candidates whose bodies are within this, at reference scale, of each other's aim distance tie, and squareness breaks the tie. */
 const SAME_PLACE = 1;
 
 /**
@@ -188,7 +93,8 @@ export function snapCandidates(sockets: readonly SocketSpec[], centre: Vec3, bui
             found.push({ snap: { pose, target, socket: index }, score: distance(body, aim), square: Math.abs(q.dot(pose.rotation, target.pieceRotation)) });
         });
     }
-    found.sort((a, b) => (Math.abs(a.score - b.score) > SAME_PLACE ? a.score - b.score : b.square - a.square));
+    const same = SAME_PLACE * worldUnitScale();
+    found.sort((a, b) => (Math.abs(a.score - b.score) > same ? a.score - b.score : b.square - a.square));
     return found.map((f) => f.snap);
 }
 
@@ -211,28 +117,6 @@ export function snapPiece(sockets: readonly SocketSpec[], centre: Vec3, built: r
     const same = all.filter((c) => c.target!.socket === first.target!.socket);
     const start = same.indexOf(first);
     return same[(((start + turn) % same.length) + same.length) % same.length]!;
-}
-
-/** The piece's box at `pose`, shrunk by its inset. */
-export function pieceBox(pose: BuildFrame, piece: BuildPieceData): { centre: Vec3; halfExtents: Vec3; rotation: Quat } {
-    const centre = composeFrame(pose, { position: piece.centre, rotation: q.create() }).position;
-    const shrink = (side: number) => Math.max(0.5, side / 2 - piece.inset);
-    return {
-        centre,
-        halfExtents: { x: shrink(piece.size.x), y: shrink(piece.size.y), z: shrink(piece.size.z) },
-        rotation: pose.rotation,
-    };
-}
-
-/** The entity itself or its nearest {@link BuildPiece} ancestor, or 0. */
-export function pieceOf(world: World, entity: Entity): Entity {
-    let at = entity;
-    for (let depth = 0; depth < 64 && at; depth++) {
-        if (!world.valid(at)) return 0 as Entity;
-        if (world.has(at, BuildPiece)) return at;
-        at = world.has(at, Parent) ? world.get(at, Parent).entity : 0 as Entity;
-    }
-    return 0 as Entity;
 }
 
 const GROUND_COMPONENTS = ['Planet', 'Terrain', 'VoxelTerrain'];
@@ -262,40 +146,7 @@ export function pieceBlockers(world: World, queries: Pick<Physics3DQueries, 'ove
     return [...out];
 }
 
-function ownFrame(world: World, entity: Entity): BuildFrame {
-    const t = world.get(entity, Transform);
-    return { position: { ...t.position }, rotation: { ...t.rotation } };
-}
-
-/** The local transform at the root, the world transform under a parent. */
-export function pieceFrame(world: World, piece: Entity): BuildFrame {
-    if (!world.has(piece, Parent)) return ownFrame(world, piece);
-    const t = world.get(piece, Transform);
-    return { position: { ...t.worldPosition }, rotation: { ...t.worldRotation } };
-}
-
-/** In the piece's frame. Scale between the piece and a socket stretches the socket's position. */
-export function socketsOf(world: World, piece: Entity): Array<SocketSpec & { socket: Entity }> {
-    const out: Array<SocketSpec & { socket: Entity }> = [];
-    const visit = (entity: Entity, frame: BuildFrame, scale: Vec3) => {
-        if (!world.has(entity, Children)) return;
-        for (const child of world.get(entity, Children).entities) {
-            if (!world.valid(child) || !world.has(child, Transform)) continue;
-            const t = world.get(child, Transform);
-            const local = { x: t.position.x * scale.x, y: t.position.y * scale.y, z: t.position.z * scale.z };
-            const here = composeFrame(frame, { position: local, rotation: t.rotation });
-            if (world.has(child, BuildSocket)) {
-                const s = world.get(child, BuildSocket);
-                out.push({ ...here, kind: s.kind, mates: matesOf(s.kind, s.mates), socket: child });
-            }
-            visit(child, here, { x: scale.x * t.scale.x, y: scale.y * t.scale.y, z: scale.z * t.scale.z });
-        }
-    };
-    visit(piece, { position: { x: 0, y: 0, z: 0 }, rotation: q.create() }, { x: 1, y: 1, z: 1 });
-    return out;
-}
-
-/** In the world frame, excluding ghosts. */
+/** Every built socket, in the world frame, excluding ghosts. Costs the whole base: {@link socketsNear} asks about a place. */
 export function builtSockets(world: World): BuiltSocket[] {
     const out: BuiltSocket[] = [];
     const pieces = new Set<Entity>();
@@ -316,6 +167,11 @@ export function builtSockets(world: World): BuiltSocket[] {
     return out;
 }
 
+/** The {@link builtSockets} within `reach` of `point`, read off a grid kept up to date with the world. @experimental */
+export function socketsNear(world: World, point: Vec3, reach: number): BuiltSocket[] {
+    return buildIndexOf(world).near(point, reach);
+}
+
 function forward(rotation: Quat): Vec3 {
     return q.rotate(rotation, { x: 0, y: 0, z: 1 });
 }
@@ -324,17 +180,15 @@ function forward(rotation: Quat): Vec3 {
  * Joins each of `piece`'s sockets to an open built socket it lies on, faces and fits, including extra ones it closes
  * (the last floor of a ring meets two). Returns how many it joined.
  */
-export function linkPiece(world: World, piece: Entity, tolerance = 2): number {
+export function linkPiece(world: World, piece: Entity, tolerance = 2 * worldUnitScale()): number {
     const frame = pieceFrame(world, piece);
-    const open = builtSockets(world).filter((s) => s.piece !== piece && !s.link);
     let joined = 0;
     for (const own of socketsOf(world, piece)) {
         if (world.get(own.socket, BuildSocket).link) continue;
         const here = composeFrame(frame, own);
         const facing = forward(here.rotation);
-        for (const other of open) {
-            if (world.get(other.socket, BuildSocket).link) continue;
-            if (distance(here.position, other.position) > tolerance || !socketsFit(own, other)) continue;
+        for (const other of socketsNear(world, here.position, tolerance)) {
+            if (other.piece === piece || other.link || !socketsFit(own, other)) continue;
             const f = forward(other.rotation);
             if (facing.x * f.x + facing.y * f.y + facing.z * f.z > -0.9) continue;
             world.update(own.socket, BuildSocket, (d) => { d.link = other.socket; });
@@ -344,6 +198,46 @@ export function linkPiece(world: World, piece: Entity, tolerance = 2): number {
         }
     }
     return joined;
+}
+
+/**
+ * The fit a pose is at, squared up exactly, or null where none of its sockets meets a built one. What a pose from
+ * somewhere else (a player's machine, a save) is worth.
+ */
+export function fitAt(world: World, sockets: readonly SocketSpec[], pose: BuildFrame, tolerance = 2 * worldUnitScale()): BuildSnap | null {
+    let best: BuildSnap | null = null, nearest = Infinity;
+    const same = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
+    const up = { x: 0, y: 1, z: 0 };
+    sockets.forEach((socket, index) => {
+        const here = composeFrame(pose, socket);
+        for (const target of socketsNear(world, here.position, tolerance)) {
+            const away = distance(here.position, target.position);
+            if (away >= nearest || !socketsFit(socket, target)) continue;
+            if (same(forward(here.rotation), forward(target.rotation)) > -0.99) continue;
+            if (same(q.rotate(here.rotation, up), q.rotate(target.rotation, up)) < 0.99) continue;
+            nearest = away;
+            best = { pose: mateFrame(socket, target), target, socket: index };
+        }
+    });
+    return best;
+}
+
+/**
+ * Puts a new piece at a world pose and joins its sockets. Fitted to `beside` it hangs under the same parent, so what is
+ * built on something that moves goes with it.
+ */
+export function setPieceDown(world: World, piece: Entity, pose: BuildFrame, beside: Entity = 0 as Entity): void {
+    const parent = beside && world.has(beside, Parent) ? world.get(beside, Parent).entity : 0 as Entity;
+    let local = pose;
+    if (parent && world.trySetParent(piece, parent)) {
+        const t = world.get(parent, Transform), back = q.conjugate(t.worldRotation);
+        const from = q.rotate(back, { x: pose.position.x - t.worldPosition.x, y: pose.position.y - t.worldPosition.y, z: pose.position.z - t.worldPosition.z });
+        const s = t.worldScale;
+        local = { position: { x: from.x / (s.x || 1), y: from.y / (s.y || 1), z: from.z / (s.z || 1) }, rotation: q.normalize(q.mul(back, pose.rotation)) };
+    }
+    world.update(piece, Transform, (t) => { t.position = { ...local.position }; t.rotation = { ...local.rotation }; });
+    if (parent) world.ensureTransformsComposed();
+    linkPiece(world, piece);
 }
 
 /** Despawns a piece and reopens the neighbour sockets joined to it. */
@@ -358,45 +252,8 @@ export function removePiece(world: World, piece: Entity, zones?: BuildZones | nu
     world.despawn(piece);
 }
 
-/**
- * The part of a generated world's zone store (worldgen/zones.ts) building needs: a piece reserves its footprint
- * there so plants stay off it. @experimental
- */
-export interface BuildZones {
-    set(zone: BuildZone): void;
-    delete(id: string): void;
-}
-
-/** A rotated box at the piece's base, shaped as a worldgen ZoneDef. @experimental */
-export interface BuildZone {
-    id: string;
-    kind: string;
-    shape: { type: 'rect'; x: number; y: number; z: number; halfX: number; halfZ: number; yaw: number; facing: [number, number, number] };
-    falloff: number;
-    priority: number;
-    excludes: string[];
-}
-
-/** @experimental */
-export function pieceZoneId(piece: Entity): string {
-    return `build:${piece}`;
-}
-
-/** The footprint at the box's base, cleared out to `clearance`. Null when `clearance` is 0. @experimental */
-export function pieceZone(id: string, frame: BuildFrame, piece: BuildPieceData): BuildZone | null {
-    const clearance = Math.max(piece.clearance ?? 0, 0);
-    if (clearance <= 0) return null;
-    const base = composeFrame(frame, { position: { x: piece.centre.x, y: piece.centre.y - piece.size.y / 2, z: piece.centre.z }, rotation: { w: 1, x: 0, y: 0, z: 0 } }).position;
-    const ax = q.rotate(frame.rotation, { x: 1, y: 0, z: 0 });
-    return {
-        id, kind: 'building',
-        shape: { type: 'rect', x: base.x, y: base.y, z: base.z, halfX: piece.size.x / 2, halfZ: piece.size.z / 2, yaw: Math.atan2(ax.z, ax.x), facing: [ax.x, ax.y, ax.z] },
-        falloff: clearance, priority: 10, excludes: ['*'],
-    };
-}
-
-/** `raycastAll` is only needed for footings. @experimental */
-export type BuildQueries = Pick<Physics3DQueries, 'overlapBox'> & Partial<Pick<Physics3DQueries, 'raycastAll'>>;
+/** `raycastAll` finds the ground, and `syncBodies` a piece set down in this same frame. @experimental */
+export type BuildQueries = Pick<Physics3DQueries, 'overlapBox'> & Partial<Pick<Physics3DQueries, 'raycastAll' | 'syncBodies'>>;
 
 /** @experimental */
 export interface BuildFooting {
@@ -419,6 +276,21 @@ export function footingOn(heights: readonly (number | null)[], footing: number):
     const lift = Math.max(...found);
     const drop = lift - Math.min(...found);
     return { lift, drop, fits: found.length === heights.length && drop <= footing };
+}
+
+/** Casts down the piece's up at each footprint sample and takes the first ground hit. */
+export function footingAt(world: World, pose: BuildFrame, piece: BuildPieceData, queries: BuildQueries | null): BuildFooting {
+    const up = q.rotate(pose.rotation, { x: 0, y: 1, z: 0 });
+    const reach = piece.footing + piece.size.y;
+    const heights = footprintSamples(piece).map((local) => {
+        if (!queries?.raycastAll) return 0;
+        const at = composeFrame(pose, { position: local, rotation: q.create() }).position;
+        const from = { x: at.x + up.x * reach, y: at.y + up.y * reach, z: at.z + up.z * reach };
+        const hit = queries.raycastAll(from, { x: -up.x * reach * 2, y: -up.y * reach * 2, z: -up.z * reach * 2 })
+            .find((h) => isGround(world, h.entity));
+        return hit ? reach - hit.fraction * reach * 2 : null;
+    });
+    return footingOn(heights, piece.footing);
 }
 
 /** Corners, edge midpoints and centre of the footprint, in the piece's frame. */
@@ -455,7 +327,7 @@ export interface BuilderOptions {
     blockedTint?: { r: number; g: number; b: number; a: number };
     /** Radians per turn for a piece stood on the ground. */
     turnStep?: number;
-    /** `WorldGens.zones()`: placed pieces reserve their footprint there. Absent leaves the world untouched. */
+    /** `WorldGens.zones()`: the base keeps its ground clear there, as {@link keepPieceZones} does. Absent leaves the world untouched. */
     zones?: () => BuildZones | null;
 }
 
@@ -468,6 +340,7 @@ const PLACED_PARTS = /(Collider3D|RigidBody3D|CharacterController3D|Joint3D|Hitb
  */
 export class Builder {
     private request_ = 0;
+    private key_ = '';
     private prepared_: PreparedSpawnable | null = null;
     private ghost_: Entity = 0 as Entity;
     private piece_: BuildPieceData | null = null;
@@ -477,7 +350,6 @@ export class Builder {
     private readonly clearTint_: { r: number; g: number; b: number; a: number };
     private readonly blockedTint_: { r: number; g: number; b: number; a: number };
     private readonly turnStep_: number;
-    private readonly zones_: (() => BuildZones | null) | null;
     private readonly canPlace_: BuilderOptions['canPlace'];
 
     constructor(private readonly world_: World, private readonly prefabs_: PrefabServer,
@@ -486,7 +358,7 @@ export class Builder {
         this.clearTint_ = options.clearTint ?? { r: 0.45, g: 1, b: 0.6, a: 0.45 };
         this.blockedTint_ = options.blockedTint ?? { r: 1, g: 0.3, b: 0.25, a: 0.45 };
         this.turnStep_ = options.turnStep ?? Math.PI / 12;
-        this.zones_ = options.zones ?? null;
+        if (options.zones) keepPieceZones(world_, options.zones);
         this.canPlace_ = options.canPlace;
     }
 
@@ -506,6 +378,7 @@ export class Builder {
             return;
         }
         this.prepared_ = prepared;
+        this.key_ = prefab;
         const { root, entities } = prepared.spawn({ scene: false });
         const world = this.world_;
         if (!world.has(root, BuildPiece)) {
@@ -542,14 +415,14 @@ export class Builder {
         const ignore = new Set<Entity>();
         if (options.ground) ignore.add(options.ground);
         const queries = this.queries_();
+        queries?.syncBodies?.();
         const blockersAt = (pose: BuildFrame) => (queries ? pieceBlockers(world, queries, pose, piece, ignore) : []);
-        const snap = snapPiece(this.sockets_, piece.centre, builtSockets(world), point, reach, this.turn_, (c) => blockersAt(c.pose).length === 0)
+        const snap = snapPiece(this.sockets_, piece.centre, socketsNear(world, point, reach), point, reach, this.turn_, (c) => blockersAt(c.pose).length === 0)
             ?? (piece.grounded ? { pose: groundPose(point, up, this.turn_ * this.turnStep_), target: null, socket: -1 } : null);
         if (!snap) return this.clearAim_();
-        const footing = !snap.target && piece.footing > 0 ? this.footing_(snap.pose, piece, queries) : null;
+        const footing = !snap.target && piece.footing > 0 ? footingAt(world, snap.pose, piece, queries) : null;
         if (footing) {
-            const lift = q.rotate(snap.pose.rotation, { x: 0, y: footing.lift, z: 0 });
-            snap.pose.position = { x: snap.pose.position.x + lift.x, y: snap.pose.position.y + lift.y, z: snap.pose.position.z + lift.z };
+            snap.pose = raised(snap.pose, footing.lift);
         }
         const blockers = blockersAt(snap.pose);
         const clear = blockers.length === 0 && (footing?.fits ?? true) && (this.canPlace_?.() ?? true);
@@ -562,21 +435,6 @@ export class Builder {
         return aim;
     }
 
-    /** Casts down the piece's up at each footprint sample and takes the first ground hit. */
-    private footing_(pose: BuildFrame, piece: BuildPieceData, queries: BuildQueries | null): BuildFooting {
-        const up = q.rotate(pose.rotation, { x: 0, y: 1, z: 0 });
-        const reach = piece.footing + piece.size.y;
-        const heights = footprintSamples(piece).map((local) => {
-            if (!queries?.raycastAll) return 0;
-            const at = composeFrame(pose, { position: local, rotation: q.create() }).position;
-            const from = { x: at.x + up.x * reach, y: at.y + up.y * reach, z: at.z + up.z * reach };
-            const hit = queries.raycastAll(from, { x: -up.x * reach * 2, y: -up.y * reach * 2, z: -up.z * reach * 2 })
-                .find((h) => isGround(this.world_, h.entity));
-            return hit ? reach - hit.fraction * reach * 2 : null;
-        });
-        return footingOn(heights, piece.footing);
-    }
-
     private clearAim_(): null {
         this.world_.setEntitySelfActive(this.ghost_, false);
         this.last_ = null;
@@ -585,35 +443,42 @@ export class Builder {
 
     /** Spawns the real piece at the last clear aim and joins its sockets. Keeps holding the piece to place again. */
     place(): Entity | null {
-        const aim = this.last_;
-        if (!this.prepared_ || !aim || !aim.clear) return null;
-        if (this.canPlace_ && !this.canPlace_()) {
-            this.last_ = { ...aim, clear: false };
-            this.world_.update(this.ghost_, BuildGhost, (g) => { g.blocked = true; });
-            this.tint_(this.blockedTint_);
-            return null;
-        }
-        const { root } = this.prepared_.spawn();
-        this.world_.update(root, Transform, (t) => { t.position = { ...aim.snap.pose.position }; t.rotation = { ...aim.snap.pose.rotation }; });
-        linkPiece(this.world_, root);
-        this.reserve(root, aim.snap);
+        const aim = this.allowed_();
+        if (!aim) return null;
+        const { root } = this.prepared_!.spawn();
+        setPieceDown(this.world_, root, aim.snap.pose, aim.snap.target?.piece);
         this.clearAim_();
         return root;
     }
 
-    /** Also releases the zone it reserved. */
-    remove(piece: Entity): void {
-        removePiece(this.world_, piece, this.zones_?.() ?? null);
-        // The previous socket or blocker may no longer exist.
-        if (this.last_) this.clearAim_();
+    /**
+     * Asks a server for the aimed piece instead of setting it down here, where the player only sees what the server
+     * keeps. Null when the aim is not clear. Keeps holding the piece.
+     */
+    send(client: Pick<BuildClient, 'place'>): Promise<BuildVerdict> | null {
+        const aim = this.allowed_();
+        if (!aim) return null;
+        const answer = client.place(this.key_, aim.snap.pose, aim.snap.target?.piece);
+        this.clearAim_();
+        return answer;
     }
 
-    private reserve(root: Entity, snap: BuildSnap): void {
-        const zones = this.zones_?.();
-        const piece = this.piece_;
-        if (!zones || !piece) return;
-        const zone = pieceZone(pieceZoneId(root), snap.pose, piece);
-        if (zone) zones.set(zone);
+    /** The last aim if it is clear and the game's rule still holds; tints the preview when it no longer does. */
+    private allowed_(): BuildAim | null {
+        const aim = this.last_;
+        if (!this.prepared_ || !aim || !aim.clear) return null;
+        if (!this.canPlace_ || this.canPlace_()) return aim;
+        this.last_ = { ...aim, clear: false };
+        this.world_.update(this.ghost_, BuildGhost, (g) => { g.blocked = true; });
+        this.tint_(this.blockedTint_);
+        return null;
+    }
+
+    /** Also releases the zone it reserved. */
+    remove(piece: Entity): void {
+        removePiece(this.world_, piece);
+        // The previous socket or blocker may no longer exist.
+        if (this.last_) this.clearAim_();
     }
 
     drop(): void {

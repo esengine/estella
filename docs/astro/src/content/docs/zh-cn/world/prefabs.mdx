@@ -144,7 +144,8 @@ const { root } = bullet.spawn({ parent: gunEntity });   // synchronous
 bullet.release();                                         // a spawn after release throws
 ```
 
-`spawn` 接受 `parent`、`owner` 与 `scene`，不接受覆盖。
+`spawn` 接受 `parent`、`owner` 与 `scene`，不接受覆盖。传入 `onto: entity` 时，预制体构造在一个已有的实体上，该实体成为根节点并保留自己的名字：
+比如网络复制来的实体，或者存档恢复出来的实体。
 
 ## `instantiate` 参考
 

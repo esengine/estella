@@ -1139,6 +1139,12 @@ export class ReplicationServer {
         }
     }
 
+    /** The entity a client means by `netId`, such as one it names in a message; undefined once it is gone. */
+    entityOf(netId: number): Entity | undefined {
+        const entity = this.netIds_.entityOf(netId);
+        return entity !== undefined && this.world_.valid(entity) ? entity : undefined;
+    }
+
     /**
      * Send a game message to one connected client (see `ReplicationClient.onMessage`).
      * Returns whether the connection was there to send to.

@@ -39,7 +39,7 @@ description: 使用 esengine/persist 在重启之间保留服务器状态——P
 | 类 | 行为 |
 |---|---|
 | `PlayerPersistence` | 跟随在场的玩家。每 tick 调用 `track(playerIds)`：它加载新到的玩家，保存并释放已离开的玩家，并自动保存有改动的记录（`autosaveMs`，默认 60 秒）。对同一玩家的写入按顺序执行，因此离开后立即返回的玩家读到的是离开时的数据。写入永远不会覆盖其他进程写下的更新记录；它会失败并通知 `onError`。 |
-| `WorldPersistence` | 保存所有标记了 `Persistent` 的实体，以其 `key` 为键（为空时在首次 flush 时生成）。启动时调用 `restore(world)`；`flush(world)` 可随时调用，只写入有变化的实体并删除已移除的实体。 |
+| `WorldPersistence` | 保存所有标记了 `Persistent` 的实体，以其 `key` 为键（为空时在首次 flush 时生成）。启动时调用 `restore(world)`；`flush(world)` 可随时调用，只写入有变化的实体并删除已移除的实体。选项里的 `build(world, entity, archetype)` 在写回保存的状态之前，先构造带有 archetype 的实体：模型和下级实体不在存档里，由它补上。 |
 
 ```ts
 import { FileStore, PlayerPersistence, WorldPersistence, snapshotEntity, restoreEntity } from 'esengine/persist';

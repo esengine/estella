@@ -68,6 +68,11 @@ world.insert(e, Replicated, { owner: connectionId, archetype: 'pawn' });
 
 原型构建函数先执行，权威端的基线随后覆盖其上，因此离开客户端兴趣范围后又返回的实体以其当前状态到达。客户端若没有该键的构建函数，会拒绝这次 spawn。
 
+预制体准备好之后就能当原型用：先 `const pawn = await prefabs.prepare(path)`，再
+`registerReplicationArchetype('pawn', (world, entity) => { pawn.spawn({ onto: entity, scene: false }); })`。
+
+消息要提到某个实体时，用它 `Replicated` 里的 `netId` 指代；`server.entityOf(netId)` 返回对应的实体。
+
 ## 运行时组件增删
 
 复制组件可在运行时添加和移除：

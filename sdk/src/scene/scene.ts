@@ -646,6 +646,7 @@ function checkLoadable(sceneData: SceneData, external?: ReadonlyMap<number, Enti
 
 /** What a staged spawn made, including its activity gates until publication. */
 export interface StagedSpawn {
+    /** A record already named here on entry is loaded onto that entity, which keeps its name and outlives a failure. */
     entities: Map<number, Entity>;
     /** Entity namespace in which these roots were hidden. */
     lifetime?: symbol;
@@ -762,11 +763,14 @@ function* spawnSceneJob(
     let done = 0;
     let completed = false;
     spawn.lifetime = attempt.lifetime;
+    const given = new Set(entityMap.values());
+    attempt.given = given;
     attempt.entities = entityMap;
     const release = attempt.watch();
     try {
         let entityMs = 0;
         for (const entityData of rows) {
+            if (entityMap.has(entityData.id)) { done++; continue; }
             const entity = world.spawnImmediate(undefined, created => {
                 entityMap.set(entityData.id, created);
                 if (activityOwner) {
@@ -892,6 +896,15 @@ export function loadSceneData(
     const { data } = migrateSceneData(sceneData);
     if (onPhase) onPhase('spawn.migrate', performance.now() - began);
     return spawnAndLoadEntities(world, data, external, onPhase, undefined, attempt);
+}
+
+/** {@link loadSceneData} with the record `id` loaded onto an entity the world already has. */
+export function loadSceneDataOnto(
+    world: World, sceneData: SceneData, id: number, entity: Entity, attempt: SceneLoadAttempt,
+): Map<number, Entity> {
+    const { data } = migrateSceneData(sceneData);
+    return finishSceneJob(spawnAndLoadEntitiesJob(world, data, undefined, undefined, false,
+        { entities: new Map([[id, entity]]), hidden: [] }, undefined, attempt));
 }
 
 /**

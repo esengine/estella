@@ -219,6 +219,7 @@ static prototype: WorldPersistence
 
 ## WorldPersistenceOptions — interface @experimental
 ```
+build: ((world: World, entity: Entity, archetype: string) => void) | undefined
 exclude: readonly string[] | undefined
 include: readonly string[] | undefined
 migrations: Record<number, SaveMigration> | undefined

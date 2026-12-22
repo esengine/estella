@@ -64,6 +64,11 @@ if (input.isKeyPressed('KeyX') && hit && pieceOf(world, hit.entity)) builder.rem
 
 对接范围内什么都没有、零件又是 `grounded` 时，它就立在瞄准的地面上。
 
+已建零件存在一张跟随场景变化的网格里，瞄准的开销只取决于附近有多少零件，和基地大小无关：桌面端 5,000 个零件的基地里约 0.1 毫秒。
+`socketsNear(world, point, reach)` 查询的是同一张网格。
+
+接到某个父实体下的零件，会挂在同一个父实体下，所以在船上建的东西会跟着船走。
+
 ## 放置检查
 
 `pieceBlockers` 向物理世界查询哪些东西和零件的盒子重叠。盒子按零件的朝向转好，再按 `inset` 往里缩。挡住的东西按所属零件报告。地面不算挡住：星球和地形允许零件陷进去，就像地基陷进斜坡。`ignore` 里列出的东西也不算，手里的预览也永远不算。
@@ -72,9 +77,11 @@ if (input.isKeyPressed('KeyX') && hit && pieceOf(world, hit.entity)) builder.rem
 
 ## 零件清理的地面
 
-给 `Builder` 传入生成世界的 zone（选项里的 `zones`）后，它放下的每块零件都会登记自己的占地：在零件盒子底面的位置放一个 `build:<实体>`
+给 `Builder` 传入生成世界的 zone（选项里的 `zones`）后，立着的每块零件都会清出自己的占地：在零件盒子底面的位置放一个种类为 `building` 的
 zone，方向和零件一致。世界在这里摆放的东西（植物、草、石头）会让开，并在 `clearance` 范围内逐渐恢复，所以基地不会立在草丛里或树底下。
-`builder.remove(piece)` 拆掉零件，同时把地面还回去。
+zone 是从零件读出来的，所以随场景、存档或网络到来的零件同样会清出地面，零件没了地面就还回去。
+
+不用 `Builder` 时，`keepPieceZones(world, () => app.getResource(WorldGenRes).zones())` 效果相同。
 
 `pieceZone(id, frame, piece)` 返回这个 zone 本身，给自己管理 zone 的游戏用。
 
@@ -89,6 +96,73 @@ zone，方向和零件一致。世界在这里摆放的东西（植物、草、�
 [`GroundSkirt`](/docs/zh-cn/graphics/terrain/overview/#groundskirt)，它会在墙脚堆一圈土；基座使用
 [Ground Blend](/docs/zh-cn/graphics/terrain/overview/#ground-blend-材质) 材质，泥土就会爬上侧面。`clearance` 取小一些，让草长到墙边：
 大约一丛草的宽度，再小草叶就会从地板里穿出来。手里的预览不显示土，放下之后才铺。
+
+## 有服务器的游戏
+
+有服务器时，玩家提出请求，由服务器决定。服务器按自己的基地重新找一遍接法，向自己的物理世界查询有没有东西挡着，再问游戏自己的规则。所以客户端没法在不允许的地方建造，两个玩家抢同一个位置时，后到的会被拒绝。放下的零件和其他[复制实体](/docs/zh-cn/scripting/networking/replication/)一样同步给所有人。
+
+每台机器都加载零件，并说明每种零件怎么构造：
+
+```typescript
+import { BuildCatalog, BuildClient, BuildServer, keepPieceZones } from 'esengine/gameplay';
+import { Net, registerReplicationArchetype } from 'esengine/replication';
+
+const pieces = await BuildCatalog.load(world, prefabs, ['assets/build/floor.esprefab', 'assets/build/wall.esprefab']);
+for (const key of pieces.keys) registerReplicationArchetype(key, pieces.builder(key));
+keepPieceZones(world, () => app.getResource(WorldGenRes).zones());
+```
+
+服务器，或者当主机的玩家：
+
+```typescript
+const building = new BuildServer(world, app.getResource(Net).startServer(), pieces, {
+    queries: () => physics,
+    canPlace: (player, { key, pose }) => near(player, pose.position) && canPay(player, key),
+    onPlaced: (piece, player, { key }) => pay(player, key),
+});
+```
+
+每个玩家：
+
+```typescript
+const site = new BuildClient(world, app.getResource(Net).client!);
+if (input.isKeyPressed('KeyF')) {
+    const answer = await builder.send(site);
+    if (answer && !answer.ok) say(answer.reason);
+}
+if (input.isKeyPressed('KeyX') && aimed) await site.remove(aimed);
+```
+
+| | |
+|---|---|
+| `builder.send(client)` | 代替 `builder.place()`：请求放下瞄准的零件。瞄准处不能放时返回 `null`。 |
+| `BuildServer.place(player, key, pose)` / `remove(player, piece)` | 不经过消息直接裁定，给服务器这台机器上的玩家用。 |
+| `BuildServer.adopt()` | 把随场景或存档到来的零件的接口接好。 |
+| `canPlace(player, placement)` / `canRemove(player, piece)` | 游戏自己的规则，最后才问。 |
+| `onPlaced` / `onRemoved` | 零件立好之后；零件拆掉之前。 |
+
+拒绝时会说明原因：
+
+| `reason` | |
+|---|---|
+| `no-fit` | 那里没有能对上的接口，零件也不能自己立在那里。 |
+| `blocked` | 有东西挡着，比如另一个玩家在同一帧放下的零件。 |
+| `not-allowed` | `canPlace` 或 `canRemove` 不同意。 |
+| `unknown-piece` | 服务器没有加载这种零件。 |
+| `gone` | 要拆的零件已经不在了。 |
+| `not-ready` | 服务器的物理还在加载。 |
+| `lost` | 十秒内没有回答，或者连接已关闭。 |
+
+接到已建零件上的请求，位置是相对那块零件说的，所以就算底下的船已经开走，零件还是落在瞄准的地方。服务器会把 2 厘米以内的偏差对齐到接口上。
+
+要让基地在重启后还在，在 `onPlaced` 里给零件加上 `Persistent`，并把同样的构造方法交给
+[`WorldPersistence`](/docs/zh-cn/scripting/networking/persistence/)：
+
+```typescript
+const saved = new WorldPersistence({ store, schema: 1, build: (world, entity, key) => pieces.builder(key)(world, entity) });
+await saved.restore(world);
+building.adopt();
+```
 
 ## BuildGhost
 

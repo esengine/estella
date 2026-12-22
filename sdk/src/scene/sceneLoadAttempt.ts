@@ -26,6 +26,8 @@ function releaseSceneAssets(result?: SceneAssetResult): void {
 export class SceneLoadAttempt {
     assets?: SceneAssetResult;
     entities?: Map<number, Entity>;
+    /** Entities that were there before the load: a failed one leaves them. */
+    given?: ReadonlySet<Entity>;
     readonly lifetime: symbol;
     private watching = false;
 
@@ -142,7 +144,7 @@ export class SceneLoadAttempt {
     discardEntities(): void {
         const entities = this.entities;
         this.entities = undefined;
-        if (entities) discardSceneEntities(this.world, entities.values(), this.lifetime);
+        if (entities) discardSceneEntities(this.world, [...entities.values()].filter(e => !this.given?.has(e)), this.lifetime);
     }
 }
 

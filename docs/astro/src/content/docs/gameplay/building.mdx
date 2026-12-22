@@ -1,6 +1,6 @@
 ---
 title: Building from Pieces
-description: Snap-together building — BuildPiece and BuildSocket on a prefab, how a held piece finds where it fits, the clear test, the Builder loop a build mode runs, the ground a piece clears, a foundation's footing on uneven ground, and building round a planet.
+description: Snap-together building — BuildPiece and BuildSocket on a prefab, how a held piece finds where it fits, the clear test, the Builder loop a build mode runs, the ground a piece clears, a foundation's footing on uneven ground, building in a game with a server, and building round a planet.
 ---
 
 A base, a bridge or a vehicle can be built from pieces that snap together. Each piece is a prefab: its root carries a
@@ -70,6 +70,11 @@ Where two ways put it in the same place, the one that keeps it square with the p
 
 When nothing is in reach and the piece is `grounded`, it stands on the ground where it is aimed.
 
+Built pieces are kept in a grid that follows the scene, so an aim costs what stands near it and not what the base
+holds: 0.1 ms in a base of 5,000 pieces on a desktop. `socketsNear(world, point, reach)` asks the same grid.
+
+A piece fitted to one that hangs under a parent goes under the same parent, so what is built on a ship sails with it.
+
 ## The clear test
 
 `pieceBlockers` asks the physics world what overlaps the piece's box, turned as the piece is turned and shrunk by its
@@ -81,10 +86,13 @@ backends.
 
 ## The ground a piece clears
 
-A `Builder` handed the generated world's zones (`zones` in its options) reserves the footprint of each piece it sets down:
-a zone `build:<entity>` at the base of the piece's box, turned with it. What the world places there (plants, grass,
-stones) is kept off, and thins back in over `clearance`, so a base does not stand in a meadow or under a tree.
-`builder.remove(piece)` takes the piece down and gives its ground back.
+A `Builder` handed the generated world's zones (`zones` in its options) keeps the footprint of every piece that stands
+clear: a zone of kind `building` at the base of the piece's box, turned with it. What the world places there (plants,
+grass, stones) is kept off, and thins back in over `clearance`, so a base does not stand in a meadow or under a tree.
+The zones are read from the pieces, so one that came with a scene, from a save or over the network clears its ground
+too, and its ground comes back when it goes.
+
+Without a `Builder`, `keepPieceZones(world, () => app.getResource(WorldGenRes).zones())` does the same.
 
 `pieceZone(id, frame, piece)` is the zone itself, for a game that keeps its own.
 
@@ -106,6 +114,77 @@ A footing pushed into a slope leaves a hard line all round. Give the foundation 
 on a [Ground Blend](/docs/graphics/terrain/overview/#ground-blend-material) material so soil climbs its sides. Keep
 `clearance` small, so grass grows up to it: about as far as a tuft is wide, or blades come up through the floor. A held
 ghost shows no soil; it is laid where the piece is set down.
+
+## With a server
+
+In a game with a server the player asks and the server decides. The server finds the fit again from its own base, asks
+its own physics what is in the way and then the game's rule, so a client cannot build where it may not, and of two
+players after one spot the second is told no. What it sets down reaches everyone as any other
+[replicated entity](/docs/scripting/networking/replication/).
+
+Every machine loads the pieces and says how each is built:
+
+```typescript
+import { BuildCatalog, BuildClient, BuildServer, keepPieceZones } from 'esengine/gameplay';
+import { Net, registerReplicationArchetype } from 'esengine/replication';
+
+const pieces = await BuildCatalog.load(world, prefabs, ['assets/build/floor.esprefab', 'assets/build/wall.esprefab']);
+for (const key of pieces.keys) registerReplicationArchetype(key, pieces.builder(key));
+keepPieceZones(world, () => app.getResource(WorldGenRes).zones());
+```
+
+The server, or the player who hosts:
+
+```typescript
+const building = new BuildServer(world, app.getResource(Net).startServer(), pieces, {
+    queries: () => physics,
+    canPlace: (player, { key, pose }) => near(player, pose.position) && canPay(player, key),
+    onPlaced: (piece, player, { key }) => pay(player, key),
+});
+```
+
+Each player:
+
+```typescript
+const site = new BuildClient(world, app.getResource(Net).client!);
+if (input.isKeyPressed('KeyF')) {
+    const answer = await builder.send(site);
+    if (answer && !answer.ok) say(answer.reason);
+}
+if (input.isKeyPressed('KeyX') && aimed) await site.remove(aimed);
+```
+
+| | |
+|---|---|
+| `builder.send(client)` | In place of `builder.place()`: asks for the aimed piece. `null` when the aim is not clear. |
+| `BuildServer.place(player, key, pose)` / `remove(player, piece)` | Decides without a message, for the player on the server's own machine. |
+| `BuildServer.adopt()` | Joins the sockets of pieces that came with a scene or from a save. |
+| `canPlace(player, placement)` / `canRemove(player, piece)` | The game's rule, asked last. |
+| `onPlaced` / `onRemoved` | After a piece stands, and before one goes. |
+
+A refusal says why:
+
+| `reason` | |
+|---|---|
+| `no-fit` | No socket there meets the piece, and it may not stand by itself. |
+| `blocked` | Something is in the way, such as a piece another player set down in the same frame. |
+| `not-allowed` | `canPlace` or `canRemove` said no. |
+| `unknown-piece` | The server loaded no such piece. |
+| `gone` | The piece to remove is not there any more. |
+| `not-ready` | The server's physics is still loading. |
+| `lost` | No answer came within ten seconds, or the connection is closed. |
+
+A piece fitted to a built one is told from that one, so it lands where it was aimed though the ship under it has moved
+since. The server squares a pose up to the socket it meets, within 2 cm.
+
+To keep a base across restarts, mark each piece `Persistent` in `onPlaced` and give
+[`WorldPersistence`](/docs/scripting/networking/persistence/#players-and-the-world) the same builders:
+
+```typescript
+const saved = new WorldPersistence({ store, schema: 1, build: (world, entity, key) => pieces.builder(key)(world, entity) });
+await saved.restore(world);
+building.adopt();
+```
 
 ## BuildGhost
 

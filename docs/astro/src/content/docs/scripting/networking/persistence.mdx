@@ -46,7 +46,7 @@ save for one entity — built-in and script components alike — as JSON. `Repli
 | Class | Behaviour |
 |---|---|
 | `PlayerPersistence` | Follows the present players. `track(playerIds)` is called every tick: it loads newcomers, saves and releases players who left, and autosaves changed records (`autosaveMs`, default 60 s). Writes to one player run in order, so a player who leaves and returns immediately reads what they left with. A write never overwrites a newer record written by another process; it fails and `onError` is notified. |
-| `WorldPersistence` | Keeps every entity marked `Persistent`, under its `key` (generated on first flush if empty). `restore(world)` at startup; `flush(world)` at any time writes only changed entities and deletes removed ones. |
+| `WorldPersistence` | Keeps every entity marked `Persistent`, under its `key` (generated on first flush if empty). `restore(world)` at startup; `flush(world)` at any time writes only changed entities and deletes removed ones. `build(world, entity, archetype)` in its options makes a restored entity that names an archetype, before its saved state is put on it: the model and the entities below, which are not saved. |
 
 ```ts
 import { FileStore, PlayerPersistence, WorldPersistence, snapshotEntity, restoreEntity } from 'esengine/persist';

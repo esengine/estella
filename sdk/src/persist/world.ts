@@ -35,6 +35,11 @@ export interface WorldPersistenceOptions extends EntitySnapshotOptions {
     migrations?: Record<number, SaveMigration>;
     /** Key prefix in the store. Default `entity:`. */
     prefix?: string;
+    /**
+     * Makes what a snapshot does not carry, the model and the entities below, for a restored entity that names a
+     * `Replicated.archetype`. Its saved state is put on it afterwards.
+     */
+    build?: (world: World, entity: Entity, archetype: string) => void;
 }
 
 export interface WorldFlushResult {
@@ -51,6 +56,7 @@ function makeKey(): string {
 export class WorldPersistence {
     private readonly book_: RecordBook<EntitySnapshot>;
     private readonly snapshot_: EntitySnapshotOptions;
+    private readonly build_: WorldPersistenceOptions['build'];
     /** key -> the JSON last written (or restored) and the store version it is at. */
     private readonly written_ = new Map<string, { json: string; version: number }>();
     private operation_: Promise<unknown> | null = null;
@@ -62,6 +68,7 @@ export class WorldPersistence {
             prefix: options.prefix ?? 'entity:',
         });
         this.snapshot_ = { include: options.include, exclude: options.exclude };
+        this.build_ = options.build;
     }
 
     /**
@@ -95,7 +102,7 @@ export class WorldPersistence {
             const target = byKey.get(key);
             const into = target !== undefined && !world.isDestructionPending(target)
                 && world.tryGet(target, Persistent)?.key === key ? target : undefined;
-            const e = restoreEntity(world, loaded.data, into);
+            const e = restoreEntity(world, loaded.data, into ?? this.built_(world, loaded.data));
             if (into === undefined) {
                 assertCurrent();
                 world.insert(e, Persistent, { key });
@@ -104,6 +111,14 @@ export class WorldPersistence {
             this.written_.set(key, { json, version: loaded.version });
         }
         return rows.length;
+    }
+
+    private built_(world: World, snapshot: EntitySnapshot): Entity | undefined {
+        const archetype = snapshot.components.find((c) => c.type === 'Replicated')?.data.archetype;
+        if (!this.build_ || typeof archetype !== 'string' || !archetype) return undefined;
+        const entity = world.spawn(snapshot.name || undefined);
+        this.build_(world, entity, archetype);
+        return entity;
     }
 
     /**

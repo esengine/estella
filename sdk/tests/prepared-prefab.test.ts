@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { World } from '../src/ecs/world';
-import { Transform, Parent } from '../src/ecs/component';
+import { Name, Transform, Parent } from '../src/ecs/component';
 import { preparePrefab, spawnPrepared } from '../src/prefab/preparedPrefab';
 import { instantiatePrefab, type PrefabData } from '../src/prefab';
 import type { Assets } from '../src/asset/Assets';
@@ -117,6 +117,25 @@ describe.skipIf(!HAS_WASM)('prepared prefabs use the same dependency graph as as
             expect(retry.entities.size).toBe(2);
             w.despawn(retry.root);
         } finally { prepared.release(); }
+    });
+
+    it('builds on an entity that is there, and leaves it there if that fails', async () => {
+        const source = leaf('root'); source.entities[0].children = ['child'];
+        source.entities.push({ ...leaf('child').entities[0], prefabEntityId: 'child', parent: 'root' });
+        const { assets } = assetsFor({ root: source });
+        const prepared = await preparePrefab(assets, 'root'), w = world();
+        try {
+            const ghost = w.spawn('ghost'), gone = w.spawn(); w.despawn(gone);
+            expect(() => spawnPrepared(w, prepared, { onto: ghost, parent: gone })).toThrow(/parent/);
+            expect(w.getAllEntities()).toEqual([ghost]);
+            const { root, entities } = spawnPrepared(w, prepared, { onto: ghost });
+            expect(root).toBe(ghost);
+            expect(w.get(ghost, Name).value).toBe('ghost');
+            expect(w.get(ghost, Transform).position).toEqual({ x: 2, y: 3, z: 0 });
+            const child = [...entities.values()].find(e => e !== ghost)!;
+            expect(w.get(child, Parent).entity).toBe(ghost);
+            expect(w.getAllEntities()).toHaveLength(2);
+        } finally { for (const e of w.getAllEntities()) if (w.valid(e)) w.despawn(e); prepared.release(); }
     });
 
     it('supports live parents, position overrides and an explicit unparented spawn', async () => {

@@ -46,6 +46,8 @@ import {
     TPC_SPEED, TPC_GROUNDED, TPC_DODGE, TPC_ATTACK, TPC_JUMP, TPC_SPRINT, type MoveBasis,
 } from './ThirdPersonController';
 import { modelFront } from './modelFront';
+import { syncBuildIndex } from './buildIndex';
+import { syncPieceZones } from './pieceZones';
 import {
     ThirdPersonCamera, type ThirdPersonCameraData,
     orbitOffset, cameraGroundBasis, dampFactor, clampPitch, thirdPersonFraming, blendFraming, type ThirdPersonFraming,
@@ -759,6 +761,12 @@ export class GameplayPlugin implements Plugin {
             },
             { name: 'CombatClockSystem' },
         ), { runIf: playModeOnly });
+
+        app.addSystemToSchedule(Schedule.Last, defineSystem(
+            [],
+            () => { syncBuildIndex(world); syncPieceZones(world); },
+            { name: 'BuildIndexSystem' },
+        ));
 
         // Dash stamina: refuse on an empty bar before the step, pay after it.
         app.addSystemToSchedule(Schedule.FixedPreUpdate, defineSystem(

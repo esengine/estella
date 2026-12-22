@@ -45,8 +45,12 @@ interface PrefabSpawnLocation {
 export interface PreparedSpawnable {
     /** Lets go of what the preparation loaded; a spawn after this throws. */
     release(): void;
-    /** Spawns under `parent`, in the current scene of `owner` or the active scene if omitted. `scene: false` opts out. */
-    spawn(options?: PrefabSpawnLocation): { root: Entity; entities: Map<number, Entity> };
+    /**
+     * Spawns under `parent`, in the current scene of `owner` or the active scene if omitted. `scene: false` opts out.
+     * With `onto` the prefab is built on that entity, which becomes its root: a replicated ghost, or an entity a save
+     * brought back.
+     */
+    spawn(options?: PrefabSpawnLocation & { onto?: Entity }): { root: Entity; entities: Map<number, Entity> };
 }
 
 /**
@@ -121,10 +125,10 @@ export class PrefabServer {
     }
 
     /** @internal Spawn a recipe borrowed from an asset publication while its owner holds it. */
-    spawnPrepared(prepared: PreparedPrefab, options?: PrefabSpawnLocation) {
+    spawnPrepared(prepared: PreparedPrefab, options?: PrefabSpawnLocation & { onto?: Entity }) {
         const owner = options?.scene === false ? undefined : options?.owner;
         return spawnPrepared(this.world_, prepared, {
-            parent: options?.parent, attempt: this.spawnAttempt_(prepared.ref, owner),
+            parent: options?.parent, onto: options?.onto, attempt: this.spawnAttempt_(prepared.ref, owner),
             scene: options?.scene === false ? null : sceneForSpawn(this.world_, this.getScenes_(), owner),
         });
     }

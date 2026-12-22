@@ -129,16 +129,29 @@ function makeWorld() {
         if (!m) { m = new Map(); store.set(c, m); }
         return m;
     };
+    // Every edit is one row; a cursor holds how far it has read.
+    const rows: Array<{ component: unknown; entity: number }> = [];
+    const cursors: Array<{ component: unknown; at: number }> = [];
+    const wrote = (component: unknown, entity: number) => { rows.push({ component, entity }); };
     const world = {
-        insert(e: number, c: unknown, d: unknown) { alive.add(e); mapOf(c).set(e, d); },
+        entityLifetime: Symbol(),
+        isDestructionPending: () => false,
+        mutationSequence: () => rows.length,
+        registerMutationCursor(component: unknown) { return cursors.push({ component, at: rows.length }) - 1; },
+        disposeMutationCursor() {},
+        advanceMutationCursor(_c: unknown, _kind: string, reader: number, through: number) { cursors[reader]!.at = through; },
+        mutationsForCursor(component: unknown, _kind: string, reader: number) {
+            return rows.slice(cursors[reader]!.at).filter((r) => r.component === component).map((r) => r.entity);
+        },
+        insert(e: number, c: unknown, d: unknown) { alive.add(e); mapOf(c).set(e, d); wrote(c, e); },
         get(e: number, c: unknown) { return mapOf(c).get(e); },
         has(e: number, c: unknown) { return mapOf(c).has(e); },
         valid(e: number) { return alive.has(e); },
-        update(e: number, c: unknown, edit: (d: any) => void) { edit(mapOf(c).get(e)); },
+        update(e: number, c: unknown, edit: (d: any) => void) { edit(mapOf(c).get(e)); wrote(c, e); },
         despawn(e: number) {
             for (const child of mapOf(Children).get(e)?.entities ?? []) world.despawn(child);
             alive.delete(e);
-            for (const m of store.values()) m.delete(e);
+            for (const [c, m] of store) if (m.delete(e)) wrote(c, e);
         },
         getEntitiesWithComponents(comps: unknown[]) {
             const [first, ...rest] = comps;

@@ -13,7 +13,7 @@ import type { SceneContext } from '../scene/sceneManager';
 import { SceneLoadAttempt } from '../scene/sceneLoadAttempt';
 import type { Entity } from '../types';
 import type { Assets } from '../asset/Assets';
-import { loadSceneData, SCENE_FORMAT_VERSION, type SceneData } from '../scene/scene';
+import { loadSceneData, loadSceneDataOnto, SCENE_FORMAT_VERSION, type SceneData } from '../scene/scene';
 import { Transform } from '../ecs/component';
 import { prepareSpawnOwnership, type PreparedSpawnOwnership } from './preparedAssetOwnership';
 import { flattenPrefab, migratePrefabData, preloadNestedPrefabs, type FlattenContext, type PrefabData, type PrefabOverride } from './index';
@@ -96,6 +96,8 @@ export interface SpawnPreparedOptions {
     scene?: Pick<SceneContext, 'adopt'> | null;
     /** A rejected parent attachment rolls back the spawned hierarchy. */
     parent?: Entity;
+    /** Becomes the root instead of a new entity. It keeps its name and what the prefab's root does not carry. */
+    onto?: Entity;
     /** Where the root lands. Absent leaves the prefab's own transform. */
     position?: { x: number; y: number; z?: number };
 }
@@ -110,7 +112,8 @@ export function spawnPrepared(
     attempt.assertCurrent();
     const ownership = prepared.retainSpawnAssets?.();
     try {
-        const entities = loadSceneData(world, prepared.scene);
+        const entities = options?.onto === undefined ? loadSceneData(world, prepared.scene)
+            : loadSceneDataOnto(world, prepared.scene, prepared.rootId, options.onto, attempt);
         attempt.entities = entities;
         attempt.assertCurrent();
         ownership?.attach(world, entities);

@@ -75,6 +75,11 @@ world.insert(e, Replicated, { owner: connectionId, archetype: 'pawn' });
 The archetype builder runs first and the authority's baseline is applied on top, so an entity that leaves a client's
 interest and returns arrives in its current state. A client without a builder for the key refuses the spawn.
 
+A prefab is an archetype once it is prepared: `const pawn = await prefabs.prepare(path)`, then
+`registerReplicationArchetype('pawn', (world, entity) => { pawn.spawn({ onto: entity, scene: false }); })`.
+
+A message that is about an entity names it by the `netId` of its `Replicated`; `server.entityOf(netId)` is the entity.
+
 ## Runtime component changes
 
 Replicated components can be added and removed at runtime:

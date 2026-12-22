@@ -183,7 +183,9 @@ const { root } = bullet.spawn({ parent: gunEntity });   // synchronous
 bullet.release();                                         // a spawn after release throws
 ```
 
-`spawn` accepts `parent`, `owner` and `scene`; it takes no overrides.
+`spawn` accepts `parent`, `owner` and `scene`; it takes no overrides. With `onto: entity` the prefab is built on an
+entity that exists already, which becomes its root and keeps its name: a replicated ghost, or an entity a save brought
+back.
 
 ## `instantiate` reference
 

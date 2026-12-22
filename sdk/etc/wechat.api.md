@@ -9608,7 +9608,7 @@ worldPersistent: boolean | undefined
 
 ## PrefabServer — class @beta
 ```
-@internal spawnPrepared: (prepared: PreparedPrefab, options?: PrefabSpawnLocation) => { root: Entity; entities: Map<number, Entity>; }
+@internal spawnPrepared: (prepared: PreparedPrefab, options?: PrefabSpawnLocation & { onto?: Entity; }) => { root: Entity; entities: Map<number, Entity>; }
 instantiate: (pathOrAddress: string, options?: PrefabSpawnLocation & { baseUrl?: string; overrides?: SpawnOverride[]; }) => Promise<InstantiatePrefabResult>
 prepare: (pathOrAddress: string) => Promise<PreparedSpawnable>
 static new (world: World, getAssets: () => AssetsClass, getScenes?: () => SceneManagerState | null): PrefabServer
@@ -9645,7 +9645,7 @@ static prototype: PrefabsPlugin
 ## PreparedSpawnable — interface @beta
 ```
 release: () => void
-spawn: (options?: PrefabSpawnLocation) => { root: Entity; entities: Map<number, Entity>; }
+spawn: (options?: PrefabSpawnLocation & { onto?: Entity; }) => { root: Entity; entities: Map<number, Entity>; }
 ```
 
 ## PreparedTimelineSpawn — interface @experimental
@@ -16622,6 +16622,7 @@ Generator<number, T, void>
 @internal onAssetFieldsChanged: (observer: (entity: Entity, component: AnyComponentDef) => void) => () => void
 @internal onComponentRemoval: (component: AnyComponentDef, callback: (entity: Entity) => void) => () => void
 @internal onCoreDisconnect: (dispose: () => void) => () => void
+@internal openCompositionReader: () => CompositionReader
 @internal openSpeculation: (log: { record(world: World, entity: Entity, component: AnyComponentDef): void; }) => void
 @internal poolForCompiledCode: (names: Iterable<string>) => void
 @internal queries_: QueryCache

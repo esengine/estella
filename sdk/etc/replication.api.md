@@ -503,6 +503,7 @@ connectionCount: number
 connectionIdOf: (playerId: string) => number | undefined
 detachConnection: (linkId: number) => void
 dispose: () => void
+entityOf: (netId: number) => Entity | undefined
 inputOf: (connectionId: number) => ReplInputMsg | null
 instanceId: string
 isAway: (connectionId: number) => boolean

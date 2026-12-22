@@ -20,12 +20,14 @@ Everything networked is imported from `esengine/replication` (and `esengine/pers
   connection's input with it, the client predicts with it (`net.client.enablePrediction({ apply, smoothing })`). Keep
   it free of the keyboard and the clock; it gets the actions and `dt`.
 - How a replicated entity is built on a client (mesh, material) is `registerReplicationArchetype(key, build)`, so the
-  server sends a key and not a scene.
+  server sends a key and not a scene. A prefab: `prefabs.prepare(path)`, then `prepared.spawn({ onto: entity, scene: false })`.
 - The server: `app.getResource(Net).startServer(options)`, then `server.attachConnection(transport)` for each socket
   and `server.detachConnection(id)` when it closes. The template's `server/main.ts` does this over `ws`. A browser client
   connects with `Net.connect(new GameSocket({ url }), options)`.
 - Game messages that are not state (a chat line, "open the shop") are `server.message(id, type, data)` /
   `server.onMessage(type, handler)` and `client.message` / `client.onMessage`.
+- Players building from snap-together pieces: `BuildCatalog`, `BuildServer` and `BuildClient` in `esengine/gameplay`. The
+  server checks the fit, what is in the way and the game's rule; the client only asks (`builder.send(client)`).
 
 ## Who a player is
 
