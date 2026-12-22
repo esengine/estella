@@ -212,6 +212,10 @@ struct MockGfxDevice : GfxDevice {
     void drawArrays(u32, u32) override {}
     bool multiDrawSupported = false;
     bool supportsMultiDraw() const override { return multiDrawSupported; }
+    bool supportsIndirectDraw() const override { return computeSupported; }
+    /// The offset into its arguments of every indirect draw, in order.
+    std::vector<u32> indirectDraws;
+    void drawElementsInstancedIndirect(GfxDataType, BufferHandle, u32 offsetBytes) override { indirectDraws.push_back(offsetBytes); }
     void drawElementsInstanced(u32 indexCount, GfxDataType, u32, u32 instanceCount) override {
         ++drawElementsInstancedCalls;
         if (observeDrawElementsInstanced) observeDrawElementsInstanced(lastPipelineDesc);

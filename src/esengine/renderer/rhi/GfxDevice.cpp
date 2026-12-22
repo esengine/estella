@@ -68,6 +68,7 @@ bool GfxDevice::markDeviceLost(GfxDeviceLostReason reason, std::string message, 
         return false;
     }
     compute_job_open_ = false;
+    compute_batch_open_ = false;
     pending_compute_fence_ = kNoAsyncComputeFence;
     device_status_ = GfxDeviceStatus::Lost;
     device_info_.reason = reason;
@@ -819,6 +820,19 @@ void GfxDevice::manualComputeBarrier() {
     graphicsWaitOnAsyncComputeJob(pending_compute_fence_);
 }
 
+void GfxDevice::beginComputeBatch() {
+    if (compute_batch_open_ || !supportsCompute() || !isDeviceUsable()) return;
+    manualComputeBarrier();
+    compute_batch_open_ = true;
+    backendBeginComputeBatch();
+}
+
+void GfxDevice::endComputeBatch() {
+    if (!compute_batch_open_) return;
+    compute_batch_open_ = false;
+    backendEndComputeBatch();
+}
+
 bool GfxDevice::dispatchCompute(ComputeHandle program, const GfxComputeBinding* bindings, u32 bindingCount,
                                 u32 groupsX, u32 groupsY, u32 groupsZ) {
     if (!supportsCompute() || !isDeviceUsable()) return false;
@@ -828,7 +842,7 @@ bool GfxDevice::dispatchCompute(ComputeHandle program, const GfxComputeBinding* 
     if (groupsX == 0 || groupsY == 0 || groupsZ == 0) return false;
     if (bindingCount > 0 && !bindings) return false;
     manualComputeBarrier();
-    if (compute_job_open_ && async_compute_enabled_ && supportsAsyncCompute() &&
+    if (compute_job_open_ && !compute_batch_open_ && async_compute_enabled_ && supportsAsyncCompute() &&
         next_compute_fence_ < INT32_MAX &&
         backendDispatchAsyncCompute(compute_priority_, id, bindings, bindingCount, groupsX, groupsY, groupsZ)) {
         pending_compute_fence_ = ++next_compute_fence_;

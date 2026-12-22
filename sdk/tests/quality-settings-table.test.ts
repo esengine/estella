@@ -144,8 +144,8 @@ describe('where an effect is listed among a level\'s settings', () => {
 });
 
 describe('the values the engine reads by name', () => {
-    const ENGINE_CAPS: Record<string, number> = { loopLights: 16, tiledLights: 96, shadowTiles: 16, cutoutMipSharpen: 2 };
-    const ENGINE_HIGH: Record<string, number> = { ...ENGINE_CAPS, cutoutMipSharpen: 1 };
+    const ENGINE_CAPS: Record<string, number> = { loopLights: 16, tiledLights: 96, shadowTiles: 16, cutoutMipSharpen: 2, gpuPlacementInstances: 1048576 };
+    const ENGINE_HIGH: Record<string, number> = { ...ENGINE_CAPS, cutoutMipSharpen: 1, gpuPlacementInstances: 4096 };
 
     it('have unique names and keep numeric budgets within the engine limits', () => {
         const named = settings.filter((s) => s.type !== 'enum' && s.engine !== undefined);
@@ -161,7 +161,7 @@ describe('the values the engine reads by name', () => {
     });
 
     it('are the level\'s values, and the high ones with no level at all', () => {
-        expect(Object.fromEntries(qualityEngineValues(defaultQualityProfile('low')))).toEqual({ loopLights: 8, tiledLights: 32, shadowTiles: 8, textureStreaming: 1, cutoutMipSharpen: 1, depthOcclusion: 1, sharpUpscale: 0, simpleBakedSurfaces: 1, packedSceneColor: 1 });
+        expect(Object.fromEntries(qualityEngineValues(defaultQualityProfile('low')))).toEqual({ loopLights: 8, tiledLights: 32, shadowTiles: 8, textureStreaming: 1, cutoutMipSharpen: 1, depthOcclusion: 1, sharpUpscale: 0, simpleBakedSurfaces: 1, packedSceneColor: 1, gpuPlacementInstances: 4096 });
         expect(Object.fromEntries(qualityEngineValues(null))).toEqual({ ...ENGINE_HIGH, textureStreaming: 0, depthOcclusion: 1, sharpUpscale: 1, simpleBakedSurfaces: 0, packedSceneColor: 0 });
     });
 

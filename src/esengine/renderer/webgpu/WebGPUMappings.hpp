@@ -215,6 +215,11 @@ inline WGPUAddressMode toWGPUAddressMode(TextureWrap wrap) {
 // Buffers
 // =============================================================================
 
+/// Whether a kernel can bind it as storage, and the CPU copy it back.
+inline bool isStorageUsage(GfxBufferUsage usage) {
+    return usage == GfxBufferUsage::Storage || usage == GfxBufferUsage::Indirect;
+}
+
 inline WGPUBufferUsage toWGPUBufferUsage(GfxBufferUsage usage) {
     switch (usage) {
     case GfxBufferUsage::Vertex:  return WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
@@ -223,6 +228,7 @@ inline WGPUBufferUsage toWGPUBufferUsage(GfxBufferUsage usage) {
     // Copy both ways: a compute buffer is filled from the CPU and read back to it. Vertex too: what a
     // kernel wrote can be drawn as it lies (GPU particles), in a later pass.
     case GfxBufferUsage::Storage: return WGPUBufferUsage_Storage | WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc;
+    case GfxBufferUsage::Indirect: return WGPUBufferUsage_Indirect | WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc;
     default:                      return WGPUBufferUsage_CopyDst;
     }
 }

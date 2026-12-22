@@ -67,6 +67,9 @@ enum class GfxBufferUsage : u8 {
     Uniform,
     /// Read and written by compute shaders (`var<storage, read_write>`), and readable back. Needs a device that supportsCompute().
     Storage,
+    /// A storage buffer a draw's arguments are read from (GfxDevice::drawElementsInstancedIndirect). Needs a device that
+    /// supportsIndirectDraw().
+    Indirect,
 };
 
 // =============================================================================
@@ -108,6 +111,9 @@ static constexpr u32 MESH_INSTANCE_TEXEL_LIGHTMAP = 7;
 /// Bytes one record occupies. RGBA32F: a world-space translation is what this
 /// carries, and half precision loses whole units of it a thousand away.
 static constexpr u32 MESH_INSTANCE_STRIDE = MESH_INSTANCE_TEXELS * 16;
+
+/// What one indirect indexed draw reads its arguments from (GfxDevice::drawElementsInstancedIndirect): five words.
+static constexpr u32 GPU_DRAW_ARGUMENT_BYTES = 20;
 static constexpr u32 PARTICLE_INSTANCE_STRIDE = 64;
 /// Texels per row of the instance texture. A multiple of the record, so no
 /// record straddles a row; 2048 is the smallest MAX_TEXTURE_SIZE WebGL2 grants.

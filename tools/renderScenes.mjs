@@ -175,8 +175,13 @@ export const SCENES = [
     { id: 'placements-lod2-bounds', entity: 7, projection: 0, records: [1, 0, 0, 350, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1], x: 0.9, y: 0.5, coarse: 0, lod2: 1 },
     { id: 'placements-rotated-bounds', entity: 6, projection: 1, records: [0, -1, 0, 0, 1, 0, 0, 350, 0, 0, 1, 0, 1, 1, 1, 1], x: 0.5, y: 0.1, coarse: 0 },
     { id: 'placements-tight-bounds', entity: 6, projection: 1, records: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 350, 0, 0, 1, 0, 1, 1, 1, 1], x: 0.5, y: 0.5, coarse: 0, outside: 1 },
-  ].map(test => ({
-    id: test.id, tier: 'pr', webgpu: true,
+  ].flatMap(test => [false, true].map(gpu => ({
+    // The same sets chosen by the compute pass, which takes any number of them here; WebGL2 has none and draws them as before.
+    id: gpu ? `${test.id}-gpu` : test.id, tier: 'pr',
+    webgpu: gpu ? {
+      ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: 'high', profiles: { high: { gpuPlacementInstances: 1 } } }),
+      ESTELLA_VERIFY_COUNTERS: JSON.stringify({ 'render.placements.gpuSets': 1, 'render.placements.gpuSeen': test.records.length / 16, 'render.placements.gpuDrawn': 1 }),
+    } : true,
     env: {
       ESTELLA_VERIFY_SCENE: '/scenes/placement-bounds.esscene',
       ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '3',
@@ -189,7 +194,7 @@ export const SCENES = [
       ESTELLA_VERIFY_EXPECT: JSON.stringify([{ x: test.x, y: test.y, rgb: [0, 255, 0], tol: 2 }]),
       ESTELLA_VERIFY_COUNTERS: JSON.stringify({ 'render.placements.seen': test.records.length / 16, 'render.placements.outside': test.outside ?? 0, 'render.placements.coarse': test.coarse, 'render.placements.lod2': test.lod2 ?? 0 }),
     },
-  })),
+  }))),
   {
     id: 'render-clock', tier: 'pr',
     // WebGPU captures the next frame; GL reads the already completed frame.

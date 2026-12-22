@@ -192,6 +192,17 @@ private:
             glm::vec3 placementMin{0.0f};
             glm::vec3 placementMax{0.0f};
             f32 placementGrow = 0.0f;
+            /// How far from its own origin any instance reaches.
+            f32 placementReach = 0.0f;
+            /// The nearest instance to an eye, kept while the eye has moved too little to change it by much (nearestPlacement).
+            struct Nearest {
+                u64 recordVersion = 0;
+                glm::vec3 eye{0.0f};
+                f32 gap = 0.0f;
+            };
+            Nearest nearest;
+            /// Names these placements for as long as they stand, whatever becomes of their records (PlacementCullSet::key).
+            u64 key = 0;
             std::vector<PlacedInstance> instances;
             std::vector<u8> records;
             u64 recordVersion = 0;

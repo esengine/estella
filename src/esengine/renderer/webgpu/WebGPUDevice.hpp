@@ -141,6 +141,8 @@ public:
 
     void drawElements(u32 indexCount, GfxDataType indexType, u32 indexByteOffset) override;
     void drawArrays(u32 firstVertex, u32 vertexCount) override;
+    bool supportsIndirectDraw() const override { return device_ != nullptr; }
+    void drawElementsInstancedIndirect(GfxDataType indexType, BufferHandle arguments, u32 offsetBytes) override;
     void drawElementsInstanced(u32 indexCount, GfxDataType indexType, u32 indexByteOffset,
                                u32 instanceCount) override;
 
@@ -187,6 +189,8 @@ protected:
 
     bool backendCreateCompute(u32 id, const GfxComputeSource& source, std::string* outLog) override;
     void backendDeleteCompute(u32 id) override;
+    void backendBeginComputeBatch() override;
+    void backendEndComputeBatch() override;
     bool backendDispatchCompute(u32 id, const GfxComputeBinding* bindings, u32 bindingCount,
                                 u32 groupsX, u32 groupsY, u32 groupsZ) override;
 
@@ -449,6 +453,8 @@ private:
     void ensureDummies();
     /** @brief Rebuild bind groups against the explicit layouts, binding resources or dummies. */
     void flushBindGroup();
+    /** @brief Binds what an indexed draw reads (indices, groups) and counts it; false where nothing can be drawn. */
+    bool prepareIndexedDraw(GfxDataType indexType);
     /** @brief Returns the cached sampler for packed filter/wrap params. */
     WGPUSampler samplerFor(u8 key);
     /** @brief Builds (once) an internal clear pipeline: fullscreen triangle at
@@ -769,6 +775,18 @@ private:
     u32 pass_time_slot_ = kNoPassSlot;                ///< Pool slot of the open render pass, if it is timed.
     /// Claims a pool slot for the armed tag and clears the arm; kNoPassSlot when nothing is armed or the pool is full.
     u32 takePassTimeSlot();
+
+    /// The compute pass dispatches are recorded in: each has its own, or, in a batch, they share the one the first opens.
+    struct ComputePass {
+        WGPUCommandEncoder encoder = nullptr;
+        WGPUComputePassEncoder pass = nullptr;
+        u32 timeSlot = kNoPassSlot;  ///< Its slot in the pool, if it is timed.
+        bool inSpan = false;
+        bool batch = false;
+    };
+    ComputePass compute_;
+    void openComputePass();
+    void submitComputePass();
     void resolvePassTime(WGPUCommandEncoder encoder, u32 slot);
     void mapPassTime(u32 slot);
     void onPassTimeMapped(WGPUMapAsyncStatus status, u32 slot);

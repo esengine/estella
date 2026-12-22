@@ -120,6 +120,9 @@ struct BatchDrawKey {
     // Instance records a compute kernel already wrote to the GPU (ParticleInstance layout): drawn from there instead
     // of from the stream, so the draw's vertexByteOffset means nothing.
     BufferHandle instanceBuffer = BufferHandle::Invalid;
+    // An instanced draw whose records and count a compute kernel writes: 1 + its DrawList::addGpuInstances slot. instanceCount is then the
+    // most it can draw, and vertexByteOffset means nothing until the list is finalized.
+    u32 gpuSlot = 0;
     // Geometry the GPU already holds. Set together with a MeshInstance stream, whose
     // offset is the draw's vertexByteOffset: the mesh supplies the vertices and the
     // frame supplies only the transforms.

@@ -546,6 +546,15 @@ public:
     bool dispatchCompute(ComputeHandle program, const GfxComputeBinding* bindings, u32 bindingCount,
                          u32 groupsX, u32 groupsY = 1, u32 groupsZ = 1);
 
+    /**
+     * @brief The dispatches until endComputeBatch() go out as one compute pass and one submission, in order, each seeing what the
+     *        ones before it wrote. Each on its own costs the CPU a submission.
+     * @details On the graphics queue, also inside an async job. Nothing else may be asked of the device in between: a buffer written
+     *          there would be written before all of them.
+     */
+    void beginComputeBatch();
+    void endComputeBatch();
+
     // =========================================================================
     // Vertex feedback (WebGL2's way to compute)
     // =========================================================================
@@ -687,6 +696,20 @@ public:
 
     /** @brief Draws indexed triangles with instancing */
     virtual void drawElementsInstanced(u32 indexCount, GfxDataType indexType, u32 byteOffset, u32 instanceCount) = 0;
+
+    /** @brief Whether a draw can take its arguments from a buffer a compute shader wrote. */
+    virtual bool supportsIndirectDraw() const { return false; }
+
+    /**
+     * @brief An indexed instanced draw whose arguments the GPU reads out of @p arguments when it gets there.
+     * @param arguments A GfxBufferUsage::Indirect buffer.
+     * @param offsetBytes Where the draw's five words are, a multiple of 4: index count, instance count, first index, base vertex and
+     *        first instance. The last is 0, since not every WebGPU has indirect-first-instance.
+     * @details Refused (nothing is drawn) where supportsIndirectDraw() is false: the caller asks first and keeps a fallback.
+     */
+    virtual void drawElementsInstancedIndirect(GfxDataType indexType, BufferHandle arguments, u32 offsetBytes) {
+        (void)indexType; (void)arguments; (void)offsetBytes;
+    }
 
     /** @brief Whether drawElementsInstancedMulti is one call here, its draws told apart by gl_DrawID (WEBGL_multi_draw). */
     virtual bool supportsMultiDraw() const { return false; }
@@ -944,6 +967,8 @@ protected:
     virtual bool backendDispatchAsyncCompute(AsyncComputePriority, u32, const GfxComputeBinding*,
                                             u32, u32, u32, u32) { return false; }
     virtual void backendWaitAsyncCompute() {}
+    virtual void backendBeginComputeBatch() {}
+    virtual void backendEndComputeBatch() {}
     virtual void backendDeleteCompute(u32 id) { (void)id; }
     virtual bool backendDispatchCompute(u32 id, const GfxComputeBinding* bindings, u32 bindingCount,
                                         u32 groupsX, u32 groupsY, u32 groupsZ) {
@@ -1044,6 +1069,7 @@ private:
 
     bool async_compute_enabled_ = false;
     bool compute_job_open_ = false;
+    bool compute_batch_open_ = false;
     AsyncComputePriority compute_priority_ = AsyncComputePriority::Default;
     AsyncComputeFence next_compute_fence_ = 0;
     AsyncComputeFence pending_compute_fence_ = kNoAsyncComputeFence;

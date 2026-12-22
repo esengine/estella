@@ -155,6 +155,9 @@ struct DrawCommand {
     // The instance records already sit in a GPU buffer (a compute kernel wrote them): bound whole in place of the
     // stream's slice. Never merged; instance_count says how many to draw.
     BufferHandle instance_buffer = BufferHandle::Invalid;
+    // Which instances are drawn, and how many, is a compute kernel's answer: 1 + this draw's slot in the list (DrawList::addGpuInstances),
+    // 0 = the CPU chose them. The records go to a region finalize() sets aside; instance_count is how many it holds, not how many are drawn.
+    u32 gpu_slot = 0;
 
     // Geometry on the GPU rather than in this frame's pool. Set together or not
     // at all; index_offset/index_count then index INTO these. Sorting, material and
@@ -420,6 +423,10 @@ struct DrawCommand {
         // command is the same geometry again. The merge packs their records
         // into one contiguous range if the sort separated them.
         if (instance_count != 0 || next.instance_count != 0) {
+            // One count is the GPU's and the other's is not; and irradiance goes by an instance's place in the draw, which only the
+            // kernel knows.
+            if ((gpu_slot != 0) != (next.gpu_slot != 0)) return BatchBreak::Instanced;
+            if (gpu_slot != 0 && (probe_base != 0 || probe_index != 0 || next.probe_index != 0)) return BatchBreak::Instanced;
             // A run carrying irradiance is bounded by what one block holds; one
             // standing in no volume carries none and is not bounded.
             if ((probe_base != 0 || probe_index != 0 || next.probe_index != 0)

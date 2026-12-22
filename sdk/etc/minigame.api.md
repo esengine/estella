@@ -10401,6 +10401,7 @@ fogSunShafts: boolean
 fogVolumeSteps: number
 froxelFogResolution: number
 froxelFogSlices: number
+gpuPlacementInstances: number
 gtaoSlices: number
 gtaoSteps: number
 lensFlareResolution: number

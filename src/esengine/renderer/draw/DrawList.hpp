@@ -142,6 +142,24 @@ public:
     /** Append one draw's indirect light; returns 1 + where it sits, so that 0
      *  stays available for "no volume holds this draw". */
     u32 addProbe(const ProbeConstants& probe);
+    static constexpr u32 kNoGpuSlot = ~0u;
+    /** @brief A slot for a draw a compute kernel fills: its command's gpu_slot is 1 + this, and its instance_count the most it can draw. */
+    u32 addGpuInstances() {
+        gpu_slots_.emplace_back();
+        return static_cast<u32>(gpu_slots_.size()) - 1u;
+    }
+    /** @brief One merged draw of the finalized list that a kernel fills: its command, and the first of the slots joined in it. */
+    struct GpuDraw {
+        u32 command = 0;
+        u32 firstSlot = 0;
+    };
+    /** @brief The draws a kernel fills, in the order their arguments lie in the buffer setGpuArguments names. */
+    std::span<const GpuDraw> gpuDraws() const { return gpu_draws_; }
+    /** @brief The slot whose instances follow @p slot's in their merged draw, or kNoGpuSlot. */
+    u32 nextGpuSlot(u32 slot) const { return gpu_slots_[slot].next; }
+    /** @brief The buffer the kernel left the draws' arguments in, five words each. Without one those draws are left out. */
+    void setGpuArguments(BufferHandle arguments) { gpu_arguments_ = arguments; }
+
     u32 addPlanar(const PlanarConstants& value) { planar_.push_back(value); return static_cast<u32>(planar_.size()); }
 
     /** A soft clip for this frame; returns 1 + where it sits. The same clip again answers the same place, so draws under one mask still merge. */
@@ -318,6 +336,16 @@ private:
     std::vector<u32> run_first_;
     /// The entities of commands pushed as runs (pushRun), each run's starting at its command's members_at.
     std::vector<Entity> run_members_;
+    struct GpuSlot {
+        /// The slot after this one in the merged draw, and, on the draw's first slot, the last one joined.
+        u32 next = kNoGpuSlot;
+        u32 last = kNoGpuSlot;
+        /// On a draw's first slot: where in gpu_arguments_ its arguments are, in bytes.
+        u32 arguments = 0;
+    };
+    std::vector<GpuSlot> gpu_slots_;
+    std::vector<GpuDraw> gpu_draws_;
+    BufferHandle gpu_arguments_ = BufferHandle::Invalid;
     /// Commands that runs stand for beyond their one: counted as merged away.
     u32 premerged_ = 0;
     /// One draw's run of coefficients, rebuilt per draw — reused so a frame of
@@ -335,6 +363,10 @@ private:
     std::vector<u32> run_counts_, run_offsets_, run_instances_;
     /** Whether @p next can be drawn in the same call as @p prev: everything but its geometry's range and its records the same. */
     static bool joinsRun(const DrawCommand& prev, const DrawCommand& next);
+    /// Joins @p source's instances onto @p head's draw, both a kernel's to fill.
+    void joinGpuSlots(const DrawCommand& head, const DrawCommand& source);
+    /// Sets aside the record region the kernel fills and gives each of its draws a part of it.
+    void reserveGpuRecords(TransientBufferPool& pool, u32 entryBytes);
     /** Whether @p cmd is placed by records, and so reads an entry. */
     static bool readsRecords(const DrawCommand& cmd);
     void recordProbes(DrawCommand& cmd, u32 firstInstance, u32 count, u32 probe);

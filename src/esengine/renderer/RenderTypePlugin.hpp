@@ -40,6 +40,7 @@ struct PlacementMeshes;
 class MaterialStore;
 class RenderFrame;
 class SkinCache;
+class PlacementCull;
 
 /** @brief What a collect is for (a phase, never two at once): shadow collects need depth only. */
 enum class RenderPurpose : u8 {
@@ -102,6 +103,8 @@ struct RenderFrameContext {
     bool rainCover = false;
     /// Opaque geometry seen by refracted sunlight, including objects with shadow casting disabled.
     bool causticReceivers = false;
+    /// Set for the one collect whose placed instances the GPU may choose: the camera's own.
+    PlacementCull* placement_cull = nullptr;
 };
 
 /** @brief What every plugin needs to know about the camera, derived once per collect

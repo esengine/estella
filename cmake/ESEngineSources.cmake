@@ -128,6 +128,7 @@ endif()
 # Skinned meshes posed once a frame by a compute shader. Built everywhere (the renderer asks it on every device); it poses
 # only where the device computes.
 list(APPEND ESENGINE_SOURCES ${ESENGINE_ROOT}/src/esengine/renderer/frame/SkinCache.cpp)
+list(APPEND ESENGINE_SOURCES ${ESENGINE_ROOT}/src/esengine/renderer/frame/PlacementCull.cpp)
 
 if(ES_ENABLE_POSTPROCESS)
     list(APPEND ESENGINE_SOURCES

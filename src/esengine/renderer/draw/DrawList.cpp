@@ -131,6 +131,9 @@ void DrawList::clear() {
     planar_.clear();
     clips_.clear();
     probe_slots_.clear();
+    gpu_slots_.clear();
+    gpu_draws_.clear();
+    gpu_arguments_ = BufferHandle::Invalid;
     run_entities_.clear();
     run_first_.clear();
     run_members_.clear();
@@ -178,6 +181,32 @@ void DrawList::pushRun(DrawCommand cmd, std::span<const Entity> members) {
     push(cmd);
 }
 
+void DrawList::joinGpuSlots(const DrawCommand& head, const DrawCommand& source) {
+    GpuSlot& first = gpu_slots_[head.gpu_slot - 1];
+    const u32 joined = source.gpu_slot - 1;
+    gpu_slots_[first.last == kNoGpuSlot ? head.gpu_slot - 1 : first.last].next = joined;
+    first.last = joined;
+}
+
+void DrawList::reserveGpuRecords(TransientBufferPool& pool, u32 entryBytes) {
+    gpu_draws_.clear();
+    if (gpu_slots_.empty()) return;
+    u32 total = 0;
+    for (u32 i = 0; i < merged_draw_calls_; ++i) {
+        if (commands_[i].gpu_slot == 0) continue;
+        gpu_draws_.push_back({i, commands_[i].gpu_slot - 1});
+        total += commands_[i].instance_count;
+    }
+    if (total == 0) return;
+    u32 offset = pool.reserveGpuMeshRecords(total, entryBytes);
+    for (const GpuDraw& draw : gpu_draws_) {
+        DrawCommand& cmd = commands_[draw.command];
+        cmd.vertex_byte_offset = offset;
+        offset += cmd.instance_count * MESH_INSTANCE_STRIDE;
+        gpu_slots_[draw.firstSlot].arguments = static_cast<u32>(&draw - gpu_draws_.data()) * GPU_DRAW_ARGUMENT_BYTES;
+    }
+}
+
 void DrawList::finalize(TransientBufferPool& pool) {
     u32 count = static_cast<u32>(commands_.size());
     if (count == 0) {
@@ -185,6 +214,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
         merged_away_ = 0;
         run_length_.clear();
         entry_texel_.clear();
+        gpu_draws_.clear();
         std::fill(std::begin(breaks_), std::end(breaks_), 0u);
         return;
     }
@@ -292,7 +322,13 @@ void DrawList::finalize(TransientBufferPool& pool) {
                     && joinBatchIndexRanges(pool, head, source)) {
                     blocker = head.mergeBlocker(source);
                 }
-                if (blocker == BatchBreak::None && head.instance_count != 0) {
+                if (blocker == BatchBreak::None && head.gpu_slot != 0) {
+                    // Nothing to move: the kernel writes the two one after the other.
+                    joinGpuSlots(head, source);
+                    head.instance_count += source.instance_count;
+                    head.entity_count += source.entity_count;
+                    didMerge = true;
+                } else if (blocker == BatchBreak::None && head.instance_count != 0) {
                     const u32 headBytes = head.instance_count * head.instance_stride;
                     const u32 headEnd = head.vertex_byte_offset + headBytes;
                     bool ok = source.vertex_byte_offset == headEnd;
@@ -380,6 +416,8 @@ void DrawList::finalize(TransientBufferPool& pool) {
     else mergeCommands(std::false_type{});
 
     merged_away_ = count + premerged_ - merged_draw_calls_;
+    // Before the entries, which say where each draw's records start.
+    reserveGpuRecords(pool, (entries + shapeTexels) * 16u + MESH_INSTANCE_STRIDE);
     // Before the pool uploads: the entries are texels of the same record texture the records are.
     writeEntries(pool, entries, shapeTexels);
 }
@@ -400,7 +438,7 @@ bool DrawList::joinsRun(const DrawCommand& p, const DrawCommand& c) {
     // A mesh drawn through its records, with nothing of its own that lives in a block but its records and its light: a pose, shapes
     // and a mirror each are a block per draw. In one call the draws are still drawn in order, so blended ones may share one too.
     const auto runnable = [](const DrawCommand& d) {
-        return d.hasPersistentGeometry() && d.instance_count != 0 && d.instance_buffer == BufferHandle::Invalid
+        return d.hasPersistentGeometry() && d.instance_count != 0 && d.instance_buffer == BufferHandle::Invalid && d.gpu_slot == 0
             && d.layout_id == LayoutId::MeshInstance && d.skin_count == 0 && d.morph_index == 0 && d.planar_index == 0
             && d.clip_index == 0;
     };
@@ -782,6 +820,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         next = i + runLength;
         const auto& cmd = commands_[i];
         const StagedBlocks& staged = staged_[i];
+        if (cmd.gpu_slot != 0 && gpu_arguments_ == BufferHandle::Invalid) continue;
         if (prepass && !takesPartInPrepass(cmd)) continue;
         if (surfaceDepth && (cmd.surface_shader_id == 0 || !cmd.depth_test
             || stencilModeOf(cmd.state_flags) != GfxStencilMode::Off || !materials.usesSurfaceDepth(cmd.material_id))) continue;
@@ -969,6 +1008,8 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
                     device.drawElementsInstancedMulti(GfxDataType::UnsignedInt, run_counts_.data(), run_offsets_.data(),
                                                       run_instances_.data(), runLength);
                     ++runCalls;
+                } else if (cmd.gpu_slot != 0) {
+                    device.drawElementsInstancedIndirect(GfxDataType::UnsignedInt, gpu_arguments_, gpu_slots_[cmd.gpu_slot - 1].arguments);
                 } else if (cmd.instance_count != 0) {
                     device.drawElementsInstanced(cmd.index_count, GfxDataType::UnsignedInt, firstIndexByte, cmd.instance_count);
                 } else {
@@ -1045,7 +1086,7 @@ u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trust
         mix(c.texture_count);
         for (u32 t = 0; t < c.texture_count && t < MAX_CMD_TEXTURE_SLOTS; ++t) mix(c.texture_ids[t]);
         // The records themselves.
-        if (c.instance_buffer != BufferHandle::Invalid || c.instance_stride == 0 || c.instance_count == 0) {
+        if (c.instance_buffer != BufferHandle::Invalid || c.gpu_slot != 0 || c.instance_stride == 0 || c.instance_count == 0) {
             trusted = false;
             continue;
         }

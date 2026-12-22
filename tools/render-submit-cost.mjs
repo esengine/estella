@@ -11,7 +11,9 @@
  *   node tools/render-submit-cost.mjs                                   # the synthetic scene, every material spread
  *   node tools/render-submit-cost.mjs --scene bistro                    # the Bistro example
  *   node tools/render-submit-cost.mjs --scene sprites2d                 # a 2D scene: sprites, a tilemap, 2D lights, shadows, GI
+ *   node tools/render-submit-cost.mjs --scene placements --count 60000 --orbit   # placed instances under a turning camera
  *   node tools/render-submit-cost.mjs --only unique --count 8192        # one spread, more entities
+ *   node tools/render-submit-cost.mjs --backend webgpu ...              # through WebGPU instead of WebGL2
  *   node tools/render-submit-cost.mjs --profile --top 40                # also sample the CPU, by function
  *   node tools/render-submit-cost.mjs --no-export --dir <package>       # an already exported package (A/B builds)
  *   node tools/render-submit-cost.mjs --pending ...                     # also list the shader programs still compiling once it settled
@@ -20,7 +22,9 @@
  * one of three material spreads: `shared` (one material, what an engine should merge), `mats64` (64 materials, a game),
  * `unique` (a material each, the worst case). The 2D scene is `--count` sprites over a 512 x 512 tilemap seen from above, in three
  * spreads: `plain` (unlit, what a simple 2D game draws), `lit` (lit sprites and tiles, eight shadowed lamps, a wall in every
- * sixteenth sprite) and `gi` (lit, with 2D global illumination). A function-level profile names wasm functions only from a names build
+ * sixteenth sprite) and `gi` (lit, with 2D global illumination). The placements scene is `--count` instances of four meshes, each
+ * with a cheaper far mesh, in 40-unit cells around the camera. --orbit turns the camera half a degree a frame, because a selection
+ * under a still camera is kept from the frame before and costs nothing. A function-level profile names wasm functions only from a names build
  * (see the wasm-size notes: ESTELLA_WASM_NAMES=1 with --profiling-funcs).
  */
 import { settleRender } from './lib/renderSettle.mjs';
@@ -36,8 +40,10 @@ import { ROOT } from './lib/repo.mjs';
 import { cpuSlowdown, slowCpu, slowdownLabel } from './lib/phoneCpu.mjs';
 import { gpuPassTotals } from './lib/gpuPassTotals.mjs';
 
-const ARGS = toolArgs({ pending: false, scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
+const ARGS = toolArgs({ pending: false, orbit: false, backend: ['webgl2', 'webgpu'], scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
 const SCENE = ARGS.scene;
+const WEBGPU = ARGS.backend === 'webgpu';
+const ORBIT = ARGS.orbit;
 /** How many times slower than this machine the page's CPU runs: a phone's 5 unless --slow says otherwise (lib/phoneCpu.mjs). */
 const SLOW = cpuSlowdown(ARGS.slow);
 const COUNT = Number(ARGS.count);
@@ -73,6 +79,8 @@ const SHOT = ARGS.shot;
 const OUT = ARGS.out ?? path.join(ROOT, 'output', 'perf', `render-submit-${SCENE}.json`);
 const MESHES = ['cube', 'sphere', 'capsule', 'cylinder', 'cone', 'plane'];
 const SPREADS = SCENE === 'synthetic' ? ['shared', 'mats64', 'unique'] : SCENE === 'sprites2d' ? ['plain', 'lit', 'gi'] : ['scene'];
+/** Where the placements scene's camera stands. */
+const EYE = [0, 14, 0];
 
 /** What the exporter cooks an asset by: a uuid and its type, beside it. */
 const meta = (file, type) => writeFile(`${file}.meta`, JSON.stringify({ uuid: randomUUID(), version: '2.0', type, importer: {} }));
@@ -229,6 +237,37 @@ async function writeSprites2D(dir, spread) {
   await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
 }
 
+/** The placements project: `--count` instances of four meshes with a far mesh each, on a square field around the camera. */
+async function writePlacements(dir) {
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  await mkdir(path.join(dir, 'assets/scenes'), { recursive: true });
+  // Asked for in the project so the package keeps its WGSL; `?headless` alone still draws the same package through WebGL2.
+  await writeFile(path.join(dir, 'project.esproject'), JSON.stringify({ name: 'RenderSubmitCostPlacements', version: '1.0', defaultScene: 'assets/scenes/main.esscene',
+    features: { rendering: { backend: 'webgpu' } } }));
+  const size = 800, side = Math.ceil(Math.sqrt(COUNT)), step = size / side;
+  const kinds = ['sphere', 'capsule', 'cylinder', 'cone'].map((mesh, k) => ({
+    parts: [{ mesh: `builtin:${mesh}`, lod1Mesh: 'builtin:cube', material: '', texture: '', tint: [0.2 + 0.15 * k, 0.6 - 0.1 * k, 0.2, 1], opaque: true, castShadows: false }],
+    lodDistance: 90, drawDistance: 380 }));
+  const records = [];
+  // A golden-ratio scatter inside each square: the same field every run.
+  for (let i = 0; i < COUNT; i++) {
+    const jx = (i * 0.754877666) % 1, jz = (i * 0.569840291) % 1;
+    records.push(i % 4, +(((i % side) + jx) * step - size / 2).toFixed(3), 0, +((Math.floor(i / side) + jz) * step - size / 2).toFixed(3), +((i * 2.399963) % 6.283).toFixed(3), +(0.012 + 0.012 * jx).toFixed(4));
+  }
+  const entity = (id, name, components) => ({ id, name, parent: null, children: [], visible: true, components });
+  const entities = [
+    entity(0, 'Camera', [
+      { type: 'Transform', data: { position: { x: EYE[0], y: EYE[1], z: EYE[2] } } },
+      { type: 'Camera', data: { projectionType: 0, fov: 60, nearPlane: 0.5, farPlane: 1000, isActive: true } }]),
+    entity(1, 'Sun', [{ type: 'Transform', data: { rotation: { x: -0.42, y: 0.38, z: 0, w: 0.82 } } },
+      { type: 'Light', data: { type: 1, intensity: 0.8, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
+    entity(2, 'Sky', [{ type: 'Transform', data: {} }, { type: 'Light', data: { type: 2, intensity: 0.4, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
+    entity(3, 'Field', [{ type: 'Transform', data: {} }, { type: 'PlacedFoliage', data: { sizeX: size, sizeZ: size, cellSize: 40, kinds, records } }]),
+  ];
+  await writeFile(path.join(dir, 'assets/scenes/main.esscene'), JSON.stringify({ version: '1.0', name: 'Main', entities }));
+  await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
+}
+
 function exportProject(project, out) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'pipeline/bin/estella.mjs'), 'export', project, '--out', out, '--platform', 'web'], { stdio: 'inherit' });
   if (r.status !== 0) throw new Error(`export of ${project} failed`);
@@ -241,6 +280,13 @@ async function measure(browser, dir) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   await slowCpu(page, SLOW);
+  if (WEBGPU) {
+    // The device the engine draws with, kept so a sample can wait for the work it submitted.
+    await page.addInitScript(() => {
+      const request = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (...a) { return (window.__gpuDevice = await request.apply(this, a)); };
+    });
+  }
   if (GLCALLS) {
     await page.addInitScript(() => {
       const counts = (window.__glCalls = {});
@@ -264,7 +310,7 @@ async function measure(browser, dir) {
     page.on('response', (r) => { if (r.status() >= 400) console.log(`  [http ${r.status()}] ${r.url()}`); });
   }
   try {
-    await page.goto(`http://127.0.0.1:${server.address().port}/?headless`, { waitUntil: 'load', timeout: 180000 });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?headless${WEBGPU ? '&webgpu' : ''}`, { waitUntil: 'load', timeout: 180000 });
     await page.waitForFunction(() => window.__estellaCooked?.booted, null, { timeout: Number(ARGS.wait) });
     await page.evaluate(() => window.__estellaCooked.setPaused(true));
     const settled = await page.evaluate(settleRender);
@@ -293,18 +339,34 @@ async function measure(browser, dir) {
       await cdp.send('Profiler.enable');
       await cdp.send('Profiler.setSamplingInterval', { interval: 100 });
     }
-    const result = await page.evaluate(async ({ frames, samples, profile, wall }) => {
+    const result = await page.evaluate(async ({ frames, samples, profile, wall, orbit, eye }) => {
       const c = window.__estellaCooked;
-      const sync = () => c.capture().rgba[0];
+      const sync = () => (window.__gpuDevice ? window.__gpuDevice.queue.onSubmittedWorkDone() : c.capture().rgba[0]);
+      let turn = 0;
+      // Turned from outside the timed scopes: the renderer's own are what the two paths are compared by. Paused, the page still draws
+      // when the browser asks, a frame that stands still and would be the one read, so only these steps may draw. What is read is the
+      // mean over the frames, a page's clock being too coarse for one.
+      if (orbit) c.setPaused(true, { manualFrames: true });
+      let turned = {};
+      const run = async (n) => {
+        if (!orbit) return c.step(n, 1 / 60);
+        turned = {};
+        for (let i = 0; i < n; i++) {
+          const half = (turn++ * Math.PI) / 720;
+          if (!c.setPose('Camera', eye, [0, Math.sin(half), 0, Math.cos(half)])) throw new Error('--orbit needs an entity named Camera');
+          await c.step(1, 1 / 60);
+          if (!wall) for (const [k, v] of Object.entries(c.costs().native)) turned[k] = (turned[k] ?? 0) + v / n;
+        }
+      };
       if (!wall) { c.render(); c.costs(); } else if (!c.quiet) throw new Error('this package cannot turn its profiler off (no quiet()): re-export it'); else c.quiet();
-      await c.step(frames, 1 / 60); sync();
+      await run(frames); await sync();
       const ms = [];
       const scopes = [];
       if (profile) await new Promise((r) => setTimeout(r, 0));
       for (let s = 0; s < samples; s++) {
         const t0 = performance.now();
-        await c.step(frames, 1 / 60);
-        sync();
+        await run(frames);
+        await sync();
         ms.push((performance.now() - t0) / frames);
         if (!wall) {
           const counters = c.render();
@@ -312,7 +374,7 @@ async function measure(browser, dir) {
             throw new Error('Material compilation resumed during the timed samples');
           }
         }
-        scopes.push(wall ? {} : c.costs().native);
+        scopes.push(wall ? {} : orbit ? turned : c.costs().native);
       }
       let gl = null;
       if (window.__glCalls) {
@@ -322,7 +384,7 @@ async function measure(browser, dir) {
       }
       const costs = wall ? { systems: [] } : c.costs();
       return { ms, scopes, counters: wall ? {} : c.render(), systems: costs.systems, gl };
-    }, { frames: FRAMES, samples: SAMPLES, profile: PROFILE, wall: WALL });
+    }, { frames: FRAMES, samples: SAMPLES, profile: PROFILE, wall: WALL, orbit: ORBIT, eye: EYE });
     // --avg N: each system's and scope's time as the mean over N frames stepped one at a time. A page's clock ticks in
     // tenths of a millisecond, so one frame's reading of a system that takes microseconds is 0 or 0.1; the mean is not.
     if (Number(ARGS.avg) > 0 && !WALL) {
@@ -343,14 +405,16 @@ async function measure(browser, dir) {
     }
     let gpu = null;
     if (GPU) {
-      const frames = await page.evaluate(async (detail) => {
+      const frames = await page.evaluate(async ({ detail, orbit, eye }) => {
         const c = window.__estellaCooked;
         if (!c.gpu) throw new Error('this package cannot read GPU times (no gpu()): re-export it');
-        c.setPaused?.(true);
+        // Turning, a frame the page drew by itself between two steps would stand still, and be the one read.
+        c.setPaused?.(true, { manualFrames: orbit });
         c.gpu();
         const out = [];
         let read = -1;
         for (let i = 0; i < 1500 && out.length < 30; i++) {
+          if (orbit) c.setPose('Camera', eye, [0, Math.sin((i * Math.PI) / 720), 0, Math.cos((i * Math.PI) / 720)]);
           await c.step(1, 1 / 60);
           await new Promise((r) => setTimeout(r, 30));
           const times = c.gpu(detail);
@@ -361,7 +425,7 @@ async function measure(browser, dir) {
         }
         c.setPaused?.(false);
         return out;
-      }, GPU_DETAIL);
+      }, { detail: GPU_DETAIL, orbit: ORBIT, eye: EYE });
       const meanScopes = (samples) => {
         const names = [...new Set(samples.flatMap((f) => Object.keys(f)))];
         return Object.fromEntries(names.map((k) => [k,
@@ -447,7 +511,8 @@ function bySelf(profile) {
 
 const browser = await chromium.launch({
   headless: true,
-  args: ['--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--enable-unsafe-swiftshader'],
+  args: ['--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--enable-unsafe-swiftshader',
+    ...(WEBGPU ? ['--enable-unsafe-webgpu', '--disable-dawn-features=use_dxc'] : [])],
 });
 const table = {};
 try {
@@ -455,9 +520,9 @@ try {
     if (ONLY && !ONLY.has(spread)) continue;
     const dir = path.resolve(ARGS.dir ?? path.join(ROOT, 'output', 'perf', `submit-${SCENE}-${spread}`));
     if (!NO_EXPORT) {
-      if (SCENE === 'synthetic' || SCENE === 'sprites2d') {
+      if (SCENE === 'synthetic' || SCENE === 'sprites2d' || SCENE === 'placements') {
         const project = path.join(ROOT, 'output', 'perf', `submit-project-${SCENE}-${spread}`);
-        await (SCENE === 'synthetic' ? writeSynthetic(project, spread) : writeSprites2D(project, spread));
+        await (SCENE === 'synthetic' ? writeSynthetic(project, spread) : SCENE === 'sprites2d' ? writeSprites2D(project, spread) : writePlacements(project));
         exportProject(project, dir);
       } else {
         exportProject(path.join(ROOT, 'examples', SCENE), dir);

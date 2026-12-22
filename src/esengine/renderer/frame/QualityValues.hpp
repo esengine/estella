@@ -21,6 +21,7 @@ enum class QualityValue : u32 {
     SharpUpscale,
     SimpleBakedSurfaces,
     PackedSceneColor,
+    GpuPlacementInstances,
     Count,
 };
 
@@ -41,6 +42,7 @@ inline constexpr QualityValueSpec QUALITY_VALUE_SPECS[] = {
     {QualityValue::SharpUpscale, "sharpUpscale", 1.0f, 1.0f},
     {QualityValue::SimpleBakedSurfaces, "simpleBakedSurfaces", 0.0f, 1.0f},
     {QualityValue::PackedSceneColor, "packedSceneColor", 0.0f, 1.0f},
+    {QualityValue::GpuPlacementInstances, "gpuPlacementInstances", 4096.0f, 1048576.0f},
 };
 
 inline constexpr u32 QUALITY_VALUE_COUNT = static_cast<u32>(QualityValue::Count);

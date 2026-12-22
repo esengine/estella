@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "PlacementCull.hpp"
 #include "SkinCache.hpp"
 #include "../../core/Types.hpp"
 #include "../draw/RenderItem.hpp"
@@ -740,6 +741,10 @@ private:
     Unique<GpuParticleWorlds> gpu_particles_;
 #endif
     Unique<SkinCache> skin_cache_;
+    /// Chooses the camera's placed instances on the GPU, where the device computes (PlacementCull.hpp).
+    Unique<PlacementCull> placement_cull_;
+    /// The pass that fills this view's GPU-chosen draws, ahead of @p scene in the graph.
+    void declarePlacementCull(rg::PassDesc& scene);
     /// The frame whose skins were scheduled: once a frame, by its first collect.
     u64 skin_cache_frame_ = ~0ull;
     void declareSkinCache(ecs::Registry& registry);

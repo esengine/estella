@@ -77,6 +77,11 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
         depthWrite = opaque;
     }
 
+    // Which mesh, so that its draws lie together; and those a kernel fills apart from those it does not, which they cannot join.
+    const u32 geometry = key.instanceCount != 0 && key.vertexBuffer != BufferHandle::Invalid
+        ? (((static_cast<u32>(key.vertexBuffer) * 2654435761u) ^ (indexOffset * 2246822519u)) >> 24 | 1u) ^ (key.gpuSlot ? 0x80u : 0u)
+        : 0u;
+
     // stateFlags is 0: ClipState stamps the real scissor/stencil below, after the key
     // exists. A stencil write still precedes the draws testing it because UI pre-order
     // puts a mask below its descendants in LAYER, the key's top field. Not so on one layer.
@@ -87,10 +92,7 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
         ? DrawCommand::buildSortKeyTree(stage, layer, drawList.treeSequenceOf(key.entity), key.shaderId,
                                         key.blend, 0, order)
         : DrawCommand::buildSortKey(stage, layer, key.shaderId,
-                                    key.blend, 0, key.depth, key.materialId, order,
-                                    key.instanceCount != 0 && key.vertexBuffer != BufferHandle::Invalid
-                                        ? ((static_cast<u32>(key.vertexBuffer) * 2654435761u) ^ (indexOffset * 2246822519u)) >> 24 | 1u
-                                        : 0u);
+                                    key.blend, 0, key.depth, key.materialId, order, geometry);
     // Inside a group the member's own order is all that separates siblings. Under a NESTED
     // group it is the inner group's instead — a block does not come apart around another
     // block's contents.
@@ -106,6 +108,7 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
     cmd.instance_count = key.instanceCount;
     cmd.instance_stride = key.instanceStride;
     cmd.instance_buffer = key.instanceBuffer;
+    cmd.gpu_slot = key.gpuSlot;
     cmd.vertex_buffer = key.vertexBuffer;
     cmd.index_buffer = key.indexBuffer;
     cmd.vertex_layout = key.vertexLayout;

@@ -11,6 +11,7 @@
 #include "../store/MorphConstants.hpp"
 #include "../store/ProbeConstants.hpp"
 #include "../frame/RenderFrame.hpp"
+#include "../frame/PlacementCull.hpp"
 #include "../frame/SkinCache.hpp"
 #include "../frame/RenderContext.hpp"
 #include "../rhi/Texture.hpp"
@@ -924,6 +925,7 @@ void MeshPlugin::resetPlacementBounds(MeshProxy& proxy, const ecs::MeshInstances
     const f32 limit = std::numeric_limits<f32>::max();
     group.placementMin = glm::vec3(limit);
     group.placementMax = glm::vec3(-limit);
+    group.placementReach = 0.0f;
     group.placementBoundsValid = !group.instances.empty();
 }
 
@@ -934,6 +936,7 @@ void MeshPlugin::includePlacementBounds(MeshProxy& proxy, const PlacedInstance& 
     group.placementBoundsValid = group.placementBoundsValid && glm::all(glm::lessThanEqual(minimum, maximum));
     group.placementMin = glm::min(group.placementMin, minimum);
     group.placementMax = glm::max(group.placementMax, maximum);
+    group.placementReach = std::max(group.placementReach, glm::distance(inst.centre, inst.at) + glm::length(inst.half));
 }
 
 bool MeshPlugin::cachedPlacementBounds(const ecs::Registry& registry, Entity entity,
@@ -1040,6 +1043,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     group.placementGrow = 0.0f;
     group.records.assign(static_cast<usize>(count) * MESH_INSTANCE_STRIDE, 0);
     group.recordVersion = TransientBufferPool::newMeshRecordVersion();
+    group.key = group.recordVersion;
     glm::vec3 localCentre, localHalf;
     resetPlacementBounds(proxy, *set, localCentre, localHalf);
     const bool centred = localCentre == glm::vec3(0.0f);
@@ -1454,6 +1458,128 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
     return copyAll ? nullptr : &selection;
 }
 
+/// How far the nearest instance's sphere is from the eye, or a little less: looked for again only once the eye has moved a tenth of it.
+template <typename Group>
+f32 nearestPlacement(Group& group, const glm::vec3& eye) {
+    auto& kept = group.nearest;
+    if (kept.recordVersion == group.recordVersion) {
+        const f32 moved = glm::distance(kept.eye, eye);
+        if (moved <= kept.gap * 0.1f) return kept.gap - moved;
+    }
+    f32 gap = INFINITY;
+    for (const auto& inst : group.instances) gap = std::min(gap, glm::distance(inst.centre, eye) - inst.radius);
+    kept = {group.recordVersion, eye, gap};
+    return gap;
+}
+
+/** @brief What the GPU is asked to choose among a set, and what the CPU can say of the answer without looking at an instance. */
+struct GpuPlacementPlan {
+    PlacementCullSet set;
+    /// Whether the kernel takes the set, and whether any of its instances can be drawn in this view.
+    bool taken = false;
+    bool any = false;
+    bool levels[3]{};
+};
+
+/**
+ * @brief Whether a set's instances are left to the GPU this view, by the same reading of the set selectKeptPlacements makes.
+ * @details A set drawn whole wherever the eye stands (no distance, no level, all of it in the frustum) stays with the CPU, which copies
+ *          its records once and sends nothing after. The levels, and the texture reach, come from the set's own box: a level is ruled
+ *          out only where no instance can be at it, and the reach is never less than selectKeptPlacements would find.
+ */
+template <typename Proxy>
+GpuPlacementPlan planGpuPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set, Proxy& proxy,
+                                   const PlacementMeshes& geometry, bool wantsTextures, PlacementReach& reach) {
+    GpuPlacementPlan plan;
+    auto& group = *proxy.placements;
+    const u32 count = static_cast<u32>(group.instances.size());
+    if (!ctx.placement_cull || ctx.purpose != RenderPurpose::Scene || collect.isOverlay() || !group.placementBoundsValid
+        || count > MESH_INSTANCE_MAX_RECORDS) {
+        return plan;
+    }
+    const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
+    const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
+    const bool eyeKnown = ctx.has_view_eye;
+    const bool measured = eyeKnown && (wantsTextures || set.drawDistance > 0.0f || set.minDistance > 0.0f
+                                       || std::isfinite(lod1) || std::isfinite(lod2));
+    if (!measured && collect.frustum.containsAABB(group.placementMin, group.placementMax)) return plan;
+    plan.any = true;
+    plan.set = {.key = group.key, .version = group.recordVersion, .count = count, .records = group.records.data(),
+                .lod1Distance = lod1, .lod2Distance = lod2, .drawDistance = set.drawDistance, .minDistance = set.minDistance,
+                .fadeShare = set.fadeShare, .distanceRange = static_cast<u8>(set.distanceRange)};
+    plan.levels[0] = true;
+    f32 gap = 1.0f;
+    if (measured) {
+        // Every box stands inside the set's, so nothing is nearer than it less an instance's reach, nor farther than its far corner and that.
+        const glm::vec3 inside = glm::clamp(ctx.view_eye, group.placementMin, group.placementMax);
+        const glm::vec3 corner = glm::max(glm::abs(ctx.view_eye - group.placementMin), glm::abs(ctx.view_eye - group.placementMax));
+        const f32 slack = group.placementReach + 1e-3f * (1.0f + glm::length(corner));
+        const f32 nearest = glm::distance(ctx.view_eye, inside) - slack;
+        const f32 farthest = glm::length(corner) + slack;
+        if ((set.drawDistance > 0.0f && nearest > set.drawDistance + slack) || farthest + slack < set.minDistance) {
+            plan.taken = true;
+            plan.any = false;
+            return plan;
+        }
+        plan.taken = ctx.placement_cull->takes(count);
+        if (!plan.taken) return plan;
+        plan.levels[0] = nearest <= std::min(lod1, lod2);
+        plan.levels[1] = farthest > lod1 && nearest <= lod2;
+        plan.levels[2] = farthest > lod2;
+        if (wantsTextures) {
+            // Near enough for one instance to stand much closer than the box does, look for it.
+            gap = nearest > glm::distance(group.placementMin, group.placementMax) ? nearest : nearestPlacement(group, ctx.view_eye);
+            gap = std::max(gap, set.minDistance - 2.0f * slack);
+        }
+    } else {
+        plan.taken = ctx.placement_cull->takes(count);
+        if (!plan.taken) return plan;
+    }
+    if (wantsTextures) {
+        const f32 grow = std::max({std::abs(proxy.scale.x), std::abs(proxy.scale.y), std::abs(proxy.scale.z)}) * group.placementGrow;
+        const f32 begins[3]{0.0f, std::isfinite(lod1) ? lod1 : 0.0f, std::isfinite(lod2) ? lod2 : 0.0f};
+        for (u32 i = 0; i < 3; ++i) {
+            if (plan.levels[i]) reach[i] = grow / std::max({gap, begins[i] - 2.0f * group.placementReach, 1e-3f});
+        }
+    }
+    return plan;
+}
+
+/// Schedules a planned set and pushes a draw a level for the GPU to fill; false, with nothing pushed, where the GPU has no room for it.
+/// @p reserved counts the records set aside this collect, which are most of them never drawn: apart from the CPU's own, or a field that
+/// fills the one would have instances of the other dropped.
+template <typename Proxy>
+bool emitGpuPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const Proxy& proxy, const PlacementMeshes& geometry,
+                       GpuPlacementPlan& plan, const BatchDrawKey& key, u32& reserved) {
+    const auto& group = *proxy.placements;
+    const u32 levels = static_cast<u32>(plan.levels[0]) + plan.levels[1] + plan.levels[2];
+    const u64 wanted = static_cast<u64>(plan.set.count) * levels;
+    if (reserved + wanted > MESH_INSTANCE_MAX_RECORDS) return false;
+    for (u32 i = 0; i < 3; ++i) {
+        plan.set.slots[i] = plan.levels[i] ? collect.draw_list.addGpuInstances() : PlacementCullSet::kNoSlot;
+    }
+    const bool scheduled = ctx.placement_cull->schedule(plan.set, [&](std::span<PlacementBounds> bounds) {
+        for (usize i = 0; i < bounds.size(); ++i) {
+            const auto& inst = group.instances[i];
+            bounds[i] = {glm::vec4(inst.centre, inst.radius), glm::vec4(inst.half, 0.0f), glm::vec4(inst.at, 0.0f)};
+        }
+    });
+    if (!scheduled) return false;
+    reserved += static_cast<u32>(wanted);
+    for (u32 i = 0; i < 3; ++i) {
+        if (!plan.levels[i]) continue;
+        const Mesh& geo = *geometry.levels[i];
+        BatchDrawKey drawn = key;
+        drawn.instanceCount = plan.set.count;
+        drawn.gpuSlot = plan.set.slots[i] + 1;
+        drawn.vertexBuffer = geo.vertexBuffer;
+        drawn.indexBuffer = geo.indexBuffer;
+        drawn.vertexLayout = geo.layout;
+        pushBatchDraw(collect.draw_list, collect.clip_state, 0, 0, geo.firstIndex, geo.indexCount, drawn);
+    }
+    return true;
+}
+
 template <typename Proxy, typename Emit>
 void emitKeptPlacements(TransientBufferPool& buffers, const Proxy& proxy, const PlacementMeshes& geometry,
                         const typename Proxy::PlacementSelection* selection, u32& records, Emit&& emit) {
@@ -1736,6 +1862,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     const f64 walkStart = timing ? es_profile_now_ms() : 0.0;
     f64 mark = timing && phases ? walkStart : 0.0;
     u32 walked = 0, coldDecompose = 0, lodGathers = 0, programAsks = 0, instanceRecords = 0;
+    u32 gpuPlacementSets = 0, gpuPlacementRecords = 0, gpuPlacementReserved = 0;
     u32 emptyPlacementSets = 0;
     std::array<u64, 3> placementTriangles{};
     u32 eligibleReceivers = 0, causticCullReused = 0;
@@ -2065,10 +2192,14 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // A retained set can pass its shared bounds test without any placement surviving. Decide
         // that before resolving the program and other draw inputs, which only a surviving set uses.
         PlacementReach placementReach{};
-        const auto* placementSelection = kept && placements && mesh_programs_[0] != 0 && resident->isDrawable()
+        const bool choosing = kept && placements && mesh_programs_[0] != 0 && resident->isDrawable();
+        GpuPlacementPlan gpuPlan;
+        if (choosing) gpuPlan = planGpuPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry, wantsTextures, placementReach);
+        const auto* placementSelection = choosing && !gpuPlan.taken
             ? selectKeptPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry, wantsTextures, placementReach)
             : nullptr;
-        if (placementSelection && std::ranges::all_of(placementSelection->lists, [](const auto& list) { return list.empty(); })) {
+        if ((gpuPlan.taken && !gpuPlan.any)
+            || (placementSelection && std::ranges::all_of(placementSelection->lists, [](const auto& list) { return list.empty(); }))) {
             ++emptyPlacementSets;
             tick(4);
             continue;
@@ -2547,7 +2678,17 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                               cutBuffer != BufferHandle::Invalid ? cutIndexCount : geo.indexCount);
                 };
                 if (placements) {
-                    if (kept) {
+                    // The records the GPU writes are the set's own: nothing to tint for a preview, nor a second draw to read them again.
+                    if (gpuPlan.taken && (previewMaterial || passes.tips || passes.outline || wire
+                                          || !emitGpuPlacements(ctx, collect_ctx, *kept, placementGeometry, gpuPlan, key, gpuPlacementReserved))) {
+                        gpuPlan.taken = false;
+                        placementSelection = selectKeptPlacements(ctx, collect_ctx, *placements, *kept, placementGeometry, wantsTextures,
+                                                                  placementReach);
+                    }
+                    if (gpuPlan.taken) {
+                        ++gpuPlacementSets;
+                        gpuPlacementRecords += gpuPlan.set.count;
+                    } else if (kept) {
                         emitKeptPlacements(buffers, *kept, placementGeometry, placementSelection, instanceRecords, emit);
                     } else {
                         emitPlacements(ctx, collect_ctx, *placements, mesh, position, rotation, scale, placementGeometry,
@@ -2729,6 +2870,15 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     // apart. `coldDecompose` is the one that only a first look can be high.
     ES_PROFILE_COUNTER("render.mesh.walked", walked);
     ES_PROFILE_COUNTER("render.mesh.placements", instanceRecords);
+    if (ctx.placement_cull) {
+        // Looked at by the kernels this frame, and drawn when they last answered.
+        ctx.placement_cull->endView();
+        const PlacementCullDrawn* drawn = ctx.placement_cull->drawn(primary.lod.view);
+        ES_PROFILE_COUNTER("render.placements.gpuSets", gpuPlacementSets);
+        ES_PROFILE_COUNTER("render.placements.gpuSeen", gpuPlacementRecords);
+        ES_PROFILE_COUNTER("render.placements.gpuReserved", gpuPlacementReserved);
+        ES_PROFILE_COUNTER("render.placements.gpuDrawn", drawn ? drawn->instances : 0);
+    }
     ES_PROFILE_COUNTER("render.mesh.emptyPlacementSets", emptyPlacementSets);
     ES_PROFILE_COUNTER("render.mesh.coldDecompose", coldDecompose);
     ES_PROFILE_COUNTER("render.mesh.lodGathers", lodGathers);

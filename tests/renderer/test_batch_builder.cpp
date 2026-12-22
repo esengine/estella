@@ -3716,6 +3716,96 @@ void pushMeshInstances(Harness& h, BatchDrawKey key, u32 count, f32 mark, f32 de
     pushBatchDraw(h.list, h.clips, at, 0, 0, 36, key);
 }
 
+/** Submits a draw of `key`'s mesh whose instances, at most `capacity`, a compute kernel is to choose. Returns its slot. */
+u32 pushGpuInstances(Harness& h, BatchDrawKey key, u32 capacity) {
+    const u32 slot = h.list.addGpuInstances();
+    key.instanceCount = capacity;
+    key.instanceStride = MESH_INSTANCE_STRIDE;
+    key.gpuSlot = slot + 1;
+    pushBatchDraw(h.list, h.clips, 0, 0, 0, 36, key);
+    return slot;
+}
+
+TEST_CASE("finalize: draws a kernel fills merge into one, in slots that name each other, and never with the CPU's") {
+    Harness h;
+    h.device.computeSupported = true;
+    BatchDrawKey key = meshKey(5);
+    key.instanceStride = MESH_INSTANCE_STRIDE;
+    const u32 a = pushGpuInstances(h, key, 300);
+    const u32 other = pushGpuInstances(h, meshKey(6), 40);
+    const u32 b = pushGpuInstances(h, key, 20);
+    pushMeshInstance(h, key, 7.0f);
+    const u32 c = pushGpuInstances(h, key, 1);
+    h.list.finalize(h.pool);
+
+    REQUIRE(h.list.mergedDrawCallCount() == 3);
+    const auto draws = h.list.gpuDraws();
+    REQUIRE(draws.size() == 2);
+    std::vector<std::vector<u32>> joined;
+    u32 end = 0;
+    for (const DrawList::GpuDraw& draw : draws) {
+        auto& slots = joined.emplace_back();
+        for (u32 s = draw.firstSlot; s != DrawList::kNoGpuSlot; s = h.list.nextGpuSlot(s)) slots.push_back(s);
+        const DrawCommand& cmd = h.list.command(draw.command);
+        // One region, each draw's part after the last one's, and past everything the CPU staged.
+        CHECK(cmd.vertex_byte_offset >= h.pool.vertexBytesUsed(LayoutId::MeshInstance));
+        if (end) CHECK(cmd.vertex_byte_offset == end);
+        end = cmd.vertex_byte_offset + cmd.instance_count * MESH_INSTANCE_STRIDE;
+        CHECK(cmd.instance_count == (slots.size() == 3 ? 321u : 40u));
+    }
+    std::ranges::sort(joined, {}, &std::vector<u32>::size);
+    CHECK(joined[0] == std::vector<u32>{other});
+    CHECK(joined[1] == std::vector<u32>{a, b, c});
+
+    MaterialStore materials;
+    h.pool.upload(true);
+    // No kernel ran: what it would have chosen is unknown, so nothing of it is drawn.
+    h.list.execute(h.device, h.pool, materials, 0, nullptr, {});
+    CHECK(h.device.indirectDraws.empty());
+    CHECK(h.device.drawElementsInstancedCalls == 1);
+    h.list.setGpuArguments(BufferHandle{77});
+    h.list.execute(h.device, h.pool, materials, 0, nullptr, {});
+    CHECK(h.device.indirectDraws == std::vector<u32>{0, GPU_DRAW_ARGUMENT_BYTES});
+}
+
+TEST_CASE("record rows a kernel wrote are sent again when the CPU stages them, though their bytes are what it sent before") {
+    MockGfxDevice device;
+    device.computeSupported = true;
+    TransientBufferPool pool(device);
+    pool.init(64 * 1024, 1024);
+    constexpr u32 rowRecords = MESH_INSTANCE_TEXTURE_WIDTH / MESH_INSTANCE_TEXELS;
+    const std::vector<u8> records(static_cast<usize>(8 * rowRecords) * MESH_INSTANCE_STRIDE, 9);
+    const u64 version = TransientBufferPool::newMeshRecordVersion();
+    const auto stage = [&](u32 rows, u32 gpuRows) {
+        pool.beginFrame();
+        pool.appendCachedMeshRecords(records.data(), rows * rowRecords * MESH_INSTANCE_STRIDE, version);
+        u32 first = 0;
+        if (gpuRows) first = pool.reserveGpuMeshRecords(gpuRows * rowRecords, 0) / (rowRecords * MESH_INSTANCE_STRIDE);
+        const int before = device.updateTextureCalls;
+        pool.upload(true);
+        return std::pair{first, device.updateTextureCalls - before};
+    };
+    CHECK(stage(8, 0).second == 0);  // created whole
+    CHECK(stage(8, 0).second == 0);
+    const auto [first, sent] = stage(1, 4);
+    CHECK(first >= 1);
+    CHECK(first + 4 <= 8);
+    CHECK(sent == 0);
+    // Whether the kernel has to run again is whether its rows are as it left them.
+    CHECK_FALSE(pool.gpuMeshRecordsKept());
+    stage(1, 4);
+    CHECK(pool.gpuMeshRecordsKept());
+    CHECK(pool.vertexBytesUsed(LayoutId::MeshInstance) == rowRecords * MESH_INSTANCE_STRIDE);
+    // A frame that stages fewer rows than the kernel wrote does not forget them.
+    CHECK(stage(2, 0).second == 0);
+    CHECK(stage(8, 0).second == 1);
+    CHECK(device.lastTextureUpdate.y == static_cast<i32>(first));
+    CHECK(stage(8, 0).second == 0);
+    stage(1, 4);
+    CHECK_FALSE(pool.gpuMeshRecordsKept());
+    pool.shutdown();
+}
+
 TEST_CASE("probe staging: a non-instanced draw does not inherit the first mesh's light") {
     Harness h;
     auto lit = meshKey(5);

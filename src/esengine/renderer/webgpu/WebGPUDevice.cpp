@@ -315,6 +315,9 @@ void WebGPUDevice::releaseDeviceObjects() {
     pass_time_results_.clear();
     pass_time_slot_ = kNoPassSlot;
     armed_pass_tag_ = 0;
+    if (compute_.pass) wgpuComputePassEncoderRelease(compute_.pass);
+    if (compute_.encoder) wgpuCommandEncoderRelease(compute_.encoder);
+    compute_ = {};
     timestamp_supported_ = false;
     timestamp_init_done_ = false;
     if (clear_bind_group_) { wgpuBindGroupRelease(clear_bind_group_); clear_bind_group_ = nullptr; }
@@ -2767,23 +2770,40 @@ void WebGPUDevice::drawArrays(u32 firstVertex, u32 vertexCount) {
     wgpuRenderPassEncoderDraw(pass_, vertexCount, 1, firstVertex, 0);
 }
 
-void WebGPUDevice::drawElementsInstanced(u32 indexCount, GfxDataType indexType, u32 indexByteOffset,
-                                         u32 instanceCount) {
-    if (!isDeviceUsable() || !pass_ || !bound_index_buffer_) return;
+bool WebGPUDevice::prepareIndexedDraw(GfxDataType indexType) {
+    if (!isDeviceUsable() || !pass_ || !bound_index_buffer_) return false;
     const auto format = toWGPUIndexFormat(indexType);
     if (pass_index_buffer_ != bound_index_buffer_ || pass_index_format_ != format) {
         auto it = buffers_.find(bound_index_buffer_);
-        if (it == buffers_.end()) return;
+        if (it == buffers_.end()) return false;
         wgpuRenderPassEncoderSetIndexBuffer(pass_, it->second.buffer, format, 0, it->second.size);
         pass_index_buffer_ = bound_index_buffer_;
         pass_index_format_ = format;
     }
     flushBindGroup();
-    const u32 indexSize = (indexType == GfxDataType::UnsignedShort) ? 2 : 4;
     countDraw(!pass_pipeline_ || pass_depth_tested_);
     pass_drawn_ = true;
+    return true;
+}
+
+void WebGPUDevice::drawElementsInstanced(u32 indexCount, GfxDataType indexType, u32 indexByteOffset,
+                                         u32 instanceCount) {
+    if (!prepareIndexedDraw(indexType)) return;
+    const u32 indexSize = (indexType == GfxDataType::UnsignedShort) ? 2 : 4;
     wgpuRenderPassEncoderDrawIndexed(pass_, indexCount, instanceCount,
                                      indexByteOffset / indexSize, 0, 0);
+}
+
+void WebGPUDevice::drawElementsInstancedIndirect(GfxDataType indexType, BufferHandle arguments, u32 offsetBytes) {
+    const auto it = buffers_.find(static_cast<u32>(arguments));
+    if (it == buffers_.end() || !it->second.buffer || it->second.usage != GfxBufferUsage::Indirect || (offsetBytes & 3u) != 0
+        || static_cast<u64>(offsetBytes) + 5 * sizeof(u32) > it->second.size) {
+        ES_LOG_ERROR("WebGPUDevice::drawElementsInstancedIndirect: no draw arguments at byte {} of buffer {}", offsetBytes,
+                     static_cast<u32>(arguments));
+        return;
+    }
+    if (!prepareIndexedDraw(indexType)) return;
+    wgpuRenderPassEncoderDrawIndexedIndirect(pass_, it->second.buffer, offsetBytes);
 }
 
 bool WebGPUDevice::backendCreateFramebuffer(u32, const FramebufferDesc& desc) {
@@ -3723,7 +3743,11 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
         ES_LOG_ERROR("WebGPUDevice::dispatchCompute: must be called outside a render pass");
         return false;
     }
+    // A clear still owed is a render pass of its own, which would take the time this pass was armed for.
+    const u32 armed = armed_pass_tag_;
+    armed_pass_tag_ = 0;
     flushDeferredClear();
+    armed_pass_tag_ = armed;
     auto program = computes_.find(id);
     if (program == computes_.end() || !program->second.module) return false;
     if (groupsX > kMaxWorkgroupsPerDimension || groupsY > kMaxWorkgroupsPerDimension ||
@@ -3754,7 +3778,7 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
             }
             const bool uniform = b.kind == GfxComputeBinding::Kind::Uniform;
             if ((uniform && it->second.usage != GfxBufferUsage::Uniform) ||
-                (!uniform && it->second.usage != GfxBufferUsage::Storage)) {
+                (!uniform && !webgpu::isStorageUsage(it->second.usage))) {
                 ES_LOG_ERROR("WebGPUDevice::dispatchCompute: binding {} is bound as {} but the buffer was not made for it",
                              b.binding, uniform ? "a uniform" : "storage");
                 return false;
@@ -3867,34 +3891,52 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
     WGPUBindGroup group = wgpuDeviceCreateBindGroup(device_, &bgd);
     if (!group) return false;
 
-    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
+    if (!compute_.pass) openComputePass();
+    wgpuComputePassEncoderSetPipeline(compute_.pass, pipeline);
+    wgpuComputePassEncoderSetBindGroup(compute_.pass, 0, group, 0, nullptr);
+    wgpuComputePassEncoderDispatchWorkgroups(compute_.pass, groupsX, groupsY, groupsZ);
+    wgpuBindGroupRelease(group);
+    if (!compute_.batch) submitComputePass();
+    return true;
+}
+
+void WebGPUDevice::openComputePass() {
+    compute_.encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
     WGPUComputePassDescriptor pd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
-    const u32 passSlot = takePassTimeSlot();
+    compute_.timeSlot = takePassTimeSlot();
     // A kernel is the frame's GPU time as much as a draw is. No render pass is open here to carry a span past its
-    // end, so this one is resolved and counted before the call returns.
-    const bool inSpan = passSlot == kNoPassSlot && spanTakesPass();
+    // end, so this one is resolved and counted when it is submitted.
+    compute_.inSpan = compute_.timeSlot == kNoPassSlot && spanTakesPass();
     WGPUPassTimestampWrites tw{};
-    if (passSlot != kNoPassSlot || inSpan) {
+    if (compute_.timeSlot != kNoPassSlot || compute_.inSpan) {
         tw.querySet = timestamp_qset_;
         tw.beginningOfPassWriteIndex = 0;
         tw.endOfPassWriteIndex = 1;
         pd.timestampWrites = &tw;
     }
-    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(encoder, &pd);
-    wgpuComputePassEncoderSetPipeline(pass, pipeline);
-    wgpuComputePassEncoderSetBindGroup(pass, 0, group, 0, nullptr);
-    wgpuComputePassEncoderDispatchWorkgroups(pass, groupsX, groupsY, groupsZ);
-    wgpuComputePassEncoderEnd(pass);
-    wgpuComputePassEncoderRelease(pass);
-    if (passSlot != kNoPassSlot) resolvePassTime(encoder, passSlot);
-    if (inSpan) resolveSpanPass(encoder);
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
-    wgpuCommandEncoderRelease(encoder);
+    compute_.pass = wgpuCommandEncoderBeginComputePass(compute_.encoder, &pd);
+}
+
+void WebGPUDevice::submitComputePass() {
+    wgpuComputePassEncoderEnd(compute_.pass);
+    wgpuComputePassEncoderRelease(compute_.pass);
+    if (compute_.timeSlot != kNoPassSlot) resolvePassTime(compute_.encoder, compute_.timeSlot);
+    if (compute_.inSpan) resolveSpanPass(compute_.encoder);
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(compute_.encoder, nullptr);
+    wgpuCommandEncoderRelease(compute_.encoder);
     wgpuQueueSubmit(queue_, 1, &commands);
     wgpuCommandBufferRelease(commands);
-    if (passSlot != kNoPassSlot) mapPassTime(passSlot);
-    wgpuBindGroupRelease(group);
-    return true;
+    if (compute_.timeSlot != kNoPassSlot) mapPassTime(compute_.timeSlot);
+    compute_ = {};
+}
+
+void WebGPUDevice::backendBeginComputeBatch() {
+    compute_.batch = true;
+}
+
+void WebGPUDevice::backendEndComputeBatch() {
+    if (compute_.pass) submitComputePass();
+    else compute_ = {};
 }
 
 u32 WebGPUDevice::allocRawReadback(u32 w, u32 h, u32 bytesPerTexel, u32 tightBytes) {
@@ -3923,7 +3965,7 @@ ReadbackHandle WebGPUDevice::requestBufferReadback(BufferHandle buffer, u32 offs
         return ReadbackHandle::Invalid;
     }
     auto it = buffers_.find(static_cast<u32>(buffer));
-    if (it == buffers_.end() || !it->second.buffer || it->second.usage != GfxBufferUsage::Storage ||
+    if (it == buffers_.end() || !it->second.buffer || !webgpu::isStorageUsage(it->second.usage) ||
         static_cast<u64>(offsetBytes) + sizeBytes > webgpu::alignedWriteSize(it->second.size)) {
         return ReadbackHandle::Invalid;
     }

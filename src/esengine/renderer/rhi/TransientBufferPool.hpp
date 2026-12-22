@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../../core/Types.hpp"
+#include "../../math/Math.hpp"
 #include "./GfxDevice.hpp"
 
 #include <vector>
@@ -57,6 +58,14 @@ public:
     u32 appendCachedMeshRecords(const u8* data, u32 byteSize, u64 version);
     /// Pack selected records of an immutable block in index-list order.
     u32 appendSelectedMeshRecords(const u8* data, std::span<const u32> indices, u64 version);
+    /**
+     * Set aside whole rows of the record texture for @p count records a compute kernel writes after upload(), and return the byte
+     * offset of the first. Nothing is sent for them and nothing held on the CPU: they lie past the @p stagedAfter bytes the frame
+     * has yet to stage. One region a frame.
+     */
+    u32 reserveGpuMeshRecords(u32 count, u32 stagedAfter);
+    /** After upload(): whether this frame's region still holds what a kernel wrote in it before, no row of it since staged over. */
+    bool gpuMeshRecordsKept() const { return stream(LayoutId::MeshInstance).gpu_kept; }
     u32 appendIndices(LayoutId layout, const u32* data, u32 count);
     /** Append consecutive four-vertex quads, reusing the canonical index prefix when aligned. */
     u32 appendQuadIndices(LayoutId layout, u32 baseVertex, u32 quadCount);
@@ -133,6 +142,10 @@ private:
         bool mirror_in_staging = false;  ///< The uploaded active rows still live in vertex_staging.
         std::vector<MeshRowKey> staged_keys;
         std::vector<MeshRowKey> mirror_keys;
+        /// The staged rows a kernel writes, [x, y), and which of the texture's rows a kernel wrote last: the mirror does not hold those.
+        glm::uvec2 gpu_rows{0u};
+        std::vector<u8> gpu_written;
+        bool gpu_kept = false;
         std::vector<SelectedMeshRow> selected_rows;
         std::vector<u32> selected_indices;
         bool can_reuse_rows = true;
@@ -153,6 +166,7 @@ private:
     u32 reserveVertexBytes(Stream& s, u32 byteSize);
     void uploadInstanceRows(Stream& s, u32& grows, u32& writes, bool meshStagingSealed);
     static void rememberInstanceKeys(Stream& s, u32 rows);
+    static void rememberGpuRows(Stream& s, u32 rows);
     static void preserveInstanceMirror(Stream& s);
     static void invalidateMeshRows(Stream& s, u32 byteOffset, u32 byteSize);
     static void invalidateIndices(Stream& s, u32 from);
