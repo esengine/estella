@@ -26,27 +26,35 @@ export const AOT_STACK_BYTES = 256 * 1024;
 /** `sizeof(es_str)` on wasm32: a count, a length, the address of the units, which follow it. */
 const STR_HEAD = 12;
 
+/** `text` on the engine's heap, as a compiled module's string of count 1. */
+function heapText(heap: WasmHeap & { readonly memory: WebAssembly.Memory }, text: string): number {
+    const at = heap._malloc(STR_HEAD + 2 * text.length + 2);
+    if (!at) throw new Error('No room on the engine heap for a compiled system\'s string');
+    // The view after the allocation: the memory may have grown in it.
+    const view = new DataView(heap.memory.buffer);
+    view.setUint32(at, 1, true);
+    view.setUint32(at + 4, text.length, true);
+    view.setUint32(at + 8, at + STR_HEAD, true);
+    for (let i = 0; i < text.length; i++) view.setUint16(at + STR_HEAD + 2 * i, text.charCodeAt(i), true);
+    return at;
+}
+
 /**
- * What a compiled module imports from its loader beside the memory: the engine's allocator, and Number's
- * toString (JS's own, written onto the engine's heap as a string of count 1: printf and its tables are data the
- * module may not hold).
+ * What a compiled module imports from its loader beside the memory: the engine's allocator, Number's toString and,
+ * for text past ASCII, toUpperCase and toLowerCase. Those are JS's own, for their tables are data the module may not
+ * hold.
  */
 export function moduleImports(heap: WasmHeap & { readonly memory: WebAssembly.Memory }): Record<string, WebAssembly.ImportValue> {
     return {
         memory: heap.memory,
         es_heap_alloc: (n: number) => heap._malloc(n),
         es_heap_free: (p: number) => heap._free(p),
-        es_heap_num_str: (x: number) => {
-            const text = String(x);
-            const at = heap._malloc(STR_HEAD + 2 * text.length + 2);
-            if (!at) throw new Error('No room on the engine heap for a compiled system\'s string');
-            // The view after the allocation: the memory may have grown in it.
+        es_heap_num_str: (x: number) => heapText(heap, String(x)),
+        es_heap_case: (units: number, n: number, upper: number) => {
             const view = new DataView(heap.memory.buffer);
-            view.setUint32(at, 1, true);
-            view.setUint32(at + 4, text.length, true);
-            view.setUint32(at + 8, at + STR_HEAD, true);
-            for (let i = 0; i < text.length; i++) view.setUint16(at + STR_HEAD + 2 * i, text.charCodeAt(i), true);
-            return at;
+            let text = '';
+            for (let i = 0; i < n; i++) text += String.fromCharCode(view.getUint16((units >>> 0) + 2 * i, true));
+            return heapText(heap, upper ? text.toUpperCase() : text.toLowerCase());
         },
     };
 }

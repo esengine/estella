@@ -80,5 +80,13 @@ describe('a compiled module\'s stack', () => {
         expect(String.fromCharCode(...Array.from({ length: len }, (_, i) => view.getUint16(units + 2 * i, true)))).toBe(String(-1.5e-7));
         (env['es_heap_free'] as (p: number) => void)(at);
         expect(freed).toEqual([at]);
+        // The units of a text in the other case, a lone half kept as it is.
+        const text = 'stra\u00dfe \ud800';
+        for (let i = 0; i < text.length; i++) view.setUint16(512 + 2 * i, text.charCodeAt(i), true);
+        for (const upper of [1, 0]) {
+            const cased = (env['es_heap_case'] as (u: number, n: number, up: number) => number)(512, text.length, upper);
+            const n = view.getUint32(cased + 4, true);
+            expect(String.fromCharCode(...Array.from({ length: n }, (_, i) => view.getUint16(view.getUint32(cased + 8, true) + 2 * i, true)))).toBe(upper ? text.toUpperCase() : text.toLowerCase());
+        }
     });
 });
