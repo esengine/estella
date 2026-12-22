@@ -15,6 +15,7 @@
 #include "esengine/renderer/plugins/MeshPlugin.hpp"
 #include "esengine/renderer/rhi/ResidentRecords.hpp"
 #include "esengine/renderer/store/InstanceConstants.hpp"
+#include "esengine/renderer/store/LightConstants.hpp"
 #include "esengine/renderer/store/MaterialStore.hpp"
 #include "esengine/renderer/store/ProbeConstants.hpp"
 #include "esengine/resource/ResourceManager.hpp"
@@ -63,6 +64,16 @@ struct ReadingDevice : MockGfxDevice {
     u32 calls = 0;
     u32 recordBytes = 0;
     bool misread = false;
+
+    /** The light block as it was last bound: what the shader reads the shadow maps through. */
+    LightConstants lights() const {
+        LightConstants out{};
+        const auto at = ranges_.find(LIGHT_CONSTANTS_BINDING);
+        const auto bytes = at == ranges_.end() ? buffers_.end() : buffers_.find(at->second.buffer);
+        if (bytes == buffers_.end() || bytes->second.size() < at->second.offset + sizeof(out)) return out;
+        std::memcpy(&out, bytes->second.data() + at->second.offset, sizeof(out));
+        return out;
+    }
 
     void bindTexture(u32 unit, TextureHandle texture) override {
         MockGfxDevice::bindTexture(unit, texture);
@@ -341,6 +352,19 @@ void sameAsWalked(const char* what, const Change& make, const Change& change, bo
     const auto then = walked.draw();
     const bool alone = counter("render.resting.pieces") == 0.0;
     const bool shadows = rested.registry.countOf<ecs::Light>() > 0;
+    if (shadows) {
+        const LightConstants kept = rested.device.lights(), asked = walked.device.lights();
+        f32 off = 0.0f, size = 0.0f;
+        for (u32 tile = 0; tile < MAX_SHADOW_TILES; ++tile) {
+            for (int c = 0; c < 4; ++c) {
+                for (int r = 0; r < 4; ++r) {
+                    off = std::max(off, std::abs(kept.shadowMatrix[tile][c][r] - asked.shadowMatrix[tile][c][r]));
+                    if (tile == 0 && c != r) size = std::max(size, std::abs(asked.shadowMatrix[tile][c][r]));
+                }
+            }
+        }
+        CHECK(size > 0.0f && off < 1e-5f, (std::string("the maps reach as far: ") + what).c_str());
+    }
     const bool same = nothingMore ? now == then : shows(now, then, rested.view, !shadows) && shows(then, then, rested.view);
     if (!laid || !alone || !same || rested.device.misread || walked.device.misread || (atRest >= 0.0 && left != atRest)) {
         std::printf("      laid %d, alone %d, %zu drawn against %zu, at rest %g of %g\n", laid, alone, now.size(), then.size(), left, atRest);
@@ -570,8 +594,9 @@ void testLight() {
 
     const Change lightmapped = [&](Base& b) {
         b.build(8);
-        const auto atlas = b.resources->createTexture(resource::ResourceContent::Transient, 4, 4, ConstSpan<u8>(), TextureFormat::RGBA8);
-        const auto other = b.resources->createTexture(resource::ResourceContent::Transient, 4, 4, ConstSpan<u8>(), TextureFormat::RGBA8);
+        const std::vector<u8> texels(4 * 4 * 4, 255);
+        const auto atlas = b.resources->createTexture(resource::ResourceContent::Transient, 4, 4, texels, TextureFormat::RGBA8);
+        const auto other = b.resources->createTexture(resource::ResourceContent::Transient, 4, 4, texels, TextureFormat::RGBA8);
         for (i32 i = 0; i < 60; ++i) {
             const Entity e = b.spawn(b.baked, {static_cast<f32>(i % 10) - 5.0f, 2.0f, -static_cast<f32>(i / 10) * 2.0f});
             if (i % 3 == 0) continue;
@@ -597,6 +622,7 @@ void testCost() {
     base.draw();
     CHECK(base.device.recordBytes == 0, "a frame of it at rest writes no record");
     CHECK(counter("render.mesh.walked") * 20 < whole, "and visits its blocks and not its pieces");
+    CHECK(counter("render.shadow.boundsAsked") == 0.0, "nor asks them where the shadows reach");
     CHECK(counter("render.resting.laid") == 0.0, "and lays none");
 
     base.move(base.pieces[700], {0.0f, 4.0f, -8.0f});
@@ -607,6 +633,7 @@ void testCost() {
     base.draw();
     base.draw();
     CHECK(counter("render.resting.pieces") == 2047.0, "it is drawn on its own");
+    CHECK(counter("render.shadow.boundsAsked") == 1.0, "and is the one asked where it stands");
     base.settle(30);
     CHECK(counter("render.resting.pieces") == 2048.0, "until it has stood still for a while");
 

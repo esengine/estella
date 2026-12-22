@@ -29,6 +29,7 @@
 #include <cmath>
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -41,6 +42,9 @@ class MaterialStore;
 class RenderFrame;
 class SkinCache;
 class PlacementCull;
+namespace ecs {
+struct MeshRenderer;
+}  // namespace ecs
 
 /** @brief What a collect is for (a phase, never two at once): shadow collects need depth only. */
 enum class RenderPurpose : u8 {
@@ -538,6 +542,12 @@ public:
     /// World-space bounds already derived for this placement set. False asks the caller to derive them directly.
     virtual bool cachedPlacementBounds(const ecs::Registry&, Entity, const PlacementMeshes&, f32,
                                        glm::vec3&, glm::vec3&) const { return false; }
+    using BoundsVisitor = std::function<void(const ecs::MeshRenderer& mesh, const glm::vec3& lo, const glm::vec3& hi)>;
+    /**
+     * @brief Where the meshes kept between frames stand, many at a time: @p visit is told each kind of them with a box around some.
+     * @return Every mesh not answered for, to be asked about one by one; null where that is all of them, and none was answered for.
+     */
+    virtual const std::vector<Entity>* restingBounds(RenderCollectContext&, const BoundsVisitor& /*visit*/) { return nullptr; }
     /// Whether the Motion collect asks this plugin: what it draws can move by itself, and the picture
     /// after it needs to know by how much.
     virtual bool drawsMotion() const { return false; }

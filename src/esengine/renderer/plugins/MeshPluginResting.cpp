@@ -574,6 +574,18 @@ bool MeshPlugin::followResting(RenderCollectContext& collect, const ProxyRead& r
     return collect.buffer_pool.resident() == &records;
 }
 
+const std::vector<Entity>* MeshPlugin::restingBounds(RenderCollectContext& collect, const BoundsVisitor& visit) {
+    // Audited, what is kept answers for nothing.
+    if (collect.registry.changeAuditEnabled()) return nullptr;
+    const ProxyRead read = openRead(collect.registry, collect.frame_context.materials);
+    if (!followResting(collect, read)) return nullptr;
+    u32 at = 0;
+    while (const RestingPieces::Block* block = resting_.next(at)) {
+        visit(looks_[block->set].mesh, block->centre - block->half, block->centre + block->half);
+    }
+    return &loose_;
+}
+
 u32 MeshPlugin::restingRanges(RenderCollectContext& collect, const RestingPieces::Block& block, bool depthTested, bool casting,
                               u32 indexCount) {
     rest_ranges_.clear();

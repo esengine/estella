@@ -43,31 +43,40 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         bool receives = true;
     };
     std::array<MaterialBounds, 128> materialBounds{};
-    ShadowBounds bounds;
-    u32 reused = 0;
-    for (auto entity : meshes) {
-        const auto& mesh = meshes.get<ecs::MeshRenderer>(entity);
-        if (!mesh.enabled || !mesh.mesh.isValid()) continue;
-        const Mesh* resident = resource_manager_.getMesh(mesh.mesh);
-        if (!resident) continue;
-        const auto* placements = registry.tryGet<ecs::MeshInstances>(entity);
-        if (placements && placements->transforms.empty()) continue;
+    const auto materialOf = [&](const ecs::MeshRenderer& mesh) -> const MaterialBounds& {
         auto& material = materialBounds[mesh.material % materialBounds.size()];
         if (material.id != mesh.material) {
             material = {mesh.material, materials.vertexBounds(mesh.material),
                         includeHair && materials.hairShadowDensity(mesh.material) > 0.0f,
                         materials.receivesShadows(mesh.material)};
         }
-        // What neither blocks the light nor shows a shadow has no say in where a map reaches. An effect drawn round the eye (the rain's
-        // drops) keeps bounds that hold the world so it is never culled; counted here, it stretched a sun's depth over a billion units
-        // and left 24 bits of it a stair of acne across every floor.
-        if (!mesh.castShadows && !(mesh.material != 0 ? material.receives : mesh.lit)) continue;
+        return material;
+    };
+    // What neither blocks the light nor shows a shadow has no say in where a map reaches. An effect drawn round the eye (the rain's
+    // drops) keeps bounds that hold the world so it is never culled; counted here, it stretched a sun's depth over a billion units
+    // and left 24 bits of it a stair of acne across every floor.
+    const auto counts = [](const ecs::MeshRenderer& mesh, const MaterialBounds& material) {
+        return mesh.castShadows || (mesh.material != 0 ? material.receives : mesh.lit);
+    };
+    ShadowBounds bounds;
+    const auto includeIn = [&bounds](const ecs::MeshRenderer& mesh, const MaterialBounds& material, const glm::vec3& lo, const glm::vec3& hi) {
+        bounds.all.includeBounds(lo, hi);
+        if (mesh.castShadows) bounds.casters.includeBounds(lo, hi);
+        if (material.hair) bounds.hair.includeBounds(lo, hi);
+    };
+    u32 reused = 0, asked = 0;
+    const auto ask = [&](Entity entity) {
+        const auto& mesh = meshes.get<ecs::MeshRenderer>(entity);
+        if (!mesh.enabled || !mesh.mesh.isValid()) return;
+        const Mesh* resident = resource_manager_.getMesh(mesh.mesh);
+        if (!resident) return;
+        const auto* placements = registry.tryGet<ecs::MeshInstances>(entity);
+        if (placements && placements->transforms.empty()) return;
+        const MaterialBounds& material = materialOf(mesh);
+        if (!counts(mesh, material)) return;
+        ++asked;
         const f32 bend = material.bend;
-        const auto include = [&](const glm::vec3& lo, const glm::vec3& hi) {
-            bounds.all.includeBounds(lo, hi);
-            if (mesh.castShadows) bounds.casters.includeBounds(lo, hi);
-            if (material.hair) bounds.hair.includeBounds(lo, hi);
-        };
+        const auto include = [&](const glm::vec3& lo, const glm::vec3& hi) { includeIn(mesh, material, lo, hi); };
         const PlacementMeshes geometry = placements ? placementMeshes(resource_manager_, *resident, *placements)
                                                     : PlacementMeshes{{resident}};
         glm::vec3 lo, hi;
@@ -76,7 +85,7 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
             })) {
             include(lo, hi);
             ++reused;
-            continue;
+            return;
         }
         meshLocalBounds(geometry, bend, lo, hi);
         if (!placements) {
@@ -105,7 +114,26 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
             orientedWorldAabb(position, transform.worldRotation, transform.worldScale, lo, hi, centre, half);
             include(centre - half, centre + half);
         }
+    };
+
+    // The meshes that stand still are answered for a block at a time, and only the others are asked.
+    auto ctx = makeShadowContext();
+    ctx.purpose = RenderPurpose::ShadowDepth;
+    RenderCollectContext collectCtx{registry, frustum_, clip_state_, pool_, draw_list_, ctx, computeCameraView(ctx.view_projection)};
+    const std::vector<Entity>* loose = nullptr;
+    for (auto& plugin : plugins_) {
+        if (loose || !plugin->castsShadows()) continue;
+        loose = plugin->restingBounds(collectCtx, [&](const ecs::MeshRenderer& mesh, const glm::vec3& lo, const glm::vec3& hi) {
+            const MaterialBounds& material = materialOf(mesh);
+            if (counts(mesh, material)) includeIn(mesh, material, lo, hi);
+        });
     }
+    if (loose) {
+        for (const Entity entity : *loose) ask(entity);
+    } else {
+        for (const Entity entity : meshes) ask(entity);
+    }
+    ES_PROFILE_COUNTER("render.shadow.boundsAsked", asked);
     ES_PROFILE_COUNTER("render.shadow.placementBoundsReused", reused);
     return bounds;
 }

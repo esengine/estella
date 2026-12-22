@@ -140,8 +140,20 @@ public:
         const double logSpan = sourceLog ? std::log2(static_cast<double>(sourceClipPlanes.y)) - nearLog : 0.0;
         constexpr f32 kDepthMargin = 8.0f * std::numeric_limits<f32>::epsilon();
         const f32 step = 2.0f / static_cast<f32>(side);
+        // Neighbouring blocks share their corners, and what is asked of a corner's ray does not depend on the block: each once.
+        const u32 sourceRow = side + 1;
+        std::vector<glm::dvec3>& rays = scratch_rays_;
+        if (sourceLog) {
+            rays.resize(static_cast<usize>(sourceRow) * sourceRow);
+            for (u32 y = 0; y <= side; ++y) {
+                for (u32 x = 0; x <= side; ++x) {
+                    rays[static_cast<usize>(y) * sourceRow + x] = rayPerViewDepth(
+                        sourceLogInverse, sourceEye, {-1.0f + step * static_cast<f32>(x), -1.0f + step * static_cast<f32>(y)});
+                }
+            }
+        }
         // Each block once: its quad in this grid, or nothing where it cannot be trusted.
-        std::vector<Face>& faces = scratch_faces_;
+        std::vector<Plane>& faces = scratch_faces_;
         std::vector<u8>& usable = scratch_usable_;
         faces.resize(static_cast<usize>(side) * side);
         usable.assign(static_cast<usize>(side) * side, 0);
@@ -154,17 +166,16 @@ public:
                 const f32 z = sourceLog || viewLog ? sample + kDepthMargin : sample;
                 if (z >= 1.0f) continue;
                 const double viewDepth = sourceLog ? std::exp2(nearLog + logSpan * (static_cast<double>(z) + 1.0) * 0.5) : 0.0;
-                const f32 x0 = -1.0f + step * static_cast<f32>(bx), y0 = -1.0f + step * static_cast<f32>(by);
-                const glm::vec2 ndc[4] = {{x0, y0}, {x0 + step, y0}, {x0 + step, y0 + step}, {x0, y0 + step}};
-                glm::vec3 corners[8];
+                const glm::uvec2 ring[4] = {{bx, by}, {bx + 1, by}, {bx + 1, by + 1}, {bx, by + 1}};
+                glm::vec3 corners[4];
                 glm::vec3 world[4];
                 bool ok = true;
                 for (u32 i = 0; i < 4 && ok; ++i) {
                     if (sourceLog) {
-                        const glm::dvec3 ray = rayPerViewDepth(sourceLogInverse, sourceEye, ndc[i]);
-                        world[i] = glm::vec3(sourceEye + ray * viewDepth);
+                        world[i] = glm::vec3(sourceEye + rays[static_cast<usize>(ring[i].y) * sourceRow + ring[i].x] * viewDepth);
                     } else {
-                        const glm::vec4 h = sourceInverse * glm::vec4(ndc[i], z, 1.0f);
+                        const glm::vec2 ndc = glm::vec2(-1.0f) + step * glm::vec2(ring[i]);
+                        const glm::vec4 h = sourceInverse * glm::vec4(ndc, z, 1.0f);
                         ok = std::fabs(h.w) > 1e-12f;
                         if (ok) world[i] = glm::vec3(h) / h.w;
                     }
@@ -173,41 +184,43 @@ public:
                 if (!ok) continue;
                 const f32 width = std::min(glm::length(world[1] - world[0]), glm::length(world[3] - world[0]));
                 if (!(eyeMoved < 0.5f * width)) continue;
-                static constexpr u32 kQuad[4] = {0, 1, 2, 3};
-                if (!buildFace(corners, kQuad, faces[at])) continue;
+                if (std::fabs(ringArea(corners)) < kSliver || !planeOf(corners, faces[at])) continue;
                 usable[at] = 1;
             }
         }
         // Half a block of slack each way in the look back, for what a move of under half a block shifts.
         const f32 slack = eyeMoved > 0.0f ? 0.5f * step : 0.0f;
+        // Where the source frame saw each corner of this grid's texels; kOpen where it did not.
+        const u32 viewRow = size_ + 1;
+        std::vector<glm::vec2>& seenAt = scratch_seen_;
+        seenAt.assign(static_cast<usize>(viewRow) * viewRow, glm::vec2(kOpen));
+        for (u32 y = 0; y <= size_; ++y) {
+            for (u32 x = 0; x <= size_; ++x) {
+                const glm::vec2 here(static_cast<f32>(x) / static_cast<f32>(size_) * 2.0f - 1.0f,
+                                     static_cast<f32>(y) / static_cast<f32>(size_) * 2.0f - 1.0f);
+                // The corner ray, as a point far along it: where the source frame sees that ray is where its
+                // blocks answer for it (exactly so for a turn; the slack covers a move).
+                glm::vec4 back;
+                if (viewLog) {
+                    // Use the ray at infinity: a high conventional clip Z can still be very near the eye.
+                    const glm::dvec3 ray = rayPerViewDepth(viewLogInverse, viewEye, here);
+                    back = sourceViewProjection * glm::vec4(glm::vec3(ray), 0.0f);
+                } else {
+                    const glm::vec4 farPoint = inverse * glm::vec4(here, 0.999f, 1.0f);
+                    if (!(std::fabs(farPoint.w) > 1e-12f)) continue;
+                    back = sourceViewProjection * glm::vec4(glm::vec3(farPoint) / farPoint.w, 1.0f);
+                }
+                if (back.w > kMinW) seenAt[static_cast<usize>(y) * viewRow + x] = glm::vec2(back) / back.w;
+            }
+        }
         u32 taken = 0;
         for (u32 y = 0; y < size_; ++y) {
             for (u32 x = 0; x < size_; ++x) {
-                glm::vec2 lo(2.0f), hi(-2.0f);
+                const glm::vec2* row = seenAt.data() + static_cast<usize>(y) * viewRow + x;
+                if (row[0].x == kOpen || row[1].x == kOpen || row[viewRow].x == kOpen || row[viewRow + 1].x == kOpen) continue;
+                glm::vec2 lo = glm::min(glm::min(row[0], row[1]), glm::min(row[viewRow], row[viewRow + 1]));
+                glm::vec2 hi = glm::max(glm::max(row[0], row[1]), glm::max(row[viewRow], row[viewRow + 1]));
                 bool ok = true;
-                for (u32 i = 0; i < 4 && ok; ++i) {
-                    const f32 gx = static_cast<f32>(x + (i & 1u)), gy = static_cast<f32>(y + (i >> 1u));
-                    const glm::vec2 here(gx / static_cast<f32>(size_) * 2.0f - 1.0f, gy / static_cast<f32>(size_) * 2.0f - 1.0f);
-                    // The corner ray, as a point far along it: where the source frame sees that ray is where its
-                    // blocks answer for it (exactly so for a turn; the slack covers a move).
-                    glm::vec4 back;
-                    if (viewLog) {
-                        // Use the ray at infinity: a high conventional clip Z can still be very near the eye.
-                        const glm::dvec3 ray = rayPerViewDepth(viewLogInverse, viewEye, here);
-                        back = sourceViewProjection * glm::vec4(glm::vec3(ray), 0.0f);
-                    } else {
-                        const glm::vec4 farPoint = inverse * glm::vec4(here, 0.999f, 1.0f);
-                        ok = std::fabs(farPoint.w) > 1e-12f;
-                        if (!ok) break;
-                        back = sourceViewProjection * glm::vec4(glm::vec3(farPoint) / farPoint.w, 1.0f);
-                    }
-                    ok = back.w > kMinW;
-                    if (!ok) break;
-                    const glm::vec2 p = glm::vec2(back) / back.w;
-                    lo = glm::min(lo, p);
-                    hi = glm::max(hi, p);
-                }
-                if (!ok) continue;
                 lo -= glm::vec2(slack);
                 hi += glm::vec2(slack);
                 // Outside the source view: nothing is known there.
@@ -337,25 +350,28 @@ private:
         return glm::dvec3(h) - eye * h.w;
     }
 
+    /** @brief Depth as an affine function of grid position — which is what a PLANE's
+     *         depth is in screen space, and why no perspective divide happens here. */
+    struct Plane {
+        f32 zx = 0.0f, zy = 0.0f, z0 = 0.0f;
+
+        f32 maxDepthOver(const glm::vec2& p) const {
+            return zx * p.x + zy * p.y + z0 + 0.5f * (std::fabs(zx) + std::fabs(zy));
+        }
+    };
+
     /** @brief One planar face of a box, in grid space: where it lies and how deep. */
-    struct Face {
+    struct Face : Plane {
         /** Edge functions as (a, b, c) with a*x + b*y + c >= bias inside. */
         glm::vec3 edges[4];
         /** How far each edge function may fall across half a texel either way. */
         f32 bias[4];
-        /** Depth as an affine function of grid position — which is what a PLANE's
-         *  depth is in screen space, and why no perspective divide happens here. */
-        f32 zx = 0.0f, zy = 0.0f, z0 = 0.0f;
 
         bool covers(const glm::vec2& p) const {
             for (u32 i = 0; i < 4; ++i) {
                 if (edges[i].x * p.x + edges[i].y * p.y + edges[i].z < bias[i]) return false;
             }
             return true;
-        }
-
-        f32 maxDepthOver(const glm::vec2& p) const {
-            return zx * p.x + zy * p.y + z0 + 0.5f * (std::fabs(zx) + std::fabs(zy));
         }
     };
 
@@ -418,20 +434,42 @@ private:
         }
     }
 
-    /** @brief Builds the face @p quad names, or false if it projected to a sliver —
-     *         a face seen edge-on covers nothing and has no depth to give. */
-    static bool buildFace(const glm::vec3 (&corners)[8], const u32 (&quad)[4], Face& out) {
-        const glm::vec3 v[4] = {corners[quad[0]], corners[quad[1]],
-                                corners[quad[2]], corners[quad[3]]};
-        // Signed area decides the orientation, so the inside test below is the same
-        // expression for a face pointing at the eye and one pointing away.
+    /** @brief Twice the area under which a quad is a sliver: seen edge-on, it covers nothing and has no depth to give. */
+    static constexpr f32 kSliver = 1e-3f;
+
+    /** @brief Twice the signed area of a ring of four corners, in grid space. */
+    static f32 ringArea(const glm::vec3 (&v)[4]) {
         f32 area = 0.0f;
         for (u32 i = 0; i < 4; ++i) {
             const glm::vec3& a = v[i];
             const glm::vec3& b = v[(i + 1) % 4];
             area += a.x * b.y - b.x * a.y;
         }
-        if (std::fabs(area) < 1e-3f) return false;
+        return area;
+    }
+
+    /** @brief The plane a ring of four corners lies on, or false where three of them are in one line. */
+    static bool planeOf(const glm::vec3 (&v)[4], Plane& out) {
+        const glm::vec2 d1(v[1].x - v[0].x, v[1].y - v[0].y);
+        const glm::vec2 d2(v[2].x - v[0].x, v[2].y - v[0].y);
+        const f32 det = d1.x * d2.y - d1.y * d2.x;
+        if (std::fabs(det) < 1e-6f) return false;
+        const f32 dz1 = v[1].z - v[0].z;
+        const f32 dz2 = v[2].z - v[0].z;
+        out.zx = (dz1 * d2.y - dz2 * d1.y) / det;
+        out.zy = (d1.x * dz2 - d2.x * dz1) / det;
+        out.z0 = v[0].z - out.zx * v[0].x - out.zy * v[0].y;
+        return true;
+    }
+
+    /** @brief Builds the face @p quad names, or false if it projected to a sliver. */
+    static bool buildFace(const glm::vec3 (&corners)[8], const u32 (&quad)[4], Face& out) {
+        const glm::vec3 v[4] = {corners[quad[0]], corners[quad[1]],
+                                corners[quad[2]], corners[quad[3]]};
+        // Signed area decides the orientation, so the inside test below is the same
+        // expression for a face pointing at the eye and one pointing away.
+        const f32 area = ringArea(v);
+        if (std::fabs(area) < kSliver) return false;
         const f32 sign = area > 0.0f ? 1.0f : -1.0f;
 
         for (u32 i = 0; i < 4; ++i) {
@@ -445,17 +483,7 @@ private:
             // and one that only touches the pixels at its own silhouette.
             out.bias[i] = 0.5f * (std::fabs(ex) + std::fabs(ey));
         }
-
-        const glm::vec2 d1(v[1].x - v[0].x, v[1].y - v[0].y);
-        const glm::vec2 d2(v[2].x - v[0].x, v[2].y - v[0].y);
-        const f32 det = d1.x * d2.y - d1.y * d2.x;
-        if (std::fabs(det) < 1e-6f) return false;
-        const f32 dz1 = v[1].z - v[0].z;
-        const f32 dz2 = v[2].z - v[0].z;
-        out.zx = (dz1 * d2.y - dz2 * d1.y) / det;
-        out.zy = (d1.x * dz2 - d2.x * dz1) / det;
-        out.z0 = v[0].z - out.zx * v[0].x - out.zy * v[0].y;
-        return true;
+        return planeOf(v, out);
     }
 
     /** @brief One pyramid in one array: level 0 is the grid, each next a quarter. */
@@ -476,7 +504,9 @@ private:
     u32 boxes_ = 0;
     /// Whether a drawn frame's grid (addDepthGrid) blocked anything: not a declared box, and not counted as one.
     bool grid_ = false;
-    mutable std::vector<Face> scratch_faces_;
+    mutable std::vector<Plane> scratch_faces_;
+    mutable std::vector<glm::dvec3> scratch_rays_;
+    mutable std::vector<glm::vec2> scratch_seen_;
     mutable std::vector<u8> scratch_usable_;
     u32 size_ = kSize;
     u32 levels_ = kLevels;

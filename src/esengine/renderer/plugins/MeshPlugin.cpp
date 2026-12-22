@@ -1705,6 +1705,26 @@ void MeshPlugin::collectCausticReceivers(RenderCollectContext& fixed, RenderColl
     collectMeshes(fixed, &moving);
 }
 
+MeshPlugin::ProxyRead MeshPlugin::openRead(ecs::Registry& registry, const MaterialStore* materials) {
+    if (renderOrigin() != proxy_origin_ || materials != proxy_materials_ || registry.entitySetId() != proxy_registry_) {
+        if (registry.entitySetId() != proxy_registry_) {
+            proxies_.clear();
+            proxy_slot_.clear();
+        }
+        ++proxy_epoch_;
+        proxy_origin_ = renderOrigin();
+        proxy_materials_ = materials;
+        proxy_registry_ = registry.entitySetId();
+    }
+    return {
+        .now = registry.beginChangeRead(),
+        .meshChangedAt = registry.lastChangedTick<ecs::MeshRenderer>(),
+        .placementsChangedAt = registry.lastChangedTick<ecs::MeshInstances>(),
+        .transformChangedAt = registry.lastChangedTick<ecs::Transform>(),
+        .rulesChangedAt = ruledOutChangedAt(registry),
+    };
+}
+
 void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectContext* movingReceivers) {
     auto& registry = primary.registry;
     auto& ctx = primary.frame_context;
@@ -1829,25 +1849,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     const bool keeping = shading == ShadingMode::Shaded;
     ProxyRead read;
     proxies_kept_ = proxies_built_ = 0;
-    if (keeping) {
-        if (renderOrigin() != proxy_origin_ || ctx.materials != proxy_materials_ || registry.entitySetId() != proxy_registry_) {
-            if (registry.entitySetId() != proxy_registry_) {
-                proxies_.clear();
-                proxy_slot_.clear();
-            }
-            ++proxy_epoch_;
-            proxy_origin_ = renderOrigin();
-            proxy_materials_ = ctx.materials;
-            proxy_registry_ = registry.entitySetId();
-        }
-        read = {
-            .now = registry.beginChangeRead(),
-            .meshChangedAt = registry.lastChangedTick<ecs::MeshRenderer>(),
-            .placementsChangedAt = registry.lastChangedTick<ecs::MeshInstances>(),
-            .transformChangedAt = registry.lastChangedTick<ecs::Transform>(),
-            .rulesChangedAt = ruledOutChangedAt(registry),
-        };
-    }
+    if (keeping) read = openRead(registry, ctx.materials);
 
     // Time the walk whole: per-phase clock reads dominated the profile (ES_PROFILE_COLLECT_PHASES splits).
     const bool timing = FrameProfiler::get().enabled();

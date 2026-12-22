@@ -49,6 +49,7 @@ public:
     bool castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u64& key) override;
     bool castHeldInputs(u64& key) const override;
     u32 castMoverCount() const override { return static_cast<u32>(movers_.size()); }
+    const std::vector<Entity>* restingBounds(RenderCollectContext& collect, const BoundsVisitor& visit) override;
     bool cachedPlacementBounds(const ecs::Registry& registry, Entity entity,
                                const PlacementMeshes& meshes, f32 bend, glm::vec3& lo, glm::vec3& hi) const override;
     void collect(RenderCollectContext& ctx) override;
@@ -283,6 +284,8 @@ private:
         u32 transformChangedAt = 0;
         u32 rulesChangedAt = 0;
     };
+    /** Opens a walk's look at what is kept, letting go of what another scene, origin or store left. */
+    ProxyRead openRead(ecs::Registry& registry, const MaterialStore* materials);
     /**
      * @brief The proxy for @p entity, rebuilt if anything it was derived from changed since.
      * @return Null when the entity's draw is not one that is kept; it is then derived as it always was.

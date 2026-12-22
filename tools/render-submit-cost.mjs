@@ -12,6 +12,7 @@
  *   node tools/render-submit-cost.mjs --scene bistro                    # the Bistro example
  *   node tools/render-submit-cost.mjs --scene sprites2d                 # a 2D scene: sprites, a tilemap, 2D lights, shadows, GI
  *   node tools/render-submit-cost.mjs --scene placements --count 60000 --orbit   # placed instances under a turning camera
+ *   node tools/render-submit-cost.mjs --scene base --count 20000 --orbit --backend webgpu   # a built base, seen from a room in its middle
  *   node tools/render-submit-cost.mjs --only unique --count 8192        # one spread, more entities
  *   node tools/render-submit-cost.mjs --backend webgpu ...              # through WebGPU instead of WebGL2
  *   node tools/render-submit-cost.mjs --profile --top 40                # also sample the CPU, by function
@@ -23,7 +24,9 @@
  * `unique` (a material each, the worst case). The 2D scene is `--count` sprites over a 512 x 512 tilemap seen from above, in three
  * spreads: `plain` (unlit, what a simple 2D game draws), `lit` (lit sprites and tiles, eight shadowed lamps, a wall in every
  * sixteenth sprite) and `gi` (lit, with 2D global illumination). The placements scene is `--count` instances of four meshes, each
- * with a cheaper far mesh, in 40-unit cells around the camera. --orbit turns the camera half a degree a frame, because a selection
+ * with a cheaper far mesh, in 40-unit cells around the camera. The base scene is `--count` entities, each its own piece as a player
+ * places them: rooms of floors, ceilings, walls with a doorway, and what stands in them, in eight materials under a sun that casts
+ * shadows, so nearly all of it is in the frustum's way and behind a wall. --orbit turns the camera half a degree a frame, because a selection
  * under a still camera is kept from the frame before and costs nothing. A function-level profile names wasm functions only from a names build
  * (see the wasm-size notes: ESTELLA_WASM_NAMES=1 with --profiling-funcs).
  */
@@ -79,8 +82,8 @@ const SHOT = ARGS.shot;
 const OUT = ARGS.out ?? path.join(ROOT, 'output', 'perf', `render-submit-${SCENE}.json`);
 const MESHES = ['cube', 'sphere', 'capsule', 'cylinder', 'cone', 'plane'];
 const SPREADS = SCENE === 'synthetic' ? ['shared', 'mats64', 'unique'] : SCENE === 'sprites2d' ? ['plain', 'lit', 'gi'] : ['scene'];
-/** Where the placements scene's camera stands. */
-const EYE = [0, 14, 0];
+/** Where the camera that --orbit turns stands. */
+const EYE = SCENE === 'base' ? [3, 1.7, 3] : [0, 14, 0];
 
 /** What the exporter cooks an asset by: a uuid and its type, beside it. */
 const meta = (file, type) => writeFile(`${file}.meta`, JSON.stringify({ uuid: randomUUID(), version: '2.0', type, importer: {} }));
@@ -268,6 +271,64 @@ async function writePlacements(dir) {
   await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
 }
 
+/** The base project: square rooms of 6 m, 16 pieces each, `--count` pieces in all, around the one the camera stands in. */
+async function writeBase(dir) {
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  await mkdir(path.join(dir, 'assets/scenes'), { recursive: true });
+  await mkdir(path.join(dir, 'assets/materials'), { recursive: true });
+  await writeFile(path.join(dir, 'project.esproject'), JSON.stringify({ name: 'RenderSubmitCostBase', version: '1.0', defaultScene: 'assets/scenes/main.esscene',
+    features: { rendering: { backend: 'webgpu', quality: { mode: 'high' } } } }));
+  const FLOOR = 0, CEILING = 1, WALL = 2, PROP = 3;
+  for (let m = 0; m < 8; m++) {
+    await writeFile(path.join(dir, `assets/materials/m${m}.esmaterial`), JSON.stringify({
+      version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_metallic: (m % 3) / 3, u_roughness: 0.3 + m / 14 },
+    }));
+    await meta(path.join(dir, `assets/materials/m${m}.esmaterial`), 'material');
+  }
+  const entity = (id, name, components) => ({ id, name, parent: null, children: [], visible: true, components });
+  const entities = [
+    entity(0, 'Camera', [
+      { type: 'Transform', data: { position: { x: EYE[0], y: EYE[1], z: EYE[2] } } },
+      { type: 'Camera', data: { projectionType: 0, fov: 70, nearPlane: 0.1, farPlane: 1000, isActive: true } },
+      // With an effect the scene is drawn into a picture whose depth can be read, which is what hides a piece behind a wall.
+      { type: 'PostProcessVolume', data: { isGlobal: true, priority: 0, weight: 1, effects: [{ type: 'fxaa', enabled: true, uniforms: {} }] } }]),
+    entity(1, 'Sun', [{ type: 'Transform', data: { rotation: { x: -0.42, y: 0.38, z: 0, w: 0.82 } } },
+      { type: 'Light', data: { type: 1, intensity: 0.8, enabled: true, meshShadows: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
+    entity(2, 'Sky', [{ type: 'Transform', data: {} }, { type: 'Light', data: { type: 2, intensity: 0.4, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
+  ];
+  // The built-in meshes are 100 units across.
+  const piece = (mesh, material, at, size, tint = 1) => {
+    if (entities.length - 3 >= COUNT) return;
+    entities.push(entity(10 + entities.length, `P${entities.length}`, [
+      { type: 'Transform', data: { position: { x: at[0], y: at[1], z: at[2] }, scale: { x: size[0] / 100, y: size[1] / 100, z: size[2] / 100 } } },
+      { type: 'MeshRenderer', data: { mesh: `builtin:${mesh}`, material: `assets/materials/m${material}.esmaterial`, lit: true, opaque: true, cullBackfaces: true,
+        castShadows: true, color: { r: tint, g: tint, b: tint, a: 1 } } }]));
+  };
+  const ROOM = 6, HEIGHT = 3, side = Math.ceil(Math.sqrt(COUNT / 16)), first = -Math.floor(side / 2);
+  for (let i = 0; i < side * side; i++) {
+    const gx = first + (i % side), gz = first + Math.floor(i / side), x = gx * ROOM, z = gz * ROOM;
+    const dice = (k) => (Math.abs(gx * 73856093 ^ gz * 19349663 ^ k * 83492791) % 997) / 997;
+    for (const [dx, dz] of [[1.5, 1.5], [4.5, 1.5], [1.5, 4.5], [4.5, 4.5]]) {
+      piece('cube', FLOOR, [x + dx, -0.05, z + dz], [3, 0.1, 3], 0.7 + 0.3 * dice(dx + 7 * dz));
+      piece('cube', CEILING, [x + dx, HEIGHT + 0.05, z + dz], [3, 0.1, 3]);
+    }
+    // Two walls a room, the others being its neighbours'; one of the four panels is the doorway.
+    const door = Math.floor(dice(1) * 4);
+    [[1.5, 0], [4.5, 0], [0, 1.5], [0, 4.5]].forEach(([dx, dz], k) => {
+      if (k !== door) piece('cube', WALL, [x + dx, HEIGHT / 2, z + dz], dz === 0 ? [3, HEIGHT, 0.2] : [0.2, HEIGHT, 3], 0.8 + 0.2 * dice(k + 11));
+    });
+    ['sphere', 'capsule', 'cylinder', 'cone', 'sphere'].forEach((mesh, k) => {
+      const size = 0.5 + 0.7 * dice(k + 21);
+      // Clear of the room's middle, where the camera stands.
+      const angle = ((k + 0.5 + dice(k + 31) * 0.5) / 5) * Math.PI * 2;
+      piece(mesh, PROP + k, [x + 3 + Math.cos(angle) * 2.1, size / 2, z + 3 + Math.sin(angle) * 2.1], [size, size, size]);
+    });
+  }
+  await writeFile(path.join(dir, 'assets/scenes/main.esscene'), JSON.stringify({ version: '1.0', name: 'Main', entities }));
+  await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
+}
+
 function exportProject(project, out) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'pipeline/bin/estella.mjs'), 'export', project, '--out', out, '--platform', 'web'], { stdio: 'inherit' });
   if (r.status !== 0) throw new Error(`export of ${project} failed`);
@@ -348,7 +409,9 @@ async function measure(browser, dir) {
       // mean over the frames, a page's clock being too coarse for one.
       if (orbit) c.setPaused(true, { manualFrames: true });
       let turned = {};
+      let waited = 0;
       const run = async (n) => {
+        waited = 0;
         if (!orbit) return c.step(n, 1 / 60);
         turned = {};
         for (let i = 0; i < n; i++) {
@@ -356,6 +419,10 @@ async function measure(browser, dir) {
           if (!c.setPose('Camera', eye, [0, Math.sin(half), 0, Math.cos(half)])) throw new Error('--orbit needs an entity named Camera');
           await c.step(1, 1 / 60);
           if (!wall) for (const [k, v] of Object.entries(c.costs().native)) turned[k] = (turned[k] ?? 0) + v / n;
+          // A page hands the browser its turn between two frames, and that is when what the GPU wrote for the CPU arrives.
+          const rest = performance.now();
+          await new Promise((r) => setTimeout(r, 0));
+          waited += performance.now() - rest;
         }
       };
       if (!wall) { c.render(); c.costs(); } else if (!c.quiet) throw new Error('this package cannot turn its profiler off (no quiet()): re-export it'); else c.quiet();
@@ -367,7 +434,7 @@ async function measure(browser, dir) {
         const t0 = performance.now();
         await run(frames);
         await sync();
-        ms.push((performance.now() - t0) / frames);
+        ms.push((performance.now() - t0 - waited) / frames);
         if (!wall) {
           const counters = c.render();
           if (counters['render.mesh.previewing'] || counters['render.draws.waitingForProgram']) {
@@ -520,9 +587,10 @@ try {
     if (ONLY && !ONLY.has(spread)) continue;
     const dir = path.resolve(ARGS.dir ?? path.join(ROOT, 'output', 'perf', `submit-${SCENE}-${spread}`));
     if (!NO_EXPORT) {
-      if (SCENE === 'synthetic' || SCENE === 'sprites2d' || SCENE === 'placements') {
+      const write = { synthetic: writeSynthetic, sprites2d: writeSprites2D, placements: writePlacements, base: writeBase }[SCENE];
+      if (write) {
         const project = path.join(ROOT, 'output', 'perf', `submit-project-${SCENE}-${spread}`);
-        await (SCENE === 'synthetic' ? writeSynthetic(project, spread) : SCENE === 'sprites2d' ? writeSprites2D(project, spread) : writePlacements(project));
+        await write(project, spread);
         exportProject(project, dir);
       } else {
         exportProject(path.join(ROOT, 'examples', SCENE), dir);
