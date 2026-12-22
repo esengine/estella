@@ -35,6 +35,8 @@ export interface FinishPart {
     kind: 'add' | 'read';
     params: readonly string[];
     glsl: string;
+    /** `glsl` for a picture whose alpha says nothing: what the display shows is its colour alone (displayShaderSource). */
+    shown?: string;
     fn: string;
 }
 
@@ -204,10 +206,11 @@ ${apply(0, k, 'uv')}    return c;
 type FusedPart = { effect: string; part: FinishPart };
 
 /** What the finishing pass has before its stages: how it reads the picture and what light it adds. */
-function finishStart(parts: readonly FusedPart[]): { params: string[]; declares: string; glsl: string[]; colour: string } {
+function finishStart(parts: readonly FusedPart[], shown = false): { params: string[]; declares: string; glsl: string[]; colour: string } {
     const add = parts.find(({ part }) => part.kind === 'add');
     const read = parts.find(({ part }) => part.kind === 'read');
-    const own = [read, add].flatMap((one) => (one ? [renamed({ effect: one.effect, stage: one.part })] : []));
+    const own = [read, add].flatMap((one) => (one
+        ? [renamed({ effect: one.effect, stage: shown && one.part.shown ? { ...one.part, glsl: one.part.shown } : one.part })] : []));
     // An effect that adds light gathers it in passes of its own, and its last one is handed the picture it began with beside it.
     const picture = add ? 'u_sceneTexture' : 'u_texture';
     return {
@@ -241,7 +244,7 @@ export function tableStart(stages: readonly (FusedStage & { values: StageValues 
  * encoding make of a colour is read off a table (colorTableShaderSource) in two taps.
  */
 export function displayShaderSource(parts: readonly FusedPart[], stages: readonly (FusedStage & { values: StageValues })[], from: number): string {
-    const start = finishStart(parts);
+    const start = finishStart(parts, true);
     const drawn = stages.slice(0, from);
     const params = new Set([...drawn.flatMap(({ stage }) => stage.rendererParams ?? []), ...start.params, '#pragma param u_pass_colorTable texture default(white)']);
     const glsl = [...start.glsl];

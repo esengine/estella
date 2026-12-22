@@ -576,33 +576,48 @@ vec3 esViewTransform(vec3 c) {
     },
     /** createFxaa's filter on the picture alone. A pixel with no edge about it is left after its five taps. */
     fxaaFinish(): FinishPart {
+        // The four corners and the pixel, a value each to tell an edge by. A wall's own grain is no edge: under an eighth of the display's
+        // range between them (a quarter in linear light), or a step too dark to see, the pixel is left as sharp as it was drawn.
+        const filter = (declares: string, value: (texel: string) => string, luma: (colour: string) => string): string => `vec4 esFxaa(vec2 at) {
+#ifdef ES_LINEAR
+    const mediump vec2 edge = vec2(0.25, 1.0 / 512.0);
+#else
+    const mediump vec2 edge = vec2(0.125, 1.0 / 32.0);
+#endif
+    highp vec2 inv = 1.0 / vec2(textureSize(esBase, 0));
+    mediump vec4 m = textureLod(esBase, at, 0.0);
+${declares}    mediump float lM = ${value('m')}, lNW = ${value('nw')}, lNE = ${value('ne')}, lSW = ${value('sw')}, lSE = ${value('se')};
+    mediump float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    mediump float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin <= max(lMax * edge.x, edge.y)) return m;
+    // Half floats run out on the sun's own disc.
+    highp vec4 c = min(vec4(lNW, lNE, lSW, lSE), vec4(16000.0));
+    highp vec2 dir = vec2((c.z + c.w) - (c.x + c.y), (c.x + c.z) - (c.y + c.w));
+    highp float reduce = max((c.x + c.y + c.z + c.w) * 0.03125, 1.0 / 128.0);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), vec2(-8.0), vec2(8.0)) * inv;
+    mediump vec4 near = 0.5 * (textureLod(esBase, at - dir / 6.0, 0.0) + textureLod(esBase, at + dir / 6.0, 0.0));
+    mediump vec4 wide = 0.5 * near + 0.25 * (textureLod(esBase, at - dir * 0.5, 0.0) + textureLod(esBase, at + dir * 0.5, 0.0));
+    mediump float lWide = ${luma('wide')};
+    return mix(m, lWide < lMin || lWide > lMax ? near : wide, clamp(u_intensity, 0.0, 1.0));
+}`;
+        const corner = (x: number, y: number): string => `textureLod(esBase, at + vec2(${x.toFixed(1)}, ${y.toFixed(1)}) * inv, 0.0)`;
+        const corners: Record<string, string> = { nw: corner(-1, -1), ne: corner(1, -1), sw: corner(-1, 1), se: corner(1, 1) };
+        // Red and green are nearly all of what the eye sees an edge by, and half the arithmetic.
+        const shownLuma = (texel: string): string => `esEdgeLuma(${texel}.rg)`;
         return {
             kind: 'read',
             params: ['#pragma param u_intensity float default(1) range(0,1)'],
             fn: 'esFxaa',
-            glsl: `vec4 esFxaa(vec2 at) {
-    vec2 inv = 1.0 / vec2(textureSize(esBase, 0));
-    vec4 m = textureLod(esBase, at, 0.0);
-    vec4 nw = textureLod(esBase, at + vec2(-1.0, -1.0) * inv, 0.0);
-    vec4 ne = textureLod(esBase, at + vec2(1.0, -1.0) * inv, 0.0);
-    vec4 sw = textureLod(esBase, at + vec2(-1.0, 1.0) * inv, 0.0);
-    vec4 se = textureLod(esBase, at + vec2(1.0, 1.0) * inv, 0.0);
-    // Coverage shows a black silhouette before the background is composed.
+            glsl: filter(`${Object.entries(corners).map(([name, texel]) => `    vec4 ${name} = ${texel};\n`).join('')}    // Coverage shows a black silhouette before the background is composed.
     float minAlpha = min(m.a, min(min(nw.a, ne.a), min(sw.a, se.a)));
     float maxAlpha = max(m.a, max(max(nw.a, ne.a), max(sw.a, se.a)));
     vec4 guide = maxAlpha - minAlpha >= 1.0 / 255.0 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(0.299, 0.587, 0.114, 0.0);
-    float lM = dot(m, guide), lNW = dot(nw, guide), lNE = dot(ne, guide), lSW = dot(sw, guide), lSE = dot(se, guide);
-    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
-    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
-    if (lMax - lMin <= max(lMax * 0.03, 1.0 / 512.0)) return m;
-    vec2 dir = vec2((lSW + lSE) - (lNW + lNE), (lNW + lSW) - (lNE + lSE));
-    float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
-    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), vec2(-8.0), vec2(8.0)) * inv;
-    vec4 near = 0.5 * (textureLod(esBase, at - dir / 6.0, 0.0) + textureLod(esBase, at + dir / 6.0, 0.0));
-    vec4 wide = 0.5 * near + 0.25 * (textureLod(esBase, at - dir * 0.5, 0.0) + textureLod(esBase, at + dir * 0.5, 0.0));
-    float lWide = dot(wide, guide);
-    return mix(m, lWide < lMin || lWide > lMax ? near : wide, clamp(u_intensity, 0.0, 1.0));
-}`,
+`, (texel) => `dot(${texel}, guide)`, (colour) => `dot(${colour}, guide)`),
+            shown: `mediump float esEdgeLuma(mediump vec2 c) {
+    return c.x * 0.299 + c.y * 0.587;
+}
+
+${filter('', (texel) => shownLuma(corners[texel] ?? texel), shownLuma)}`,
         };
     },
     createFxaa(): ShaderHandle {

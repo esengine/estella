@@ -158,6 +158,15 @@ describe('adjacent effects drawn as one pass', () => {
             for (const source of [display, table]) expect(withWgslTwin(source)).toContain('fn fs_main(');
         });
 
+        it('tells an edge by colour alone, and by coverage too where the picture may be laid over a sky', () => {
+            frame(api, [grade({}), { type: 'fxaa' }]);
+            expect(compiled('PP Display')).toContain('esEdgeLuma(textureLod(u_texture');
+            expect(compiled('PP Display')).not.toContain('minAlpha');
+            expect(compiled('PP Finish')).toContain('minAlpha');
+            // The same threshold in both: a surface's own grain is not smoothed.
+            for (const name of ['PP Display', 'PP Finish']) expect(compiled(name)).toContain('if (lMax - lMin <= max(lMax * edge.x, edge.y)) return m;');
+        });
+
         it('works a grade the table is too coarse for out at each pixel, and leaves the table the output curve', () => {
             frame(api, [grade({ u_saturation: 1.3 }), LOOK[3]!, { type: 'fxaa' }]);
             expect(compiled('PP Display')).toContain('esColorGrade(c, v_texCoord)');
