@@ -601,6 +601,13 @@ public:
      *         The main-pass load-op clear must
      *         land HERE — rebinding the default target mid-capture breaks the stack. */
     FramebufferHandle currentSceneFBO() const;
+    /**
+     * @brief Say whether the camera clears its picture to an opaque colour: before the capture is bound for it, and before anything is drawn there.
+     *
+     * A capture opened by begin() alone does not know it. One in a format with no alpha (scenePacked) is opened again with one where the
+     * picture's own alpha is to be read: laid over another camera's, or handed to a page that shows through.
+     */
+    void settleSceneFormat(bool opaqueClear);
 
     /**
      * @brief Draw pass `passName` once into an RGBA8 target with `u_skyCapture` = 1 and read it back (a sky
@@ -665,6 +672,10 @@ private:
     void declareSkyCapture(const PostProcessPass& pass, rg::ResourceId input, rg::ResourceId effectInput);
     /** Intermediate/capture attachment format for the active pipeline mode. */
     GfxPixelFormat interFormat() const;
+    /// Whether this frame's scene can be drawn in R11G11B10F, half the bytes of a half float colour: the level asks for it, the device can,
+    /// and nothing reads the scene's alpha (a sky laid under it does; so does a copy of its samples, which is made in the chain's format).
+    bool packsSceneColor();
+    bool openSceneTarget(const f32* clearColor);
     void commitFormat();
     /** The shape of every target in a chain, the scene target included. */
     rg::TargetDesc chainTarget(bool withDepth) const;
@@ -774,6 +785,7 @@ private:
     bool linear_output_ = false;
     /// The format this frame committed to; see commitFormat().
     HdrFormatDecision frame_format_{};
+    bool scene_packed_ = false;
     /// What screenFBO_ was created with, so a policy change can be noticed.
     GfxPixelFormat screenFBOFormat_ = GfxPixelFormat::RGBA8;
     bool scene_needs_depth_ = false;
@@ -888,6 +900,8 @@ private:
     TemporalState* prepareHistory(TemporalState& state, u32 w, u32 h, GfxPixelFormat format);
     /// The pass writes a measurement, so its target is a float one where the device has them.
     bool passIsHighPrecision(const PostProcessPass& pass);
+    /// Whether the pass writes light alone, which needs no alpha (#pragma lightonly).
+    bool passWritesLight(const PostProcessPass& pass);
     /// Per pass, per view: what a `u_feedback` pass remembers.
     std::unordered_map<u64, TemporalState> feedback_;
     u64 feedbackKey(const std::string& passName) const;

@@ -19,6 +19,7 @@ function bloomPrefilterSource(quick: boolean): string {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma highprecision
+#pragma lightonly
 #pragma param u_threshold float default(0.4) range(0,2)
 
 #pragma fragment
@@ -81,6 +82,7 @@ function bloomDownSource(name: string): string {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma highprecision
+#pragma lightonly
 #pragma fragment
 precision highp float;
 
@@ -123,6 +125,7 @@ function bloomUpSource(name: string, from: string): string {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma highprecision
+#pragma lightonly
 #pragma param u_radius float default(1) range(0.5,5)
 ${top ? '#pragma param u_share float default(1) ui(hidden)\n' : ''}#pragma param ${tex} texture default(black)
 

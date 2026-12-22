@@ -36,7 +36,8 @@ public:
     /** @brief A pass's colour format, part of the pipeline key; BGRA and RGBA differ. */
     enum ColorVariant : u32 {
         kColorRgba8 = 0, kColorBgra8 = 1, kColorSrgb8 = 2, kColorRgba16f = 3, kColorRgba32f = 4, kColorRg16f = 5,
-        kColorVariantCount = 6,
+        kColorRg11b10f = 6,
+        kColorVariantCount = 7,
     };
 
     /** @brief Sample count of a pass — a third thing WebGPU validates a pipeline
@@ -105,6 +106,7 @@ public:
     bool supportsCompressedFormat(GfxCompressedFormat format) override;
     // Float-target rendering is a WebGPU core capability.
     bool supportsFloatTargets() override { return true; }
+    bool supportsPackedFloatTargets() override { return device_ && wgpuDeviceHasFeature(device_, WGPUFeatureName_RG11B10UfloatRenderable); }
     /** The surface record's target carries no blend state of its own (see createPipeline). */
     bool supportsUnblendedSurfaceTarget() const override { return true; }
     u32 maxSamples() override;

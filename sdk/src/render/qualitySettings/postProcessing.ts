@@ -42,6 +42,19 @@ export const POST_PROCESSING_SETTINGS = [
         },
     },
     {
+        key: 'packedSceneColor',
+        type: 'boolean',
+        engine: 'packedSceneColor',
+        defaults: { low: true, medium: false, high: false },
+        group: 'postProcessing',
+        preference: false,
+        label: { en: 'Scene color in four bytes', zh: '场景颜色用四字节' },
+        description: {
+            en: 'In linear color, keep the picture the scene is drawn into, and the bloom, in four bytes a pixel (R11G11B10F) instead of eight. A phone\'s GPU reads and writes half as much memory. Smooth gradients step by one or two of 255 on the display, a little more in blue. The scene then has no alpha: a camera laid over another, one that clears to a transparent color and one with a sky laid under it keep eight bytes by themselves; turn this off for an effect of your own that reads what a material wrote in alpha.',
+            zh: '线性颜色空间下，场景画面和泛光每像素用四个字节（R11G11B10F）保存，而不是八个，手机显卡读写的显存减半。平滑渐变在屏幕上的台阶约为 255 级里的一到两级，蓝色稍多。这样场景就没有透明通道：叠加在别的相机上的相机、清成透明色的相机、场景下面要垫天空的相机会自动保持八字节；如果你自己的效果要读材质写进透明通道的数据，请关闭它。',
+        },
+    },
+    {
         key: 'lensFlareResolution',
         type: 'number',
         defaults: { low: 0.25, medium: 0.5, high: 1 },

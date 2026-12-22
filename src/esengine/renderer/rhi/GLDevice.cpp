@@ -203,6 +203,7 @@ GLPixelFormatInfo toGLPixelFormat(GfxPixelFormat fmt) {
     case GfxPixelFormat::RGBA16F:          return { GL_RGBA16F,           GL_RGBA,            GL_HALF_FLOAT };
     case GfxPixelFormat::RGBA32F:          return { GL_RGBA32F,           GL_RGBA,            GL_FLOAT };
     case GfxPixelFormat::RG16F:            return { GL_RG16F,             GL_RG,              GL_HALF_FLOAT };
+    case GfxPixelFormat::R11G11B10F:       return { GL_R11F_G11F_B10F,    GL_RGB,             GL_UNSIGNED_INT_10F_11F_11F_REV };
     case GfxPixelFormat::DepthComponent24: return { GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT };
     case GfxPixelFormat::Depth24Stencil8:  return { GL_DEPTH24_STENCIL8,  GL_DEPTH_STENCIL,   GL_UNSIGNED_INT_24_8 };
     default:                               return { GL_RGBA8,             GL_RGBA,            GL_UNSIGNED_BYTE };

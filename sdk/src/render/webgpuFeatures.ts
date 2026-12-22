@@ -9,6 +9,8 @@ export const ENGINE_WEBGPU_FEATURES = [
     'texture-compression-astc',
     'texture-compression-bc',
     'texture-compression-etc2',
+    // Scene colour in four bytes at the levels that ask for it (packedSceneColor); absent, it stays in eight.
+    'rg11b10ufloat-renderable',
     // GPU timing for the profiler; absent, the backend reports no GPU time.
     'timestamp-query',
 ] as const;

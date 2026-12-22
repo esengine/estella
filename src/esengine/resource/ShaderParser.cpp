@@ -366,6 +366,11 @@ ParsedShader ShaderParser::parse(const std::string& source, const ShaderIncludeR
             continue;
         }
 
+        if (directive == "lightonly") {
+            result.lightOnly = true;
+            continue;
+        }
+
         if (directive == "depthinput") {
             const auto name = trim(argument);
             if (!name.empty()) result.depthInputs.push_back(name);

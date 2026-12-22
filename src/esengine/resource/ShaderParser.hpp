@@ -185,6 +185,8 @@ struct ParsedShader {
     /// `#pragma highprecision`: what this post-process shader writes is a measurement, not a picture, so its target is
     /// a float one whenever the device can render to one — even in a chain of 8-bit pictures.
     bool highPrecision = false;
+    /// `#pragma lightonly`: what it writes is light, nothing under zero and an alpha nobody reads, so its target may be R11G11B10F.
+    bool lightOnly = false;
     /// `#pragma vertexoffset`: the body of `esMaterialVertex(inout local, inout localNormal, uv)`, run on a mesh
     /// vertex before it is posed. The WGSL twin takes pointers.
     std::string vertexHook;

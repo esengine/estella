@@ -64,6 +64,7 @@ public:
     void bindTexture(u32 slot, TextureHandle texture) override;
     bool supportsCompressedFormat(GfxCompressedFormat format) override;
     bool supportsFloatTargets() override;
+    bool supportsPackedFloatTargets() override { return supportsFloatTargets(); }   // one extension grants both
     bool supportsUnblendedSurfaceTarget() const override { return indexed_blend_ == 1; }
     u32 maxSamples() override;
     bool supportsProgrammableSampleMask() const override { return sample_variables_; }

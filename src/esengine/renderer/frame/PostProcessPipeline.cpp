@@ -692,6 +692,11 @@ bool PostProcessPipeline::passIsHighPrecision(const PostProcessPass& pass) {
     return layout && layout->highPrecision && device_.supportsFloatTargets();
 }
 
+bool PostProcessPipeline::passWritesLight(const PostProcessPass& pass) {
+    const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader);
+    return layout && layout->lightOnly;
+}
+
 PostProcessPipeline::TemporalState* PostProcessPipeline::prepareHistory(TemporalState& state,
                                                                          u32 w, u32 h,
                                                                          GfxPixelFormat format) {
@@ -1178,20 +1183,38 @@ void PostProcessPipeline::begin(const f32* clearColor) {
             const auto* layout = pass.enabled ? context_.materials().layoutFor(pass.shader) : nullptr;
             return layout && layout->readsSceneDepth;
         }));
+    // The surface record needs the scene's depth to test against and to be read beside, so a frame
+    // with no depth has no use for one.
+    scene_gbuffer_ = wantsGBuffer;
+    scene_packed_ = (!clearColor || clearColor[3] >= 1.0f) && packsSceneColor();
+    inFrame_ = openSceneTarget(clearColor);
+}
+
+bool PostProcessPipeline::packsSceneColor() {
+    return context_.qualityValues().get(QualityValue::PackedSceneColor) > 0.5f && interFormat() == GfxPixelFormat::RGBA16F
+        && device_.supportsPackedFloatTargets() && scene_samples_ == 1 && !scene_gbuffer_ && !sceneCoverageWanted();
+}
+
+void PostProcessPipeline::settleSceneFormat(bool opaqueClear) {
+    if (!inFrame_ || !scene_packed_ || opaqueClear) return;
+    scene_packed_ = false;
+    inFrame_ = openSceneTarget(nullptr);
+}
+
+bool PostProcessPipeline::openSceneTarget(const f32* clearColor) {
+    const bool sceneIsBlitSource = bypass_ || passes_.empty();
     rg::TargetDesc sceneDesc =
         sceneIsBlitSource ? blitSourceTarget(scene_has_depth_) : chainTarget(scene_has_depth_);
+    if (scene_packed_) sceneDesc.format = GfxPixelFormat::R11G11B10F;
     // The only target geometry is rasterised into, so the only one with edges.
     // Every other target in the chain is a fullscreen pass and stays at one
     // sample. Gate: check-postfx-aa.
     sceneDesc.samples = scene_samples_;
-    // The surface record needs the scene's depth to test against and to be read beside, so a frame
-    // with no depth has no use for one.
-    scene_gbuffer_ = wantsGBuffer;
     sceneDesc.gbuffer = scene_gbuffer_;
     sceneResource_ = graph_->createExternalTarget(sceneDesc);
     if (sceneResource_ == rg::kNoResource) {
         ES_LOG_ERROR("PostProcessPipeline: no scene target this frame");
-        return;
+        return false;
     }
 
     RenderPassDesc pass{graph_->framebufferOf(sceneResource_),
@@ -1209,8 +1232,7 @@ void PostProcessPipeline::begin(const f32* clearColor) {
     }
     device_.beginRenderPass(pass);
     device_.setViewport(0, 0, width_, height_);
-
-    inFrame_ = true;
+    return true;
 }
 
 bool PostProcessPipeline::supportsLogarithmicSceneDepth() const {
@@ -1978,6 +2000,7 @@ void PostProcessPipeline::bindBlitInputs(const resource::ShaderHandle& handle, f
 
 void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::ResourceId scene, bool sceneAlphaIsCoverage) {
     if (!graph_ || scene == rg::kNoResource) return;
+    if (&passes == &passes_) ES_PROFILE_COUNTER("render.scene.packed", scene_packed_ ? 1.0 : 0.0);
 
     // The surface has to be declared big enough to hold the rect the blit writes,
     // which is NOT the chain's size once the present scales. Only the extent
@@ -2166,6 +2189,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             writeDesc.height = dimension("u_targetHeight", writeDesc.height);
         }
         if (passIsHighPrecision(pass)) writeDesc.format = GfxPixelFormat::RGBA16F;
+        if (scene_packed_ && passWritesLight(pass)) writeDesc.format = GfxPixelFormat::R11G11B10F;
         if (!pass.nativeKind.empty()) {
             // A pass the engine implements itself, in compute passes of its own that it declares onto the graph.
             if (pass.nativeKind == "dynamicGI" && &passes == &passes_ && scene_gbuffer_) {

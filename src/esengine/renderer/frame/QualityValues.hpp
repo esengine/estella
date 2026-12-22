@@ -20,6 +20,7 @@ enum class QualityValue : u32 {
     DepthOcclusion,
     SharpUpscale,
     SimpleBakedSurfaces,
+    PackedSceneColor,
     Count,
 };
 
@@ -39,6 +40,7 @@ inline constexpr QualityValueSpec QUALITY_VALUE_SPECS[] = {
     {QualityValue::DepthOcclusion, "depthOcclusion", 0.0f, 1.0f},
     {QualityValue::SharpUpscale, "sharpUpscale", 1.0f, 1.0f},
     {QualityValue::SimpleBakedSurfaces, "simpleBakedSurfaces", 0.0f, 1.0f},
+    {QualityValue::PackedSceneColor, "packedSceneColor", 0.0f, 1.0f},
 };
 
 inline constexpr u32 QUALITY_VALUE_COUNT = static_cast<u32>(QualityValue::Count);

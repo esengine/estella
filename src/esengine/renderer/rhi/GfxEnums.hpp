@@ -279,6 +279,9 @@ enum class GfxPixelFormat : u8 {
     /// Two half floats: a target that holds a pair (a point, a vector) at half the
     /// bytes of RGBA16F; gated on GfxDevice::supportsFloatTargets as that one is.
     RG16F,
+    /// Three small floats in four bytes: HDR colour with no alpha (it reads 1), nothing under zero, and steps of a sixty-fourth of its value
+    /// (a thirty-second in blue). Rendered to where GfxDevice::supportsPackedFloatTargets.
+    R11G11B10F,
 };
 
 /** @brief Bytes one pixel occupies in the CALLER's upload buffer — the single

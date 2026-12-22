@@ -4531,7 +4531,7 @@ world: World
 
 ## ENGINE_WEBGPU_FEATURES — const @experimental
 ```
-readonly ["texture-compression-astc", "texture-compression-bc", "texture-compression-etc2", "timestamp-query"]
+readonly ["texture-compression-astc", "texture-compression-bc", "texture-compression-etc2", "rg11b10ufloat-renderable", "timestamp-query"]
 ```
 
 ## EasingType — enum @experimental
@@ -10100,6 +10100,7 @@ minRenderScale: number
 motionBlurSamples: number
 msaaSamples: 2 | 1 | 4 | 8
 occlusionGridSize: 16 | 32 | 64
+packedSceneColor: boolean
 particleCollisionEvents: number
 particleCollisionQueries: number
 particleDepthGrid: number

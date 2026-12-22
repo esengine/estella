@@ -639,6 +639,7 @@ void RenderFrame::openPass(const PassClear& clear, RenderTargetManager::Handle t
         // Fresh begin: colors the capture's own load-op clear. When TS already
         // began the capture (renderCamera drives pp.begin first) this no-ops.
         post_process_->begin(pass.clearColorValue);
+        post_process_->settleSceneFormat(pass.clearColorValue[3] >= 1.0f);
         // Then BIND it, clear or no clear: this is where the frame gets its target
         // back after the shadow pass drew through one of its own. Skipping it for
         // a camera with nothing to clear left the atlas current — a black frame.

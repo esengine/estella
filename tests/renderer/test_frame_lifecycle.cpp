@@ -69,6 +69,80 @@ public:
 };
 
 #ifdef ES_ENABLE_POSTPROCESS
+/// The scene is drawn in four bytes a pixel only where nobody reads its alpha: a format without one loses the coverage a sky or a camera
+/// underneath is laid by, and nothing but the picture would say so.
+void testPackedSceneColor() {
+    struct Device final : MockGfxDevice {
+        bool packed = true;
+        bool supportsPackedFloatTargets() override { return packed; }
+    } device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    RenderFrame frame(device, context, resources);
+    frame.init(kW, kH);
+    PostProcessPipeline* post = frame.postProcess();
+    CHECK(post != nullptr, "the frame has a post-process chain");
+    if (!post) return;
+    post->setLinearOutput(true);
+    context.qualityValues().set("packedSceneColor", 1.0f);
+
+    const PostProcessPipeline& reader = *post;
+    const auto sceneFormat = [&] {
+        const FramebufferDesc* target = device.framebufferDesc(reader.currentSceneFBO());
+        const TextureDesc* colour = target ? device.textureDesc(target->color0) : nullptr;
+        return colour ? colour->format : GfxPixelFormat::RGB8;
+    };
+    const auto opened = [&](const f32* clear) {
+        post->begin(clear);
+        const GfxPixelFormat format = sceneFormat();
+        post->chainDone();
+        return format;
+    };
+
+    CHECK(opened(nullptr) == GfxPixelFormat::R11G11B10F, "a level that asks for it draws the scene in four bytes");
+    const f32 seeThrough[4]{0.0f, 0.0f, 0.0f, 0.0f};
+    CHECK(opened(seeThrough) == GfxPixelFormat::RGBA16F, "a camera that clears to a transparent colour keeps its alpha");
+
+    post->begin();
+    const FramebufferHandle before = reader.currentSceneFBO();
+    post->settleSceneFormat(/*opaqueClear=*/true);
+    CHECK(reader.currentSceneFBO() == before, "an opaque clear leaves the capture as it was opened");
+    post->settleSceneFormat(/*opaqueClear=*/false);
+    CHECK(sceneFormat() == GfxPixelFormat::RGBA16F && reader.currentSceneFBO() != before,
+          "a capture opened before the clear was known is opened again with an alpha when that is read");
+    CHECK(device.lastPassDesc.target == reader.currentSceneFBO() && device.lastPassDesc.clearColor && device.lastPassDesc.clearDepth,
+          "and is bound and cleared, as the first one was");
+    post->chainDone();
+
+    // Through the frame, as a camera of the SDK's draws: it opens the capture first and says what it clears after.
+    const auto drawn = [&](bool colour, f32 alpha) {
+        RenderFrame::PassClear clear;
+        clear.color = colour;
+        clear.depth = true;
+        clear.colorValue = {0.2f, 0.2f, 0.2f, alpha};
+        post->begin();
+        frame.begin(glm::mat4(1.0f), RenderTargetManager::INVALID_HANDLE, clear);
+        const GfxPixelFormat format = sceneFormat();
+        const bool bound = device.lastPassDesc.target == reader.currentSceneFBO();
+        frame.end();
+        return bound ? format : GfxPixelFormat::RGB8;
+    };
+    CHECK(drawn(true, 1.0f) == GfxPixelFormat::R11G11B10F, "a camera with an opaque background draws in four bytes");
+    CHECK(drawn(true, 0.0f) == GfxPixelFormat::RGBA16F, "one that clears to a transparent colour in eight");
+    CHECK(drawn(false, 1.0f) == GfxPixelFormat::RGBA16F, "and so does one laid over the camera before it");
+
+    device.packed = false;
+    CHECK(opened(nullptr) == GfxPixelFormat::RGBA16F, "a device that cannot render to the format keeps half floats");
+    device.packed = true;
+    context.qualityValues().set("packedSceneColor", 0.0f);
+    CHECK(opened(nullptr) == GfxPixelFormat::RGBA16F, "and so does a level that does not ask");
+    context.qualityValues().set("packedSceneColor", 1.0f);
+    post->setLinearOutput(false);
+    post->setPresentRequired(true);
+    CHECK(opened(nullptr) == GfxPixelFormat::RGBA8, "a gamma project's picture is eight bits a channel as before");
+}
+
 enum class OccluderEdit { DisableMesh, DisableEntity, ClearPlacements };
 
 void testDepthOcclusionDropsOldReadbacks(OccluderEdit edit) {
@@ -391,6 +465,7 @@ int main() {
     testShadowReceiverDemand();
     testLightBudgetAcrossViews();
 #ifdef ES_ENABLE_POSTPROCESS
+    testPackedSceneColor();
     testDepthOcclusionDropsOldReadbacks(OccluderEdit::DisableMesh);
     testDepthOcclusionDropsOldReadbacks(OccluderEdit::DisableEntity);
     testDepthOcclusionDropsOldReadbacks(OccluderEdit::ClearPlacements);

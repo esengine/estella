@@ -425,6 +425,9 @@ public:
     /** @brief Whether RGBA16F targets are renderable (EXT_color_buffer_float on WebGL2). */
     virtual bool supportsFloatTargets() = 0;
 
+    /** @brief Whether R11G11B10F targets are renderable (an optional feature of WebGPU). */
+    virtual bool supportsPackedFloatTargets() { return false; }
+
     /**
      * @brief Whether blended draws can leave the surface record unblended (per-target blend; OES_draw_buffers_indexed
      * on WebGL2).

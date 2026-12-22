@@ -136,8 +136,8 @@ function underwaterProceduralCaustics() {
     properties: { u_density: 0, u_causticScale: 5, u_causticSpeed: 0, u_causticStrength: 2, u_rippleStrength: 0 },
   } };
   return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
-    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { waterCaustics: true, waterCausticFieldSize: 0 } } },
-    // The bed fills the image and its light pattern spans only a few 8-bit levels.
+    // The bed fills the image and its light pattern spans only a few 8-bit levels, fewer than the packed scene colour of Low tells apart.
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { waterCaustics: true, waterCausticFieldSize: 0, packedSceneColor: false } } },
     uniform: true, count: [{ rgb: [146, 160, 172], tol: 3, atLeast: SIZE * SIZE }],
     expect: [
       { x: 132 / 255, y: 61 / 255, rgb: [148, 162, 174], tol: 2 },

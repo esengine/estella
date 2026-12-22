@@ -153,6 +153,8 @@ struct MaterialUniformLayout {
     bool usesLights = false;
     /// The shader writes a measurement and wants a float target (ParsedShader::highPrecision).
     bool highPrecision = false;
+    /// The shader writes light alone (ParsedShader::lightOnly).
+    bool lightOnly = false;
     /// The shader's own name (`#pragma shader "<name>"`), for what a profiler calls a draw by.
     std::string name;
     /// What the shader's vertex hook can move a vertex by (ParsedShader::vertexBounds), and whether it
