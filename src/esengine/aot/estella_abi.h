@@ -305,6 +305,11 @@ static inline double es_max(double a, double b) {
    within 2^53 take the integer remainder, the same number, with fmod's -0 for
    a negative dividend divided exactly; fmod is a library call. */
 static inline double es_rem(double a, double b) {
+    /* Both of 32 bits, as most are: a divide by a constant is then a product. */
+    if (a > 0.0 && a < 4294967296.0 && b > 0.0 && b < 4294967296.0) {
+        uint32_t x = (uint32_t)a, y = (uint32_t)b;
+        if ((double)x == a && (double)y == b) return (double)(x % y);
+    }
     if (a >= -9007199254740992.0 && a <= 9007199254740992.0 && b >= -9007199254740992.0 && b <= 9007199254740992.0
         && b != 0.0 && (double)(int64_t)a == a && (double)(int64_t)b == b) {
         int64_t r = (int64_t)a % (int64_t)b;
