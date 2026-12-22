@@ -127,7 +127,7 @@ export interface EffectSubPass {
      */
     scale?: number;
     minScale?: number;
-    levelStep?: { key: string; atLeast: number };
+    levelStep?: { key: string; atLeast: number; /** The steps are sizes, each half the one before: an effect drawn at a half runs one fewer. */ halves?: boolean };
     /**
      * Uniforms this pass always carries, whatever the volume says. An intermediate draw pass
      * without history can set `u_targetWidth` and `u_targetHeight` to size its target in texels.
@@ -319,18 +319,19 @@ registerEffect({
     multiPass: [
         { name: 'bloom_prefilter', factory: () => postProcessEffects.createBloomPrefilter(), scale: 0.5,
             alternates: [{ key: 'bloom_prefilter_quick', factory: () => postProcessEffects.createBloomPrefilter(true), when: (_u: ReadonlyMap<string, number>, level: Readonly<QualitySettingValues>) => level.postOnePass }] },
-        { name: 'bloom_down_1', factory: () => postProcessEffects.createBloomDown(1), scale: 0.25, levelStep: { key: 'bloomLevels', atLeast: 1 } },
-        { name: 'bloom_down_2', factory: () => postProcessEffects.createBloomDown(2), scale: 0.125, levelStep: { key: 'bloomLevels', atLeast: 2 } },
-        { name: 'bloom_down_3', factory: () => postProcessEffects.createBloomDown(3), scale: 0.0625, levelStep: { key: 'bloomLevels', atLeast: 3 } },
-        { name: 'bloom_down_4', factory: () => postProcessEffects.createBloomDown(4), scale: 0.03125, levelStep: { key: 'bloomLevels', atLeast: 4 } },
-        { name: 'bloom_down_5', factory: () => postProcessEffects.createBloomDown(5), scale: 0.015625, levelStep: { key: 'bloomLevels', atLeast: 5 } },
-        { name: 'bloom_up_4', factory: () => postProcessEffects.createBloomUp(4, 'bloom_down_4'), scale: 0.03125, levelStep: { key: 'bloomLevels', atLeast: 5 } },
-        { name: 'bloom_up_3', factory: () => postProcessEffects.createBloomUp(3, 'bloom_down_3'), scale: 0.0625, levelStep: { key: 'bloomLevels', atLeast: 4 } },
-        { name: 'bloom_up_2', factory: () => postProcessEffects.createBloomUp(2, 'bloom_down_2'), scale: 0.125, levelStep: { key: 'bloomLevels', atLeast: 3 } },
-        { name: 'bloom_up_1', factory: () => postProcessEffects.createBloomUp(1, 'bloom_down_1'), scale: 0.25, levelStep: { key: 'bloomLevels', atLeast: 2 } },
-        { name: 'bloom_up_0', factory: () => postProcessEffects.createBloomUp(0, 'bloom_prefilter'), scale: 0.5, levelStep: { key: 'bloomLevels', atLeast: 1 } },
+        { name: 'bloom_down_1', factory: () => postProcessEffects.createBloomDown(1), scale: 0.25, levelStep: { key: 'bloomLevels', halves: true, atLeast: 1 } },
+        { name: 'bloom_down_2', factory: () => postProcessEffects.createBloomDown(2), scale: 0.125, levelStep: { key: 'bloomLevels', halves: true, atLeast: 2 } },
+        { name: 'bloom_down_3', factory: () => postProcessEffects.createBloomDown(3), scale: 0.0625, levelStep: { key: 'bloomLevels', halves: true, atLeast: 3 } },
+        { name: 'bloom_down_4', factory: () => postProcessEffects.createBloomDown(4), scale: 0.03125, levelStep: { key: 'bloomLevels', halves: true, atLeast: 4 } },
+        { name: 'bloom_down_5', factory: () => postProcessEffects.createBloomDown(5), scale: 0.015625, levelStep: { key: 'bloomLevels', halves: true, atLeast: 5 } },
+        { name: 'bloom_up_4', factory: () => postProcessEffects.createBloomUp(4, 'bloom_down_4'), scale: 0.03125, levelStep: { key: 'bloomLevels', halves: true, atLeast: 5 } },
+        { name: 'bloom_up_3', factory: () => postProcessEffects.createBloomUp(3, 'bloom_down_3'), scale: 0.0625, levelStep: { key: 'bloomLevels', halves: true, atLeast: 4 } },
+        { name: 'bloom_up_2', factory: () => postProcessEffects.createBloomUp(2, 'bloom_down_2'), scale: 0.125, levelStep: { key: 'bloomLevels', halves: true, atLeast: 3 } },
+        { name: 'bloom_up_1', factory: () => postProcessEffects.createBloomUp(1, 'bloom_down_1'), scale: 0.25, levelStep: { key: 'bloomLevels', halves: true, atLeast: 2 } },
+        { name: 'bloom_up_0', factory: () => postProcessEffects.createBloomUp(0, 'bloom_prefilter'), scale: 0.5, levelStep: { key: 'bloomLevels', halves: true, atLeast: 1 } },
         { name: 'bloom_composite', factory: () => postProcessEffects.createBloomComposite() },
-    ].map(pass => ({ ...pass, when: bloomHasStrength })),
+    // The pyramid follows the level's bloomResolution down to a quarter of its own size; the composite stays the picture's.
+    ].map(pass => ({ ...pass, when: bloomHasStrength, ...(pass.scale ? { minScale: pass.scale / 4 } : {}) })),
 });
 
 registerEffect({

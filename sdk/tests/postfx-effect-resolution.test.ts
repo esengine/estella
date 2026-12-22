@@ -88,25 +88,26 @@ const RESOLUTIONS = {
     lensFlareResolution: ['lensFlare'],
     ssrResolution: ['ssr'],
     contactShadowResolution: ['contactShadows'],
+    bloomResolution: ['bloom'],
 } as const;
 type ResolutionKey = keyof typeof RESOLUTIONS;
 const KEYS = Object.keys(RESOLUTIONS) as ResolutionKey[];
-// The effects authored at half the picture per side. Contact shadows march at full size, and their setting runs from there.
-const HALF_SIZE_KEYS = KEYS.filter((key) => key !== 'contactShadowResolution');
+// The effects authored at half the picture per side. Contact shadows march at full size, and their setting runs from there; bloom's pyramid is
+// all of it only from Medium up, half of it at Low.
+const HALF_SIZE_KEYS = KEYS.filter((key) => key !== 'contactShadowResolution' && key !== 'bloomResolution');
 
 const keyOf = (effect: string): ResolutionKey | undefined => KEYS.find((key) => (RESOLUTIONS[key] as readonly string[]).includes(effect));
 const at = (values: Partial<Record<ResolutionKey, number>>): QualityProfile => resolveQualityProfile('high', { ...values, skipEffects: [] });
 const every = (value: number): Partial<Record<ResolutionKey, number>> => Object.fromEntries(KEYS.map((key) => [key, value]));
 
 describe('the resolution of each effect that is drawn small', () => {
-    it('is a setting of its own for each effect, declared once in the table and nowhere for clouds or bloom', () => {
+    it('is a setting of its own for each effect, declared once in the table and nowhere for clouds', () => {
         for (const key of KEYS) {
             const setting = QUALITY_SETTINGS.find((s) => s.key === key) as QualitySetting & { scalesEffects?: readonly string[] };
             expect(setting, key).toBeDefined();
             expect(setting.scalesEffects, key).toEqual(RESOLUTIONS[key]);
         }
         const scaled = QUALITY_SETTINGS.flatMap((s) => ('scalesEffects' in s ? [...(s.scalesEffects ?? [])] : []));
-        expect(scaled).not.toContain('bloom');
         expect(scaled).not.toContain('skyAtmosphere');
         expect(QUALITY_SETTINGS.find((s) => s.key === ('effectResolution' as never))).toBeUndefined();
     });
@@ -176,7 +177,7 @@ describe('the size a pass is drawn at', () => {
 
     it('leaves every pass without a floor at its own size, whatever the level, and every pass alone without a level', () => {
         const fixed = subPasses().filter((p) => p.minScale === undefined);
-        expect(fixed.map((p) => p.name)).toEqual(expect.arrayContaining(['ssao_composite', 'bloom_prefilter', 'bloom_up_0', 'bloom_down_1', 'sky_clouds', 'ae_measure', 'fog_composite']));
+        expect(fixed.map((p) => p.name)).toEqual(expect.arrayContaining(['ssao_composite', 'bloom_composite', 'sky_clouds', 'ae_measure', 'fog_composite']));
         const smallest = at(every(0.125));
         for (const pass of fixed) expect(qualityPassScale(smallest, { name: pass.name, scale: pass.scale ?? 1 }), pass.name).toBe(pass.scale ?? 1);
         for (const pass of subPasses()) expect(qualityPassScale(null, { name: pass.name, scale: pass.scale ?? 1, minScale: pass.minScale })).toBe(pass.scale ?? 1);

@@ -16,7 +16,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { Material } from '../src/render/material';
 import { PostProcessAPI, initPostProcessAPI, shutdownPostProcessAPI } from '../src/postprocess';
 import { postProcessVolumeSystem } from '../src/postprocess/volumeSystem';
-import { qualityPassAllowed, qualityPassUniforms } from '../src/postprocess/qualityFilter';
+import { qualityPassAllowed, qualityPassScale, qualityPassUniforms } from '../src/postprocess/qualityFilter';
 import { effectSourcesOf } from '../src/postprocess/effectSources';
 import { getEffectDef, passAlternate, registerEffect } from '../src/postprocess/effects';
 import { defaultQualityProfile, resolveQualityProfile, type QualityProfile } from '../src/render/quality';
@@ -154,6 +154,15 @@ describe('the bloom pyramid', () => {
             expect(qualityPassAllowed(profile, 'bloom_composite')).toBe(true);
         }
         for (const pass of [...DOWN, ...UP]) expect(qualityPassAllowed(null, pass)).toBe(true);
+    });
+
+    it('drawn at a half, has one level fewer: its smallest is the same size, so the glow reaches as far', () => {
+        const smallest = (bloomResolution: number): number => {
+            const profile = resolveQualityProfile('high', { bloomLevels: 3, bloomResolution, skipEffects: [] } as never);
+            const passes = getEffectDef('bloom')!.multiPass!.filter((p) => DOWN.includes(p.name) && qualityPassAllowed(profile, p.name));
+            return Math.min(...passes.map((p) => qualityPassScale(profile, { name: p.name, scale: p.scale!, minScale: p.minScale })));
+        };
+        expect([1, 0.5, 0.25].map(smallest)).toEqual([0.0625, 0.0625, 0.0625]);
     });
 
     it('sends the engine a chain whose first step up reads the last step down there is, and still counts as running', () => {

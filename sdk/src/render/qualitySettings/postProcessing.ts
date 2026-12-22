@@ -117,6 +117,22 @@ export const POST_PROCESSING_SETTINGS = [
         },
     },
     {
+        key: 'bloomResolution',
+        type: 'number',
+        defaults: { low: 0.5, medium: 1, high: 1 },
+        min: 0.25, max: 1, step: 0.25,
+        group: 'postProcessing',
+        preference: true,
+        requires: { postProcess: true },
+        scalesEffects: ['bloom'],
+        uniform: { effects: ['bloom'], name: 'u_share' },
+        label: { en: 'Bloom resolution', zh: '泛光分辨率' },
+        description: {
+            en: 'The size bloom gathers the bright light at, as a share of its own (half the picture on a side). At a half it starts at a quarter of the picture and leaves out its finest level: a phone draws it in about half the time, the glow reaches as far and is as bright, and is softer right around small bright points.',
+            zh: '泛光收集亮处的尺寸，占它原尺寸（画面边长的一半）的比例。取一半时从画面的四分之一开始，去掉最细的那一级：手机上大约只用一半时间，光晕的范围和亮度不变，只是小亮点紧邻处更软。',
+        },
+    },
+    {
         key: 'bloomLevels',
         type: 'number',
         defaults: { low: 3, medium: 4, high: 5 },

@@ -70,7 +70,10 @@ function qualityPassInStep(profile: Readonly<QualityProfile>, passName: string):
     const step = getEffectDef(effect)?.multiPass?.find((pass) => pass.name.toLowerCase() === name)?.levelStep;
     if (!step) return true;
     const value = (profile as unknown as Record<string, unknown>)[step.key];
-    return typeof value !== 'number' || value >= step.atLeast;
+    if (typeof value !== 'number') return true;
+    // Its smallest size, and with it how far the effect reaches, stays what it is at full resolution.
+    const dropped = step.halves ? Math.round(-Math.log2(qualityEffectScale(profile, effect))) : 0;
+    return Math.max(value - dropped, 1) >= step.atLeast;
 }
 
 export function qualityPassScale(profile: Readonly<QualityProfile> | null, pass: { name: string; scale: number; minScale?: number }): number {

@@ -118,12 +118,13 @@ void main() {
  */
 function bloomUpSource(name: string, from: string): string {
     const tex = `u_pass_${from}`;
+    const top = from === 'bloom_prefilter';
     return `#pragma shader "${name}"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma highprecision
 #pragma param u_radius float default(1) range(0.5,5)
-#pragma param ${tex} texture default(black)
+${top ? '#pragma param u_share float default(1) ui(hidden)\n' : ''}#pragma param ${tex} texture default(black)
 
 #pragma fragment
 precision highp float;
@@ -144,7 +145,9 @@ void main() {
     wide *= 1.0 / 16.0;
     vec3 near = texture(${tex}, uv).rgb;
     float scatter = min(0.6 * radius, min(0.5 + 0.1 * radius, 0.75));
-    fragColor = vec4(mix(near, wide, scatter), 1.0);
+${top ? `    // Drawn smaller (bloomResolution), the pyramid begins lower down: what the levels above it would have held is this one's.
+    scatter = pow(scatter, 1.0 - log2(u_share));
+` : ''}    fragColor = vec4(mix(near, wide, scatter), 1.0);
 }
 #pragma end
 

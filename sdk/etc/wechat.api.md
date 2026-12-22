@@ -10051,6 +10051,7 @@ uniform: QualityEffectUniform | undefined
 ```
 antialiasing: "msaa" | "off" | "temporal" | undefined
 aoResolution: number | undefined
+bloomResolution: number | undefined
 contactShadowResolution: number | undefined
 fogResolution: number | undefined
 froxelFogResolution: number | undefined
@@ -10070,6 +10071,7 @@ aoBlurRadius: number
 aoResolution: number
 batchScanFrames: number
 bloomLevels: number
+bloomResolution: number
 cloudShadowSamples: number
 cloudSteps: number
 cloudUpperSteps: number
