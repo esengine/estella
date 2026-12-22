@@ -15,12 +15,19 @@ ES_EXPORT uint32_t es_module_contract_hi(void) { return 0x176be191u; }
    cannot always see each part written before it is read, and warns. */
 #if defined(__GNUC__) || defined(__clang__)
 #define ES_ALLOC_FN __attribute__((noinline, unused)) static
+#ifdef __clang__
+#define ES_MAKE_FN __attribute__((unused)) static inline
+#else
+#define ES_MAKE_FN ES_ALLOC_FN
+#endif
 #define ES_MAYBE_UNUSED __attribute__((unused))
 #elif defined(_MSC_VER)
 #define ES_ALLOC_FN __declspec(noinline) static
+#define ES_MAKE_FN ES_ALLOC_FN
 #define ES_MAYBE_UNUSED
 #else
 #define ES_ALLOC_FN static
+#define ES_MAKE_FN ES_ALLOC_FN
 #define ES_MAYBE_UNUSED
 #endif
 
