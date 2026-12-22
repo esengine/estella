@@ -62,9 +62,76 @@ export function zoneBounds(zone: ZoneDef): [number, number, number, number] {
     return [s.x - r, s.z - r, s.x + r, s.z + r];
 }
 
+/** Two squares may share a number: a zone found through it is measured before it counts. */
+function squareOf(i: number, j: number): number {
+    return (Math.imul(i, 73856093) ^ Math.imul(j, 83492791)) | 0;
+}
+
+/** Up to this many zones are measured one by one, which is quicker than looking up squares. */
+const FEW_ZONES = 16;
+
+/**
+ * Zones by the squares they reach. Each stands in squares at least as wide as itself, of a width that is a power of
+ * two, so it is in four at most, and a point asks one square of each width in use.
+ */
+class ZoneGrid {
+    /** By the width's exponent. */
+    private readonly levels_ = new Map<number, Map<number, Set<ZoneDef>>>();
+    private readonly endless_ = new Set<ZoneDef>();
+
+    add(zone: ZoneDef): void {
+        this.cells_(zone, (level, key) => {
+            let cells = this.levels_.get(level);
+            if (!cells) this.levels_.set(level, cells = new Map());
+            const held = cells.get(key);
+            if (held) held.add(zone); else cells.set(key, new Set([zone]));
+        });
+    }
+
+    remove(zone: ZoneDef): void {
+        this.cells_(zone, (level, key) => {
+            const cells = this.levels_.get(level), held = cells?.get(key);
+            if (!cells || !held) return;
+            held.delete(zone);
+            if (held.size === 0) cells.delete(key);
+            if (cells.size === 0) this.levels_.delete(level);
+        });
+        this.endless_.delete(zone);
+    }
+
+    /** Every zone that may come within `reach` of (x, z); some are further. */
+    near(x: number, z: number, reach: number): Iterable<ZoneDef> {
+        const out = new Set(this.endless_);
+        for (const [level, cells] of this.levels_) {
+            const width = 2 ** level;
+            const x0 = Math.floor((x - reach) / width), x1 = Math.floor((x + reach) / width);
+            const z0 = Math.floor((z - reach) / width), z1 = Math.floor((z + reach) / width);
+            if ((x1 - x0 + 1) * (z1 - z0 + 1) > cells.size) {
+                for (const held of cells.values()) for (const zone of held) out.add(zone);
+                continue;
+            }
+            for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+                const held = cells.get(squareOf(i, j));
+                if (held) for (const zone of held) out.add(zone);
+            }
+        }
+        return out;
+    }
+
+    private cells_(zone: ZoneDef, each: (level: number, key: number) => void): void {
+        const [minX, minZ, maxX, maxZ] = zoneBounds(zone);
+        const wide = maxX - minX;
+        if (!Number.isFinite(wide) || !Number.isFinite(minX + minZ)) { this.endless_.add(zone); return; }
+        const level = Math.ceil(Math.log2(Math.max(wide, 1e-3))), width = 2 ** level;
+        const x1 = Math.floor(maxX / width), z1 = Math.floor(maxZ / width);
+        for (let i = Math.floor(minX / width); i <= x1; i++) for (let j = Math.floor(minZ / width); j <= z1; j++) each(level, squareOf(i, j));
+    }
+}
+
 /** The zones of one world. */
 export class Zones {
     private readonly zones_ = new Map<string, ZoneDef>();
+    private readonly grid_ = new ZoneGrid();
     private readonly listeners_ = new Set<NonNullable<Zones['onChange']>>();
     /** Bumped on every change. */
     revision = 0;
@@ -86,7 +153,9 @@ export class Zones {
     set(zone: ZoneDef): void {
         const had = this.zones_.get(zone.id);
         if (had && JSON.stringify(had) === JSON.stringify(zone)) return;
+        if (had) this.grid_.remove(had);
         this.zones_.set(zone.id, zone);
+        this.grid_.add(zone);
         this.revision++;
         if (had) this.changed(had);
         this.changed(zone);
@@ -96,6 +165,7 @@ export class Zones {
         const had = this.zones_.get(id);
         if (!had) return;
         this.zones_.delete(id);
+        this.grid_.remove(had);
         this.revision++;
         this.changed(had);
     }
@@ -111,7 +181,7 @@ export class Zones {
     /** The zones that hold at (x, z), with how much, highest priority first. */
     at(x: number, z: number, reach = 0): { zone: ZoneDef; weight: number }[] {
         const out: { zone: ZoneDef; weight: number }[] = [];
-        for (const zone of this.zones_.values()) {
+        for (const zone of this.zones_.size <= FEW_ZONES ? this.zones_.values() : this.grid_.near(x, z, Math.max(reach, 0))) {
             const w = zoneWeight(zone, zoneDistance(zone.shape, x, z) - reach);
             if (w > 0) out.push({ zone, weight: w });
         }
