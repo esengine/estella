@@ -163,6 +163,13 @@ function fakeWorld() {
         },
         valid(e: Entity): boolean { return store.has(e); },
         inactiveEntityLookup(): Set<Entity> | null { return inactive.size ? inactive : null; },
+        isEntityActive(e: Entity): boolean { return store.has(e) && !inactive.has(e); },
+        // No core, so no change records either: every step looks at everything. What a real one skips is checked in
+        // physics3d-body-sync-wasm.
+        getCppRegistry(): null { return null; },
+        getWasmModule(): null { return null; },
+        onCoreDisconnect(): () => void { return () => {}; },
+        openCompositionReader() { return { changes: () => null, take() {}, dispose() {} }; },
         setInactive(e: Entity): void { inactive.add(e); },
         // Nothing composes here, so this is the honest answer for a store with no
         // composer: what the solver's world pose becomes under a PARENT is

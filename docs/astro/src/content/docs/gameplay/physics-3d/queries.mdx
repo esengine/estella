@@ -37,6 +37,9 @@ const occupants = q.overlapSphere(spawnPoint, 50);
 
 A layer mask of `0` means every layer. Hit normals are unit vectors and are not scaled by `pixelsPerUnit`.
 
+Bodies follow their entities once per physics step. `syncBodies()` brings them up to date at once, so the queries after
+it meet what was spawned, moved or removed in this same frame. It costs what changed, not what the scene holds.
+
 ## Forces & velocity
 
 Lengths and speeds are in world units, masses in kilograms, angles in radians. An impulse is kilograms × world units per

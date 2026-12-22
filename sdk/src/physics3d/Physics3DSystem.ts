@@ -9,29 +9,18 @@
  */
 import { gravityAt } from './gravityField';
 import type { App } from '../app/app';
-import { Parent, Transform, type AnyComponentDef } from '../ecs/component';
+import { Parent, Transform } from '../ecs/component';
 import type { ParentData, TransformData } from '../ecs/component.generated';
-import { computeQueryCacheKey, queryDepIds } from '../ecs/world';
 import { q } from '../math/quat';
 import { v3 } from '../math/vec3';
 import type { Quat, Vec3 } from '../types';
-import {
-    RigidBody3D, BoxCollider3D, SphereCollider3D, CapsuleCollider3D, CharacterController3D,
-    MeshCollider3D, ConvexCollider3D,
-    type RigidBody3DData, type BoxCollider3DData, type SphereCollider3DData,
-    type CapsuleCollider3DData, type CharacterController3DData, type MeshCollider3DData,
-    type ConvexCollider3DData,
-} from './Physics3DComponents';
-import { getMeshCollision } from '../asset/meshCollision';
-import { isImplicitStatic } from './implicitStatic';
-import { CompoundCollider3D, encodeCompoundParts } from './CompoundCollider3D';
-import { breakJoints3D, syncJoints3D, type Joint3DMap } from './Physics3DJoints';
+import { RigidBody3D, CharacterController3D, type RigidBody3DData, type CharacterController3DData } from './Physics3DComponents';
+import { addTriangles, bodySyncOf, MOTION, type BodyMap } from './BodySync3D';
+import { breakJoints3D, type Joint3DMap } from './Physics3DJoints';
 import type { Entity } from '../types';
 import type { Physics3DWasmModule, Physics3DEventsData } from './Physics3DModule';
 import { PHYSICS3D_TRANSFORM_STRIDE, drainPhysics3DEvents } from './Physics3DModule';
 import type { CollisionGeometry, CollisionPiece } from '../runtime/collisionGeometry';
-
-const MOTION = { Static: 0, Kinematic: 1, Dynamic: 2 } as const;
 
 export interface Physics3DConfig {
     /** Layers i and j collide when bit j of `layerMasks[i]` and bit i of `layerMasks[j]` are both set. Absent: all collide. */
@@ -61,9 +50,6 @@ export const DEFAULT_PHYSICS3D_CONFIG: Physics3DConfig = {
     enableSleep: true,
     bounceThreshold: 0,
 };
-
-type BodyMap = Map<Entity, number>;
-const authoredPoses = new WeakMap<BodyMap, Map<Entity, number[]>>();
 
 /** Collision-geometry pieces by key, with the body each was built as. */
 export type PieceMap = Map<string, { piece: CollisionPiece; id: number }>;
@@ -185,119 +171,6 @@ function localFromWorld(app: App, entity: Entity, world: Vec3, rotation?: Quat):
     };
 }
 
-function motionOf(body: RigidBody3DData): number {
-    // BodyType is the 2D enum, reused: static/kinematic/dynamic mean the same here.
-    return body.bodyType === 0 ? MOTION.Static
-        : body.bodyType === 1 ? MOTION.Kinematic : MOTION.Dynamic;
-}
-
-function centreOf(center: { x: number; y: number; z: number } | undefined, ppu: number): [number, number, number] {
-    return center ? [center.x / ppu, center.y / ppu, center.z / ppu] : [0, 0, 0];
-}
-
-/** @returns the module's body id, or 0 when the entity carries no 3D collider. */
-function createBody(app: App, module: Physics3DWasmModule, entity: Entity,
-                    body: RigidBody3DData, ppu: number): number {
-    const t = app.world.get(entity, Transform) as TransformData | undefined;
-    const p = t?.worldPosition ?? { x: 0, y: 0, z: 0 };
-    const r = t?.worldRotation ?? { x: 0, y: 0, z: 0, w: 1 };
-    const px = p.x / ppu, py = p.y / ppu, pz = p.z / ppu;
-    const how = [motionOf(body), body.gravityScale, body.linearDamping,
-                 body.angularDamping, body.fixedRotation ? 1 : 0, body.layer,
-                 body.continuousCollision ? 1 : 0] as const;
-
-    // `has` before `get`: reading a builtin the entity lacks returns a default one, `enabled` included,
-    // which would build every collider as the default box.
-    const has = (c: Parameters<typeof app.world.has>[1]) => app.world.has(entity, c);
-    if (has(CompoundCollider3D)) {
-        const collider = app.world.get(entity, CompoundCollider3D);
-        if (collider.enabled && collider.parts.length) {
-            if (!module._physics3d_addCompound) throw Error('CompoundCollider3D requires a rebuilt 3D physics module');
-            const data = encodeCompoundParts(collider.parts, t?.worldScale ?? { x: 1, y: 1, z: 1 }, ppu);
-            const ptr = module._malloc(data.byteLength);
-            try {
-                module.HEAPF32.set(data, ptr >> 2);
-                return module._physics3d_addCompound(entity, ptr, collider.parts.length,
-                    px, py, pz, r.x, r.y, r.z, r.w, ...how,
-                    collider.friction, collider.restitution, collider.isSensor ? 1 : 0, collider.mass);
-            } finally { module._free(ptr); }
-        }
-    }
-    const box = has(BoxCollider3D)
-        ? app.world.get(entity, BoxCollider3D) as BoxCollider3DData : undefined;
-    if (box?.enabled) {
-        return module._physics3d_addBox(
-            entity as number, box.halfExtents.x / ppu, box.halfExtents.y / ppu,
-            box.halfExtents.z / ppu, px, py, pz, r.x, r.y, r.z, r.w,
-            ...how, box.friction, box.restitution, box.isSensor ? 1 : 0, ...centreOf(box.center, ppu));
-    }
-    const sphere = has(SphereCollider3D)
-        ? app.world.get(entity, SphereCollider3D) as SphereCollider3DData : undefined;
-    if (sphere?.enabled) {
-        return module._physics3d_addSphere(
-            entity as number, sphere.radius / ppu, px, py, pz, r.x, r.y, r.z, r.w,
-            ...how, sphere.friction, sphere.restitution, sphere.isSensor ? 1 : 0, ...centreOf(sphere.center, ppu));
-    }
-    const meshCollider = has(MeshCollider3D)
-        ? app.world.get(entity, MeshCollider3D) as MeshCollider3DData : undefined;
-    if (meshCollider?.enabled && meshCollider.mesh !== 0) {
-        return addMeshBody(module, entity, meshCollider, px, py, pz, r, ppu, body.layer, t?.worldScale);
-    }
-    const hull = has(ConvexCollider3D)
-        ? app.world.get(entity, ConvexCollider3D) as ConvexCollider3DData : undefined;
-    if (hull?.enabled && hull.mesh !== 0) {
-        return addConvexBody(module, entity, hull, px, py, pz, r, ppu, how, t?.worldScale);
-    }
-    const capsule = has(CapsuleCollider3D)
-        ? app.world.get(entity, CapsuleCollider3D) as CapsuleCollider3DData : undefined;
-    if (capsule?.enabled) {
-        return module._physics3d_addCapsule(
-            entity as number, capsule.radius / ppu, capsule.halfHeight / ppu,
-            px, py, pz, r.x, r.y, r.z, r.w,
-            ...how, capsule.friction, capsule.restitution, capsule.isSensor ? 1 : 0, ...centreOf(capsule.center, ppu));
-    }
-    // No shape, no body: otherwise an invisible point falls forever.
-    return 0;
-}
-
-function addMeshBody(module: Physics3DWasmModule, entity: Entity,
-                     collider: MeshCollider3DData,
-                     px: number, py: number, pz: number,
-                     r: { x: number; y: number; z: number; w: number },
-                     ppu: number, layer: number, scale?: Vec3): number {
-    const geometry = getMeshCollision(collider.mesh);
-    if (!geometry) return 0;
-    return addTriangles(module, entity, geometry.positions, geometry.indices, px, py, pz, r, ppu, layer,
-                        collider.friction, collider.restitution, scale);
-}
-
-/** One static body at (px, py, pz) in metres; triangles arrive in world units and are scaled on the module heap. */
-function addTriangles(module: Physics3DWasmModule, entity: Entity,
-                      positions: Float32Array, indices: Uint32Array,
-                      px: number, py: number, pz: number,
-                      r: { x: number; y: number; z: number; w: number },
-                      ppu: number, layer: number, friction: number, restitution: number, scale?: Vec3): number {
-    const vertexPtr = module._malloc(positions.length * 4);
-    const indexPtr = module._malloc(indices.length * 4);
-    try {
-        const heapF32 = module.HEAPF32;
-        for (let i = 0; i < positions.length; i++) heapF32[(vertexPtr >> 2) + i] = positions[i]! * (scale ? (i % 3 === 0 ? scale.x : i % 3 === 1 ? scale.y : scale.z) : 1) / ppu;
-        module.HEAPU32.set(indices, indexPtr >> 2);
-        if (scale && scale.x * scale.y * scale.z < 0) {
-            for (let i = 0; i < indices.length; i += 3) {
-                module.HEAPU32[(indexPtr >> 2) + i + 1] = indices[i + 2]!;
-                module.HEAPU32[(indexPtr >> 2) + i + 2] = indices[i + 1]!;
-            }
-        }
-        return module._physics3d_addMeshBody(
-            entity as number, vertexPtr, positions.length / 3, indexPtr, indices.length,
-            px, py, pz, r.x, r.y, r.z, r.w, layer, friction, restitution);
-    } finally {
-        module._free(vertexPtr);
-        module._free(indexPtr);
-    }
-}
-
 /** World units around a changed piece within which resting bodies are woken. */
 const PIECE_WAKE_MARGIN = 4;
 
@@ -355,51 +228,6 @@ function syncPieces(app: App, module: Physics3DWasmModule, geometry: CollisionGe
     }
 }
 
-/** Only positions cross: the backend builds the hull itself. */
-function addConvexBody(module: Physics3DWasmModule, entity: Entity,
-                       collider: ConvexCollider3DData, px: number, py: number, pz: number,
-                       r: { x: number; y: number; z: number; w: number },
-                       ppu: number,
-                       how: readonly [number, number, number, number, number, number, number], scale?: Vec3,
-): number {
-    const geometry = getMeshCollision(collider.mesh);
-    if (!geometry) return 0;
-    const { positions } = geometry;
-    const vertexPtr = module._malloc(positions.length * 4);
-    try {
-        const heapF32 = module.HEAPF32;
-        for (let i = 0; i < positions.length; i++) heapF32[(vertexPtr >> 2) + i] = positions[i]! * (scale ? (i % 3 === 0 ? scale.x : i % 3 === 1 ? scale.y : scale.z) : 1) / ppu;
-        return module._physics3d_addConvexBody(
-            entity as number, vertexPtr, positions.length / 3,
-            px, py, pz, r.x, r.y, r.z, r.w, ...how,
-            collider.friction, collider.restitution, collider.isSensor ? 1 : 0);
-    } finally {
-        module._free(vertexPtr);
-    }
-}
-
-const NO_FILTERS: AnyComponentDef[] = [];
-const COLLIDER_OWNERS = [RigidBody3D, CharacterController3D];
-/** Colliders that make a static body without a RigidBody3D. */
-const IMPLICIT_STATIC_QUERIES = [
-    MeshCollider3D, BoxCollider3D, SphereCollider3D, CapsuleCollider3D, ConvexCollider3D, CompoundCollider3D,
-].map(collider => {
-    const required = [collider];
-    return {
-        collider, required,
-        key: computeQueryCacheKey(required, NO_FILTERS, COLLIDER_OWNERS),
-        deps: queryDepIds(required, NO_FILTERS, COLLIDER_OWNERS),
-    };
-});
-/** Per body map: bodies that are static for lacking a RigidBody3D. */
-const implicitBodies = new WeakMap<BodyMap, Set<Entity>>();
-const IMPLICIT_STATIC: RigidBody3DData = {
-    bodyType: 0, layer: 0, gravityScale: 0, linearDamping: 0, angularDamping: 0,
-    fixedRotation: false, continuousCollision: false, enabled: true, mass: 0,
-};
-/** Per body map: last mass sent, so a change in play reaches the world. */
-const givenMasses = new WeakMap<BodyMap, Map<Entity, number>>();
-
 /** Per body map: dynamic bodies held asleep over ground still being made. */
 const heldBodies = new WeakMap<BodyMap, Set<Entity>>();
 
@@ -439,75 +267,7 @@ export function stepPhysics3D(app: App, module: Physics3DWasmModule,
     // Creation and readback both read composed parent transforms. O(1) when nothing moved.
     app.world.ensureTransformsComposed();
     moveCharacters(app, module, characters, config, geometry);
-
-    const poses = authoredPoses.get(bodies) ?? new Map<Entity, number[]>();
-    authoredPoses.set(bodies, poses);
-    app.world.ensureTransformsComposed();
-    const live = new Set<Entity>();
-    // A collider with no RigidBody3D is a static body (an imported level's MeshCollider3Ds); its own `layer` is used.
-    const bodied: Array<[Entity, RigidBody3DData]> = [];
-    for (const entity of app.world.queryEntities([RigidBody3D])) {
-        bodied.push([entity, app.world.get(entity, RigidBody3D) as RigidBody3DData]);
-    }
-    // The cached query excludes own bodies and controllers; ancestor ownership changes independently, so it is checked per entity.
-    for (const { collider, required, key, deps } of IMPLICIT_STATIC_QUERIES) {
-        for (const entity of app.world.queryEntities(required, NO_FILTERS, COLLIDER_OWNERS, key, undefined, deps)) {
-            if (!isImplicitStatic(app.world, entity)) continue;
-            const layer = (app.world.get(entity, collider) as { layer?: number }).layer ?? 0;
-            bodied.push([entity, { ...IMPLICIT_STATIC, layer }]);
-        }
-    }
-    const implicit = implicitBodies.get(bodies) ?? new Set<Entity>();
-    implicitBodies.set(bodies, implicit);
-    const given = givenMasses.get(bodies) ?? new Map<Entity, number>();
-    givenMasses.set(bodies, given);
-    for (const [entity, body] of bodied) {
-        if (!body.enabled || live.has(entity)) continue;
-        live.add(entity);
-        // RigidBody3D added or removed under a kept collider: rebuild as the new kind.
-        const isImplicit = !app.world.has(entity, RigidBody3D);
-        let id = bodies.get(entity);
-        if (id !== undefined && isImplicit !== implicit.has(entity)) {
-            module._physics3d_removeBody(id);
-            bodies.delete(entity);
-            poses.delete(entity);
-            id = undefined;
-        }
-        if (isImplicit) implicit.add(entity); else implicit.delete(entity);
-        const created = id === undefined;
-        if (created) {
-            id = createBody(app, module, entity, body, ppu) || undefined;
-            if (id !== undefined) bodies.set(entity, id);
-            given.delete(entity);
-        }
-        // 0 keeps the shape's mass. Read each step (unlike gravityScale) because games change mass at runtime.
-        const mass = body.mass ?? 0;
-        if (id !== undefined && body.bodyType === MOTION.Dynamic && mass > 0 && given.get(entity) !== mass) {
-            module._physics3d_setMass?.(id, mass);
-            given.set(entity, mass);
-        }
-        if (body.bodyType !== MOTION.Dynamic && id !== undefined && app.world.has(entity, Transform)) {
-            const t = app.world.get(entity, Transform), p = t.worldPosition, r = t.worldRotation;
-            const pose = [p.x / ppu, p.y / ppu, p.z / ppu, r.x, r.y, r.z, r.w];
-            const previous = poses.get(entity);
-            if (!created && (!previous || pose.some((v, i) => v !== previous[i])))
-                module._physics3d_setTransform(id, ...pose as [number, number, number, number, number, number, number]);
-            poses.set(entity, pose);
-        }
-    }
-    const doomed = new Set<Entity>();
-    for (const entity of bodies.keys()) {
-        if (!live.has(entity) || !app.world.valid(entity)) doomed.add(entity);
-    }
-    // Joints go before their bodies; see syncJoints3D.
-    syncJoints3D(app, module, bodies, joints, ppu, doomed);
-    for (const entity of doomed) {
-        module._physics3d_removeBody(bodies.get(entity)!);
-        bodies.delete(entity);
-        poses.delete(entity);
-        given.delete(entity);
-    }
-
+    bodySyncOf(app, module, bodies, joints, ppu).sync();
     syncPieces(app, module, geometry, pieces, bodies, ppu);
     holdOverOwedGround(app, module, geometry, bodies);
 

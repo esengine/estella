@@ -61,11 +61,20 @@ export class Physics3DQueries {
                 private readonly bodies_: ReadonlyMap<Entity, number> = new Map(),
                 private readonly world_: { gravity: Vec3 } = { gravity: { x: 0, y: -9.81, z: 0 } },
                 private readonly onContact_: (a: Entity, b: Entity, impulse: number, point: Vec3) => void = reportContact,
-                private readonly surfaceOf_: SurfaceOf | null = null) {}
+                private readonly surfaceOf_: SurfaceOf | null = null,
+                private readonly syncBodies_: () => void = () => {}) {}
+
+    /**
+     * Gives bodies to what was spawned, moved or removed since the last step, so the queries below see the world as it
+     * is now. A step does this anyway; call it to ask about something set down in the same frame. Costs what changed.
+     */
+    syncBodies(): void {
+        this.syncBodies_();
+    }
 
     // ── Pushing bodies ────────────────────────────────────────────────────────
     // Lengths are world units, masses kilograms, angles radians; force is kg*units/s^2, impulse kg*units/s.
-    // Each answers false for an entity with no body yet, including on the frame it is spawned.
+    // Each answers false for an entity with no body yet, including on the frame it is spawned (see syncBodies).
 
     /**
      * `at` is a world point (default: centre of mass). A force lasts one step; a steady push is reapplied

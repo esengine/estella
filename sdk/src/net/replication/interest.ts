@@ -9,6 +9,7 @@
  * it. The server, not this file, enforces two invariants: a connection always
  * sees what it owns, and with no policy every connection sees everything.
  */
+import type { CompositionReader } from '../../ecs/CompositionReaders';
 import type { World } from '../../ecs/world';
 import type { Entity } from '../../types';
 import { getComponent } from '../../ecs/component';
@@ -210,7 +211,7 @@ export function radiusInterestProvider(
     const where = new Map<Entity, { key: string; idx: number }>();
     let seeded = false;
     /** Whether the world can report what a composition changed; null until asked. */
-    let reports: boolean | null = null;
+    let moved: CompositionReader | null = null;
     let heldWorld: World | null = null;
     /**
      * Bumped by every change to the answers below — membership, a move, a
@@ -324,7 +325,7 @@ export function radiusInterestProvider(
     function update(view: InterestProviderPrepareView): boolean {
         const { world, entered, left, rechecked } = view;
         if (!seeded || !entered || !left) return false;
-        const delta = world.compositionChanges();
+        const delta = moved!.changes();
         if (!delta || delta.overflowed) return false;
 
         if (left.length > 0 || entered.length > 0) generation++;
@@ -333,13 +334,13 @@ export function radiusInterestProvider(
         // Duplicates cost a second read and nothing else; ids for entities this
         // index has never heard of are other people's transforms.
         for (let i = 0; i < delta.changed.length; i++) {
-            const e = delta.changed[i] as Entity;
+            const e = delta.changed[i]!;
             if (at.has(e) || placeless.has(e)) refresh(world, e);
         }
         for (const e of rechecked ?? []) {
             if (at.has(e) || placeless.has(e)) refresh(world, e);
         }
-        world.takeCompositionChanges();
+        moved!.take();
         return true;
     }
 
@@ -380,23 +381,24 @@ export function radiusInterestProvider(
             hoods.clear();
             if (custom) { seed(world, entities); return prepared; }
 
-            if (world !== heldWorld) { heldWorld = world; seeded = false; reports = null; }
-            if (reports === null) reports = world.setTransformChangeTracking(true);
-            if (!reports) { seed(world, entities); return prepared; }
+            if (world !== heldWorld) {
+                moved?.dispose();
+                heldWorld = world; seeded = false; moved = world.openCompositionReader();
+            }
 
             if (!update(view)) {
+                // Composes first, so what the seed reads is what the acknowledgement covers.
+                moved!.changes();
                 seed(world, entities);
-                // Acknowledged whatever was pending: it has just been read the
-                // long way, and leaving it would be applied again on top.
-                world.takeCompositionChanges();
+                moved!.take();
             }
             return prepared;
         },
         dispose() {
             clear();
             seeded = false;
-            if (reports && heldWorld) heldWorld.setTransformChangeTracking(false);
-            reports = null;
+            moved?.dispose();
+            moved = null;
             heldWorld = null;
         },
     };

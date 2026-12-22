@@ -16,6 +16,7 @@ import { ScriptStorage } from './ScriptStorage';
 import type { PoolMemory, ScriptPool } from './ScriptPool';
 import { NameIndex } from './NameIndex';
 import { ChangeTracker } from './ChangeTracker';
+import { CompositionReaders, type CompositionReader } from './CompositionReaders';
 import { componentProjection, copyComponentData, readComponentProjection } from './componentProjection';
 import { commitPropertyEdit } from './propertyPath';
 import { QueryCache, type QueryCacheStats } from './QueryCache';
@@ -243,6 +244,7 @@ export class World {
     readonly changes_ = new ChangeTracker();
     /** @internal */
     readonly queries_ = new QueryCache();
+    private compositionReaders_: CompositionReaders | undefined;
     /** @see inactiveEntityLookup */
     private inactive_: { set: Set<Entity> } | null = null;
     private inactiveVersion_ = -1;
@@ -2521,6 +2523,11 @@ export class World {
     /** @internal Compose world transforms if a producer invalidated them. */
     ensureTransformsComposed(): void {
         this.builtin_.ensureTransformsComposed();
+    }
+
+    /** @internal Follow which entities' world transform changes, beside any other reader. */
+    openCompositionReader(): CompositionReader {
+        return (this.compositionReaders_ ??= new CompositionReaders(this)).open();
     }
 
     /** @internal What the composition staleness counter reads. */

@@ -84,6 +84,10 @@ function fakeWorld() {
         // Nothing composes here, so this is the honest answer for a store with no
         // composer: what the solver's world pose becomes under a PARENT is
         // checked against the real one in physics3d-transform-space.
+        getCppRegistry: () => null,
+        getWasmModule: () => null,
+        onCoreDisconnect: () => () => {},
+        openCompositionReader: () => ({ changes: () => null, take() {}, dispose() {} }),
         ensureTransformsComposed(): void {},
         queryEntities(defs: unknown[]): Entity[] {
             return [...store.entries()]

@@ -110,6 +110,7 @@ export class ComponentMutationReader {
         const unchanged = this.checkpoint !== null && checkpoint.every((value, index) => value >= 0 && value === this.checkpoint![index]);
         let full = reset || this.first && !unchanged;
         let refreshPoses = false;
+        const rehung = new Set<Entity>();
         // A component-only consumer needs no descendant expansion. Its revisions
         // can also rule out an entire window of unrelated native writes.
         const tracksSubtrees = this.subtree.length > 0;
@@ -150,15 +151,22 @@ export class ComponentMutationReader {
             }
         } else if (!full && roots.size) {
             const hasChildren = world.resolveHas(Children);
-            const pending = [...roots], visited = new Set<Entity>();
+            const pending = [...roots];
             while (pending.length) {
                 const entity = pending.pop()!;
-                if (visited.has(entity) || !world.valid(entity) && !registry.valid(entity)) continue;
-                visited.add(entity); entities.add(entity);
+                if (rehung.has(entity) || !world.valid(entity) && !registry.valid(entity)) continue;
+                rehung.add(entity); entities.add(entity);
                 if (hasChildren?.(entity)) for (const child of world.get(entity, Children).entities) pending.push(child);
             }
         }
-        if (refreshWorld && (full || refreshPoses || roots.size || changed.has(Transform))) world.invalidateTransformComposition();
+        if (refreshWorld && (full || refreshPoses)) world.invalidateTransformComposition();
+        else if (refreshWorld && (rehung.size || changed.has(Transform))) {
+            // Which ones is known, so they and what is under them are composed again and the rest of the world is not.
+            for (const entity of changed.get(Transform) ?? []) rehung.add(entity);
+            const hasTransform = world.resolveHas(Transform);
+            for (const entity of rehung) if (world.valid(entity) && hasTransform?.(entity)) world.stampEngineWrite(entity, Transform);
+            world.invalidateStampedTransforms();
+        }
         return { full, reset, refreshPoses, entities, changed, nativeSequence, resetEpoch, writeSequence, topologySequence, checkpoint };
     }
 

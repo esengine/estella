@@ -15,7 +15,9 @@ import { Physics3DRuntime } from './physics3dRuntime';
 import type { App, Plugin } from '../app/app';
 import { PluginInstallations } from '../app/pluginInstallations';
 import { Schedule, defineSystem } from '../ecs/system';
-import { defineResource } from '../ecs/resource';
+import { defineResource, Time } from '../ecs/resource';
+import { playModeOnly } from '../ecs/env';
+import { bodySyncOf } from './BodySync3D';
 import {
     loadPhysics3DModule, Physics3DEvents, type Physics3DModuleFactory,
     type Physics3DWasmModule, type Physics3DEventsData,
@@ -65,6 +67,7 @@ export class Physics3DPlugin implements Plugin {
         let stepId: symbol | undefined;
         let disposeOverlay: (() => void) | undefined;
         let unbindQueries: (() => void) | undefined;
+        let releaseBodies: (() => void) | undefined;
         this.cleanups_.set(app, () => {
             released = true;
             const module = runtime.module;
@@ -75,6 +78,7 @@ export class Physics3DPlugin implements Plugin {
             runtime.joints.clear();
             runtime.pieces.clear();
             try {
+                releaseBodies?.();
                 disposeOverlay?.();
                 if (stepId) app.removeSystem(stepId);
                 unbindQueries?.();
@@ -110,8 +114,13 @@ export class Physics3DPlugin implements Plugin {
             });
             const contact: ContactSink = (a, b, impulse, point) => reportContact(a, b, impulse, point, app);
             // The live maps, not copies: the step creates characters and bodies lazily.
+            const bodies = bodySyncOf(app, module, runtime.bodies, runtime.joints, config.pixelsPerUnit);
+            const offFrameEnd = app.onFrameEnd(() => {
+                if (app.isPaused() || !playModeOnly() || app.getResource(Time).scale <= 0) bodies.pause();
+            });
+            releaseBodies = () => { offFrameEnd(); bodies.dispose(); };
             const physics = new Physics3DQueries(module, config.pixelsPerUnit, runtime.characters, runtime.bodies, config, contact,
-                (entity, x, y, z) => groundSurfaceAt(app, x, y, z, entity));
+                (entity, x, y, z) => groundSurfaceAt(app, x, y, z, entity), () => bodies.sync());
             queries = physics;
             const unbindPusher = bindBodyPusher(app, (entity, velocity) => physics.setLinearVelocity(entity, velocity));
             // Bound here because the camera core must not depend on physics.
