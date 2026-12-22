@@ -445,11 +445,11 @@ inline glm::vec3 ribbonSide(const glm::vec3& tangent, const glm::vec3& worldPos,
     return len2 > 1e-12f ? side / std::sqrt(len2) : lastSide;
 }
 
-inline glm::vec3 rebased(const ecs::Transform& transform) {
-    const auto& origin = renderOrigin();
+inline glm::vec3 rebased(const ecs::Transform& transform, const glm::dvec3& origin) {
     if (origin == glm::dvec3(0.0)) return transform.worldPosition;
     return glm::vec3((glm::dvec3(transform.worldPosition) - origin) + glm::dvec3(transform.worldPositionLow_));
 }
+inline glm::vec3 rebased(const ecs::Transform& transform) { return rebased(transform, renderOrigin()); }
 
 /**
  * @brief How far a layer with @p parallax is carried by the camera: the world centre it is measured from times what the layer does

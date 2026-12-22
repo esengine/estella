@@ -185,8 +185,13 @@ public:
     u32 planarTextureFor(Entity entity) const {
         return entity == planar_receiver_ ? planar_texture_ : 0;
     }
+    /** The entity the planar reflection of the camera being drawn is seen in, if it has one. */
+    Entity planarReceiver() const { return planar_receiver_; }
     const PlanarConstants& planarConstants() const { return planar_constants_; }
     std::string planarStatus(u32 view, u32 entity) const;
+
+    /** The instance records that stay in video memory between frames, which every pool's lists may name. */
+    ResidentRecords& residentRecords() { return resident_records_; }
 
     /** Geometry collected for this camera and drawn after its scene. */
     void setPresentedOverlayDraw(ImmediateDraw* draw) { presented_overlay_draw_ = draw; }
@@ -1053,6 +1058,7 @@ private:
         bool valid = false;
     };
     std::unordered_map<u32, PlanarCapture> planar_captures_;
+    ResidentRecords resident_records_{device_};
     TransientBufferPool planar_pool_{device_};
     TransientBufferPool probe_pool_{device_};
     DrawList probe_list_;

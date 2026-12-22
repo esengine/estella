@@ -137,6 +137,7 @@ void DrawList::clear() {
     run_entities_.clear();
     run_first_.clear();
     run_members_.clear();
+    held_.clear();
     premerged_ = 0;
     merged_draw_calls_ = 0;
     skipped_for_program_ = 0;
@@ -158,6 +159,12 @@ u32 DrawList::addMorphShapes(const MorphConstants& shapes) {
 u32 DrawList::addProbe(const ProbeConstants& probe) {
     probes_.push_back(probe);
     return static_cast<u32>(probes_.size());
+}
+
+u32 DrawList::addProbes(std::span<const ProbeConstants> probes) {
+    const u32 at = static_cast<u32>(probes_.size());
+    probes_.insert(probes_.end(), probes.begin(), probes.end());
+    return at + 1u;
 }
 
 void DrawList::push(const DrawCommand& cmd) {
@@ -296,7 +303,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
     run_entities_.clear();
     run_first_.clear();
     // Choose the walk once so already ordered lists can still compact in place without a per-command order check.
-    u32 entries = 0, shapeTexels = 0;
+    u32 entries = 0, residentEntries = 0, shapeTexels = 0;
     const auto mergeCommands = [&](auto order) {
         constexpr bool usePermutation = decltype(order)::value;
         auto& output = usePermutation ? sorted_scratch_ : commands_;
@@ -332,7 +339,10 @@ void DrawList::finalize(TransientBufferPool& pool) {
                     const u32 headBytes = head.instance_count * head.instance_stride;
                     const u32 headEnd = head.vertex_byte_offset + headBytes;
                     bool ok = source.vertex_byte_offset == headEnd;
-                    if (!ok) {
+                    if (head.resident != 0) {
+                        // One that did not follow the head was refused by mergeBlocker: kept records are not moved.
+                        head.resident = hash::combine(head.resident, source.resident) | 1u;
+                    } else if (!ok) {
                         // Sorting can separate records of the same geometry. Append
                         // them at the tail, moving the prefix only if it is elsewhere.
                         if (headEnd != pool.vertexBytesUsed(LayoutId::MeshInstance)) {
@@ -341,9 +351,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
                         ok = relocateInstance(pool, source, head.vertex_byte_offset + headBytes);
                     }
                     if (ok) {
-                        if (head.probe_base != 0 || source.probe_index != 0) {
-                            recordProbes(head, head.instance_count, source.instance_count, source.probe_index);
-                        }
+                        if (head.probe_base != 0 || source.probe_index != 0) recordProbes(head, head.instance_count, source);
                         head.instance_count += source.instance_count;
                         head.entity_count += source.entity_count;
                         didMerge = true;
@@ -389,11 +397,11 @@ void DrawList::finalize(TransientBufferPool& pool) {
                 // A merge may relocate the records, but never changes whether the
                 // head needs an entry. Count here while the draw is already hot.
                 if (readsRecords(head)) {
-                    ++entries;
+                    ++(head.resident != 0 ? residentEntries : entries);
                     if (head.morph_index) shapeTexels += 1u + static_cast<u32>(morph_shapes_[head.morph_index - 1].info.x);
                 }
                 head.probe_base = 0;
-                if (head.probe_index != 0) recordProbes(head, 0, head.instance_count, head.probe_index);
+                if (head.probe_index != 0) recordProbes(head, 0, head);
                 head.break_reason = blocker;
                 ++breaks[static_cast<u32>(blocker)];
                 // The run head owns slot 0; staging verts already default to texIndex 0,
@@ -419,7 +427,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
     // Before the entries, which say where each draw's records start.
     reserveGpuRecords(pool, (entries + shapeTexels) * 16u + MESH_INSTANCE_STRIDE);
     // Before the pool uploads: the entries are texels of the same record texture the records are.
-    writeEntries(pool, entries, shapeTexels);
+    writeEntries(pool, entries, residentEntries, shapeTexels);
 }
 
 std::span<const Entity> DrawList::runEntities(u32 index) const {
@@ -443,6 +451,8 @@ bool DrawList::joinsRun(const DrawCommand& p, const DrawCommand& c) {
             && d.clip_index == 0;
     };
     if (!runnable(p) || !runnable(c)) return false;
+    // One call reads one record texture.
+    if ((p.resident != 0) != (c.resident != 0)) return false;
     // Everything the draw binds or sets, the same: the pipeline's every input, its textures, its material, its dynamic state.
     return p.vertex_buffer == c.vertex_buffer && p.index_buffer == c.index_buffer && p.vertex_layout == c.vertex_layout
         && p.shader_id == c.shader_id && p.depth_shader_id == c.depth_shader_id && p.surface_shader_id == c.surface_shader_id
@@ -453,28 +463,64 @@ bool DrawList::joinsRun(const DrawCommand& p, const DrawCommand& c) {
         && p.texture_count == c.texture_count && std::equal(p.texture_ids, p.texture_ids + p.texture_count, c.texture_ids);
 }
 
-void DrawList::recordProbes(DrawCommand& cmd, u32 firstInstance, u32 count, u32 probe) {
-    if (count == 0 || firstInstance >= PROBE_MAX_INSTANCES) return;
+void DrawList::recordProbes(DrawCommand& cmd, u32 firstInstance, const DrawCommand& source) {
+    if (source.instance_count == 0 || firstInstance >= PROBE_MAX_INSTANCES) return;
     if (cmd.probe_base == 0) {
         cmd.probe_base = static_cast<u32>(probe_slots_.size()) + 1u;
         // The first probe can arrive after unlit instances have already joined this draw.
         probe_slots_.resize(probe_slots_.size() + firstInstance, 0u);
     }
-    probe_slots_.insert(probe_slots_.end(), std::min(count, PROBE_MAX_INSTANCES - firstInstance), probe);
+    const u32 count = std::min(source.instance_count, PROBE_MAX_INSTANCES - firstInstance);
+    if (!source.probe_each) {
+        probe_slots_.insert(probe_slots_.end(), count, source.probe_index);
+        return;
+    }
+    for (u32 i = 0; i < count; ++i) probe_slots_.push_back(source.probe_index + i);
 }
 
-void DrawList::writeEntries(TransientBufferPool& pool, u32 entries, u32 shapeTexels) {
+u32 DrawList::keepResidentEntries(ResidentRecords& records) {
+    const u32 bytes = static_cast<u32>(resident_entries_.size() * sizeof(glm::vec4));
+    const bool same = records.holds(resident_entries_at_) && resident_entries_.size() == resident_entries_kept_.size()
+        && std::memcmp(resident_entries_.data(), resident_entries_kept_.data(), bytes) == 0;
+    if (!same) {
+        resident_entries_at_ = records.take(resident_entries_.data(), bytes);
+        resident_entries_kept_ = resident_entries_;
+    }
+    return resident_entries_at_->first * MESH_INSTANCE_TEXELS;
+}
+
+void DrawList::writeEntries(TransientBufferPool& pool, u32 entries, u32 residentEntries, u32 shapeTexels) {
     run_length_.assign(merged_draw_calls_, 1u);
     entry_texel_.assign(merged_draw_calls_, 0u);
-    if (entries == 0) return;
-    // Whole records, so the records written after these still start on one.
-    const u32 bytes = (entries + shapeTexels) * 16u;
-    const u32 padded = (bytes + MESH_INSTANCE_STRIDE - 1) / MESH_INSTANCE_STRIDE * MESH_INSTANCE_STRIDE;
-    u32 offset = 0;
-    auto* records = pool.allocMeshRecords(padded, offset);
-    std::memset(records + bytes, 0, padded - bytes);
-    auto* texels = reinterpret_cast<glm::vec4*>(records);
-    const u32 first = offset / 16u;
+    if (residentEntries != 0) {
+        ResidentRecords& records = *pool.resident();
+        if (!records.reserve((residentEntries + MESH_INSTANCE_TEXELS - 1) / MESH_INSTANCE_TEXELS)) {
+            // No room to say where they are: they are drawn from copies in the pool, as what moves is.
+            for (u32 i = 0; i < merged_draw_calls_; ++i) {
+                DrawCommand& cmd = commands_[i];
+                if (cmd.resident == 0) continue;
+                const u8* kept = records.record(cmd.vertex_byte_offset / MESH_INSTANCE_STRIDE);
+                cmd.vertex_byte_offset = pool.appendVertices(LayoutId::MeshInstance, kept, cmd.instance_count * cmd.instance_stride);
+                cmd.resident = 0;
+            }
+            entries += residentEntries;
+            residentEntries = 0;
+        }
+    }
+    resident_entries_.clear();
+    if (entries + residentEntries == 0) return;
+    glm::vec4* texels = nullptr;
+    u32 first = 0;
+    if (entries != 0) {
+        // Whole records, so the records written after these still start on one.
+        const u32 bytes = (entries + shapeTexels) * 16u;
+        const u32 padded = (bytes + MESH_INSTANCE_STRIDE - 1) / MESH_INSTANCE_STRIDE * MESH_INSTANCE_STRIDE;
+        u32 offset = 0;
+        auto* records = pool.allocMeshRecords(padded, offset);
+        std::memset(records + bytes, 0, padded - bytes);
+        texels = reinterpret_cast<glm::vec4*>(records);
+        first = offset / 16u;
+    }
     u32 entry = 0, shapes = entries;
     // Discover runs in draw order as we write the entries. A run shares a probe
     // block, so the entry needs the number of instances preceding it in that run.
@@ -495,10 +541,16 @@ void DrawList::writeEntries(TransientBufferPool& pool, u32 entries, u32 shapeTex
             instances = 0;
             lit = cmdLit;
         }
+        const glm::vec4 said(static_cast<f32>(cmd.vertex_byte_offset / MESH_INSTANCE_STRIDE), static_cast<f32>(instances), 0, 0);
+        instances += cmd.instance_count;
+        if (cmd.resident != 0) {
+            entry_texel_[i] = static_cast<u32>(resident_entries_.size());
+            resident_entries_.push_back(said);
+            continue;
+        }
         entry_texel_[i] = first + entry;
         glm::vec4& e = texels[entry++];
-        e = glm::vec4(static_cast<f32>(cmd.vertex_byte_offset / MESH_INSTANCE_STRIDE), static_cast<f32>(instances), 0, 0);
-        instances += cmd.instance_count;
+        e = said;
         if (cmd.morph_index > 0) {
             const MorphConstants& shaped = morph_shapes_[cmd.morph_index - 1];
             const u32 live = static_cast<u32>(shaped.info.x);
@@ -507,6 +559,11 @@ void DrawList::writeEntries(TransientBufferPool& pool, u32 entries, u32 shapeTex
             std::memcpy(&texels[shapes + 1], shaped.shape, live * sizeof(glm::vec4));
             shapes += 1u + live;
         }
+    }
+    if (residentEntries == 0) return;
+    const u32 at = keepResidentEntries(*pool.resident());
+    for (u32 i = 0; i < merged_draw_calls_; ++i) {
+        if (commands_[i].resident != 0) entry_texel_[i] += at;
     }
 }
 
@@ -784,11 +841,15 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
     // The draws of this phase read the scene's colour and compose it under themselves.
     const bool composes = phase == Phase::SceneColorOnly;
 
-    // Once for the pass, not once per draw: every resident mesh reads the same
-    // texture. Rebound each pass because growing it mints a new handle.
-    if (buffers.instanceTexture() != TextureHandle::Invalid) {
-        device.bindTexture(MESH_INSTANCE_TEXTURE_UNIT, buffers.instanceTexture());
-    }
+    // Once for the pass, not once per draw: every resident mesh reads the same texture, or the one of what is kept between
+    // frames. Rebound each pass because growing either mints a new handle.
+    TextureHandle recordsBound = TextureHandle::Invalid;
+    const auto bindRecords = [&](TextureHandle records) {
+        if (records == TextureHandle::Invalid || records == recordsBound) return;
+        device.bindTexture(MESH_INSTANCE_TEXTURE_UNIT, records);
+        recordsBound = records;
+    };
+    bindRecords(buffers.instanceTexture());
 
     // The colour pass after a prepass is the same list the prepass staged the per-draw blocks for. Runs where the device draws them
     // as one call, and not while a capture records or replays draw by draw.
@@ -992,6 +1053,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
                 if (blocks.instance && cmd.instance_count != 0) {
                     blocks.instance->bind(INSTANCE_CONSTANTS_BINDING, staged.instance);
                 }
+                if (cmd.instance_count != 0) bindRecords(cmd.resident != 0 ? buffers.resident()->texture() : buffers.instanceTexture());
                 device.setVertexBuffer(0, cmd.vertex_buffer, 0);
                 device.setIndexBuffer(cmd.index_buffer);
                 const u32 firstIndexByte = static_cast<u32>(static_cast<uintptr_t>(cmd.index_offset) * sizeof(u32));
@@ -1086,6 +1148,10 @@ u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trust
         mix(c.texture_count);
         for (u32 t = 0; t < c.texture_count && t < MAX_CMD_TEXTURE_SLOTS; ++t) mix(c.texture_ids[t]);
         // The records themselves.
+        if (c.resident != 0) {
+            mix(c.resident);
+            continue;
+        }
         if (c.instance_buffer != BufferHandle::Invalid || c.gpu_slot != 0 || c.instance_stride == 0 || c.instance_count == 0) {
             trusted = false;
             continue;
@@ -1104,6 +1170,32 @@ u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trust
     return h;
 }
 
+u64 DrawList::instanceHash(const TransientBufferPool& pool) const {
+    u64 sum = 0;
+    for (const DrawCommand& c : commands_) {
+        u64 state = hash::combine((static_cast<u64>(c.shader_id) << 32) | c.material_id,
+                                  (static_cast<u64>(c.index_offset) << 32) | c.index_count);
+        state = hash::combine(state, (static_cast<u64>(static_cast<u32>(c.vertex_buffer)) << 32) | static_cast<u32>(c.index_buffer));
+        state = hash::combine(state, (static_cast<u64>(static_cast<u16>(c.depth_bias)) << 32) | c.cull);
+        state = hash::combine(state, c.texture_count != 0 ? c.texture_ids[0] : 0u);
+        if (c.skin_count != 0 && c.skin_offset + c.skin_count <= skin_matrices_.size()) {
+            state = hash::combineWords(state, skin_matrices_.data() + c.skin_offset, c.skin_count * sizeof(glm::mat4));
+        }
+        const usize bytes = static_cast<usize>(c.instance_count) * c.instance_stride;
+        const u8* records = nullptr;
+        if (c.resident != 0) records = pool.resident()->record(c.vertex_byte_offset / MESH_INSTANCE_STRIDE);
+        else if (bytes != 0 && c.vertex_byte_offset + bytes <= pool.vertexBytesUsed(c.layout_id)) {
+            records = pool.vertexData(c.layout_id) + c.vertex_byte_offset;
+        }
+        for (u32 i = 0; i < std::max(c.instance_count, 1u); ++i) {
+            const u64 one = records ? hash::combineWords(state, records + static_cast<usize>(i) * c.instance_stride, c.instance_stride) : state;
+            // Spread before it is added, so that two near ones do not cancel.
+            sum += (one ^ (one >> 29)) * 0xbf58476d1ce4e5b9ull;
+        }
+    }
+    return sum;
+}
+
 u64 DrawList::contentHash(u64 h) const {
     const auto mix = [&h](u64 v) { h = hash::combine(h, v); };
     mix(commands_.size());
@@ -1111,6 +1203,7 @@ u64 DrawList::contentHash(u64 h) const {
         mix(c.sort_key);
         mix((static_cast<u64>(c.index_offset) << 32) | c.index_count);
         mix((static_cast<u64>(c.vertex_byte_offset) << 32) | c.vertex_count);
+        if (c.resident != 0) mix(c.resident);
         mix((static_cast<u64>(c.shader_id) << 32) | c.material_id);
         mix((static_cast<u64>(c.instance_count) << 32) | c.instance_stride);
         mix((static_cast<u64>(static_cast<u32>(c.vertex_buffer)) << 32) | static_cast<u32>(c.index_buffer));

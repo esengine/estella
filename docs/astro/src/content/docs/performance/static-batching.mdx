@@ -13,6 +13,12 @@ into one mesh per area; `CompositeBatch` does the same for a model that moves as
 | Many different meshes that do not move | `StaticBatch` |
 | A model of many parts that moves as a whole (ship, vehicle, platform) | `CompositeBatch` |
 
+Copies that stand still cost less than copies that move: after a few frames without a change their positions and tints
+stay in GPU memory, and the renderer handles them in blocks of neighbours instead of one by one. This is automatic and
+needs at least eight meshes with the same mesh, material and settings. It does not cover meshes with a `LODGroup`,
+`Impostor`, skin or morph targets, transparent meshes, or members of a `SortingGroup`. The Profiler counter
+`render.resting.pieces` is the number of meshes drawn this way.
+
 ## `StaticBatch`
 
 Add `StaticBatch` to a mesh that will not move. While the game runs, the marked meshes that share material, texture,

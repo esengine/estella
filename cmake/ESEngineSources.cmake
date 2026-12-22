@@ -49,6 +49,8 @@ set(ESENGINE_SOURCES
     ${ESENGINE_ROOT}/src/esengine/renderer/draw/ImmediateDraw.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/draw/CustomGeometry.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/rhi/TransientBufferPool.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/rhi/ResidentRecords.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/draw/RestingPieces.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/draw/DrawList.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/draw/BatchBuilder.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/store/MaterialStore.cpp
@@ -58,6 +60,7 @@ set(ESENGINE_SOURCES
     ${ESENGINE_ROOT}/src/esengine/renderer/plugins/UIElementPlugin.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/plugins/ShapePlugin.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/plugins/MeshPlugin.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/plugins/MeshPluginResting.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/plugins/TrailPlugin.cpp
     ${ESENGINE_ROOT}/src/esengine/trail/TrailSystem.cpp
     ${ESENGINE_ROOT}/src/esengine/springbone/SpringBoneSolver.cpp

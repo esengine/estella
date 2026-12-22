@@ -90,6 +90,16 @@ int main() {
                   "each written one is visited, and none of them is what the visitor wants");
             w.patch<Pos>(q);
             CHECK(w.anyChangedSinceWhere<Pos>(look, [&](Entity e) { return w.has<Rank>(e); }), "until one is");
+
+            const u32 again = w.beginChangeRead();
+            std::vector<Entity> written;
+            const auto note = [&](Entity e) { written.push_back(e); };
+            w.eachEntityChangedSince<Pos, Rank, Listed>(again, note);
+            CHECK(written.empty(), "of several types, none written since is none visited");
+            w.patch<Rank>(q);
+            w.patch<Pos>(s);
+            w.eachEntityChangedSince<Pos, Rank, Listed>(again, note);
+            CHECK(written == (std::vector<Entity>{s, q}), "and each written one is, type by type");
         }
 
         const u32 later = r.beginChangeRead();

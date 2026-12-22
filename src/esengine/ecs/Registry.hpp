@@ -260,6 +260,23 @@ public:
         }
     }
 
+    /**
+     * @brief Calls @p visit(entity) for each component of any of the types @p Ts written, added or replaced after @p tick
+     * @details eachChangedSince for whoever asks which entity and not what is written there: one pass, whatever the types.
+     */
+    template<typename... Ts, typename Visit>
+    void eachEntityChangedSince(u32 tick, Visit&& visit) const {
+        const SparseSetBase* const pools[] = {getPool<Ts>()...};
+        for (const SparseSetBase* pool : pools) {
+            if (!pool || !tickAfter(pool->lastChangedTick(), tick)) continue;
+            const u32* stamps = pool->changeTicks();
+            const auto& entities = pool->entities();
+            for (usize i = 0, n = entities.size(); i < n; ++i) {
+                if (tickAfter(stamps[i], tick)) visit(entities[i]);
+            }
+        }
+    }
+
     /** @brief How many entities have a T. */
     template<typename T>
     usize countOf() const {

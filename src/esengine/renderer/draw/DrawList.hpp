@@ -5,6 +5,7 @@
 #include "../../core/Types.hpp"
 #include "./DrawCommand.hpp"
 #include "../rhi/GfxDevice.hpp"
+#include "../rhi/ResidentRecords.hpp"
 #include "../rhi/TransientBufferPool.hpp"
 #include "../frame/FrameCapture.hpp"
 #include "../store/MorphConstants.hpp"
@@ -37,6 +38,8 @@ public:
      *          push each. The members are what a captured frame lists for the draw.
      */
     void pushRun(DrawCommand cmd, std::span<const Entity> members);
+    /** @brief Keeps records its commands name (DrawCommand::resident) for as long as the list holds those commands. */
+    void hold(ResidentRecords::Lease records) { held_.push_back(std::move(records)); }
     /** @brief The entities a command pushed by pushRun stands for (none for a command of one entity). */
     std::span<const Entity> runMembersOf(const DrawCommand& cmd) const {
         if (cmd.members_at == ~0u) return {};
@@ -142,6 +145,9 @@ public:
     /** Append one draw's indirect light; returns 1 + where it sits, so that 0
      *  stays available for "no volume holds this draw". */
     u32 addProbe(const ProbeConstants& probe);
+    /** addProbe for instances side by side, one each; returns 1 + where the first sits (DrawCommand::probe_each). */
+    u32 addProbes(std::span<const ProbeConstants> probes);
+
     static constexpr u32 kNoGpuSlot = ~0u;
     /** @brief A slot for a draw a compute kernel fills: its command's gpu_slot is 1 + this, and its instance_count the most it can draw. */
     u32 addGpuInstances() {
@@ -201,6 +207,12 @@ public:
      * @param trusted Cleared when something cannot be hashed.
      */
     u64 contentHashOfRecords(u64 seed, TransientBufferPool& pool, bool& trusted) const;
+
+    /**
+     * @brief What the list draws, instance by instance, whatever order and draws they are gathered in: a mesh drawn from a block
+     *        kept between frames counts as it does drawn alone. Reads every record, so for a check and not for a frame.
+     */
+    u64 instanceHash(const TransientBufferPool& pool) const;
     const DrawCommand& command(u32 index) const { return commands_[index]; }
 
     // Bit i set ⇒ layer i (0..31) sorts by world Y within the layer (top-down
@@ -361,6 +373,11 @@ private:
     /// Per merged draw: the texel of the record texture its entry is (see InstanceConstants.hpp), 0 for a draw that reads no records.
     std::vector<u32> entry_texel_;
     std::vector<u32> run_counts_, run_offsets_, run_instances_;
+    /// What the commands name among the kept records.
+    std::vector<ResidentRecords::Lease> held_;
+    /// The entries of the draws that read kept records, which have to be in the same texture, and the ones lying there now.
+    std::vector<glm::vec4> resident_entries_, resident_entries_kept_;
+    ResidentRecords::Lease resident_entries_at_;
     /** Whether @p next can be drawn in the same call as @p prev: everything but its geometry's range and its records the same. */
     static bool joinsRun(const DrawCommand& prev, const DrawCommand& next);
     /// Joins @p source's instances onto @p head's draw, both a kernel's to fill.
@@ -369,9 +386,11 @@ private:
     void reserveGpuRecords(TransientBufferPool& pool, u32 entryBytes);
     /** Whether @p cmd is placed by records, and so reads an entry. */
     static bool readsRecords(const DrawCommand& cmd);
-    void recordProbes(DrawCommand& cmd, u32 firstInstance, u32 count, u32 probe);
-    /** The runs, then every record-reading draw's entry and every morphed one's shapes, into the pool's record texture. */
-    void writeEntries(TransientBufferPool& pool, u32 entries, u32 shapeTexels);
+    void recordProbes(DrawCommand& cmd, u32 firstInstance, const DrawCommand& source);
+    /** The runs, then every record-reading draw's entry and every morphed one's shapes, into the texture its records are in. */
+    void writeEntries(TransientBufferPool& pool, u32 entries, u32 residentEntries, u32 shapeTexels);
+    /** The first texel of resident_entries_ in the kept records' texture: where they were last time if they say the same. */
+    u32 keepResidentEntries(ResidentRecords& records);
     void stageBlocks(const PerDrawBlockSet& blocks, bool drawRuns);
     /// The sorted order of the last finalize and the keys, in emit order, it was sorted from. The order is a function of the keys alone (ties break on
     /// emit index), and in 2D the key holds no position, so a frame of moving sprites has the keys of the frame before it.

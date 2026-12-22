@@ -19,6 +19,8 @@ namespace esengine {
 /** Canonical two-triangle quad winding shared by batch geometry. */
 inline constexpr u32 BATCH_QUAD_INDICES[6] = {0, 1, 2, 2, 3, 0};
 
+class ResidentRecords;
+
 /** One stream per vertex format: sharing a VBO would truncate another format's baseVertex. */
 class TransientBufferPool {
 public:
@@ -72,7 +74,11 @@ public:
     /** Copy a valid written range to the stream tail; false leaves the stream unchanged. */
     bool copyIndexRange(LayoutId layout, u32 offset, u32 count, u32& copiedAt);
 
-    /** Upload non-empty vertex streams and index ranges that are not yet resident.
+    /** The records kept between frames that draws of this pool's lists may name instead of the pool's own; null for none. */
+    void setResident(ResidentRecords* records) { resident_ = records; }
+    ResidentRecords* resident() const { return resident_; }
+
+    /** Upload non-empty vertex streams and index ranges that are not yet resident, and the kept records with them.
      *  When @p meshStagingSealed is true, no previously returned writable mesh
      *  staging pointers may be used after this call. Read access is unchanged.
      */
@@ -182,6 +188,7 @@ private:
     u32 initial_vertex_bytes_ = 0;
     u32 initial_index_count_ = 0;
     bool initialized_ = false;
+    ResidentRecords* resident_ = nullptr;
 };
 
 }  // namespace esengine

@@ -190,6 +190,12 @@ Key facts:
   the sort key so lower-on-screen entities paint on top (top-down occlusion);
   painter's order deliberately beats batching inside a y-sorted layer, every other
   layer keeps its key bit-for-bit.
+- **What stands still is not walked.** A resident mesh is drawn from a 128-byte record in a texture. One that moves has
+  its record written for the frame (`TransientBufferPool`); one that has stood still for a few frames, beside enough
+  others that look the same, has it in `ResidentRecords`, whose texture stays in video memory and is written only where
+  something changed. `RestingPieces` keeps those meshes in a k-d tree of blocks of up to 128, and a collect culls and
+  draws blocks (`MeshPluginResting.cpp`) through the code every other mesh takes. Change stamps and store revisions say
+  what woke; `Registry.setChangeAudit` checks every record against what its components derive.
 - **Pointing at something is a ray.** `uiHitTest_update` takes the world ray a
   screen point names, not a point on z = 0: UI nodes and sprites resolve it
   against their own plane, `MeshRenderer` against its oriented bounds, and world

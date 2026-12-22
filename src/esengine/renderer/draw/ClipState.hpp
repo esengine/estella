@@ -106,6 +106,12 @@ public:
         return entries_.count(entity) > 0;
     }
 
+    /** @brief Calls @p visit with the id of every entity that has an entry. */
+    template <typename Visit>
+    void eachEntity(Visit&& visit) const {
+        for (const auto& [entity, entry] : entries_) visit(entity);
+    }
+
     const Entry* getEntry(u32 entity) const {
         if (entries_.empty()) return nullptr;
         auto it = entries_.find(entity);

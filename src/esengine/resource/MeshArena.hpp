@@ -15,6 +15,7 @@
  */
 #pragma once
 
+#include "../core/FreeRanges.hpp"
 #include "../core/Types.hpp"
 #include "../renderer/rhi/GfxDevice.hpp"
 #include "../renderer/rhi/GfxEnums.hpp"
@@ -157,39 +158,6 @@ public:
     }
 
 private:
-    /** First-fit free ranges, in elements, kept sorted and merged. */
-    struct FreeList {
-        std::vector<std::pair<u32, u32>> ranges;  // at, size
-        bool take(u32 n, u32& at) {
-            for (usize i = 0; i < ranges.size(); ++i) {
-                if (ranges[i].second < n) continue;
-                at = ranges[i].first;
-                ranges[i].first += n;
-                ranges[i].second -= n;
-                if (ranges[i].second == 0) ranges.erase(ranges.begin() + static_cast<std::ptrdiff_t>(i));
-                return true;
-            }
-            return false;
-        }
-        void give(u32 at, u32 n) {
-            if (n == 0) return;
-            auto it = std::lower_bound(ranges.begin(), ranges.end(), std::make_pair(at, 0u));
-            it = ranges.insert(it, {at, n});
-            auto next = it + 1;
-            if (next != ranges.end() && it->first + it->second == next->first) {
-                it->second += next->second;
-                ranges.erase(next);
-            }
-            if (it != ranges.begin()) {
-                auto prev = it - 1;
-                if (prev->first + prev->second == it->first) {
-                    prev->second += it->second;
-                    ranges.erase(it);
-                }
-            }
-        }
-    };
-
     struct Page {
         VertexLayoutDesc layout{};
         VertexLayoutHandle layoutHandle = VertexLayoutHandle::Invalid;
@@ -198,8 +166,8 @@ private:
         u32 stride = 0;
         u32 vertexBytes = 0;
         u32 indexBytes = 0;
-        FreeList vertices;
-        FreeList indices;
+        FreeRanges vertices;
+        FreeRanges indices;
         Stamp madeOn;  ///< the device the page belongs to
         u32 live = 0;
         bool alive = false;

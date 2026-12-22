@@ -11,6 +11,8 @@ description: StaticBatch 与 CompositeBatch 参考——把不同的静态网格
 | 大量不移动的不同网格 | `StaticBatch` |
 | 由多个部件组成、整体移动的模型（船、载具、平台） | `CompositeBatch` |
 
+静止的副本比移动的副本更省：连续几帧没有变化后，它们的位置和颜色就留在 GPU 内存里，渲染器按相邻的一块来处理，而不是逐个处理。这是自动的，要求至少有八个网格、材质和设置都相同的网格。带 `LODGroup`、`Impostor`、蒙皮或变形目标的网格，半透明网格，以及 `SortingGroup` 的成员不在此列。性能分析器的 `render.resting.pieces` 计数是以这种方式绘制的网格数。
+
 ## `StaticBatch`
 
 给不会移动的网格添加 `StaticBatch`。游戏运行时，材质、纹理、颜色与层都相同的已标记网格按区域合并为一个网格。

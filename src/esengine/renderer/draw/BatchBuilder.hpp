@@ -117,6 +117,8 @@ struct BatchDrawKey {
     // Bytes one instance record occupies. Needed to coalesce two such draws into
     // one: the merge relocates their records so they sit next to each other.
     u32 instanceStride = 0;
+    // Nonzero: the records are ones kept between frames, and vertexByteOffset is their place there. @see DrawCommand::resident.
+    u64 resident = 0;
     // Instance records a compute kernel already wrote to the GPU (ParticleInstance layout): drawn from there instead
     // of from the stream, so the draw's vertexByteOffset means nothing.
     BufferHandle instanceBuffer = BufferHandle::Invalid;
@@ -143,6 +145,7 @@ struct BatchDrawKey {
     /// pool (0 = no volume holds it). Not part of the key — a volume does not
     /// change what program or buffer a draw needs, only what it reads.
     u32 probeIndex = 0;
+    bool probeEach = false;  ///< @see DrawCommand::probe_each.
     u32 planarIndex = 0;
     /// The baked atlas this draw reads, on the last slot a draw's own stream has.
     /// Part of the key and not only of the command: two objects sharing a mesh but

@@ -927,6 +927,17 @@ target_include_directories(test_caster_cache PRIVATE
 )
 add_test(NAME test_caster_cache COMMAND test_caster_cache)
 
+add_executable(test_resting_pieces
+    renderer/test_resting_pieces.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/GfxDevice.cpp
+)
+target_link_libraries(test_resting_pieces PRIVATE esengine)
+target_include_directories(test_resting_pieces PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/third_party/glm
+)
+add_test(NAME test_resting_pieces COMMAND test_resting_pieces)
+
 add_executable(test_placement_fade renderer/test_placement_fade.cpp)
 target_include_directories(test_placement_fade PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test_placement_fade COMMAND test_placement_fade)

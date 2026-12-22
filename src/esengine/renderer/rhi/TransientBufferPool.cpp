@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 #include "./TransientBufferPool.hpp"
 #include "./ParticleInstanceData.hpp"
+#include "./ResidentRecords.hpp"
 #include "../../core/Log.hpp"
 #include "../../core/FrameProfiler.hpp"
 
@@ -141,17 +142,7 @@ void TransientBufferPool::uploadInstanceRows(Stream& s, u32& grows, u32& writes,
             s.vertex_staging.resize(static_cast<usize>(want) * rowBytes);
         }
         if (s.texture != TextureHandle::Invalid) device_.deleteTexture(s.texture);
-        TextureDesc desc;
-        desc.width = MESH_INSTANCE_TEXTURE_WIDTH;
-        desc.height = want;
-        desc.format = GfxPixelFormat::RGBA32F;
-        // Fetched by index, never filtered: a value between two records belongs
-        // to no object, and full floats are not filterable everywhere anyway.
-        desc.minFilter = TextureFilter::Nearest;
-        desc.magFilter = TextureFilter::Nearest;
-        desc.wrapS = TextureWrap::ClampToEdge;
-        desc.wrapT = TextureWrap::ClampToEdge;
-        desc.mipmaps = false;
+        TextureDesc desc = instanceRecordTexture(want);
         desc.storage = device_.supportsCompute();
         s.texture = device_.createTexture(desc, GfxContent::transient(), staged ? s.vertex_staging.data() : nullptr);
         s.texture_rows = s.texture == TextureHandle::Invalid ? 0 : want;
@@ -476,6 +467,7 @@ void TransientBufferPool::upload(bool meshStagingSealed) {
     // path, and one number cannot tell those apart.
     u32 streams = 0, vertexBytes = 0, indexBytes = 0, indexBytesSent = 0, grows = 0, writes = 0;
     const bool usable = device_.isDeviceUsable();
+    if (resident_) resident_->upload();
     // Growth goes through resizeBuffer, which keeps the handle stable, so per-draw
     // buffer bindings and the backend's cached vertex state stay valid.
     for (auto& s : streams_) {

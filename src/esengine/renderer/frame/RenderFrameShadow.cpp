@@ -1215,7 +1215,12 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
     if (!listsStand && heldStands && !audit) {
         ES_PROFILE_COUNTER("render.shadow.collectMode", 2u);
     } else if (!listsStand) {
-        const std::vector<u64> wasHashes = heldStands ? shadow_held_hash_ : std::vector<u64>{};
+        const auto drawn = [&] {
+            std::vector<u64> hashes;
+            for (usize vi = 0; vi < viewCount; ++vi) hashes.push_back(shadow_view_lists_[vi].instanceHash(shadow_pool_));
+            return hashes;
+        };
+        const std::vector<u64> held = heldStands ? drawn() : std::vector<u64>{};
         collectShadowLists(registry, heldVouched ? CasterSplit::Held : CasterSplit::All, shadow_pool_, shadow_view_lists_,
                            shadow_held_culled_);
         shadow_held_uploaded_ = false;
@@ -1232,7 +1237,7 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
             shadow_held_hash_[vi] = shadow_view_lists_[vi].contentHashOfRecords(hash::kFnv64Offset, shadow_pool_, viewTrusted);
             shadow_held_trusted_[vi] = viewTrusted ? 1 : 0;
         }
-        if (heldStands && wasHashes != shadow_held_hash_) {
+        if (heldStands && held != drawn()) {
             ++shadow_held_stale_;
             if (!warned_shadow_held_) {
                 warned_shadow_held_ = true;

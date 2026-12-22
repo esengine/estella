@@ -106,6 +106,10 @@ void RenderFrame::init(u32 width, u32 height) {
     cover_mover_pool_.init();
     planar_pool_.init();
     probe_pool_.init();
+    for (TransientBufferPool* pool : {&pool_, &shadow_pool_, &velocity_pool_, &selection_pool_, &cover_pool_, &shadow_mover_pool_,
+                                      &cover_mover_pool_, &planar_pool_, &probe_pool_}) {
+        pool->setResident(&resident_records_);
+    }
     batch_shader_id_ = initBatchShader();
     context_.materials().setPremultipliedOutputResolver([this](u32 program) { return premultipliedOutputProgram(program); });
 
@@ -165,6 +169,7 @@ void RenderFrame::shutdown() {
     segments_trusted_ = false;
     overlay_valid_ = false;
     probe_pool_.shutdown();
+    resident_records_.shutdown();
     if (probe_capture_.frameUbo != BufferHandle::Invalid) {
         device_.deleteBuffer(probe_capture_.frameUbo);
         probe_capture_.frameUbo = BufferHandle::Invalid;
@@ -387,6 +392,7 @@ void RenderFrame::beginFrame() {
     replay_ready_ = false;
     if (ui_data_) setUIRenderData(nullptr);
     ++planar_frame_;
+    resident_records_.beginFrame();
 #ifdef ES_ENABLE_POSTPROCESS
     if (post_process_) post_process_->setRenderFrame(planar_frame_);
 #endif

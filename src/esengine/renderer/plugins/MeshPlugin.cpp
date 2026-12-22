@@ -454,6 +454,7 @@ void MeshPlugin::init(RenderFrameContext& ctx) {
     proxies_.clear();
     proxy_slot_.clear();
     ++proxy_epoch_;
+    forgetResting();
     ++cast_serial_;
     // The base variant now, so a broken shader is a boot-time failure rather than
     // one that waits for the first mesh; the rest compile when a draw asks.
@@ -718,7 +719,7 @@ MeshPlugin::Pose* MeshPlugin::poseOf(const RenderFrameContext& ctx, Entity entit
 }
 
 void MeshPlugin::trackPose(Pose& pose, const RenderFrameContext& ctx, const glm::mat4& model,
-                           const std::vector<glm::mat4>* bones) {
+                           const std::vector<glm::mat4>* bones, const glm::mat4* rested) {
     // Last frame's, when the view drew this mesh last frame; otherwise it has no past worth following, and
     // standing where it stands says "did not move".
     const bool continued = pose.frame != 0 && pose.frame + 1 == ctx.motion_frame;
@@ -728,7 +729,7 @@ void MeshPlugin::trackPose(Pose& pose, const RenderFrameContext& ctx, const glm:
         pose.bonesPrevious = pose.bonesCurrent;
         for (glm::mat4& bone : pose.bonesPrevious) bone = modelFromOrigin(bone, pose.origin);
     } else if (pose.frame != ctx.motion_frame) {
-        pose.previous = model;
+        pose.previous = rested ? *rested : model;
         if (bones) pose.bonesPrevious = *bones;
         else pose.bonesPrevious.clear();
     }
@@ -745,6 +746,7 @@ void MeshPlugin::addMover(Entity entity) {
     movers_.push_back(entity);
     mover_at_[index] = static_cast<u32>(movers_.size());
     mover_view_dirty_ = true;
+    ++movers_added_;
 }
 
 void MeshPlugin::clearMovers() {
@@ -894,10 +896,6 @@ bool MeshPlugin::castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u6
 }
 
 namespace {
-
-glm::mat4 meshPlacementParent(const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale) {
-    return glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale);
-}
 
 void writePlacementRecord(u8* dst, const glm::mat3& linear, const glm::vec3& origin, const glm::vec4& tint, bool hasNormals) {
     for (u32 row = 0; row < 3; ++row) {
@@ -1917,11 +1915,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         ++caustic_cull_view_;
     }
     if (useMoverView) {
-        const MoverViewStamp stamp{
-            registry.entitySetId(), registry.activityEpoch(), registry.hasInactiveEntities() ? registry.childOf().epoch() : 0,
-            registry.poolVersion<ecs::Transform>(),
-            registry.poolVersion<ecs::MeshRenderer>(), registry.countOf<ecs::Transform>(), registry.countOf<ecs::MeshRenderer>(),
-        };
+        const MoverViewStamp stamp = viewStamp(registry);
         if (mover_view_dirty_ || stamp != mover_view_stamp_) {
             active_movers_.clear();
             if (!movers_.empty()) {
@@ -1933,16 +1927,37 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             mover_view_dirty_ = false;
         }
     }
-    auto at = useMoverView ? meshView.end() : meshView.begin();
+    // What stands still is drawn a block at a time, and only the rest is visited mesh by mesh. The motion pass has nothing to say of
+    // it, and the views that pick entities out one by one visit them all.
+    const bool resting = keeping && followResting(primary, read);
+    const bool looseView = resting && !useMoverView && !selecting && !ctx.causticReceivers
+        && resting_.blockOf(primary.weights.entity) == RestingPieces::NONE;
+    const u64 lightRevision = looseView && (sampleProbes || sampleReflections)
+        ? hash::combine(probes.revision(), reflections.revision()) : 0;
+    const bool wholeView = !useMoverView && !looseView;
+    auto at = wholeView ? meshView.begin() : meshView.end();
     const auto end = meshView.end();
-    usize nextMover = 0;
-    while (useMoverView ? nextMover < active_movers_.size() : at != end) {
-        const Entity entity = useMoverView ? active_movers_[nextMover++] : *at;
-        if (!useMoverView) ++at;
+    const std::vector<Entity>& listed = useMoverView ? active_movers_ : loose_;
+    usize nextListed = 0;
+    u32 nextBlock = 0;
+    while (true) {
+        Entity entity;
+        RestingPieces::Block* block = nullptr;
+        if (wholeView) {
+            if (at == end) break;
+            entity = *at;
+            ++at;
+        } else if (nextListed < listed.size()) {
+            entity = listed[nextListed++];
+        } else {
+            if (looseView && !motion) block = resting_.next(nextBlock);
+            if (!block) break;
+            entity = block->entities.front();
+        }
         if (!useMoverView && split && !ctx.causticReceivers && isMover(entity) != wantMovers) continue;
         if (selecting && !primary.selection->count(entity.id())) continue;
         ++walked;
-        const auto& authored = meshView.get<ecs::MeshRenderer>(entity);
+        const auto& authored = block ? looks_[block->set].mesh : meshView.get<ecs::MeshRenderer>(entity);
         if (checkShadowCaster) {
             // Translucent surfaces may keep rain off what is under them even without a light shadow.
             if (!authored.castShadows && !(ctx.rainCover && !authored.opaque)) continue;
@@ -1988,7 +2003,13 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         auto& draw_list = collect_ctx.draw_list;
         auto& transform = meshView.get<ecs::Transform>(entity);
         // Kept from an earlier walk when nothing it was derived from has changed (MeshProxy); null derives it here.
-        MeshProxy* kept = keeping && !heated ? retain(collect_ctx, entity, mesh, transform, read) : nullptr;
+        MeshProxy* kept = block ? &looks_[block->set].proxy
+            : keeping && !heated ? retain(collect_ctx, entity, mesh, transform, read) : nullptr;
+        if (block) {
+            // The look's draw, placed as one thing the size of the block.
+            kept->position = kept->boxCentre = block->centre;
+            kept->boxHalf = block->half;
+        }
         const bool causticCullKept = reuseCausticCull && kept && kept->causticCullView == caustic_cull_view_;
         causticCullReused += causticCullKept;
         glm::vec3 position, scale;
@@ -2011,7 +2032,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 kept->causticVisible = visible;
             }
             if (!visible) {
-                ++collect_ctx.culled;
+                collect_ctx.culled += block ? static_cast<u32>(block->entities.size()) : 1u;
                 tick(2);
                 continue;
             }
@@ -2132,9 +2153,16 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             }
         }
         if (shadowDepth && !collect_ctx.castsIntoView(aabbCenter, glm::length(halfExtents))) {
-            ++collect_ctx.culled;
+            collect_ctx.culled += block ? static_cast<u32>(block->entities.size()) : 1u;
             tick(2);
             continue;
+        }
+        if (block) {
+            collect_ctx.culled += restingRanges(collect_ctx, *block, kept->depthTested, shadowDepth, kept->resident->indexCount);
+            if (rest_ranges_.empty() && rest_few_.empty()) {
+                tick(2);
+                continue;
+            }
         }
 
         // Nothing visible is worth measuring precisely, so the cull runs first; what
@@ -2204,7 +2232,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             tick(4);
             continue;
         }
-        if (wantsTextures && resident && !placements) {
+        if (block && wantsTextures) {
+            wantTexturesOf(ctx, mesh, material,
+                           textureSideFor(scenePixelsPerUnit, restingReach(*block, collect_ctx.camera.eye), resident->uvDensity));
+        } else if (wantsTextures && resident && !placements) {
             glm::vec3 centre(0.0f);
             f32 radius = 0.0f;
             lod::boundingSphere(position, rotation, scale, resident->localMin, resident->localMax, centre, radius);
@@ -2363,7 +2394,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             if (frameFog == SceneFogDraw::HeightVertex && !depthPass && !motion) {
                 // Its edges at the size it stands at: the world's box over its own.
                 const f32 own = glm::length(resident->localMax - resident->localMin);
-                const f32 edge = own > 0.0f ? resident->longestEdge * 2.0f * glm::length(halfExtents) / own : std::numeric_limits<f32>::max();
+                const f32 stands = block ? block->longest : glm::length(halfExtents);
+                const f32 edge = own > 0.0f ? resident->longestEdge * 2.0f * stands / own : std::numeric_limits<f32>::max();
                 if (!RenderFrame::heightFogAtVertices(frameAir, edge, aabbCenter.y - halfExtents.y)) ask.fog = SceneFogDraw::HeightPixel;
             }
             // The batch program uses a different vertex layout. A material with a mesh
@@ -2396,9 +2428,9 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 const u32 paletteRecords = motion && skinned && !chunked
                     ? (3 * poseSize + MESH_INSTANCE_TEXELS - 1) / MESH_INSTANCE_TEXELS : 0;
                 u32 instOffset = 0;
-                // A placement set emits its own records below. Its parent's record is never drawn.
+                // A placement set emits its own records below. Its parent's record is never drawn. A block's are written already.
                 const u32 bytes = MESH_INSTANCE_STRIDE * (1 + paletteRecords);
-                u8* dst = placements ? nullptr : buffers.allocMeshRecords(bytes, instOffset);
+                u8* dst = placements || block ? nullptr : buffers.allocMeshRecords(bytes, instOffset);
                 if (dst && kept) {
                     // Retained draws have no skin, placements with a parent record, or per-member fade.
                     // Fill the whole record, including padding and the empty bake rect, on every reuse.
@@ -2501,21 +2533,25 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                             }
                         }
                     }
-                } else if (!selecting && !motion && ctx.track_motion && !shadowDepth) {
+                } else if (!block && !selecting && !motion && ctx.track_motion && !shadowDepth) {
+                    const auto left = left_rest_.empty() ? left_rest_.end() : left_rest_.find(entity.id());
                     trackPose(*poseOf(ctx, entity, kept, true), ctx,
                               poseSize > 0 ? glm::mat4(1.0f)
                               : kept  ? kept->model()
                                       : glm::translate(glm::mat4(1.0f), position)
                                             * glm::mat4_cast(rotation)
                                             * glm::scale(glm::mat4(1.0f), scale),
-                              poseSize > 0 ? &pose_scratch_ : nullptr);
+                              poseSize > 0 ? &pose_scratch_ : nullptr, left != left_rest_.end() ? &left->second : nullptr);
                 }
 
                 // A draw reading its own atlas does not ask for IRRADIANCE, and asks
                 // for its reflection either way — a lightmapped wall mirrors the room
                 // like anything else. At the ENTITY's position: bones place a skin.
                 const bool lamped = !depthPass && ctx.frame && lampedBy && !lampedBy->lamps.empty();
-                if (sampleProbes || sampleReflections || lamped) {
+                if (block && (sampleProbes || sampleReflections)) {
+                    lightResting(ctx, *block, sampleProbes && key.lightmapTextureId == 0, !resident->hasLightmapUV, lightRevision);
+                    if (block->light_per_pixel) key.probeGridTextureId = probes.atlasTexture();
+                } else if (sampleProbes || sampleReflections || lamped) {
                     ProbeConstants probe;
                     if (lamped) bakedLampRun(*ctx.frame, *lampedBy, probe);
                     // Per pixel where the program can read the atlas: a mesh with lightmap UVs is compiled with
@@ -2569,7 +2605,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         std::memcpy(colour, &tint, sizeof(tint));
                     }
                 };
-                if (previewMaterial && !placements) tintPreview(instOffset, 1);
+                if (previewMaterial && !placements && !block) tintPreview(instOffset, 1);
                 // Where an effect reads the G-buffer, the surface pass's program writes this draw's surface into it, drawn right after the
                 // colour (DrawList): the material's own surface with the lighting taken out, or the mesh shader's. Not a preview's: it
                 // stands in for a shape still compiling, and the record waits for that shape's own.
@@ -2630,13 +2666,14 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 BufferHandle cutBuffer = BufferHandle::Invalid;
                 u32 cutIndexCount = 0;
                 // One draw of the run `firstIndex`, `indexCount` of what `emit` would draw: the whole of it, or a skin chunk.
-                const auto emitRange = [&](const Mesh& geo, u32 offset, u32 count, u32 firstIndex, u32 indexCount) {
+                const auto emitRange = [&](const Mesh& geo, u32 offset, u32 count, u32 firstIndex, u32 indexCount,
+                                           std::span<const Entity> members = {}) {
                     BatchDrawKey drawn = key;
                     drawn.instanceCount = count;
                     drawn.vertexBuffer = cached && &geo == resident ? cachedSkin : geo.vertexBuffer;
                     drawn.indexBuffer = cutBuffer != BufferHandle::Invalid ? cutBuffer : geo.indexBuffer;
                     drawn.vertexLayout = geo.layout;
-                    pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, drawn);
+                    pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, drawn, members);
                     if (passes.tips && !wire) {
                         const u32 tipProgram = ctx.materials->meshProgram(key.materialId, ctx.resources, geo.hasNormals, skinned,
                                                                           key.envTextureId != 0, geo.hasLightmapUV, false,
@@ -2650,7 +2687,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                             // A pass that reads the scene behind it is drawn over its own surface, at that surface's depth: brought
                             // a hair nearer, or the depth test that keeps only what is nearer refuses all of it.
                             if (ctx.materials->usesSceneDepth(key.materialId)) tips.depthBias = static_cast<i16>(-kWireFillBias);
-                            pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, tips);
+                            pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, tips, members);
                         }
                     }
                     // The outline: the same instances grown along their normals and seen from inside, so only what reaches past
@@ -2665,7 +2702,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                             outline.cull = static_cast<u8>(CullMode::Front);
                             outline.depthShaderId = 0;
                             outline.surfaceShaderId = 0;
-                            pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, outline);
+                            pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, outline, members);
                         }
                     }
                 };
@@ -2677,6 +2714,59 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                     emitRange(geo, offset, count, cutBuffer != BufferHandle::Invalid ? 0 : geo.firstIndex,
                               cutBuffer != BufferHandle::Invalid ? cutIndexCount : geo.indexCount);
                 };
+                if (block) {
+                    const bool lit = block->lit && (sampleProbes || sampleReflections);
+                    // Whole runs, as many as one draw has room for the light of.
+                    constexpr u32 kLitMost = PROBE_MAX_INSTANCES / RestingPieces::RUN * RestingPieces::RUN;
+                    const auto emitPieces = [&](u32 offset, std::span<const Entity> members, std::span<const ProbeConstants> light) {
+                        key.entity = members.front();
+                        if (lit) {
+                            key.probeIndex = draw_list.addProbes(light);
+                            key.probeEach = true;
+                            if (sampleProbes) probes.noteDraw(block->light_per_pixel);
+                        }
+                        emitRange(*resident, offset, static_cast<u32>(members.size()), resident->firstIndex, resident->indexCount, members);
+                    };
+                    if (previewMaterial) {
+                        // Tinted for the wait, and what is kept is not the preview's to colour: all of it is drawn from copies.
+                        for (const RestRange& range : rest_ranges_) {
+                            for (u32 i = 0; i < range.count; ++i) rest_few_.push_back(range.first + i);
+                        }
+                        rest_ranges_.clear();
+                    }
+                    if (!rest_ranges_.empty()) draw_list.hold(block->span);
+                    for (const RestRange& range : rest_ranges_) {
+                        for (u32 done = 0; done < range.count;) {
+                            const u32 first = range.first + done;
+                            const u32 count = lit ? std::min(range.count - done, kLitMost) : range.count;
+                            done += count;
+                            key.resident = hash::combine(block->span->serial, first) | 1u;
+                            emitPieces((block->span->first + first) * MESH_INSTANCE_STRIDE, std::span<const Entity>(block->entities).subspan(first, count),
+                                       lit ? std::span<const ProbeConstants>(block->light).subspan(first, count) : std::span<const ProbeConstants>{});
+                        }
+                    }
+                    // The few seen of the other runs, copied side by side: a draw for each gap between them would cost more.
+                    key.resident = 0;
+                    for (usize done = 0; done < rest_few_.size();) {
+                        const u32 left = static_cast<u32>(rest_few_.size() - done);
+                        const u32 count = lit ? std::min(left, kLitMost) : left;
+                        u32 offset = 0;
+                        u8* copies = buffers.allocMeshRecords(count * MESH_INSTANCE_STRIDE, offset);
+                        few_entities_.clear();
+                        few_light_.clear();
+                        for (u32 i = 0; i < count; ++i) {
+                            const u32 piece = rest_few_[done + i];
+                            std::memcpy(copies + i * MESH_INSTANCE_STRIDE,
+                                        ctx.frame->residentRecords().record(block->span->first + piece), MESH_INSTANCE_STRIDE);
+                            few_entities_.push_back(block->entities[piece]);
+                            if (lit) few_light_.push_back(block->light[piece]);
+                        }
+                        done += count;
+                        if (previewMaterial) tintPreview(offset, count);
+                        emitPieces(offset, few_entities_, few_light_);
+                    }
+                    continue;
+                }
                 if (placements) {
                     // The records the GPU writes are the set's own: nothing to tint for a preview, nor a second draw to read them again.
                     if (gpuPlan.taken && (previewMaterial || passes.tips || passes.outline || wire

@@ -152,6 +152,9 @@ struct DrawCommand {
     // Bytes one of those records occupies; 0 = the stream's own stride, which the
     // merge would have to guess. Set by whoever wrote them.
     u32 instance_stride = 0;
+    /// Nonzero: the records are among those kept between frames (ResidentRecords), at vertex_byte_offset there, and this names
+    /// what they hold; two draws with the same number draw the same records.
+    u64 resident = 0;
     // The instance records already sit in a GPU buffer (a compute kernel wrote them): bound whole in place of the
     // stream's slice. Never merged; instance_count says how many to draw.
     BufferHandle instance_buffer = BufferHandle::Invalid;
@@ -179,6 +182,8 @@ struct DrawCommand {
     // frame's pool, so 0 means no volume holds it and the frame's environment
     // answers instead.
     u32 probe_index = 0;
+    /// probe_index is the first of instance_count probes, one an instance, rather than one for them all.
+    bool probe_each = false;
     u32 planar_index = 0;
     /// The soft-edged clip a UIMask with softness puts this draw under: 1 + where its ClipConstants sit in the frame's pool, 0 for none.
     u32 clip_index = 0;
@@ -380,6 +385,9 @@ struct DrawCommand {
     bool sameInstancedGeometry(const DrawCommand& next) const {
         if (!hasPersistentGeometry() || !next.hasPersistentGeometry()) return false;
         if (instance_stride == 0 || instance_stride != next.instance_stride) return false;
+        // Records kept between frames are drawn from where they lie: only ones that already follow each other are one draw.
+        if ((resident != 0) != (next.resident != 0)) return false;
+        if (resident != 0 && vertex_byte_offset + instance_count * instance_stride != next.vertex_byte_offset) return false;
         if (skin_count != 0 || next.skin_count != 0) return false;
         if (planar_index != next.planar_index) return false;
         if (clip_index != next.clip_index) return false;

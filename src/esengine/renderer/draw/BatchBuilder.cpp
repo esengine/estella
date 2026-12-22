@@ -107,6 +107,7 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
     cmd.vertex_count = vertexCount;
     cmd.instance_count = key.instanceCount;
     cmd.instance_stride = key.instanceStride;
+    cmd.resident = key.resident;
     cmd.instance_buffer = key.instanceBuffer;
     cmd.gpu_slot = key.gpuSlot;
     cmd.vertex_buffer = key.vertexBuffer;
@@ -116,6 +117,7 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
     cmd.skin_count = key.skinCount;
     cmd.morph_index = key.morphIndex;
     cmd.probe_index = key.probeIndex;
+    cmd.probe_each = key.probeEach;
     cmd.planar_index = key.planarIndex;
     cmd.shader_id = key.shaderId;
     cmd.depth_shader_id = key.depthShaderId;

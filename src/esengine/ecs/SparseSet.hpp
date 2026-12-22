@@ -101,6 +101,8 @@ public:
 
     /** @brief The tick of @p entity's last write here, 0 where it has no component: the type-erased changedTick. */
     virtual u32 changedTickOf(Entity entity) const = 0;
+    /** @brief The stamps themselves, one beside each of entities(). */
+    virtual const u32* changeTicks() const = 0;
     /** @brief Stamps @p entity's component as written at @p tick (no-op where it has none): the type-erased markChanged. */
     virtual void markChanged(Entity entity, u32 tick) = 0;
     /** @brief The tick of the last write to any component of this pool, or of the last add or remove: "anything since?" in O(1). */
@@ -286,7 +288,7 @@ public:
 
     /** @brief The stamps, parallel to components(): where a writer that holds a component's place stamps it. */
     u32* changeTicks() { return changed_.data(); }
-    const u32* changeTicks() const { return changed_.data(); }
+    const u32* changeTicks() const override { return changed_.data(); }
 
     /** @brief Where the pool's last-change tick lives, for a writer that stamps through changeTicks() to lift with it. */
     u32* lastChangedSlot() { return &last_changed_; }
