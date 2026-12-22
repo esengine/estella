@@ -75,9 +75,9 @@ export const DECISIONS = [
   },
   {
     id: 'light.cap',
-    what: 'Which lights the loop reads (the sun, the shadow casters, then the brightest), which ride in the screen tiles, and which were turned away.',
+    what: 'Which lights the loop reads (the sun, the shadow casters, then the brightest), which are sorted into the cells of the view, and which were turned away (those the view would miss the least).',
     kind: 'contended-resource',
-    owner: { path: 'src/esengine/renderer/frame/RenderFrameLights.cpp', probe: /std::sort\(order\.begin\(\), order\.end\(\), \[\]\(const LightOrder&/ },
+    owner: { path: 'src/esengine/renderer/frame/RenderFrameLights.cpp', probe: /it->importance = lightImportance\(view_projection_/ },
     runtime: { has: true, cite: { path: 'src/esengine/renderer/store/LightPlan.hpp', probe: /struct LightCapReport/ } },
     editor: { has: true, cite: { path: 'desktop/src/panels/inspector/componentDecorators.tsx', probe: /EditorControlSurface\.lightStatus\(/ } },
     agent: { has: true, cite: { path: 'desktop/shared/toolCatalog.mjs', probe: /'get_light_status'/ } },
