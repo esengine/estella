@@ -20,6 +20,7 @@
 #include "esengine/renderer/store/MaterialStore.hpp"
 #include "esengine/renderer/rhi/TransientBufferPool.hpp"
 #include "esengine/renderer/rhi/ParticleInstanceData.hpp"
+#include "esengine/renderer/frame/PlacementCull.hpp"
 #include "esengine/renderer/frame/RenderFrame.hpp"
 #include "esengine/renderer/frame/RenderContext.hpp"
 #include "esengine/renderer/LightPulse.hpp"
@@ -3766,6 +3767,233 @@ TEST_CASE("finalize: draws a kernel fills merge into one, in slots that name eac
     h.list.setGpuArguments(BufferHandle{77});
     h.list.execute(h.device, h.pool, materials, 0, nullptr, {});
     CHECK(h.device.indirectDraws == std::vector<u32>{0, GPU_DRAW_ARGUMENT_BYTES});
+}
+
+TEST_CASE("settle: lists that share a pool share one region for what a kernel fills, past everything each of them stages") {
+    MockGfxDevice device;
+    device.computeSupported = true;
+    TransientBufferPool pool(device);
+    pool.init(64 * 1024, 1024);
+    ClipState clips;
+    std::vector<DrawList> lists(3);
+    const auto gpuDraw = [&](DrawList& list, u32 capacity) {
+        BatchDrawKey key = meshKey(5);
+        key.instanceStride = MESH_INSTANCE_STRIDE;
+        key.instanceCount = capacity;
+        key.gpuSlot = list.addGpuInstances() + 1;
+        pushBatchDraw(list, clips, 0, 0, 0, 36, key);
+    };
+    const auto cpuDraw = [&](DrawList& list, u32 count) {
+        BatchDrawKey key = meshKey(6);
+        key.instanceStride = MESH_INSTANCE_STRIDE;
+        key.instanceCount = count;
+        pushBatchDraw(list, clips, pool.allocVertices(LayoutId::MeshInstance, count * MESH_INSTANCE_STRIDE), 0, 0, 36, key);
+    };
+    pool.beginFrame();
+    gpuDraw(lists[0], 300);
+    cpuDraw(lists[0], 3);
+    lists[0].merge(pool);
+    cpuDraw(lists[1], 200);  // staged after the first list was merged, and no draw of a kernel's
+    lists[1].merge(pool);
+    gpuDraw(lists[2], 40);
+    lists[2].merge(pool);
+    DrawList::settle(lists, pool);
+
+    const u32 staged = pool.vertexBytesUsed(LayoutId::MeshInstance);
+    CHECK(staged <= 210 * MESH_INSTANCE_STRIDE);
+    CHECK(lists[1].gpuDraws().empty());
+    REQUIRE(lists[0].gpuDraws().size() == 1);
+    REQUIRE(lists[2].gpuDraws().size() == 1);
+    const DrawCommand& first = lists[0].command(lists[0].gpuDraws()[0].command);
+    const DrawCommand& last = lists[2].command(lists[2].gpuDraws()[0].command);
+    CHECK(first.vertex_byte_offset >= staged);
+    CHECK(last.vertex_byte_offset == first.vertex_byte_offset + 300 * MESH_INSTANCE_STRIDE);
+
+    // One buffer of arguments for all of them: a list's draws come after the lists' before it.
+    MaterialStore materials;
+    pool.upload();
+    for (DrawList& list : lists) {
+        list.setGpuArguments(BufferHandle{77});
+        list.execute(device, pool, materials, 0, nullptr, {});
+    }
+    CHECK(device.indirectDraws == std::vector<u32>{0, GPU_DRAW_ARGUMENT_BYTES});
+    pool.shutdown();
+}
+
+/** A field of @p count instances, and what a view of it schedules. */
+struct ScheduleFixture {
+    MockGfxDevice device;
+    std::unique_ptr<PlacementCull> sets;
+    std::unique_ptr<PlacementSchedule> schedule;
+    std::vector<u8> records;
+    int boundsAsked = 0;
+
+    explicit ScheduleFixture(u32 count) : records(static_cast<usize>(count) * MESH_INSTANCE_STRIDE) {
+        device.computeSupported = true;
+        sets = std::make_unique<PlacementCull>(device);
+        schedule = std::make_unique<PlacementSchedule>(*sets);
+    }
+    static Frustum box(f32 half) {
+        Frustum f;
+        f.extractFromMatrix(glm::ortho(-half, half, -half, half, -half, half));
+        return f;
+    }
+    PlacementCullSet set(u64 key, u64 version, u32 slot) const {
+        PlacementCullSet s;
+        s.key = key;
+        s.version = version;
+        s.count = static_cast<u32>(records.size() / MESH_INSTANCE_STRIDE);
+        s.records = records.data();
+        s.lod1Distance = s.lod2Distance = std::numeric_limits<f32>::infinity();
+        s.slots[0] = slot;
+        return s;
+    }
+    bool add(const PlacementCullSet& s) {
+        return schedule->schedule(s, [&](std::span<PlacementBounds>) { ++boundsAsked; });
+    }
+};
+
+TEST_CASE("settle: lists that draw kept records beside a kernel's keep both, and copies of the kept ones stay clear of the kernel's") {
+    MockGfxDevice device;
+    device.computeSupported = true;
+    ResidentRecords kept(device);
+    TransientBufferPool pool(device);
+    pool.init(64 * 1024, 1024);
+    pool.setResident(&kept);
+    ClipState clips;
+    // More than the rows a region leaves to spare.
+    constexpr u32 KEPT = 600;
+    const std::vector<u8> bytes(KEPT * MESH_INSTANCE_STRIDE, u8{7});
+    std::vector<ResidentRecords::Lease> filling;
+    // Once with room for the entries, and once with the table full, where what is kept is drawn from copies in the pool.
+    for (const bool full : {false, true}) {
+        CAPTURE(full);
+        kept.beginFrame();
+        pool.beginFrame();
+        const ResidentRecords::Lease span = kept.take(bytes.data(), static_cast<u32>(bytes.size()));
+        REQUIRE(span);
+        if (full) {
+            const std::vector<u8> block(4096 * MESH_INSTANCE_STRIDE, u8{1});
+            for (usize size = block.size(); size >= ResidentRecords::GRAIN * MESH_INSTANCE_STRIDE; size /= 2) {
+                while (ResidentRecords::Lease taken = kept.take(block.data(), static_cast<u32>(size))) filling.push_back(std::move(taken));
+            }
+        }
+        std::vector<DrawList> lists(2);
+        for (DrawList& list : lists) {
+            BatchDrawKey resting = meshKey(5);
+            resting.instanceStride = MESH_INSTANCE_STRIDE;
+            resting.instanceCount = KEPT;
+            resting.resident = 9;
+            pushBatchDraw(list, clips, span->first * MESH_INSTANCE_STRIDE, 0, 0, 36, resting);
+            BatchDrawKey chosen = meshKey(6);
+            chosen.instanceStride = MESH_INSTANCE_STRIDE;
+            chosen.instanceCount = 300;
+            chosen.gpuSlot = list.addGpuInstances() + 1;
+            pushBatchDraw(list, clips, 0, 0, 0, 36, chosen);
+            list.merge(pool);
+        }
+        DrawList::settle(lists, pool);
+        const u32 staged = pool.vertexBytesUsed(LayoutId::MeshInstance);
+        CHECK((staged > 2 * KEPT * MESH_INSTANCE_STRIDE) == full);
+        for (const DrawList& list : lists) {
+            REQUIRE(list.mergedDrawCallCount() == 2);
+            REQUIRE(list.gpuDraws().size() == 1);
+            const u32 gpu = list.gpuDraws()[0].command;
+            CHECK(list.command(gpu).vertex_byte_offset >= staged);
+            CHECK((list.command(1 - gpu).resident != 0) == !full);
+            CHECK(list.command(1 - gpu).instance_count == KEPT);
+        }
+    }
+    filling.clear();
+    pool.shutdown();
+}
+
+TEST_CASE("a placement schedule chooses only where its asker had enough to choose among, and sends a set's records once for every view") {
+    ScheduleFixture f(100);
+    REQUIRE(f.sets->available());
+    f.schedule->open(1, 250);
+    f.schedule->addView({.frustum = ScheduleFixture::box(1.0f)});
+    CHECK_FALSE(f.schedule->takes(100));
+    f.schedule->addView({.frustum = ScheduleFixture::box(2.0f)});
+    CHECK_FALSE(f.schedule->takes(200));
+    f.schedule->close();
+    CHECK(f.schedule->wouldChoose(1, 300));
+    CHECK_FALSE(f.schedule->wouldChoose(1, 301));
+    CHECK_FALSE(f.schedule->wouldChoose(1, 0));
+    CHECK_FALSE(f.schedule->wouldChoose(2, 300));  // another camera's count is its own
+
+    f.schedule->open(1, 250);
+    for (u32 view = 0; view < 4; ++view) {
+        f.schedule->addView({.frustum = ScheduleFixture::box(1.0f + static_cast<f32>(view))});
+        CHECK(f.schedule->takes(100));
+        CHECK(f.add(f.set(7, 1, 0)));
+    }
+    CHECK(f.boundsAsked == 1);
+    CHECK(f.schedule->sets() == 4);
+    CHECK(f.schedule->instances() == 400);
+    CHECK(f.add(f.set(7, 2, 1)));  // its records changed
+    CHECK(f.boundsAsked == 2);
+    CHECK(f.schedule->reserve(MESH_INSTANCE_MAX_RECORDS - 1));
+    CHECK_FALSE(f.schedule->reserve(2));
+    CHECK(f.schedule->reserve(1));
+}
+
+TEST_CASE("what a scheduled view holds is one number: all it is chosen by, and not an eye nothing is measured from") {
+    ScheduleFixture f(100);
+    struct Ask { f32 half = 1.0f; glm::vec3 eye{0.0f}; f32 reach = 0.0f; bool receivers = false; f32 floor = 0.0f; u64 version = 1; u32 slot = 0; f32 shadowDistance = 0.0f; };
+    const Frustum seen = ScheduleFixture::box(9.0f);
+    // The second of two views, so nothing the first one holds may show in it.
+    const auto content = [&](const Ask& ask, f32 firstHalf = 1.0f) {
+        f.schedule->open(1, 0);
+        f.schedule->addView({.frustum = ScheduleFixture::box(firstHalf)});
+        f.add(f.set(3, 1, 0));
+        f.schedule->addView({.frustum = ScheduleFixture::box(ask.half), .eye = ask.eye, .receivers = ask.receivers ? &seen : nullptr,
+                             .floor = ask.floor, .reachCap = ask.reach});
+        PlacementCullSet s = f.set(7, ask.version, ask.slot);
+        s.shadowDistance = ask.shadowDistance;
+        f.add(s);
+        f.schedule->close();
+        return f.schedule->contentOf(1);
+    };
+    const u64 still = content({});
+    CHECK(content({}) == still);
+    CHECK(content({}, 5.0f) == still);
+    CHECK(content({.eye = {4.0f, 0.0f, 0.0f}}) == still);
+    CHECK(content({.half = 2.0f}) != still);
+    CHECK(content({.version = 2}) != still);
+    CHECK(content({.slot = 1}) != still);
+    const u64 receiving = content({.receivers = true});
+    CHECK(receiving != still);
+    CHECK(content({.receivers = true, .floor = 1.0f}) != receiving);
+    const u64 measured = content({.shadowDistance = 50.0f});
+    CHECK(measured != still);
+    CHECK(content({.eye = {4.0f, 0.0f, 0.0f}, .shadowDistance = 50.0f}) != measured);
+}
+
+TEST_CASE("contentHashOfRecords: a kernel's draws can be told apart by what they are chosen by, and not at all without it") {
+    const auto hashOf = [](std::optional<u64> content, bool swapped, bool& trusted) {
+        Harness h;
+        BatchDrawKey a = meshKey(5), b = meshKey(6);
+        const u32 first = h.list.addGpuInstances(), second = h.list.addGpuInstances();
+        for (auto [key, slot] : {std::pair{&a, swapped ? second : first}, std::pair{&b, swapped ? first : second}}) {
+            key->instanceStride = MESH_INSTANCE_STRIDE;
+            key->instanceCount = 10;
+            key->gpuSlot = slot + 1;
+            pushBatchDraw(h.list, h.clips, 0, 0, 0, 36, *key);
+        }
+        h.list.finalize(h.pool);
+        trusted = true;
+        return h.list.contentHashOfRecords(1, h.pool, trusted, content);
+    };
+    bool trusted = true;
+    hashOf({}, false, trusted);
+    CHECK_FALSE(trusted);
+    const u64 one = hashOf(11, false, trusted);
+    CHECK(trusted);
+    CHECK(hashOf(11, false, trusted) == one);
+    CHECK(hashOf(12, false, trusted) != one);
+    // The same two sets, each drawn as the other was.
+    CHECK(hashOf(11, true, trusted) != one);
 }
 
 TEST_CASE("record rows a kernel wrote are sent again when the CPU stages them, though their bytes are what it sent before") {

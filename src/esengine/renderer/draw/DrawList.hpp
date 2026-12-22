@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <unordered_map>
@@ -51,7 +52,17 @@ public:
     // Sorts, then coalesces contiguous compatible commands — combining up to 8 textures
     // into one multi-texture batch and stamping each command's per-vertex sampler slot
     // (hence the pool, whose staging it rewrites; call before upload()).
-    void finalize(TransientBufferPool& pool);
+    void finalize(TransientBufferPool& pool) {
+        merge(pool);
+        settle({this, 1}, pool);
+    }
+    /**
+     * @brief finalize() in its two halves, for lists that share a pool: each is merged once it is collected, while its records are the
+     *        pool's last, and all of them are settled together after.
+     * @details Settling says where the records a kernel writes lie, and a pool has one place for those, past all that is staged.
+     */
+    void merge(TransientBufferPool& pool);
+    static void settle(std::span<DrawList> lists, TransientBufferPool& pool);
 
     template <typename Remap>
     void remapPrograms(Remap&& remap) {
@@ -205,8 +216,9 @@ public:
     /**
      * @brief contentHash by instance record contents instead of positions, for lists sharing a pool.
      * @param trusted Cleared when something cannot be hashed.
+     * @param gpuContent What the draws a kernel fills will hold, as one number (PlacementSchedule::contentOf); without it they cannot be.
      */
-    u64 contentHashOfRecords(u64 seed, TransientBufferPool& pool, bool& trusted) const;
+    u64 contentHashOfRecords(u64 seed, TransientBufferPool& pool, bool& trusted, std::optional<u64> gpuContent = {}) const;
 
     /**
      * @brief What the list draws, instance by instance, whatever order and draws they are gathered in: a mesh drawn from a block
@@ -382,8 +394,12 @@ private:
     static bool joinsRun(const DrawCommand& prev, const DrawCommand& next);
     /// Joins @p source's instances onto @p head's draw, both a kernel's to fill.
     void joinGpuSlots(const DrawCommand& head, const DrawCommand& source);
-    /// Sets aside the record region the kernel fills and gives each of its draws a part of it.
-    void reserveGpuRecords(TransientBufferPool& pool, u32 entryBytes);
+    /// Finds the merged draws a kernel fills; returns how many records they need set aside.
+    u32 gatherGpuDraws();
+    /// What the merged draws need beside their records, in the texture those are in: an entry a draw, and the shapes some of them have.
+    u32 entries_ = 0, resident_count_ = 0, shape_texels_ = 0;
+    /** Draws what the commands name among the kept records from copies in the pool. */
+    void copyResident(TransientBufferPool& pool);
     /** Whether @p cmd is placed by records, and so reads an entry. */
     static bool readsRecords(const DrawCommand& cmd);
     void recordProbes(DrawCommand& cmd, u32 firstInstance, const DrawCommand& source);

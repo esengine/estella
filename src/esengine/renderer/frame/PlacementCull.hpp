@@ -4,10 +4,12 @@
  * @file    PlacementCull.hpp
  * @brief   Placed instances (MeshInstances) chosen by compute: which of them a view sees and at what level, written as mesh records and
  *          indirect draws without the CPU looking at one.
- * @details The records of a set live on the GPU and are sent again only when they change. A view schedules the sets it may see; the
- *          draw list merges their draws as it merges any others; three dispatches a page of records then mark the instances that pass,
- *          count them, and copy their records, in the sets' own order, to where the vertex stage reads them. WebGL2 has no compute
- *          and chooses on the CPU (MeshPlugin's selectKeptPlacements); the two make the same tests and must be changed together.
+ * @details The records of a set live on the GPU (PlacementCull) and are sent again only when they change. A PlacementSchedule is what one
+ *          pass, or a few that share a record pool, asks of them: a camera, or every cascade of a sun at once. Its views schedule the
+ *          sets they may see; the draw lists merge their draws as they merge any others; three dispatches a page of records then mark
+ *          the instances that pass, count them, and copy their records, in the sets' own order, to where the vertex stage reads them.
+ *          WebGL2 has no compute and chooses on the CPU (MeshPlugin's selectKeptPlacements); the two make the same tests and must be
+ *          changed together.
  */
 #pragma once
 
@@ -18,6 +20,7 @@
 #include "Frustum.hpp"
 
 #include <array>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -51,17 +54,32 @@ struct PlacementCullSet {
     f32 drawDistance = 0.0f;
     f32 minDistance = 0.0f;
     f32 fadeShare = 0.0f;
+    /// How far from the eye an instance still casts; 0 for a view that is not a shadow's, and for a set that casts wherever it is drawn.
+    f32 shadowDistance = 0.0f;
     u8 distanceRange = 0;
     /// The draw list's slot of each level's draw (DrawList::addGpuInstances); kNoSlot for a level this view cannot see.
     std::array<u32, 3> slots{kNoSlot, kNoSlot, kNoSlot};
 };
 
-/** @brief What the draws of a view came to, answered by the GPU a few frames late. */
+/** @brief What one view asks of an instance: what a RenderCollectContext says of it, for the kernels. */
+struct PlacementView {
+    Frustum frustum;
+    /// None (an orthographic camera): no distance is measured.
+    std::optional<glm::vec3> eye;
+    /// A sun's map only, as RenderCollectContext::shadowReceivers and what stands beside it there.
+    const Frustum* receivers = nullptr;
+    glm::vec3 ray{0.0f, -1.0f, 0.0f};
+    f32 floor = 0.0f;
+    f32 reachCap = 0.0f;
+};
+
+/** @brief What the draws of a schedule came to, answered by the GPU a few frames late. */
 struct PlacementCullDrawn {
     u64 instances = 0;
     u64 triangles = 0;
 };
 
+/** @brief The sets' records on the GPU, and the kernels that choose among them. */
 class PlacementCull {
 public:
     explicit PlacementCull(GfxDevice& device);
@@ -69,69 +87,17 @@ public:
     PlacementCull(const PlacementCull&) = delete;
     PlacementCull& operator=(const PlacementCull&) = delete;
 
-    /** Opens a frame. Records no view has asked for in a while are released. */
+    /** Opens a frame. Records nothing has asked for in a while are released. */
     void beginFrame(u64 frame);
 
-    /**
-     * @brief Opens a view's schedule, dropping the last one's. No eye (an orthographic view) measures no distance.
-     * @param minimum How many instances the view has to have had to choose among, when last collected, for the kernels to choose here:
-     *                what they cost is mostly the same for few as for many. 0 leaves every view to the CPU.
-     */
-    void beginView(u64 view, const Frustum& frustum, const glm::vec3* eye, u32 minimum);
+    /** Whether the device computes and draws indirectly, and the kernels compiled. */
+    bool available();
 
-    /** Closes the collect that beginView() opened. */
-    void endView() { views_[view_].seen = seen_; }
-
-    /** Counts a set the view chooses among, whoever chooses, and says whether it is to be scheduled. */
-    bool takes(u32 count) {
-        seen_ += count;
-        return choosing_;
-    }
-
-    /**
-     * @brief Makes sure a set's records are on the GPU and returns its row in this view, or nothing where they do not fit.
-     * @param bounds Fills `count` bounds; asked for only when the records are sent.
-     */
-    template <typename Bounds>
-    bool schedule(const PlacementCullSet& set, Bounds&& bounds) {
-        Entry* entry = resident(set);
-        if (!entry) return false;
-        if (entry->version != set.version) {
-            bounds_scratch_.resize(set.count);
-            bounds(std::span<PlacementBounds>(bounds_scratch_));
-            store(*entry, set);
-        }
-        add(*entry, set);
-        return true;
-    }
-
-    /** Whether this view scheduled anything. */
-    bool hasWork() const { return !rows_.empty(); }
-
-    /** Lays out the finalized list's merged draws: what each reads, and where its records go. */
-    void resolve(const DrawList& list);
-
-    /**
-     * @brief Whether run() has anything to do for the resolved list. Where the last run's answer still stands, @p list is pointed at it.
-     * @details Asked before a pass is declared for the kernels: one that then dispatched nothing would leave its GPU time never answered.
-     * @param records The texture the draws read their records from.
-     * @param kept The draws' part of @p records holds what the last run wrote there.
-     */
-    bool needsRun(DrawList& list, TextureHandle records, bool kept);
-
-    /** Dispatches the kernels needsRun() asked for and points @p list at the draws' arguments. Outside a render pass. */
-    void run(DrawList& list);
-
-    /** What @p view last drew, or null before the GPU has answered for it or while the CPU chooses. */
-    const PlacementCullDrawn* drawn(u64 view) const;
-
-    u32 setsThisView() const { return static_cast<u32>(rows_.size()); }
-    u32 instancesThisView() const { return instances_; }
-    u32 drawsThisView() const { return static_cast<u32>(input_.buckets.size()); }
-    u32 dispatchesThisView() const { return dispatches_; }
     u64 bytesUsed() const;
 
 private:
+    friend class PlacementSchedule;
+
     struct Page {
         BufferHandle records = BufferHandle::Invalid;
         BufferHandle bounds = BufferHandle::Invalid;
@@ -139,8 +105,6 @@ private:
         u32 used = 0;
         /// Runs of free instances, in order and never touching.
         std::vector<glm::uvec2> free;
-        /// The rows of this view whose records are here.
-        std::vector<u32> rows;
     };
     struct Entry {
         u64 version = 0;
@@ -149,67 +113,18 @@ private:
         u32 count = 0;
         u64 lastFrame = 0;
     };
-    // The kernel's own structs, in the order it declares them.
-    struct SetRow {
-        glm::vec4 distances{0.0f};
-        glm::vec4 fade{0.0f};
-        glm::uvec4 segments{0u};
-    };
-    struct ViewBlock {
-        glm::vec4 planes[Frustum::kPlaneCount];
-        glm::vec4 eye;
-        glm::uvec4 info;
-    };
-    /// The chunks of one page together: a dispatch binds one page's records.
-    struct PageRun {
-        u32 page = 0;
-        u32 firstChunk = 0;
-        u32 count = 0;
-        bool operator==(const PageRun&) const = default;
-    };
-    /// Everything a run reads besides the pages. Two alike, with nothing stored between them, write the same.
-    struct Input {
-        u64 view = 0;
-        TextureHandle records = TextureHandle::Invalid;
-        std::vector<PageRun> runs;
-        std::vector<u8> views;
-        std::vector<SetRow> sets;
-        std::vector<glm::uvec4> chunks;
-        std::vector<glm::uvec4> buckets;
-        std::vector<u32> args;
-    };
-    struct View {
-        PlacementCullDrawn drawn;
-        bool answered = false;
-        u32 seen = 0;
-    };
-    struct Row {
-        u32 page = 0;
-        u32 first = 0;
-        u32 count = 0;
-        std::array<u32, 3> slots{};
-    };
 
     Entry* resident(const PlacementCullSet& set);
     bool place(Entry& entry, u32 count);
     void vacate(Entry& entry);
     void store(Entry& entry, const PlacementCullSet& set);
-    void add(Entry& entry, const PlacementCullSet& set);
     void releaseUnused(u64 idleFrames);
-    /** Whether the device computes and draws indirectly, and the kernels compiled. */
-    bool available();
+    /// Forgets what the pages held where the device was rebuilt under them.
+    void followDevice();
     bool compile();
-    void pollAnswer();
-    /// Asks for the arguments the last run left, unless an answer is still on its way.
-    void ask();
-    /// Grows a buffer to hold @p bytes and writes them; false when the device refused it.
-    bool write(BufferHandle& buffer, u32& capacity, GfxBufferUsage usage, const void* data, u32 bytes);
 
     GfxDevice& device_;
-    bool choosing_ = false;
     bool failed_ = false;
-    /// Instances of this view's sets, whether scheduled or not.
-    u32 seen_ = 0;
     ComputeHandle mark_ = ComputeHandle::Invalid;
     ComputeHandle count_ = ComputeHandle::Invalid;
     ComputeHandle place_ = ComputeHandle::Invalid;
@@ -219,34 +134,200 @@ private:
     /// The device the pages' contents were written on.
     Stamp stored_on_;
     std::vector<PlacementBounds> bounds_scratch_;
-
     u64 frame_ = 0;
-    u64 view_ = 0;
-    ViewBlock block_{};
+};
+
+/** @brief The views whose instances are chosen together: scheduled by one collect or several, answered by one run of the kernels. */
+class PlacementSchedule {
+public:
+    explicit PlacementSchedule(PlacementCull& sets);
+    ~PlacementSchedule();
+    PlacementSchedule(const PlacementSchedule&) = delete;
+    PlacementSchedule& operator=(const PlacementSchedule&) = delete;
+
+    /** Whether open() with these would leave the choice to the kernels. */
+    bool wouldChoose(u64 asker, u32 minimum);
+
+    /**
+     * @brief Opens a schedule, dropping the last one. Each of its views is then opened with addView() and collected.
+     * @param asker Whose schedule it is, a camera's id: the counts of one say nothing about another's.
+     * @param minimum How many instances the asker has to have had to choose among, when last collected, for the kernels to choose here:
+     *                what they cost is mostly the same for few as for many. 0 leaves every view to the CPU.
+     */
+    void open(u64 asker, u32 minimum);
+    void addView(const PlacementView& view);
+    /** Closes the collects that open() opened. */
+    void close() { askers_[asker_].seen = seen_; }
+
+    /** Counts a set the view chooses among, whoever chooses, and says whether it is to be scheduled. */
+    bool takes(u32 count) {
+        seen_ += count;
+        return choosing_;
+    }
+
+    /**
+     * @brief Sets records aside for a set's draws, or says there is no room for them.
+     * @details Most of them are never drawn, so they are counted apart from the CPU's own: a field that fills the one would have
+     *          instances of the other dropped.
+     */
+    bool reserve(u64 records) {
+        if (reserved_ + records > MESH_INSTANCE_MAX_RECORDS) return false;
+        reserved_ += static_cast<u32>(records);
+        return true;
+    }
+
+    /**
+     * @brief Makes sure a set's records are on the GPU and gives it a row in the view added last; false where they do not fit.
+     * @param bounds Fills `count` bounds; asked for only when the records are sent.
+     */
+    template <typename Bounds>
+    bool schedule(const PlacementCullSet& set, Bounds&& bounds) {
+        PlacementCull::Entry* entry = sets_.resident(set);
+        if (!entry) return false;
+        if (entry->version != set.version) {
+            sets_.bounds_scratch_.resize(set.count);
+            bounds(std::span<PlacementBounds>(sets_.bounds_scratch_));
+            sets_.store(*entry, set);
+        }
+        add(*entry, set);
+        return true;
+    }
+
+    /** Lays out the finalized lists' merged draws, a list a view: what each reads, and where its records go. */
+    void resolve(std::span<const DrawList> lists);
+
+    /** Whether what resolve() laid out is still to be chosen: neither run nor found standing. */
+    bool owed() const { return owed_; }
+
+    /** What the draws of @p view hold, as one number: all the kernels read to choose it. An eye nothing is measured from is left out.
+     *  Asked while the schedule is owed. */
+    u64 contentOf(u32 view) const;
+
+    /**
+     * @brief Whether run() has anything to do for the resolved lists. Where the last run's answer still stands, @p lists are pointed at it.
+     * @details Asked before a pass is declared for the kernels: one that then dispatched nothing would leave its GPU time never answered.
+     * @param records The texture the draws read their records from.
+     * @param kept The draws' part of @p records holds what the last run wrote there.
+     */
+    bool needsRun(std::span<DrawList> lists, TextureHandle records, bool kept);
+
+    /** Dispatches the kernels needsRun() asked for and points @p lists at the draws' arguments; false where they are left with none.
+     *  Outside a render pass. */
+    bool run(std::span<DrawList> lists);
+
+    /** What @p asker last drew, or null before the GPU has answered for it or while the CPU chooses. */
+    const PlacementCullDrawn* drawn(u64 asker) const;
+    /** Takes the GPU's answer, if it has come, and asks for what is still to be asked. Outside a render pass: a frame's beginning. */
+    void poll();
+
+    u32 sets() const { return static_cast<u32>(rows_.size()); }
+    u32 instances() const { return instances_; }
+    u32 reserved() const { return reserved_; }
+    u32 dispatches() const { return dispatches_; }
+
+private:
+    // The kernel's own structs, in the order it declares them.
+    struct SetRow {
+        glm::vec4 distances{0.0f};
+        f32 fadeShare = 0.0f;
+        f32 shadowDistance = 0.0f;
+        u32 band = 0;
+        u32 view = 0;
+        /// Each level's first segment, and nothing in the last.
+        glm::uvec4 segments{0u};
+    };
+    struct ViewRow {
+        glm::vec4 planes[Frustum::kPlaneCount];
+        glm::vec4 eye;
+        glm::vec4 receivers[Frustum::kPlaneCount];
+        /// The way the light travels, and the height its shadows reach down to.
+        glm::vec4 ray;
+        /// How far they are followed at most, and whether anything is asked of them at all.
+        glm::vec4 reach;
+    };
+    /// The chunks of one page together: a dispatch binds one page's records.
+    struct PageRun {
+        u32 page = 0;
+        u32 firstChunk = 0;
+        u32 count = 0;
+        bool operator==(const PageRun&) const = default;
+    };
+    /// Everything a run reads besides the pages, and the versions of what it reads there. Two alike write the same.
+    struct Input {
+        TextureHandle records = TextureHandle::Invalid;
+        std::vector<PageRun> runs;
+        std::vector<ViewRow> views;
+        std::vector<SetRow> sets;
+        std::vector<u64> versions;
+        std::vector<glm::uvec4> chunks;
+        std::vector<glm::uvec4> buckets;
+        std::vector<u32> args;
+    };
+    struct Asker {
+        PlacementCullDrawn drawn;
+        bool answered = false;
+        u32 seen = 0;
+    };
+    struct Row {
+        u64 key = 0;
+        u32 page = 0;
+        u32 first = 0;
+        u32 count = 0;
+        std::array<u32, 3> slots{};
+    };
+    struct ViewSpan {
+        u32 firstRow = 0;
+        u32 firstSlot = 0;
+        /// Whether any of its sets measures a distance from the eye.
+        bool measures = false;
+    };
+
+    void add(const PlacementCull::Entry& entry, const PlacementCullSet& set);
+    /// Asks for the arguments the last run left, unless an answer is still on its way.
+    void ask();
+    /// Grows a buffer to hold @p bytes and writes them; false when the device refused it.
+    bool write(BufferHandle& buffer, u32& capacity, GfxBufferUsage usage, const void* data, u32 bytes);
+
+    PlacementCull& sets_;
+    GfxDevice& device_;
+    bool choosing_ = false;
+    bool owed_ = false;
+    /// Instances of this schedule's sets, whether scheduled or not.
+    u32 seen_ = 0;
+    u32 reserved_ = 0;
+
+    u64 asker_ = 0;
+    std::vector<ViewSpan> spans_;
     std::vector<Row> rows_;
     Input input_;
-    /// What the buffers and the record rows hold the answer to, while ran_.
+    /// What the buffers and the record rows hold the answer to, while ran_ is current.
     Input last_;
-    bool ran_ = false;
+    Stamp ran_;
+    /// By slot, each view's after the last one's: the row and level it is.
     std::vector<u32> slot_rows_;
+    std::vector<std::vector<u32>> page_rows_;
+    std::vector<u8> run_blocks_;
     u32 segments_ = 0;
     u32 instances_ = 0;
     u32 dispatches_ = 0;
 
+    BufferHandle run_buffer_ = BufferHandle::Invalid;
     BufferHandle view_buffer_ = BufferHandle::Invalid;
     BufferHandle set_buffer_ = BufferHandle::Invalid;
     BufferHandle chunk_buffer_ = BufferHandle::Invalid;
     BufferHandle bucket_buffer_ = BufferHandle::Invalid;
     BufferHandle segment_buffer_ = BufferHandle::Invalid;
     BufferHandle args_buffer_ = BufferHandle::Invalid;
-    u32 view_capacity_ = 0, set_capacity_ = 0, chunk_capacity_ = 0, bucket_capacity_ = 0, segment_capacity_ = 0, args_capacity_ = 0;
+    u32 run_capacity_ = 0, view_capacity_ = 0, set_capacity_ = 0, chunk_capacity_ = 0, bucket_capacity_ = 0, segment_capacity_ = 0,
+        args_capacity_ = 0;
 
     ReadbackHandle answer_ = ReadbackHandle::Invalid;
-    u64 answer_view_ = 0;
-    /// Whether the last run's own arguments were asked for: one that ran while an answer was on its way asks later.
+    u64 answer_asker_ = 0;
+    /// Whose the last run was, and whether its own arguments were asked for: one that ran while an answer was on its way asks later.
+    u64 ran_for_ = 0;
     bool asked_ = false;
     std::vector<u32> answer_args_;
-    std::unordered_map<u64, View> views_;
+    std::unordered_map<u64, Asker> askers_;
 };
 
 }  // namespace esengine

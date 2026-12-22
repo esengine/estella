@@ -62,7 +62,7 @@ bool ResidentRecords::reserve(u32 records) {
 ResidentRecords::Lease ResidentRecords::take(const void* data, u32 bytes, u32 spare) {
     if (bytes == 0) return nullptr;
     const u32 records = (bytes + MESH_INSTANCE_STRIDE - 1) / MESH_INSTANCE_STRIDE;
-    const u32 count = (records + GRAIN - 1) / GRAIN * GRAIN;
+    const u32 count = roomFor(bytes);
     u32 first = 0;
     if (!reserve(count + spare) || !ground_->free.take(count, first)) return nullptr;
     u8* dst = mirror_.data() + static_cast<usize>(first) * MESH_INSTANCE_STRIDE;

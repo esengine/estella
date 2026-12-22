@@ -12,6 +12,7 @@
  *   node tools/render-submit-cost.mjs --scene bistro                    # the Bistro example
  *   node tools/render-submit-cost.mjs --scene sprites2d                 # a 2D scene: sprites, a tilemap, 2D lights, shadows, GI
  *   node tools/render-submit-cost.mjs --scene placements --count 60000 --orbit   # placed instances under a turning camera
+ *   node tools/render-submit-cost.mjs --scene placements --shadows --orbit   # the same, casting a sun's shadows on the ground
  *   node tools/render-submit-cost.mjs --scene base --count 20000 --orbit --backend webgpu   # a built base, seen from a room in its middle
  *   node tools/render-submit-cost.mjs --only unique --count 8192        # one spread, more entities
  *   node tools/render-submit-cost.mjs --backend webgpu ...              # through WebGPU instead of WebGL2
@@ -43,10 +44,12 @@ import { ROOT } from './lib/repo.mjs';
 import { cpuSlowdown, slowCpu, slowdownLabel } from './lib/phoneCpu.mjs';
 import { gpuPassTotals } from './lib/gpuPassTotals.mjs';
 
-const ARGS = toolArgs({ pending: false, orbit: false, backend: ['webgl2', 'webgpu'], scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
+const ARGS = toolArgs({ pending: false, orbit: false, shadows: false, backend: ['webgl2', 'webgpu'], scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
 const SCENE = ARGS.scene;
 const WEBGPU = ARGS.backend === 'webgpu';
 const ORBIT = ARGS.orbit;
+/** The placements scene's sun casts, its instances are casters, and it has a ground for them to fall on. Written into the package. */
+const SHADOWS = ARGS.shadows;
 /** How many times slower than this machine the page's CPU runs: a phone's 5 unless --slow says otherwise (lib/phoneCpu.mjs). */
 const SLOW = cpuSlowdown(ARGS.slow);
 const COUNT = Number(ARGS.count);
@@ -249,7 +252,7 @@ async function writePlacements(dir) {
     features: { rendering: { backend: 'webgpu' } } }));
   const size = 800, side = Math.ceil(Math.sqrt(COUNT)), step = size / side;
   const kinds = ['sphere', 'capsule', 'cylinder', 'cone'].map((mesh, k) => ({
-    parts: [{ mesh: `builtin:${mesh}`, lod1Mesh: 'builtin:cube', material: '', texture: '', tint: [0.2 + 0.15 * k, 0.6 - 0.1 * k, 0.2, 1], opaque: true, castShadows: false }],
+    parts: [{ mesh: `builtin:${mesh}`, lod1Mesh: 'builtin:cube', material: '', texture: '', tint: [0.2 + 0.15 * k, 0.6 - 0.1 * k, 0.2, 1], opaque: true, castShadows: SHADOWS }],
     lodDistance: 90, drawDistance: 380 }));
   const records = [];
   // A golden-ratio scatter inside each square: the same field every run.
@@ -263,10 +266,14 @@ async function writePlacements(dir) {
       { type: 'Transform', data: { position: { x: EYE[0], y: EYE[1], z: EYE[2] } } },
       { type: 'Camera', data: { projectionType: 0, fov: 60, nearPlane: 0.5, farPlane: 1000, isActive: true } }]),
     entity(1, 'Sun', [{ type: 'Transform', data: { rotation: { x: -0.42, y: 0.38, z: 0, w: 0.82 } } },
-      { type: 'Light', data: { type: 1, intensity: 0.8, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
+      { type: 'Light', data: { type: 1, intensity: 0.8, enabled: true, meshShadows: SHADOWS, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
     entity(2, 'Sky', [{ type: 'Transform', data: {} }, { type: 'Light', data: { type: 2, intensity: 0.4, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
     entity(3, 'Field', [{ type: 'Transform', data: {} }, { type: 'PlacedFoliage', data: { sizeX: size, sizeZ: size, cellSize: 40, kinds, records } }]),
   ];
+  if (SHADOWS) {
+    entities.push(entity(4, 'Ground', [{ type: 'Transform', data: { position: { x: 0, y: -0.5, z: 0 }, scale: { x: size / 100, y: 0.01, z: size / 100 } } },
+      { type: 'MeshRenderer', data: { mesh: 'builtin:cube', material: '', lit: true, opaque: true, castShadows: false, color: { r: 0.5, g: 0.5, b: 0.45, a: 1 } } }]));
+  }
   await writeFile(path.join(dir, 'assets/scenes/main.esscene'), JSON.stringify({ version: '1.0', name: 'Main', entities }));
   await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
 }

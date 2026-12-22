@@ -195,26 +195,63 @@ void DrawList::joinGpuSlots(const DrawCommand& head, const DrawCommand& source) 
     first.last = joined;
 }
 
-void DrawList::reserveGpuRecords(TransientBufferPool& pool, u32 entryBytes) {
+u32 DrawList::gatherGpuDraws() {
     gpu_draws_.clear();
-    if (gpu_slots_.empty()) return;
-    u32 total = 0;
+    if (gpu_slots_.empty()) return 0;
+    u32 records = 0;
     for (u32 i = 0; i < merged_draw_calls_; ++i) {
         if (commands_[i].gpu_slot == 0) continue;
         gpu_draws_.push_back({i, commands_[i].gpu_slot - 1});
-        total += commands_[i].instance_count;
+        records += commands_[i].instance_count;
     }
-    if (total == 0) return;
-    u32 offset = pool.reserveGpuMeshRecords(total, entryBytes);
-    for (const GpuDraw& draw : gpu_draws_) {
-        DrawCommand& cmd = commands_[draw.command];
-        cmd.vertex_byte_offset = offset;
-        offset += cmd.instance_count * MESH_INSTANCE_STRIDE;
-        gpu_slots_[draw.firstSlot].arguments = static_cast<u32>(&draw - gpu_draws_.data()) * GPU_DRAW_ARGUMENT_BYTES;
-    }
+    return records;
 }
 
-void DrawList::finalize(TransientBufferPool& pool) {
+void DrawList::settle(std::span<DrawList> lists, TransientBufferPool& pool) {
+    // The entries of what is drawn from the kept records lie beside those: room for every list's, or all of it is drawn from copies in
+    // the pool, as what moves is.
+    u32 kept = 0;
+    for (const DrawList& list : lists) kept += ResidentRecords::roomFor(list.resident_count_ * sizeof(glm::vec4));
+    if (kept != 0 && !pool.resident()->reserve(kept)) {
+        for (DrawList& list : lists) list.copyResident(pool);
+    }
+    // The kernels' records next, for the entries say where each draw's start: past everything the lists stage, entries included.
+    u32 records = 0, staged = 0;
+    for (DrawList& list : lists) {
+        records += list.gatherGpuDraws();
+        staged += (list.entries_ + list.shape_texels_) * 16u + MESH_INSTANCE_STRIDE;
+    }
+    if (records != 0) {
+        u32 offset = pool.reserveGpuMeshRecords(records, staged), arguments = 0;
+        for (DrawList& list : lists) {
+            for (const GpuDraw& draw : list.gpu_draws_) {
+                DrawCommand& cmd = list.commands_[draw.command];
+                cmd.vertex_byte_offset = offset;
+                offset += cmd.instance_count * MESH_INSTANCE_STRIDE;
+                list.gpu_slots_[draw.firstSlot].arguments = arguments;
+                arguments += GPU_DRAW_ARGUMENT_BYTES;
+            }
+        }
+    }
+    // Before the pool uploads: the entries are texels of the same record texture the records are.
+    for (DrawList& list : lists) list.writeEntries(pool, list.entries_, list.resident_count_, list.shape_texels_);
+}
+
+void DrawList::copyResident(TransientBufferPool& pool) {
+    if (resident_count_ == 0) return;
+    for (u32 i = 0; i < merged_draw_calls_; ++i) {
+        DrawCommand& cmd = commands_[i];
+        if (cmd.resident == 0) continue;
+        const u8* kept = pool.resident()->record(cmd.vertex_byte_offset / MESH_INSTANCE_STRIDE);
+        cmd.vertex_byte_offset = pool.appendVertices(LayoutId::MeshInstance, kept, cmd.instance_count * cmd.instance_stride);
+        cmd.resident = 0;
+    }
+    entries_ += resident_count_;
+    resident_count_ = 0;
+}
+
+void DrawList::merge(TransientBufferPool& pool) {
+    entries_ = resident_count_ = shape_texels_ = 0;
     u32 count = static_cast<u32>(commands_.size());
     if (count == 0) {
         merged_draw_calls_ = 0;
@@ -424,10 +461,9 @@ void DrawList::finalize(TransientBufferPool& pool) {
     else mergeCommands(std::false_type{});
 
     merged_away_ = count + premerged_ - merged_draw_calls_;
-    // Before the entries, which say where each draw's records start.
-    reserveGpuRecords(pool, (entries + shapeTexels) * 16u + MESH_INSTANCE_STRIDE);
-    // Before the pool uploads: the entries are texels of the same record texture the records are.
-    writeEntries(pool, entries, residentEntries, shapeTexels);
+    entries_ = entries;
+    resident_count_ = residentEntries;
+    shape_texels_ = shapeTexels;
 }
 
 std::span<const Entity> DrawList::runEntities(u32 index) const {
@@ -492,21 +528,6 @@ u32 DrawList::keepResidentEntries(ResidentRecords& records) {
 void DrawList::writeEntries(TransientBufferPool& pool, u32 entries, u32 residentEntries, u32 shapeTexels) {
     run_length_.assign(merged_draw_calls_, 1u);
     entry_texel_.assign(merged_draw_calls_, 0u);
-    if (residentEntries != 0) {
-        ResidentRecords& records = *pool.resident();
-        if (!records.reserve((residentEntries + MESH_INSTANCE_TEXELS - 1) / MESH_INSTANCE_TEXELS)) {
-            // No room to say where they are: they are drawn from copies in the pool, as what moves is.
-            for (u32 i = 0; i < merged_draw_calls_; ++i) {
-                DrawCommand& cmd = commands_[i];
-                if (cmd.resident == 0) continue;
-                const u8* kept = records.record(cmd.vertex_byte_offset / MESH_INSTANCE_STRIDE);
-                cmd.vertex_byte_offset = pool.appendVertices(LayoutId::MeshInstance, kept, cmd.instance_count * cmd.instance_stride);
-                cmd.resident = 0;
-            }
-            entries += residentEntries;
-            residentEntries = 0;
-        }
-    }
     resident_entries_.clear();
     if (entries + residentEntries == 0) return;
     glm::vec4* texels = nullptr;
@@ -1127,10 +1148,11 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
     if (runCalls > 0) FrameProfiler::get().counter("render.multiDraw.calls", runCalls);
 }
 
-u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trusted) const {
+u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trusted, std::optional<u64> gpuContent) const {
     const auto mix = [&h](u64 v) { h = hash::combine(h, v); };
     const auto words = [&h](const void* data, usize bytes) { h = hash::combineWords(h, data, bytes); };
     mix(commands_.size());
+    if (gpuContent && !gpu_draws_.empty()) mix(*gpuContent);
     for (const DrawCommand& c : commands_) {
         // What contentHash mixes, less where the records lie (the offset, and the sort key, which says no more than the state
         // mixed here and the depth the records hold): commands are in the order they draw.
@@ -1147,12 +1169,18 @@ u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trust
             | static_cast<u64>(c.blend_mode) | (static_cast<u64>(c.topology) << 40));
         mix(c.texture_count);
         for (u32 t = 0; t < c.texture_count && t < MAX_CMD_TEXTURE_SLOTS; ++t) mix(c.texture_ids[t]);
+        if (c.gpu_slot != 0) {
+            // A kernel's choice, which nothing here can read: what it chooses by, and which of the choices this draw holds.
+            if (!gpuContent) trusted = false;
+            for (u32 slot = c.gpu_slot - 1; slot != kNoGpuSlot; slot = nextGpuSlot(slot)) mix(slot);
+            continue;
+        }
         // The records themselves.
         if (c.resident != 0) {
             mix(c.resident);
             continue;
         }
-        if (c.instance_buffer != BufferHandle::Invalid || c.gpu_slot != 0 || c.instance_stride == 0 || c.instance_count == 0) {
+        if (c.instance_buffer != BufferHandle::Invalid || c.instance_stride == 0 || c.instance_count == 0) {
             trusted = false;
             continue;
         }

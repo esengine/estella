@@ -73,6 +73,11 @@ public:
     /** Counts beginFrame. */
     u32 frame() const { return frame_; }
 
+    /** The records a span of @p bytes takes up: several spans fit where as many records as their rooms add up to do. */
+    static constexpr u32 roomFor(usize bytes) {
+        const u32 records = static_cast<u32>((bytes + MESH_INSTANCE_STRIDE - 1) / MESH_INSTANCE_STRIDE);
+        return (records + GRAIN - 1) / GRAIN * GRAIN;
+    }
     /** Whether @p records more fit, making the table larger if it may still grow. */
     bool reserve(u32 records);
     /**

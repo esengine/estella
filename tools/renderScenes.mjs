@@ -72,8 +72,13 @@ export const SCENES = [
   ...[
     { id: 'mesh-shadow-placements', scene: 'mesh-shadow', shadowX: 0.708 },
     { id: 'mesh-shadow-placements-perspective', scene: 'mesh-shadow-perspective', shadowX: 0.86 },
-  ].map(test => ({
-    id: test.id, tier: 'pr', webgpu: true,
+  ].flatMap(test => [false, true].map(gpu => ({
+    // The same casters chosen by the compute pass, which takes any number of them here; WebGL2 has none and draws them as before.
+    id: gpu ? `${test.id}-gpu` : test.id, tier: 'pr',
+    webgpu: gpu ? {
+      ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: 'high', profiles: { high: { gpuPlacementInstances: 1 } } }),
+      ESTELLA_VERIFY_COUNTERS_MIN: JSON.stringify({ 'render.shadow.gpuSets': 1, 'render.shadow.gpuDrawn': 1 }),
+    } : true,
     env: {
       ESTELLA_VERIFY_SCENE: `/scenes/${test.scene}.esscene`,
       ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '3',
@@ -89,6 +94,31 @@ export const SCENES = [
         { x: test.shadowX, y: 0.5, rgb: [0, 0, 0], tol: 20 },
         { x: 0.1, y: 0.5, rgb: [228, 228, 228], tol: 20 },
       ]),
+    },
+  }))),
+  // Which of a set's casters a sun's maps hold: one over the ground in front of the camera, one beside the view whose shadow falls
+  // further from it, and one past the distance the set casts to. A caster too many shows in no pixel, so the count is what is held, and
+  // it is the same number whoever chooses.
+  ...[false, true].map(gpu => ({
+    id: gpu ? 'shadow-casters-chosen-gpu' : 'shadow-casters-chosen', tier: 'pr',
+    webgpu: gpu ? {
+      ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: 'high', profiles: { high: { gpuPlacementInstances: 1 } } }),
+      ESTELLA_VERIFY_COUNTERS_MIN: JSON.stringify({ 'render.shadow.gpuSets': 1, 'render.shadow.gpuDrawn': 1 }),
+    } : true,
+    env: {
+      ESTELLA_VERIFY_SCENE: '/scenes/mesh-shadow-perspective.esscene',
+      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '3',
+      ESTELLA_VERIFY_PLACEMENTS: JSON.stringify([{ entity: 2, transforms: [[1, 0, 0], [0.1, 1.5, 0], [0.1, 0, -1.5]].flatMap(
+        ([size, x, z]) => [size, 0, 0, x, 0, size, 0, 0, 0, 0, size, z, 1, 1, 1, 1]) }]),
+      ESTELLA_VERIFY_SET_FIELD: JSON.stringify([
+        { entity: 2, component: 'Transform', key: 'scale', value: { x: 150, y: 150, z: 150 } },
+        { entity: 2, component: 'MeshInstances', key: 'shadowDistance', value: 450 },
+      ]),
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+        { x: 0.86, y: 0.5, rgb: [0, 0, 0], tol: 20 },
+        { x: 0.1, y: 0.5, rgb: [228, 228, 228], tol: 20 },
+      ]),
+      ESTELLA_VERIFY_COUNTERS: JSON.stringify({ 'render.shadow.instances': 5 }),
     },
   })),
   // A ground with no layer files reads its paint from the last of its eight textures, the one past the material's seven units:

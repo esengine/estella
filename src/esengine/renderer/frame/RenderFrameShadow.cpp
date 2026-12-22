@@ -847,7 +847,9 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
         // White is depth 1 unpacked: nothing here. A square the plan kept but whose collect comes back empty reads as no occluder
         // rather than as a black wall. The map is the packed depth in its colour; the depth buffer beside it only orders the casters
         // while they are drawn.
-        const auto square = [](rg::PassDesc& pass) {
+        const rg::ResourceId placements = kept == viewCount ? rg::kNoResource : declareShadowPlacements();
+        const auto square = [placements](rg::PassDesc& pass) {
+            if (placements != rg::kNoResource) pass.dependencies.push_back(placements);
             pass.discardDepth = true;
             pass.clear = true;
             pass.clearDepth = true;
@@ -890,6 +892,25 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     if (shadow_tile_passes_left_ > 0) {
         shadow_squares_kept_total_ += kept;
         shadow_squares_drawn_total_ += shadow_tile_passes_left_;
+    }
+    if (shadow_placements_ && FrameProfiler::get().enabled()) {
+        // What the kernels chose among for the lists that stand, and drew from them when they last answered.
+        const PlacementCullDrawn* drawn = shadow_placements_->drawn(view_id_);
+        u64 instances = drawn ? drawn->instances : 0;
+        for (const std::vector<DrawList>* lists : {&shadow_view_lists_, &shadow_mover_lists_}) {
+            for (usize vi = 0; vi < std::min(lists->size(), shadow_views_.size()); ++vi) {
+                const DrawList& list = (*lists)[vi];
+                for (u32 i = 0; i < list.mergedDrawCallCount(); ++i) {
+                    if (list.command(i).gpu_slot == 0) instances += list.command(i).instance_count;
+                }
+            }
+        }
+        // Every instance the maps hold, a map at a time, whoever chose it.
+        ES_PROFILE_COUNTER("render.shadow.instances", instances);
+        ES_PROFILE_COUNTER("render.shadow.gpuSets", shadow_placements_->sets());
+        ES_PROFILE_COUNTER("render.shadow.gpuSeen", shadow_placements_->instances());
+        ES_PROFILE_COUNTER("render.shadow.gpuReserved", shadow_placements_->reserved());
+        ES_PROFILE_COUNTER("render.shadow.gpuDrawn", drawn ? drawn->instances : 0);
     }
     ES_PROFILE_COUNTER("render.shadow.squaresKeptTotal", shadow_squares_kept_total_);
     ES_PROFILE_COUNTER("render.shadow.squaresDrawnTotal", shadow_squares_drawn_total_);
@@ -1158,16 +1179,27 @@ bool RenderFrame::shadowInputs(ecs::Registry& registry, u64& key, u64& heldKey, 
     words(&shadowViewProjection(), sizeof(glm::mat4));
     mix(shadow_receiver_cull_ ? 1u : 0u);
     mix(view_id_);
+    // Who chooses the placed casters: the two leave the same picture, but not lists that hash alike.
+    mix(shadow_placements_ && shadow_placements_->wouldChoose(view_id_, gpuPlacementMinimum()) ? 1u : 0u);
     key = h;
     heldKey = held;
     heldVouched = heldVouched && vouched;
     return vouched;
 }
 
+u32 RenderFrame::gpuPlacementMinimum() const {
+    // Not for a preview, nor a pass that draws data: both draw their lists with no graph for the kernels to run in.
+#ifdef ES_ENABLE_POSTPROCESS
+    if (data_pass_) return 0;
+#endif
+    return view_id_ == kPreviewViewId ? 0u : static_cast<u32>(context_.qualityValues().get(QualityValue::GpuPlacementInstances));
+}
+
 void RenderFrame::collectShadowLists(ecs::Registry& registry, CasterSplit split, TransientBufferPool& pool,
-                                     std::vector<DrawList>& lists, u32& culled) {
+                                     std::vector<DrawList>& lists, u32& culled, PlacementSchedule* placements) {
     const usize viewCount = shadow_views_.size();
     pool.beginFrame();
+    if (placements) placements->open(view_id_, gpuPlacementMinimum());
     if (lists.size() < viewCount) lists.resize(viewCount);
     culled = 0;
     for (usize vi = 0; vi < viewCount; ++vi) {
@@ -1192,12 +1224,45 @@ void RenderFrame::collectShadowLists(ecs::Registry& registry, CasterSplit split,
         collectCtx.ui_tree_layers = ui_tree_layers_;
         collectCtx.lod = {view_id_, &lod_worlds_.collect(registry), nullptr, true};
         collectCtx.casters = split;
+        if (placements) {
+            placements->addView({.frustum = viewFrustum, .eye = ctx.has_view_eye ? std::optional(ctx.view_eye) : std::nullopt,
+                                 .receivers = collectCtx.shadowReceivers, .ray = view.ray, .floor = view.floorY, .reachCap = view.reachCap});
+            // A sun's maps follow the camera, so what they hold is chosen again whenever it moves. A lamp's map stands while the camera
+            // walks, for the few instances it holds seldom change level - which only a CPU that looked at them can tell.
+            if (view.sun) ctx.placement_schedule = placements;
+        }
         for (auto& plugin : plugins_) {
             if (plugin->castsShadows()) plugin->collect(collectCtx);
         }
         culled += collectCtx.shadowCulled;
-        list.finalize(pool);
+        list.merge(pool);
     }
+    const auto collected = std::span(lists).first(viewCount);
+    DrawList::settle(collected, pool);
+    if (!placements) return;
+    placements->close();
+    placements->resolve(collected);
+    shadow_placements_frame_ = planar_frame_;
+}
+
+rg::ResourceId RenderFrame::declareShadowPlacements() {
+    if (!shadow_placements_ || !shadow_placements_->owed()) return rg::kNoResource;
+    return declareCompute("shadow-cull", [this] {
+        ES_PROFILE_SCOPE("render.shadow.gpuDispatch");
+        const auto lists = std::span(shadow_view_lists_).first(shadow_views_.size());
+        if (!shadow_held_uploaded_) {
+            shadow_pool_.upload();
+            shadow_held_uploaded_ = true;
+        }
+        // The lists are new, so the choice is made whatever stood before them.
+        if (!shadow_placements_->needsRun(lists, shadow_pool_.instanceTexture(), /*kept=*/false) || !shadow_placements_->run(lists)) {
+            // The device refused, and these maps are drawn without what it was to choose: nothing of them may stand.
+            shadow_held_valid_ = shadow_lists_valid_ = false;
+            shadow_pending_trusted_ = shadow_pending_inputs_valid_ = false;
+            std::fill(shadow_view_trusted_.begin(), shadow_view_trusted_.end(), u8{0});
+        }
+        ES_PROFILE_COUNTER("render.shadow.gpuDispatches", shadow_placements_->dispatches());
+    });
 }
 
 u32 RenderFrame::shadowViewDraws(usize vi) const {
@@ -1228,7 +1293,9 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
     const bool audit = registry.changeAuditEnabled();
     const bool sized = shadow_view_lists_.size() >= viewCount && shadow_mover_lists_.size() >= viewCount
                     && shadow_held_hash_.size() == viewCount;
-    const bool sameBindings = textureChange != ShadowTextureChange::Binding;
+    // Lists still owed a kernel's choice name records of the frame they were collected in, which may have been given away since.
+    const bool sameBindings = textureChange != ShadowTextureChange::Binding
+        && !(shadow_placements_ && shadow_placements_->owed() && shadow_placements_frame_ != planar_frame_);
     const bool listsStand = !audit && vouched && sized && shadow_lists_valid_ && inputs == shadow_lists_inputs_ && sameBindings;
     if (listsStand) {
         ++shadow_lists_kept_;
@@ -1245,12 +1312,16 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
     } else if (!listsStand) {
         const auto drawn = [&] {
             std::vector<u64> hashes;
-            for (usize vi = 0; vi < viewCount; ++vi) hashes.push_back(shadow_view_lists_[vi].instanceHash(shadow_pool_));
+            for (usize vi = 0; vi < viewCount; ++vi) {
+                // What a kernel chose cannot be read back here, so what it chooses by stands for it.
+                const u64 chosen = shadow_placements_ ? shadow_placements_->contentOf(static_cast<u32>(vi)) : 0;
+                hashes.push_back(hash::combine(shadow_view_lists_[vi].instanceHash(shadow_pool_), chosen));
+            }
             return hashes;
         };
         const std::vector<u64> held = heldStands ? drawn() : std::vector<u64>{};
         collectShadowLists(registry, heldVouched ? CasterSplit::Held : CasterSplit::All, shadow_pool_, shadow_view_lists_,
-                           shadow_held_culled_);
+                           shadow_held_culled_, shadow_placements_.get());
         shadow_held_uploaded_ = false;
         ++shadow_held_builds_;
         ES_PROFILE_COUNTER("render.shadow.collectMode", heldVouched ? 3u : 4u);
@@ -1262,7 +1333,9 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
         shadow_held_trusted_.assign(viewCount, 0);
         for (usize vi = 0; vi < viewCount; ++vi) {
             bool viewTrusted = poolTrusted;
-            shadow_held_hash_[vi] = shadow_view_lists_[vi].contentHashOfRecords(hash::kFnv64Offset, shadow_pool_, viewTrusted);
+            shadow_held_hash_[vi] = shadow_view_lists_[vi].contentHashOfRecords(
+                hash::kFnv64Offset, shadow_pool_, viewTrusted,
+                shadow_placements_ ? std::optional(shadow_placements_->contentOf(static_cast<u32>(vi))) : std::nullopt);
             shadow_held_trusted_[vi] = viewTrusted ? 1 : 0;
         }
         if (heldStands && held != drawn()) {
@@ -1280,7 +1353,7 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
         u32 moverCulled = 0;
         if (shadow_mover_lists_.size() < viewCount) shadow_mover_lists_.resize(viewCount);
         if (shadow_held_valid_) {
-            collectShadowLists(registry, CasterSplit::Movers, shadow_mover_pool_, shadow_mover_lists_, moverCulled);
+            collectShadowLists(registry, CasterSplit::Movers, shadow_mover_pool_, shadow_mover_lists_, moverCulled, nullptr);
             ++shadow_mover_collects_;
         } else {
             shadow_mover_pool_.beginFrame();

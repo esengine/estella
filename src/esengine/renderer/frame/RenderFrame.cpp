@@ -96,7 +96,11 @@ void RenderFrame::init(u32 width, u32 height) {
     gpu_particles_ = makeUnique<GpuParticleWorlds>(device_);
 #endif
     if (!skin_cache_) skin_cache_ = makeUnique<SkinCache>(device_);
-    if (!placement_cull_) placement_cull_ = makeUnique<PlacementCull>(device_);
+    if (!placement_cull_) {
+        placement_cull_ = makeUnique<PlacementCull>(device_);
+        scene_placements_ = makeUnique<PlacementSchedule>(*placement_cull_);
+        shadow_placements_ = makeUnique<PlacementSchedule>(*placement_cull_);
+    }
     pool_.init();
     shadow_pool_.init();
     velocity_pool_.init();
@@ -397,7 +401,11 @@ void RenderFrame::beginFrame() {
     if (post_process_) post_process_->setRenderFrame(planar_frame_);
 #endif
     if (skin_cache_) skin_cache_->beginFrame(planar_frame_);
-    if (placement_cull_) placement_cull_->beginFrame(planar_frame_);
+    if (placement_cull_) {
+        placement_cull_->beginFrame(planar_frame_);
+        scene_placements_->poll();
+        shadow_placements_->poll();
+    }
     // An overlay left open by a host that never closed it gives the frame its pool and list back.
     swapOverlayOut();
     overlay_active_ = false;
@@ -693,7 +701,7 @@ void RenderFrame::accumulateStats(const DrawList& list) {
         // An instanced command holds ONE copy of the geometry and draws it
         // instance_count times; a batched one merged its indices in already. The
         // multiply is what stops the number meaning two things on the two paths. One the GPU chose counts what it last answered.
-        if (cmd.gpu_slot != 0 && placement_cull_ && placement_cull_->drawn(view_id_)) continue;
+        if (cmd.gpu_slot != 0 && scene_placements_ && scene_placements_->drawn(view_id_)) continue;
         stats_.triangles += (cmd.index_count / 3) * (cmd.instance_count ? cmd.instance_count : 1);
     }
     stats_.sprites += list.sourceEntityCount(RenderType::Sprite) + list.sourceEntityCount(RenderType::UIElement);
@@ -737,9 +745,9 @@ void RenderFrame::flush() {
     }
 
     accumulateStats(draw_list_);
-    if (placement_cull_ && !draw_list_.gpuDraws().empty()) {
-        placement_cull_->resolve(draw_list_);
-        if (const PlacementCullDrawn* drawn = placement_cull_->drawn(view_id_)) stats_.triangles += static_cast<u32>(drawn->triangles);
+    if (scene_placements_ && !draw_list_.gpuDraws().empty()) {
+        scene_placements_->resolve({&draw_list_, 1});
+        if (const PlacementCullDrawn* drawn = scene_placements_->drawn(view_id_)) stats_.triangles += static_cast<u32>(drawn->triangles);
     }
 
     // What the frame's render targets cost. The atlas and every chain
@@ -1827,8 +1835,17 @@ void RenderFrame::declareSkinCache(ecs::Registry& registry) {
 }
 
 void RenderFrame::declarePlacementCull(rg::PassDesc& scene) {
-    if (!placement_cull_ || !placement_cull_->hasWork() || draw_list_.gpuDraws().empty()) return;
-    if (!placement_cull_->needsRun(draw_list_, pool_.instanceTexture(), pool_.gpuMeshRecordsKept())) return;
+    if (!scene_placements_ || draw_list_.gpuDraws().empty()) return;
+    if (!scene_placements_->needsRun({&draw_list_, 1}, pool_.instanceTexture(), pool_.gpuMeshRecordsKept())) return;
+    scene.dependencies.push_back(declareCompute("placement-cull", [this] {
+        ES_PROFILE_SCOPE("render.placements.dispatch");
+        scene_placements_->run({&draw_list_, 1});
+        ES_PROFILE_COUNTER("render.placements.gpuDispatches", scene_placements_->dispatches());
+    }));
+}
+
+rg::ResourceId RenderFrame::declareCompute(const char* name, std::function<void()> run) {
+    // What a kernel writes for the draws of a later pass is nothing the graph tracks, so that pass names this target instead.
     rg::TargetDesc token;
     token.width = 1;
     token.height = 1;
@@ -1836,18 +1853,14 @@ void RenderFrame::declarePlacementCull(rg::PassDesc& scene) {
     token.storage = true;
     token.linearFilter = false;
     rg::PassDesc pass;
-    pass.name = "placement-cull";
+    pass.name = name;
     pass.compute = true;
     pass.keep = true;
     pass.write = graph_.createTarget(token);
-    pass.execute = [this](const rg::PassContext&) {
-        ES_PROFILE_SCOPE("render.placements.dispatch");
-        placement_cull_->run(draw_list_);
-        ES_PROFILE_COUNTER("render.placements.gpuDispatches", placement_cull_->dispatchesThisView());
-    };
-    // Named by the scene, whose draws read what it writes, though nothing the graph tracks passes between them.
-    scene.dependencies.push_back(pass.write);
+    pass.execute = [run = std::move(run)](const rg::PassContext&) { run(); };
+    const rg::ResourceId written = pass.write;
     graph_.addPass(std::move(pass));
+    return written;
 }
 
 void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool replay) {
@@ -1934,11 +1947,10 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
     if (!replay) {
         // Not for a view two eyes share: its list is drawn again by a camera the kernel did not choose for. Nor for a preview, which
         // draws its list with no graph for the kernel to run in.
-        if (placement_cull_) {
-            const bool mayChoose = !collect_view_set_ && !data_pass_ && view_id_ != kPreviewViewId;
-            placement_cull_->beginView(view_id_, collectCtx.frustum, ctx.has_view_eye ? &ctx.view_eye : nullptr,
-                                       mayChoose ? static_cast<u32>(context_.qualityValues().get(QualityValue::GpuPlacementInstances)) : 0u);
-            ctx.placement_cull = placement_cull_.get();
+        if (scene_placements_) {
+            scene_placements_->open(view_id_, collect_view_set_ ? 0u : gpuPlacementMinimum());
+            scene_placements_->addView({.frustum = collectCtx.frustum, .eye = ctx.has_view_eye ? std::optional(ctx.view_eye) : std::nullopt});
+            ctx.placement_schedule = scene_placements_.get();
         }
         // The full-resolution layers this camera draws (setFullResolutionLayers): left out of its scene and collected
         // again below into their own list. Only where a chain comes after the scene: without one the scene is already
@@ -1953,6 +1965,15 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
         for (auto& plugin : plugins_) {
             ES_PROFILE_SCOPE(plugin->collectScope());
             plugin->collect(collectCtx);
+        }
+        if (scene_placements_) {
+            scene_placements_->close();
+            // Looked at by the kernels this frame, and drawn when they last answered.
+            const PlacementCullDrawn* drawn = scene_placements_->drawn(view_id_);
+            ES_PROFILE_COUNTER("render.placements.gpuSets", scene_placements_->sets());
+            ES_PROFILE_COUNTER("render.placements.gpuSeen", scene_placements_->instances());
+            ES_PROFILE_COUNTER("render.placements.gpuReserved", scene_placements_->reserved());
+            ES_PROFILE_COUNTER("render.placements.gpuDrawn", drawn ? drawn->instances : 0);
         }
         // After every plugin, so a label draws over what shares its layer.
         if (retainedTextCollected(registry)) {
@@ -1971,7 +1992,7 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
             RenderFrameContext fullFrame = ctx;
             fullFrame.gbuffer = false;
             fullFrame.track_motion = false;
-            fullFrame.placement_cull = nullptr;
+            fullFrame.placement_schedule = nullptr;
             RenderCollectContext fullCtx{registry, collectCtx.frustum, clip_state_, pool_, draw_list_, fullFrame, collectCtx.camera};
             fullCtx.screen_ui = collectCtx.screen_ui;
             fullCtx.ui_tree_layers = collectCtx.ui_tree_layers;

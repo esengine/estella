@@ -78,8 +78,8 @@ export const VIEW_DISTANCE_SETTINGS = [
         preference: false,
         label: { en: 'Placed instances before the GPU chooses', zh: '多少个摆放实例起由 GPU 挑选' },
         description: {
-            en: 'WebGPU only. Which of the placed instances (plants, scattered rocks: MeshInstances) a camera draws, and at which level, is chosen by a compute pass once the camera has at least this many to choose among. Their records stay on the GPU, so a moving camera costs the CPU by the set and not by the plant. Below it the CPU chooses, which is quicker for few. 0 always leaves it to the CPU. The picture is the same either way. Shadow maps choose on the CPU, and so does WebGL2, which has no compute.',
-            zh: '仅 WebGPU。相机要在至少这么多个摆放的实例（植物、散落的石头，即 MeshInstances）里挑选时，画哪些、各用哪一级网格，由一次计算通道来定：它们的数据常驻 GPU，镜头移动时 CPU 只按集合花时间，不按株。少于这个数由 CPU 挑选，数量少时更快。0 表示始终由 CPU 挑选。两种方式画面相同。阴影图仍由 CPU 挑选；WebGL2 没有计算着色器，也仍由 CPU 挑选。',
+            en: 'WebGPU only. Which of the placed instances (plants, scattered rocks: MeshInstances) a camera and the shadow maps of its sun draw, and at which level, is chosen by a compute pass once there are at least this many to choose among, counted for the camera and for the shadow maps apart. Their records stay on the GPU, so a moving camera costs the CPU by the set and not by the plant. Below it the CPU chooses, which is quicker for few. 0 always leaves it to the CPU. The picture is the same either way. The CPU chooses for the shadow maps of lamps, which seldom change, and for WebGL2, which has no compute.',
+            zh: '仅 WebGPU。相机或它的太阳阴影图要在至少这么多个摆放的实例（植物、散落的石头，即 MeshInstances）里挑选时，画哪些、各用哪一级网格，由一次计算通道来定，相机和阴影图分开计数：它们的数据常驻 GPU，镜头移动时 CPU 只按集合花时间，不按株。少于这个数由 CPU 挑选，数量少时更快。0 表示始终由 CPU 挑选。两种方式画面相同。灯具的阴影图很少变化，仍由 CPU 挑选；WebGL2 没有计算着色器，也由 CPU 挑选。',
         },
     },
     {

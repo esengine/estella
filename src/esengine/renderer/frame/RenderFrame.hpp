@@ -746,10 +746,19 @@ private:
     Unique<GpuParticleWorlds> gpu_particles_;
 #endif
     Unique<SkinCache> skin_cache_;
-    /// Chooses the camera's placed instances on the GPU, where the device computes (PlacementCull.hpp).
+    /// Placed instances chosen on the GPU, where the device computes (PlacementCull.hpp): the camera's, and its suns' casters.
     Unique<PlacementCull> placement_cull_;
+    Unique<PlacementSchedule> scene_placements_;
+    Unique<PlacementSchedule> shadow_placements_;
+    /// How many instances a camera has to choose among for the GPU to choose them (QualityValue::GpuPlacementInstances); 0 leaves them
+    /// to the CPU.
+    u32 gpuPlacementMinimum() const;
     /// The pass that fills this view's GPU-chosen draws, ahead of @p scene in the graph.
     void declarePlacementCull(rg::PassDesc& scene);
+    /// The pass that fills the shadow maps' GPU-chosen draws, or kNoResource where there is none to fill: a dependency of what draws them.
+    rg::ResourceId declareShadowPlacements();
+    /// A compute pass that writes what the graph does not track; what is returned stands for that, as a later pass's dependency.
+    rg::ResourceId declareCompute(const char* name, std::function<void()> run);
     /// The frame whose skins were scheduled: once a frame, by its first collect.
     u64 skin_cache_frame_ = ~0ull;
     void declareSkinCache(ecs::Registry& registry);
@@ -1132,8 +1141,9 @@ private:
     enum class ShadowTextureChange : u8 { None, Contents, Binding };
     bool collectShadowViews(ecs::Registry& registry, u64 inputs, bool vouched, u64 heldInputs, bool heldVouched,
                             ShadowTextureChange textureChange, u64& key);
+    /// @p placements The GPU's choice of a sun's placed casters, or null for the CPU to make it.
     void collectShadowLists(ecs::Registry& registry, CasterSplit split, TransientBufferPool& pool, std::vector<DrawList>& lists,
-                            u32& culled);
+                            u32& culled, PlacementSchedule* placements);
     u32 shadowViewDraws(usize vi) const;
     /// The shadow pass's body: the lists collectShadowViews made, drawn. The graph has bound and cleared the atlas.
     void executeShadowPass();
@@ -1734,6 +1744,8 @@ private:
     std::vector<u8> shadow_held_trusted_;
     u32 shadow_held_culled_ = 0;
     u64 shadow_held_inputs_ = 0;
+    /// The shadow records a kernel chose from are the frame's they were scheduled in: past it, a schedule still owed is collected again.
+    u64 shadow_placements_frame_ = 0;
     bool shadow_held_valid_ = false;
     bool shadow_held_uploaded_ = false;
     u64 shadow_lists_inputs_ = 0;
