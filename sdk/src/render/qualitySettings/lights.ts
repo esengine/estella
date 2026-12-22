@@ -51,16 +51,16 @@ export const LIGHT_SETTINGS = [
     {
         key: 'tiledLights',
         type: 'number',
-        defaults: { low: 32, medium: 64, high: 96 },
-        min: 0, max: 96, step: 1, integer: true,
+        defaults: { low: 32, medium: 64, high: 1024 },
+        min: 0, max: 1024, step: 1, integer: true,
         group: 'lights',
         preference: false,
         requires: { lighting: 'full' },
         engine: 'tiledLights',
         label: { en: 'Tiled lights', zh: '分块光源数' },
         description: {
-            en: 'How many point and spot lights past the per-pixel ones are carried at all. Each is shaded only on the screen tiles (16 by 12) its reach covers, so the cost is how many of them overlap a pixel; past this many, the dimmest are left out. Only with Full 3D lighting.',
-            zh: '逐像素光源之外，最多再带多少盏点光和聚光。每盏只在它照到的屏幕分块（16×12）里计算，成本取决于一个像素上叠了几盏；超过这个数，最暗的不画。只在 3D 光照为完整时起作用。',
+            en: 'How many point and spot lights past the per-pixel ones are carried at all. The view is divided across the screen and in depth, and a pixel works out only the lights that reach its part, so the cost is how many of them stand round one place. On WebGPU the GPU sorts them and a frame carries up to 1024; WebGL2 and the mini-game platforms carry up to 96 whatever is set here. Past the limit a frame keeps the lights that matter most to what the camera sees. Only with Full 3D lighting.',
+            zh: '逐像素光源之外，最多再带多少盏点光和聚光。画面按屏幕位置和远近分格，每个像素只计算照得到它那一格的灯，成本取决于同一处叠了几盏。WebGPU 上由显卡分格，一帧最多 1024 盏；WebGL2 和小游戏平台最多 96 盏，设得更大也一样。超过上限时，保留对当前画面影响最大的灯。只在 3D 光照为完整时起作用。',
         },
     },
 ] as const satisfies readonly QualitySetting[];

@@ -692,7 +692,7 @@ add_executable(test_shader_variant
     ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersWGSL.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/core/Log.cpp
 )
-target_include_directories(test_shader_variant PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(test_shader_variant PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/third_party/glm)
 add_test(NAME test_shader_variant COMMAND test_shader_variant)
 
 add_executable(test_glsl_loop_floor renderer/test_glsl_loop_floor.cpp)

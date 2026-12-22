@@ -100,6 +100,7 @@ void RenderFrame::init(u32 width, u32 height) {
         placement_cull_ = makeUnique<PlacementCull>(device_);
         scene_placements_ = makeUnique<PlacementSchedule>(*placement_cull_);
         shadow_placements_ = makeUnique<PlacementSchedule>(*placement_cull_);
+        light_grid_ = makeUnique<LightGrid>(device_);
     }
     pool_.init();
     shadow_pool_.init();
@@ -838,6 +839,8 @@ void RenderFrame::publishFrameCounters() {
     ES_PROFILE_COUNTER("render.lights3d.tileBits", context_.lights().loopTileBits3D());
     ES_PROFILE_COUNTER("render.lights.loop", context_.lights().count());
     ES_PROFILE_COUNTER("render.lights.tiled", context_.lights().tiledCount());
+    // What the tiles and slices together leave a 3D surface to work out: (tile, slice, light) triples.
+    ES_PROFILE_COUNTER("render.lights3d.cellBits", context_.lights().cellBits());
     // The 3D path had no counter at all, and its cost is the one a pixel hides
     // best: identical geometry drawn N times merges into ONE instanced call, so
     // batch.draws does not move when a cull stops working. These two do.
@@ -1688,7 +1691,7 @@ RenderFrameContext RenderFrame::makeShadowContext() {
 }
 
 static_assert(qualityCap(QualityValue::LoopLights) == static_cast<f32>(MAX_LIGHTS), "the loop's cap is the light block's array");
-static_assert(qualityCap(QualityValue::TiledLights) == static_cast<f32>(MAX_TILED_LIGHTS), "the tiled cap is the tiled array");
+static_assert(qualityCap(QualityValue::TiledLights) == static_cast<f32>(MAX_GRID_LIGHTS), "the tiled cap is the tiled array");
 static_assert(qualityCap(QualityValue::ShadowTiles) == static_cast<f32>(MAX_SHADOW_TILES), "the tile cap is the shadow arrays");
 
 bool RenderFrame::setQualityValue(const std::string& name, f32 value) {

@@ -170,7 +170,7 @@ describe('quality runtime device selection', () => {
         controller!.setMode('medium'); apply!();
         expect(sent()).toEqual({ loopLights: 12, tiledLights: 64, shadowTiles: 12, textureStreaming: 1, cutoutMipSharpen: 1, depthOcclusion: 1, sharpUpscale: 1, simpleBakedSurfaces: 0, packedSceneColor: 0, gpuPlacementInstances: 4096 });
         controller!.setMode('off'); apply!();
-        expect(sent()).toEqual({ loopLights: 16, tiledLights: 96, shadowTiles: 16, textureStreaming: 0, cutoutMipSharpen: 1, depthOcclusion: 1, sharpUpscale: 1, simpleBakedSurfaces: 0, packedSceneColor: 0, gpuPlacementInstances: 4096 });
+        expect(sent()).toEqual({ loopLights: 16, tiledLights: 1024, shadowTiles: 16, textureStreaming: 0, cutoutMipSharpen: 1, depthOcclusion: 1, sharpUpscale: 1, simpleBakedSurfaces: 0, packedSceneColor: 0, gpuPlacementInstances: 4096 });
     });
     it('turns the depth prepass on for a level that asks for it and off with the quality system, or for a level that does not', () => {
         let apply: (() => void) | undefined;

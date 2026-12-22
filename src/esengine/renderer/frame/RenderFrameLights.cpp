@@ -12,6 +12,7 @@
 #include "../../ecs/components/Transform.hpp"
 #include "../../ecs/components/Light.hpp"
 #include "../../ecs/components/ReflectionProbe.hpp"
+#include "../../core/FrameProfiler.hpp"
 #include "../../core/Log.hpp"
 #include <algorithm>
 #include <cmath>
@@ -359,7 +360,10 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
 
     const QualityValues& quality = context_.qualityValues();
     const u32 loopLimit = std::clamp(quality.count(QualityValue::LoopLights), 1u, MAX_LIGHTS);
-    const u32 tiledLimit = std::min(quality.count(QualityValue::TiledLights), MAX_TILED_LIGHTS);
+    // A device with kernels sorts the lights past the loop's into a grid of the view, and its programs read nothing else.
+    lights.useGrid(device_.supportsCompute());
+    const u32 tiledLimit = lights.usesGrid() && !light_grid_->available()
+        ? 0u : std::min(quality.count(QualityValue::TiledLights), lights.tiledCapacity());
     light_cap_.limit = loopLimit + tiledLimit;
     light_cap_.requested = static_cast<u32>(collected.size() + light_cap_.refused.size());
     const u32 loopCount = static_cast<u32>(std::min<usize>(collected.size(), loopLimit));
@@ -372,26 +376,43 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
             const auto& item = collected[i];
             const bool directional = item.gpu.posDir.z > 0.5f && item.gpu.posDir.z < 1.5f;
             const u32 priority = directional ? 0u : item.castsMeshShadow ? 1u : 2u;
-            order.push_back({item.gpu.color.a, priority, i});
+            order.push_back({item.gpu.color.a, 0.0f, priority, i});
         }
-        std::sort(order.begin(), order.end(), [](const LightOrder& a, const LightOrder& b) {
+        const auto brighter = [](const LightOrder& a, const LightOrder& b) {
             if (a.priority != b.priority) return a.priority < b.priority;
             if (a.brightness != b.brightness) return a.brightness > b.brightness;
             return a.index < b.index;
-        });
+        };
+        std::sort(order.begin(), order.end(), brighter);
+        // More lamps than the frame carries: the ones this view would miss the most stay, and stay in order of brightness, so which
+        // of them have a loop slot is what it would be without the others.
+        const auto lamps = std::find_if(order.begin(), order.end(), [](const LightOrder& o) { return o.priority == 2u; });
+        const usize held = std::min<usize>(static_cast<usize>(lamps - order.begin()), loopLimit);
+        const usize room = loopLimit + tiledLimit - held;
+        if (static_cast<usize>(order.end() - lamps) > room) {
+            for (auto it = lamps; it != order.end(); ++it) {
+                it->importance = lightImportance(view_projection_, lightSphere(collected[it->index].gpu), it->brightness);
+            }
+            std::sort(lamps, order.end(), [&](const LightOrder& a, const LightOrder& b) {
+                return a.importance != b.importance ? a.importance > b.importance : brighter(a, b);
+            });
+            std::sort(lamps, lamps + static_cast<std::ptrdiff_t>(room), brighter);
+        }
         for (usize i = loopCount; i < order.size(); ++i) {
             const auto& rest = collected[order[i].index];
             if (order[i].priority == 2u && lights.tiledCount() < tiledLimit) {
-                lights.addTiledLight(rest.gpu, view_projection_, rest.baked);
+                lights.addTiledLight(rest.gpu, rest.baked);
                 continue;
             }
             light_cap_.refused.push_back({rest.caster.light, static_cast<u8>(rest.gpu.posDir.z),
                                           rest.gpu.color.a, LightRefusal::Capacity});
-            if (loopLimit == MAX_LIGHTS && tiledLimit == MAX_TILED_LIGHTS) {
-                ES_LOG_WARN("collectLights: light {} is not in this frame ({}); {} kept of {}, brightest first",
-                            rest.caster.light.raw, lightRefusalName(LightRefusal::Capacity),
-                            loopCount + lights.tiledCount(), collected.size());
-            }
+        }
+        // Said once for each number there has not been yet: which lights they are changes as the view moves, and the report has them.
+        const u32 dropped = static_cast<u32>(collected.size()) - loopCount - lights.tiledCount();
+        if (dropped > lights_dropped_said_ && loopLimit == MAX_LIGHTS && tiledLimit == lights.tiledCapacity()) {
+            lights_dropped_said_ = dropped;
+            ES_LOG_WARN("collectLights: {} of {} lights are not in this frame; the {} this view would miss the most are", dropped,
+                        collected.size(), loopCount + lights.tiledCount());
         }
     }
     light_cap_.accepted = loopCount + lights.tiledCount();
@@ -415,8 +436,9 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
         cloud_sun_slot_ = lights.primarySunSlot();
         cloud_sun_aim_ = -glm::vec3(sun);
     }
-    // ...and which screen tiles each of the loop's own lights can reach, for the flat lit surfaces (sprites, tilemap layers).
-    lights.markLoopLights(view_projection_);
+    // ...and what of the view each light can reach.
+    lights.markLights(view_projection_);
+    declareLightGrid(LightView::Main, view_projection_);
 
     // Both masks use the lights the loop accepted. A second shadow layer is
     // available when the shape pass did not claim it.
@@ -434,6 +456,24 @@ static void neutralSkyIrradiance(std::array<glm::vec3, 9>& sh) {
     sh.fill(glm::vec3(0.0f));
     sh[0] = glm::vec3(a / 0.282095f);
     sh[1] = glm::vec3((2.0f / 3.0f) * b / 0.488603f);
+}
+
+void RenderFrame::declareLightGrid(LightView view, const glm::mat4& viewProjection) {
+    if (context_.lights().gridLights().empty()) return;
+    // The plane flat surfaces are lit in is the world's zero (flatPlaneZ in the frame header).
+    const f32 planeZ = static_cast<f32>(-renderOrigin().z);
+    declareCompute("light-grid", [this, view, viewProjection, planeZ] {
+        ES_PROFILE_SCOPE("render.lights.dispatch");
+        light_grid_->sort(view, context_.lights(), viewProjection, planeZ);
+        if (view == LightView::Main) context_.lights().setGridBuffers(light_grid_->buffers(view));
+        ES_PROFILE_COUNTER("render.lights.gridDispatches", light_grid_->takeDispatches());
+    });
+}
+
+void RenderFrame::lightThrough(LightView view, const glm::mat4& viewProjection) {
+    auto& lights = context_.lights();
+    lights.setTiledView(viewProjection);
+    if (light_grid_) lights.setGridBuffers(light_grid_->buffers(view));
 }
 
 void RenderFrame::collectStudioLights(ecs::Registry& registry) {

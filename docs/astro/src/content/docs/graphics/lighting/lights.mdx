@@ -135,26 +135,30 @@ Described in [Shadows](/docs/graphics/lighting/shadows/).
 
 ## Light limits per frame
 
-A frame holds up to **112 lights**:
+A frame holds up to **1040 lights** on WebGPU and up to **112** on WebGL2 and the mini-game platforms:
 
 - **Per-pixel lights (up to 16).** Every lit pixel evaluates these in turn. Selection order: Directional lights, then
   lights that cast mesh shadows, then the brightest.
-- **Tiled lights (up to 96).** Remaining Point and Spot lights **without a mesh shadow map**. The screen is divided into
-  a 16 × 12 grid; for each tile the engine records which lights' spheres (`radius`) reach it, and a pixel evaluates only
-  its tile's lights. Cost scales with the lights near a pixel, not the lights in the scene.
+- **Tiled lights (up to 1024 on WebGPU, 96 elsewhere).** Remaining Point and Spot lights **without a mesh shadow map**.
+  The view is divided across the screen and in depth; the engine records which lights reach each part (a Point light by its
+  `radius`, a Spot light by its cone), and a pixel evaluates only the lights of its own part. Cost scales with the lights
+  near a pixel, not the lights in the scene. On WebGPU the GPU does the sorting.
 
-Both counts are quality settings: **Per-pixel lights** 8 / 12 / 16 and **Tiled lights** 32 / 64 / 96 at low / medium /
-high. Tiled lights are evaluated only when **3D lighting** is Full ([Color Space &
-Quality](/docs/graphics/lighting/color-and-quality/#3d-lighting-level)). Lights past the limit are refused, dimmest
-first; the editor's Light Status reports the refusal, and a warning is logged when the limits are at their maximum.
+Both counts are quality settings: **Per-pixel lights** 8 / 12 / 16 and **Tiled lights** 32 / 64 / 1024 at low / medium /
+high; a device that carries 96 carries 96 whatever is set. Tiled lights are evaluated only when **3D lighting** is Full ([Color Space &
+Quality](/docs/graphics/lighting/color-and-quality/#3d-lighting-level)). Past the limit a frame keeps the
+lights that matter most to what the camera sees: a light out of view is refused before one in view, and a small or distant
+one before a bright or near one. The editor's Light Status reports the refusals, and a warning is logged when the limits
+are at their maximum.
 
 Constraints:
 
 - **Tiled lights cast no mesh shadows.** A shadow-casting light that does not fit the per-pixel set is refused, since
   shadow maps are read only there. 2D shadows are not affected: the 2D shadow mask serves tiled lights as well
   ([2D shadows](/docs/graphics/lighting/shadows/#2d-shadows)).
-- **`radius` determines tile coverage.** A light with a large radius touches every tile and costs accordingly.
-- **Planar reflections** are drawn with the per-pixel lights only.
+- **`radius` determines how much of the view a light is evaluated in.** A light with a large radius reaches every part of it
+  and costs accordingly.
+- **Planar reflections** are lit by the same lights, sorted for the reflected view.
 - 2D lights use the same sets.
 
 ![Details of a directional Light showing its status, lights in frame, colour, intensity, shadow strength and layer range](@/assets/guides/en/details-light.png)

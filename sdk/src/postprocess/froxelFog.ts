@@ -126,15 +126,16 @@ void main() {
     if (tiled > 0) {
         // The froxel lies on the ray through uv, so uv is its screen position: projecting eye + span
         // back would lose the tile far from the world origin.
-        vec2 ndc = uv * 2.0 - 1.0;
-        ivec2 grid = ivec2(int(u_tileInfo.y), int(u_tileInfo.z));
-        ivec2 t = clamp(ivec2(floor((ndc * 0.5 + 0.5) * vec2(grid))), ivec2(0), grid - ivec2(1));
-        uvec4 mask = u_tileMask[t.y * grid.x + t.x];
-        for (int k = 0; k < tiled; ++k) {
-            uint bits = k < 32 ? mask.x : (k < 64 ? mask.y : mask.z);
-            if ((bits & (1u << uint(k & 31))) == 0u) continue;
-            light += scattered(u_tiledLights[k].posDir, u_tiledLights[k].color, u_tiledLights[k].spot, u_tiledLights[k].shadow,
-                u_tiledLights[k].shadowMap, u_tiledLights[k].falloff, eye, span, dir, false);
+        // Its depth is measured from the eye for the same reason, where the view has one.
+        vec4 clip = u_camera.w > 0.5
+            ? vec4(0.0, 0.0, 0.0, dot(vec3(u_tileView[0].w, u_tileView[1].w, u_tileView[2].w), span))
+            : u_tileView * vec4(eye + span, 1.0);
+        tiledLightsNear(lightCellAt(uv, clip), false, false);
+        for (int left = tiled; left > 0; --left) {
+            int k = nextTiledLight();
+            if (k < 0) break;
+            Light lamp = tiledLight(k);
+            light += scattered(lamp.posDir, lamp.color, lamp.spot, lamp.shadow, lamp.shadowMap, lamp.falloff, eye, span, dir, false);
         }
     }
     fragColor = storeRadiance(light);

@@ -309,6 +309,13 @@ public:
         backendSetUniformBuffer(slot, buffer, offsetBytes, sizeBytes);
     }
 
+    /**
+     * @brief Binds a storage buffer for a fragment stage to read, at a binding of the group the uniform blocks are in.
+     * @details Only a device with a compute stage has programs that declare one; elsewhere this does nothing. Invalid takes the
+     *          binding away, and a program that declares it then reads zeros.
+     */
+    void setStorageBuffer(u32 binding, BufferHandle buffer) { backendSetStorageBuffer(binding, buffer); }
+
     // =========================================================================
     // Vertex Input (layout in the pipeline, buffers bound per draw)
     // =========================================================================
@@ -940,6 +947,7 @@ protected:
     virtual void backendUpdateBuffer(u32 id, u32 offsetBytes, const void* data, u32 sizeBytes) = 0;
     virtual void backendResizeBuffer(u32 id, const BufferDesc& desc, const void* data) = 0;
     virtual void backendSetUniformBuffer(u32 slot, BufferHandle buffer, u32 offsetBytes, u32 sizeBytes) = 0;
+    virtual void backendSetStorageBuffer(u32 binding, BufferHandle buffer) { (void)binding; (void)buffer; }
 
     virtual bool backendCreateTexture(u32 id, const TextureDesc& desc, const void* pixels) = 0;
     virtual bool backendCreateCompressedTexture(u32 id, const TextureDesc& desc, GfxCompressedFormat format,

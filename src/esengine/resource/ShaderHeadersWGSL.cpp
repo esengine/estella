@@ -96,6 +96,7 @@ struct LightConstants {
     u_bakedTint : vec4f,
     tiledLights : array<Light, 96>,
     tileMask : array<vec4u, 192>,
+    tileSlice : array<vec4u, 7>,
     tileInfo : vec4f,
     u_ambientGround : vec4f,
     u_tileView : mat4x4f,
@@ -107,6 +108,63 @@ struct LightConstants {
     u_bakedLights : vec4u,
 };
 @group(0) @binding(2) var<uniform> lc : LightConstants;
+// Which lights are near a point: see the GLSL twin.
+fn lightCellAt(uv : vec2f, clip : vec4f) -> vec4f {
+    var depth = clip.z;
+    if ((u32(lc.tileInfo.w) & 4u) == 0u) { depth = log2(max(clip.w, 1e-6)); }
+    return vec4f(uv, depth * lc.tileInfo.y + lc.tileInfo.z, clip.w);
+}
+fn lightCell(p : vec3f) -> vec4f {
+    let clip = lc.u_tileView * vec4f(p, 1.0);
+    return lightCellAt(clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5, clip);
+}
+fn lightCellSeen(cell : vec4f) -> bool {
+    return cell.w > 1e-4 && cell.x >= 0.0 && cell.x <= 1.0 && cell.y >= 0.0 && cell.y <= 1.0;
+}
+fn lightTile(uv : vec2f, grid : vec2i) -> i32 {
+    let t = clamp(vec2i(floor(uv * vec2f(grid))), vec2i(0), grid - vec2i(1));
+    return t.y * grid.x + t.x;
+}
+fn lightSlice(depth : f32, slices : i32) -> i32 {
+    return i32(clamp(floor(1.0 + f32(slices - 1) * depth), 0.0, f32(slices - 1)));
+}
+fn loopLightsInSpace(cell : vec4f) -> u32 {
+    if ((u32(lc.tileInfo.w) & 2u) == 0u || !lightCellSeen(cell)) { return 0xFFFFu; }
+    return (lc.tileMask[lightTile(cell.xy, vec2i(16, 12))].w & lc.tileSlice[lightSlice(cell.z, 7)].w) >> 16u;
+}
+fn loopLightsInPlane(cell : vec4f) -> u32 {
+    if ((u32(lc.tileInfo.w) & 1u) == 0u || !lightCellSeen(cell)) { return 0xFFFFu; }
+    return lc.tileMask[lightTile(cell.xy, vec2i(16, 12))].w & 0xFFFFu;
+}
+struct GridLights { baked : array<vec4u, 8>, lights : array<Light> };
+@group(0) @binding(10) var<storage, read> gridLights : GridLights;
+@group(0) @binding(11) var<storage, read> gridCells : array<u32>;
+var<private> g_gridCell : u32 = 0u;
+var<private> g_gridWord : u32 = 0u;
+var<private> g_gridWords : u32 = 0u;
+var<private> g_gridBits : u32 = 0u;
+var<private> g_gridBaked : bool = false;
+fn tiledLightsNear(cell : vec4f, inPlane : bool, baked : bool) {
+    var at = lightSlice(cell.z, 24) * 192 + lightTile(cell.xy, vec2i(16, 12));
+    if (inPlane) { at = 4608 + lightTile(cell.xy, vec2i(48, 27)); }
+    g_gridCell = u32(at * (1 + (i32(lc.tileInfo.x) + 31) / 32));
+    g_gridWords = gridCells[g_gridCell];
+    g_gridBits = 0u;
+    g_gridBaked = baked;
+}
+fn nextTiledLight() -> i32 {
+    while (g_gridBits == 0u) {
+        if (g_gridWords == 0u) { return -1; }
+        g_gridWord = firstTrailingBit(g_gridWords);
+        g_gridWords = g_gridWords & (g_gridWords - 1u);
+        g_gridBits = gridCells[g_gridCell + 1u + g_gridWord];
+        if (g_gridBaked) { g_gridBits = g_gridBits & ~gridLights.baked[g_gridWord >> 2u][g_gridWord & 3u]; }
+    }
+    let place = firstTrailingBit(g_gridBits);
+    g_gridBits = g_gridBits & (g_gridBits - 1u);
+    return i32(g_gridWord * 32u + place);
+}
+fn tiledLight(k : i32) -> Light { return gridLights.lights[k]; }
 )";
 
 const char* const kShadowCascadeWeightWGSL = R"(fn shadowCascadeWeight(t : i32, proj : vec3f, uv : vec2f) -> f32 {
@@ -1114,15 +1172,7 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     if (g_lightmap.z > 0.5) { leftOut = lc.u_bakedLights.x; }
 #endif
 #ifdef ES_SURFACE_3D
-    if (lc.tileInfo.w >= 2.0) {
-        let tileView = lc.u_tileView * vec4f(worldPos, 1.0);
-        let viewNdc = tileView.xy / max(tileView.w, 1e-4);
-        if (tileView.w > 1e-4 && abs(viewNdc.x) <= 1.0 && abs(viewNdc.y) <= 1.0) {
-            let viewTiles = vec2i(i32(lc.tileInfo.y), i32(lc.tileInfo.z));
-            let viewTile = clamp(vec2i(floor((viewNdc * 0.5 + 0.5) * vec2f(viewTiles))), vec2i(0), viewTiles - vec2i(1));
-            leftOut = leftOut | ~(lc.tileMask[viewTile.y * viewTiles.x + viewTile.x].w >> 16u);
-        }
-    }
+    if ((u32(lc.tileInfo.w) & 2u) != 0u) { leftOut = leftOut | ~loopLightsInSpace(lightCell(worldPos)); }
 #endif
     let sunSlot = i32(lc.u_shadowParams.z) - 1;
     if (sunSlot >= 0 && (leftOut & (1u << u32(sunSlot))) == 0u) {
@@ -1200,23 +1250,17 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     let lightCount = i32(lc.u_ambient.a);
     // Which of them can reach this point: see the GLSL twin.
     var reach3D = 0xFFFFu;
+    var here = vec4f(0.0);
+    if (lc.tileInfo.x > 0.0 || (u32(lc.tileInfo.w) & 2u) != 0u) { here = lightCell(worldPos); }
 #ifdef ES_SURFACE_3D
-    if (lc.tileInfo.w >= 2.0) {
-        let tileView = lc.u_tileView * vec4f(worldPos, 1.0);
-        let viewNdc = tileView.xy / max(tileView.w, 1e-4);
-        if (tileView.w > 1e-4 && abs(viewNdc.x) <= 1.0 && abs(viewNdc.y) <= 1.0) {
-            let viewTiles = vec2i(i32(lc.tileInfo.y), i32(lc.tileInfo.z));
-            let viewTile = clamp(vec2i(floor((viewNdc * 0.5 + 0.5) * vec2f(viewTiles))), vec2i(0), viewTiles - vec2i(1));
-            reach3D = lc.tileMask[viewTile.y * viewTiles.x + viewTile.x].w >> 16u;
-        }
-    }
+    reach3D = loopLightsInSpace(here);
 #endif
     // A surface that draws a lightmap leaves out the lights whose direct light the bake holds: see the GLSL twin.
-    var bakedHere = vec4u(0u);
+    var bakedHere = false;
 #ifdef MESH_LIGHTMAP
-    if (g_lightmap.z > 0.5) { bakedHere = lc.u_bakedLights; }
+    bakedHere = g_lightmap.z > 0.5;
+    if (bakedHere) { reach3D = reach3D & ~lc.u_bakedLights.x; }
 #endif
-    reach3D = reach3D & ~bakedHere.x;
     // The sun through the water, once before the loop: see the GLSL twin.
 #ifdef ES_SURFACE_3D
     var waterSunAt = -1;
@@ -1246,23 +1290,12 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
         extra += term.extra;
     }
 #ifndef ES_LIGHT_DIRECT
-    // The lights past the sixteen: this pixel's tile is found from where the fragment lands through the camera it was drawn by
-    // (normalized device coordinates, the same on every backend), and only the lights whose bit is set in its mask are shaded.
-    let tiledCount = i32(lc.tileInfo.x);
-    if (tiledCount > 0) {
-        let tileClip = frame.projection * vec4f(worldPos, 1.0);
-        let tileNdc = tileClip.xy / max(tileClip.w, 1e-4);
-        let tileCount = vec2i(i32(lc.tileInfo.y), i32(lc.tileInfo.z));
-        let tile = clamp(vec2i(floor((tileNdc * 0.5 + 0.5) * vec2f(tileCount))), vec2i(0), tileCount - vec2i(1));
-        let mask = lc.tileMask[tile.y * tileCount.x + tile.x] & ~vec4u(bakedHere.yzw, 0u);
-        // One loop over the lights the tile can hold: see the GLSL twin.
-        for (var k = 0; k < tiledCount; k++) {
-            var bits = mask.z;
-            if (k < 32) { bits = mask.x; } else if (k < 64) { bits = mask.y; }
-            if (bits == 0u) { k = k | 31; continue; }
-            if ((bits & (1u << u32(k & 31))) == 0u) { continue; }
-            let term = shadeLight(lc.tiledLights[k].posDir, lc.tiledLights[k].color, lc.tiledLights[k].spot,
-                                  lc.tiledLights[k].shadow, lc.tiledLights[k].shadowMap, lc.tiledLights[k].falloff,
+    // The lights past the sixteen that are near this point.
+    if (lc.tileInfo.x > 0.0) {
+        tiledLightsNear(here, false, bakedHere);
+        for (var k = nextTiledLight(); k >= 0; k = nextTiledLight()) {
+            let lamp = tiledLight(k);
+            let term = shadeLight(lamp.posDir, lamp.color, lamp.spot, lamp.shadow, lamp.shadowMap, lamp.falloff,
                                   N, V, worldPos, a, F0, NdotV, specular, roughness, ext, false);
             lit += term.lit;
             gloss += term.gloss;
@@ -1607,19 +1640,14 @@ fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, r
         }
     }
 #endif
-    // The screen tile this pixel is in says which lights can reach it (see the GLSL twin): the fourth word is the loop's own sixteen.
+    // Where this pixel is in the view says which lights can reach it, the loop's own sixteen too (see the GLSL twin).
     var reachBits = reach;
 #ifndef ES_LIGHT_DIRECT
-    let tiledCount = i32(lc.tileInfo.x);
-    let hasLoopMask = (u32(lc.tileInfo.w) & 1u) != 0u;
-    var tileBits = vec4u(0u);
-    if (tiledCount > 0 || hasLoopMask) {
-        let tileClip = frame.projection * vec4f(P, 1.0);
-        let tileNdc = tileClip.xy / max(tileClip.w, 1e-4);
-        let tileCount = vec2i(i32(lc.tileInfo.y), i32(lc.tileInfo.z));
-        let tile = clamp(vec2i(floor((tileNdc * 0.5 + 0.5) * vec2f(tileCount))), vec2i(0), tileCount - vec2i(1));
-        tileBits = lc.tileMask[tile.y * tileCount.x + tile.x];
-        if (hasLoopMask) { reachBits = reachBits & tileBits.w; }
+    let hasTiled = lc.tileInfo.x > 0.0;
+    if (hasTiled || (u32(lc.tileInfo.w) & 1u) != 0u) {
+        let here = lightCell(P);
+        reachBits = reachBits & loopLightsInPlane(here);
+        if (hasTiled) { tiledLightsNear(here, true, false); }
     }
 #endif
     let lightCount = i32(lc.u_ambient.a);
@@ -1629,15 +1657,10 @@ fn applyLighting2DReach(albedo : vec3f, N : vec3f, worldPos : vec2f, ao : f32, r
                             lc.u_lights[i].shadowMap, lc.u_lights[i].falloff, N, P, masked, shadowMask, shapeMask, true);
     }
 #ifndef ES_LIGHT_DIRECT
-    if (tiledCount > 0) {
-        // One loop over the lights the tile can hold: see the GLSL twin.
-        for (var k = 0; k < tiledCount; k++) {
-            var bits = tileBits.z;
-            if (k < 32) { bits = tileBits.x; } else if (k < 64) { bits = tileBits.y; }
-            if (bits == 0u) { k = k | 31; continue; }
-            if ((bits & (1u << u32(k & 31))) == 0u) { continue; }
-            lit += shadeLight2D(lc.tiledLights[k].posDir, lc.tiledLights[k].color, lc.tiledLights[k].spot,
-                                lc.tiledLights[k].shadow, lc.tiledLights[k].shadowMap, lc.tiledLights[k].falloff,
+    if (hasTiled) {
+        for (var k = nextTiledLight(); k >= 0; k = nextTiledLight()) {
+            let lamp = tiledLight(k);
+            lit += shadeLight2D(lamp.posDir, lamp.color, lamp.spot, lamp.shadow, lamp.shadowMap, lamp.falloff,
                                 N, P, masked, shadowMask, shapeMask, false);
         }
     }

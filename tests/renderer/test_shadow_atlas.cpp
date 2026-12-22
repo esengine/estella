@@ -266,9 +266,9 @@ int main() {
     {
         QualityValues q;
         CHECK(q.count(QualityValue::LoopLights) == MAX_LIGHTS && q.count(QualityValue::ShadowTiles) == MAX_SHADOW_TILES
-                  && q.count(QualityValue::TiledLights) == MAX_TILED_LIGHTS,
+                  && q.count(QualityValue::TiledLights) == MAX_GRID_LIGHTS,
               "with no level the renderer keeps the numbers it had");
-        CHECK(q.set("tiledLights", 400.0f) && q.count(QualityValue::TiledLights) == MAX_TILED_LIGHTS,
+        CHECK(q.set("tiledLights", 4000.0f) && q.count(QualityValue::TiledLights) == MAX_GRID_LIGHTS,
               "a value past the array it bounds is held to it");
         CHECK(q.set("loopLights", 4.0f) && q.count(QualityValue::LoopLights) == 4u, "a budget is set by its name");
         CHECK(!q.set("noSuchValue", 1.0f), "a name the renderer does not read is refused");

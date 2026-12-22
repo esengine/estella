@@ -40,6 +40,11 @@ export const WEBGPU_GAP = 'CI runs the pr tier of them on a runner of its own,'
  * WebGL2 is measured (a 65-scene tier averages 1.4s each); the second backend
  * rasterises the same frames on a CPU, and every run prints what each took.
  */
+/** What a white surface reads right under one of the many lamps (radius 13): the mesh's stands 6 off it, the sprite's in its plane. */
+const MANY_LAMPS_LIT = { mesh: [137, 137, 137], sprite: [255, 255, 255] };
+/** And nine to the side: 255 · (1 − d/13) · cos, the mesh's d being √(36 + 81); a flat light stands its own radius off the plane. */
+const MANY_LAMPS_EDGE = { mesh: [24, 24, 24], sprite: [63, 63, 63] };
+
 export const SCENE_WATCHDOG_MS = { webgl2: 45_000, webgpu: 120_000 };
 
 /**
@@ -695,9 +700,62 @@ export const SCENES = [
   { id: "mesh-flat-point-3d", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/mesh-flat-point-3d.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.7,\"y\":0.5,\"rgb\":[149,149,149],\"tol\":20},{\"x\":0.7,\"y\":0.6,\"rgb\":[139,139,139],\"tol\":20},{\"x\":0.5,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":10}]" } },
   { id: "mesh-point-3d", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/mesh-point-3d.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.5,\"y\":0.5,\"rgb\":[224,224,224],\"tol\":20},{\"x\":0.833,\"y\":0.5,\"rgb\":[102,102,102],\"tol\":20}]" } },
   // Two small lamps in a perspective view, either side of a panel: each lights the panel round it and neither reaches the middle.
-  // A lit 3D pixel works out only the lamps whose sphere covers its screen tile (LightStore::markLoopLights, the masks' upper half);
+  // A lit 3D pixel works out only the lamps whose sphere covers its screen tile (LightStore::markLights, the masks' upper half);
   // the counter says few tiles were marked, the picture that the lamps the tiles skip were the ones that could not reach.
   { id: "mesh-lamps-apart", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/mesh-lamps-apart.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_COUNTERS_MAX: "{\"render.lights3d.tileBits\":128}", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.167,\"y\":0.5,\"rgb\":[127,127,127],\"tol\":20},{\"x\":0.5,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":10},{\"x\":0.833,\"y\":0.5,\"rgb\":[127,127,127],\"tol\":20}]" } },
+  // The same picture with its right half moved off to a depth of 2000 and grown to match: two lamps told apart by how far they are as
+  // well as by where. A pixel that read another slice of the view's depth than its own would find neither.
+  { id: 'mesh-lamps-depth', tier: 'pr', webgpu: true, env: {
+      ESTELLA_VERIFY_SCENE: '/scenes/mesh-lamps-depth.esscene',
+      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '2',
+      ESTELLA_VERIFY_COUNTERS_MAX: JSON.stringify({ 'render.lights3d.cellBits': 320 }),
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+        { x: 0.167, y: 0.5, rgb: [127, 127, 127], tol: 20 },
+        { x: 0.833, y: 0.5, rgb: [127, 127, 127], tol: 20 },
+        { x: 0.5, y: 0.25, rgb: [0, 0, 0], tol: 10 },
+      ]),
+    } },
+  // More lamps than a frame carries without a kernel to sort them: 441 on a lattice. Wide, the view holds 49 and every one of
+  // them is lit whoever sorts (the ones left out are the ones nobody sees); close, all 441 are in the picture, and the GPU's
+  // grid lights each corner of it. Between lamps is out of every reach: a cell that named the wrong light would light it.
+  ...['mesh', 'sprite'].flatMap(kind => [false, true].map(close => {
+    const at = close ? 280 : 200, gap = close ? 14 : 50, half = 300;
+    const lit = [[0, 0], [at, at], [-at, at], [at, -at], [-at, -at]]
+      .map(([x, y]) => ({ x: 0.5 + x / half / 2, y: 0.5 + y / half / 2, rgb: MANY_LAMPS_LIT[kind], tol: 25 }));
+    const dark = [[gap, gap], [gap - at, gap], [gap, at - gap]]
+      .map(([x, y]) => ({ x: 0.5 + x / half / 2, y: 0.5 + y / half / 2, rgb: [0, 0, 0], tol: 6 }));
+    // Nine from the lamp at 196, whose light here has crossed into the next cell of the grid (187.5).
+    const across = close ? [{ x: 0.5 + 187 / half / 2, y: 0.5, rgb: MANY_LAMPS_EDGE[kind], tol: 9 }] : [];
+    return {
+      id: `${kind}-lamps-${close ? 'close' : 'wide'}`, tier: 'pr',
+      webgpu: {
+        ESTELLA_VERIFY_EXPECT: JSON.stringify([...lit, ...dark, ...across]),
+        ESTELLA_VERIFY_COUNTERS: JSON.stringify({ 'render.lights.loop': 16, 'render.lights.tiled': 425 }),
+      },
+      env: {
+        ESTELLA_VERIFY_SCENE: `/scenes/${kind}-lamps-many.esscene`,
+        ESTELLA_VERIFY_W: '512', ESTELLA_VERIFY_H: '512', ESTELLA_VERIFY_STEPS: '2',
+        ESTELLA_VERIFY_SCALE: JSON.stringify({ copies: 441, cols: 21, spacing: close ? [28, 28] : [100, 100], keep: ['Camera', 'Panel'] }),
+        ESTELLA_VERIFY_EXPECT: JSON.stringify(close ? dark : [...lit, ...dark]),
+        ESTELLA_VERIFY_COUNTERS: JSON.stringify({ 'render.lights.loop': 16, 'render.lights.tiled': 96 }),
+      },
+    };
+  })),
+  // The same lattice through two cameras side by side, far enough apart to share no lamp and half a spacing out of step: each
+  // half has its own lights sorted for it, and a half that read the other's would be dark where a lamp stands.
+  { id: 'mesh-lamps-split', tier: 'pr', webgpu: true, env: {
+      ESTELLA_VERIFY_SCENE: '/scenes/mesh-lamps-split.esscene',
+      ESTELLA_VERIFY_W: '512', ESTELLA_VERIFY_H: '512', ESTELLA_VERIFY_STEPS: '2',
+      ESTELLA_VERIFY_SCALE: JSON.stringify({ copies: 441, cols: 21, spacing: [100, 100], keep: ['Camera', 'Panel'] }),
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+        { x: 1 / 4, y: 1 / 2, rgb: MANY_LAMPS_LIT.mesh, tol: 25 },
+        { x: 1 / 4, y: 5 / 6, rgb: MANY_LAMPS_LIT.mesh, tol: 25 },
+        { x: 1 / 3, y: 7 / 12, rgb: [0, 0, 0], tol: 6 },
+        { x: 5 / 6, y: 7 / 12, rgb: MANY_LAMPS_LIT.mesh, tol: 25 },
+        { x: 2 / 3, y: 5 / 12, rgb: MANY_LAMPS_LIT.mesh, tol: 25 },
+        { x: 3 / 4, y: 1 / 2, rgb: [0, 0, 0], tol: 6 },
+      ]),
+    } },
   // Geometry with no file under it. Sun 22.5° off the view axis: the cube's two faces
   // read 255·cos22.5 and 255·cos67.5, swapped if the winding is inside out; the sphere
   // reads 155 at -25 against 236 at its middle, which a flat quad could not.
@@ -1654,6 +1712,12 @@ export const SCENES = [
   { id: "device-roundtrip-ripples", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_DEVICE_LOSS: "roundtrip", ESTELLA_VERIFY_LOSS_ROUNDS: "2", ESTELLA_VERIFY_SCENE: "/scenes/ripple-map.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "3", ESTELLA_VERIFY_COUNTERS_MAX: "{\"render.retained.bytes\":65536}" } },
   // A restored WebGL context has no extension enabled: unless the engine enables them again, the float targets of an HDR chain come back incomplete and the frame is black.
   { id: "device-roundtrip-hdr-bloom", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_DEVICE_LOSS: "roundtrip", ESTELLA_VERIFY_LOSS_ROUNDS: "2", ESTELLA_VERIFY_PLAY: "1", ESTELLA_VERIFY_COLORSPACE: "linear", ESTELLA_VERIFY_SCENE: "/scenes/hdr-bloom.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/hdr-bloom.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "10" } },
+  // The lamps a compute pass sorts are kept while nothing moves, so a device that comes back has to have them sorted again.
+  { id: 'device-roundtrip-lamps', tier: 'pr', webgpu: true, env: {
+      ESTELLA_VERIFY_DEVICE_LOSS: 'roundtrip', ESTELLA_VERIFY_LOSS_ROUNDS: '2', ESTELLA_VERIFY_SCENE: '/scenes/mesh-lamps-many.esscene',
+      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '3',
+      ESTELLA_VERIFY_SCALE: JSON.stringify({ copies: 441, cols: 21, spacing: [28, 28], keep: ['Camera', 'Panel'] }),
+    } },
   // Wet ground steps its map from the rain's cover map, which a rebuilt device hands back blank until it is drawn again: a step that
   // read it as a roof everywhere dried the whole ground, and no later frame wetted it again.
   { id: "device-roundtrip-rain-wet", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_DEVICE_LOSS: "roundtrip", ESTELLA_VERIFY_LOSS_ROUNDS: "2", ESTELLA_VERIFY_COLORSPACE: "linear", ESTELLA_VERIFY_SCENE: "/scenes/oracle-rain-wet-ortho.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "6" } },

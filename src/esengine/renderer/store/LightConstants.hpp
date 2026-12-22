@@ -114,6 +114,24 @@ struct GpuLight {
     glm::vec4 falloff{0.0f, 1.0f, 1.0f, -1.0f};
 };
 
+inline bool isDirectional(const GpuLight& light) { return light.posDir.z >= 0.5f && light.posDir.z < 1.5f; }
+
+inline glm::vec3 lightPosition(const GpuLight& light) { return {light.posDir.x, light.posDir.y, light.shadow.z}; }
+
+/**
+ * @brief What a point or a spot can reach in space. A spot is measured by its cone, a fraction of its sphere where it is a street lamp.
+ * @details For 3D surfaces: a flat one turns the cone into its own plane, and only the whole sphere holds that.
+ */
+inline LightSphere lightSphere(const GpuLight& light) {
+    const glm::vec3 position = lightPosition(light);
+    const f32 reach = widenedReach(light.posDir.w);
+    if (light.posDir.z < 1.5f) return {position, reach};
+    const glm::vec3 aim(light.spot.x, light.spot.y, light.shadow.w);
+    const f32 length = glm::length(aim);
+    // A cosine a hair under the cone's: its edge is where the light is nothing, and that is worked out per fragment.
+    return length > 1e-6f ? coneSphere(position, aim / length, reach, light.spot.w - 0.002f) : LightSphere{position, reach};
+}
+
 /**
  * @brief CPU mirror of the GLSL LightConstants block (std140).
  * @details ambient: rgb = summed ambient color, a = active light count (informational).
@@ -158,18 +176,20 @@ struct LightConstants {
     /// moment's light, so a scene that passes through a day or a weather scales and tints it here (1 = as baked).
     glm::vec4 bakedTint{1.0f};
     /// The lights past the loop's sixteen (point and spot, no shadow map), read through the tile masks below; see TiledLights.hpp.
+    /// Empty where a compute kernel sorts them (LightGrid.hpp): they are in a buffer of their own then.
     GpuLight tiledLights[MAX_TILED_LIGHTS];
     /// Per screen tile, which of those lights can reach it: bit i of word i / 32. The fourth word is the loop's sixteen
-    /// (LightStore::markLoopLights): bits 0-15 for a flat lit surface, measured in the plane; bits 16-31 for a 3D one, measured
+    /// (LightStore::markLights): bits 0-15 for a flat lit surface, measured in the plane; bits 16-31 for a 3D one, measured
     /// in space through tileView.
     glm::uvec4 tileMask[TILE_COLUMNS * TILE_ROWS]{};
-    /// x = how many tiled lights there are (0 = the loop does not run), y = tile columns, z = tile rows.
-    /// w = flags for which halves of the fourth word can exclude a light: 1 for 2D, 2 for 3D.
+    /// The same words per slice of the view's depth (LightSlicing): a light can reach a point where both the tile and the slice have its bit.
+    glm::uvec4 tileSlice[TILE_SLICES]{};
+    /// x = how many lights there are past the loop's (0 = none are looked for), y and z = LightSlicing's scale and bias.
+    /// w = flags: 1 the fourth word can exclude a light from a flat surface, 2 from a 3D one, 4 depth is the picture's (a parallel view).
     glm::vec4 tileInfo{0.0f};
     /// rgb ground minus sky ambient (hemisphere light), w GI reach past the view. Last so blocks may omit it.
     glm::vec4 ambientGround{0.0f};
-    /// The view tile masks were marked through; lit 3D finds its tile here, so other cameras skip only unreachable
-    /// lights.
+    /// The view the masks were marked through, which a surface finds its tile and slice in.
     glm::mat4 tileView{1.0f};
     // Render-relative optical window and depth decoder. A zero span disables it.
     glm::vec4 waterRect{};
@@ -230,7 +250,8 @@ static_assert(sizeof(LightConstants) == 16 + 96 * MAX_LIGHTS + 16
                                         + 64 * MAX_SHADOW_TILES + 16 * MAX_SHADOW_TILES
                                         + 16 + 16 * 9 + 16 + 16
                                         + 16 + 32 * MAX_REFLECTION_PROBES + 16
-                                        + 96 * MAX_TILED_LIGHTS + 16 * TILE_COLUMNS * TILE_ROWS + 16 + 16 + 64 + 48
+                                        + 96 * MAX_TILED_LIGHTS + 16 * TILE_COLUMNS * TILE_ROWS + 16 * TILE_SLICES
+                                        + 16 + 16 + 64 + 48
                                         + 16 * MAX_SHADOW_TILES + 16 + 16,
               "LightConstants must match the std140 GLSL block layout");
 

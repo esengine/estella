@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TiledLights.hpp
- * @brief   Per-screen-tile light bitmasks in NDC (y up) for lights beyond the sixteen looped.
+ * @brief   Per-screen-tile light bitmasks in NDC (y up), and the slices of depth they are read with.
  */
 #pragma once
 
 #include "../../core/Types.hpp"
+#include "./LightSpace.hpp"
 
 #include <glm/glm.hpp>
 
@@ -20,8 +21,27 @@ namespace esengine {
 inline constexpr u32 TILE_COLUMNS = 16;
 inline constexpr u32 TILE_ROWS = 12;
 
-/// Lights a frame can carry through tiles, past the sixteen the loop reads directly. Three words of mask: the fourth is spare.
+/// Slices of depth the block keeps a mask for beside the tiles': a light is worked out where its bit is in both. What the 16 KB
+/// leaves is seven.
+inline constexpr u32 TILE_SLICES = 7;
+
+/// Lights a frame can carry through the block's tiles, past the sixteen the loop reads directly: three words of mask.
 inline constexpr u32 MAX_TILED_LIGHTS = 96;
+
+/// Lights past the sixteen a frame can carry where a compute kernel sorts them (LightGrid.hpp): the bits of the one word that says
+/// which words of a cell hold any.
+inline constexpr u32 MAX_GRID_LIGHTS = 1024;
+
+/// Slices of depth of the grid the kernel fills.
+inline constexpr u32 LIGHT_GRID_SLICES = 24;
+
+/// Cells of the grid's own layer for flat surfaces, which stand in one plane and have no depth to slice.
+inline constexpr u32 LIGHT_PLANE_COLUMNS = 48;
+inline constexpr u32 LIGHT_PLANE_ROWS = 27;
+
+/// Where a lit fragment stage reads the grid's lights and cells, in the group of the engine's blocks (ShaderHeadersWGSL.cpp).
+inline constexpr u32 GRID_LIGHTS_BINDING = 10;
+inline constexpr u32 GRID_CELLS_BINDING = 11;
 
 /// @brief Set `index` in the tiles the sphere can reach, conservatively: straddling the eye marks all.
 inline void markLightTiles(const glm::mat4& viewProjection, const glm::vec3& center, f32 radius, u32 index,

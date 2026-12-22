@@ -40,7 +40,7 @@ description: 各档位画质设置参考——分辨率与抗锯齿、视距与�
 |---|---|---|---|
 | 3D lighting | `lighting` | Direct / Direct / Full | 受光网格使用 Full 或 Direct 光照。 |
 | Per-pixel lights | `loopLights` | 8 / 12 / 16 | 每个受光像素计算的光源数，最多为光源块的 16 个。 |
-| Tiled lights | `tiledLights` | 32 / 64 / 96 | 逐像素光源之外、按屏幕图块着色的点光与聚光数。仅限 Full 光照。 |
+| Tiled lights | `tiledLights` | 32 / 64 / 1024 | 逐像素光源之外、只在照得到的地方着色的点光与聚光数；没有 WebGPU 时最多 96。仅限 Full 光照。 |
 
 - **Direct** 以 `#pragma lighting direct` 的方式编译所有受光网格：使用相同的光照模型、光源块中的十六盏光源与硬阴影，不含其后的光源、软阴影与头发阴影（[3D 光照级别](/docs/zh-cn/graphics/lighting/color-and-quality/#3d-光照级别)）。精灵在两种取值下都保持其 2D 光照。
 - **Per-pixel lights** 优先保留太阳与投射阴影的光源，其次是最亮的光源。

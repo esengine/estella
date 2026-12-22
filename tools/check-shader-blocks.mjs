@@ -80,7 +80,10 @@ function headerText(symbol) {
     return out.join('');
 }
 
-const glslText = HEADERS.map((h) => headerText(GLSL_NAMES[h] ?? h)).join('\n');
+/** What WebGL2 compiles: the branch a header keeps for the WGSL derived from it says the same names over again. */
+const withoutVulkan = (glsl) => glsl.replace(/#ifdef VULKAN\n[\s\S]*?#else\n([\s\S]*?)#endif\n?/g, '$1');
+
+const glslText = withoutVulkan(HEADERS.map((h) => headerText(GLSL_NAMES[h] ?? h)).join('\n'));
 const wgslText = [...HEADERS.map((h) => headerText(`${h}WGSL`)), sceneDepthShaderSource()].join('\n');
 const text = `${glslText}\n${wgslText}`;
 /**
@@ -113,6 +116,8 @@ const SIGNATURE_GAPS = {
 
 /** Helpers only GLSL has, and why the WGSL twin does without. */
 const GLSL_ONLY = {
+    bitPlace: 'ES 3.00 has no findLSB; WGSL has firstTrailingBit',
+    probeRun: 'the WGSL twin reads the run in place',
     tentWeight: 'ANGLE compiles a computed vector index into an emulated lookup on D3D; WGSL indexes the vector directly',
 };
 
@@ -243,8 +248,8 @@ function helpers(pattern) {
     return out;
 }
 
-const glslFns = helpers(/^\s*(?:highp\s+)?(?:void|bool|vec[234]|float|mat[234]|SurfaceExt)\s+(\w+)\s*\(([^)]*)\)\s*\{/gm);
-const wgslFns = helpers(/\bfn\s+(\w+)\s*\(([^)]*)\)\s*->/g);
+const glslFns = helpers(/^\s*(?:highp\s+)?(?:void|bool|u?int|u?vec[234]|float|mat[234]|SurfaceExt|Light)\s+(\w+)\s*\(([^)]*)\)\s*\{/gm);
+const wgslFns = helpers(/\bfn\s+(\w+)\s*\(([^)]*)\)\s*(?:->|\{)/g);
 
 const shape = (counts) => counts.length === 1 ? `${counts[0]} argument(s)`
     : `${counts.length} definitions taking ${counts.join('/')} argument(s)`;

@@ -14,6 +14,8 @@
  *   node tools/render-submit-cost.mjs --scene placements --count 60000 --orbit   # placed instances under a turning camera
  *   node tools/render-submit-cost.mjs --scene placements --shadows --orbit   # the same, casting a sun's shadows on the ground
  *   node tools/render-submit-cost.mjs --scene base --count 20000 --orbit --backend webgpu   # a built base, seen from a room in its middle
+ *   node tools/render-submit-cost.mjs --scene lamps --count 400 --orbit --gpu --backend webgpu   # a street at night, --count lamps
+ *   node tools/render-submit-cost.mjs --scene lamps2d --count 400 --gpu   # a lit map from above, --count lamps
  *   node tools/render-submit-cost.mjs --only unique --count 8192        # one spread, more entities
  *   node tools/render-submit-cost.mjs --backend webgpu ...              # through WebGPU instead of WebGL2
  *   node tools/render-submit-cost.mjs --profile --top 40                # also sample the CPU, by function
@@ -27,8 +29,10 @@
  * sixteenth sprite) and `gi` (lit, with 2D global illumination). The placements scene is `--count` instances of four meshes, each
  * with a cheaper far mesh, in 40-unit cells around the camera. The base scene is `--count` entities, each its own piece as a player
  * places them: rooms of floors, ceilings, walls with a doorway, and what stands in them, in eight materials under a sun that casts
- * shadows, so nearly all of it is in the frustum's way and behind a wall. --orbit turns the camera half a degree a frame, because a selection
- * under a still camera is kept from the frame before and costs nothing. A function-level profile names wasm functions only from a names build
+ * shadows, so nearly all of it is in the frustum's way and behind a wall. The lamps scenes hold what is lit still and make --count the
+ * point lights, each reaching a few metres of a 240 m square (in 2D, 90 units of a map twice the view
+ * across). --orbit turns the camera half a degree a frame, or slides the one of a 2D scene, because a selection under a still camera is
+ * kept from the frame before and costs nothing. A function-level profile names wasm functions only from a names build
  * (see the wasm-size notes: ESTELLA_WASM_NAMES=1 with --profiling-funcs).
  */
 import { settleRender } from './lib/renderSettle.mjs';
@@ -80,13 +84,15 @@ const GPU = ARGS.gpu || ARGS['gpu-detail'];
 /** --gpu-detail: the scene pass split by shader as well (pass/scene/<shader>), which costs a query per shader change. */
 const GPU_DETAIL = ARGS['gpu-detail'];
 const ONLY = ARGS.only ? new Set(ARGS.only.split(',')) : null;
-/** A png of the last measured frame, to compare two builds' pictures. */
+/** A png of the scene once measured, from where --orbit starts, to compare two builds' pictures. */
 const SHOT = ARGS.shot;
 const OUT = ARGS.out ?? path.join(ROOT, 'output', 'perf', `render-submit-${SCENE}.json`);
 const MESHES = ['cube', 'sphere', 'capsule', 'cylinder', 'cone', 'plane'];
 const SPREADS = SCENE === 'synthetic' ? ['shared', 'mats64', 'unique'] : SCENE === 'sprites2d' ? ['plain', 'lit', 'gi'] : ['scene'];
-/** Where the camera that --orbit turns stands. */
-const EYE = SCENE === 'base' ? [3, 1.7, 3] : [0, 14, 0];
+/** A scene seen from above has nothing to turn round to: --orbit slides its camera instead, two units a frame. */
+const FLAT = SCENE === 'sprites2d' || SCENE === 'lamps2d';
+/** Where the camera that --orbit moves stands. */
+const EYE = SCENE === 'sprites2d' ? [4096, 4096, 10] : SCENE === 'lamps2d' ? [2048, 2048, 10] : SCENE === 'base' ? [3, 1.7, 3] : SCENE === 'lamps' ? [0, 5, 0] : [0, 14, 0];
 
 /** What the exporter cooks an asset by: a uuid and its type, beside it. */
 const meta = (file, type) => writeFile(`${file}.meta`, JSON.stringify({ uuid: randomUUID(), version: '2.0', type, importer: {} }));
@@ -202,8 +208,9 @@ async function writeSprites2D(dir, spread) {
     { id: 0, name: 'Camera', parent: null, children: [], visible: true, components: [
       { type: 'Transform', data: { position: { x: 4096, y: 4096, z: 10 } } },
       { type: 'Camera', data: { projectionType: 1, orthoSize: H / 2, isActive: true } }] },
+    // A tilemap's rows go down from where it stands.
     { id: 1, name: 'Ground', parent: null, children: [], visible: true, components: [
-      { type: 'Transform', data: {} },
+      { type: 'Transform', data: { position: { x: 0, y: 8192, z: 0 } } },
       { type: 'TilemapLayer', data: { cellSize: { x: 16, y: 16 }, tileset, tilesetColumns: 2, visible: true, lit,
         chunks: tilemapBlob(512, (x, y) => 1 + ((x * 7 + y * 13) % 4)) } }] },
     { id: 2, name: 'Ambient', parent: null, children: [], visible: true, components: [
@@ -336,6 +343,59 @@ async function writeBase(dir) {
   await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
 }
 
+/**
+ * The lamps projects: 1200 lit pieces on a ground (3D), or a lit tilemap under lit sprites (2D), under `--count` point lights that
+ * reach a small part of the picture each, as street lamps, torches and muzzle flashes do. None casts a shadow.
+ */
+async function writeLamps(dir, flat) {
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  for (const sub of ['assets/scenes', 'assets/textures']) await mkdir(path.join(dir, sub), { recursive: true });
+  await writeFile(path.join(dir, 'project.esproject'), JSON.stringify({ name: 'RenderSubmitCostLamps', version: '1.0', defaultScene: 'assets/scenes/main.esscene',
+    features: { rendering: { backend: 'webgpu', quality: { mode: 'high' } } } }));
+  const entity = (id, name, components) => ({ id, name, parent: null, children: [], visible: true, components });
+  // A golden-ratio scatter: the same field every run, and nested, so more lamps are the fewer ones and others.
+  const scatter = (i, salt) => [((i + salt) * 0.754877666) % 1, ((i + salt) * 0.569840291) % 1];
+  const entities = [];
+  const lamp = (i, at, radius) => entities.push(entity(entities.length, `Lamp${i}`, [{ type: 'Transform', data: { position: { x: at[0], y: at[1], z: at[2] } } },
+    { type: 'Light', data: { type: 0, intensity: 1.5 + 0.0001 * (i % 97), radius, enabled: true,
+      color: { r: 0.6 + 0.4 * ((i * 0.31) % 1), g: 0.6 + 0.4 * ((i * 0.57) % 1), b: 0.6 + 0.4 * ((i * 0.83) % 1), a: 1 } } }]));
+  if (flat) {
+    const tiles = path.join(dir, 'assets/textures/tiles.png');
+    await writeFile(tiles, png(32, 32, (x, y) => { const tile = (x >> 4) + 2 * (y >> 4); return [130 + 30 * tile, 150 + 20 * tile, 140, 255]; }));
+    await meta(tiles, 'texture');
+    entities.push(
+      entity(0, 'Camera', [{ type: 'Transform', data: { position: { x: 2048, y: 2048, z: 10 } } }, { type: 'Camera', data: { projectionType: 1, orthoSize: H / 2, isActive: true } }]),
+      // A tilemap's rows go down from where it stands.
+      entity(1, 'Ground', [{ type: 'Transform', data: { position: { x: 0, y: 4096, z: 0 } } }, { type: 'TilemapLayer', data: { cellSize: { x: 16, y: 16 }, tileset: 'assets/textures/tiles.png', tilesetColumns: 2,
+        visible: true, lit: true, chunks: tilemapBlob(256, (x, y) => 1 + ((x * 7 + y * 13) % 4)) } }]),
+      entity(2, 'Ambient', [{ type: 'Transform', data: {} }, { type: 'Light', data: { type: 2, intensity: 0.15, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]));
+    for (let i = 0; i < 1200; i++) {
+      const [u, v] = scatter(i, 5000);
+      entities.push(entity(entities.length, `S${i}`, [{ type: 'Transform', data: { position: { x: 2048 + (u - 0.5) * W * 2, y: 2048 + (v - 0.5) * H * 2, z: 0 } } },
+        { type: 'Sprite', data: { texture: 'assets/textures/tiles.png', size: { x: 40, y: 40 }, color: { r: 1, g: 0.8, b: 0.7, a: 1 }, order: 1, lit: true } }]));
+    }
+    for (let i = 0; i < COUNT; i++) { const [u, v] = scatter(i, 0); lamp(i, [2048 + (u - 0.5) * W * 2, 2048 + (v - 0.5) * H * 2, 0], 90); }
+  } else {
+    const SIZE = 240;
+    // The built-in meshes are 100 units across.
+    const piece = (mesh, at, size, tint) => entities.push(entity(entities.length, `P${entities.length}`, [
+      { type: 'Transform', data: { position: { x: at[0], y: at[1], z: at[2] }, scale: { x: size[0] / 100, y: size[1] / 100, z: size[2] / 100 } } },
+      { type: 'MeshRenderer', data: { mesh: `builtin:${mesh}`, material: '', lit: true, opaque: true, castShadows: false, color: { r: tint, g: tint, b: tint, a: 1 } } }]));
+    entities.push(
+      entity(0, 'Camera', [{ type: 'Transform', data: { position: { x: EYE[0], y: EYE[1], z: EYE[2] } } },
+        { type: 'Camera', data: { projectionType: 0, fov: 60, nearPlane: 0.2, farPlane: 1000, isActive: true } }]),
+      entity(1, 'Sky', [{ type: 'Transform', data: {} }, { type: 'Light', data: { type: 2, intensity: 0.08, enabled: true, color: { r: 0.6, g: 0.7, b: 1, a: 1 } } }]));
+    piece('cube', [0, -0.5, 0], [SIZE, 1, SIZE], 0.6);
+    for (let i = 0; i < 1200; i++) {
+      const [u, v] = scatter(i, 5000), size = 1 + 2.5 * ((i * 0.37) % 1), x = (u - 0.5) * SIZE, z = (v - 0.5) * SIZE;
+      if (Math.hypot(x, z) > 6) piece(MESHES[i % 5], [x, size / 2, z], [size, size, size], 0.5 + 0.4 * ((i * 0.71) % 1));
+    }
+    for (let i = 0; i < COUNT; i++) { const [u, v] = scatter(i, 0); lamp(i, [(u - 0.5) * SIZE, 2.5, (v - 0.5) * SIZE], 7); }
+  }
+  await writeFile(path.join(dir, 'assets/scenes/main.esscene'), JSON.stringify({ version: '1.0', name: 'Main', entities }));
+  await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
+}
+
 function exportProject(project, out) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'pipeline/bin/estella.mjs'), 'export', project, '--out', out, '--platform', 'web'], { stdio: 'inherit' });
   if (r.status !== 0) throw new Error(`export of ${project} failed`);
@@ -348,6 +408,14 @@ async function measure(browser, dir) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   await slowCpu(page, SLOW);
+  await page.addInitScript(({ eye, flat }) => {
+    window.__orbit = (c, frame) => {
+      const half = (frame * Math.PI) / 720;
+      const seen = flat ? c.setPose('Camera', [eye[0] + 2 * (frame % 240), eye[1], eye[2]], [0, 0, 0, 1])
+        : c.setPose('Camera', eye, [0, Math.sin(half), 0, Math.cos(half)]);
+      if (!seen) throw new Error('--orbit needs an entity named Camera');
+    };
+  }, { eye: EYE, flat: FLAT });
   if (WEBGPU) {
     // The device the engine draws with, kept so a sample can wait for the work it submitted.
     await page.addInitScript(() => {
@@ -407,7 +475,7 @@ async function measure(browser, dir) {
       await cdp.send('Profiler.enable');
       await cdp.send('Profiler.setSamplingInterval', { interval: 100 });
     }
-    const result = await page.evaluate(async ({ frames, samples, profile, wall, orbit, eye }) => {
+    const result = await page.evaluate(async ({ frames, samples, profile, wall, orbit }) => {
       const c = window.__estellaCooked;
       const sync = () => (window.__gpuDevice ? window.__gpuDevice.queue.onSubmittedWorkDone() : c.capture().rgba[0]);
       let turn = 0;
@@ -422,8 +490,7 @@ async function measure(browser, dir) {
         if (!orbit) return c.step(n, 1 / 60);
         turned = {};
         for (let i = 0; i < n; i++) {
-          const half = (turn++ * Math.PI) / 720;
-          if (!c.setPose('Camera', eye, [0, Math.sin(half), 0, Math.cos(half)])) throw new Error('--orbit needs an entity named Camera');
+          window.__orbit(c, turn++);
           await c.step(1, 1 / 60);
           if (!wall) for (const [k, v] of Object.entries(c.costs().native)) turned[k] = (turned[k] ?? 0) + v / n;
           // A page hands the browser its turn between two frames, and that is when what the GPU wrote for the CPU arrives.
@@ -458,7 +525,7 @@ async function measure(browser, dir) {
       }
       const costs = wall ? { systems: [] } : c.costs();
       return { ms, scopes, counters: wall ? {} : c.render(), systems: costs.systems, gl };
-    }, { frames: FRAMES, samples: SAMPLES, profile: PROFILE, wall: WALL, orbit: ORBIT, eye: EYE });
+    }, { frames: FRAMES, samples: SAMPLES, profile: PROFILE, wall: WALL, orbit: ORBIT });
     // --avg N: each system's and scope's time as the mean over N frames stepped one at a time. A page's clock ticks in
     // tenths of a millisecond, so one frame's reading of a system that takes microseconds is 0 or 0.1; the mean is not.
     if (Number(ARGS.avg) > 0 && !WALL) {
@@ -479,7 +546,7 @@ async function measure(browser, dir) {
     }
     let gpu = null;
     if (GPU) {
-      const frames = await page.evaluate(async ({ detail, orbit, eye }) => {
+      const frames = await page.evaluate(async ({ detail, orbit }) => {
         const c = window.__estellaCooked;
         if (!c.gpu) throw new Error('this package cannot read GPU times (no gpu()): re-export it');
         // Turning, a frame the page drew by itself between two steps would stand still, and be the one read.
@@ -488,7 +555,7 @@ async function measure(browser, dir) {
         const out = [];
         let read = -1;
         for (let i = 0; i < 1500 && out.length < 30; i++) {
-          if (orbit) c.setPose('Camera', eye, [0, Math.sin((i * Math.PI) / 720), 0, Math.cos((i * Math.PI) / 720)]);
+          if (orbit) window.__orbit(c, i);
           await c.step(1, 1 / 60);
           await new Promise((r) => setTimeout(r, 30));
           const times = c.gpu(detail);
@@ -499,13 +566,16 @@ async function measure(browser, dir) {
         }
         c.setPaused?.(false);
         return out;
-      }, { detail: GPU_DETAIL, orbit: ORBIT, eye: EYE });
+      }, { detail: GPU_DETAIL, orbit: ORBIT });
       const meanScopes = (samples) => {
         const names = [...new Set(samples.flatMap((f) => Object.keys(f)))];
         return Object.fromEntries(names.map((k) => [k,
           samples.reduce((sum, frame) => sum + (frame[k] ?? 0), 0) / samples.length]));
       };
-      gpu = { frames: frames.length, mean: meanScopes(frames), passMean: meanScopes(frames.map(gpuPassTotals)) };
+      // The median too: another program on the GPU stretches the frames it takes a turn in, and a mean cannot tell those from a slow pass.
+      const passes = frames.map(gpuPassTotals);
+      const passMedian = Object.fromEntries([...new Set(passes.flatMap((f) => Object.keys(f)))].map((k) => [k, median(passes.map((f) => f[k] ?? 0))]));
+      gpu = { frames: frames.length, mean: meanScopes(frames), passMean: meanScopes(passes), passMedian };
     }
     let profile = null;
     if (cdp) {
@@ -514,7 +584,19 @@ async function measure(browser, dir) {
       profile = (await cdp.send('Profiler.stop')).profile;
       await nameByText(page, profile);
     }
-    if (SHOT) { await mkdir(path.dirname(path.resolve(SHOT)), { recursive: true }); await page.locator('canvas').first().screenshot({ path: path.resolve(SHOT) }); }
+    if (SHOT) {
+      // Where a moving camera had got to depends on how many frames the device answered for: the picture is of one place.
+      if (ORBIT) {
+        await page.evaluate(async () => {
+          const c = window.__estellaCooked;
+          c.setPaused(true, { manualFrames: true });
+          window.__orbit(c, 0);
+          await c.step(4, 1 / 60);
+        });
+      }
+      await mkdir(path.dirname(path.resolve(SHOT)), { recursive: true });
+      await page.locator('canvas').first().screenshot({ path: path.resolve(SHOT) });
+    }
     const keys = new Set(result.scopes.flatMap((s) => Object.keys(s ?? {})));
     const native = {};
     for (const k of keys) native[k] = median(result.scopes.map((s) => s?.[k] ?? 0));
@@ -594,7 +676,8 @@ try {
     if (ONLY && !ONLY.has(spread)) continue;
     const dir = path.resolve(ARGS.dir ?? path.join(ROOT, 'output', 'perf', `submit-${SCENE}-${spread}`));
     if (!NO_EXPORT) {
-      const write = { synthetic: writeSynthetic, sprites2d: writeSprites2D, placements: writePlacements, base: writeBase }[SCENE];
+      const write = { synthetic: writeSynthetic, sprites2d: writeSprites2D, placements: writePlacements, base: writeBase,
+        lamps: (d) => writeLamps(d, false), lamps2d: (d) => writeLamps(d, true) }[SCENE];
       if (write) {
         const project = path.join(ROOT, 'output', 'perf', `submit-project-${SCENE}-${spread}`);
         await write(project, spread);

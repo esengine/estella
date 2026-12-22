@@ -81,7 +81,7 @@ the cheapest shadows are [blob shadows](/docs/graphics/lighting/shadows/#blob-sh
 |---|---|---|---|
 | 3D lighting | `lighting` | direct / direct / full | See above. |
 | Per-pixel lights | `loopLights` | 8 / 12 / 16 | Lights every lit pixel evaluates ([Light limits](/docs/graphics/lighting/lights/#light-limits-per-frame)). |
-| Tiled lights | `tiledLights` | 32 / 64 / 96 | Point and Spot lights beyond the per-pixel set; Full lighting only. |
+| Tiled lights | `tiledLights` | 32 / 64 / 1024 | Point and Spot lights beyond the per-pixel set, up to 96 without WebGPU; Full lighting only. |
 | Shadow maps | `shadowTiles` | 8 / 12 / 16 | Mesh shadow maps per frame ([Mesh shadows](/docs/graphics/lighting/shadows/#mesh-shadows)). |
 | 2D soft-shadow samples | `shadowSoftSamples` | 8 / 12 / 16 | Silhouettes summed for a soft 2D shadow. |
 | Per-pixel light probes | `probesPerPixel` | off / on / on | Probe volume reads per pixel or per object ([Baked Lighting](/docs/graphics/lighting/baked/#per-pixel-and-per-object-reads)). |

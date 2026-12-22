@@ -99,6 +99,7 @@ void RenderFrame::declareProbeCapture(ecs::Registry& registry) {
     face.keep = true;
     if (shadow_resource_ != rg::kNoResource) face.dependencies.push_back(shadow_resource_);
     collectProbeFace(registry);
+    declareLightGrid(LightView::Probe, c.viewProjection);
     face.execute = [this](const rg::PassContext&) { executeProbeFace(); };
     const rg::ResourceId faceResource = face.write;
     graph_.addPass(std::move(face));
@@ -157,9 +158,10 @@ void RenderFrame::executeProbeFace() {
     probe_list_.finalize(probe_pool_);
     probe_pool_.upload();
     context_.useFrameConstants(c.frameUbo, toClipDepthRange(c.viewProjection, device_.clipDepthRange()));
-    // The lights as the frame packed them; a light past the sixteen direct slots keeps the main view's tiles.
+    lightThrough(LightView::Probe, c.viewProjection);
     context_.lights().uploadAndBind();
     submitColorList(probe_list_, probe_pool_, nullptr, DrawList::Phase::All, "render.probe.draws");
+    lightThrough(LightView::Main, view_projection_);
     ES_PROFILE_COUNTER("render.probe.draws", probe_list_.mergedDrawCallCount());
     device_.invalidatePipelineCache();
 }

@@ -85,7 +85,7 @@ int main() {
         GpuLight lamp = point;
         lamp.posDir = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
         lamp.shadow.z = -10.0f;
-        for (u32 i = 0; i < 40; ++i) lights.addTiledLight(lamp, vp, i == 1 || i == 33);
+        for (u32 i = 0; i < 40; ++i) lights.addTiledLight(lamp, i == 1 || i == 33);
         CHECK(lights.data().bakedLights.y == 0b10u && lights.data().bakedLights.z == 0b10u && lights.data().bakedLights.w == 0u,
               "a baked tiled light sets its bit in the word for its index");
         lights.clear();
@@ -230,17 +230,18 @@ int main() {
         light.shadow.z = -50.0f;
         light.color = glm::vec4(1.0f, 0.0f, 0.0f, 2.0f);
         for (u32 i = 0; i < MAX_TILED_LIGHTS; ++i) {
-            if (!store.addTiledLight(light, vp)) { CHECK(false, "a tiled light was refused under the cap"); break; }
+            if (!store.addTiledLight(light)) { CHECK(false, "a tiled light was refused under the cap"); break; }
         }
         CHECK(store.tiledCount() == MAX_TILED_LIGHTS && store.data().tileInfo.x == static_cast<f32>(MAX_TILED_LIGHTS),
               "the store holds a full set of tiled lights and says how many");
-        CHECK(!store.addTiledLight(light, vp), "and refuses the next");
-        CHECK(store.data().tileInfo.y == static_cast<f32>(TILE_COLUMNS) && store.data().tileInfo.z == static_cast<f32>(TILE_ROWS),
-              "it says the tile grid's size");
+        CHECK(!store.addTiledLight(light), "and refuses the next");
         store.setTiledView(vp);
         const auto& centre = store.data().tileMask[(TILE_ROWS / 2) * TILE_COLUMNS + TILE_COLUMNS / 2];
         CHECK(centre.x == 0xffffffffu && centre.y == 0xffffffffu && centre.z == 0xffffffffu && centre.w == 0,
-              "reprojection retains all ninety-six light indices across the three mask words");
+              "marking retains all ninety-six light indices across the three mask words");
+        const u32 slice = store.slicingOf(vp).slice(50.0f, TILE_SLICES);
+        CHECK((store.data().tileSlice[slice].x & store.data().tileSlice[slice].y & store.data().tileSlice[slice].z) == 0xffffffffu,
+              "and so does the slice of depth they stand in");
         CHECK(store.data().tileInfo.x == static_cast<f32>(MAX_TILED_LIGHTS), "another view keeps the full light count");
         store.clear();
         store.setTiledView(vp);
@@ -262,7 +263,8 @@ int main() {
         GpuLight spot = point;
         spot.posDir = {5.0f, 5.0f, 2.0f, 0.25f};
         spot.spot = {0.0f, 0.0f, 0.9f, 0.5f};
-        CHECK(store.addTiledLight(point, source) && store.addTiledLight(spot, source), "point and spot share the view grid");
+        CHECK(store.addTiledLight(point) && store.addTiledLight(spot), "point and spot share the view grid");
+        store.markLights(source);
         const LightConstants original = store.data();
         CHECK((original.tileMask[2 * TILE_COLUMNS + 3].x & 1u) != 0, "the point starts in the lower-left source tiles");
         CHECK((original.tileMask[8 * TILE_COLUMNS + 11].x & 2u) != 0, "the spot starts in the upper-right source tiles");
@@ -292,9 +294,9 @@ int main() {
         store.addLight(lamp);
         store.addLight(sun);
         CHECK(store.data().tileInfo.w == 0.0f, "until the loop's lights are marked the block says the word is not there");
-        store.markLoopLights(source);
+        store.markLights(source);
         const LightConstants marked = store.data();
-        CHECK(marked.tileInfo.w == 3.0f && marked.tileInfo.y == static_cast<f32>(TILE_COLUMNS) && marked.tileInfo.z == static_cast<f32>(TILE_ROWS),
+        CHECK(marked.tileInfo.w == 7.0f,
               "both halves of the loop mask can exclude a light, with no tiled light in the frame");
         CHECK((marked.tileMask[2 * TILE_COLUMNS + 3].w & 1u) != 0, "the lamp is marked in the lower-left tiles it stands in");
         CHECK((marked.tileMask[8 * TILE_COLUMNS + 11].w & 1u) == 0, "and not across the picture");
@@ -318,14 +320,14 @@ int main() {
         CHECK(std::memcmp(marked.tileMask, store.data().tileMask, sizeof(marked.tileMask)) == 0, "and the source view brings them back");
 
         // A view that lets depth into the picture's x and y cannot say which tile a flat surface's pixel is lit in.
-        store.markLoopLights(glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 100.0f)
+        store.markLights(glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 100.0f)
                              * glm::lookAt(glm::vec3(0.0f, 0.0f, 20.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
         bool all = true;
         for (const auto& mask : store.data().tileMask) all &= (mask.w & 3u) == 3u;
         CHECK(all && store.loopTileBits() == 2 * kTiles, "through a perspective camera every light is marked everywhere: nothing is skipped");
         CHECK(store.data().tileInfo.w == 2.0f, "only the 3D mask is useful through a perspective view");
         store.setTiledView(reflected);
-        CHECK(store.data().tileInfo.w == 3.0f, "the reflected flat view makes the 2D mask useful again");
+        CHECK(store.data().tileInfo.w == 7.0f, "the reflected flat view makes the 2D mask useful again");
 
         // The upper half is the same question for a 3D surface, which measures a light in space: a perspective view is as good as
         // any, and the view it was marked through goes with the masks.
@@ -346,7 +348,7 @@ int main() {
             room.addLight(sun);
             room.addLight(behind);
             room.addLight(dark);
-            room.markLoopLights(eye);
+            room.markLights(eye);
             const LightConstants& d = room.data();
             CHECK(d.tileView == eye, "the masks carry the view they were marked through");
             u32 nearTiles = 0;
@@ -375,12 +377,144 @@ int main() {
         store.clear();
         CHECK(store.data().tileInfo.w == 0.0f && store.loopTileBits() == 0, "a new frame starts unmarked");
         store.addLight(sun);
-        store.markLoopLights(source);
-        CHECK(store.data().tileInfo.w == 0.0f && store.loopTileBits3D() == kTiles,
+        store.markLights(source);
+        CHECK(store.data().tileInfo.w == 4.0f && store.loopTileBits3D() == kTiles,
               "a sun reaches every tile and needs no mask lookup");
         store.setTiledView(reflected);
-        CHECK(store.data().tileInfo.w == 0.0f && store.data().tileView == reflected,
+        CHECK(store.data().tileInfo.w == 4.0f && store.data().tileView == reflected,
               "the view can still be changed when neither half excludes a light");
+    }
+
+    // --- Where a light is in depth: what tiles alone cannot tell apart, a street seen along its length.
+    {
+        const glm::mat4 eye = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 1000.0f);
+        LightStore street;
+        const auto lamp = [](f32 depth) {
+            GpuLight light;
+            light.posDir = glm::vec4(0.0f, 0.0f, 0.0f, 4.0f);
+            light.shadow.z = -depth;
+            light.color = glm::vec4(1.0f);
+            return light;
+        };
+        const f32 depths[] = {8.0f, 40.0f, 200.0f, 800.0f};
+        for (const f32 depth : depths) street.addTiledLight(lamp(depth));
+        street.addLight(lamp(40.0f));
+        street.markLights(eye);
+        const LightConstants& d = street.data();
+        const LightSlicing slicing = street.slicingOf(eye);
+        CHECK(d.tileInfo.y == slicing.scale && d.tileInfo.z == slicing.bias && !slicing.linear, "the block carries the slicing it was marked with");
+        // The shader's own sum, from the block's numbers alone.
+        const auto sliceAt = [&](f32 depth) {
+            const f32 at = std::log2(std::max(depth, 1e-6f)) * d.tileInfo.y + d.tileInfo.z;
+            return static_cast<u32>(std::clamp(std::floor(1.0f + static_cast<f32>(TILE_SLICES - 1) * at), 0.0f, static_cast<f32>(TILE_SLICES - 1)));
+        };
+        const auto lampsAt = [&](f32 depth) {
+            const u32 tile = (TILE_ROWS / 2) * TILE_COLUMNS + TILE_COLUMNS / 2;
+            return d.tileMask[tile] & d.tileSlice[sliceAt(depth)];
+        };
+        CHECK((d.tileMask[(TILE_ROWS / 2) * TILE_COLUMNS + TILE_COLUMNS / 2].x & 0xFu) == 0xFu, "every lamp down the street is in the middle tile");
+        CHECK((lampsAt(8.0f).x & 0xCu) == 0u && (lampsAt(8.0f).x & 1u) != 0u, "a wall by the first lamp works out neither of the far two");
+        CHECK((lampsAt(800.0f).x & 0x3u) == 0u && (lampsAt(800.0f).x & 8u) != 0u, "and the far end neither of the near two");
+        CHECK((lampsAt(40.0f).w >> 16) == 1u && (lampsAt(800.0f).w >> 16) == 0u, "the loop's lights are told apart the same way");
+        bool held = true;
+        for (u32 i = 0; i < 4; ++i) {
+            for (f32 at = -4.0f; at <= 4.0f; at += 0.25f) held &= (lampsAt(depths[i] + at).x & (1u << i)) != 0u;
+        }
+        CHECK(held, "no depth a lamp reaches is without it");
+        CHECK(street.cellBits() < street.data().tileInfo.x * kTiles && street.cellBits() > 0, "the triples left are counted");
+
+        LightStore side;
+        side.addTiledLight(lamp(-20.0f));
+        side.markLights(eye);
+        u32 bits = 0;
+        for (const auto& slice : side.data().tileSlice) bits += slice.x;
+        CHECK(bits == 0, "a lamp behind the eye is in no slice");
+    }
+
+    // --- A parallel view has no eye to measure from: its slices are the picture's own depth, cut evenly.
+    {
+        const glm::mat4 top = glm::ortho(-50.0f, 50.0f, -50.0f, 50.0f, 0.0f, 100.0f);
+        LightStore floors;
+        GpuLight light;
+        light.posDir = glm::vec4(0.0f, 0.0f, 0.0f, 2.0f);
+        light.color = glm::vec4(1.0f);
+        for (const f32 depth : {5.0f, 95.0f}) {
+            light.shadow.z = -depth;
+            floors.addTiledLight(light);
+        }
+        floors.markLights(top);
+        const LightSlicing slicing = floors.slicingOf(top);
+        const auto at = [&](f32 depth) { return floors.data().tileSlice[slicing.slice((top * glm::vec4(0, 0, -depth, 1)).z, TILE_SLICES)].x; };
+        CHECK(slicing.linear && at(5.0f) == 1u && at(95.0f) == 2u && at(50.0f) == 0u, "two floors' lamps are apart, and the storey between has neither");
+        LightStore plane;
+        light.shadow.z = 0.0f;
+        light.posDir.w = 1e-6f;
+        plane.addTiledLight(light);
+        plane.markLights(glm::ortho(-50.0f, 50.0f, -50.0f, 50.0f, -100000.0f, 100000.0f));
+        CHECK(plane.data().tileInfo.y <= 1000.0f, "a span thinner than a float can divide is not divided");
+    }
+
+    // --- A spot reaches its cone, not its sphere.
+    {
+        const glm::vec3 at(1.0f, 2.0f, 3.0f), down(0.0f, -1.0f, 0.0f);
+        for (const f32 degrees : {5.0f, 30.0f, 44.0f, 46.0f, 70.0f, 89.0f, 120.0f}) {
+            const f32 half = glm::radians(degrees);
+            const LightSphere sphere = coneSphere(at, down, 10.0f, std::cos(half));
+            bool holds = sphere.radius <= 10.0001f;
+            for (f32 angle = 0.0f; angle <= half; angle += half / 16.0f) {
+                for (f32 turn = 0.0f; turn < 6.3f; turn += 0.4f) {
+                    const glm::vec3 ray(std::sin(angle) * std::cos(turn), -std::cos(angle), std::sin(angle) * std::sin(turn));
+                    for (const f32 far : {0.0f, 5.0f, 10.0f}) holds &= glm::length(at + ray * far - sphere.centre) <= sphere.radius * 1.0001f;
+                }
+            }
+            CHECK(holds, "the sphere round a cone holds all of it, and is no bigger than the light's");
+        }
+        CHECK(coneSphere(at, down, 10.0f, std::cos(glm::radians(20.0f))).radius < 5.5f, "a street lamp's is about half as wide");
+        GpuLight spot;
+        spot.posDir = glm::vec4(0.0f, 0.0f, 2.0f, 10.0f);
+        spot.spot = glm::vec4(0.0f, -1.0f, std::cos(0.3f), std::cos(0.35f));
+        const LightSphere reach = lightSphere(spot);
+        CHECK(reach.centre.y < -4.0f && reach.radius < 6.0f, "a packed spot is measured down its aim");
+        spot.spot = glm::vec4(0.0f);
+        CHECK(lightSphere(spot).radius >= 10.0f, "and one that aims nowhere by its whole sphere");
+    }
+
+    // --- What a frame that cannot carry every lamp keeps: those the view would miss.
+    {
+        const glm::mat4 eye = glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 1000.0f);
+        const auto worth = [&](const glm::vec3& at, f32 strength) { return lightImportance(eye, {at, 5.0f}, strength); };
+        CHECK(worth({0, 0, 50}, 100.0f) == 0.0f && worth({200, 0, -50}, 100.0f) == 0.0f, "a lamp the view does not see is worth nothing, however bright");
+        CHECK(worth({0, 0, -20}, 1.0f) > worth({0, 0, -200}, 10.0f), "a near lamp is worth more than a brighter one far off");
+        CHECK(worth({0, 0, -20}, 2.0f) > worth({0, 0, -20}, 1.0f), "of two in one place the brighter");
+        CHECK(sphereInView(eye, {{0, 0, 3}, 5.0f}), "one that reaches past the eye is seen");
+        const glm::mat4 flat = glm::ortho(-10.0f, 10.0f, -10.0f, 10.0f, -100.0f, 100.0f);
+        CHECK(lightImportance(flat, {{0, 0, 500}, 5.0f}, 3.0f) == 3.0f && lightImportance(flat, {{16, 0, 0}, 5.0f}, 3.0f) == 0.0f,
+              "a flat game's lamps are kept by brightness among those over the picture");
+    }
+
+    // --- With a kernel to sort them the store carries a thousand, and leaves the block's tiled words to the loop.
+    {
+        LightStore store;
+        store.useGrid(true);
+        GpuLight light;
+        light.posDir = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        light.shadow.z = -50.0f;
+        light.color = glm::vec4(1.0f);
+        u32 taken = 0;
+        for (u32 i = 0; i < MAX_GRID_LIGHTS + 5; ++i) taken += store.addTiledLight(light, i == 200) ? 1u : 0u;
+        CHECK(taken == MAX_GRID_LIGHTS && store.gridLights().size() == MAX_GRID_LIGHTS, "a grid holds the lights its summary word can name");
+        CHECK(store.gridBaked()[6] == (1u << 8), "a baked one is marked by its own bit");
+        store.markLights(vp);
+        bool clear = true;
+        for (const auto& mask : store.data().tileMask) clear &= mask.x == 0u && mask.y == 0u && mask.z == 0u;
+        CHECK(clear && store.data().tileInfo.x == static_cast<f32>(MAX_GRID_LIGHTS), "the block says how many and marks none of them");
+        store.setTiledLightShadow2DChannel(300, 2);
+        CHECK(store.tiledLight(300).shadowMap.w == 2.0f, "a shadow channel lands on the light it was given to");
+        store.clear();
+        store.addTiledLight(light);
+        CHECK(store.gridLights().size() == 1 && store.gridBaked()[6] == 0u, "a new frame starts with none, and none baked");
+        store.useGrid(false);
+        CHECK(store.tiledCapacity() == MAX_TILED_LIGHTS, "a device without kernels has the block's ninety-six");
     }
 
     // --- Which draws no light reaches ---

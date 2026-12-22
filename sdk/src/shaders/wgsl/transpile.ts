@@ -488,7 +488,8 @@ class Emitter {
             const bridged = this.bridgedCall(e, scope, ind);
             if (bridged) return bridged;
             const c = this.expr(e, scope);
-            return [`${ind}${this.fns.has(e.name) && this.fns.get(e.name)![0]!.ret === 'void' ? c.code : `_ = ${c.code}`};`];
+            const ret = this.fns.get(e.name)?.[0]?.ret ?? this.env.fns.get(e.name)?.ret;
+            return [`${ind}${ret === 'void' ? c.code : `_ = ${c.code}`};`];
         }
         return this.err('this expression does nothing as a statement', line);
     }

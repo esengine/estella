@@ -164,7 +164,7 @@ void RenderFrame::collectShadow2D(ecs::Registry& registry) {
         masks.push_back(mask);
     };
     for (u32 slot = 0; slot < context_.lights().count(); ++slot) consider(lights.lights[slot], slot, false);
-    for (u32 index = 0; index < context_.lights().tiledCount(); ++index) consider(lights.tiledLights[index], index, true);
+    for (u32 index = 0; index < context_.lights().tiledCount(); ++index) consider(context_.lights().tiledLight(index), index, true);
     if (shadow_2d_lights_.empty()) {
         shadow_rings_2d_.clear();
         shadow_points_2d_.clear();

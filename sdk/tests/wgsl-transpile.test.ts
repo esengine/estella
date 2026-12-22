@@ -256,6 +256,15 @@ void main() {
             + '    fragColor = vec4(lit, 1.0); }')).toThrow(/shadeLight2D/);
     });
 
+    it('calls an engine function that returns nothing as a statement, and drops what another returns', () => {
+        const out = t('PostProcess', 'out vec4 fragColor;\nvoid main() { vec4 cell = lightCell(vec3(0.0)); vec3 sum = vec3(0.0); lightCell(vec3(1.0));\n'
+            + '    tiledLightsNear(cell, false, false);\n    for (int k = nextTiledLight(); k >= 0; k = nextTiledLight()) sum += tiledLight(k).color.rgb;\n'
+            + '    fragColor = vec4(sum, 1.0); }', '#pragma lights');
+        expect(out).toMatch(/\n\s+tiledLightsNear\(cell, false, false\);/);
+        expect(out).toContain('_ = lightCell(vec3f(1.0));');
+        expect(out).toMatch(/sum \+= tiledLight\(k\)\.color\.rgb;/);
+    });
+
     it('writes a vertex hook\'s functions, reading a texture at level 0 and refusing a derivative', () => {
         const src = `${shader('Lit', 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }', '#pragma param u_height texture')}`
             .replace('#pragma fragment', '#pragma vertexoffset\nvoid esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {\n'

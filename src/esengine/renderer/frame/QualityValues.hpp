@@ -34,7 +34,7 @@ struct QualityValueSpec {
 
 inline constexpr QualityValueSpec QUALITY_VALUE_SPECS[] = {
     {QualityValue::LoopLights, "loopLights", 16.0f, 16.0f},
-    {QualityValue::TiledLights, "tiledLights", 96.0f, 96.0f},
+    {QualityValue::TiledLights, "tiledLights", 1024.0f, 1024.0f},
     {QualityValue::ShadowTiles, "shadowTiles", 16.0f, 16.0f},
     {QualityValue::TextureStreaming, "textureStreaming", 1.0f, 1.0f},
     {QualityValue::CutoutMipSharpen, "cutoutMipSharpen", 1.0f, 2.0f},

@@ -55,7 +55,7 @@ post-process volume on the camera.
 |---|---|---|---|
 | 3D lighting | `lighting` | Direct / Direct / Full | Full or Direct lighting for lit meshes. |
 | Per-pixel lights | `loopLights` | 8 / 12 / 16 | Lights each lit pixel evaluates, at most the 16 of the light block. |
-| Tiled lights | `tiledLights` | 32 / 64 / 96 | Point and spot lights beyond the per-pixel ones, shaded per screen tile. Full lighting only. |
+| Tiled lights | `tiledLights` | 32 / 64 / 1024 | Point and spot lights beyond the per-pixel ones, shaded only where they reach; up to 96 without WebGPU. Full lighting only. |
 
 - **Direct** compiles every lit mesh as `#pragma lighting direct` does: the same lighting model with the sixteen lights
   of the light block and hard shadows, without lights beyond them, soft shadows or hair shadows

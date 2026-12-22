@@ -66,7 +66,7 @@ quality: { profiles: { medium: { lighting: 'full' } } }
 |---|---|---|---|
 | 3D 光照 | `lighting` | direct / direct / full | 见上文。 |
 | 逐像素光源数 | `loopLights` | 8 / 12 / 16 | 每个受光像素计算的光源数（[光源上限](/docs/zh-cn/graphics/lighting/lights/#每帧光源上限)）。 |
-| 分块光源数 | `tiledLights` | 32 / 64 / 96 | 逐像素集合之外的 Point 与 Spot 光；仅完整光照。 |
+| 分块光源数 | `tiledLights` | 32 / 64 / 1024 | 逐像素集合之外的 Point 与 Spot 光，没有 WebGPU 时最多 96；仅完整光照。 |
 | 阴影贴图数 | `shadowTiles` | 8 / 12 / 16 | 每帧网格阴影图数（[网格阴影](/docs/zh-cn/graphics/lighting/shadows/#网格阴影)）。 |
 | 2D 软阴影采样数 | `shadowSoftSamples` | 8 / 12 / 16 | 柔和 2D 阴影叠加的剪影数。 |
 | 逐像素光照探针 | `probesPerPixel` | 关 / 开 / 开 | 探针体积按像素或按对象读取（[烘焙光照](/docs/zh-cn/graphics/lighting/baked/#逐像素与逐对象读取)）。 |

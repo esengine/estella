@@ -132,6 +132,7 @@ endif()
 # only where the device computes.
 list(APPEND ESENGINE_SOURCES ${ESENGINE_ROOT}/src/esengine/renderer/frame/SkinCache.cpp)
 list(APPEND ESENGINE_SOURCES ${ESENGINE_ROOT}/src/esengine/renderer/frame/PlacementCull.cpp)
+list(APPEND ESENGINE_SOURCES ${ESENGINE_ROOT}/src/esengine/renderer/frame/LightGrid.cpp)
 
 if(ES_ENABLE_POSTPROCESS)
     list(APPEND ESENGINE_SOURCES

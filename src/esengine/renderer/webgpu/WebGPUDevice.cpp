@@ -298,6 +298,8 @@ void WebGPUDevice::releaseDeviceObjects() {
 
     if (dummy_ubo_.buffer) wgpuBufferRelease(dummy_ubo_.buffer);
     dummy_ubo_ = BufferRec{};
+    if (dummy_storage_.buffer) wgpuBufferRelease(dummy_storage_.buffer);
+    dummy_storage_ = BufferRec{};
     releaseTexture(dummy_texture_);
     releaseTexture(dummy_depth_texture_);
     releaseTexture(dummy_array_texture_);
@@ -881,7 +883,7 @@ u64 WebGPUDevice::estimatedGpuBytes() const {
     u64 bytes = 0;
     const auto bufferBytes = [](WGPUBuffer buffer) -> u64 { return buffer ? wgpuBufferGetSize(buffer) : 0; };
     for (const auto& [id, buffer] : buffers_) bytes += bufferBytes(buffer.buffer);
-    bytes += bufferBytes(dummy_ubo_.buffer) + bufferBytes(clear_color_buffer_) + bufferBytes(timestamp_resolve_);
+    bytes += bufferBytes(dummy_ubo_.buffer) + bufferBytes(dummy_storage_.buffer) + bufferBytes(clear_color_buffer_) + bufferBytes(timestamp_resolve_);
     for (const auto& slot : gpu_time_ring_) bytes += bufferBytes(slot.buf);
     for (const auto& [id, readback] : readbacks_) bytes += bufferBytes(readback.buffer);
     const auto textureBytes = [](WGPUTexture texture) -> u64 {
@@ -1045,6 +1047,14 @@ void WebGPUDevice::backendSetUniformBuffer(u32 slot, BufferHandle buffer, u32 of
         // A per-draw range change leaves every sampled view and sampler intact.
         uniform_group_dirty_ = true;
     }
+}
+
+void WebGPUDevice::backendSetStorageBuffer(u32 binding, BufferHandle buffer) {
+    if (binding < kUniformSlots || binding >= kUniformSlots + kStorageSlots) return;
+    u32& slot = storage_slots_[binding - kUniformSlots];
+    if (slot == static_cast<u32>(buffer)) return;
+    slot = static_cast<u32>(buffer);
+    uniform_group_dirty_ = true;
 }
 
 // =============================================================================
@@ -2440,6 +2450,14 @@ WGPUBindGroupLayout WebGPUDevice::groupLayoutFor(u32 group, u64 mask, u64 depthM
             e.buffer.type = WGPUBufferBindingType_Uniform;
             entries[count++] = e;
         }
+        for (u32 binding = kUniformSlots; binding < kUniformSlots + kStorageSlots; ++binding) {
+            if ((mask & (1u << binding)) == 0) continue;
+            WGPUBindGroupLayoutEntry e{};
+            e.binding = binding;
+            e.visibility = WGPUShaderStage_Fragment;
+            e.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+            entries[count++] = e;
+        }
     } else {
         // Track vertex and fragment visibility separately so vertex records never consume a fragment slot.
         static_assert(kTextureSlots == kGroup1TextureUnits,
@@ -2525,6 +2543,7 @@ void WebGPUDevice::ensureDummies() {
         const std::vector<u8> zeros(16384, 0);
         dummy_ubo_ = BufferRec{makeBuffer(GfxBufferUsage::Uniform, 16384, zeros.data()), 16384,
                                GfxBufferUsage::Uniform};
+        dummy_storage_ = BufferRec{makeBuffer(GfxBufferUsage::Storage, 4096, zeros.data()), 4096, GfxBufferUsage::Storage};
     }
     if (!dummy_texture_.texture) {
         const u8 white[4] = {255, 255, 255, 255};
@@ -2673,19 +2692,20 @@ WGPUBindGroup WebGPUDevice::resolveUniformGroup(const ProgramRec& program) {
         u32 offset;
         u32 size;
     };
-    Binding bindings[kUniformSlots];
-    u64 ids[kUniformSlots * 2];
+    Binding bindings[kUniformSlots + kStorageSlots];
+    u64 ids[(kUniformSlots + kStorageSlots) * 2];
     u32 count = 0;
     // Unbound slots need the zero buffer. A texture-only program still uses
     // an empty group 0 so its texture group keeps index 1.
-    for (u32 slots = program.group0Mask & ((1u << kUniformSlots) - 1u); slots; slots &= slots - 1) {
+    for (u32 slots = static_cast<u32>(program.group0Mask) & ((1u << (kUniformSlots + kStorageSlots)) - 1u); slots; slots &= slots - 1) {
         const u32 slot = static_cast<u32>(std::countr_zero(slots));
-        const auto it = buffers_.find(uniform_slots_[slot]);
+        const bool uniform = slot < kUniformSlots;
+        const auto it = buffers_.find(uniform ? uniform_slots_[slot] : storage_slots_[slot - kUniformSlots]);
         const bool armed = it != buffers_.end() && it->second.buffer;
-        const BufferRec& bound = armed ? it->second : dummy_ubo_;
+        const BufferRec& bound = armed ? it->second : uniform ? dummy_ubo_ : dummy_storage_;
         if (!bound.buffer) continue;
-        const u32 offset = armed ? uniform_offsets_[slot] : 0;
-        const u32 size = armed && uniform_sizes_[slot] ? uniform_sizes_[slot] : bound.size;
+        const u32 offset = armed && uniform ? uniform_offsets_[slot] : 0;
+        const u32 size = armed && uniform && uniform_sizes_[slot] ? uniform_sizes_[slot] : bound.size;
         bindings[count] = {bound.buffer, slot, offset, size};
         ids[count * 2] = static_cast<u64>(reinterpret_cast<uintptr_t>(bound.buffer));
         // Mark range keys so resource eviction never mistakes one for a buffer pointer.
@@ -2694,7 +2714,7 @@ WGPUBindGroup WebGPUDevice::resolveUniformGroup(const ProgramRec& program) {
     }
 
     return cachedBindGroup(ids, count * 2, program.uniformLayout, [&] {
-        WGPUBindGroupEntry entries[kUniformSlots];
+        WGPUBindGroupEntry entries[kUniformSlots + kStorageSlots];
         for (u32 i = 0; i < count; ++i) {
             const auto& binding = bindings[i];
             WGPUBindGroupEntry entry{};

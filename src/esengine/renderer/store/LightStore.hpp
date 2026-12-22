@@ -10,13 +10,23 @@
 #include "./LightConstants.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <glm/glm.hpp>
+#include <limits>
+#include <span>
+#include <vector>
 
 namespace esengine {
 
 class GfxDevice;
+
+/// The storage a fragment reads the grid from: the frame's lights, and the cells of one view (LightGrid.hpp).
+struct LightGridBuffers {
+    BufferHandle lights = BufferHandle::Invalid;
+    BufferHandle cells = BufferHandle::Invalid;
+};
 
 /**
  * @brief Holds the per-frame 2D lights and their GPU UBO. Mirrors MaterialStore's UBO lifecycle
@@ -33,7 +43,8 @@ public:
         data_ = LightConstants{};
         count_ = 0;
         tiledCount_ = 0;
-        loopMarked_ = false;
+        gridLights_.clear();
+        marked_ = false;
         loopTileBits_ = 0;
         loopTileBits3D_ = 0;
         hasEnvironment_ = false;
@@ -72,70 +83,122 @@ public:
         dirty_ = true;
     }
 
-    /// Appends a positional light past the loop's sixteen and marks the tiles its sphere reaches through @p viewProjection.
-    /// Returns false past MAX_TILED_LIGHTS.
-    bool addTiledLight(const GpuLight& light, const glm::mat4& viewProjection, bool baked = false) {
-        if (tiledCount_ >= MAX_TILED_LIGHTS) return false;
-        if (baked) data_.bakedLights[1 + static_cast<i32>(tiledCount_ / 32)] |= 1u << (tiledCount_ % 32);
-        data_.tiledLights[tiledCount_] = light;
-        markTiledLight(tiledCount_, viewProjection);
+    /// Whether the lights past the loop's sixteen go to a grid a compute kernel fills instead of the block's tiles. Asked for each
+    /// frame, before the first of them: LightGrid.hpp carries more of them and tells them apart in space.
+    void useGrid(bool grid) { grid_ = grid; }
+    bool usesGrid() const { return grid_; }
+    /// How many lights past the sixteen this frame can carry.
+    u32 tiledCapacity() const { return grid_ ? MAX_GRID_LIGHTS : MAX_TILED_LIGHTS; }
+
+    /// Appends a positional light past the loop's sixteen. markLights says where it reaches once they are all in.
+    /// Returns false past tiledCapacity.
+    bool addTiledLight(const GpuLight& light, bool baked = false) {
+        if (tiledCount_ >= tiledCapacity()) return false;
+        if (grid_) {
+            if (tiledCount_ == 0) gridBaked_.fill(0u);
+            if (baked) gridBaked_[tiledCount_ / 32] |= 1u << (tiledCount_ % 32);
+            gridLights_.push_back(light);
+        } else {
+            if (baked) data_.bakedLights[1 + static_cast<i32>(tiledCount_ / 32)] |= 1u << (tiledCount_ % 32);
+            data_.tiledLights[tiledCount_] = light;
+        }
         ++tiledCount_;
-        data_.tileInfo = glm::vec4(static_cast<f32>(tiledCount_), static_cast<f32>(TILE_COLUMNS), static_cast<f32>(TILE_ROWS), data_.tileInfo.w);
+        data_.tileInfo.x = static_cast<f32>(tiledCount_);
         dirty_ = true;
         return true;
     }
 
-    /// Reprojects the collected lights for another view without changing their identity, illumination or shadow assignments.
+    /// What the draws after the next uploadAndBind read the grid from: the cells of the view they are drawn through.
+    void setGridBuffers(const LightGridBuffers& buffers) { gridBuffers_ = buffers; }
+
+    const GpuLight& tiledLight(u32 index) const { return grid_ ? gridLights_[index] : data_.tiledLights[index]; }
+    std::span<const GpuLight> gridLights() const { return gridLights_; }
+    const std::array<u32, MAX_GRID_LIGHTS / 32>& gridBaked() const { return gridBaked_; }
+
+    /// Marks the collected lights for another view without changing their identity, illumination or shadow assignments.
     /// Call again with the source view after drawing a reflection; its post-processing also reads this block.
     void setTiledView(const glm::mat4& viewProjection) {
-        if (tiledCount_ == 0 && !loopMarked_) return;
-        std::fill_n(data_.tileMask, TILE_COLUMNS * TILE_ROWS, glm::uvec4(0u));
-        for (u32 i = 0; i < tiledCount_; ++i) markTiledLight(i, viewProjection);
-        if (loopMarked_) markLoopLights(viewProjection);
-        dirty_ = true;
+        if (tiledCount_ == 0 && !marked_) return;
+        markLights(viewProjection);
+    }
+
+    /// How deep @p viewProjection's slices are cut: between the nearest and the farthest any light it sees reaches.
+    LightSlicing slicingOf(const glm::mat4& viewProjection) const {
+        const LightDepthAxis axis = lightDepthAxis(viewProjection);
+        glm::vec2 span(std::numeric_limits<f32>::max(), std::numeric_limits<f32>::lowest());
+        const auto take = [&](const GpuLight& light) {
+            if (isDirectional(light) || light.color.a == 0.0f) return;
+            const LightSphere sphere = lightSphere(light);
+            if (!sphereInView(viewProjection, sphere)) return;
+            const glm::vec2 reach = axis.span(sphere);
+            span = {std::min(span.x, reach.x), std::max(span.y, reach.y)};
+        };
+        for (u32 i = 0; i < count_; ++i) take(data_.lights[i]);
+        for (u32 i = 0; i < tiledCount_; ++i) take(tiledLight(i));
+        return lightSlicing(axis, span);
     }
 
     /**
-     * @brief Mark per screen tile which loop lights can reach flat lit surfaces (orthographic only), after all are
-     * added.
+     * @brief Marks which tiles of the picture and which slices of its depth each light can reach, through @p viewProjection. Call
+     *        once all are added.
+     * @details The loop's lights have a bit for a flat lit surface, which a view that lets depth into the picture's x and y cannot
+     *          exclude one from, and one for a 3D surface. Flat surfaces read no slices, so the slices are marked by a spot's cone
+     *          and the tiles, which both kinds read past the sixteen, by its whole sphere. A kernel that sorts those marks them itself.
      */
-    void markLoopLights(const glm::mat4& viewProjection) {
+    void markLights(const glm::mat4& viewProjection) {
         auto* masks = reinterpret_cast<u32(*)[4]>(data_.tileMask);
-        for (u32 t = 0; t < TILE_COLUMNS * TILE_ROWS; ++t) masks[t][3] = 0u;
-        const bool flatView = viewProjection[2][0] == 0.0f && viewProjection[2][1] == 0.0f
-            && viewProjection[0][3] == 0.0f && viewProjection[1][3] == 0.0f && viewProjection[2][3] == 0.0f;
+        auto* slices = reinterpret_cast<u32(*)[4]>(data_.tileSlice);
+        std::fill_n(data_.tileMask, TILE_COLUMNS * TILE_ROWS, glm::uvec4(0u));
+        std::fill_n(data_.tileSlice, TILE_SLICES, glm::uvec4(0u));
+        const LightDepthAxis axis = lightDepthAxis(viewProjection);
+        const LightSlicing slicing = slicingOf(viewProjection);
+        const auto markSlices = [&](const LightSphere& sphere, u32 index) {
+            u32 first = 0, last = 0;
+            if (!slicing.range(axis.span(sphere), TILE_SLICES, first, last)) return;
+            for (u32 s = first; s <= last; ++s) slices[s][index >> 5] |= 1u << (index & 31u);
+        };
+        const auto markAll = [](u32 (*words)[4], u32 rows, u32 index) {
+            for (u32 row = 0; row < rows; ++row) words[row][index >> 5] |= 1u << (index & 31u);
+        };
+        for (u32 i = 0; !grid_ && i < tiledCount_; ++i) {
+            const GpuLight& light = data_.tiledLights[i];
+            markLightTiles(viewProjection, lightPosition(light), widenedReach(light.posDir.w), i, masks);
+            markSlices(lightSphere(light), i);
+        }
+        const bool flatView = isParallelView(viewProjection) && viewProjection[2][0] == 0.0f && viewProjection[2][1] == 0.0f;
+        constexpr u32 kFlat = 96u, kSpace = 112u;
         for (u32 i = 0; i < count_; ++i) {
             const GpuLight& light = data_.lights[i];
-            const bool directional = light.posDir.z >= 0.5f && light.posDir.z < 1.5f;
+            const bool directional = isDirectional(light);
             // In space, first: a directional light reaches every tile, a dark slot none, a point or a spot its sphere.
             if (directional) {
-                for (u32 t = 0; t < TILE_COLUMNS * TILE_ROWS; ++t) masks[t][3] |= 1u << (16u + i);
+                markAll(masks, TILE_COLUMNS * TILE_ROWS, kSpace + i);
+                markAll(slices, TILE_SLICES, kSpace + i);
             } else if (light.color.a != 0.0f) {
-                const f32 radius = std::max(light.posDir.w, 0.0001f) * 1.001f + 0.001f;
-                markLightTiles(viewProjection, glm::vec3(light.posDir.x, light.posDir.y, light.shadow.z), radius, 96u + 16u + i, masks);
+                const LightSphere sphere = lightSphere(light);
+                markLightTiles(viewProjection, sphere.centre, sphere.radius, kSpace + i, masks);
+                markSlices(sphere, kSpace + i);
             }
             if (!flatView || directional) {
-                for (u32 t = 0; t < TILE_COLUMNS * TILE_ROWS; ++t) masks[t][3] |= 1u << i;
-                continue;
+                markAll(masks, TILE_COLUMNS * TILE_ROWS, kFlat + i);
+            } else if (light.color.a != 0.0f) {
+                markLightTiles(viewProjection, lightPosition(light), widenedReach(light.posDir.w), kFlat + i, masks);
             }
-            if (light.color.a == 0.0f) continue;
-            // A hair wide, as lightReachMask2D is: the fragment's tile comes from an interpolated position.
-            const f32 reach = std::max(light.posDir.w, 0.0001f) * 1.001f + 0.001f;
-            markLightTiles(viewProjection, glm::vec3(light.posDir.x, light.posDir.y, 0.0f), reach, 96u + i, masks);
         }
         data_.tileView = viewProjection;
-        data_.tileInfo.y = static_cast<f32>(TILE_COLUMNS);
-        data_.tileInfo.z = static_cast<f32>(TILE_ROWS);
         loopTileBits_ = 0;
         loopTileBits3D_ = 0;
         for (u32 t = 0; t < TILE_COLUMNS * TILE_ROWS; ++t) {
             loopTileBits_ += static_cast<u32>(std::popcount(masks[t][3] & 0xFFFFu));
             loopTileBits3D_ += static_cast<u32>(std::popcount(masks[t][3] >> 16));
         }
-        const u32 fullReach = count_ * TILE_COLUMNS * TILE_ROWS;
-        data_.tileInfo.w = (loopTileBits_ < fullReach ? 1.0f : 0.0f)
-                        + (loopTileBits3D_ < fullReach ? 2.0f : 0.0f);
-        loopMarked_ = true;
+        u32 sliceBits3D = 0;
+        for (u32 s = 0; s < TILE_SLICES; ++s) sliceBits3D += static_cast<u32>(std::popcount(slices[s][3] >> 16));
+        const u32 everyTile = count_ * TILE_COLUMNS * TILE_ROWS;
+        const bool excludes3D = loopTileBits3D_ < everyTile || sliceBits3D < count_ * TILE_SLICES;
+        data_.tileInfo = glm::vec4(static_cast<f32>(tiledCount_), slicing.scale, slicing.bias,
+                                   (loopTileBits_ < everyTile ? 1.0f : 0.0f) + (excludes3D ? 2.0f : 0.0f) + (slicing.linear ? 4.0f : 0.0f));
+        marked_ = true;
         dirty_ = true;
     }
 
@@ -148,9 +211,8 @@ public:
         for (u32 i = 0; i < count_; ++i) {
             const GpuLight& light = data_.lights[i];
             if (light.color.a <= 0.0f || (lightmapped && (data_.bakedLights.x & (1u << i)))) continue;
-            if (light.posDir.z >= 0.5f && light.posDir.z < 1.5f) return true;
-            // The hair markLoopLights widens a sphere by.
-            const f32 radius = std::max(light.posDir.w, 0.0001f) * 1.001f + 0.001f;
+            if (isDirectional(light)) return true;
+            const f32 radius = widenedReach(light.posDir.w);
             const glm::vec3 away = glm::max(glm::abs(glm::vec3(light.posDir.x, light.posDir.y, light.shadow.z) - centre) - half, glm::vec3(0.0f));
             // Written so that a box or a light that is not a number is reached.
             if (!(glm::dot(away, away) > radius * radius)) return true;
@@ -160,11 +222,23 @@ public:
 
     u32 tiledCount() const { return tiledCount_; }
 
-    /// How many (screen tile, loop light) pairs the last markLoopLights left set: 192 tiles times the lights when nothing could be
+    /// How many (screen tile, loop light) pairs the last markLights left set: 192 tiles times the lights when nothing could be
     /// told apart, far fewer under local lights. No pixel shows a light that is skipped, so this is what a gate reads.
     u32 loopTileBits() const { return loopTileBits_; }
     /// The tiles the loop's lights reach a 3D surface on, summed over lights (the masks' upper half).
     u32 loopTileBits3D() const { return loopTileBits3D_; }
+    /// How many (tile, slice, light) triples a 3D surface still works out, over the loop's lights and the block's tiled ones.
+    /// Counted when asked for: a gate reads it, a frame does not.
+    u32 cellBits() const {
+        u32 bits = 0;
+        for (const glm::uvec4& tile : data_.tileMask) {
+            for (const glm::uvec4& slice : data_.tileSlice) {
+                const glm::uvec4 both = tile & slice;
+                bits += static_cast<u32>(std::popcount(both.x) + std::popcount(both.y) + std::popcount(both.z) + std::popcount(both.w >> 16));
+            }
+        }
+        return bits;
+    }
 
     i32 primarySunSlot() const { return static_cast<i32>(data_.shadowParams.z) - 1; }
 
@@ -318,7 +392,9 @@ public:
         } else {
             count_ = 0;
             tiledCount_ = 0;
+            gridLights_.clear();
             data_.ambient.w = 0.0f;
+            data_.tileInfo.x = 0.0f;
         }
         dirty_ = true;
     }
@@ -340,7 +416,7 @@ public:
     /// The same for the @p index'th light of the tiled list, the ones past the loop's sixteen.
     void setTiledLightShadow2DChannel(u32 index, u32 channel) {
         if (index >= tiledCount_ || channel >= MAX_SHADOW_2D_LIGHTS) return;
-        data_.tiledLights[index].shadowMap.w = static_cast<f32>(channel);
+        (grid_ ? gridLights_[index] : data_.tiledLights[index]).shadowMap.w = static_cast<f32>(channel);
         dirty_ = true;
     }
 
@@ -390,17 +466,15 @@ public:
     const LightConstants& data() const { return data_; }
 
 private:
-    void markTiledLight(u32 index, const glm::mat4& viewProjection) {
-        const auto& light = data_.tiledLights[index];
-        const glm::vec3 position(light.posDir.x, light.posDir.y, light.shadow.z);
-        markLightTiles(viewProjection, position, std::max(light.posDir.w, 0.0f), index,
-                       reinterpret_cast<u32(*)[4]>(data_.tileMask));
-    }
-
     LightConstants data_{};
     u32 count_ = 0;
     u32 tiledCount_ = 0;
-    bool loopMarked_ = false;
+    /// The lights past the loop's where a kernel sorts them, in the order they were added, and which of them a lightmap holds.
+    std::vector<GpuLight> gridLights_;
+    std::array<u32, MAX_GRID_LIGHTS / 32> gridBaked_{};
+    LightGridBuffers gridBuffers_;
+    bool grid_ = false;
+    bool marked_ = false;
     u32 loopTileBits_ = 0;
     u32 loopTileBits3D_ = 0;
     bool hasEnvironment_ = false;

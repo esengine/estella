@@ -137,6 +137,7 @@ void RenderFrame::declarePlanarReflection(ecs::Registry& registry) {
         if (shadow_resource_ != rg::kNoResource) pass.dependencies.push_back(shadow_resource_);
         const u32 view = view_id_;
         collectPlanarReflection(registry, view);
+        declareLightGrid(LightView::Reflection, capture.camera.projection);
         pass.execute = [this, view](const rg::PassContext&) { executePlanarReflection(view); };
         graph_.addPass(std::move(pass));
     }
@@ -181,10 +182,10 @@ void RenderFrame::executePlanarReflection(u32 view) {
     context_.useFrameConstants(capture.frameUbo,
         toClipDepthRange(capture.camera.projection, device_.clipDepthRange()));
     auto& lights = context_.lights();
-    lights.setTiledView(capture.camera.projection);
+    lightThrough(LightView::Reflection, capture.camera.projection);
     lights.uploadAndBind();
     submitColorList(planar_list_, planar_pool_, nullptr, DrawList::Phase::All, "render.planar.prepass.draws");
-    lights.setTiledView(view_projection_);
+    lightThrough(LightView::Main, view_projection_);
     ES_PROFILE_COUNTER("render.planar.tiledLights", lights.tiledCount());
     capture.valid = true;
     capture.lastTime = planar_elapsed_;

@@ -24,6 +24,10 @@ void LightStore::uploadAndBind() {
         dirty_ = false;
     }
     device_->setUniformBuffer(LIGHT_CONSTANTS_BINDING, ubo_);
+    if (grid_) {
+        device_->setStorageBuffer(GRID_LIGHTS_BINDING, gridBuffers_.lights);
+        device_->setStorageBuffer(GRID_CELLS_BINDING, gridBuffers_.cells);
+    }
 }
 
 void LightStore::free() {

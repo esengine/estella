@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "LightGrid.hpp"
 #include "PlacementCull.hpp"
 #include "SkinCache.hpp"
 #include "../../core/Types.hpp"
@@ -750,6 +751,12 @@ private:
     Unique<PlacementCull> placement_cull_;
     Unique<PlacementSchedule> scene_placements_;
     Unique<PlacementSchedule> shadow_placements_;
+    /// The frame's lights in a grid of each lit view, where the device computes (LightGrid.hpp).
+    Unique<LightGrid> light_grid_;
+    /// The pass that sorts the collected lights for @p view; nothing where the frame has none past the loop's, or no kernels.
+    void declareLightGrid(LightView view, const glm::mat4& viewProjection);
+    /// Has the next uploadAndBind light its draws through @p view: the block's masks, and the grid's cells.
+    void lightThrough(LightView view, const glm::mat4& viewProjection);
     /// How many instances a camera has to choose among for the GPU to choose them (QualityValue::GpuPlacementInstances); 0 leaves them
     /// to the CPU.
     u32 gpuPlacementMinimum() const;
@@ -1291,10 +1298,12 @@ private:
     std::vector<CollectedLight> light_scratch_;  // reused across frames; collectLights only
     struct LightOrder {
         f32 brightness;
+        f32 importance;  ///< lightImportance, worked out only where a frame cannot carry them all.
         u32 priority;
         u32 index;
     };
     std::vector<LightOrder> light_order_scratch_;
+    u32 lights_dropped_said_ = 0;  ///< The most lights the log has been told a frame left out.
     std::vector<std::pair<Entity, glm::vec3>> baked_lamps_;  ///< See bakedLampLight.
     bool mesh_shadows_requested_ = true;
     bool positional_lights_ = true;

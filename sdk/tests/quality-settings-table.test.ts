@@ -144,7 +144,7 @@ describe('where an effect is listed among a level\'s settings', () => {
 });
 
 describe('the values the engine reads by name', () => {
-    const ENGINE_CAPS: Record<string, number> = { loopLights: 16, tiledLights: 96, shadowTiles: 16, cutoutMipSharpen: 2, gpuPlacementInstances: 1048576 };
+    const ENGINE_CAPS: Record<string, number> = { loopLights: 16, tiledLights: 1024, shadowTiles: 16, cutoutMipSharpen: 2, gpuPlacementInstances: 1048576 };
     const ENGINE_HIGH: Record<string, number> = { ...ENGINE_CAPS, cutoutMipSharpen: 1, gpuPlacementInstances: 4096 };
 
     it('have unique names and keep numeric budgets within the engine limits', () => {

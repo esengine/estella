@@ -7,6 +7,7 @@
 
 #include "esengine/resource/ShaderParser.hpp"
 #include "esengine/renderer/rhi/ShaderEmbeds.generated.hpp"
+#include "esengine/renderer/store/TiledLights.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -943,14 +944,14 @@ static void testLightingDirect() {
     const std::string glslOff = ShaderParser::assembleStage(full, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::GLSL_ES300);
     CHECK(glslOn.find("#define ES_LIGHT_DIRECT") != std::string::npos, "GLSL is compiled with the define");
     CHECK(glslOff.find("#define ES_LIGHT_DIRECT") == std::string::npos, "GLSL that did not ask is not");
-    for (const char* guarded : {"tiledCount", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "u_shadowTaps[softAt + n]", "reachHair"}) {
+    for (const char* guarded : {"k = nextTiledLight();", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "u_shadowTaps[softAt + n]", "reachHair"}) {
         const size_t at = glslOn.find(guarded);
         CHECK(at != std::string::npos && underIfndef(glslOn, at, "ES_LIGHT_DIRECT"), guarded);
     }
     // WGSL has no preprocessor: what the directive removes is gone from the text.
     const std::string on = ShaderParser::assembleStage(direct, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::WGSL);
     const std::string off = ShaderParser::assembleStage(full, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::WGSL);
-    for (const char* gone : {"tiledCount", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "u_shadowTaps[softAt + n]", "reachHair"}) {
+    for (const char* gone : {"k = nextTiledLight();", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "u_shadowTaps[softAt + n]", "reachHair"}) {
         CHECK(off.find(gone) != std::string::npos, gone);
         CHECK(on.find(gone) == std::string::npos, gone);
     }
@@ -1029,7 +1030,7 @@ static void testBakedLightsLeftOut() {
         std::vector<std::string> mapped = base;
         mapped.push_back("MESH_LIGHTMAP");
         const std::string glslOn = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", mapped, ShaderTargetLanguage::GLSL_ES300);
-        const size_t at = glslOn.find("= u_bakedLights");
+        const size_t at = glslOn.find("u_bakedLights.x");
         CHECK(at != std::string::npos, mobile ? "GLSL mobile reads the baked lights" : "GLSL reads the baked lights");
         const std::string wOn = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", mapped, ShaderTargetLanguage::WGSL);
         const std::string wOff = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", base, ShaderTargetLanguage::WGSL);
@@ -1037,8 +1038,8 @@ static void testBakedLightsLeftOut() {
         CHECK(wOff.find("lc.u_bakedLights") == std::string::npos, "WGSL without a lightmap does not");
         if (mobile) {
             const std::string glslOff = ShaderParser::assembleStage(engineMesh, ShaderStage::Fragment, "", base, ShaderTargetLanguage::GLSL_ES300);
-            CHECK(glslOff.find("leftOut |= ~(u_tileMask[") != std::string::npos, "GLSL mobile leaves out the lights its screen tile cannot reach");
-            CHECK(wOff.find("leftOut = leftOut | ~(lc.tileMask[") != std::string::npos, "WGSL mobile leaves them out too");
+            CHECK(glslOff.find("leftOut |= ~loopLightsInSpace(") != std::string::npos, "GLSL mobile leaves out the lights its screen tile cannot reach");
+            CHECK(wOff.find("leftOut = leftOut | ~loopLightsInSpace(") != std::string::npos, "WGSL mobile leaves them out too");
         }
     }
 }
@@ -1332,6 +1333,33 @@ static void testShadowSpinByPixel() {
     CHECK(unlitWgsl.find("es_fragCoord") == std::string::npos, "an Unlit entry is left as written");
 }
 
+// Both headers write the light grid's sizes as numbers; TiledLights.hpp, which the kernel and the block are built from, names them.
+static void testLightGridSizes() {
+    std::printf("\n-- the light grid's sizes --\n");
+    using namespace esengine;
+    const ParsedShader lit = ShaderParser::parse(ShaderEmbeds::MESH);
+    const std::vector<std::string> asked{"MESH", "MESH_NORMALS", "ES_RECEIVE_SHADOW", "ES_SURFACE_3D"};
+    const auto n = [](u32 value) { return std::to_string(value); };
+    for (const bool wgsl : {false, true}) {
+        const std::string text = ShaderParser::assembleStage(lit, ShaderStage::Fragment, "", asked,
+                                                             wgsl ? ShaderTargetLanguage::WGSL : ShaderTargetLanguage::GLSL_ES300);
+        const std::string ivec = wgsl ? "vec2i(" : "ivec2(";
+        const std::string tiles = "lightTile(cell.xy, " + ivec + n(TILE_COLUMNS) + ", " + n(TILE_ROWS) + "))";
+        for (const std::string& written : {
+                 "[" + tiles + "]",
+                 "[lightSlice(cell.z, " + n(TILE_SLICES) + ")]",
+                 "lightSlice(cell.z, " + n(LIGHT_GRID_SLICES) + ") * " + n(TILE_COLUMNS * TILE_ROWS) + " + " + tiles,
+                 n(TILE_COLUMNS * TILE_ROWS * LIGHT_GRID_SLICES) + " + lightTile(cell.xy, " + ivec + n(LIGHT_PLANE_COLUMNS) + ", "
+                     + n(LIGHT_PLANE_ROWS) + "))",
+                 wgsl ? "array<vec4u, " + n(MAX_GRID_LIGHTS / 128) + ">" : "u_gridBaked[" + n(MAX_GRID_LIGHTS / 128) + "]",
+                 (wgsl ? "@binding(" : "binding = ") + n(GRID_LIGHTS_BINDING) + ")",
+                 (wgsl ? "@binding(" : "binding = ") + n(GRID_CELLS_BINDING) + ")",
+             }) {
+            CHECK(text.find(written) != std::string::npos, ((wgsl ? "WGSL has " : "GLSL has ") + written).c_str());
+        }
+    }
+}
+
 int main() {
     ParsedShader p = ShaderParser::parse(SRC);
     CHECK(p.valid, "shader parses");
@@ -1362,6 +1390,7 @@ int main() {
     testNoMarkerLeftWithoutHook();
     testLightingDirect();
     testLightingMobile();
+    testLightGridSizes();
     testBakedLightsLeftOut();
     testFlatIndirectLight();
     testParamsTheEngineDeclares();

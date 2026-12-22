@@ -174,6 +174,7 @@ protected:
     void backendUpdateBuffer(u32 id, u32 offsetBytes, const void* data, u32 sizeBytes) override;
     void backendResizeBuffer(u32 id, const BufferDesc& desc, const void* data) override;
     void backendSetUniformBuffer(u32 slot, BufferHandle buffer, u32 offsetBytes, u32 sizeBytes) override;
+    void backendSetStorageBuffer(u32 binding, BufferHandle buffer) override;
 
     bool backendCreateTexture(u32 id, const TextureDesc& desc, const void* pixels) override;
     bool backendCreateCompressedTexture(u32 id, const TextureDesc& desc, GfxCompressedFormat format,
@@ -676,6 +677,9 @@ private:
     u32 uniform_slots_[kUniformSlots] = {};  ///< BufferHandle id per UBO binding slot.
     u32 uniform_offsets_[kUniformSlots] = {};
     u32 uniform_sizes_[kUniformSlots] = {};  ///< 0 = the whole buffer.
+    /// Storage a fragment stage reads, at the bindings after the uniform slots.
+    static constexpr u32 kStorageSlots = 2;
+    u32 storage_slots_[kStorageSlots] = {};
     /// Engine units 0..7 (batch multi-texture) + material-param units 8..15
     /// (== webgpu::kGroup1TextureUnits, static_asserted in the .cpp).
     static constexpr u32 kTextureSlots = 18;
@@ -802,6 +806,7 @@ private:
     // Backfill belongs to this backend, not to the registry: nothing above it can
     // name these, so they are made again lazily rather than recovered.
     BufferRec dummy_ubo_;         ///< Zeroed backfill for declared-but-unbound UBO slots.
+    BufferRec dummy_storage_;     ///< The same for storage a fragment stage declares.
     TextureRec dummy_texture_;    ///< 1x1 white backfill for declared-but-unbound units.
     /// The same for a depth unit: an RGBA8 dummy under a `sampleType = Depth`
     /// entry is a validation error, so a declared-but-unbound depth binding
