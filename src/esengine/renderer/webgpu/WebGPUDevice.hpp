@@ -8,6 +8,7 @@
 #pragma once
 
 #include "../rhi/GfxDevice.hpp"
+#include "SubmitOrder.hpp"
 
 #include <webgpu/webgpu.h>
 
@@ -18,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace esengine {
@@ -306,6 +308,7 @@ public:
      */
     ReadbackHandle captureNextFrame(u32 w, u32 h) override;
 
+    void beginFrame() override;
     void endFrame() override;
     bool framePending() override;
 
@@ -337,6 +340,7 @@ private:
         WGPUBuffer buffer = nullptr;
         u32 size = 0;
         GfxBufferUsage usage = GfxBufferUsage::Vertex;
+        webgpu::BufferReads reads;  ///< What waiting commands read of it (see SubmitOrder).
     };
     struct TextureRec {
         WGPUTexture texture = nullptr;
@@ -367,6 +371,7 @@ private:
         std::vector<WGPUTextureView> layerViews;
         /// A 3D texture `layers` deep: `view` and `sampleView` are its one 3D view.
         bool volume = false;
+        u64 lastRead = 0;  ///< The recording that last sampled it or drew into it (see SubmitOrder).
     };
     struct ProgramRec {
         WGPUShaderModule vertex = nullptr;
@@ -564,7 +569,31 @@ private:
     u32 allocRawReadback(u32 w, u32 h, u32 bytesPerTexel, u32 tightBytes);
     void submitReadbackCopy(u32 id, WGPUTexture source);
     void encodeReadbackCopy(WGPUCommandEncoder encoder, u32 id, WGPUTexture source);
-    void mapReadback(u32 id);
+
+    /**
+     * @brief Finishes @p encoder and puts its commands behind those waiting for the queue.
+     * @details In a frame they wait for its end, since submitting costs the CPU as much for one pass as for all of them. What the
+     *          queue does by itself, a write or a map, goes before whatever is waiting: see submitBeforeWrite and mapWhenSubmitted.
+     */
+    void submit(WGPUCommandEncoder encoder);
+    void flushCommands();
+    /** @brief Before the queue writes a buffer or a texture: gives it the commands that use what is there now. */
+    void submitBeforeWrite(const BufferRec& rec, u32 offsetBytes, u32 sizeBytes);
+    void submitBeforeWrite(const TextureRec& rec);
+    /** @brief Marks what the pass being recorded reads of a buffer: from @p offsetBytes to its end. */
+    void markRead(BufferRec& rec, u32 offsetBytes = 0);
+    /** @brief Marks what the pass being recorded draws into. */
+    void markTargets(const FramebufferDesc& target);
+    /** @brief Maps a buffer that commands copy into, once the queue has them. */
+    void mapWhenSubmitted(CompletionKind kind, u32 id);
+    void startMap(CompletionKind kind, u32 id);
+    webgpu::SubmitOrder order_;
+    std::vector<WGPUCommandBuffer> waiting_commands_;
+    std::vector<std::pair<CompletionKind, u32>> waiting_maps_;
+    bool frame_open_ = false;
+    /// Set by a validation error: one command buffer that fails takes everything submitted with it, so each goes on its own.
+    bool submit_each_ = false;
+    u32 submits_ = 0;
 
     // Internal clear family (region-scoped clears + mid-pass clearStencil).
     // Explicit layout so ONE bind group serves every write-mask variant.
@@ -576,6 +605,7 @@ private:
     WGPUPipelineLayout clear_layout_ = nullptr;
     WGPUBindGroup clear_bind_group_ = nullptr;
     WGPUBuffer clear_color_buffer_ = nullptr;
+    std::array<f32, 4> clear_color_{};  ///< What the buffer holds.
 
     // Per-pass state.
     u32 pass_width_ = 0;   ///< Current pass target size (scissor-off rectangle).
@@ -628,7 +658,7 @@ private:
     WGPURenderPipeline ensureDepthResolvePipeline(WGPUTextureFormat format);
     /** @brief Fills every level below 0 from the one above, a linear sample at each
      *         texel's centre — a box average of the four under it. */
-    void buildMipChain(const TextureRec& rec);
+    void buildMipChain(TextureRec& rec);
     WGPURenderPipeline ensureMipPipeline(WGPUTextureFormat format);
     WGPUShaderModule mip_module_ = nullptr;
     WGPUBindGroupLayout mip_bgl_ = nullptr;
@@ -792,7 +822,6 @@ private:
     void openComputePass();
     void submitComputePass();
     void resolvePassTime(WGPUCommandEncoder encoder, u32 slot);
-    void mapPassTime(u32 slot);
     void onPassTimeMapped(WGPUMapAsyncStatus status, u32 slot);
     void onGpuTimeMapped(WGPUMapAsyncStatus status, u32 slot);
 

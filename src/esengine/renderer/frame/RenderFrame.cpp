@@ -391,6 +391,7 @@ void RenderFrame::setShadowView(const glm::mat4* viewProjection) {
 }
 
 void RenderFrame::beginFrame() {
+    device_.beginFrame();
     // A view shared by the cameras of one frame (a headset's eyes) is that frame's alone, and so is its collect.
     shadow_view_set_ = false;
     collect_view_set_ = false;

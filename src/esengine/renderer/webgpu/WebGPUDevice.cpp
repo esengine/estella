@@ -176,7 +176,9 @@ void WebGPUDevice::reportUncapturedError(u32 wgpuErrorType, const char* message)
     } else if (type == WGPUErrorType_Internal) {
         markDeviceLost(GfxDeviceLostReason::Internal, message ? message : "",
                        "uncaptured error");
-    } else if (type == WGPUErrorType_Validation && validation_errors_logged_ < 8) {
+    } else if (type == WGPUErrorType_Validation) {
+        submit_each_ = true;
+        if (validation_errors_logged_ >= 8) return;
         // Said, the first few: otherwise all that reaches the console is the queue refusing an invalid command buffer, which names
         // nothing that made it invalid.
         ++validation_errors_logged_;
@@ -242,6 +244,10 @@ void WebGPUDevice::releaseDeviceObjects() {
     if (encoder_) { wgpuCommandEncoderRelease(encoder_); encoder_ = nullptr; }
     if (frame_view_) { wgpuTextureViewRelease(frame_view_); frame_view_ = nullptr; }
     if (frame_texture_) { wgpuTextureRelease(frame_texture_); frame_texture_ = nullptr; }
+    for (WGPUCommandBuffer commands : waiting_commands_) wgpuCommandBufferRelease(commands);
+    waiting_commands_.clear();
+    waiting_maps_.clear();
+    submit_each_ = false;
     capture_id_ = 0;
     capture_copied_ = false;
     deferred_clear_.reset();
@@ -324,6 +330,7 @@ void WebGPUDevice::releaseDeviceObjects() {
     timestamp_init_done_ = false;
     if (clear_bind_group_) { wgpuBindGroupRelease(clear_bind_group_); clear_bind_group_ = nullptr; }
     if (clear_color_buffer_) { wgpuBufferRelease(clear_color_buffer_); clear_color_buffer_ = nullptr; }
+    clear_color_ = {};
     for (auto& [key, pipeline] : clear_pipelines_) {
         if (pipeline) wgpuRenderPipelineRelease(pipeline);
     }
@@ -793,10 +800,7 @@ void WebGPUDevice::presentSurfaceProxy() {
     wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
-    wgpuQueueSubmit(queue_, 1, &commands);
-    wgpuCommandBufferRelease(commands);
-    wgpuCommandEncoderRelease(encoder);
+    submit(encoder);
     wgpuBindGroupRelease(group);
 }
 
@@ -1013,6 +1017,7 @@ void WebGPUDevice::backendUpdateBuffer(u32 id, u32 offsetBytes, const void* data
                      offsetBytes, sizeBytes, it->second.size);
         return;
     }
+    submitBeforeWrite(it->second, offsetBytes, sizeBytes);
     writeBufferPadded(it->second.buffer, offsetBytes, data, sizeBytes);
 }
 
@@ -1034,6 +1039,7 @@ void WebGPUDevice::backendResizeBuffer(u32 id, const BufferDesc& desc, const voi
     uniform_group_dirty_ = true;
     it->second.buffer = makeBuffer(desc.usage, desc.size, data);
     it->second.size = desc.size;
+    it->second.reads = {};
 }
 
 void WebGPUDevice::backendSetUniformBuffer(u32 slot, BufferHandle buffer, u32 offsetBytes, u32 sizeBytes) {
@@ -1082,6 +1088,7 @@ void WebGPUDevice::setVertexBuffer(u32 slot, BufferHandle buffer, u32 offsetByte
     if (binding && binding->id == id && binding->offset == offsetBytes) return;
     auto it = buffers_.find(id);
     if (it == buffers_.end()) return;
+    markRead(it->second, offsetBytes);
     wgpuRenderPassEncoderSetVertexBuffer(pass_, slot, it->second.buffer, offsetBytes,
                                          it->second.size - offsetBytes);
     if (binding) *binding = {id, offsetBytes};
@@ -1359,7 +1366,9 @@ void WebGPUDevice::backendMoveTexture(u32 into, u32 from) {
 bool WebGPUDevice::backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
                                         const void* pixels, bool flipY) {
     auto it = textures_.find(id);
-    return it != textures_.end() && writeTexture(it->second, x, y, width, height, pixels, flipY);
+    if (it == textures_.end()) return false;
+    submitBeforeWrite(it->second);
+    return writeTexture(it->second, x, y, width, height, pixels, flipY);
 }
 
 bool WebGPUDevice::writeTexture(const TextureRec& rec, i32 x, i32 y, u32 width, u32 height,
@@ -1923,14 +1932,13 @@ struct VSOut { @builtin(position) pos : vec4f, @location(0) uv : vec2f };
     return pipeline;
 }
 
-void WebGPUDevice::buildMipChain(const TextureRec& rec) {
+void WebGPUDevice::buildMipChain(TextureRec& rec) {
     if (!device_ || !queue_ || rec.mipLevels < 2) return;
     WGPURenderPipeline pipeline = ensureMipPipeline(rec.format);
     if (!pipeline) return;
 
     flushDeferredClear();
-    // Its own encoder, submitted at once: an upload can land in the middle of a
-    // frame, and the frame's encoder may have a pass open.
+    // Its own encoder: an upload can land in the middle of a frame, and the frame's encoder may have a pass open.
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
     if (!encoder) return;
     // Each layer of an array is its own chain: views[layer * mipLevels + level] is one level of one layer.
@@ -1981,12 +1989,8 @@ void WebGPUDevice::buildMipChain(const TextureRec& rec) {
         wgpuRenderPassEncoderEnd(pass);
         wgpuRenderPassEncoderRelease(pass);
     }
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
-    if (commands) {
-        wgpuQueueSubmit(queue_, 1, &commands);
-        wgpuCommandBufferRelease(commands);
-    }
-    wgpuCommandEncoderRelease(encoder);
+    submit(encoder);
+    rec.lastRead = webgpu::SubmitOrder::kUnnumbered;
     for (WGPUBindGroup group : groups) wgpuBindGroupRelease(group);
     for (WGPUTextureView view : views) wgpuTextureViewRelease(view);
 }
@@ -2160,8 +2164,13 @@ void WebGPUDevice::drawInternalClear(bool color, bool depth, bool stencil,
     WGPURenderPipeline pipeline = ensureClearPipeline(color, depth, stencil);
     if (!pipeline || !clear_bind_group_) return;
 
-    const f32 black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    writeBufferPadded(clear_color_buffer_, 0, rgba ? rgba : black, 16);
+    std::array<f32, 4> wanted{};
+    if (rgba) std::copy_n(rgba, 4, wanted.begin());
+    if (color && wanted != clear_color_) {
+        flushCommands();
+        writeBufferPadded(clear_color_buffer_, 0, wanted.data(), 16);
+        clear_color_ = wanted;
+    }
 
     // A region rides its own scissor and restores the full target; without one
     // (mid-pass stencil reset) the currently active scissor applies — the same
@@ -2299,6 +2308,7 @@ bool WebGPUDevice::copyColorSamples(FramebufferHandle source, FramebufferHandle 
     beginRenderPassImpl(target, /*firstColorOnly=*/true);
     const bool started = pass_ != nullptr;
     if (started) {
+        src->second.lastRead = order_.recording();
         wgpuRenderPassEncoderSetPipeline(pass_, pipeline);
         wgpuRenderPassEncoderSetBindGroup(pass_, 0, group, 0, nullptr);
         wgpuRenderPassEncoderDraw(pass_, 3, 1, 0, 0);
@@ -2352,6 +2362,7 @@ bool WebGPUDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle 
         auto color = textures_.find(static_cast<u32>(fb->color0));
         if (color != textures_.end() && color->second.samples > 1) color = textures_.find(static_cast<u32>(fb->resolveColor0));
         if (color == textures_.end() || color->second.samples > 1) return false;
+        color->second.lastRead = webgpu::SubmitOrder::kUnnumbered;
         from = color->second.texture;
         fromFormat = color->second.format;
         width = color->second.width;
@@ -2359,6 +2370,7 @@ bool WebGPUDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle 
     }
     if (!from || width != to->second.width || height != to->second.height) return false;
 
+    to->second.lastRead = webgpu::SubmitOrder::kUnnumbered;
     const bool direct = fromFormat == to->second.format;
     WGPUTexture target = to->second.texture;
     if (!direct) {
@@ -2421,10 +2433,7 @@ bool WebGPUDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle 
         wgpuRenderPassEncoderRelease(pass);
         wgpuBindGroupRelease(group);
     }
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
-    wgpuQueueSubmit(queue_, 1, &commands);
-    wgpuCommandBufferRelease(commands);
-    wgpuCommandEncoderRelease(encoder);
+    submit(encoder);
     return true;
 }
 
@@ -2636,6 +2645,7 @@ WGPUBindGroup WebGPUDevice::resolveTextureGroup(const ProgramRec& program) {
         const bool feedback = bound != 0 && (bound == pass_color_texture_ ||
                                              bound == pass_depth_texture_);
         auto it = feedback ? textures_.end() : textures_.find(bound);
+        if (it != textures_.end()) it->second.lastRead = order_.recording();
         const TextureRec* rec = (it != textures_.end()) ? &it->second : dummy;
         if (!rec) continue;
         const u32 tb = textureBindingForUnit(unit);
@@ -2706,6 +2716,7 @@ WGPUBindGroup WebGPUDevice::resolveUniformGroup(const ProgramRec& program) {
         if (!bound.buffer) continue;
         const u32 offset = armed && uniform ? uniform_offsets_[slot] : 0;
         const u32 size = armed && uniform && uniform_sizes_[slot] ? uniform_sizes_[slot] : bound.size;
+        if (armed) order_.read(it->second.reads, offset, offset + size);
         bindings[count] = {bound.buffer, slot, offset, size};
         ids[count * 2] = static_cast<u64>(reinterpret_cast<uintptr_t>(bound.buffer));
         // Mark range keys so resource eviction never mistakes one for a buffer pointer.
@@ -2796,6 +2807,7 @@ bool WebGPUDevice::prepareIndexedDraw(GfxDataType indexType) {
     if (pass_index_buffer_ != bound_index_buffer_ || pass_index_format_ != format) {
         auto it = buffers_.find(bound_index_buffer_);
         if (it == buffers_.end()) return false;
+        markRead(it->second);
         wgpuRenderPassEncoderSetIndexBuffer(pass_, it->second.buffer, format, 0, it->second.size);
         pass_index_buffer_ = bound_index_buffer_;
         pass_index_format_ = format;
@@ -2823,6 +2835,7 @@ void WebGPUDevice::drawElementsInstancedIndirect(GfxDataType indexType, BufferHa
         return;
     }
     if (!prepareIndexedDraw(indexType)) return;
+    markRead(it->second, offsetBytes);
     wgpuRenderPassEncoderDrawIndexedIndirect(pass_, it->second.buffer, offsetBytes);
 }
 
@@ -2984,6 +2997,8 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
     }
 
     encoder_ = wgpuDeviceCreateCommandEncoder(device_, nullptr);
+    order_.begin();
+    if (const FramebufferDesc* target = framebufferDesc(desc.target)) markTargets(*target);
 
     // GPU timing. A pass the graph armed is timed under its own name; any other pass that opens inside a timer span
     // adds its time to the span, whatever it draws to — the span is the frame's, not the surface pass's.
@@ -3121,26 +3136,80 @@ void WebGPUDevice::endRenderPass() {
     if (pass_timed_ && encoder_) resolveSpanPass(encoder_);
     pass_timed_ = false;
 
-    // A booked capture rides the pass's OWN encoder: the browser presents the
-    // swapchain image with this submit, so a copy encoded afterwards copies a
-    // destroyed texture. Several surface passes overwrite; the last one wins.
+    // A booked capture rides the pass's own encoder. Several surface passes overwrite; the last one wins.
     if (capture_id_ && pass_is_surface_ && surface_proxy_ && encoder_) {
         encodeReadbackCopy(encoder_, capture_id_, surface_proxy_);
         capture_copied_ = true;
     }
     pass_is_surface_ = false;
 
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder_, nullptr);
-    wgpuCommandEncoderRelease(encoder_);
+    WGPUCommandEncoder encoder = encoder_;
     encoder_ = nullptr;
-    wgpuQueueSubmit(queue_, 1, &commands);
-    wgpuCommandBufferRelease(commands);
+    submit(encoder);
 
-    if (passSlot != kNoPassSlot) mapPassTime(passSlot);
+    if (passSlot != kNoPassSlot) {
+        pass_time_pool_[passSlot].pending = true;
+        mapWhenSubmitted(CompletionKind::PassTime, passSlot);
+    }
     // The span was closed while this pass was still open: it was the last one in it.
     if (span_closing_) {
         span_closing_ = false;
         finishSpan();
+    }
+}
+
+void WebGPUDevice::submit(WGPUCommandEncoder encoder) {
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
+    wgpuCommandEncoderRelease(encoder);
+    if (!commands) return;
+    waiting_commands_.push_back(commands);
+    if (!frame_open_ || submit_each_) flushCommands();
+}
+
+void WebGPUDevice::flushCommands() {
+    if (waiting_commands_.empty()) return;
+    wgpuQueueSubmit(queue_, waiting_commands_.size(), waiting_commands_.data());
+    for (WGPUCommandBuffer commands : waiting_commands_) wgpuCommandBufferRelease(commands);
+    waiting_commands_.clear();
+    order_.submitted(pass_ != nullptr || compute_.pass != nullptr);
+    ++submits_;
+    for (const auto& [kind, id] : waiting_maps_) startMap(kind, id);
+    waiting_maps_.clear();
+}
+
+void WebGPUDevice::submitBeforeWrite(const BufferRec& rec, u32 offsetBytes, u32 sizeBytes) {
+    if (order_.owes(rec.reads, offsetBytes, offsetBytes + webgpu::alignedWriteSize(sizeBytes))) flushCommands();
+}
+
+void WebGPUDevice::submitBeforeWrite(const TextureRec& rec) {
+    if (order_.owes(rec.lastRead)) flushCommands();
+}
+
+void WebGPUDevice::markRead(BufferRec& rec, u32 offsetBytes) {
+    order_.read(rec.reads, offsetBytes, webgpu::alignedWriteSize(rec.size));
+}
+
+void WebGPUDevice::markTargets(const FramebufferDesc& target) {
+    for (const TextureHandle texture : {target.color0, target.resolveColor0, target.color1, target.resolveColor1, target.color2,
+                                        target.resolveColor2, target.depthStencil, target.resolveDepthStencil}) {
+        const auto it = textures_.find(static_cast<u32>(texture));
+        if (it != textures_.end()) it->second.lastRead = order_.recording();
+    }
+}
+
+void WebGPUDevice::mapWhenSubmitted(CompletionKind kind, u32 id) {
+    if (waiting_commands_.empty()) startMap(kind, id);
+    else waiting_maps_.emplace_back(kind, id);
+}
+
+void WebGPUDevice::startMap(CompletionKind kind, u32 id) {
+    const auto map = [&](WGPUBuffer buffer, u64 bytes) {
+        wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, bytes, mapCallback(kind, id));
+    };
+    if (kind == CompletionKind::PassTime) map(pass_time_pool_[id].buf, 16);
+    else if (kind == CompletionKind::GpuTime) map(gpu_time_ring_[id].buf, 16ull * gpu_time_ring_[id].passes);
+    else if (const auto it = readbacks_.find(id); it != readbacks_.end()) {
+        map(it->second.buffer, static_cast<u64>(it->second.paddedBytesPerRow) * it->second.height);
     }
 }
 
@@ -3166,6 +3235,10 @@ bool WebGPUDevice::framePending() {
     return frames_done_ < frames_ended_;
 }
 
+void WebGPUDevice::beginFrame() {
+    frame_open_ = true;
+}
+
 void WebGPUDevice::endFrame() {
     ES_PROFILE_COUNTER("webgpu.bindGroupCacheHits", bind_group_cache_hits_);
     ES_PROFILE_COUNTER("webgpu.bindGroupCreates", bind_group_creates_);
@@ -3173,12 +3246,16 @@ void WebGPUDevice::endFrame() {
     ES_PROFILE_COUNTER("webgpu.passes", passes_submitted_);
     ES_PROFILE_COUNTER("webgpu.passesFolded", passes_folded_);
     passes_submitted_ = passes_folded_ = 0;
+    ES_PROFILE_COUNTER("webgpu.submits", submits_);
+    submits_ = 0;
     ES_PROFILE_COUNTER("webgpu.uniformGroupSets", uniform_group_sets_);
     ES_PROFILE_COUNTER("webgpu.textureGroupSets", texture_group_sets_);
     uniform_group_sets_ = texture_group_sets_ = 0;
     drainCompletions();
     ++bind_group_frame_;
     presentSurfaceProxy();
+    frame_open_ = false;
+    flushCommands();
     surface_depth_kept_ = false;
     // Told when the queue has finished everything submitted so far: this frame and all before it.
     if (queue_) {
@@ -3199,7 +3276,7 @@ void WebGPUDevice::endFrame() {
         capture_id_ = 0;
         if (capture_copied_) {
             capture_copied_ = false;
-            mapReadback(id);
+            startMap(CompletionKind::Readback, id);
         } else if (frame_texture_ && surface_proxy_) {
             submitReadbackCopy(id, surface_proxy_);
         } else {
@@ -3302,6 +3379,7 @@ ReadbackHandle WebGPUDevice::requestReadback(FramebufferHandle target, u32 w, u3
 
     const u32 id = allocReadback(w, h);
     if (!id) return ReadbackHandle::Invalid;
+    tit->second.lastRead = webgpu::SubmitOrder::kUnnumbered;
     submitReadbackCopy(id, tit->second.texture);
     return static_cast<ReadbackHandle>(id);
 }
@@ -3339,25 +3417,13 @@ void WebGPUDevice::encodeReadbackCopy(WGPUCommandEncoder encoder, u32 id, WGPUTe
     wgpuCommandEncoderCopyTextureToBuffer(encoder, &src, &dst, &size);
 }
 
-void WebGPUDevice::mapReadback(u32 id) {
-    auto it = readbacks_.find(id);
-    if (it == readbacks_.end()) return;
-    ReadbackRec& rec = it->second;
-    auto cb = mapCallback(CompletionKind::Readback, id);
-    wgpuBufferMapAsync(rec.buffer, WGPUMapMode_Read, 0,
-                       static_cast<u64>(rec.paddedBytesPerRow) * rec.height, cb);
-}
-
 void WebGPUDevice::submitReadbackCopy(u32 id, WGPUTexture source) {
     if (readbacks_.find(id) == readbacks_.end() || !source) return;
     flushDeferredClear();
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
     encodeReadbackCopy(encoder, id, source);
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
-    wgpuCommandEncoderRelease(encoder);
-    wgpuQueueSubmit(queue_, 1, &commands);
-    wgpuCommandBufferRelease(commands);
-    mapReadback(id);
+    submit(encoder);
+    mapWhenSubmitted(CompletionKind::Readback, id);
 }
 
 GfxReadbackStatus WebGPUDevice::pollReadback(ReadbackHandle handle) {
@@ -3371,6 +3437,9 @@ GfxReadbackStatus WebGPUDevice::pollReadback(ReadbackHandle handle) {
         releaseReadback(static_cast<u32>(handle));
         return GfxReadbackStatus::Failed;
     }
+    // Asked for before the frame's end, and perhaps in a loop: a copy the queue does not have never arrives.
+    const std::pair waiting{CompletionKind::Readback, static_cast<u32>(handle)};
+    if (std::find(waiting_maps_.begin(), waiting_maps_.end(), waiting) != waiting_maps_.end()) flushCommands();
     return it->second.status;
 }
 
@@ -3509,10 +3578,7 @@ void WebGPUDevice::stampParallelSpan(bool end) {
     const u64 offset = end ? sizeof(u64) : 0;
     wgpuCommandEncoderCopyBufferToBuffer(encoder, timestamp_resolve_, offset, gpu_time_ring_[span_slot_].buf, offset, sizeof(u64));
     if (end) span_passes_ = 1; // The existing readback consumes one pair of timestamps.
-    auto commands = wgpuCommandEncoderFinish(encoder, nullptr);
-    wgpuCommandEncoderRelease(encoder);
-    wgpuQueueSubmit(queue_, 1, &commands);
-    wgpuCommandBufferRelease(commands);
+    submit(encoder);
 }
 
 void WebGPUDevice::endTimerQuery() {
@@ -3553,8 +3619,7 @@ void WebGPUDevice::finishSpan() {
     // Map async — drained by getTimerQueryNs a few frames later (the GpuTimer ring tolerates the latency).
     gpu_time_ring_[slot].pending = true;
     gpu_time_ring_[slot].passes = passes;
-    auto cb = mapCallback(CompletionKind::GpuTime, slot);
-    wgpuBufferMapAsync(gpu_time_ring_[slot].buf, WGPUMapMode_Read, 0, 16ull * passes, cb);
+    mapWhenSubmitted(CompletionKind::GpuTime, slot);
 }
 bool WebGPUDevice::timerDisjoint() { return false; }
 
@@ -3628,12 +3693,6 @@ u32 WebGPUDevice::takePassTimeSlot() {
 void WebGPUDevice::resolvePassTime(WGPUCommandEncoder encoder, u32 slot) {
     wgpuCommandEncoderResolveQuerySet(encoder, timestamp_qset_, 0, 2, timestamp_resolve_, 0);
     wgpuCommandEncoderCopyBufferToBuffer(encoder, timestamp_resolve_, 0, pass_time_pool_[slot].buf, 0, 16);
-}
-
-void WebGPUDevice::mapPassTime(u32 slot) {
-    pass_time_pool_[slot].pending = true;
-    auto cb = mapCallback(CompletionKind::PassTime, slot);
-    wgpuBufferMapAsync(pass_time_pool_[slot].buf, WGPUMapMode_Read, 0, 16, cb);
 }
 
 void WebGPUDevice::onPassTimeMapped(WGPUMapAsyncStatus status, u32 slot) {
@@ -3779,6 +3838,7 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
 
     WGPUBindGroupLayoutEntry layoutEntries[kMaxComputeBindings] = {};
     WGPUBindGroupEntry groupEntries[kMaxComputeBindings] = {};
+    u64 groupIds[kMaxComputeBindings * 2];
     std::string key;
     for (u32 i = 0; i < bindingCount; ++i) {
         const GfxComputeBinding& b = bindings[i];
@@ -3862,6 +3922,11 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
             break;
         }
         key += "/";
+        const void* bound = ge.buffer ? static_cast<const void*>(ge.buffer)
+                          : ge.textureView ? static_cast<const void*>(ge.textureView) : static_cast<const void*>(ge.sampler);
+        groupIds[i * 2] = static_cast<u64>(reinterpret_cast<uintptr_t>(bound));
+        // Marked as in resolveUniformGroup, so that evicting a resource never takes one for a pointer.
+        groupIds[i * 2 + 1] = (u64{1} << 63) | (u64{ge.offset} << 20) | (ge.buffer ? ge.size : 0);
     }
 
     WGPUBindGroupLayout layout = nullptr;
@@ -3908,20 +3973,26 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
     bgd.layout = layout;
     bgd.entryCount = bindingCount;
     bgd.entries = groupEntries;
-    WGPUBindGroup group = wgpuDeviceCreateBindGroup(device_, &bgd);
+    WGPUBindGroup group = cachedBindGroup(groupIds, bindingCount * 2, layout, [&] { return wgpuDeviceCreateBindGroup(device_, &bgd); });
     if (!group) return false;
 
     if (!compute_.pass) openComputePass();
+    for (u32 i = 0; i < bindingCount; ++i) {
+        const auto buffer = buffers_.find(static_cast<u32>(bindings[i].buffer));
+        if (buffer != buffers_.end()) markRead(buffer->second);
+        const auto texture = textures_.find(static_cast<u32>(bindings[i].texture));
+        if (texture != textures_.end()) texture->second.lastRead = order_.recording();
+    }
     wgpuComputePassEncoderSetPipeline(compute_.pass, pipeline);
     wgpuComputePassEncoderSetBindGroup(compute_.pass, 0, group, 0, nullptr);
     wgpuComputePassEncoderDispatchWorkgroups(compute_.pass, groupsX, groupsY, groupsZ);
-    wgpuBindGroupRelease(group);
     if (!compute_.batch) submitComputePass();
     return true;
 }
 
 void WebGPUDevice::openComputePass() {
     compute_.encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
+    order_.begin();
     WGPUComputePassDescriptor pd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
     compute_.timeSlot = takePassTimeSlot();
     // A kernel is the frame's GPU time as much as a draw is. No render pass is open here to carry a span past its
@@ -3942,12 +4013,11 @@ void WebGPUDevice::submitComputePass() {
     wgpuComputePassEncoderRelease(compute_.pass);
     if (compute_.timeSlot != kNoPassSlot) resolvePassTime(compute_.encoder, compute_.timeSlot);
     if (compute_.inSpan) resolveSpanPass(compute_.encoder);
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(compute_.encoder, nullptr);
-    wgpuCommandEncoderRelease(compute_.encoder);
-    wgpuQueueSubmit(queue_, 1, &commands);
-    wgpuCommandBufferRelease(commands);
-    if (compute_.timeSlot != kNoPassSlot) mapPassTime(compute_.timeSlot);
-    compute_ = {};
+    const ComputePass done = std::exchange(compute_, {});
+    submit(done.encoder);
+    if (done.timeSlot == kNoPassSlot) return;
+    pass_time_pool_[done.timeSlot].pending = true;
+    mapWhenSubmitted(CompletionKind::PassTime, done.timeSlot);
 }
 
 void WebGPUDevice::backendBeginComputeBatch() {
@@ -3993,12 +4063,11 @@ ReadbackHandle WebGPUDevice::requestBufferReadback(BufferHandle buffer, u32 offs
     const u32 id = allocRawReadback(sizeBytes, 1, 1, sizeBytes);
     if (!id) return ReadbackHandle::Invalid;
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
+    order_.begin();
+    markRead(it->second);
     wgpuCommandEncoderCopyBufferToBuffer(encoder, it->second.buffer, offsetBytes, readbacks_[id].buffer, 0, sizeBytes);
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
-    wgpuCommandEncoderRelease(encoder);
-    wgpuQueueSubmit(queue_, 1, &commands);
-    wgpuCommandBufferRelease(commands);
-    mapReadback(id);
+    submit(encoder);
+    mapWhenSubmitted(CompletionKind::Readback, id);
     return static_cast<ReadbackHandle>(id);
 }
 
@@ -4015,6 +4084,7 @@ ReadbackHandle WebGPUDevice::requestTextureReadback(TextureHandle texture) {
     const u32 w = it->second.width, h = it->second.height;
     const u32 id = allocRawReadback(w, h, bpt, w * h * bpt);
     if (!id) return ReadbackHandle::Invalid;
+    it->second.lastRead = webgpu::SubmitOrder::kUnnumbered;
     submitReadbackCopy(id, it->second.texture);
     return static_cast<ReadbackHandle>(id);
 }

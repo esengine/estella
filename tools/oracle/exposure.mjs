@@ -64,7 +64,8 @@ function bloomUniform({ id, colorSpace = 'linear', colour, threshold, intensity,
 function bloomHDRComposite() {
   const peak = 65504, threshold = 0.8, compression = 4;
   const ratios = [1, 0.125, 0.0625];
-  return uniformFrame({
+  // The pyramid is fifteen passes with nothing rewritten between them, so WebGPU is handed the whole frame once.
+  return { webgpuCounters: { 'webgpu.submits': 1 }, ...uniformFrame({
     id: 'oracle-bloom-hdr-composite', colour: ratios.map(c => c * peak * 0.5),
     effects: [
       fx('bloom', { u_threshold: 0, u_intensity: 4 }),
@@ -72,7 +73,7 @@ function bloomHDRComposite() {
     ],
     expected: highlightCompression(ratios.map(c => c * peak), compression, threshold), tol: 2,
     about: 'Bloom keeps bright HDR colour representable so the highlight shoulder can preserve its hue',
-  });
+  }) };
 }
 
 function lensEffectBeforeTranslucentSkyGrade(flare = false) {

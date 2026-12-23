@@ -7,6 +7,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
+#include "esengine/renderer/webgpu/SubmitOrder.hpp"
 #include "esengine/renderer/webgpu/WebGPUDevice.hpp"
 #include "esengine/renderer/webgpu/WebGPUMappings.hpp"
 
@@ -329,6 +330,61 @@ TEST_CASE("null-device readback: requests degrade to Invalid, polls report Faile
     u8 pixels[4] = {};
     CHECK(!device.takeReadback(ReadbackHandle{42}, pixels, sizeof(pixels)));
     device.discardReadback(ReadbackHandle{42});
+}
+
+TEST_CASE("a write waits for the commands that read what it replaces, and for no others") {
+    SubmitOrder order;
+    CHECK(!order.owes(0));  // never bound
+    CHECK(order.owes(SubmitOrder::kUnnumbered));
+
+    order.begin();
+    const u64 first = order.recording();
+    CHECK(order.owes(first));
+    order.begin();
+    const u64 second = order.recording();
+    order.submitted(/*passOpen=*/false);
+    CHECK(!order.owes(first));
+    CHECK(!order.owes(second));
+
+    // Submitted from inside a pass: that pass is not among what went, and still is not once others have gone after it.
+    order.begin();
+    const u64 before = order.recording();
+    order.begin();
+    const u64 open = order.recording();
+    order.submitted(/*passOpen=*/true);
+    CHECK(!order.owes(before));
+    CHECK(order.owes(open));
+    order.begin();
+    CHECK(order.owes(open));
+    order.submitted(/*passOpen=*/false);
+    CHECK(!order.owes(open));
+}
+
+TEST_CASE("a write past what waiting commands read of a buffer does not wait for them") {
+    SubmitOrder order;
+    BufferReads reads;
+    CHECK(!order.owes(reads, 0, 4096));  // never bound
+
+    order.begin();
+    order.read(reads, 0, 1040);
+    CHECK(order.owes(reads, 0, 16));
+    CHECK(order.owes(reads, 1024, 2048));
+    CHECK(!order.owes(reads, 1040, 2048));
+
+    // Another pass's constants, further along: both ranges are read, and what is between them counts as read.
+    order.begin();
+    order.read(reads, 1280, 2320);
+    CHECK(order.owes(reads, 0, 16));
+    CHECK(order.owes(reads, 2304, 2560));
+    CHECK(!order.owes(reads, 2560, 3600));
+
+    // Once the queue has them, the next read starts afresh.
+    order.submitted(/*passOpen=*/false);
+    CHECK(!order.owes(reads, 0, 4096));
+    order.begin();
+    order.read(reads, 512, 768);
+    CHECK(!order.owes(reads, 0, 512));
+    CHECK(order.owes(reads, 700, 900));
 }
 
 TEST_CASE("write sizes round the ALLOCATION, never the read out of the caller's data") {

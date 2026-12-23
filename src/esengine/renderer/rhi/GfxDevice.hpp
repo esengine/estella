@@ -554,8 +554,8 @@ public:
                          u32 groupsX, u32 groupsY = 1, u32 groupsZ = 1);
 
     /**
-     * @brief The dispatches until endComputeBatch() go out as one compute pass and one submission, in order, each seeing what the
-     *        ones before it wrote. Each on its own costs the CPU a submission.
+     * @brief The dispatches until endComputeBatch() go out as one compute pass, in order, each seeing what the ones before it
+     *        wrote. Each on its own costs the CPU a pass.
      * @details On the graphics queue, also inside an async job. Nothing else may be asked of the device in between: a buffer written
      *          there would be written before all of them.
      */
@@ -763,6 +763,9 @@ public:
 
     /** @brief Ends the current pass, restoring the default framebuffer */
     virtual void endRenderPass() = 0;
+
+    /** @brief Start of the frame. A backend may hold what is recorded until endFrame() and give it to the queue at once. */
+    virtual void beginFrame() {}
 
     /** @brief End of the frame, when a backend returns the swapchain image. */
     virtual void endFrame() {}

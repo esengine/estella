@@ -247,6 +247,7 @@ bool MetalComputeQueue::shareTexture(u32 id) {
     if (!texture) return false;
     // Targets may have been allocated and rendered before the runtime switch was turned on.
     // Promote only on first use, preserving their contents and the RHI handle attached to each framebuffer.
+    s.graphics.flushCommands();
     auto encoder = wgpu::CommandEncoder::Acquire(wgpuDeviceCreateCommandEncoder(s.graphics.device_, nullptr));
     WGPUTexelCopyTextureInfo src{}, dst{};
     src.texture = rec.texture;
@@ -337,6 +338,7 @@ bool MetalComputeQueue::dispatch(u32 program, const GfxComputeBinding* bindings,
         }
     }
     if (ranges.empty() && textures.empty()) return false;
+    s.graphics.flushCommands();
     copyBuffers(ranges, s.graphics.device_, s.graphics.queue_, true, true, false);
     std::vector<SharedImage*> images;
     for (auto [id, image] : textures) images.push_back(image);
@@ -428,6 +430,7 @@ bool WebGPUDevice::backendDispatchAsyncCompute(AsyncComputePriority, u32 id, con
 void WebGPUDevice::backendWaitAsyncCompute() {
     // Submit any independent draw recorded before the wait while it can still overlap the worker.
     if (inPass()) endRenderPass();
+    flushCommands();
     if (metal_compute_) metal_compute_->wait();
 }
 }  // namespace esengine
