@@ -399,6 +399,10 @@ void MetalComputeQueue::forgetTexture(WGPUTexture texture) {
     if (it == state_->images.end()) return;
     if (std::find(state_->pending.begin(), state_->pending.end(), &it->second) != state_->pending.end())
         state_->graphics.manualComputeBarrier();
+    // What waits for the end of the frame may still draw with it.
+    state_->graphics.flushCommands();
+    // The worker only borrows the view, so nothing else tells its bind-group cache that it is gone.
+    state_->worker.evictBindGroups(static_cast<u64>(reinterpret_cast<uintptr_t>(it->second.compute.view.Get())));
     state_->images.erase(it);
 }
 void MetalComputeQueue::forgetBuffer(u32 id) {
