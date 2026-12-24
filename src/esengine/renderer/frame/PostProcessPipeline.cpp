@@ -56,8 +56,8 @@ PostProcessPipeline::~PostProcessPipeline() {
 void PostProcessPipeline::init(u32 width, u32 height) {
     if (initialized_) return;
 
-    width_ = width;
-    height_ = height;
+    width_ = pool_width_ = width;
+    height_ = pool_height_ = height;
 
     blitShader_ = compileBlit({});
     if (!blitShader_.isValid()) {
@@ -327,9 +327,6 @@ void PostProcessPipeline::resize(u32 width, u32 height) {
     width_ = width;
     height_ = height;
 
-    // The pool is keyed by shape, so targets at the old size would never be
-    // handed out again — they would just sit there holding memory.
-    if (graph_) graph_->releasePool();
     sceneResource_ = rg::kNoResource;
     // Cameras may alternate target sizes. prepareHistory invalidates a view's
     // buffers when its own history size changes.
@@ -524,6 +521,18 @@ void PostProcessPipeline::forgetCamera(u32 camera) {
         dynamic_gis_.erase(key);
         return true;
     });
+}
+
+void PostProcessPipeline::settleSize() {
+    if (width_ == pool_width_ && height_ == pool_height_) {
+        frames_resized_ = 0;
+        return;
+    }
+    if (++frames_resized_ < 2) return;
+    if (graph_) graph_->releasePool();
+    pool_width_ = width_;
+    pool_height_ = height_;
+    frames_resized_ = 0;
 }
 
 void PostProcessPipeline::ageViews() {

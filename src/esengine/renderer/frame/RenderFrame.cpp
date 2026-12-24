@@ -446,6 +446,9 @@ void RenderFrame::beginFrame() {
     // renders its own maps, and the pool hands the same physical atlas to each in
     // turn. Then one tick of the clock, by the frame that owns the pool.
     releaseFrameTargets();
+#ifdef ES_ENABLE_POSTPROCESS
+    if (post_process_) post_process_->settleSize();
+#endif
     target_pool_.age();
 
     // Last frame's answer becomes this frame's, once. A frame that collected

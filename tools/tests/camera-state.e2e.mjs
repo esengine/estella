@@ -37,7 +37,7 @@ await mkdir(out, { recursive: true });
 const server = await serveHost(host);
 const browser = await chromium.launch({ channel: 'chromium', headless: true,
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--mute-audio'] });
-const report = { status: 'failed', reloaded: [], split: [] };
+const report = { status: 'failed', reloaded: [], split: [], previewed: [] };
 
 async function open(backend, quality) {
     const page = await browser.newPage({ viewport: { width: SIZE, height: SIZE } });
@@ -158,11 +158,41 @@ async function besideFlat() {
     await page.close();
 }
 
+/** A small picture of a camera beside the screen, as the editor's preview takes: the screen's own targets stay as they are. */
+async function previewed(backend) {
+    const { page, errors } = await open(backend);
+    const seen = await page.evaluate(async backend => {
+        const { api } = window.__estellaHeadless;
+        const scene = await (await fetch('/scenes/depth-occlusion.esscene')).json();
+        const camera = scene.entities.find(e => e.components.some(c => c.type === 'Camera')).id;
+        await api.loadScene('/scenes/depth-occlusion.esscene');
+        const refresh = async () => {
+            await api.step(1);
+            if (!await api.captureCameraPreviewPixels(camera, { width: 96, height: 54 })) throw new Error('The camera was not drawn');
+        };
+        await refresh();
+        await api.step(2);
+        if (!await api.waitForShaders()) throw new Error('Shader compilation did not finish');
+        for (let i = 0; i < 3; i++) await refresh();
+        const device = backend === 'webgpu' ? GPUDevice.prototype : WebGL2RenderingContext.prototype, real = device.createTexture;
+        let made = 0;
+        device.createTexture = function (...given) { made++; return real.apply(this, given); };
+        for (let i = 0; i < 10; i++) await refresh();
+        return { made, drawn: api.liveObjects().textures };
+    }, backend);
+    report.previewed.push({ backend, ...seen });
+    console.log(JSON.stringify({ backend, previewed: seen }));
+    assert.deepEqual(errors, []);
+    // The picture itself is made anew by the host each time: its colour, and its depth.
+    assert.ok(seen.made <= 20, `${backend}: a small picture of a camera made the screen's targets again (${seen.made} textures in ten)`);
+    await page.close();
+}
+
 try {
     // The two backends at once: they share nothing but the browser.
     const ran = await Promise.allSettled((process.argv.includes('--webgl-only') ? ['webgl2'] : ['webgl2', 'webgpu']).map(async backend => {
         const failed = [];
-        for (const check of [() => split(backend), ...(backend === 'webgpu' ? [besideFlat] : []), ...RELOADED.map(scene => () => reload(backend, scene))]) await check().catch(error => failed.push(error));
+        for (const check of [() => split(backend), () => previewed(backend), ...(backend === 'webgpu' ? [besideFlat] : []), ...RELOADED.map(scene => () => reload(backend, scene))]) await check().catch(error => failed.push(error));
         if (failed.length) throw new AggregateError(failed, failed.map(String).join('\n'));
     }));
     for (const { reason } of ran) if (reason) throw reason;

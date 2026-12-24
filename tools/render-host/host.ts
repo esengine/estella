@@ -30,7 +30,7 @@ import {
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerDrawCallback, registerPreSceneDrawCallback,
-    renderCameraFrame, captureTargetPixels, syncScreenCameras, registerOverScreenDrawCallback,
+    renderCameraFrame, captureTargetPixels, syncScreenCameras as publishScreenCameras, registerOverScreenDrawCallback,
     setRenderOriginStep, placeRenderOrigin, registerPlanetProvider, registerTerrainProvider, applyBuildRuntimeConfig, TerrainsRes, flattenModifier,
     PostProcess, getEffectDef,
 } from 'esengine';
@@ -1115,10 +1115,12 @@ const api = {
     },
 
     /** Read the same offscreen color capture as the editor's camera preview. */
-    async captureCameraPreviewPixels(id: number): Promise<{ rgba: Uint8Array; width: number; height: number } | null> {
+    async captureCameraPreviewPixels(id: number, size?: { width: number; height: number }):
+        Promise<{ rgba: Uint8Array; width: number; height: number } | null> {
         if (!app || !canvas || !module) return null;
         const camera = requireEntity(id);
-        const { width, height } = canvas;
+        const { width, height } = size ?? canvas;
+        const syncScreenCameras = (of: App) => { publishScreenCameras(of, canvas!.width, canvas!.height); };
         const target = RenderTexture.create({ width, height, depth: true, filter: 'linear' });
         if (!target.target) return null;
         try {
@@ -1126,11 +1128,11 @@ const api = {
             // here, so the first draw asks for the programs it needs (a camera of wide range, its logarithmic-depth variants) and the
             // picture waits for them: a software GPU was still compiling them, and the far slopes were drawn with linear depth.
             if (!renderCameraFrame(app, width, height, camera, target.target, { colorOnly: true })) return null;
-            syncScreenCameras(app, width, height);
+            syncScreenCameras(app);
             await shadersCompiled(module);
             if (!renderCameraFrame(app, width, height, camera, target.target, { colorOnly: true })) return null;
             const pending = captureTargetPixels(module, target.target, width, height);
-            syncScreenCameras(app, width, height);
+            syncScreenCameras(app);
             return await pending;
         } finally {
             RenderTexture.release(target);

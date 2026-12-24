@@ -324,6 +324,9 @@ public:
     /// Drops the pictures of views nobody drew for a while: a camera's old target, whose view is another than its new one's.
     /// Told once for every frame that drew.
     void ageViews();
+    /// A frame begins. The pool is keyed by shape, so once the screen has another size what it holds at the old one is let go: at
+    /// the second frame, for one frame at another size is a camera drawn into a picture of its own, and the next is the screen's again.
+    void settleSize();
     /// The renderer's frame number, shared by all views that render in it.
     void setRenderFrame(u64 frame) { renderFrame_ = frame; }
 
@@ -785,6 +788,10 @@ private:
     std::vector<PostProcessPass> passes_;
     u32 width_ = 0;
     u32 height_ = 0;
+    /// The size the pool's targets are for, and how many frames in a row began at another.
+    u32 pool_width_ = 0;
+    u32 pool_height_ = 0;
+    u32 frames_resized_ = 0;
     bool initialized_ = false;
     bool inFrame_ = false;
     bool scene_distance_fog_applied_ = false;
