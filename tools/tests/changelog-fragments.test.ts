@@ -39,6 +39,18 @@ describe('a changelog fragment', () => {
         expect(fragment.text).toBe('**A sky is no longer dark.** It was written as codes, and is encoded now.');
     });
 
+    it('keeps a list in a note as a list under its entry, and what follows it apart', () => {
+        const source = `---\nsection: Added\n---\n**More compiles.** These now\ndo:\n\n- one, which\n  wraps;\n- two.\n\nThat is\nall.\n`;
+        const { text, headline, problems } = parseFragment(source);
+        expect(problems).toEqual([]);
+        expect(headline).toBe('More compiles.');
+        expect(text).toBe('**More compiles.** These now do:\n  - one, which wraps;\n  - two.\n\n  That is all.');
+        const changelog = '## [Unreleased]\r\n\r\n## [0.1.0] - 2026-01-01\r\n';
+        expect(withNotes(changelog, [{ section: 'Added', text }])).toBe(['## [Unreleased]', '', '### Added', '',
+            '- **More compiles.** These now do:', '  - one, which wraps;', '  - two.', '', '  That is all.', '',
+            '## [0.1.0] - 2026-01-01', ''].join('\r\n'));
+    });
+
     it('reads the same from a checkout with CRLF line endings', () => {
         expect(parseFragment(NOTE.replace(/\n/g, '\r\n'))).toEqual(parseFragment(NOTE));
     });

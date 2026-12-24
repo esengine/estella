@@ -29,6 +29,22 @@ export const SECTIONS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', '
 /** The bolded sentence a note leads with. */
 export const headlineOf = (text) => /^\*\*(.+?)\*\*/s.exec(text)?.[1].replace(/\s+/g, ' ').trim() ?? null;
 
+/**
+ * A note as one entry of a section's list: its wrapped lines joined, a list in it as a list under the entry, and what
+ * follows that list as a paragraph of the entry.
+ */
+function noteText(lines) {
+  let text = '', listed = false, gap = false;
+  for (const line of lines.map((raw) => raw.trim())) {
+    if (!line) { gap = true; continue; }
+    if (line.startsWith('- ')) { text += `\n  ${line}`; listed = true; }
+    else if (listed && gap) { text += `\n\n  ${line}`; listed = false; }
+    else text += (text ? ' ' : '') + line;
+    gap = false;
+  }
+  return text;
+}
+
 function commitSubject(item) {
   const subject = item.trim();
   if (subject.startsWith('"') && subject.endsWith('"')) {
@@ -64,7 +80,7 @@ export function parseFragment(source) {
       problems.push(`unknown header key "${field[1]}" (section, note, internal, commits)`);
     }
   }
-  out.text = lines.slice(end + 1).map((line) => line.trim()).filter(Boolean).join(' ');
+  out.text = noteText(lines.slice(end + 1));
   out.headline = headlineOf(out.text);
 
   const kinds = ['section', 'note', 'internal'].filter((key) => out[key] !== undefined);

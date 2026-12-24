@@ -31,7 +31,7 @@ export function withNotes(changelog, notes) {
   for (const section of [...SECTIONS].reverse()) {
     const mine = notes.filter((note) => note.section === section);
     if (!mine.length) continue;
-    const bullets = mine.map((note) => `- ${note.text}`);
+    const bullets = mine.flatMap((note) => `- ${note.text}`.split('\n'));
     const end = sectionEnd();
     const heading = lines.findIndex((line, i) => i > start && i < end && line === `### ${section}`);
     if (heading >= 0) {
