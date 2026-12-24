@@ -169,6 +169,8 @@ export function inputScript(spec) {
         Object.defineProperty(navigator, 'getGamepads', {
           value: () => [padState], configurable: true, writable: true,
         });
+        // As a browser says it: a game that is not told looks for a pad only now and then.
+        window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: padState }));
       }
       const live = [];
       const down = new Set();
