@@ -50,6 +50,7 @@ set(ESENGINE_SOURCES
     ${ESENGINE_ROOT}/src/esengine/renderer/draw/CustomGeometry.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/rhi/TransientBufferPool.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/rhi/ResidentRecords.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/rhi/TexelTables.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/draw/RestingPieces.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/draw/DrawList.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/draw/BatchBuilder.cpp
@@ -63,6 +64,7 @@ set(ESENGINE_SOURCES
     ${ESENGINE_ROOT}/src/esengine/renderer/plugins/MeshPluginResting.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/plugins/TrailPlugin.cpp
     ${ESENGINE_ROOT}/src/esengine/trail/TrailSystem.cpp
+    ${ESENGINE_ROOT}/src/esengine/traffic/PathTraffic.cpp
     ${ESENGINE_ROOT}/src/esengine/springbone/SpringBoneSolver.cpp
     ${ESENGINE_ROOT}/src/esengine/springbone/SpringBoneSystem.cpp
     ${ESENGINE_ROOT}/src/esengine/animation/TweenSystem.cpp

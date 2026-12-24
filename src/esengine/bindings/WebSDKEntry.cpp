@@ -905,6 +905,18 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
 #endif
     emscripten::function("trail_update", ES_RENDER_BIND(trail_update));
     emscripten::function("trail_clear", ES_RENDER_BIND(trail_clear));
+    emscripten::function("pathTraffic_addPath", ES_RENDER_BIND(pathTraffic_addPath));
+    emscripten::function("pathTraffic_removePath", ES_RENDER_BIND(pathTraffic_removePath));
+    emscripten::function("pathTraffic_setSpeed", ES_RENDER_BIND(pathTraffic_setSpeed));
+    emscripten::function("pathTraffic_addSet", ES_RENDER_BIND(pathTraffic_addSet));
+    emscripten::function("pathTraffic_enter", ES_RENDER_BIND(pathTraffic_enter));
+    emscripten::function("pathTraffic_leave", ES_RENDER_BIND(pathTraffic_leave));
+    emscripten::function("pathTraffic_distance", ES_RENDER_BIND(pathTraffic_distance));
+    emscripten::function("pathTraffic_arrival", ES_RENDER_BIND(pathTraffic_arrival));
+    emscripten::function("pathTraffic_front", ES_RENDER_BIND(pathTraffic_front));
+    emscripten::function("pathTraffic_behind", ES_RENDER_BIND(pathTraffic_behind));
+    emscripten::function("pathTraffic_count", ES_RENDER_BIND(pathTraffic_count));
+    emscripten::function("pathTraffic_setClock", ES_RENDER_BIND(pathTraffic_setClock));
     emscripten::function("springbone_update", &esengine::springbone_update);
     emscripten::function("springbone_reset", &esengine::springbone_reset);
     emscripten::function("springbone_release", &esengine::springbone_release);

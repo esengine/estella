@@ -127,6 +127,8 @@ void DrawList::clear() {
     entity_counts_.fill(0);
     skin_matrices_.clear();
     morph_shapes_.clear();
+    traffic_.clear();
+    traffic_content_.clear();
     probes_.clear();
     planar_.clear();
     clips_.clear();
@@ -154,6 +156,12 @@ u32 DrawList::addSkinMatrices(const glm::mat4* matrices, u32 count) {
 u32 DrawList::addMorphShapes(const MorphConstants& shapes) {
     morph_shapes_.push_back(shapes);
     return static_cast<u32>(morph_shapes_.size());
+}
+
+u32 DrawList::addTraffic(const traffic::TrafficConstants& said, u64 content) {
+    traffic_.push_back(said);
+    traffic_content_.push_back(content);
+    return static_cast<u32>(traffic_.size());
 }
 
 u32 DrawList::addProbe(const ProbeConstants& probe) {
@@ -463,7 +471,7 @@ void DrawList::merge(TransientBufferPool& pool) {
     merged_away_ = count + premerged_ - merged_draw_calls_;
     entries_ = entries;
     resident_count_ = residentEntries;
-    shape_texels_ = shapeTexels;
+    shape_texels_ = shapeTexels + static_cast<u32>(traffic_.size()) * traffic::TRAFFIC_TEXELS;
 }
 
 std::span<const Entity> DrawList::runEntities(u32 index) const {
@@ -542,7 +550,11 @@ void DrawList::writeEntries(TransientBufferPool& pool, u32 entries, u32 resident
         texels = reinterpret_cast<glm::vec4*>(records);
         first = offset / 16u;
     }
-    u32 entry = 0, shapes = entries;
+    // What the draws of traffic say, first: several draws may say the same.
+    if (entries != 0 && !traffic_.empty()) {
+        std::memcpy(texels + entries, traffic_.data(), traffic_.size() * sizeof(traffic::TrafficConstants));
+    }
+    u32 entry = 0, shapes = entries + static_cast<u32>(traffic_.size()) * traffic::TRAFFIC_TEXELS;
     // Discover runs in draw order as we write the entries. A run shares a probe
     // block, so the entry needs the number of instances preceding it in that run.
     const bool multi = pool.device().supportsMultiDraw();
@@ -572,6 +584,9 @@ void DrawList::writeEntries(TransientBufferPool& pool, u32 entries, u32 resident
         entry_texel_[i] = first + entry;
         glm::vec4& e = texels[entry++];
         e = said;
+        if (cmd.traffic_index > 0) {
+            e.w = static_cast<f32>(first + entries + (cmd.traffic_index - 1) * traffic::TRAFFIC_TEXELS);
+        }
         if (cmd.morph_index > 0) {
             const MorphConstants& shaped = morph_shapes_[cmd.morph_index - 1];
             const u32 live = static_cast<u32>(shaped.info.x);
@@ -1180,6 +1195,10 @@ u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trust
             mix(c.resident);
             continue;
         }
+        if (c.traffic_index != 0) {
+            mix(trafficHash(c));
+            continue;
+        }
         if (c.instance_buffer != BufferHandle::Invalid || c.instance_stride == 0 || c.instance_count == 0) {
             trusted = false;
             continue;
@@ -1198,6 +1217,11 @@ u64 DrawList::contentHashOfRecords(u64 h, TransientBufferPool& pool, bool& trust
     return h;
 }
 
+u64 DrawList::trafficHash(const DrawCommand& c) const {
+    const u64 at = hash::combine(traffic_content_[c.traffic_index - 1], c.vertex_byte_offset);
+    return hash::combineWords(at, &traffic_[c.traffic_index - 1], sizeof(traffic::TrafficConstants));
+}
+
 u64 DrawList::instanceHash(const TransientBufferPool& pool) const {
     u64 sum = 0;
     for (const DrawCommand& c : commands_) {
@@ -1209,7 +1233,8 @@ u64 DrawList::instanceHash(const TransientBufferPool& pool) const {
         if (c.skin_count != 0 && c.skin_offset + c.skin_count <= skin_matrices_.size()) {
             state = hash::combineWords(state, skin_matrices_.data() + c.skin_offset, c.skin_count * sizeof(glm::mat4));
         }
-        const usize bytes = static_cast<usize>(c.instance_count) * c.instance_stride;
+        if (c.traffic_index != 0) state = hash::combine(state, trafficHash(c));
+        const usize bytes = c.traffic_index != 0 ? 0 : static_cast<usize>(c.instance_count) * c.instance_stride;
         const u8* records = nullptr;
         if (c.resident != 0) records = pool.resident()->record(c.vertex_byte_offset / MESH_INSTANCE_STRIDE);
         else if (bytes != 0 && c.vertex_byte_offset + bytes <= pool.vertexBytesUsed(c.layout_id)) {
@@ -1232,6 +1257,7 @@ u64 DrawList::contentHash(u64 h) const {
         mix((static_cast<u64>(c.index_offset) << 32) | c.index_count);
         mix((static_cast<u64>(c.vertex_byte_offset) << 32) | c.vertex_count);
         if (c.resident != 0) mix(c.resident);
+        if (c.traffic_index != 0) mix(trafficHash(c));
         mix((static_cast<u64>(c.shader_id) << 32) | c.material_id);
         mix((static_cast<u64>(c.instance_count) << 32) | c.instance_stride);
         mix((static_cast<u64>(static_cast<u32>(c.vertex_buffer)) << 32) | static_cast<u32>(c.index_buffer));

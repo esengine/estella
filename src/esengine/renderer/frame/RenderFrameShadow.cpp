@@ -73,7 +73,8 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         const Mesh* resident = resource_manager_.getMesh(mesh.mesh);
         if (!resident) return;
         const auto* placements = registry.tryGet<ecs::MeshInstances>(entity);
-        if (placements && placements->transforms.empty()) return;
+        const auto* riders = registry.tryGet<ecs::PathRiders>(entity);
+        if (riders ? !riders->set || riders->set->boxes.empty() : placements && placements->transforms.empty()) return;
         const MaterialBounds& material = materialOf(mesh);
         if (!counts(mesh, material)) return;
         ++asked;
@@ -82,6 +83,18 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         const PlacementMeshes geometry = placements ? placementMeshes(resource_manager_, *resident, *placements)
                                                     : PlacementMeshes{{resident}};
         glm::vec3 lo, hi;
+        if (riders) {
+            // Every item there is or will be, wherever the clock has it.
+            meshLocalBounds(geometry, bend, lo, hi);
+            const glm::vec3 reach(riderReach(*riders, lo, hi));
+            auto& transform = meshes.get<ecs::Transform>(entity);
+            transform.ensureDecomposed();
+            glm::vec3 centre, half;
+            orientedWorldAabb(rebased(transform), transform.worldRotation, transform.worldScale,
+                              riders->set->bounds.lo - reach, riders->set->bounds.hi + reach, centre, half);
+            include(centre - half, centre + half);
+            return;
+        }
         if (placements && std::any_of(plugins_.begin(), plugins_.end(), [&](const auto& plugin) {
                 return plugin->cachedPlacementBounds(registry, entity, geometry, bend, lo, hi);
             })) {

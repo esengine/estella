@@ -304,7 +304,8 @@ void RenderFrame::collectDepthOcclusionMoverBounds(ecs::Registry& registry) {
         const Mesh* resident = resource_manager_.getMesh(mesh->mesh);
         if (!resident) return;
         const auto* placements = registry.tryGet<ecs::MeshInstances>(entity);
-        if (placements && placements->transforms.empty()) return;
+        const auto* riders = registry.tryGet<ecs::PathRiders>(entity);
+        if (riders ? !riders->set : placements && placements->transforms.empty()) return;
         const PlacementMeshes geometry = placements ? placementMeshes(resource_manager_, *resident, *placements)
                                                     : PlacementMeshes{{resident}};
         glm::vec3 lo, hi;
@@ -315,17 +316,27 @@ void RenderFrame::collectDepthOcclusionMoverBounds(ecs::Registry& registry) {
             lo = c - h;
             hi = c + h;
         }
-        if (placements) meshPlacementLocalBounds(*placements, lo, hi);
+        if (placements && !riders) meshPlacementLocalBounds(*placements, lo, hi);
         transform->ensureDecomposed();
-        glm::vec3 centre, half;
-        orientedWorldAabb(rebased(*transform), transform->worldRotation, transform->worldScale, lo, hi, centre, half);
-        depth_occlusion_mover_bounds_.emplace_back(centre - half, centre + half);
+        const auto mark = [&](const glm::vec3& from, const glm::vec3& to) {
+            glm::vec3 centre, half;
+            orientedWorldAabb(rebased(*transform), transform->worldRotation, transform->worldScale, from, to, centre, half);
+            depth_occlusion_mover_bounds_.emplace_back(centre - half, centre + half);
+        };
+        if (!riders) {
+            mark(lo, hi);
+            return;
+        }
+        // A box for each path: one round all of them would take in the walls beside them, which hide what they always did.
+        const glm::vec3 reach(riderReach(*riders, lo, hi));
+        for (const auto& box : riders->set->boxes) mark(box.lo - reach, box.hi + reach);
     };
     for (const auto& [index, mover] : depth_movers_) {
         if (registry.valid(mover.first)) markEntity(mover.first);
     }
     auto skins = registry.activeView<ecs::MeshSkin, ecs::MeshRenderer>();
     for (auto entity : skins) markEntity(entity);
+    for (auto entity : registry.activeView<ecs::PathRiders, ecs::MeshRenderer>()) markEntity(entity);
     ES_PROFILE_COUNTER("render.cull.depthMovers", depth_occlusion_mover_bounds_.size());
 }
 

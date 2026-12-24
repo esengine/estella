@@ -259,8 +259,6 @@ void main() {
 #endif
 #ifdef ES_VELOCITY
     {
-        // This record is the motion pass's own: the tint texel carries the shift LAST frame was drawn with, and
-        // the four texels after the model are last frame's view-projection times last frame's model, as rows.
 #ifdef SKINNED
         // Last frame's bones put the vertex where it WAS; the record's rows are then last frame's camera alone.
         highp mat4 prevSkin = a_weights.x * esPrevBone(a_joints.x) + a_weights.y * esPrevBone(a_joints.y)
@@ -269,11 +267,8 @@ void main() {
 #else
         highp vec4 L = vec4(local, 1.0);
 #endif
-        highp vec4 before = esInstanceTint();
         v_velCur = gl_Position;
-        highp vec4 prev = vec4(dot(esInstanceTexel(4), L), dot(esInstanceTexel(5), L),
-                               dot(esInstanceTexel(6), L), dot(esInstanceTexel(7), L));
-        v_velPrev = vec4(prev.xy + before.xy * prev.w, prev.zw);
+        v_velPrev = esInstanceBefore(L);
     }
 #endif
     // Only the vertex stage has an instance index, and every instance of a
@@ -515,7 +510,7 @@ struct SkinConstants { bones : array<mat4x4f, 256> };
 @group(0) @binding(5) var<uniform> skin : SkinConstants;
 #endif
 
-// The GLSL twin's shapes, from the same author (morphHelpersWGSL), which also declares the deltas' texture in this stage.
+// The GLSL twin's shapes, from the same author (morphHelpersWGSL).
 @@ES_MORPH@@
 
 struct VSIn {
@@ -673,7 +668,6 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #endif
 #ifdef ES_VELOCITY
     {
-        // See the GLSL twin: the tint texel is last frame's shift, texels 4..7 last frame's matrix as rows.
 #ifdef SKINNED
         // See the GLSL twin: last frame's bones place the vertex, the record's rows are the camera alone.
         let prevSkin = v.a_weights.x * esPrevBone(v.a_joints.x) + v.a_weights.y * esPrevBone(v.a_joints.y)
@@ -682,11 +676,8 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #else
         let L = vec4f(local, 1.0);
 #endif
-        let before = esInstanceTint();
         out.v_velCur = out.pos;
-        let prev = vec4f(dot(esInstanceTexel(4), L), dot(esInstanceTexel(5), L),
-                         dot(esInstanceTexel(6), L), dot(esInstanceTexel(7), L));
-        out.v_velPrev = vec4f(prev.xy + before.xy * prev.w, prev.zw);
+        out.v_velPrev = esInstanceBefore(L);
     }
 #endif
     // The GLSL twin's v_probeSlot fill.

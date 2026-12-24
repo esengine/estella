@@ -17,6 +17,8 @@
  *   node tools/render-submit-cost.mjs --scene lamps --count 400 --orbit --gpu --backend webgpu   # a street at night, --count lamps
  *   node tools/render-submit-cost.mjs --scene lamps2d --count 400 --gpu   # a lit map from above, --count lamps
  *   node tools/render-submit-cost.mjs --scene base --above --orbit --backend webgpu   # the base without its ceilings, looked down on
+ *   node tools/render-submit-cost.mjs --scene belts --count 20000 --backend webgpu   # that many items on their way along belts
+ *   node tools/render-submit-cost.mjs --scene belts --entities --backend webgpu   # the same, each an entity its script moves
  *   node tools/render-submit-cost.mjs --scene base --quality '{"gpuPlacementInstances":0}' ...   # the same with quality settings of its own
  *   node tools/render-submit-cost.mjs --only unique --count 8192        # one spread, more entities
  *   node tools/render-submit-cost.mjs --backend webgpu ...              # through WebGPU instead of WebGL2
@@ -31,7 +33,8 @@
  * sixteenth sprite) and `gi` (lit, with 2D global illumination). The placements scene is `--count` instances of four meshes, each
  * with a cheaper far mesh, in 40-unit cells around the camera. The base scene is `--count` entities, each its own piece as a player
  * places them: rooms of floors, ceilings, walls with a doorway, and what stands in them, in eight materials under a sun that casts
- * shadows, so nearly all of it is in the frustum's way and behind a wall. The lamps scenes hold what is lit still and make --count the
+ * shadows, so nearly all of it is in the frustum's way and behind a wall. The belts scene is --count items on squares of four belts,
+ * all in view, each going from the end of one belt to the start of the next, with every eighth square stopped and full. The lamps scenes hold what is lit still and make --count the
  * point lights, each reaching a few metres of a 240 m square (in 2D, 90 units of a map twice the view
  * across). --orbit turns the camera half a degree a frame, or slides the one of a 2D scene, because a selection under a still camera is
  * kept from the frame before and costs nothing. A function-level profile names wasm functions only from a names build
@@ -50,10 +53,12 @@ import { ROOT } from './lib/repo.mjs';
 import { cpuSlowdown, slowCpu, slowdownLabel } from './lib/phoneCpu.mjs';
 import { gpuPassTotals } from './lib/gpuPassTotals.mjs';
 
-const ARGS = toolArgs({ pending: false, quality: '', orbit: false, above: false, shadows: false, backend: ['webgl2', 'webgpu'], scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
+const ARGS = toolArgs({ pending: false, quality: '', orbit: false, above: false, entities: false, shadows: false, backend: ['webgl2', 'webgpu'], scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
 const SCENE = ARGS.scene;
 const WEBGPU = ARGS.backend === 'webgpu';
 const ORBIT = ARGS.orbit;
+/** Something moves in every frame, so frames are stepped and read one at a time, the browser taking its turn between them. */
+const EACH = ORBIT || SCENE === 'belts';
 /** The placements scene's sun casts, its instances are casters, and it has a ground for them to fall on. Written into the package. */
 const SHADOWS = ARGS.shadows;
 /** How many times slower than this machine the page's CPU runs: a phone's 5 unless --slow says otherwise (lib/phoneCpu.mjs). */
@@ -94,8 +99,8 @@ const SPREADS = SCENE === 'synthetic' ? ['shared', 'mats64', 'unique'] : SCENE =
 /** A scene seen from above has nothing to turn round to: --orbit slides its camera instead, two units a frame. */
 const FLAT = SCENE === 'sprites2d' || SCENE === 'lamps2d';
 /** Where the camera that --orbit moves stands, and how far it looks down, in radians. */
-const EYE = SCENE === 'sprites2d' ? [4096, 4096, 10] : SCENE === 'lamps2d' ? [2048, 2048, 10] : SCENE === 'base' ? [3, ARGS.above ? 60 : 1.7, 3] : SCENE === 'lamps' ? [0, 5, 0] : [0, 14, 0];
-const TILT = SCENE === 'base' && ARGS.above ? 0.7 : 0;
+const EYE = SCENE === 'sprites2d' ? [4096, 4096, 10] : SCENE === 'lamps2d' ? [2048, 2048, 10] : SCENE === 'base' ? [3, ARGS.above ? 60 : 1.7, 3] : SCENE === 'lamps' ? [0, 5, 0] : SCENE === 'belts' ? [0, 90, 150] : [0, 14, 0];
+const TILT = SCENE === 'base' && ARGS.above ? 0.7 : SCENE === 'belts' ? 0.6 : 0;
 
 /** What the exporter cooks an asset by: a uuid and its type, beside it. */
 const meta = (file, type) => writeFile(`${file}.meta`, JSON.stringify({ uuid: randomUUID(), version: '2.0', type, importer: {} }));
@@ -347,6 +352,121 @@ async function writeBase(dir) {
 }
 
 /**
+ * The belts project: squares of four belts 16 m long, `--count` items on them, half a metre apart where they queue. Nothing of it runs
+ * for each item: the script puts one on the next belt when it comes to the end of its own.
+ */
+async function writeBelts(dir) {
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  for (const sub of ['assets/scenes', 'src']) await mkdir(path.join(dir, sub), { recursive: true });
+  await writeFile(path.join(dir, 'project.esproject'), JSON.stringify({ name: 'RenderSubmitCostBelts', version: '1.0', defaultScene: 'assets/scenes/main.esscene',
+    features: { rendering: { backend: 'webgpu', quality: { mode: 'high', profiles: { high: ARGS.quality ? JSON.parse(ARGS.quality) : {} } } } } }));
+  const entity = (id, name, components) => ({ id, name, parent: null, children: [], visible: true, components });
+  const turn = [Math.sin(-TILT / 2), Math.cos(TILT / 2)];
+  const box = (id, name, at, size, tone) => entity(id, name, [
+    { type: 'Transform', data: { position: { x: at[0], y: at[1], z: at[2] }, scale: { x: size[0] / 100, y: size[1] / 100, z: size[2] / 100 } } },
+    { type: 'MeshRenderer', data: { mesh: 'builtin:cube', lit: true, opaque: true, cullBackfaces: true, castShadows: true, color: { r: tone, g: tone, b: tone, a: 1 } } }]);
+  const LENGTH = 16, PITCH = 18, EACH = 20, squares = Math.ceil(COUNT / (4 * EACH)), side = Math.ceil(Math.sqrt(squares));
+  const entities = [
+    entity(0, 'Camera', [
+      { type: 'Transform', data: { position: { x: EYE[0], y: EYE[1], z: EYE[2] }, rotation: { x: turn[0], y: 0, z: 0, w: turn[1] } } },
+      { type: 'Camera', data: { projectionType: 0, fov: 60, nearPlane: 0.5, farPlane: 1000, isActive: true } },
+      { type: 'PostProcessVolume', data: { isGlobal: true, priority: 0, weight: 1, effects: [{ type: 'fxaa', enabled: true, uniforms: {} }] } }]),
+    entity(1, 'Sun', [{ type: 'Transform', data: { rotation: { x: -0.42, y: 0.38, z: 0, w: 0.82 } } },
+      { type: 'Light', data: { type: 1, intensity: 0.8, enabled: true, meshShadows: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
+    entity(2, 'Sky', [{ type: 'Transform', data: {} }, { type: 'Light', data: { type: 2, intensity: 0.4, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 } } }]),
+    box(3, 'Ground', [0, -0.55, 0], [side * PITCH + 20, 0.1, side * PITCH + 20], 0.4),
+  ];
+  ['cube', 'cylinder', 'cone', 'capsule'].forEach((mesh, k) => entities.push(entity(4 + k, `Item ${mesh}`, [{ type: 'Transform', data: {} },
+    { type: 'MeshRenderer', data: { mesh: `builtin:${mesh}`, lit: true, opaque: true, cullBackfaces: true, castShadows: true, enabled: false } }])));
+  const corners = [];
+  for (let i = 0; i < squares; i++) {
+    const x = ((i % side) - side / 2) * PITCH, z = (Math.floor(i / side) - side / 2) * PITCH, h = LENGTH / 2;
+    corners.push([x, z]);
+    [[0, -h, LENGTH, 0.8], [h, 0, 0.8, LENGTH], [0, h, LENGTH, 0.8], [-h, 0, 0.8, LENGTH]].forEach(([dx, dz, sx, sz], k) =>
+      entities.push(box(10 + i * 4 + k, `Belt ${i} ${k}`, [x + dx, -0.25, z + dz], [sx, 0.4, sz], 0.25)));
+  }
+  await writeFile(path.join(dir, 'assets/scenes/main.esscene'), JSON.stringify({ version: '1.0', name: 'Main', entities }));
+  await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
+  await writeFile(path.join(dir, 'src/main.ts'), `
+import { addSystemToSchedule, defineSystem, Schedule, Time, Res, GetWorld, MeshRenderer, Name, Transform, type Entity, type World, type TimeData } from 'esengine';
+import { PathTraffic, type PathTrafficAPI } from 'esengine/gameplay';
+
+const CORNERS: [number, number][] = ${JSON.stringify(corners)};
+const COUNT = ${COUNT}, H = ${LENGTH / 2}, EACH = ${EACH};
+const ENTITIES = ${ARGS.entities};
+/** --entities: what the same picture takes without paths, an entity for each item and a script that moves them all. */
+let moved: { entity: Entity; square: number; at: number; speed: number }[] = [];
+
+function move(world: World, delta: number): void {
+  for (const item of moved) {
+    if (item.speed === 0) continue;
+    item.at = (item.at + item.speed * delta) % (8 * H);
+    const transform = world.get(item.entity, Transform);
+    place(transform.position, item.square, item.at);
+    world.set(item.entity, Transform, transform);
+  }
+}
+function place(p: { x: number; y: number; z: number }, square: number, at: number): void {
+  const k = Math.floor(at / (2 * H)), on = at - k * 2 * H - H, [x, z] = CORNERS[square]!;
+  p.x = x + (k === 0 ? on : k === 1 ? H : k === 2 ? -on : -H);
+  p.y = 0.17;
+  p.z = z + (k === 0 ? -H : k === 1 ? on : k === 2 ? H : -on);
+}
+
+let belts: number[] = [], kinds: number[] = [], lookOf: Map<number, [number, { r: number; g: number; b: number }]>, due: Float64Array;
+
+function build(world: World, traffic: PathTrafficAPI): void {
+  const looks = world.getEntitiesWithComponents([Name, MeshRenderer]).filter((e) => world.get(e, Name).value.startsWith('Item '));
+  if (looks.length < 4) return;
+  traffic.regionSize = 64;
+  kinds = looks.map((e, k) => traffic.addKind({
+    look: { ...world.get(e, MeshRenderer), enabled: true }, position: { x: 0, y: 0.17, z: 0 }, scale: { x: 0.0034, y: 0.0034 - 0.0004 * k, z: 0.0034 } }));
+  lookOf = new Map();
+  let left = COUNT;
+  CORNERS.forEach(([x, z], i) => {
+    const at = [[-H, -H], [H, -H], [H, H], [-H, H]].map(([dx, dz]) => ({ x: x + dx!, y: 0, z: z + dz! }));
+    for (let k = 0; k < 4; k++) {
+      const belt = traffic.addPath({ along: [at[k]!, at[(k + 1) % 4]!], speed: i % 8 === 7 ? 0 : 2, spacing: 0.5 });
+      belts.push(belt);
+      for (let n = 0; n < EACH && left > 0; n++, left--) {
+        const kind = kinds[(i * 7 + k + n) % 4]!, t = ((i * 31 + n * 17) % 16) / 15;
+        const colour = { r: 0.4 + 0.6 * t, g: 0.9 - 0.4 * t, b: 0.5 };
+        if (ENTITIES) {
+          const look = (i * 7 + k + n) % 4, entity = world.spawn(), item = { entity, square: i, at: k * 2 * H + 15.5 - n * 0.75, speed: i % 8 === 7 ? 0 : 2 };
+          const position = { x: 0, y: 0, z: 0 };
+          place(position, i, item.at);
+          world.insert(entity, Transform, { position, scale: { x: 0.0034, y: 0.0034 - 0.0004 * look, z: 0.0034 } });
+          world.insert(entity, MeshRenderer, { ...world.get(looks[look]!, MeshRenderer), enabled: true, color: { ...colour, a: 1 } });
+          moved.push(item);
+          continue;
+        }
+        lookOf.set(traffic.enter(belt, kind, 15.5 - n * 0.75, colour), [kind, colour]);
+      }
+    }
+  });
+  due = Float64Array.from(belts, (belt) => traffic.arrival(belt));
+}
+
+addSystemToSchedule(Schedule.Update, defineSystem([Res(Time), Res(PathTraffic), GetWorld()], (time: TimeData, traffic: PathTrafficAPI, world: World) => {
+  if (belts.length === 0) { build(world, traffic); return; }
+  if (ENTITIES) { move(world, time.delta); return; }
+  for (let i = 0; i < belts.length; i++) {
+    if (due[i]! > time.elapsed) continue;
+    const item = traffic.front(belts[i]!), look = lookOf.get(item)!, square = i & ~3;
+    const next = traffic.enter(belts[square + ((i + 1) & 3)]!, look[0], 0, look[1]);
+    if (next === 0) continue;
+    traffic.leave(item);
+    lookOf.delete(item);
+    lookOf.set(next, look);
+    due[i] = traffic.arrival(belts[i]!);
+    const on = square + ((i + 1) & 3);
+    if (due[on] === Infinity) due[on] = traffic.arrival(belts[on]!);
+  }
+}, { name: 'BeltSystem' }));
+`);
+}
+
+/**
  * The lamps projects: 1200 lit pieces on a ground (3D), or a lit tilemap under lit sprites (2D), under `--count` point lights that
  * reach a small part of the picture each, as street lamps, torches and muzzle flashes do. None casts a shadow.
  */
@@ -478,22 +598,22 @@ async function measure(browser, dir) {
       await cdp.send('Profiler.enable');
       await cdp.send('Profiler.setSamplingInterval', { interval: 100 });
     }
-    const result = await page.evaluate(async ({ frames, samples, profile, wall, orbit }) => {
+    const result = await page.evaluate(async ({ frames, samples, profile, wall, orbit, each }) => {
       const c = window.__estellaCooked;
       const sync = () => (window.__gpuDevice ? window.__gpuDevice.queue.onSubmittedWorkDone() : c.capture().rgba[0]);
       let turn = 0;
       // Turned from outside the timed scopes: the renderer's own are what the two paths are compared by. Paused, the page still draws
       // when the browser asks, a frame that stands still and would be the one read, so only these steps may draw. What is read is the
       // mean over the frames, a page's clock being too coarse for one.
-      if (orbit) c.setPaused(true, { manualFrames: true });
+      if (each) c.setPaused(true, { manualFrames: true });
       let turned = {};
       let waited = 0;
       const run = async (n) => {
         waited = 0;
-        if (!orbit) return c.step(n, 1 / 60);
+        if (!each) return c.step(n, 1 / 60);
         turned = {};
         for (let i = 0; i < n; i++) {
-          window.__orbit(c, turn++);
+          if (orbit) window.__orbit(c, turn++);
           await c.step(1, 1 / 60);
           if (!wall) for (const [k, v] of Object.entries(c.costs().native)) turned[k] = (turned[k] ?? 0) + v / n;
           // A page hands the browser its turn between two frames, and that is when what the GPU wrote for the CPU arrives.
@@ -518,7 +638,7 @@ async function measure(browser, dir) {
             throw new Error('Material compilation resumed during the timed samples');
           }
         }
-        scopes.push(wall ? {} : orbit ? turned : c.costs().native);
+        scopes.push(wall ? {} : each ? turned : c.costs().native);
       }
       let gl = null;
       if (window.__glCalls) {
@@ -528,7 +648,7 @@ async function measure(browser, dir) {
       }
       const costs = wall ? { systems: [] } : c.costs();
       return { ms, scopes, counters: wall ? {} : c.render(), systems: costs.systems, gl };
-    }, { frames: FRAMES, samples: SAMPLES, profile: PROFILE, wall: WALL, orbit: ORBIT });
+    }, { frames: FRAMES, samples: SAMPLES, profile: PROFILE, wall: WALL, orbit: ORBIT, each: EACH });
     // --avg N: each system's and scope's time as the mean over N frames stepped one at a time. A page's clock ticks in
     // tenths of a millisecond, so one frame's reading of a system that takes microseconds is 0 or 0.1; the mean is not.
     if (Number(ARGS.avg) > 0 && !WALL) {
@@ -549,11 +669,11 @@ async function measure(browser, dir) {
     }
     let gpu = null;
     if (GPU) {
-      const frames = await page.evaluate(async ({ detail, orbit }) => {
+      const frames = await page.evaluate(async ({ detail, orbit, each }) => {
         const c = window.__estellaCooked;
         if (!c.gpu) throw new Error('this package cannot read GPU times (no gpu()): re-export it');
         // Turning, a frame the page drew by itself between two steps would stand still, and be the one read.
-        c.setPaused?.(true, { manualFrames: orbit });
+        c.setPaused?.(true, { manualFrames: each });
         c.gpu();
         const out = [];
         let read = -1;
@@ -569,7 +689,7 @@ async function measure(browser, dir) {
         }
         c.setPaused?.(false);
         return out;
-      }, { detail: GPU_DETAIL, orbit: ORBIT });
+      }, { detail: GPU_DETAIL, orbit: ORBIT, each: EACH });
       const meanScopes = (samples) => {
         const names = [...new Set(samples.flatMap((f) => Object.keys(f)))];
         return Object.fromEntries(names.map((k) => [k,
@@ -679,7 +799,7 @@ try {
     if (ONLY && !ONLY.has(spread)) continue;
     const dir = path.resolve(ARGS.dir ?? path.join(ROOT, 'output', 'perf', `submit-${SCENE}-${spread}`));
     if (!NO_EXPORT) {
-      const write = { synthetic: writeSynthetic, sprites2d: writeSprites2D, placements: writePlacements, base: writeBase,
+      const write = { synthetic: writeSynthetic, sprites2d: writeSprites2D, placements: writePlacements, base: writeBase, belts: writeBelts,
         lamps: (d) => writeLamps(d, false), lamps2d: (d) => writeLamps(d, true) }[SCENE];
       if (write) {
         const project = path.join(ROOT, 'output', 'perf', `submit-project-${SCENE}-${spread}`);

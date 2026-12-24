@@ -25,6 +25,7 @@ import { pendingShaders } from './shaderWarmup';
 import type { Entity } from '../types';
 import type { ImpostorData } from '../ecs/component.generated';
 import { cross } from '../math/tuple3';
+import { q } from '../math/quat';
 
 type Vec3 = [number, number, number];
 
@@ -62,25 +63,8 @@ export function impostorPictureUp(d: Vec3): Vec3 {
 /** A rotation whose -Z looks along `-back` and whose +Y is `up`: how a camera looking back along `back` is turned. */
 export function lookRotation(back: Vec3, up: Vec3): { x: number; y: number; z: number; w: number } {
     const right: Vec3 = cross(up, back);
-    // Columns right, up, back; the trace method.
-    const m00 = right[0], m01 = up[0], m02 = back[0];
-    const m10 = right[1], m11 = up[1], m12 = back[1];
-    const m20 = right[2], m21 = up[2], m22 = back[2];
-    const trace = m00 + m11 + m22;
-    if (trace > 0) {
-        const s = Math.sqrt(trace + 1) * 2;
-        return { w: s / 4, x: (m21 - m12) / s, y: (m02 - m20) / s, z: (m10 - m01) / s };
-    }
-    if (m00 > m11 && m00 > m22) {
-        const s = Math.sqrt(1 + m00 - m11 - m22) * 2;
-        return { w: (m21 - m12) / s, x: s / 4, y: (m01 + m10) / s, z: (m02 + m20) / s };
-    }
-    if (m11 > m22) {
-        const s = Math.sqrt(1 + m11 - m00 - m22) * 2;
-        return { w: (m02 - m20) / s, x: (m01 + m10) / s, y: s / 4, z: (m12 + m21) / s };
-    }
-    const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
-    return { w: (m10 - m01) / s, x: (m02 + m20) / s, y: (m12 + m21) / s, z: s / 4 };
+    const v = (a: Vec3) => ({ x: a[0], y: a[1], z: a[2] });
+    return q.fromAxes(v(right), v(up), v(back));
 }
 
 /** The sorting layer the pictures are taken on: nothing else is drawn by their cameras, and nothing else is put there. */

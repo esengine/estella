@@ -35,6 +35,7 @@ export {
     type BuildCatalogEntry, type BuildServerLink, type BuildClientLink, type BuildServerOptions, type BuildPlacement, type BuildVerdict, type BuildRefusal,
 } from './buildAuthority';
 export { keepPieceZones } from './pieceZones';
+export { PathTraffic, PathTrafficAPI, samplePath, type TrafficPathOptions, type TrafficKindOptions } from './pathTraffic';
 export {
     stepMovement, moveModeOf, restingMemory, swimTarget,
     type MoveMode, type MoveIntent, type MoveEnvironment, type MoveTuning, type MoveMemory, type MoveResult,

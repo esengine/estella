@@ -10,6 +10,7 @@
 #include "../lod/LodSelection.hpp"
 #include "../../ecs/components/LODGroup.hpp"
 #include "../../ecs/components/MeshRenderer.hpp"
+#include "../../ecs/components/PathRiders.hpp"
 #include "../../resource/Mesh.hpp"
 #include "../../resource/ResourceManager.hpp"
 #include <algorithm>
@@ -113,6 +114,18 @@ inline void meshPlacementLocalBounds(const ecs::MeshInstances& placements, glm::
     const glm::vec3 reach(placement_bounds::radius(lo, hi, 0.0f) * placements.maxScale);
     lo = placements.originMin - reach;
     hi = placements.originMax + reach;
+}
+
+/// How far from its place on the path an item's mesh reaches, whichever way the path turns it there.
+inline f32 riderReach(const ecs::PathRiders& riders, const glm::vec3& lo, const glm::vec3& hi) {
+    const glm::mat3 linear(riders.local);
+    const f32 longest = std::max({glm::length(linear[0]), glm::length(linear[1]), glm::length(linear[2])});
+    return glm::length(glm::vec3(riders.local[3])) + placement_bounds::radius(lo, hi, 0.0f) * longest;
+}
+
+/// The meshes of a set of path traffic: a MeshInstances beside it names the coarser ones.
+inline PlacementMeshes riderMeshes(resource::ResourceManager& resources, const Mesh& base, const ecs::MeshInstances* levels) {
+    return levels ? placementMeshes(resources, base, *levels) : PlacementMeshes{{&base}};
 }
 
 }  // namespace esengine

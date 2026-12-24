@@ -52,6 +52,7 @@
 #include "../particle/ParticleWorlds.hpp"
 #endif
 #include "../trail/TrailSystem.hpp"
+#include "../traffic/PathTraffic.hpp"
 #include "../springbone/SpringBoneWorlds.hpp"
 #include "../ui/UISystem.hpp"
 #include "../ecs/FlatGeometry.hpp"
@@ -104,6 +105,7 @@ static Shared<particle::ParticleSystem> legacyParticles() {
 }
 #endif
 static auto* trailWorlds() { return ctx().tryGet<ecs::RegistrySystems<trail::TrailSystem>>(); }
+static auto* trafficWorlds() { return ctx().tryGet<ecs::RegistrySystems<traffic::PathTraffic>>(); }
 static auto* springBoneWorlds() { return ctx().tryGet<springbone::SpringBoneWorlds>(); }
 
 namespace {
@@ -1202,6 +1204,112 @@ void trail_clear(ecs::Registry& registry, u32 entity) {
     if (auto* worlds = trailWorlds()) {
         if (auto system = worlds->find(registry)) system->clear(Entity::fromRaw(entity));
     }
+}
+
+namespace {
+
+Shared<traffic::PathTraffic> trafficIn(ecs::Registry& registry) {
+    auto* worlds = trafficWorlds();
+    return worlds ? worlds->find(registry) : nullptr;
+}
+
+/// What draws the items, holds shadows still or draws only when something changed reads the stamps.
+void stampTraffic(ecs::Registry& registry, traffic::PathTraffic& traffic) {
+    traffic.takeChanged([&](Entity entity, bool lost) {
+        if (!registry.valid(entity)) return;
+        registry.markChanged<ecs::PathRiders>(entity);
+        if (lost) registry.markChanged<ecs::MeshRenderer>(entity);
+    });
+}
+
+}  // namespace
+
+u32 pathTraffic_addPath(ecs::Registry& registry, uintptr_t samplesPtr, u32 count, f64 length, f64 speed, f64 spacing, f64 stop) {
+    auto* worlds = trafficWorlds();
+    if (!worlds) return 0;
+    const u64 floats = static_cast<u64>(count) * traffic::PathTraffic::SAMPLE_FLOATS;
+    const f32* samples = boundarySpan<f32>(samplesPtr, floats, "pathTraffic_addPath samples");
+    if (!samples) return 0;
+    return worlds->forRegistry(registry)->addPath({samples, static_cast<usize>(floats)}, length, speed, spacing, stop);
+}
+
+void pathTraffic_removePath(ecs::Registry& registry, u32 path) {
+    if (auto traffic = trafficIn(registry)) {
+        traffic->removePath(path);
+        stampTraffic(registry, *traffic);
+    }
+}
+
+void pathTraffic_setSpeed(ecs::Registry& registry, u32 path, f64 speed) {
+    if (auto traffic = trafficIn(registry)) traffic->setSpeed(path, speed);
+}
+
+u32 pathTraffic_addSet(ecs::Registry& registry, u32 entity, uintptr_t localPtr) {
+    auto* worlds = trafficWorlds();
+    const Entity holder = Entity::fromRaw(entity);
+    if (!worlds || !registry.valid(holder) || !registry.has<ecs::MeshRenderer>(holder)) {
+        ES_LOG_WARN("pathTraffic_addSet: entity {} has no MeshRenderer to draw items with", entity);
+        return 0;
+    }
+    ecs::PathRiders riders;
+    if (localPtr != 0) {
+        const f32* local = boundarySpan<f32>(localPtr, 16, "pathTraffic_addSet local");
+        if (!local) return 0;
+        std::memcpy(&riders.local, local, sizeof(riders.local));
+    }
+    const u32 set = worlds->forRegistry(registry)->addSet(holder, riders.set);
+    registry.emplaceOrReplace<ecs::PathRiders>(holder, riders);
+    // Whoever kept a draw of the mesh by itself lets go of it.
+    registry.markChanged<ecs::MeshRenderer>(holder);
+    return set;
+}
+
+u32 pathTraffic_enter(ecs::Registry& registry, u32 path, u32 set, f64 distance, u32 colour) {
+    auto traffic = trafficIn(registry);
+    if (!traffic) return 0;
+    const u32 item = traffic->enter(path, set, distance, colour);
+    stampTraffic(registry, *traffic);
+    return item;
+}
+
+bool pathTraffic_leave(ecs::Registry& registry, u32 item) {
+    auto traffic = trafficIn(registry);
+    if (!traffic || !traffic->leave(item)) return false;
+    stampTraffic(registry, *traffic);
+    return true;
+}
+
+f64 pathTraffic_distance(ecs::Registry& registry, u32 item) {
+    const auto traffic = trafficIn(registry);
+    return traffic ? traffic->distanceOf(item) : -1.0;
+}
+
+f64 pathTraffic_arrival(ecs::Registry& registry, u32 path) {
+    const auto traffic = trafficIn(registry);
+    return traffic ? traffic->arrivalOf(path) : std::numeric_limits<f64>::infinity();
+}
+
+u32 pathTraffic_front(ecs::Registry& registry, u32 path) {
+    const auto traffic = trafficIn(registry);
+    return traffic ? traffic->front(path) : 0;
+}
+
+u32 pathTraffic_behind(ecs::Registry& registry, u32 item) {
+    const auto traffic = trafficIn(registry);
+    return traffic ? traffic->behind(item) : 0;
+}
+
+u32 pathTraffic_count(ecs::Registry& registry, u32 path) {
+    const auto traffic = trafficIn(registry);
+    return traffic ? traffic->countOn(path) : 0;
+}
+
+void pathTraffic_setClock(ecs::Registry& registry, f64 now, f64 shown) {
+    auto* worlds = trafficWorlds();
+    if (!worlds) return;
+    auto traffic = worlds->forRegistry(registry);
+    traffic->setClock(now, shown);
+    stampTraffic(registry, *traffic);
 }
 
 void springbone_update(ecs::Registry& registry, f32 dt) {

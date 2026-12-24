@@ -111,11 +111,13 @@ private:
         u64 frame = 0;
         /// The render origin `current` was placed from.
         glm::dvec3 origin{0.0};
+        /// Path traffic moves by its clock, and its Transform stays.
+        f64 clockPrevious = 0.0, clockCurrent = 0.0;
     };
     std::unordered_map<u64, Pose> poses_;
     /// @p rested is where the mesh stood last frame when it was drawn from a block of resting pieces, which tracks no pose.
     void trackPose(Pose& pose, const RenderFrameContext& ctx, const glm::mat4& model,
-                   const std::vector<glm::mat4>* bones = nullptr, const glm::mat4* rested = nullptr);
+                   const std::vector<glm::mat4>* bones = nullptr, const glm::mat4* rested = nullptr, f64 clock = 0.0);
     static u64 poseKey(const RenderFrameContext& ctx, Entity entity) {
         return ctx.motion_key * 0x9E3779B97F4A7C15ull ^ static_cast<u64>(entity.id());
     }

@@ -54,6 +54,7 @@ await build({
         'esengine/dragonbones': path.join(ROOT, 'sdk', 'dist', 'dragonbones', 'index.js'),
         'esengine/wasm': path.join(ROOT, 'sdk', 'dist', 'wasm.js'),
         'esengine/wgsl': path.join(ROOT, 'sdk', 'dist', 'wgsl', 'index.js'),
+        'esengine/gameplay': path.join(ROOT, 'sdk', 'dist', 'gameplay', 'index.js'),
     },
 });
 

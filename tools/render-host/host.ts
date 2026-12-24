@@ -39,6 +39,8 @@ import type { ESEngineModule } from 'esengine/wasm';
 import { loadSpineSceneEntities, SpinePlugin } from 'esengine/spine';
 import type { RuntimeAssetSource } from 'esengine/spine';
 import { loadDragonBonesSceneEntities, DragonBonesPlugin } from 'esengine/dragonbones';
+import { PathTrafficAPI } from 'esengine/gameplay';
+import type { TrafficKindOptions, TrafficPathOptions } from 'esengine/gameplay';
 
 const UUID_PREFIX = '@uuid:';
 
@@ -66,6 +68,9 @@ const fullResolutionLayers = Number(params.get('fullResolutionLayers')) || undef
 // `runtime`: images decode to pixels and upload through the engine, as a shipped
 // game and Play do, instead of through this page's WebGL context.
 const runtimeTextures = params.get('textures') === 'runtime';
+
+let traffic: PathTrafficAPI | null = null;
+let trafficPaths: number[] = [], trafficItems: number[] = [];
 
 registerTerrainProvider({
     id: 'verify-terrain-slope', versions: [1],
@@ -1035,6 +1040,40 @@ const api = {
         } finally {
             module._free(ptr);
         }
+    },
+
+    /**
+     * Path traffic with a clock of its own (trafficClock). `mesh` is the entity whose look the items take; it is switched off itself. Items
+     * and paths are named by their place in the lists.
+     */
+    setTraffic(spec: {
+        mesh: number; kind?: Omit<TrafficKindOptions, 'look'>; paths: TrafficPathOptions[];
+        items: Array<{ path: number; distance: number; color?: { r: number; g: number; b: number } }>;
+    }): { refused: number } {
+        const world = app!.world, look = requireEntity(spec.mesh);
+        traffic = new PathTrafficAPI(world, module!);
+        const kind = traffic.addKind({ ...spec.kind, look: { ...world.get(look, MeshRenderer), enabled: true } });
+        world.insert(look, MeshRenderer, { ...world.get(look, MeshRenderer), enabled: false });
+        trafficPaths = spec.paths.map((path) => traffic!.addPath(path));
+        trafficItems = spec.items.map((item) => traffic!.enter(trafficPaths[item.path]!, kind, item.distance, item.color));
+        return { refused: trafficItems.filter((item) => item === 0).length };
+    },
+
+    trafficClock(now: number, shown = now): void {
+        traffic!.setClock(now, shown);
+    },
+
+    trafficLeave(item: number): boolean {
+        return traffic!.leave(trafficItems[item]!);
+    },
+
+    trafficSpeed(path: number, speed: number): void {
+        traffic!.setSpeed(trafficPaths[path]!, speed);
+    },
+
+    /** How far along each item is, below 0 for one that has left. */
+    trafficDistances(): number[] {
+        return trafficItems.map((item) => traffic!.distance(item));
     },
 
     /**

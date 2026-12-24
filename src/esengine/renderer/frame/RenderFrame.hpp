@@ -8,6 +8,7 @@
 
 #include "LightGrid.hpp"
 #include "PlacementCull.hpp"
+#include "../rhi/TexelTables.hpp"
 #include "SkinCache.hpp"
 #include "../../core/Types.hpp"
 #include "../draw/RenderItem.hpp"
@@ -193,6 +194,8 @@ public:
 
     /** The instance records that stay in video memory between frames, which every pool's lists may name. */
     ResidentRecords& residentRecords() { return resident_records_; }
+    /** The GPU's copies of tables that worlds keep: their traffic's. */
+    TexelTables& texelTables() { return texel_tables_; }
 
     /** Geometry collected for this camera and drawn after its scene. */
     void setPresentedOverlayDraw(ImmediateDraw* draw) { presented_overlay_draw_ = draw; }
@@ -1075,6 +1078,7 @@ private:
     };
     std::unordered_map<u32, PlanarCapture> planar_captures_;
     ResidentRecords resident_records_{device_};
+    TexelTables texel_tables_{device_};
     TransientBufferPool planar_pool_{device_};
     TransientBufferPool probe_pool_{device_};
     DrawList probe_list_;

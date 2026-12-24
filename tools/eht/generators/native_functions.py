@@ -372,7 +372,7 @@ class NativeFunctionsGenerator:
         if not fn.extern_c and fn.name.startswith((
             'renderer_', 'draw_', 'gl_', 'rm_', 'postprocess_', 'material_', 'mesh_', 'meshRenderer_',
             'meshInstances_', 'geometry_', 'environment_', 'probe_', 'engine_', 'particle_', 'tilemap_',
-            'trail_', 'uiHitTest_', 'uiLayout_', 'uiRenderOrder_', 'ui_',
+            'trail_', 'pathTraffic_', 'uiHitTest_', 'uiLayout_', 'uiRenderOrder_', 'ui_',
         )):
             callee = f'ES_RENDER_BIND({fn.name})'
         else:

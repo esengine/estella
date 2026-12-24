@@ -10,6 +10,8 @@
 #include "../renderer/store/MaterialConstants.hpp"
 #include "../renderer/rhi/GfxEnums.hpp"
 #include "../renderer/rhi/WgslBindings.hpp"
+#include "../core/TexelMirror.hpp"
+#include "../traffic/TrafficLayout.hpp"
 #include <string_view>
 #include <algorithm>
 
@@ -27,6 +29,112 @@ bool namesRecords(const std::string& stageText) {
     return stageText.find("esInstance") != std::string::npos || stageText.find("esApplyMorph") != std::string::npos;
 }
 
+namespace {
+
+std::string number(u32 value) { return std::to_string(value); }
+
+/**
+ * @brief Where an item on its way along a path is (PathTraffic), for a draw whose entry has a w: TrafficLayout.hpp has the formula.
+ * @details `esTrafficPlace(head, clock)` is from the item's space to the paths', +Z along the path; the draw's own rows go around it.
+ *          Before the start and past the end the path goes on straight. The table is on the unit of the morph deltas: a draw has one or
+ *          the other.
+ */
+std::string trafficHelpersWGSL() {
+    using namespace traffic;
+    const std::string unit = number(MORPH_DELTA_TEXTURE_UNIT), width = number(TexelMirror::WIDTH);
+    return
+        "fn esTrafficTexel(texel : i32) -> vec4f {\n"
+        "    return textureLoad(t" + unit + ", vec2i(texel % " + width + ", texel / " + width + "), 0);\n"
+        "}\n"
+        "fn esFrameRows(at : i32) -> mat4x4f {\n"
+        "    return transpose(mat4x4f(esFrameTexel(at), esFrameTexel(at + 1), esFrameTexel(at + 2), vec4f(0.0, 0.0, 0.0, 1.0)));\n"
+        "}\n"
+        "fn esTrafficPlace(clock : vec2f) -> mat4x4f {\n"
+        "    let item = esTrafficTexel(esInstanceRecord());\n"
+        "    let path = i32(item.x);\n"
+        "    let a = esTrafficTexel(path);\n"
+        "    let b = esTrafficTexel(path + 1);\n"
+        "    let c = esTrafficTexel(path + 2);\n"
+        "    let went = b.x * ((clock.x - c.x) + (clock.y - c.y));\n"
+        "    let queued = b.y - (item.y - b.z) * a.w - clamp(c.z - went, 0.0, c.z);\n"
+        "    let along = max(min(b.w + went - item.z, queued), -a.w) * a.z;\n"
+        "    let piece = clamp(floor(along), 0.0, a.y - 1.0);\n"
+        "    let first = i32(a.x) + i32(piece) * " + number(SAMPLE_TEXELS) + ";\n"
+        "    let at = mix(esTrafficTexel(first).xyz, esTrafficTexel(first + " + number(SAMPLE_TEXELS) + ").xyz, along - piece);\n"
+        "    let q = normalize(mix(esTrafficTexel(first + 1), esTrafficTexel(first + " + number(SAMPLE_TEXELS + 1) + "), clamp(along - piece, 0.0, 1.0)));\n"
+        "    let d = q.xyz + q.xyz;\n"
+        "    let xx = q.xyz * d;\n"
+        "    let xy = q.xxy * d.yzz;\n"
+        "    let w = q.w * d;\n"
+        "    return mat4x4f(vec4f(1.0 - xx.y - xx.z, xy.x + w.z, xy.y - w.y, 0.0), vec4f(xy.x - w.z, 1.0 - xx.x - xx.z, xy.z + w.x, 0.0),\n"
+        "                   vec4f(xy.y + w.y, xy.z - w.x, 1.0 - xx.x - xx.y, 0.0), vec4f(at, 1.0));\n"
+        "}\n"
+        // Worked out once a vertex: the matrix of its normals is taken from it too.
+        "var<private> g_trafficModel : mat4x4f;\n"
+        "var<private> g_trafficKnown : bool = false;\n"
+        "fn esTrafficModel(head : i32) -> mat4x4f {\n"
+        "    if (!g_trafficKnown) {\n"
+        "        g_trafficModel = esFrameRows(head + " + number(TRAFFIC_TEXEL_PARENT) + ") * esTrafficPlace(esFrameTexel(head + "
+            + number(TRAFFIC_TEXEL_CLOCK) + ").xy) * esFrameRows(head + " + number(TRAFFIC_TEXEL_LOCAL) + ");\n"
+        "        g_trafficKnown = true;\n"
+        "    }\n"
+        "    return g_trafficModel;\n"
+        "}\n"
+        "fn esTrafficTint(head : i32) -> vec4f {\n"
+        "    let colour = vec3u(u32(esTrafficTexel(esInstanceRecord()).w)) >> vec3u(0u, 8u, 16u);\n"
+        "    return esFrameTexel(head + " + number(TRAFFIC_TEXEL_COLOR) + ") * vec4f(vec3f(colour & vec3u(255u)) / 255.0, 1.0);\n"
+        "}\n";
+}
+
+std::string trafficHelpersGLSL() {
+    using namespace traffic;
+    const std::string width = number(TexelMirror::WIDTH);
+    return
+        "highp vec4 esTrafficTexel(int texel) {\n"
+        "    return texelFetch(u_morphDeltas, ivec2(texel % " + width + ", texel / " + width + "), 0);\n"
+        "}\n"
+        "highp mat4 esFrameRows(int at) {\n"
+        "    return transpose(mat4(esFrameTexel(at), esFrameTexel(at + 1), esFrameTexel(at + 2), vec4(0.0, 0.0, 0.0, 1.0)));\n"
+        "}\n"
+        "highp mat4 esTrafficPlace(highp vec2 clock) {\n"
+        "    highp vec4 item = esTrafficTexel(esInstanceRecord());\n"
+        "    int path = int(item.x);\n"
+        "    highp vec4 a = esTrafficTexel(path);\n"
+        "    highp vec4 b = esTrafficTexel(path + 1);\n"
+        "    highp vec4 c = esTrafficTexel(path + 2);\n"
+        "    highp float went = b.x * ((clock.x - c.x) + (clock.y - c.y));\n"
+        "    highp float queued = b.y - (item.y - b.z) * a.w - clamp(c.z - went, 0.0, c.z);\n"
+        "    highp float along = max(min(b.w + went - item.z, queued), -a.w) * a.z;\n"
+        "    highp float piece = clamp(floor(along), 0.0, a.y - 1.0);\n"
+        "    int first = int(a.x) + int(piece) * " + number(SAMPLE_TEXELS) + ";\n"
+        "    highp vec3 at = mix(esTrafficTexel(first).xyz, esTrafficTexel(first + " + number(SAMPLE_TEXELS) + ").xyz, along - piece);\n"
+        "    highp vec4 q = normalize(mix(esTrafficTexel(first + 1), esTrafficTexel(first + " + number(SAMPLE_TEXELS + 1) + "), clamp(along - piece, 0.0, 1.0)));\n"
+        "    highp vec3 d = q.xyz + q.xyz;\n"
+        "    highp vec3 xx = q.xyz * d;\n"
+        "    highp vec3 xy = q.xxy * d.yzz;\n"
+        "    highp vec3 w = q.w * d;\n"
+        "    return mat4(vec4(1.0 - xx.y - xx.z, xy.x + w.z, xy.y - w.y, 0.0), vec4(xy.x - w.z, 1.0 - xx.x - xx.z, xy.z + w.x, 0.0),\n"
+        "                vec4(xy.y + w.y, xy.z - w.x, 1.0 - xx.x - xx.y, 0.0), vec4(at, 1.0));\n"
+        "}\n"
+        // @see trafficHelpersWGSL
+        "highp mat4 es_trafficModel;\n"
+        "bool es_trafficKnown = false;\n"
+        "highp mat4 esTrafficModel(int head) {\n"
+        "    if (!es_trafficKnown) {\n"
+        "        es_trafficModel = esFrameRows(head + " + number(TRAFFIC_TEXEL_PARENT) + ") * esTrafficPlace(esFrameTexel(head + "
+            + number(TRAFFIC_TEXEL_CLOCK) + ").xy) * esFrameRows(head + " + number(TRAFFIC_TEXEL_LOCAL) + ");\n"
+        "        es_trafficKnown = true;\n"
+        "    }\n"
+        "    return es_trafficModel;\n"
+        "}\n"
+        "highp vec4 esTrafficTint(int head) {\n"
+        "    uvec3 colour = uvec3(uint(esTrafficTexel(esInstanceRecord()).w)) >> uvec3(0u, 8u, 16u);\n"
+        "    return esFrameTexel(head + " + number(TRAFFIC_TEXEL_COLOR) + ") * vec4(vec3(colour & uvec3(255u)) / 255.0, 1.0);\n"
+        "}\n";
+}
+
+}  // namespace
+
 /** @brief The same record, for a WGSL vertex stage. @see instanceRecordGLSLDecls */
 std::string instanceRecordWGSL() {
     const std::string texels = std::to_string(MESH_INSTANCE_TEXELS);
@@ -36,6 +144,10 @@ std::string instanceRecordWGSL() {
         "struct InstanceConstants { base : vec4u };\n"
         "@group(0) @binding(" + std::to_string(INSTANCE_CONSTANTS_BINDING)
             + ") var<uniform> inst : InstanceConstants;\n"
+        // What a draw reads by index besides its records: a mesh's morph deltas, or the table of things on their way. Declared in the
+        // vertex stage, which is what tells the backend that the unit has to be visible to it - group-1 textures are fragment-only
+        // otherwise.
+        "@group(1) @binding(" + number(MORPH_DELTA_TEXTURE_UNIT) + ") var t" + number(MORPH_DELTA_TEXTURE_UNIT) + " : texture_2d<f32>;\n"
         // vs_main's instance_index, put where the helpers can reach it — WGSL has
         // no global for it the way GLSL has gl_InstanceID.
         "var<private> g_instanceId : i32 = 0;\n"
@@ -44,10 +156,15 @@ std::string instanceRecordWGSL() {
         "}\n"
         // WebGPU draws one draw a call, so its entry is the block's own.
         "fn esDrawEntry() -> vec4f { return esFrameTexel(i32(inst.base.x)); }\n"
+        // Which record is this instance's, or which item of the table: every reader asks here.
+        "fn esInstanceRecord() -> i32 { return i32(esDrawEntry().x) + g_instanceId; }\n"
         "fn esInstanceTexel(texel : i32) -> vec4f {\n"
-        "    return esFrameTexel((i32(esDrawEntry().x) + g_instanceId) * " + texels + " + texel);\n"
+        "    return esFrameTexel(esInstanceRecord() * " + texels + " + texel);\n"
         "}\n"
+        + trafficHelpersWGSL() +
         "fn esInstanceModel() -> mat4x4f {\n"
+        "    let head = i32(esDrawEntry().w);\n"
+        "    if (head != 0) { return esTrafficModel(head); }\n"
         "    let r0 = esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_MODEL) + ");\n"
         "    let r1 = esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_MODEL + 1) + ");\n"
         "    let r2 = esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_MODEL + 2) + ");\n"
@@ -55,14 +172,43 @@ std::string instanceRecordWGSL() {
         "                   vec4f(r0.z, r1.z, r2.z, 0.0), vec4f(r0.w, r1.w, r2.w, 1.0));\n"
         "}\n"
         "fn esInstanceNormalMatrix() -> mat3x3f {\n"
+        "    let head = i32(esDrawEntry().w);\n"
+        "    if (head != 0) {\n"
+        "        let m = esTrafficModel(head);\n"
+        "        let x = cross(m[1].xyz, m[2].xyz);\n"
+        "        return (1.0 / dot(m[0].xyz, x)) * mat3x3f(x, cross(m[2].xyz, m[0].xyz), cross(m[0].xyz, m[1].xyz));\n"
+        "    }\n"
         "    return mat3x3f(esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_NORMAL) + ").xyz,\n"
         "                   esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_NORMAL + 1) + ").xyz,\n"
         "                   esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_NORMAL + 2) + ").xyz);\n"
         "}\n"
-        "fn esInstanceTint() -> vec4f { return esInstanceTexel("
-            + std::to_string(MESH_INSTANCE_TEXEL_TINT) + "); }\n"
-        "fn esInstanceLightmapRect() -> vec4f { return esInstanceTexel("
-            + std::to_string(MESH_INSTANCE_TEXEL_LIGHTMAP) + "); }\n";
+        "fn esInstanceTint() -> vec4f {\n"
+        "    let head = i32(esDrawEntry().w);\n"
+        "    if (head != 0) { return esTrafficTint(head); }\n"
+        "    return esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_TINT) + ");\n"
+        "}\n"
+        // Nothing that moves has a bake.
+        "fn esInstanceLightmapRect() -> vec4f {\n"
+        "    if (esDrawEntry().w != 0.0) { return vec4f(0.0); }\n"
+        "    return esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_LIGHTMAP) + ");\n"
+        "}\n"
+        "#ifdef ES_VELOCITY\n"
+        // Where the last picture had `local`, in clip space, as it was drawn: the motion pass's record has the matrix in the four texels
+        // after the model, and the shift that picture was drawn with in the tint's.
+        "fn esInstanceBefore(local : vec4f) -> vec4f {\n"
+        "    let head = i32(esDrawEntry().w);\n"
+        "    if (head != 0) {\n"
+        "        let L = esTrafficPlace(esFrameTexel(head + " + number(traffic::TRAFFIC_TEXEL_CLOCK) + ").zw) * esFrameRows(head + "
+            + number(traffic::TRAFFIC_TEXEL_LOCAL) + ") * local;\n"
+        "        let at = head + " + number(traffic::TRAFFIC_TEXEL_BEFORE) + ";\n"
+        "        let was = vec4f(dot(esFrameTexel(at), L), dot(esFrameTexel(at + 1), L), dot(esFrameTexel(at + 2), L), dot(esFrameTexel(at + 3), L));\n"
+        "        return vec4f(was.xy + esFrameTexel(head + " + number(traffic::TRAFFIC_TEXEL_SHIFT) + ").xy * was.w, was.zw);\n"
+        "    }\n"
+        "    let was = vec4f(dot(esInstanceTexel(4), local), dot(esInstanceTexel(5), local),\n"
+        "                    dot(esInstanceTexel(6), local), dot(esInstanceTexel(7), local));\n"
+        "    return vec4f(was.xy + esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_TINT) + ").xy * was.w, was.zw);\n"
+        "}\n"
+        "#endif\n";
 }
 
 /**
@@ -92,13 +238,18 @@ std::string instanceRecordGLSLDecls() {
         "#undef ES_INSTANCE_ID\n"
         "#define ES_INSTANCE_ID (ES_RECORD_ID + int(esDrawEntry().y))\n"
         "uniform highp sampler2D u_instanceData;\n"
+        "uniform highp sampler2D u_morphDeltas;\n"
         "highp vec4 esFrameTexel(int texel);\n"
         "highp vec4 esDrawEntry();\n"
+        "highp int esInstanceRecord();\n"
         "highp vec4 esInstanceTexel(int texel);\n"
         "highp mat4 esInstanceModel();\n"
         "highp mat3 esInstanceNormalMatrix();\n"
         "highp vec4 esInstanceTint();\n"
-        "highp vec4 esInstanceLightmapRect();\n";
+        "highp vec4 esInstanceLightmapRect();\n"
+        "#ifdef ES_VELOCITY\n"
+        "highp vec4 esInstanceBefore(highp vec4 local);\n"
+        "#endif\n";
 }
 
 std::string instanceRecordGLSLBodies() {
@@ -109,10 +260,14 @@ std::string instanceRecordGLSLBodies() {
         "    return texelFetch(u_instanceData, ivec2(texel % " + width + ", texel / " + width + "), 0);\n"
         "}\n"
         "highp vec4 esDrawEntry() { return esFrameTexel(int(u_instanceBase.x) + ES_DRAW_ID); }\n"
+        "highp int esInstanceRecord() { return ES_DRAW_RECORD + ES_RECORD_ID; }\n"
         "highp vec4 esInstanceTexel(int texel) {\n"
-        "    return esFrameTexel((ES_DRAW_RECORD + ES_RECORD_ID) * " + texels + " + texel);\n"
+        "    return esFrameTexel(esInstanceRecord() * " + texels + " + texel);\n"
         "}\n"
+        + trafficHelpersGLSL() +
         "highp mat4 esInstanceModel() {\n"
+        "    int head = int(esDrawEntry().w);\n"
+        "    if (head != 0) return esTrafficModel(head);\n"
         "    highp vec4 r0 = esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_MODEL) + ");\n"
         "    highp vec4 r1 = esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_MODEL + 1) + ");\n"
         "    highp vec4 r2 = esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_MODEL + 2) + ");\n"
@@ -120,25 +275,51 @@ std::string instanceRecordGLSLBodies() {
         "                vec4(r0.z, r1.z, r2.z, 0.0), vec4(r0.w, r1.w, r2.w, 1.0));\n"
         "}\n"
         "highp mat3 esInstanceNormalMatrix() {\n"
+        "    int head = int(esDrawEntry().w);\n"
+        "    if (head != 0) {\n"
+        "        highp mat4 m = esTrafficModel(head);\n"
+        "        highp vec3 x = cross(m[1].xyz, m[2].xyz);\n"
+        "        return (1.0 / dot(m[0].xyz, x)) * mat3(x, cross(m[2].xyz, m[0].xyz), cross(m[0].xyz, m[1].xyz));\n"
+        "    }\n"
         "    return mat3(esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_NORMAL) + ").xyz,\n"
         "                esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_NORMAL + 1) + ").xyz,\n"
         "                esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_NORMAL + 2) + ").xyz);\n"
         "}\n"
-        "highp vec4 esInstanceTint() { return esInstanceTexel("
-            + std::to_string(MESH_INSTANCE_TEXEL_TINT) + "); }\n"
-        "highp vec4 esInstanceLightmapRect() { return esInstanceTexel("
-            + std::to_string(MESH_INSTANCE_TEXEL_LIGHTMAP) + "); }\n";
+        "highp vec4 esInstanceTint() {\n"
+        "    int head = int(esDrawEntry().w);\n"
+        "    if (head != 0) return esTrafficTint(head);\n"
+        "    return esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_TINT) + ");\n"
+        "}\n"
+        "highp vec4 esInstanceLightmapRect() {\n"
+        "    if (esDrawEntry().w != 0.0) return vec4(0.0);\n"
+        "    return esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_LIGHTMAP) + ");\n"
+        "}\n"
+        // @see instanceRecordWGSL
+        "#ifdef ES_VELOCITY\n"
+        "highp vec4 esInstanceBefore(highp vec4 local) {\n"
+        "    int head = int(esDrawEntry().w);\n"
+        "    if (head != 0) {\n"
+        "        highp vec4 L = esTrafficPlace(esFrameTexel(head + " + number(traffic::TRAFFIC_TEXEL_CLOCK) + ").zw) * esFrameRows(head + "
+            + number(traffic::TRAFFIC_TEXEL_LOCAL) + ") * local;\n"
+        "        int at = head + " + number(traffic::TRAFFIC_TEXEL_BEFORE) + ";\n"
+        "        highp vec4 was = vec4(dot(esFrameTexel(at), L), dot(esFrameTexel(at + 1), L), dot(esFrameTexel(at + 2), L), dot(esFrameTexel(at + 3), L));\n"
+        "        return vec4(was.xy + esFrameTexel(head + " + number(traffic::TRAFFIC_TEXEL_SHIFT) + ").xy * was.w, was.zw);\n"
+        "    }\n"
+        "    highp vec4 was = vec4(dot(esInstanceTexel(4), local), dot(esInstanceTexel(5), local),\n"
+        "                          dot(esInstanceTexel(6), local), dot(esInstanceTexel(7), local));\n"
+        "    return vec4(was.xy + esInstanceTexel(" + std::to_string(MESH_INSTANCE_TEXEL_TINT) + ").xy * was.w, was.zw);\n"
+        "}\n"
+        "#endif\n";
 }
 
 /**
  * @brief `esApplyMorph(local, localNormal)`: blends a resident mesh toward its morph targets.
  *
- * @details Shared by every deforming stage. Weights come from the record texture; apply before the pose, as
- * targets are authored against the rest mesh.
+ * @details Shared by every deforming stage. Weights come from the record texture and the deltas from the draw's own, both declared
+ * with the records; apply before the pose, as targets are authored against the rest mesh.
  */
 std::string morphHelpersGLSL() {
     return
-        "uniform highp sampler2D u_morphDeltas;\n"
         "vec3 esMorphDelta(highp float index, highp float width) {\n"
         "    return texelFetch(u_morphDeltas, ivec2(int(mod(index, width)), int(index / width)), 0).xyz;\n"
         "}\n"
@@ -157,15 +338,9 @@ std::string morphHelpersGLSL() {
         "}\n";
 }
 
-/**
- * @brief The same, for a WGSL vertex stage: `esApplyMorph(&local, &localNormal, v.vertexIndex)`.
- * @details The deltas' texture is declared HERE, in the vertex stage, which is what tells the backend that unit 4 has to be visible
- *          to it — group-1 textures are fragment-only otherwise.
- */
+/** @brief The same, for a WGSL vertex stage: `esApplyMorph(&local, &localNormal, v.vertexIndex)`. */
 std::string morphHelpersWGSL() {
     return
-        "@group(1) @binding(" + std::to_string(MORPH_DELTA_TEXTURE_UNIT) + ") var t" + std::to_string(MORPH_DELTA_TEXTURE_UNIT)
-            + " : texture_2d<f32>;\n"
         "fn esMorphDelta(index : f32, width : f32) -> vec3f {\n"
         "    return textureLoad(t" + std::to_string(MORPH_DELTA_TEXTURE_UNIT)
             + ", vec2i(i32(index % width), i32(index / width)), 0).xyz;\n"

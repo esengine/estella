@@ -30,6 +30,7 @@
 #endif
 #include "../renderer/plugins/TrailPlugin.hpp"
 #include "../trail/TrailSystem.hpp"
+#include "../traffic/PathTraffic.hpp"
 #include "../springbone/SpringBoneWorlds.hpp"
 #ifdef ES_ENABLE_TILEMAP
 #include "../renderer/plugins/TilemapRenderPlugin.hpp"
@@ -62,6 +63,7 @@ void EstellaContext::registerLogicSystems() {
     services_.registerOwned<particle::ParticleWorlds>(makeUnique<particle::ParticleWorlds>(*services_.getService<RandomSource>()));
 #endif
     services_.registerOwned(makeUnique<ecs::RegistrySystems<trail::TrailSystem>>());
+    services_.registerOwned(makeUnique<ecs::RegistrySystems<traffic::PathTraffic>>());
     services_.registerOwned(makeUnique<springbone::SpringBoneWorlds>());
 
 

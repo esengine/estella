@@ -1,0 +1,85 @@
+---
+title: 沿路径移动的物品
+description: PathTraffic——由显卡按时间算出位置的传送带与队列，可同时有几万件物品。路径、种类、放上与取走、在传送带之间传递，以及由服务器说了算的游戏怎么用。
+---
+
+传送带、门口的队伍、轨道上的货箱，都是沿一条路径依次前进、彼此至少隔开一段距离的东西。`PathTraffic` 维护这个次序并负责画出来。
+只有物品来了、走了、路径变速时才需要告诉它，中间没有任何逐件的计算：每件物品在哪里由时间决定，画的时候由显卡算出。
+两万件物品同时移动，开销大约只相当于这一帧里换带子的那几件。
+
+```typescript
+import { PathTraffic } from 'esengine/gameplay';
+
+const traffic = app.getResource(PathTraffic);
+
+const belt = traffic.addPath({
+    along: [{ x: 0, y: 0, z: 0 }, { x: 1600, y: 0, z: 0 }],
+    speed: 200,
+    spacing: 50,
+});
+const ore = traffic.addKind({ look: { mesh, material, castShadows: true }, position: { x: 0, y: 12, z: 0 } });
+
+const item = traffic.enter(belt, ore);
+```
+
+## 路径
+
+`addPath` 返回这条路径的编号，路径没有长度时返回 0。
+
+| 选项 | 类型 | 说明 |
+|---|---|---|
+| `along` | `Vec3[]` 或 `SplineCurve` | 用直线相连的拐点，或一条弯曲的曲线。 |
+| `speed` | number | 每秒多少世界单位。 |
+| `spacing` | number | 排队时相邻两件的距离，也是放上时允许的最近距离。 |
+| `stop` | number | 最前面那件走到哪里停下等待。不填就是终点。 |
+| `up` | Vec3 | 物品顶面朝向。不填就是世界的上方。 |
+| `parent` | entity | 路径处在这个实体的空间里，跟着它走：船上的传送带。 |
+
+`setSpeed(path, speed)` 让它变快、变慢，0 是停住。`removePath(path)` 把路径连同上面的物品一起拿掉。
+
+## 种类
+
+种类决定物品画成什么样。`look` 接受 [`MeshRenderer`](/docs/zh-cn/graphics/drawing/meshes/) 的字段；`position`、`rotation`、`scale`
+把网格摆到路径上，其中 **+Z 是前进方向，+Y 是上方**。`levels` 填写更粗的网格和切换距离，和 `MeshInstances` 一样。
+
+同一种类、相距 64 米以内的物品一起画，也一起移出视野。`regionSize` 可以换一个大小，对之后添加的路径生效。
+阴影、运动模糊和光照与其他网格一致。
+
+## 放上与取走
+
+| 调用 | 返回 |
+|---|---|
+| `enter(path, kind, distance?, color?)` | 物品编号；附近已有物品、距离小于间隔时返回 0。 |
+| `leave(item)` | 它是否还在。后面的物品会按路径的速度跟上来。 |
+| `front(path)`、`behind(item)` | 最前面的一件，以及它后面的一件。没有就是 0。 |
+| `distance(item)` | 它现在走了多远。已经取走时小于 0。 |
+| `arrival(path)` | 最前面那件到达停止点的时刻。 |
+| `count(path)` | 上面有几件。 |
+
+把物品传给下一条路径，就是先放上下一条、再从上一条取走。等到最前面那件该到的时候再看这条路径，不必每帧查所有路径：
+
+```typescript
+if (time.elapsed >= due) {
+    const item = traffic.front(belt);
+    if (item && traffic.enter(nextBelt, ore)) traffic.leave(item);
+    due = traffic.arrival(belt);
+}
+```
+
+下一条满了，`enter` 返回 0，物品留在原地，后面自然排起队来。
+
+## 时钟
+
+默认使用 `Time.elapsed`：游戏暂停时停住，也随 `timeScale` 变慢。自己计时的游戏（例如按服务器的帧数）关掉它，自行设置：
+
+```typescript
+traffic.followsTime = false;
+traffic.setClock(tick / 30, shownTick / 30);
+```
+
+第一个数是接下来发生的事情所在的时刻，第二个数是画面显示的时刻。
+
+:::note
+`PathTraffic` 只负责把游戏的决定显示出来。由服务器说了算的游戏，应当自己用整数记录每件东西在哪里，再把来了什么、走了什么告诉
+每个玩家的 `PathTraffic`。
+:::

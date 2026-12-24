@@ -453,6 +453,7 @@ export default defineConfig({
             },
             { label: 'Markers & Trigger Areas', translations: { 'zh-CN': '标记与触发区' }, slug: 'gameplay/markers' },
             { label: 'Building from Pieces', translations: { 'zh-CN': '模块化建造' }, slug: 'gameplay/building' },
+            { label: 'Items on Paths', translations: { 'zh-CN': '沿路径移动的物品' }, slug: 'gameplay/path-traffic' },
             { label: 'Script Graphs', translations: { 'zh-CN': '脚本图' }, slug: 'gameplay/script-graphs' },
             {
               label: 'Gameplay AI',

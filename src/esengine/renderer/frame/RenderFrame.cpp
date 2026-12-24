@@ -175,6 +175,7 @@ void RenderFrame::shutdown() {
     overlay_valid_ = false;
     probe_pool_.shutdown();
     resident_records_.shutdown();
+    texel_tables_.shutdown();
     if (probe_capture_.frameUbo != BufferHandle::Invalid) {
         device_.deleteBuffer(probe_capture_.frameUbo);
         probe_capture_.frameUbo = BufferHandle::Invalid;
@@ -399,6 +400,7 @@ void RenderFrame::beginFrame() {
     if (ui_data_) setUIRenderData(nullptr);
     ++planar_frame_;
     resident_records_.beginFrame();
+    texel_tables_.beginFrame();
 #ifdef ES_ENABLE_POSTPROCESS
     if (post_process_) post_process_->setRenderFrame(planar_frame_);
 #endif

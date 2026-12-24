@@ -1,0 +1,89 @@
+---
+title: Items on Paths
+description: PathTraffic — conveyor belts and queues of tens of thousands of items, placed by the GPU from the clock. Paths, kinds, putting items on and taking them off, passing them from belt to belt, and a game whose server has the last word.
+---
+
+A conveyor belt, a queue at a gate, crates on a rail: things that move along a path in order, none nearer the one before
+it than a spacing. `PathTraffic` keeps that order and draws the items. It is told when one comes, goes, or the path
+changes speed, and nothing runs for an item in between: where each one is follows from the clock, and the GPU works it out
+for the items it draws. Twenty thousand items on the move cost about what the few that change belts in a frame cost.
+
+```typescript
+import { PathTraffic } from 'esengine/gameplay';
+
+const traffic = app.getResource(PathTraffic);
+
+const belt = traffic.addPath({
+    along: [{ x: 0, y: 0, z: 0 }, { x: 1600, y: 0, z: 0 }],
+    speed: 200,
+    spacing: 50,
+});
+const ore = traffic.addKind({ look: { mesh, material, castShadows: true }, position: { x: 0, y: 12, z: 0 } });
+
+const item = traffic.enter(belt, ore);
+```
+
+## Paths
+
+`addPath` answers a number to name the path by, 0 when the path has no length.
+
+| Option | Type | Description |
+|---|---|---|
+| `along` | `Vec3[]` or `SplineCurve` | Corners joined by straight lines, or a curve for a path that bends. |
+| `speed` | number | World units a second. |
+| `spacing` | number | From one item to the next where they queue, and the nearest two may be put to each other. |
+| `stop` | number | How far along the front item goes and waits. The end where it is not given. |
+| `up` | Vec3 | What the items' tops face. World up where it is not given. |
+| `parent` | entity | The path is in this entity's space and moves with it: a belt on a ship. |
+
+`setSpeed(path, speed)` runs it faster, slower, or not at all with 0. `removePath(path)` takes it away with what is on it.
+
+## Kinds
+
+A kind is what items are drawn as. `look` takes what a [`MeshRenderer`](/docs/graphics/drawing/meshes/) does, and
+`position`, `rotation` and `scale` put the mesh on the path, where **+Z is the way it moves and +Y is up**.
+`levels` takes coarser meshes and their distances, as `MeshInstances` does.
+
+Items of one kind within 64 metres of each other are drawn together, and go out of a view together. `regionSize` sets
+another size, for paths added after it. Their shadows, motion blur and lighting are those of any other mesh.
+
+## Coming and going
+
+| Call | Answers |
+|---|---|
+| `enter(path, kind, distance?, color?)` | The item, or 0 where another is nearer than the spacing. |
+| `leave(item)` | Whether it was still there. The ones behind it move up at the path's speed. |
+| `front(path)`, `behind(item)` | The item furthest along, and the one after it. 0 for none. |
+| `distance(item)` | How far along it is now. Below 0 once it is gone. |
+| `arrival(path)` | When the front item reaches the stop, on the clock. |
+| `count(path)` | How many are on it. |
+
+Passing an item on is entering it on the next path and leaving the last. Look at a path again when its front item is due,
+not at every path every frame:
+
+```typescript
+if (time.elapsed >= due) {
+    const item = traffic.front(belt);
+    if (item && traffic.enter(nextBelt, ore)) traffic.leave(item);
+    due = traffic.arrival(belt);
+}
+```
+
+When the next belt is full, `enter` answers 0, the item stays, and the queue forms behind it.
+
+## The clock
+
+The clock is `Time.elapsed`: it stops when the game pauses and slows with `timeScale`. A game that counts time itself, in
+the ticks of a server, turns that off and sets it:
+
+```typescript
+traffic.followsTime = false;
+traffic.setClock(tick / 30, shownTick / 30);
+```
+
+The first number is when what happens from here on happens, the second the time the picture is of.
+
+:::note
+`PathTraffic` shows what a game decided. A server that has the last word keeps its own books of what lies where, in
+whole numbers, and tells each player's `PathTraffic` what came and went.
+:::

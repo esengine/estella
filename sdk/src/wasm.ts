@@ -754,6 +754,18 @@ export interface ESEngineModule extends TilemapBindings {
     particle_setBurstsInWorld?(registry: CppRegistry, entity: number, ptr: number, count: number): void;
     trail_update?(registry: CppRegistry, dt: number): void;
     trail_clear?(registry: CppRegistry, entity: number): void;
+    pathTraffic_addPath?(registry: CppRegistry, samplesPtr: number, count: number, length: number, speed: number, spacing: number, stop: number): number;
+    pathTraffic_removePath?(registry: CppRegistry, path: number): void;
+    pathTraffic_setSpeed?(registry: CppRegistry, path: number, speed: number): void;
+    pathTraffic_addSet?(registry: CppRegistry, entity: number, localPtr: number): number;
+    pathTraffic_enter?(registry: CppRegistry, path: number, set: number, distance: number, colour: number): number;
+    pathTraffic_leave?(registry: CppRegistry, item: number): boolean;
+    pathTraffic_distance?(registry: CppRegistry, item: number): number;
+    pathTraffic_arrival?(registry: CppRegistry, path: number): number;
+    pathTraffic_front?(registry: CppRegistry, path: number): number;
+    pathTraffic_behind?(registry: CppRegistry, item: number): number;
+    pathTraffic_count?(registry: CppRegistry, path: number): number;
+    pathTraffic_setClock?(registry: CppRegistry, now: number, shown: number): void;
     springbone_update?(registry: CppRegistry, dt: number): void;
     springbone_reset?(registry: CppRegistry, entity: number): void;
     springbone_release?(registry: CppRegistry, entity: number): void;

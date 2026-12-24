@@ -9,6 +9,7 @@
 #include "../rhi/TransientBufferPool.hpp"
 #include "../frame/FrameCapture.hpp"
 #include "../store/MorphConstants.hpp"
+#include "../../traffic/TrafficLayout.hpp"
 #include "../store/ProbeConstants.hpp"
 #include "../store/InstanceConstants.hpp"
 #include "../store/ClipConstants.hpp"
@@ -152,6 +153,11 @@ public:
     /** Append one draw's shapes; returns 1 + where they sit, so that 0 stays
      *  available for "this draw is in the shape it was authored in". */
     u32 addMorphShapes(const MorphConstants& shapes);
+    /**
+     * @brief What a draw of things on their way along paths says of all of them, for BatchDrawKey::trafficIndex.
+     * @param content  Names what their table holds now (TexelMirror::revision): two lists that say the same draw the same picture.
+     */
+    u32 addTraffic(const traffic::TrafficConstants& said, u64 content);
 
     /** Append one draw's indirect light; returns 1 + where it sits, so that 0
      *  stays available for "no volume holds this draw". */
@@ -348,6 +354,9 @@ private:
     /// Every skinned draw's bone matrices for this frame, indexed by skin_offset.
     std::vector<glm::mat4> skin_matrices_;
     std::vector<MorphConstants> morph_shapes_;
+    std::vector<traffic::TrafficConstants> traffic_;
+    /// What the tables of traffic_ held when it was added.
+    std::vector<u64> traffic_content_;
     std::vector<ProbeConstants> probes_;
     std::vector<PlanarConstants> planar_;
     std::vector<ClipConstants> clips_;
@@ -400,6 +409,8 @@ private:
     u32 entries_ = 0, resident_count_ = 0, shape_texels_ = 0;
     /** Draws what the commands name among the kept records from copies in the pool. */
     void copyResident(TransientBufferPool& pool);
+    /** What a draw of traffic draws: which items, of what table contents, at what time. */
+    u64 trafficHash(const DrawCommand& cmd) const;
     /** Whether @p cmd is placed by records, and so reads an entry. */
     static bool readsRecords(const DrawCommand& cmd);
     void recordProbes(DrawCommand& cmd, u32 firstInstance, const DrawCommand& source);

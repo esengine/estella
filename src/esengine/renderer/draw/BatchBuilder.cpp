@@ -116,6 +116,7 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
     cmd.skin_offset = key.skinOffset;
     cmd.skin_count = key.skinCount;
     cmd.morph_index = key.morphIndex;
+    cmd.traffic_index = key.trafficIndex;
     cmd.probe_index = key.probeIndex;
     cmd.probe_each = key.probeEach;
     cmd.planar_index = key.planarIndex;
@@ -160,8 +161,8 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
         cmd.texture_ids[3] = key.envTextureId;
         cmd.texture_count = 4;
     }
-    // The mesh's own deltas, one slot further still. Read in the VERTEX stage, unlike the three above, so a draw without a surface to
-    // texture (a plain shadow's) has it too, and white in the slots below.
+    // The mesh's own deltas, or the table of what is on its way along paths, one slot further still. Read in the VERTEX stage, unlike the
+    // three above, so a draw without a surface to texture (a plain shadow's) has it too, and white in the slots below.
     if (key.morphTextureId != 0 && key.layoutId != LayoutId::Batch) {
         for (u8 slot = cmd.texture_count; slot < 4; ++slot) cmd.texture_ids[slot] = key.textureId;
         cmd.texture_ids[4] = key.morphTextureId;

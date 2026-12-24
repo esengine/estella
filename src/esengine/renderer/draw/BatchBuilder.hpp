@@ -141,6 +141,9 @@ struct BatchDrawKey {
     // (1-based, 0 = none) and the mesh's own delta texture behind it.
     u32 morphIndex = 0;
     u32 morphTextureId = 0;
+    /// Things on their way along paths: DrawList::addTraffic's answer, their table's texture on the unit of the morph deltas (such a draw
+    /// has no shapes), and in vertexByteOffset the first item's place in the table, in records.
+    u32 trafficIndex = 0;
     /// The indirect light where this draw stands: 1 + its block in the frame's
     /// pool (0 = no volume holds it). Not part of the key — a volume does not
     /// change what program or buffer a draw needs, only what it reads.

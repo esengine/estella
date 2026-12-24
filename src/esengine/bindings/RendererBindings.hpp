@@ -330,6 +330,27 @@ void particle_setBurstsInWorld(ecs::Registry& registry, u32 entity, uintptr_t pt
 #endif
 void trail_update(ecs::Registry& registry, f32 dt);
 void trail_clear(ecs::Registry& registry, u32 entity);
+
+// Things on their way along paths (traffic/PathTraffic.hpp). Paths, sets and items are named by numbers from 1; 0 is none of them.
+/** @param samplesPtr  `count` samples evenly spaced along the path, seven floats each: position, then orientation (x, y, z, w).
+ *  @param stop  How far along the front item goes; below 0 is the whole length. */
+u32 pathTraffic_addPath(ecs::Registry& registry, uintptr_t samplesPtr, u32 count, f64 length, f64 speed, f64 spacing, f64 stop);
+void pathTraffic_removePath(ecs::Registry& registry, u32 path);
+void pathTraffic_setSpeed(ecs::Registry& registry, u32 path, f64 speed);
+/** The items `entity`'s mesh is drawn for. @param localPtr  16 floats by columns: from the mesh to an item's place, +Z along the path. */
+u32 pathTraffic_addSet(ecs::Registry& registry, u32 entity, uintptr_t localPtr);
+/** @param colour  0xBBGGRR. @return The item, 0 where there is no room for it. */
+u32 pathTraffic_enter(ecs::Registry& registry, u32 path, u32 set, f64 distance, u32 colour);
+bool pathTraffic_leave(ecs::Registry& registry, u32 item);
+/** Below 0 for an item that is gone. */
+f64 pathTraffic_distance(ecs::Registry& registry, u32 item);
+/** When the front item gets to the stop if nothing changes until then, infinity for none. */
+f64 pathTraffic_arrival(ecs::Registry& registry, u32 path);
+u32 pathTraffic_front(ecs::Registry& registry, u32 path);
+u32 pathTraffic_behind(ecs::Registry& registry, u32 item);
+u32 pathTraffic_count(ecs::Registry& registry, u32 path);
+/** @param now  When what happens from here on happens. @param shown  The time the picture is of. */
+void pathTraffic_setClock(ecs::Registry& registry, f64 now, f64 shown);
 /** Advances every SpringBone chain: call after the animation has posed the skeleton, before the frame is drawn. */
 void springbone_update(ecs::Registry& registry, f32 dt);
 /** Puts a chain back at its animated pose on its next frame (a teleport, a respawn). */

@@ -178,6 +178,10 @@ struct DrawCommand {
     // 0 means the geometry is in the shape it was authored in.
     u32 morph_index = 0;
 
+    // A draw of things on their way along paths: 1 + where what it says of them sits in the frame's pool, 0 for any other. Its instances
+    // are then items of their world's table (TrafficLayout.hpp), and vertex_byte_offset is the first one's place there, in records.
+    u32 traffic_index = 0;
+
     // The indirect light where this draw stands: 1 + where its block sits in the
     // frame's pool, so 0 means no volume holds it and the frame's environment
     // answers instead.
@@ -393,6 +397,8 @@ struct DrawCommand {
         if (clip_index != next.clip_index) return false;
         // Same reason: one draw can only be in one shape.
         if (morph_index != 0 || next.morph_index != 0) return false;
+        // Items lie where their table has them, and nothing here moves them side by side.
+        if (traffic_index != 0 || next.traffic_index != 0) return false;
         // Indirect light is NOT in this list: it is per instance, so two draws
         // standing in different places are one geometry drawn twice.
 

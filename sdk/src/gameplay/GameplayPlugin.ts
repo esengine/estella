@@ -48,6 +48,8 @@ import {
 import { modelFront } from './modelFront';
 import { syncBuildIndex } from './buildIndex';
 import { syncPieceZones } from './pieceZones';
+import { PathTraffic, PathTrafficAPI } from './pathTraffic';
+import { engineApi } from '../ecs/bridge/engineApi';
 import {
     ThirdPersonCamera, type ThirdPersonCameraData,
     orbitOffset, cameraGroundBasis, dampFactor, clampPitch, thirdPersonFraming, blendFraming, type ThirdPersonFraming,
@@ -751,6 +753,15 @@ export class GameplayPlugin implements Plugin {
             [Res(Time)],
             (time: TimeData) => { this.releaseHold_(app.getResource(Time), time.unscaledDelta); },
             { name: 'HitStopSystem' },
+        ), { runIf: playModeOnly });
+
+        // `?? {}`: a host with no engine core still gets the resource, and every call on it answers "none".
+        const traffic = new PathTrafficAPI(world, engineApi(app) ?? {});
+        app.insertResource(PathTraffic, traffic);
+        app.addSystemToSchedule(Schedule.First, defineSystem(
+            [Res(Time)],
+            (time: TimeData) => { if (traffic.followsTime && traffic.running_) traffic.setClock(time.elapsed); },
+            { name: 'PathTrafficClockSystem' },
         ), { runIf: playModeOnly });
 
         app.addSystemToSchedule(Schedule.Update, defineSystem(

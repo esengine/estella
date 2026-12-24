@@ -18,6 +18,7 @@
 #include "../rhi/ShaderEmbeds.generated.hpp"
 #include "../../ecs/components/Transform.hpp"
 #include "../../ecs/components/MeshRenderer.hpp"
+#include "../../ecs/components/PathRiders.hpp"
 #include "../../ecs/components/LODGroup.hpp"
 #include "../../ecs/components/LODMember.hpp"
 #include "../../ecs/components/Billboard.hpp"
@@ -390,10 +391,15 @@ u8 ruledOut(ecs::Registry& registry, Entity entity) {
          | (registry.has<ecs::Impostor>(entity) ? 8u : 0u)
          | (registry.has<ecs::MeshSkin>(entity) ? 16u : 0u)
          | (registry.has<ecs::MeshMorph>(entity) ? 32u : 0u)
-         | (registry.has<ecs::LODMember>(entity) ? 64u : 0u);
+         | (registry.has<ecs::LODMember>(entity) ? 64u : 0u)
+         | (registry.has<ecs::PathRiders>(entity) ? 128u : 0u);
 }
 
-/** @brief The latest tick any of ruledOut's components was written, added or removed at. */
+/**
+ * @brief The latest tick any of ruledOut's components was written, added or removed at.
+ * @details Not PathRiders: they are written for as long as anything runs, and every kept draw would be asked again every frame. Who gives
+ *          a mesh a set marks its MeshRenderer.
+ */
 u32 ruledOutChangedAt(const ecs::Registry& registry) {
     u32 latest = 0;
     for (const u32 t : {registry.lastChangedTick<ecs::Billboard>(), registry.lastChangedTick<ecs::MeshInstances>(),
@@ -719,7 +725,7 @@ MeshPlugin::Pose* MeshPlugin::poseOf(const RenderFrameContext& ctx, Entity entit
 }
 
 void MeshPlugin::trackPose(Pose& pose, const RenderFrameContext& ctx, const glm::mat4& model,
-                           const std::vector<glm::mat4>* bones, const glm::mat4* rested) {
+                           const std::vector<glm::mat4>* bones, const glm::mat4* rested, f64 clock) {
     // Last frame's, when the view drew this mesh last frame; otherwise it has no past worth following, and
     // standing where it stands says "did not move".
     const bool continued = pose.frame != 0 && pose.frame + 1 == ctx.motion_frame;
@@ -728,12 +734,15 @@ void MeshPlugin::trackPose(Pose& pose, const RenderFrameContext& ctx, const glm:
         pose.previous = modelFromOrigin(pose.current, pose.origin);
         pose.bonesPrevious = pose.bonesCurrent;
         for (glm::mat4& bone : pose.bonesPrevious) bone = modelFromOrigin(bone, pose.origin);
+        pose.clockPrevious = pose.clockCurrent;
     } else if (pose.frame != ctx.motion_frame) {
         pose.previous = rested ? *rested : model;
         if (bones) pose.bonesPrevious = *bones;
         else pose.bonesPrevious.clear();
+        pose.clockPrevious = clock;
     }
     pose.current = model;
+    pose.clockCurrent = clock;
     if (bones) pose.bonesCurrent = *bones;
     else pose.bonesCurrent.clear();
     pose.frame = ctx.motion_frame;
@@ -814,6 +823,22 @@ bool MeshPlugin::castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u6
                     heldMoved = true;
                 }
             }
+        }
+        if ((why == 0 || why == 64u) && registry.countOf<ecs::PathRiders>() > 0) {
+            // Path traffic runs on for as long as its clock does, and nothing about it says whether it has just stopped.
+            registry.anyChangedSinceWhere<ecs::PathRiders>(since, [&](Entity e) {
+                const ecs::MeshRenderer* mesh = registry.tryGet<ecs::MeshRenderer>(e);
+                if (!mesh || (!mesh->castShadows && !ctx.rainCover && !ctx.causticReceivers)) return false;
+                why |= 64u;
+                const u32 index = e.index();
+                if (index >= cast_changed_at_.size()) cast_changed_at_.resize(static_cast<usize>(index) + 1, 0);
+                cast_changed_at_[index] = (static_cast<u64>(e.id()) << 32) | cast_look_;
+                if (!isMover(e)) {
+                    addMover(e);
+                    heldMoved = true;
+                }
+                return false;
+            });
         }
         if (why == 0 || why == 64u) {
             constexpr u32 kRecentLooks = 8;
@@ -1267,6 +1292,32 @@ bool placementBeforeMinDistance(const ecs::MeshInstances& set, f32 centreDistanc
         return originDistance < set.minDistance;
     }
     return centreDistance + radius < set.minDistance;
+}
+
+/**
+ * @brief The mesh a set of path traffic is drawn with here, null where it is too near or too far for it.
+ * @details One answer for the set, by where its box is nearest: the CPU does not know where each item is.
+ */
+const Mesh* riderLevel(const RenderFrameContext& ctx, const PlacementMeshes& meshes, const ecs::MeshInstances* levels,
+                       const glm::vec3& centre, const glm::vec3& half) {
+    if (!levels || !ctx.has_view_eye) return meshes.levels[0];
+    const glm::vec3 to = glm::abs(ctx.view_eye - centre);
+    const f32 nearest = glm::length(glm::max(to - half, glm::vec3(0.0f)));
+    if (levels->drawDistance > 0.0f && nearest > levels->drawDistance) return nullptr;
+    if (glm::length(to + half) < levels->minDistance) return nullptr;
+    if (ctx.purpose == RenderPurpose::ShadowDepth && levels->shadowDistance > 0.0f && nearest > levels->shadowDistance) return nullptr;
+    return meshes.levels[meshes.levelAt(nearest, levels->lodDistance > 0.0f ? levels->lodDistance : INFINITY,
+                                        levels->lod2Distance > 0.0f ? levels->lod2Distance : INFINITY)];
+}
+
+glm::vec4 clockHalves(f64 now, f64 before) {
+    const f64 whole = std::floor(now), wholeBefore = std::floor(before);
+    return {static_cast<f32>(whole), static_cast<f32>(now - whole), static_cast<f32>(wholeBefore), static_cast<f32>(before - wholeBefore)};
+}
+
+template <usize ROWS>
+void writeRows(glm::vec4 (&rows)[ROWS], const glm::mat4& m) {
+    for (usize row = 0; row < ROWS; ++row) rows[row] = {m[0][row], m[1][row], m[2][row], m[3][row]};
 }
 
 template <typename Emit>
@@ -1963,6 +2014,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     // What stands still is drawn a block at a time, and only the rest is visited mesh by mesh. The motion pass has nothing to say of
     // it, and the views that pick entities out one by one visit them all.
     const bool resting = keeping && followResting(primary, read);
+    const bool anyRiders = registry.countOf<ecs::PathRiders>() > 0;
     const bool looseView = resting && !useMoverView && !selecting && !ctx.causticReceivers
         && resting_.blockOf(primary.weights.entity) == RestingPieces::NONE;
     const u64 lightRevision = looseView && (sampleProbes || sampleReflections)
@@ -2043,6 +2095,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             kept->position = kept->boxCentre = block->centre;
             kept->boxHalf = block->half;
         }
+        // The mesh of everything on its way along paths: placed by the vertex stage, so there is a box round where they go and no record of
+        // where they are.
+        const ecs::PathRiders* riders = anyRiders && !kept ? registry.tryGet<ecs::PathRiders>(entity) : nullptr;
+        if (riders && (!riders->set || riders->set->count == 0 || selecting || !ctx.frame)) continue;
         const bool causticCullKept = reuseCausticCull && kept && kept->causticCullView == caustic_cull_view_;
         causticCullReused += causticCullKept;
         glm::vec3 position, scale;
@@ -2084,7 +2140,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             // A card turns to THIS view, whichever it is: the Transform keeps what was authored. Placements are each turned by their own
             // record, so a set of them is left as it stands.
             const ecs::Billboard* card = registry.tryGet<ecs::Billboard>(entity);
-            rotation = card && card->enabled && !registry.tryGet<ecs::MeshInstances>(entity)
+            rotation = card && card->enabled && !riders && !registry.tryGet<ecs::MeshInstances>(entity)
                 ? billboard::facing(card->mode, ctx.view_projection, collect_ctx.camera.eye, position)
                 : transform.worldRotation;
             scale = transform.worldScale;
@@ -2098,9 +2154,11 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // Only GPU-resident geometry casts: the inline payload takes the CPU path
         // below, which bakes world space into vertices for the BATCH shader — a
         // shader that writes colour, not the depth this pass is here to collect.
-        if (depthPass && !resident) continue;
+        if ((depthPass || riders) && !resident) continue;
         // Many placements of one mesh, drawn as instances of it. What is placed does not move on its own, so the motion pass has nothing to say.
-        const ecs::MeshInstances* placements = resident && (!kept || kept->placements) ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
+        const ecs::MeshInstances* placements = resident && !riders && (!kept || kept->placements)
+            ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
+        const ecs::MeshInstances* riderLevels = riders ? registry.tryGet<ecs::MeshInstances>(entity) : nullptr;
         if (placements && (placements->transforms.empty() || motion)) continue;
         // Only a surface that draws opaque and unblended has a motion worth writing: what is blended over
         // something has two, and the picture can follow one.
@@ -2111,7 +2169,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // make the answer the entity's rather than each view's.
         LodLevels levels;
         const ecs::LODGroup* group = nullptr;
-        if (collect_ctx.lod.state && resident && !placements && !kept) {
+        if (collect_ctx.lod.state && resident && !placements && !riders && !kept) {
             const auto* declared = registry.tryGet<ecs::LODGroup>(entity);
             if (declared && declared->enabled) {
                 ++lodGathers;
@@ -2124,7 +2182,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         tick(1);
         // Small enough, and an impostor with its pictures taken: a card facing this view stands in for the mesh. Only the scene's own
         // views draw one: a card casts no shadow, and a picture has no motion to write.
-        if (ctx.purpose == RenderPurpose::Scene && resident && !placements && !kept && ctx.frame) {
+        if (ctx.purpose == RenderPurpose::Scene && resident && !placements && !riders && !kept && ctx.frame) {
             const auto* stand = registry.tryGet<ecs::Impostor>(entity);
             const RenderFrame::ImpostorAtlas* atlas = stand && stand->enabled ? ctx.frame->impostorAtlas(entity) : nullptr;
             if (atlas && glm::all(glm::greaterThan(glm::abs(scale), glm::vec3(1e-8f)))) {
@@ -2149,7 +2207,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // Keep the answer for the draw key too.
         const MaterialRecord* material = kept ? kept->material
             : (mesh.material != 0 && ctx.materials) ? ctx.materials->find(mesh.material) : nullptr;
-        const PlacementMeshes placementGeometry = !placements ? PlacementMeshes{}
+        const PlacementMeshes placementGeometry = riders ? riderMeshes(ctx.resources, *resident, riderLevels)
+            : !placements ? PlacementMeshes{}
             : kept ? kept->placements->meshes : placementMeshes(ctx.resources, *resident, *placements);
         glm::vec3 placementCentre(0.0f), placementHalf(0.0f);
         glm::vec3 reach(0.0f), localMin(0.0f), localMax(0.0f);
@@ -2167,15 +2226,19 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 reach = glm::vec3(placement_bounds::radius(lo, hi, 0.0f) * placements->maxScale);
                 placementCentre = (lo + hi) * 0.5f;
                 placementHalf = (hi - lo) * 0.5f;
+            } else if (riders) {
+                glm::vec3 lo, hi;
+                meshLocalBounds(placementGeometry, bend, lo, hi);
+                reach = glm::vec3(riderReach(*riders, lo, hi));
             }
-            localMin = placements ? placements->originMin - reach : group ? levels.localMin
+            localMin = placements ? placements->originMin - reach : riders ? riders->set->bounds.lo - reach : group ? levels.localMin
                 : resident ? resident->localMin : glm::vec3(mesh.localMin, 0.0f);
-            localMax = placements ? placements->originMax + reach : group ? levels.localMax
+            localMax = placements ? placements->originMax + reach : riders ? riders->set->bounds.hi + reach : group ? levels.localMax
                 : resident ? resident->localMax : glm::vec3(mesh.localMax, 0.0f);
-            const glm::vec3 padding(placements ? 0.0f : bend);
+            const glm::vec3 padding(placements || riders ? 0.0f : bend);
             orientedWorldAabb(position, rotation, scale, localMin - padding, localMax + padding,
                               aabbCenter, halfExtents);
-            if (resident && !placements && !group) {
+            if (resident && !placements && !riders && !group) {
                 skinnedWorldBounds(registry, entity, *resident, warned_bones_, aabbCenter, halfExtents);
             }
             const bool depthTested = mesh.opaque || (material && material->depthTest);
@@ -2204,6 +2267,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             continue;
         }
 
+        if (riders) {
+            resident = riderLevel(ctx, placementGeometry, riderLevels, aabbCenter, halfExtents);
+            if (!resident) { ++collect_ctx.culled; tick(2); continue; }
+        }
         // Nothing visible is worth measuring precisely, so the cull runs first; what
         // survives it is measured on the sphere the whole group shares.
         if (group && collect_ctx.lod.follow) {
@@ -2274,6 +2341,14 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         if (block && wantsTextures) {
             wantTexturesOf(ctx, mesh, material,
                            textureSideFor(scenePixelsPerUnit, restingReach(*block, collect_ctx.camera.eye), resident->uvDensity));
+        } else if (wantsTextures && riders) {
+            const glm::vec4 eye = collect_ctx.camera.eye;
+            const f32 nearest = glm::length(glm::max(glm::abs(glm::vec3(eye) - aabbCenter) - halfExtents, glm::vec3(0.0f)));
+            const glm::mat3 linear(riders->local);
+            const f32 grow = std::max({glm::length(linear[0]), glm::length(linear[1]), glm::length(linear[2])})
+                * std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
+            wantTexturesOf(ctx, mesh, material,
+                           textureSideFor(scenePixelsPerUnit, grow / (eye.w > 0.5f ? std::max(nearest, reach.x) : 1.0f), resident->uvDensity));
         } else if (wantsTextures && resident && !placements) {
             glm::vec3 centre(0.0f);
             f32 radius = 0.0f;
@@ -2306,7 +2381,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             // means the camera's own motion says it all and the temporal pass already has that.
             const Pose* pose = poseOf(ctx, entity, kept, false);
             if (!pose || pose->frame != ctx.motion_frame
-                || (pose->previous == pose->current && pose->bonesPrevious == pose->bonesCurrent)) {
+                || (pose->previous == pose->current && pose->bonesPrevious == pose->bonesCurrent
+                    && pose->clockPrevious == pose->clockCurrent)) {
                 continue;
             }
             const MeshProgramFacts facts =
@@ -2332,7 +2408,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             .normalTextureId = normalTextureId,
             .shadowTextureId = ctx.shadow_texture_id,
             .envTextureId = ctx.environment_texture_id,
-            .depth = collect_ctx.camera.viewDepth(position),
+            .depth = collect_ctx.camera.viewDepth(riders ? aabbCenter : position),
             .y = position.y,
             .entity = entity,
             .type = RenderType::Mesh,
@@ -2401,7 +2477,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             // The pose, when this entity says what moves it. The bones are
             // world-space, so the entity's own transform is not read — which is
             // what glTF requires of a skinned mesh.
-            const u32 poseSize = kept ? 0u : skinPose(registry, entity, *resident, pose_scratch_, warned_bones_);
+            const u32 poseSize = kept || riders ? 0u : skinPose(registry, entity, *resident, pose_scratch_, warned_bones_);
             // Posed already this frame by the skin cache: the draw reads the posed copy as unskinned geometry in world space,
             // through the program a static mesh has. The motion pass poses in its vertex stage still, with last frame's pose beside it,
             // and so does the weight view, which colours by the joints the posed copy no longer carries to the program.
@@ -2433,7 +2509,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             if (frameFog == SceneFogDraw::HeightVertex && !depthPass && !motion) {
                 // Its edges at the size it stands at: the world's box over its own.
                 const f32 own = glm::length(resident->localMax - resident->localMin);
-                const f32 stands = block ? block->longest : glm::length(halfExtents);
+                const f32 stands = block ? block->longest
+                    : riders ? reach.x * std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : glm::length(halfExtents);
                 const f32 edge = own > 0.0f ? resident->longestEdge * 2.0f * stands / own : std::numeric_limits<f32>::max();
                 if (!RenderFrame::heightFogAtVertices(frameAir, edge, aabbCenter.y - halfExtents.y)) ask.fog = SceneFogDraw::HeightPixel;
             }
@@ -2467,9 +2544,10 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 const u32 paletteRecords = motion && skinned && !chunked
                     ? (3 * poseSize + MESH_INSTANCE_TEXELS - 1) / MESH_INSTANCE_TEXELS : 0;
                 u32 instOffset = 0;
-                // A placement set emits its own records below. Its parent's record is never drawn. A block's are written already.
+                // A placement set emits its own records below. Its parent's record is never drawn. A block's are written already, and path
+                // traffic has none.
                 const u32 bytes = MESH_INSTANCE_STRIDE * (1 + paletteRecords);
-                u8* dst = placements || block ? nullptr : buffers.allocMeshRecords(bytes, instOffset);
+                u8* dst = placements || block || riders ? nullptr : buffers.allocMeshRecords(bytes, instOffset);
                 if (dst && kept) {
                     // Retained draws have no skin, placements with a parent record, or per-member fade.
                     // Fill the whole record, including padding and the empty bake rect, on every reuse.
@@ -2487,7 +2565,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 // The shapes, whether or not bones move it: the two deform the
                 // same vertices, and a morph target is what the mesh is BEFORE a
                 // pose is applied to it.
-                if (!kept && resident->isMorphable()) {
+                if (!kept && !riders && resident->isMorphable()) {
                     MorphConstants shapes{};
                     if (morphShapes(registry, entity, *resident, shapes)) {
                         key.morphIndex = draw_list.addMorphShapes(shapes);
@@ -2580,7 +2658,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                                       : glm::translate(glm::mat4(1.0f), position)
                                             * glm::mat4_cast(rotation)
                                             * glm::scale(glm::mat4(1.0f), scale),
-                              poseSize > 0 ? &pose_scratch_ : nullptr, left != left_rest_.end() ? &left->second : nullptr);
+                              poseSize > 0 ? &pose_scratch_ : nullptr, left != left_rest_.end() ? &left->second : nullptr,
+                              riders ? riders->set->table->clock : 0.0);
                 }
 
                 // A draw reading its own atlas does not ask for IRRADIANCE, and asks
@@ -2644,7 +2723,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         std::memcpy(colour, &tint, sizeof(tint));
                     }
                 };
-                if (previewMaterial && !placements && !block) tintPreview(instOffset, 1);
+                if (previewMaterial && !placements && !block && !riders) tintPreview(instOffset, 1);
                 // Where an effect reads the G-buffer, the surface pass's program writes this draw's surface into it, drawn right after the
                 // colour (DrawList): the material's own surface with the lighting taken out, or the mesh shader's. Not a preview's: it
                 // stands in for a shape still compiling, and the record waits for that shape's own.
@@ -2813,6 +2892,33 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         if (previewMaterial) tintPreview(offset, count);
                         emitPieces(offset, few_entities_, few_light_);
                     }
+                    continue;
+                }
+                if (riders) {
+                    const traffic::RiderSet& set = *riders->set;
+                    key.morphTextureId = ctx.frame->texelTables().texture(set.table->texels);
+                    if (key.morphTextureId == 0) continue;
+                    const glm::mat4 parent = glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation)
+                        * glm::scale(glm::mat4(1.0f), scale);
+                    traffic::TrafficConstants said;
+                    said.clock = clockHalves(set.table->clock, set.table->clock);
+                    writeRows(said.parent, parent);
+                    writeRows(said.local, riders->local);
+                    said.color = glm::vec4(glm::vec3(mesh.color), mesh.color.a * lodFade);
+                    if (previewMaterial) said.color *= ctx.materials->previewTint(*previewMaterial);
+                    if (motion) {
+                        const Pose& pose = *poseOf(ctx, entity, nullptr, false);
+                        said.clock = clockHalves(pose.clockCurrent, pose.clockPrevious);
+                        writeRows(said.before, ctx.motion_prev_view_projection * pose.previous);
+                        said.shift = glm::vec4(ctx.motion_prev_jitter, 0.0f, 0.0f);
+                    }
+                    key.trafficIndex = draw_list.addTraffic(said, set.table->texels->revision());
+                    // As many as one draw has room for the light of.
+                    const u32 most = key.probeIndex != 0 ? PROBE_MAX_INSTANCES : set.count;
+                    for (u32 done = 0; done < set.count; done += most) {
+                        emit(*resident, (set.first + done) * MESH_INSTANCE_STRIDE, std::min(most, set.count - done));
+                    }
+                    ES_PROFILE_COUNTER("render.mesh.riders", set.count);
                     continue;
                 }
                 if (placements) {

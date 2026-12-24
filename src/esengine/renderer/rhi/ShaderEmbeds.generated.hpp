@@ -1262,8 +1262,6 @@ void main() {
 #endif
 #ifdef ES_VELOCITY
     {
-
-
 #ifdef SKINNED
 
         highp mat4 prevSkin = a_weights.x * esPrevBone(a_joints.x) + a_weights.y * esPrevBone(a_joints.y)
@@ -1272,11 +1270,8 @@ void main() {
 #else
         highp vec4 L = vec4(local, 1.0);
 #endif
-        highp vec4 before = esInstanceTint();
         v_velCur = gl_Position;
-        highp vec4 prev = vec4(dot(esInstanceTexel(4), L), dot(esInstanceTexel(5), L),
-                               dot(esInstanceTexel(6), L), dot(esInstanceTexel(7), L));
-        v_velPrev = vec4(prev.xy + before.xy * prev.w, prev.zw);
+        v_velPrev = esInstanceBefore(L);
     }
 #endif
 
@@ -1561,8 +1556,7 @@ struct VSOut {
     @location(4) v_shadowClip : vec4f,
 #endif
 #ifdef ES_VELOCITY
-)esshader"
-    R"esshader(    @location(4) v_velCur : vec4f,
+    @location(4) v_velCur : vec4f,
     @location(7) v_velPrev : vec4f,
 #endif
 #ifdef MESH_LIGHTMAP
@@ -1576,7 +1570,8 @@ struct VSOut {
 };
 
 #ifdef ES_MATERIAL_VERTEX
-var<private> es_vertexColor : vec4f;
+)esshader"
+    R"esshader(var<private> es_vertexColor : vec4f;
 var<private> es_vertexUv1 : vec2f;
 var<private> es_vertexToWorld : mat4x4f;
 @@ES_WORLD_VERTEX_DECL@@
@@ -1677,7 +1672,6 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #endif
 #ifdef ES_VELOCITY
     {
-
 #ifdef SKINNED
 
         let prevSkin = v.a_weights.x * esPrevBone(v.a_joints.x) + v.a_weights.y * esPrevBone(v.a_joints.y)
@@ -1686,11 +1680,8 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #else
         let L = vec4f(local, 1.0);
 #endif
-        let before = esInstanceTint();
         out.v_velCur = out.pos;
-        let prev = vec4f(dot(esInstanceTexel(4), L), dot(esInstanceTexel(5), L),
-                         dot(esInstanceTexel(6), L), dot(esInstanceTexel(7), L));
-        out.v_velPrev = vec4f(prev.xy + before.xy * prev.w, prev.zw);
+        out.v_velPrev = esInstanceBefore(L);
     }
 #endif
 
@@ -1994,8 +1985,7 @@ struct MeshDepthOut {
 }
 #else
 #ifdef ES_GBUFFER
-)esshader"
-    R"esshader(@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
+@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
 #else
 @fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> @location(0) vec4f {
 #endif
