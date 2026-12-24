@@ -407,16 +407,20 @@ bool esNearFaded() {
 void meshFragment() {
 #ifdef ES_VELOCITY
     // How far this pixel's surface moved in the picture since last frame, in uv, and the depth it sits at
-    // so a reader can tell whether it is the surface that is visible there. A point that was behind the
-    // camera has no previous place: alpha 0 says "nothing known", which reads as the camera's own motion.
+    // so a reader can tell whether it is the surface that is visible there: alpha is how far apart the two may
+    // read. A picture of several samples a pixel has the depth of one of them, up to half a pixel along the slope
+    // from the middle taken here, and either rounds to a 24-bit step. A point that was behind the camera has no
+    // previous place: alpha 0 says "nothing known", which reads as the camera's own motion.
     highp vec2 now = v_velCur.xy / v_velCur.w;
     highp vec2 was = v_velPrev.xy / max(v_velPrev.w, 1e-6);
+    highp float reach = 4.0 / 16777216.0;
 #ifdef ES_LOG_SCENE_DEPTH
     highp float depth = gl_FragDepth;
 #else
     highp float depth = gl_FragCoord.z;
+    reach += 0.5 * fwidth(depth);
 #endif
-    fragColor = vec4((was - now) * 0.5, depth, v_velPrev.w > 1e-6 ? 1.0 : 0.0);
+    fragColor = vec4((was - now) * 0.5, depth, v_velPrev.w > 1e-6 ? reach : 0.0);
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
     if (esNearFaded()) discard;
@@ -880,12 +884,14 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
     // See the GLSL twin: the clip positions were taken before the vertex stage turned y over, so this is GL's motion.
     let now = v.v_velCur.xy / v.v_velCur.w;
     let was = v.v_velPrev.xy / max(v.v_velPrev.w, 1e-6);
+    var reach = 4.0 / 16777216.0;
 #ifdef ES_LOG_SCENE_DEPTH
     let depth = meshSceneDepth(v.pos);
 #else
     let depth = v.pos.z;
+    reach += 0.5 * fwidth(depth);
 #endif
-    return vec4f((was - now) * 0.5, depth, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
+    return vec4f((was - now) * 0.5, depth, select(0.0, reach, v.v_velPrev.w > 1e-6));
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
     if (esNearFaded(v.pos)) { discard; }

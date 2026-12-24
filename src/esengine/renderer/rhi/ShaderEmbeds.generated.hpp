@@ -1412,14 +1412,18 @@ void meshFragment() {
 
 
 
+
+
     highp vec2 now = v_velCur.xy / v_velCur.w;
     highp vec2 was = v_velPrev.xy / max(v_velPrev.w, 1e-6);
+    highp float reach = 4.0 / 16777216.0;
 #ifdef ES_LOG_SCENE_DEPTH
     highp float depth = gl_FragDepth;
 #else
     highp float depth = gl_FragCoord.z;
+    reach += 0.5 * fwidth(depth);
 #endif
-    fragColor = vec4((was - now) * 0.5, depth, v_velPrev.w > 1e-6 ? 1.0 : 0.0);
+    fragColor = vec4((was - now) * 0.5, depth, v_velPrev.w > 1e-6 ? reach : 0.0);
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
     if (esNearFaded()) discard;
@@ -1557,11 +1561,11 @@ struct VSOut {
     @location(4) v_shadowClip : vec4f,
 #endif
 #ifdef ES_VELOCITY
-    @location(4) v_velCur : vec4f,
+)esshader"
+    R"esshader(    @location(4) v_velCur : vec4f,
     @location(7) v_velPrev : vec4f,
 #endif
-)esshader"
-    R"esshader(#ifdef MESH_LIGHTMAP
+#ifdef MESH_LIGHTMAP
     @location(5) v_lightmap : vec3f,
 #endif
 
@@ -1884,12 +1888,14 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
 
     let now = v.v_velCur.xy / v.v_velCur.w;
     let was = v.v_velPrev.xy / max(v.v_velPrev.w, 1e-6);
+    var reach = 4.0 / 16777216.0;
 #ifdef ES_LOG_SCENE_DEPTH
     let depth = meshSceneDepth(v.pos);
 #else
     let depth = v.pos.z;
+    reach += 0.5 * fwidth(depth);
 #endif
-    return vec4f((was - now) * 0.5, depth, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
+    return vec4f((was - now) * 0.5, depth, select(0.0, reach, v.v_velPrev.w > 1e-6));
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
     if (esNearFaded(v.pos)) { discard; }
@@ -1988,12 +1994,12 @@ struct MeshDepthOut {
 }
 #else
 #ifdef ES_GBUFFER
-@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
+)esshader"
+    R"esshader(@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
 #else
 @fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> @location(0) vec4f {
 #endif
-)esshader"
-    R"esshader(    return meshFragment(v, front);
+    return meshFragment(v, front);
 }
 #endif
 #pragma end

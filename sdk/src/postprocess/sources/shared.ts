@@ -149,9 +149,9 @@ vec3 surfaceTexelStep(ivec2 c, ivec2 axis, ivec2 size, float d, vec3 P) {
 }`;
 
 export const OBJECT_MOTION_DEPTH_GLSL = `bool objectMotionMatchesDepth(vec4 velocity, float sceneDepth) {
-    // Velocity stores full-precision window depth. Allow a few 24-bit depth steps for rasterization
-    // and depth-buffer rounding. A wider tolerance lets hidden objects drive motion at distant pixels.
-    return velocity.a > 0.5 && abs(velocity.b - sceneDepth) <= 4.0 / 16777216.0;
+    // b is the moving surface's window depth, a how far from it the scene's may read where that surface is the one seen (mesh.esshader):
+    // no wider, or hidden objects drive the motion of distant pixels. 0 where nothing is known.
+    return velocity.a > 0.0 && abs(velocity.b - sceneDepth) <= velocity.a;
 }`;
 
 // Reduced AO texel centres can land exactly between scene depth texels. Resolve
