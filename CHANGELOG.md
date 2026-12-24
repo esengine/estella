@@ -14,6 +14,16 @@ published separately; it ships inside the editor.
 
 ## [Unreleased]
 
+## [0.138.1] - 2026-12-24
+
+### Fixed
+
+- **Lit surfaces on Apple GPUs cost what they did before 0.138.0 again.** On a Mac, and wherever else WebGPU runs on Metal, shading a lit mesh took the GPU five to six times as long, however few lights the scene had. The two buffers that hold the lights past the first sixteen had no size in the shader, so every pixel began by dividing one out, and what the WebGPU library puts in a division on Apple's GPUs is slow. The buffers have a fixed size now. A view that is lit by more than sixteen lights takes 0.9 MB of video memory for them, however many it has.
+- **The Camera preview no longer has the whole view's render targets made again at every refresh.** Drawing a camera into a picture of another size (the editor's preview of a selected camera, `renderCameraFrame` with a target) let go of every render target of the screen, shadow maps included, and the next frame made them again. They stay now, and are let go only when the screen itself has changed size. `resource_census` also waits for a preview that is still being read back, so two counts of the same scene agree.
+- **Loading a scene again no longer takes more video memory each time.** With TAA, 2D global illumination or voxel global illumination on, the pictures those effects keep from frame to frame stayed behind for every camera that was ever drawn: two or three at the size of the screen each time a level was loaded or started over. They go with the camera now. In a split view with TAA, each camera also smoothed its edges with the other's last picture, so colors from one half showed along the edges in the other. Each half is now what its camera draws alone.
+- **A map or another flat camera beside a 3D one no longer turns off "Occlusion from the drawn frame".** Under WebGPU and on native builds, the flat view threw away the depth the 3D view was waiting for, every frame, so nothing behind walls was ever left out while both were on screen. Each view now keeps its own.
+- **A game that keeps loading and unloading no longer grows with every texture and buffer it has ever had.** Each GPU object is remembered so that it can be made again after a lost device, and since 0.105.0 the space for that stayed when the object went: over a hundred bytes for every texture, buffer and render target ever made. A streamed world, or an editor left open, grew for as long as it ran. The space goes with the objects now.
+
 ## [0.138.0] - 2026-12-24
 
 ### Added
@@ -19508,7 +19518,8 @@ not kept before this file was introduced — see the Git history at
 `github.com/esengine/estella` for the full commit-level record since the first
 commit on 2026-01-25.
 
-[Unreleased]: https://github.com/esengine/estella/compare/v0.138.0...HEAD
+[Unreleased]: https://github.com/esengine/estella/compare/v0.138.1...HEAD
+[0.138.1]: https://github.com/esengine/estella/compare/v0.138.0...v0.138.1
 [0.138.0]: https://github.com/esengine/estella/compare/v0.137.0...v0.138.0
 [0.137.0]: https://github.com/esengine/estella/compare/v0.136.0...v0.137.0
 [0.136.0]: https://github.com/esengine/estella/compare/v0.135.0...v0.136.0

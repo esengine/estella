@@ -13802,4 +13802,16 @@ export const NOTED = {
     { note: "Under WebGPU a frame's passes go to the GPU together." },
   "perf(worldgen): a place asks the zones near it and not every zone":
     { note: "A generated world with thousands of zones plans as quickly as one with a few." },
+  "perf(render): a camera drawn into a picture of its own leaves the screen's targets as they are":
+    { note: "The Camera preview no longer has the whole view's render targets made again at every refresh." },
+  "fix(editor): the count of GPU objects waits for a camera preview on its way back":
+    { note: "The Camera preview no longer has the whole view's render targets made again at every refresh." },
+  "fix(render): what a frame keeps for a camera goes when the camera does, and is no other camera's":
+    { note: "Loading a scene again no longer takes more video memory each time." },
+  "fix(render): a flat view keeps the depth grid of the 3D view beside it":
+    { note: "A map or another flat camera beside a 3D one no longer turns off \"Occlusion from the drawn frame\"." },
+  "fix(render): what is remembered of a GPU object goes when the object does":
+    { note: "A game that keeps loading and unloading no longer grows with every texture and buffer it has ever had." },
+  "fix(render): the light grid's buffers have a fixed size in the shaders, so Metal does not work it out in every lit pixel":
+    { note: "Lit surfaces on Apple GPUs cost what they did before 0.138.0 again." },
 };
