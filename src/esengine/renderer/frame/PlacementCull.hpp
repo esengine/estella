@@ -236,6 +236,9 @@ public:
      *  Outside a render pass. */
     bool run(std::span<DrawList> lists);
 
+    /** @p asker asks no more. */
+    void forget(u64 asker) { askers_.erase(asker); }
+
     /** What @p asker last drew, or null before the GPU has answered for it or while the CPU chooses. */
     const PlacementCullDrawn* drawn(u64 asker) const;
     /** Takes the GPU's answer, if it has come, and asks for what is still to be asked. Outside a render pass: a frame's beginning. */

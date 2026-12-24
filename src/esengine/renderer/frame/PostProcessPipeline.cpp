@@ -252,6 +252,7 @@ void PostProcessPipeline::shutdown() {
     screenPasses_.clear();
     temporal_.clear();
     feedback_.clear();
+    kept_views_.clear();
 
     auto* device = &device_;
     if (projected_triangle_indices_ != BufferHandle::Invalid && device) {
@@ -508,9 +509,38 @@ bool PostProcessPipeline::cameraMotionWanted() {
     return false;
 }
 
+void PostProcessPipeline::selectView(u64 key) {
+    temporalKey_ = key;
+    keepView(key);
+}
+
+void PostProcessPipeline::forgetCamera(u32 camera) {
+    std::erase_if(kept_views_, [&](const auto& entry) {
+        const auto& [key, view] = entry;
+        if (view.camera != camera) return false;
+        temporal_.erase(key);
+        feedback_.erase(key);
+        voxel_gis_.erase(key);
+        dynamic_gis_.erase(key);
+        return true;
+    });
+}
+
+void PostProcessPipeline::ageViews() {
+    ++drawn_frames_;
+    std::erase_if(kept_views_, [&](const auto& entry) {
+        const auto& [key, view] = entry;
+        if (drawn_frames_ - view.seen < rg::TargetPool::kIdleTicksBeforeEvict) return false;
+        temporal_.erase(key);
+        feedback_.erase(key);
+        // What a GI has gathered takes many frames to gather again: a camera seldom drawn keeps it (few have one at all).
+        return !voxel_gis_.contains(key) && !dynamic_gis_.contains(key);
+    });
+}
+
 void PostProcessPipeline::trackView(const glm::mat4& viewProjection, u64 key) {
     TemporalState& state = temporal_[key];
-    temporalKey_ = key;
+    selectView(key);
     state.previous = state.frame > 0 ? viewProjectionFromOrigin(state.current, state.origin) : viewProjection;
     state.current = viewProjection;
     state.origin = renderOrigin();
@@ -562,7 +592,7 @@ u32 PostProcessPipeline::jitterPhases() const {
 
 glm::vec2 PostProcessPipeline::beginTemporalView(const glm::mat4& viewProjection, u64 key) {
     TemporalState& state = temporal_[key];
-    temporalKey_ = key;
+    selectView(key);
     if (state.frame > 0) state.previous = viewProjectionFromOrigin(state.current, state.origin);
     else state.previous = viewProjection;
     state.current = viewProjection;
@@ -2298,6 +2328,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             } else if (passHasTexture(pass, "u_feedback")) {
                 // Match the pass target, including the larger chain after temporal upscaling.
                 pass.historyKey = feedbackKey(pass.name);
+                keepView(pass.historyKey);
                 const f32 scale = writeDesc.scale > 0.0f ? writeDesc.scale : 1.0f;
                 const bool absolute = writeDesc.width > 0 && writeDesc.height > 0;
                 u32 fw = absolute ? writeDesc.width : std::max(1u, static_cast<u32>(static_cast<f32>(width_) * scale));

@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "DrawnViews.hpp"
 #include "LightGrid.hpp"
 #include "PlacementCull.hpp"
 #include "../rhi/TexelTables.hpp"
@@ -947,6 +948,9 @@ private:
     u32 view_id_ = 0;
     lod::LodWorlds lod_worlds_;
     ViewShading view_shading_;
+    DrawnViews drawn_views_;
+    /// Drops everything kept for @p view, whose camera is gone.
+    void forgetView(u32 view);
     lod::SelectionCounts lod_counts_;
 
     std::unordered_map<SkeletalPreviewId, Unique<SkeletalPreview>> skeletal_previews_;

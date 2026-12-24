@@ -391,8 +391,26 @@ void RenderFrame::setShadowView(const glm::mat4* viewProjection) {
     shadow_frustum_.extractFromMatrix(*viewProjection);
 }
 
+void RenderFrame::forgetView(u32 view) {
+    view_shading_.forget(view);
+    view_selection_.erase(view);
+    if (const auto it = depth_occlusion_.find(view); it != depth_occlusion_.end()) {
+        if (it->second.readback != ReadbackHandle::Invalid) device_.discardReadback(it->second.readback);
+        depth_occlusion_.erase(it);
+    }
+    radiance_2d_history_.erase(view);
+    if (scene_placements_) {
+        scene_placements_->forget(view);
+        shadow_placements_->forget(view);
+    }
+#ifdef ES_ENABLE_POSTPROCESS
+    if (post_process_) post_process_->forgetCamera(view);
+#endif
+}
+
 void RenderFrame::beginFrame() {
     device_.beginFrame();
+    drawn_views_.drain([this](u32 view) { forgetView(view); });
     // A view shared by the cameras of one frame (a headset's eyes) is that frame's alone, and so is its collect.
     shadow_view_set_ = false;
     collect_view_set_ = false;
@@ -402,7 +420,10 @@ void RenderFrame::beginFrame() {
     resident_records_.beginFrame();
     texel_tables_.beginFrame();
 #ifdef ES_ENABLE_POSTPROCESS
-    if (post_process_) post_process_->setRenderFrame(planar_frame_);
+    if (post_process_) {
+        post_process_->setRenderFrame(planar_frame_);
+        if (frame_collected_) post_process_->ageViews();
+    }
 #endif
     if (skin_cache_) skin_cache_->beginFrame(planar_frame_);
     if (placement_cull_) {
@@ -945,6 +966,11 @@ void RenderFrame::end() {
     const bool usePostProcess = postEngaged();
 #ifdef ES_ENABLE_POSTPROCESS
     bool sceneAlphaIsCoverage = false;
+    // Before the chain is declared: what it remembers is named there, and the last view selected is another camera's.
+    if (usePostProcess) {
+        post_process_->setCamera(view_id_);
+        post_process_->selectView(temporalKey());
+    }
 #endif
 
     // Everything this camera draws, declared in one place and run once. The
@@ -1945,6 +1971,7 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
     collectCtx.screen_ui = screen_domain_;
     collectCtx.ui_tree_layers = ui_tree_layers_;
     collectCtx.lod = {view_id_, &lod_worlds_.collect(registry), &lod_counts_};
+    drawn_views_.drawn(registry, view_id_);
     collectCtx.shading = view_shading_.get(view_id_);
     collectCtx.weights = view_shading_.weights(view_id_);
     // Only the camera collect. The shadow collect above builds its own context and

@@ -122,6 +122,8 @@ jobs:
       run: node tools/tests/placement-shadows.e2e.mjs --webgl-only
     - name: Check items the vertex stage places by the clock against entities put where they are
       run: node tools/tests/path-traffic.e2e.mjs --webgl-only
+    - name: Check that what is kept for a camera goes with it and is no other camera's
+      run: node tools/tests/camera-state.e2e.mjs --webgl-only
     - name: Check composite lifecycle and mixed shadow policies with genuine headless Chromium
       run: node tools/tests/composite-batch.e2e.mjs --webgl-only
     - name: Check 2D and 3D world residency teardown with genuine headless Chromium

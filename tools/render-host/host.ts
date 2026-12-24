@@ -18,7 +18,7 @@
  */
 import {
     createWebApp, setEditorMode, setPlayMode, Assets, acquireWebGPUDevice,
-    loadSceneData, discoverSceneAssets, Material, Renderer, instantiatePrefab, writeFieldPath, Transform, Name,
+    loadSceneData, resetWorldTo, discoverSceneAssets, Material, Renderer, instantiatePrefab, writeFieldPath, Transform, Name,
     getComponent, DeviceStatus, getDeviceStatus, getDeviceIdentity, getDeviceLostReport, recoverDevice,
     getContextLossGuardInfo, decodeImagePixels, captureFramePixels, captureFrame, replayDraw, BatchBreak,
     RenderTexture, Camera, Sprite, Time,
@@ -851,8 +851,25 @@ function skeletalSource(toUrl: (ref: string) => string, label: string): RuntimeA
     };
 }
 
+/** The scene {@link loadScene} loaded, or one with its assets, in place of the world there is: a level started over. */
+async function reloadScene(sceneUrl: string): Promise<void> {
+    const assets = app?.getResource(Assets);
+    if (!app || !assets) throw new Error('reloadScene before boot');
+    const raw = (await (await fetch(sceneUrl)).json()) as SceneData;
+    const found = await assets.preloadSceneAssets(raw);
+    const resolved = JSON.parse(JSON.stringify(raw)) as SceneData; // resolveSceneAssetPaths mutates
+    assets.resolveSceneAssetPaths(resolved, found);
+    sourceToEntity = resetWorldTo(app.world, resolved as Parameters<typeof resetWorldTo>[1]) as unknown as Map<number, number>;
+}
+
 const api = {
     loadScene,
+    reloadScene,
+    /** What the device holds by kind, and the bytes the core has allocated. */
+    liveObjects(): Record<string, number> {
+        if (!module) throw new Error('liveObjects before boot');
+        return { ...module.renderer_getLiveObjects?.(), bytes: module.es_getMallocBytes?.() ?? 0 };
+    },
     idleRenderFrames(count: number) {
         if (!module) throw new Error('idleRenderFrames before boot');
         for (let i = 0; i < count; i++) {

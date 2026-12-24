@@ -316,7 +316,14 @@ public:
     bool declareLightingAO(rg::ResourceId scene, rg::ResourceId layer, const std::function<void()>& declareDepth);
 
     /// Selects the view for feedback passes that do not read the camera's previous matrix.
-    void selectView(u64 key) { temporalKey_ = key; }
+    void selectView(u64 key);
+    /// Whose views the ones selected from here on are, the id forgetCamera() is told.
+    void setCamera(u32 camera) { camera_ = camera; }
+    /// Drops what every view of @p camera remembers.
+    void forgetCamera(u32 camera);
+    /// Drops the pictures of views nobody drew for a while: a camera's old target, whose view is another than its new one's.
+    /// Told once for every frame that drew.
+    void ageViews();
     /// The renderer's frame number, shared by all views that render in it.
     void setRenderFrame(u64 frame) { renderFrame_ = frame; }
 
@@ -843,6 +850,15 @@ private:
     };
     std::unordered_map<u64, TemporalState> temporal_;
     u64 temporalKey_ = 0;
+    /// Every key anything is remembered under (temporal_, feedback_ and the two GIs): whose it is, and when it was last selected.
+    struct KeptView {
+        u32 camera = 0;
+        u64 seen = 0;
+    };
+    std::unordered_map<u64, KeptView> kept_views_;
+    u32 camera_ = 0;
+    u64 drawn_frames_ = 0;
+    void keepView(u64 key) { kept_views_[key] = {camera_, drawn_frames_}; }
     u64 renderFrame_ = 0;
     bool historyFromPreviousRenderFrame(const TemporalState& state) const {
         return renderFrame_ == 0 || state.writtenRenderFrame == renderFrame_ - 1;

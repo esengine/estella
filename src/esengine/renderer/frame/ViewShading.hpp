@@ -73,6 +73,11 @@ public:
         return it == modes_.end() ? ShadingMode::Shaded : it->second;
     }
 
+    void forget(u32 view) {
+        modes_.erase(view);
+        weights_.erase(view);
+    }
+
     /// Views holding a non-default mode, for a criterion that checks nothing leaked.
     usize count() const { return modes_.size() + weights_.size(); }
 

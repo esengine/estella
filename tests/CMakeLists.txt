@@ -529,6 +529,17 @@ target_include_directories(test_view_shading PRIVATE
 )
 add_test(NAME test_view_shading COMMAND test_view_shading)
 
+# Which camera a view is, so that what is kept for it goes when the camera does.
+add_executable(test_drawn_views
+    renderer/test_drawn_views.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/core/Log.cpp
+)
+target_include_directories(test_drawn_views PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/third_party/glm
+)
+add_test(NAME test_drawn_views COMMAND test_drawn_views)
+
 # The edges a wireframe draws, from a triangle list. Header-only, so no device: a pixel gate says
 # the lines came out wrong, this says whether an edge was doubled, dropped or split by a seam.
 add_executable(test_mesh_edges resource/test_mesh_edges.cpp)
