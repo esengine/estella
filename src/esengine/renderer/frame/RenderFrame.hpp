@@ -880,6 +880,8 @@ private:
     void declareDepthOcclusionPass();
     void requestDepthOcclusionReadback();
     void takeDepthOcclusion(ecs::Registry& registry);
+    /// Lets go of one view's grid, and of the target they are drawn into with the last of them.
+    void dropDepthOcclusion(u32 view);
     RenderTargetManager::Handle current_target_ = 0;
     RenderStage current_stage_ = RenderStage::Transparent;
 

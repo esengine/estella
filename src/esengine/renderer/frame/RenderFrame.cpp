@@ -394,10 +394,7 @@ void RenderFrame::setShadowView(const glm::mat4* viewProjection) {
 void RenderFrame::forgetView(u32 view) {
     view_shading_.forget(view);
     view_selection_.erase(view);
-    if (const auto it = depth_occlusion_.find(view); it != depth_occlusion_.end()) {
-        if (it->second.readback != ReadbackHandle::Invalid) device_.discardReadback(it->second.readback);
-        depth_occlusion_.erase(it);
-    }
+    dropDepthOcclusion(view);
     radiance_2d_history_.erase(view);
     if (scene_placements_) {
         scene_placements_->forget(view);

@@ -79,17 +79,20 @@ bool sameGridView(const glm::mat4& a, const glm::mat4& b, u32 size) {
 
 }  // namespace
 
+void RenderFrame::dropDepthOcclusion(u32 view) {
+    const auto it = depth_occlusion_.find(view);
+    if (it == depth_occlusion_.end()) return;
+    if (it->second.readback != ReadbackHandle::Invalid) device_.discardReadback(it->second.readback);
+    depth_occlusion_.erase(it);
+    if (depth_occlusion_.empty()) depth_occlusion_target_.reset();
+}
+
 void RenderFrame::takeDepthOcclusion(ecs::Registry& registry) {
     depth_occlusion_texels_ = 0;
     depth_occlusion_age_ = 0;
     if (!depthOcclusionWanted()) {
-        if (!depth_occlusion_.empty()) {
-            for (auto& [view, grid] : depth_occlusion_) {
-                if (grid.readback != ReadbackHandle::Invalid) device_.discardReadback(grid.readback);
-            }
-            depth_occlusion_.clear();
-            depth_occlusion_target_.reset();
-        }
+        // This view's own: the flat view of a map beside a 3D one says nothing of the grid that one waits for.
+        dropDepthOcclusion(view_id_);
         ES_PROFILE_COUNTER("render.cull.depthTexels", 0u);
         return;
     }

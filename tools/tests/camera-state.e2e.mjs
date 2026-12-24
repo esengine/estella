@@ -130,11 +130,39 @@ async function split(backend) {
     }
 }
 
+/** A flat view beside a 3D one: what the 3D one waits for from the GPU still comes, and hides what stands behind the near things. */
+async function besideFlat() {
+    const scene = JSON.parse(await readFile(path.join(root, 'fixtures/scenes/depth-occlusion.esscene'), 'utf8'));
+    scene.entities.push({ id: 901, name: 'Map', parent: null, children: [], visible: true, components: [{ type: 'Transform', data: { position: { x: 0, y: 0, z: 500 } } },
+        { type: 'Camera', data: { projectionType: 1, orthoSize: 5, nearPlane: 0.1, farPlane: 1000, isActive: true, priority: 5, viewport: { x: 0.75, y: 0, z: 0.25, w: 0.25 } } }] });
+    const { page, errors } = await open('webgpu', { mode: 'high', depthOcclusion: true });
+    await page.route('**/scenes/flat.esscene', route => route.fulfill({ json: scene }));
+    const seen = await page.evaluate(async () => {
+        const { api } = window.__estellaHeadless;
+        api.setCpuProfiling(true);
+        await api.loadScene('/scenes/flat.esscene');
+        await api.step(2);
+        if (!await api.waitForShaders()) throw new Error('Shader compilation did not finish');
+        let blocks = 0;
+        for (let frame = 0; frame < 60; frame++) {
+            await api.step(1);
+            blocks = Math.max(blocks, api.getCounters()['render.cull.depthBlocks'] ?? 0);
+            await new Promise(resolve => setTimeout(resolve, 4));
+        }
+        return blocks;
+    });
+    report.besideFlat = seen;
+    console.log(JSON.stringify({ besideFlat: seen }));
+    assert.deepEqual(errors, []);
+    assert.ok(seen > 0, 'The 3D view never had its depth back while a flat one was drawn beside it');
+    await page.close();
+}
+
 try {
     // The two backends at once: they share nothing but the browser.
     const ran = await Promise.allSettled((process.argv.includes('--webgl-only') ? ['webgl2'] : ['webgl2', 'webgpu']).map(async backend => {
         const failed = [];
-        for (const check of [() => split(backend), ...RELOADED.map(scene => () => reload(backend, scene))]) await check().catch(error => failed.push(error));
+        for (const check of [() => split(backend), ...(backend === 'webgpu' ? [besideFlat] : []), ...RELOADED.map(scene => () => reload(backend, scene))]) await check().catch(error => failed.push(error));
         if (failed.length) throw new AggregateError(failed, failed.map(String).join('\n'));
     }));
     for (const { reason } of ran) if (reason) throw reason;
