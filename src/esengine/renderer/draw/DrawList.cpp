@@ -1058,7 +1058,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
                 constexpr u32 batchUnits = (1u << MAX_CMD_TEXTURE_SLOTS) - 1u;
                 for (u32 units = sampled & batchUnits; units != 0; units &= units - 1) {
                     const u32 slot = static_cast<u32>(std::countr_zero(units));
-                    const u32 tex = slot < cmd.texture_count ? cmd.texture_ids[slot] : white_texture_id;
+                    const u32 tex = slot < cmd.texture_count && cmd.texture_ids[slot] != 0 ? cmd.texture_ids[slot] : white_texture_id;
                     device.bindTexture(slot, TextureHandle{tex});
                 }
             }
