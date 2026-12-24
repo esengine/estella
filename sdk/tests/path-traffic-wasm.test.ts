@@ -11,6 +11,7 @@ import { setPlayMode } from '../src/ecs/env';
 import { GameplayPlugin } from '../src/gameplay/GameplayPlugin';
 import { PathTraffic, samplePath, type PathTrafficAPI } from '../src/gameplay/pathTraffic';
 import { q } from '../src/math/quat';
+import { DrawnContent } from '../src/render/renderDemand';
 import { SplineCurve } from '../src/spline/curve';
 import type { Vec3 } from '../src/types';
 import type { ESEngineModule } from '../src/wasm';
@@ -72,6 +73,21 @@ describe.skipIf(!HAS_WASM)('items on their way along paths', () => {
     const belt = (over: Partial<Parameters<PathTrafficAPI['addPath']>[0]> = {}) =>
         traffic.addPath({ along: [{ x: 0, y: 0, z: 0 }, { x: 1000, y: 0, z: 0 }], speed: 100, spacing: 50, ...over });
     const holders = () => app.world.getEntitiesWithComponents([RuntimeOnly, MeshRenderer]);
+
+    it('draws while the clock runs under items, and lets the screen rest when it stands or the belts are empty', () => {
+        const registry = app.world.getCppRegistry()!, drawn = new DrawnContent();
+        const moved = (now: number) => { drawn.take(registry, 0); traffic.setClock(now); return drawn.changed(registry, 0); };
+        const path = belt(), kind = traffic.addKind({ look: { mesh: 1 } });
+        expect(moved(1)).toBe(false);
+        const item = traffic.enter(path, kind);
+        expect(item).not.toBe(0);
+        expect(moved(2)).toBe(true);
+        expect(moved(2)).toBe(false);
+        drawn.take(registry, 0);
+        traffic.leave(item);
+        expect(drawn.changed(registry, 0)).toBe(true);
+        expect(moved(3)).toBe(false);
+    });
 
     it('run at the speed, stop at the end and queue behind each other', () => {
         const path = belt(), kind = traffic.addKind({ look: { mesh: 1 } });
