@@ -81,6 +81,7 @@ struct PlacementView {
     glm::vec3 ray{0.0f, -1.0f, 0.0f};
     f32 floor = 0.0f;
     f32 reachCap = 0.0f;
+    f32 blur = 0.0f;
 };
 
 /** @brief What the draws of a schedule came to, answered by the GPU a few frames late. */
@@ -263,7 +264,7 @@ private:
         glm::vec4 receivers[Frustum::kPlaneCount];
         /// The way the light travels, and the height its shadows reach down to.
         glm::vec4 ray;
-        /// How far they are followed at most, and whether anything is asked of them at all.
+        /// How far they are followed at most, whether anything is asked of them at all, and how wide their edges are.
         glm::vec4 reach;
         glm::mat4 project;
         /// What the view is blocked by: texels a side (0: nothing), levels, where a logarithmic depth begins, and the first of its cells.

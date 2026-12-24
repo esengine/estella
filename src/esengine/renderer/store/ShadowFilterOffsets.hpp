@@ -4,8 +4,13 @@
 
 #include <array>
 #include <glm/glm.hpp>
+#include "../../core/Types.hpp"
 
 namespace esengine {
+
+/// How far in texels of the map a soft shadow looks for what blocks it where no quality level says (shadowSearchRadius), as the shader
+/// headers have it, and the few texels past that a point is set aside and filtered over.
+inline constexpr f32 kShadowSearchTexels = 24.0f, kShadowTentTexels = 2.0f;
 
 // Blocker search begins with the five inner taps. Spirals with 8, 16 and 32
 // taps begin at 5, 13 and 29.

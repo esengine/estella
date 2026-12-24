@@ -87,9 +87,10 @@ fn fadedOut(fadeShare : f32, drawDistance : f32, distance_ : f32, index : u32) -
 
 // RenderCollectContext::castsIntoView, with Frustum::intersectsSweptSphere in it: the sphere swept along the light down to the lowest
 // receiver stays outside one plane of what the shadows are drawn for.
-fn castsIntoView(view : u32, centre : vec3f, radius : f32) -> bool {
+fn castsIntoView(view : u32, centre : vec3f, size : f32) -> bool {
     let reach = views[view].reach;
     if (reach.y < 0.5) { return true; }
+    let radius = size + reach.z;
     let ray = views[view].ray;
     var length_ = reach.x;
     if (ray.y < -1e-3) { length_ = min(length_, max(centre.y - ray.w + radius, 0.0) / -ray.y); }
@@ -493,7 +494,7 @@ void PlacementSchedule::addView(const PlacementView& view) {
     if (view.receivers) {
         planes(*view.receivers, row.receivers);
         row.ray = glm::vec4(view.ray, view.floor);
-        row.reach = {view.reachCap, 1.0f, 0.0f, 0.0f};
+        row.reach = {view.reachCap, 1.0f, view.blur, 0.0f};
     }
     if (view.occlusion && !view.occlusion->empty()) {
         row.project = view.occlusion->viewProjection();

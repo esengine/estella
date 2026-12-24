@@ -161,6 +161,7 @@ public:
      */
     void setViewExposure(f32 ev) { viewExposure_ = ev; }
     void setQualityConstants(const glm::vec4& values) { qualityConstants_ = values; }
+    const glm::vec4& qualityConstants() const { return qualityConstants_; }
     f32 viewExposure() const { return viewExposure_; }
 
     QualityValues& qualityValues() { return qualityValues_; }

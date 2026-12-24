@@ -7,6 +7,7 @@
 #include "./RenderFrame.hpp"
 #include "../rhi/Shader.hpp"
 #include "../store/LightStore.hpp"
+#include "../store/ShadowFilterOffsets.hpp"
 #include "../draw/MeshGeometry.hpp"
 #include "../draw/PlacementBounds.hpp"
 #include "../../ecs/components/Transform.hpp"
@@ -14,6 +15,7 @@
 #include "../../core/Log.hpp"
 #include "../../core/FrameProfiler.hpp"
 #include "../../core/Hash.hpp"
+#include <glm/gtc/matrix_access.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include "../RenderOrigin.hpp"
 #include <algorithm>
@@ -686,6 +688,9 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
                 view.ray = glm::normalize(caster.dir);
                 view.floorY = boundsMin.y;
                 view.reachCap = glm::length(boundsMax - boundsMin);
+                const f32 search = context_.qualityConstants().w > 0.0f ? context_.qualityConstants().w : kShadowSearchTexels;
+                const f32 perUnit = 0.5f * static_cast<f32>(tile.size) * glm::length(glm::vec3(glm::row(projection, 0)));
+                view.blur = (search + kShadowTentTexels) / perUnit;
             }
             shadow_views_.push_back(view);
             ++plannedTiles;
@@ -1175,6 +1180,7 @@ bool RenderFrame::shadowInputs(ecs::Registry& registry, u64& key, u64& heldKey, 
         words(&view.ray, sizeof(view.ray));
         words(&view.floorY, sizeof(view.floorY));
         words(&view.reachCap, sizeof(view.reachCap));
+        words(&view.blur, sizeof(view.blur));
     }
     words(&shadowViewProjection(), sizeof(glm::mat4));
     mix(shadow_receiver_cull_ ? 1u : 0u);
@@ -1219,6 +1225,7 @@ void RenderFrame::collectShadowLists(ecs::Registry& registry, CasterSplit split,
             collectCtx.shadowRay = view.ray;
             collectCtx.shadowFloor = view.floorY;
             collectCtx.shadowReachCap = view.reachCap;
+            collectCtx.shadowBlur = view.blur;
         }
         collectCtx.screen_ui = screen_domain_;
         collectCtx.ui_tree_layers = ui_tree_layers_;
@@ -1226,7 +1233,8 @@ void RenderFrame::collectShadowLists(ecs::Registry& registry, CasterSplit split,
         collectCtx.casters = split;
         if (placements) {
             placements->addView({.frustum = viewFrustum, .eye = ctx.has_view_eye ? std::optional(ctx.view_eye) : std::nullopt,
-                                 .receivers = collectCtx.shadowReceivers, .ray = view.ray, .floor = view.floorY, .reachCap = view.reachCap});
+                                 .receivers = collectCtx.shadowReceivers, .ray = view.ray, .floor = view.floorY, .reachCap = view.reachCap,
+                                 .blur = view.blur});
             // A sun's maps follow the camera, so what they hold is chosen again whenever it moves. A lamp's map stands while the camera
             // walks, for the few instances it holds seldom change level - which only a CPU that looked at them can tell.
             if (view.sun) ctx.placement_schedule = placements;

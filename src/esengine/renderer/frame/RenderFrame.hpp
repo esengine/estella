@@ -1633,12 +1633,13 @@ private:
         u32 x = 0;
         u32 y = 0;
         u32 size = 0;
-        /// A sun's map: the way its rays travel, the lowest height a receiver can stand at and how far a shadow can reach, so a caster whose
-        /// shadow falls outside the camera's view is not drawn into it.
+        /// A sun's map: the way its rays travel, the lowest height a receiver can stand at, how far a shadow can reach and how far beside
+        /// a point the map is read for it, so a caster whose shadow falls outside the camera's view is not drawn into it.
         bool sun = false;
         glm::vec3 ray{0.0f, -1.0f, 0.0f};
         f32 floorY = 0.0f;
         f32 reachCap = 0.0f;
+        f32 blur = 0.0f;
     };
     /// Whether a sun's map leaves out the casters whose shadow cannot reach the camera's view.
     bool shadow_receiver_cull_ = true;

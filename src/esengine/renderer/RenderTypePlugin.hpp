@@ -329,17 +329,20 @@ struct RenderCollectContext {
      *
      * @details A caster's shadow is the segment its sphere sweeps along the rays down to the lowest receiver. A caster whose segment stays
      *          outside the camera's frustum shades nothing the camera sees, so the map need not hold it. Null: every caster is drawn.
+     *          The edge of a shadow is soft by what the map holds around it, so the sphere is wider by as far as that is looked at.
      */
     const Frustum* shadowReceivers = nullptr;
     glm::vec3 shadowRay{0.0f, -1.0f, 0.0f};
     f32 shadowFloor = 0.0f;
     f32 shadowReachCap = 0.0f;
+    f32 shadowBlur = 0.0f;
     /// How many casters that left out.
     u32 shadowCulled = 0;
 
     /** @brief Whether a caster bounded by a sphere can shade anything the camera sees. True where this collect asks no such thing. */
     bool castsIntoView(const glm::vec3& centre, f32 radius) {
         if (!shadowReceivers) return true;
+        radius += shadowBlur;
         f32 length = shadowReachCap;
         if (shadowRay.y < -1e-3f) length = std::min(length, std::max(centre.y - shadowFloor + radius, 0.0f) / -shadowRay.y);
         if (shadowReceivers->intersectsSweptSphere(centre, centre + shadowRay * length, radius)) return true;

@@ -4019,7 +4019,7 @@ TEST_CASE("what blocks a scheduled view is part of what it holds, wherever its c
 
 TEST_CASE("what a scheduled view holds is one number: all it is chosen by, and not an eye nothing is measured from") {
     ScheduleFixture f(100);
-    struct Ask { f32 half = 1.0f; glm::vec3 eye{0.0f}; f32 reach = 0.0f; bool receivers = false; f32 floor = 0.0f; u64 version = 1; u32 slot = 0; f32 shadowDistance = 0.0f; };
+    struct Ask { f32 half = 1.0f; glm::vec3 eye{0.0f}; f32 reach = 0.0f; bool receivers = false; f32 floor = 0.0f; f32 blur = 0.0f; u64 version = 1; u32 slot = 0; f32 shadowDistance = 0.0f; };
     const Frustum seen = ScheduleFixture::box(9.0f);
     // The second of two views, so nothing the first one holds may show in it.
     const auto content = [&](const Ask& ask, f32 firstHalf = 1.0f) {
@@ -4027,7 +4027,7 @@ TEST_CASE("what a scheduled view holds is one number: all it is chosen by, and n
         f.schedule->addView({.frustum = ScheduleFixture::box(firstHalf)});
         f.add(f.set(3, 1, 0));
         f.schedule->addView({.frustum = ScheduleFixture::box(ask.half), .eye = ask.eye, .receivers = ask.receivers ? &seen : nullptr,
-                             .floor = ask.floor, .reachCap = ask.reach});
+                             .floor = ask.floor, .reachCap = ask.reach, .blur = ask.blur});
         PlacementCullSet s = f.set(7, ask.version, ask.slot);
         s.shadowDistance = ask.shadowDistance;
         f.add(s);
@@ -4044,6 +4044,7 @@ TEST_CASE("what a scheduled view holds is one number: all it is chosen by, and n
     const u64 receiving = content({.receivers = true});
     CHECK(receiving != still);
     CHECK(content({.receivers = true, .floor = 1.0f}) != receiving);
+    CHECK(content({.receivers = true, .blur = 1.0f}) != receiving);
     const u64 measured = content({.shadowDistance = 50.0f});
     CHECK(measured != still);
     CHECK(content({.eye = {4.0f, 0.0f, 0.0f}, .shadowDistance = 50.0f}) != measured);
