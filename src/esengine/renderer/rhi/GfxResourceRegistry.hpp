@@ -9,10 +9,10 @@
 #include "./GfxContent.hpp"
 #include "../../core/Revision.hpp"
 #include "../../core/Hash.hpp"
+#include "../../core/Types.hpp"
 #include "./GfxEnums.hpp"
 #include "./PipelineState.hpp"
 
-#include <deque>
 #include <optional>
 #include <unordered_map>
 #include <functional>
@@ -113,70 +113,114 @@ struct GfxTimerQueryRecord {
     bool realized = false;
 };
 
-/** @brief Records by sequential id in a deque: lookup is an index and references stay stable. */
+/**
+ * @brief Records by sequential id, in blocks that stay where they are: a lookup is two indices and references stay stable.
+ * @details An id is never given out again. A block whose records are all gone gives its memory back, so what a table holds
+ *          follows the objects there are and not the ones there have been.
+ */
 template <typename Record>
 class GfxRecordTable {
+    static constexpr u32 kBlockShift = 5;
+    static constexpr u32 kBlockSize = 1u << kBlockShift;
+    struct Block {
+        std::optional<Record> slots[kBlockSize];
+        u32 live = 0;
+    };
+    using Blocks = std::vector<Unique<Block>>;
+
 public:
     u32 insert(Record record) {
-        const u32 id = static_cast<u32>(slots_.size()) + 1;
-        slots_.emplace_back(std::move(record));
+        const u32 at = given_++;
+        if ((at >> kBlockShift) == blocks_.size()) blocks_.push_back(makeUnique<Block>());
+        Block& block = *blocks_[at >> kBlockShift];
+        block.slots[at & (kBlockSize - 1)].emplace(std::move(record));
+        ++block.live;
         ++live_;
-        return id;
+        return at + 1;
     }
 
     Record* find(u32 id) {
-        if (id == 0 || id > slots_.size()) return nullptr;
-        auto& slot = slots_[id - 1];
-        return slot ? &*slot : nullptr;
+        std::optional<Record>* slot = slotOf(blocks_, id, given_);
+        return slot && *slot ? &**slot : nullptr;
     }
 
     const Record* find(u32 id) const {
-        if (id == 0 || id > slots_.size()) return nullptr;
-        const auto& slot = slots_[id - 1];
-        return slot ? &*slot : nullptr;
+        const std::optional<Record>* slot = slotOf(blocks_, id, given_);
+        return slot && *slot ? &**slot : nullptr;
     }
 
     bool erase(u32 id) {
-        if (id == 0 || id > slots_.size() || !slots_[id - 1]) return false;
-        slots_[id - 1].reset();
+        std::optional<Record>* slot = slotOf(blocks_, id, given_);
+        if (!slot || !*slot) return false;
+        slot->reset();
         --live_;
+        const u32 at = (id - 1) >> kBlockShift;
+        // The block that ids are still given out of stays.
+        if (--blocks_[at]->live == 0 && given_ >= (at + 1) << kBlockShift) blocks_[at].reset();
         return true;
     }
 
     u32 size() const { return live_; }
 
+    /** The blocks there is memory for. */
+    u32 blocksHeld() const {
+        u32 held = 0;
+        for (const auto& block : blocks_) held += block ? 1u : 0u;
+        return held;
+    }
+
     /** Every live record as (id, record), in creation order: what a structured binding over the old map gave. */
-    template <typename Slots, typename Ref>
+    template <typename Table, typename Ref>
     class View {
     public:
         class iterator {
         public:
-            iterator(Slots* slots, size_t at) : slots_(slots), at_(at) { skip(); }
+            iterator(Table* table, u32 id) : table_(table), id_(id) { skip(); }
             // An lvalue, so `for (auto& [id, record] : table.all())` binds as it did over the map.
-            std::pair<u32, Ref>& operator*() const { current_.emplace(static_cast<u32>(at_ + 1), *(*slots_)[at_]); return *current_; }
-            iterator& operator++() { ++at_; skip(); return *this; }
-            bool operator!=(const iterator& other) const { return at_ != other.at_; }
-            bool operator==(const iterator& other) const { return at_ == other.at_; }
+            std::pair<u32, Ref>& operator*() const { current_.emplace(id_, *table_->find(id_)); return *current_; }
+            iterator& operator++() { ++id_; skip(); return *this; }
+            bool operator!=(const iterator& other) const { return id_ != other.id_; }
+            bool operator==(const iterator& other) const { return id_ == other.id_; }
         private:
-            void skip() { while (at_ < slots_->size() && !(*slots_)[at_]) ++at_; }
-            Slots* slots_;
-            size_t at_;
+            void skip() { id_ = table_->nextLive(id_); }
+            Table* table_;
+            u32 id_;
             mutable std::optional<std::pair<u32, Ref>> current_;
         };
-        explicit View(Slots* slots) : slots_(slots) {}
-        iterator begin() const { return iterator(slots_, 0); }
-        iterator end() const { return iterator(slots_, slots_->size()); }
+        explicit View(Table* table) : table_(table) {}
+        iterator begin() const { return iterator(table_, 1); }
+        iterator end() const { return iterator(table_, table_->given_ + 1); }
     private:
-        Slots* slots_;
+        Table* table_;
     };
 
-    View<std::deque<std::optional<Record>>, Record&> all() { return View<std::deque<std::optional<Record>>, Record&>(&slots_); }
-    View<const std::deque<std::optional<Record>>, const Record&> all() const {
-        return View<const std::deque<std::optional<Record>>, const Record&>(&slots_);
-    }
+    View<GfxRecordTable, Record&> all() { return View<GfxRecordTable, Record&>(this); }
+    View<const GfxRecordTable, const Record&> all() const { return View<const GfxRecordTable, const Record&>(this); }
 
 private:
-    std::deque<std::optional<Record>> slots_;
+    static std::optional<Record>* slotOf(const Blocks& blocks, u32 id, u32 given) {
+        if (id == 0 || id > given) return nullptr;
+        Block* block = blocks[(id - 1) >> kBlockShift].get();
+        return block ? &block->slots[(id - 1) & (kBlockSize - 1)] : nullptr;
+    }
+
+    /** The first id from @p id on whose record is there, or the one after the last given out. */
+    u32 nextLive(u32 id) const {
+        while (id <= given_) {
+            const Block* block = blocks_[(id - 1) >> kBlockShift].get();
+            if (!block || block->live == 0) {
+                id = (((id - 1) >> kBlockShift) + 1) * kBlockSize + 1;
+            } else if (block->slots[(id - 1) & (kBlockSize - 1)]) {
+                return id;
+            } else {
+                ++id;
+            }
+        }
+        return given_ + 1;
+    }
+
+    Blocks blocks_;
+    u32 given_ = 0;
     u32 live_ = 0;
 };
 

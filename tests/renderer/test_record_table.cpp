@@ -70,6 +70,31 @@ int main() {
     }
 
     {
+        // A game that streams: objects come and go by the thousand beside one that stays.
+        GfxRecordTable<Thing> table;
+        const u32 kept = table.insert({7});
+        std::vector<u32> window;
+        for (int i = 0; i < 100000; ++i) {
+            window.push_back(table.insert({i}));
+            if (window.size() > 40) { table.erase(window.front()); window.erase(window.begin()); }
+        }
+        CHECK(table.size() == 41 && table.blocksHeld() <= 4, "a table holds memory for the records there are, not the ones there have been");
+        CHECK(table.find(kept)->value == 7 && !table.find(kept + 1) && table.find(window.back())->value == 99999, "and finds each of them");
+        u32 walked = 0, first = 0;
+        for (auto& [id, record] : table.all()) { if (!walked++) first = id; (void)record; }
+        CHECK(walked == 41 && first == kept, "and walks them past the blocks that are gone");
+
+        for (u32 id : window) table.erase(id);
+        CHECK(!table.erase(window.front()) && !table.erase(2), "one long gone is not erased again");
+        CHECK(table.insert({5}) == 100002, "an id is not given out again though its block is gone");
+
+        // Each erased as it is walked, as an owner letting everything go does.
+        for (int i = 0; i < 100; ++i) table.insert({i});
+        for (auto& [id, record] : table.all()) { (void)record; table.erase(id); }
+        CHECK(table.size() == 0 && table.blocksHeld() <= 1, "and all can go while they are walked");
+    }
+
+    {
         GfxResourceRegistry registry;
         PipelineDesc desc{};
         desc.program = ShaderHandle{7};
