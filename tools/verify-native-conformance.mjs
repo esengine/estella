@@ -30,6 +30,7 @@ import { desktopExecutableIn } from '../build-tools/utils/desktopApp.js';
 import { requireNativeHostSuccess } from './lib/nativeHostResult.mjs';
 import { templateEmbedsBundle } from './lib/nativeBytecode.mjs';
 import { ROOT } from './lib/repo.mjs';
+import { typeErrorFact } from './lib/typeErrorFact.mjs';
 
 const PROJECT = path.join(ROOT, 'fixtures', 'aot-conformance');
 const TRACE = path.join(ROOT, 'tests', 'aot', 'generated', 'conformance', 'trace.json');
@@ -215,8 +216,9 @@ host        ${frame.resource[k]}`);
 host        ${frame.pop[k]}`);
       }
     }
-    // What the probe's helper threw part way through its rows, and the marks the rows before it wrote back.
-    if (frame.threw !== want.throws[f]) {
+    // What the probe's helper threw part way through its rows, and the marks the rows before it wrote back. The
+    // trace was recorded under V8 and a host may embed another engine, so the throw is compared and not its wording.
+    if (typeErrorFact(frame.threw) !== typeErrorFact(want.throws[f])) {
       fail(`${road} threw at frame ${f} ${frame.threw === null ? 'nothing' : JSON.stringify(frame.threw)}, `
         + `and the interpreter threw ${want.throws[f] === null ? 'nothing' : JSON.stringify(want.throws[f])}`);
     }
