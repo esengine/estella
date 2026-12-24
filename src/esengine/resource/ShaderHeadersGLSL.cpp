@@ -263,8 +263,8 @@ const char* const kLightConstantsGLSL =
     // The lights past the sixteen that can reach a point, one after the other: tiledLightsNear, then nextTiledLight until it answers
     // -1, and tiledLight for each. `baked` leaves out those a lightmap holds. VULKAN is the twin WebGPU runs, whose lights a kernel sorts (LightGrid.hpp).
     "#ifdef VULKAN\n"
-    "layout(std430, set = 0, binding = 10) readonly buffer GridLights { highp uvec4 u_gridBaked[8]; Light u_gridLights[]; };\n"
-    "layout(std430, set = 0, binding = 11) readonly buffer GridCells { highp uint u_gridCells[]; };\n"
+    "layout(std430, set = 0, binding = 10) readonly buffer GridLights { highp uvec4 u_gridBaked[8]; Light u_gridLights[1024]; };\n"
+    "layout(std430, set = 0, binding = 11) readonly buffer GridCells { highp uint u_gridCells[194832]; };\n"
     "Light tiledLight(int k) { return u_gridLights[k]; }\n"
     "highp int g_gridCell = 0;\n"
     "highp int g_gridWord = 0;\n"

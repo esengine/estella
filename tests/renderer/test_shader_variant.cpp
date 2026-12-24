@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 static int g_failures = 0;
@@ -1352,11 +1353,22 @@ static void testLightGridSizes() {
                  n(TILE_COLUMNS * TILE_ROWS * LIGHT_GRID_SLICES) + " + lightTile(cell.xy, " + ivec + n(LIGHT_PLANE_COLUMNS) + ", "
                      + n(LIGHT_PLANE_ROWS) + "))",
                  wgsl ? "array<vec4u, " + n(MAX_GRID_LIGHTS / 128) + ">" : "u_gridBaked[" + n(MAX_GRID_LIGHTS / 128) + "]",
+                 wgsl ? "array<Light, " + n(MAX_GRID_LIGHTS) + ">" : "u_gridLights[" + n(MAX_GRID_LIGHTS) + "]",
+                 wgsl ? "array<u32, " + n(LIGHT_GRID_WORDS) + ">" : "u_gridCells[" + n(LIGHT_GRID_WORDS) + "]",
                  (wgsl ? "@binding(" : "binding = ") + n(GRID_LIGHTS_BINDING) + ")",
                  (wgsl ? "@binding(" : "binding = ") + n(GRID_CELLS_BINDING) + ")",
              }) {
             CHECK(text.find(written) != std::string::npos, ((wgsl ? "WGSL has " : "GLSL has ") + written).c_str());
         }
+        // An array of no size has its length divided out in every fragment, which Metal pays for on every lit pixel (TiledLights.hpp).
+        bool sized = true;
+        const std::string_view array = wgsl ? " array<" : "[";
+        for (std::size_t at = text.find(array); at != std::string::npos; at = text.find(array, at + 1)) {
+            const std::size_t inside = at + array.size();
+            const std::string_view held = std::string_view(text).substr(inside, text.find(wgsl ? '>' : ']', inside) - inside);
+            sized &= wgsl ? held.find(',') != std::string_view::npos : !held.empty();
+        }
+        CHECK(sized, wgsl ? "no WGSL array a lit fragment reads is without a size" : "nor is a GLSL one");
     }
 }
 

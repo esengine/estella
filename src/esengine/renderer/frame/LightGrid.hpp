@@ -36,7 +36,7 @@ struct LightGridView {
     glm::vec4 x{0.0f}, y{0.0f}, w{0.0f}, depth{0.0f};
     /// x and y = LightSlicing's scale and bias, z = the depth of the plane flat surfaces are lit in.
     glm::vec4 slicing{0.0f};
-    /// x = lights, y = words a cell takes, z = words of all cells, w = 1 for a parallel view.
+    /// x = lights, y = words a cell takes, z = 0, w = 1 for a parallel view.
     glm::uvec4 counts{0u};
 
     bool operator==(const LightGridView&) const = default;
@@ -60,7 +60,7 @@ public:
     void sort(LightView view, const LightStore& lights, const glm::mat4& viewProjection, f32 planeZ);
 
     /// What a draw lit through @p view reads.
-    LightGridBuffers buffers(LightView view) const { return {lights_.buffer, cells_[static_cast<usize>(view)].words.buffer}; }
+    LightGridBuffers buffers(LightView view) const { return {lights_, cells_[static_cast<usize>(view)].words}; }
 
     /// Kernels dispatched since the counter was last taken.
     u32 takeDispatches() { return std::exchange(dispatches_, 0u); }
@@ -68,25 +68,21 @@ public:
     static std::string kernelSource();
 
 private:
-    struct Block {
-        BufferHandle buffer = BufferHandle::Invalid;
-        u32 capacity = 0;
-    };
     struct Cells {
-        Block words;
-        Block run;
+        BufferHandle words = BufferHandle::Invalid;
+        BufferHandle run = BufferHandle::Invalid;
         LightGridView view;
         u64 lights = 0;
         Stamp filled;
     };
 
-    bool reserve(Block& block, GfxBufferUsage usage, u32 bytes);
+    bool make(BufferHandle& buffer, GfxBufferUsage usage, u32 bytes);
     bool uploadLights(const LightStore& lights);
 
     GfxDevice& device_;
     ComputeHandle kernel_ = ComputeHandle::Invalid;
     bool failed_ = false;
-    Block lights_;
+    BufferHandle lights_ = BufferHandle::Invalid;
     /// The lights the buffer holds, as bytes, and how many times it was written: what a view's cells were filled from.
     std::vector<u8> uploaded_;
     std::vector<u8> packed_;

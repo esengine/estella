@@ -39,7 +39,17 @@ inline constexpr u32 LIGHT_GRID_SLICES = 24;
 inline constexpr u32 LIGHT_PLANE_COLUMNS = 48;
 inline constexpr u32 LIGHT_PLANE_ROWS = 27;
 
-/// Where a lit fragment stage reads the grid's lights and cells, in the group of the engine's blocks (ShaderHeadersWGSL.cpp).
+/// All cells of the grid, and the words they take where a frame carries every light it can: a word that says which words of the cell
+/// hold any, and those.
+inline constexpr u32 LIGHT_GRID_CELLS = TILE_COLUMNS * TILE_ROWS * LIGHT_GRID_SLICES + LIGHT_PLANE_COLUMNS * LIGHT_PLANE_ROWS;
+inline constexpr u32 LIGHT_GRID_WORDS = LIGHT_GRID_CELLS * (1 + MAX_GRID_LIGHTS / 32);
+
+/**
+ * Where a lit fragment stage reads the grid's lights and cells, in the group of the engine's blocks (ShaderHeadersWGSL.cpp).
+ * @details Both are declared at their full size, MAX_GRID_LIGHTS and LIGHT_GRID_WORDS. An array of no size has its length worked out
+ *          before anything else in every fragment, used or not, by a division; what Tint puts in a division for Metal made a lit
+ *          pixel five times dearer on an Apple GPU.
+ */
 inline constexpr u32 GRID_LIGHTS_BINDING = 10;
 inline constexpr u32 GRID_CELLS_BINDING = 11;
 

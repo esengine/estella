@@ -2552,7 +2552,6 @@ void WebGPUDevice::ensureDummies() {
         const std::vector<u8> zeros(16384, 0);
         dummy_ubo_ = BufferRec{makeBuffer(GfxBufferUsage::Uniform, 16384, zeros.data()), 16384,
                                GfxBufferUsage::Uniform};
-        dummy_storage_ = BufferRec{makeBuffer(GfxBufferUsage::Storage, 4096, zeros.data()), 4096, GfxBufferUsage::Storage};
     }
     if (!dummy_texture_.texture) {
         const u8 white[4] = {255, 255, 255, 255};
@@ -2712,6 +2711,11 @@ WGPUBindGroup WebGPUDevice::resolveUniformGroup(const ProgramRec& program) {
         const bool uniform = slot < kUniformSlots;
         const auto it = buffers_.find(uniform ? uniform_slots_[slot] : storage_slots_[slot - kUniformSlots]);
         const bool armed = it != buffers_.end() && it->second.buffer;
+        // Made when a program first asks: a game that draws nothing lit never does. A buffer nobody wrote is zeros.
+        if (!armed && !uniform && !dummy_storage_.buffer) {
+            dummy_storage_ = BufferRec{makeBuffer(GfxBufferUsage::Storage, GFX_FRAGMENT_STORAGE_BYTES, nullptr), GFX_FRAGMENT_STORAGE_BYTES,
+                                       GfxBufferUsage::Storage};
+        }
         const BufferRec& bound = armed ? it->second : uniform ? dummy_ubo_ : dummy_storage_;
         if (!bound.buffer) continue;
         const u32 offset = armed && uniform ? uniform_offsets_[slot] : 0;

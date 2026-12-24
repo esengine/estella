@@ -37,6 +37,9 @@ static constexpr u32 GFX_INVALID_UNIFORM_BLOCK = 0xFFFFFFFFu;
 /** @brief What a uniform binding's offset must be a multiple of: the largest either API may ask. */
 static constexpr u32 GFX_UNIFORM_OFFSET_ALIGNMENT = 256;
 
+/// The most a storage array a fragment stage declares may hold: what a device binds where nothing is bound is this big.
+static constexpr u32 GFX_FRAGMENT_STORAGE_BYTES = 800 * 1024;
+
 /**
  * @brief Live GPU objects, a superset of ResourceManager's. Buffers, textures, programs and targets are
  * conserved; layouts and pipelines plateau.
@@ -312,7 +315,8 @@ public:
     /**
      * @brief Binds a storage buffer for a fragment stage to read, at a binding of the group the uniform blocks are in.
      * @details Only a device with a compute stage has programs that declare one; elsewhere this does nothing. Invalid takes the
-     *          binding away, and a program that declares it then reads zeros.
+     *          binding away, and a program that declares it then reads zeros. A program declares an array of a fixed size, within
+     *          GFX_FRAGMENT_STORAGE_BYTES (TiledLights.hpp says why), and a buffer bound here is at least as big as the array.
      */
     void setStorageBuffer(u32 binding, BufferHandle buffer) { backendSetStorageBuffer(binding, buffer); }
 

@@ -18,10 +18,14 @@ namespace {
 
 /// Cells of a row one workgroup fills, and how many such runs all the cells are.
 constexpr u32 kRunCells = 16;
-constexpr u32 kRuns = (TILE_COLUMNS * TILE_ROWS * LIGHT_GRID_SLICES + LIGHT_PLANE_COLUMNS * LIGHT_PLANE_ROWS) / kRunCells;
+constexpr u32 kRuns = LIGHT_GRID_CELLS / kRunCells;
 static_assert(TILE_COLUMNS == kRunCells && LIGHT_PLANE_COLUMNS % kRunCells == 0, "a run of cells must not leave its row");
 static_assert(MAX_GRID_LIGHTS / 32 >= kRunCells, "a workgroup has an invocation for each cell of its run");
-constexpr u32 kCells = TILE_COLUMNS * TILE_ROWS * LIGHT_GRID_SLICES + LIGHT_PLANE_COLUMNS * LIGHT_PLANE_ROWS;
+/// What the shaders' arrays hold, whatever part of it a frame fills.
+constexpr u32 kLightsBytes = MAX_GRID_LIGHTS / 8 + MAX_GRID_LIGHTS * static_cast<u32>(sizeof(GpuLight));
+constexpr u32 kCellsBytes = LIGHT_GRID_WORDS * 4;
+static_assert(kLightsBytes <= GFX_FRAGMENT_STORAGE_BYTES && kCellsBytes <= GFX_FRAGMENT_STORAGE_BYTES,
+              "what stands in for an unbound buffer is as big as the arrays a fragment stage declares");
 
 /**
  * A workgroup is a run of cells and an invocation the thirty-two lights of one word, so a word is written once and nothing has to be
@@ -31,11 +35,11 @@ constexpr u32 kCells = TILE_COLUMNS * TILE_ROWS * LIGHT_GRID_SLICES + LIGHT_PLAN
  */
 constexpr const char* kKernels = R"WGSL(
 struct Light { posDir : vec4f, color : vec4f, spot : vec4f, shadow : vec4f, shadowMap : vec4f, falloff : vec4f };
-struct Lights { baked : array<vec4u, BAKED_ROWS>, lights : array<Light> };
+struct Lights { baked : array<vec4u, BAKED_ROWS>, lights : array<Light, MAX_LIGHTS> };
 struct View { x : vec4f, y : vec4f, w : vec4f, depth : vec4f, slicing : vec4f, counts : vec4u };
 @group(0) @binding(0) var<uniform> V : View;
 @group(0) @binding(1) var<storage, read> L : Lights;
-@group(0) @binding(2) var<storage, read_write> cells : array<u32>;
+@group(0) @binding(2) var<storage, read_write> cells : array<u32, GRID_WORDS>;
 
 var<workgroup> filled : array<atomic<u32>, RUN_CELLS>;
 
@@ -164,6 +168,7 @@ std::string LightGrid::kernelSource() {
     return constant("COLUMNS", TILE_COLUMNS) + constant("ROWS", TILE_ROWS) + constant("SLICES", LIGHT_GRID_SLICES)
          + constant("PLANE_COLUMNS", LIGHT_PLANE_COLUMNS) + constant("PLANE_ROWS", LIGHT_PLANE_ROWS) + constant("RUN_CELLS", kRunCells)
          + constant("BAKED_ROWS", MAX_GRID_LIGHTS / 128) + constant("WORDS", MAX_GRID_LIGHTS / 32)
+         + constant("MAX_LIGHTS", MAX_GRID_LIGHTS) + constant("GRID_WORDS", LIGHT_GRID_WORDS)
          + kKernels;
 }
 
@@ -176,14 +181,13 @@ LightGridView lightGridView(const LightStore& lights, const glm::mat4& viewProje
     out.depth = matrixRow(viewProjection, slicing.linear ? 2 : 3);
     out.slicing = {slicing.scale, slicing.bias, planeZ, 0.0f};
     const u32 count = lights.tiledCount();
-    const u32 stride = 1 + (count + 31) / 32;
-    out.counts = {count, stride, stride * kCells, slicing.linear ? 1u : 0u};
+    out.counts = {count, 1 + (count + 31) / 32, 0u, slicing.linear ? 1u : 0u};
     return out;
 }
 
 LightGrid::~LightGrid() {
-    const auto drop = [this](const Block& block) {
-        if (block.buffer != BufferHandle::Invalid) device_.deleteBuffer(block.buffer);
+    const auto drop = [this](BufferHandle buffer) {
+        if (buffer != BufferHandle::Invalid) device_.deleteBuffer(buffer);
     };
     drop(lights_);
     for (const Cells& cells : cells_) {
@@ -204,13 +208,9 @@ bool LightGrid::available() {
     return !failed_;
 }
 
-bool LightGrid::reserve(Block& block, GfxBufferUsage usage, u32 bytes) {
-    if (block.buffer != BufferHandle::Invalid && block.capacity >= bytes) return true;
-    if (block.buffer != BufferHandle::Invalid) device_.deleteBuffer(block.buffer);
-    const u32 wanted = std::max(bytes, block.capacity * 2);
-    block.buffer = device_.createBuffer({usage, wanted, true}, GfxContent::transient(), nullptr);
-    block.capacity = block.buffer == BufferHandle::Invalid ? 0 : wanted;
-    return block.capacity != 0;
+bool LightGrid::make(BufferHandle& buffer, GfxBufferUsage usage, u32 bytes) {
+    if (buffer == BufferHandle::Invalid) buffer = device_.createBuffer({usage, bytes, true}, GfxContent::transient(), nullptr);
+    return buffer != BufferHandle::Invalid;
 }
 
 bool LightGrid::uploadLights(const LightStore& lights) {
@@ -220,8 +220,8 @@ bool LightGrid::uploadLights(const LightStore& lights) {
     std::memcpy(packed_.data(), baked.data(), sizeof(baked));
     std::memcpy(packed_.data() + sizeof(baked), list.data(), list.size_bytes());
     if (lights_on_.current() && packed_ == uploaded_) return true;
-    if (!reserve(lights_, GfxBufferUsage::Storage, static_cast<u32>(packed_.size()))) return false;
-    device_.updateBuffer(lights_.buffer, 0, packed_.data(), static_cast<u32>(packed_.size()));
+    if (!make(lights_, GfxBufferUsage::Storage, kLightsBytes)) return false;
+    device_.updateBuffer(lights_, 0, packed_.data(), static_cast<u32>(packed_.size()));
     std::swap(uploaded_, packed_);
     lights_on_.takeSource(device_.deviceSource());
     ++lights_version_;
@@ -234,11 +234,10 @@ void LightGrid::sort(LightView view, const LightStore& lights, const glm::mat4& 
     const LightGridView wanted = lightGridView(lights, viewProjection, planeZ);
     if (cells.filled.current() && cells.lights == lights_version_ && cells.view == wanted) return;
     cells.filled.clear();
-    if (!reserve(cells.words, GfxBufferUsage::Storage, wanted.counts.z * 4u)
-        || !reserve(cells.run, GfxBufferUsage::Uniform, sizeof(LightGridView))) return;
-    device_.updateBuffer(cells.run.buffer, 0, &wanted, sizeof(wanted));
-    const GfxComputeBinding bindings[] = {GfxComputeBinding::uniform(0, cells.run.buffer, 0, sizeof(LightGridView)),
-                                          GfxComputeBinding::storageRead(1, lights_.buffer), GfxComputeBinding::storage(2, cells.words.buffer)};
+    if (!make(cells.words, GfxBufferUsage::Storage, kCellsBytes) || !make(cells.run, GfxBufferUsage::Uniform, sizeof(LightGridView))) return;
+    device_.updateBuffer(cells.run, 0, &wanted, sizeof(wanted));
+    const GfxComputeBinding bindings[] = {GfxComputeBinding::uniform(0, cells.run, 0, sizeof(LightGridView)),
+                                          GfxComputeBinding::storageRead(1, lights_), GfxComputeBinding::storage(2, cells.words)};
     ++dispatches_;
     if (!device_.dispatchCompute(kernel_, bindings, 3, kRuns)) return;
     cells.view = wanted;

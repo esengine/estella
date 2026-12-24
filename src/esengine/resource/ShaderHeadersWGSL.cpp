@@ -136,9 +136,9 @@ fn loopLightsInPlane(cell : vec4f) -> u32 {
     if ((u32(lc.tileInfo.w) & 1u) == 0u || !lightCellSeen(cell)) { return 0xFFFFu; }
     return lc.tileMask[lightTile(cell.xy, vec2i(16, 12))].w & 0xFFFFu;
 }
-struct GridLights { baked : array<vec4u, 8>, lights : array<Light> };
+struct GridLights { baked : array<vec4u, 8>, lights : array<Light, 1024> };
 @group(0) @binding(10) var<storage, read> gridLights : GridLights;
-@group(0) @binding(11) var<storage, read> gridCells : array<u32>;
+@group(0) @binding(11) var<storage, read> gridCells : array<u32, 194832>;
 var<private> g_gridCell : u32 = 0u;
 var<private> g_gridWord : u32 = 0u;
 var<private> g_gridWords : u32 = 0u;
