@@ -3823,6 +3823,7 @@ TEST_CASE("settle: lists that share a pool share one region for what a kernel fi
 /** A field of @p count instances, and what a view of it schedules. */
 struct ScheduleFixture {
     MockGfxDevice device;
+    ResidentRecords table{device};
     std::unique_ptr<PlacementCull> sets;
     std::unique_ptr<PlacementSchedule> schedule;
     std::vector<u8> records;
@@ -3830,7 +3831,7 @@ struct ScheduleFixture {
 
     explicit ScheduleFixture(u32 count) : records(static_cast<usize>(count) * MESH_INSTANCE_STRIDE) {
         device.computeSupported = true;
-        sets = std::make_unique<PlacementCull>(device);
+        sets = std::make_unique<PlacementCull>(device, table);
         schedule = std::make_unique<PlacementSchedule>(*sets);
     }
     static Frustum box(f32 half) {
@@ -3936,6 +3937,84 @@ TEST_CASE("a placement schedule chooses only where its asker had enough to choos
     CHECK(f.schedule->reserve(MESH_INSTANCE_MAX_RECORDS - 1));
     CHECK_FALSE(f.schedule->reserve(2));
     CHECK(f.schedule->reserve(1));
+}
+
+TEST_CASE("records of the resident table are chosen among where they lie: only their bounds are sent, once for every span") {
+    ScheduleFixture f(100);
+    const auto take = [&](u32 records) {
+        const std::vector<u8> bytes(static_cast<usize>(records) * MESH_INSTANCE_STRIDE, 3);
+        const ResidentRecords::Lease lease = f.table.take(bytes.data(), static_cast<u32>(bytes.size()));
+        REQUIRE(lease);
+        return lease;
+    };
+    const auto tabled = [&](const ResidentRecords::Lease& span, u32 count) {
+        PlacementCullSet s = f.set(span->serial, span->serial, 0);
+        s.records = nullptr;
+        s.resident = span->first;
+        s.count = count;
+        return s;
+    };
+    const auto frame = [&](std::initializer_list<PlacementCullSet> sets, u32 views = 1) {
+        f.boundsAsked = 0;
+        f.schedule->open(1, 0);
+        for (u32 v = 0; v < views; ++v) {
+            f.schedule->addView({.frustum = ScheduleFixture::box(1.0f)});
+            for (const PlacementCullSet& s : sets) CHECK(f.add(s));
+        }
+        f.schedule->close();
+        return f.boundsAsked;
+    };
+    REQUIRE(f.sets->available());
+    ResidentRecords::Lease a = take(100), b = take(40);
+    CHECK(frame({tabled(a, 100), tabled(b, 40)}, 4) == 2);
+    CHECK(frame({tabled(a, 100), tabled(b, 40)}) == 0);
+    CHECK(f.sets->bytesUsed() == static_cast<u64>(f.table.capacity()) * sizeof(PlacementBounds));
+
+    // A larger table leaves its spans where they were, and what their bounds are is known still.
+    const u32 before = f.table.capacity();
+    const ResidentRecords::Lease c = take(before);
+    REQUIRE(f.table.capacity() > before);
+    CHECK(frame({tabled(a, 100), tabled(b, 40), tabled(c, 500)}) == 1);
+    CHECK(f.sets->bytesUsed() == static_cast<u64>(f.table.capacity()) * sizeof(PlacementBounds));
+
+    // The place of a span let go, taken by another.
+    const u32 place = a->first;
+    a.reset();
+    f.table.beginFrame();
+    const ResidentRecords::Lease d = take(100);
+    REQUIRE(d->first == place);
+    CHECK(frame({tabled(d, 100), tabled(b, 40)}) == 1);
+
+    // Nobody chose among them for long enough: the buffer goes, and what comes back is asked again.
+    for (u64 n = 1; n <= 1000; ++n) f.sets->beginFrame(n);
+    CHECK(f.sets->bytesUsed() == 0);
+    CHECK(frame({tabled(d, 100), tabled(b, 40)}) <= 2);
+    CHECK(f.sets->bytesUsed() == static_cast<u64>(f.table.capacity()) * sizeof(PlacementBounds));
+}
+
+TEST_CASE("what blocks a scheduled view is part of what it holds, wherever its cells came to lie") {
+    ScheduleFixture f(100);
+    const glm::mat4 through = glm::perspective(1.0f, 1.0f, 0.1f, 100.0f);
+    const auto content = [&](std::optional<f32> boxAt, bool blockedBefore = false) {
+        OcclusionView first, second;
+        first.begin(through);
+        second.begin(through);
+        if (blockedBefore) CHECK(first.addBox({0.0f, 0.0f, -9.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(2.0f)));
+        if (boxAt) CHECK(second.addBox({*boxAt, 0.0f, -5.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(1.0f)));
+        first.finish();
+        second.finish();
+        f.schedule->open(1, 0);
+        f.schedule->addView({.frustum = ScheduleFixture::box(1.0f), .occlusion = &first});
+        f.schedule->addView({.frustum = ScheduleFixture::box(1.0f), .occlusion = &second});
+        f.add(f.set(7, 1, 0));
+        f.schedule->close();
+        return f.schedule->contentOf(1);
+    };
+    const u64 open = content({}), blocked = content(0.0f);
+    CHECK(blocked != open);
+    CHECK(content(1.0f) != blocked);
+    CHECK(content(0.0f, true) == blocked);
+    CHECK(content({}, true) == open);
 }
 
 TEST_CASE("what a scheduled view holds is one number: all it is chosen by, and not an eye nothing is measured from") {

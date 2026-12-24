@@ -10,6 +10,8 @@
 #include "../../core/Log.hpp"
 #include "../draw/DrawList.hpp"
 #include "../rhi/GfxDevice.hpp"
+#include "../rhi/ResidentRecords.hpp"
+#include "OcclusionView.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -36,6 +38,8 @@ constexpr u32 kNone = ~0u;
 constexpr u32 kMaxGroups = 65535;
 /// Farther than anything stands: what an infinite distance is to WGSL, which may assume there are none.
 constexpr f32 kNever = 3.0e38f;
+/// A set's `band` past its distance range.
+constexpr u32 kDepthTested = 4;
 
 /**
  * Three entry points over one set of tables. `mark` tests every instance and leaves two words of bits a chunk and level; `tally` runs
@@ -45,12 +49,13 @@ constexpr f32 kNever = 3.0e38f;
  */
 constexpr const char* kKernels = R"WGSL(
 struct Run { firstChunk : vec4u };
-struct View { planes : array<vec4f, 6>, eye : vec4f, receivers : array<vec4f, 6>, ray : vec4f, reach : vec4f };
+struct View {
+    planes : array<vec4f, 6>, eye : vec4f, receivers : array<vec4f, 6>, ray : vec4f, reach : vec4f, project : mat4x4f, grid : vec4f,
+};
 struct Bounds { centreRadius : vec4f, half : vec4f, at : vec4f };
 struct SetRow { distances : vec4f, fadeShare : f32, shadowDistance : f32, band : u32, view : u32, segments : vec4u };
 @group(0) @binding(0) var<uniform> R : Run;
 @group(0) @binding(1) var<storage, read> bounds : array<Bounds>;
-@group(0) @binding(2) var<storage, read> records : array<vec4f>;
 @group(0) @binding(3) var<storage, read> sets : array<SetRow>;
 @group(0) @binding(4) var<storage, read> chunks : array<vec4u>;
 @group(0) @binding(5) var<storage, read_write> segments : array<vec4u>;
@@ -58,6 +63,7 @@ struct SetRow { distances : vec4f, fadeShare : f32, shadowDistance : f32, band :
 @group(0) @binding(7) var<storage, read_write> args : array<u32>;
 @group(0) @binding(8) var target_ : texture_storage_2d<rgba32float, write>;
 @group(0) @binding(9) var<storage, read> views : array<View>;
+@group(0) @binding(10) var<storage, read> cells : array<f32>;
 
 const NONE = 0xffffffffu;
 const HIDDEN = 3u;
@@ -95,6 +101,51 @@ fn castsIntoView(view : u32, centre : vec3f, radius : f32) -> bool {
     return true;
 }
 
+// OcclusionView::hidden, with projectPoint in it: every texel the box covers is blocked nearer than its nearest corner. Divisions here
+// may round otherwise than the CPU's, so the box is taken a hair larger and nearer: one that rests on what blocks it is drawn.
+fn hidden(view : u32, centre : vec3f, half_ : vec3f) -> bool {
+    let grid = views[view].grid;
+    if (grid.x < 1.0) { return false; }
+    var lo = grid.xx;
+    var hi = vec2f(0.0);
+    var nearest = 3.0e38;
+    for (var i = 0u; i < 8u; i = i + 1u) {
+        let side = select(vec3f(-1.0), vec3f(1.0), (vec3u(i) & vec3u(1u, 2u, 4u)) != vec3u(0u));
+        let clip = views[view].project * vec4f(centre + side * half_, 1.0);
+        if (!(clip.w > 1e-4)) { return false; }
+        let ndc = clip.xyz / clip.w;
+        if (grid.z > 0.0) {
+            if (clip.w < grid.z) { return false; }
+            nearest = min(nearest, -1.000001 / clip.w);
+        } else {
+            if (ndc.z < -1.0) { return false; }
+            nearest = min(nearest, ndc.z - 1e-6);
+        }
+        let at = (ndc.xy + 1.0) * 0.5 * grid.x;
+        lo = min(lo, at - 1e-3);
+        hi = max(hi, at + 1e-3);
+    }
+    let a = max(vec2i(floor(lo)), vec2i(0));
+    let b = min(vec2i(floor(hi)), vec2i(i32(grid.x) - 1));
+    if (any(b < a)) { return false; }
+    var level = 0u;
+    var first = u32(grid.w);
+    var width = u32(grid.x);
+    while (level + 1u < u32(grid.y) && any((b >> vec2u(level)) - (a >> vec2u(level)) >= vec2i(4))) {
+        first = first + width * width;
+        width = width >> 1u;
+        level = level + 1u;
+    }
+    let from_ = vec2u(a) >> vec2u(level);
+    let to = vec2u(b) >> vec2u(level);
+    for (var y = from_.y; y <= to.y; y = y + 1u) {
+        for (var x = from_.x; x <= to.x; x = x + 1u) {
+            if (cells[first + y * width + x] >= nearest) { return false; }
+        }
+    }
+    return true;
+}
+
 // selectKeptPlacements' tests, in its order: the level the instance is drawn at, or HIDDEN.
 fn levelOf(b : Bounds, index : u32, s : SetRow) -> u32 {
     let eye = views[s.view].eye;
@@ -102,7 +153,7 @@ fn levelOf(b : Bounds, index : u32, s : SetRow) -> u32 {
     let radius = b.centreRadius.w;
     let drawDistance = s.distances.z;
     let minDistance = s.distances.w;
-    let band = s.band;
+    let band = s.band & 3u;
     var origin = 0.0;
     if (eye.w > 0.5) {
         origin = distance(b.at.xyz, eye.xyz);
@@ -128,6 +179,7 @@ fn levelOf(b : Bounds, index : u32, s : SetRow) -> u32 {
         if (dot(plane.xyz, centre) + plane.w < -dot(b.half.xyz, abs(plane.xyz))) { return HIDDEN; }
     }
     if (!castsIntoView(s.view, centre, radius)) { return HIDDEN; }
+    if (s.band >= 4u && hidden(s.view, centre, b.half.xyz)) { return HIDDEN; }
     if (origin > s.distances.y) { return 2u; }
     if (origin > s.distances.x) { return 1u; }
     return 0u;
@@ -182,15 +234,26 @@ fn scatter(@builtin(workgroup_id) group : vec3u, @builtin(local_invocation_index
         let to = segment.z + countOneBits(word & (bit - 1u)) + select(0u, countOneBits(segment.x), high);
         // 256 records of eight texels a row.
         for (var t = 0u; t < 8u; t = t + 1u) {
-            textureStore(target_, vec2u((to & 255u) * 8u + t, to >> 8u), records[(chunk.x + i) * 8u + t]);
+            textureStore(target_, vec2u((to & 255u) * 8u + t, to >> 8u), recordTexel(chunk.x + i, t));
         }
         return;
     }
 }
 )WGSL";
 
+/// Where scatter reads a record: a page of the sets' own, or the resident table.
+constexpr const char* kFromPage = R"WGSL(
+@group(0) @binding(2) var<storage, read> records : array<vec4f>;
+fn recordTexel(at : u32, t : u32) -> vec4f { return records[at * 8u + t]; }
+)WGSL";
+constexpr const char* kFromTable = R"WGSL(
+@group(0) @binding(2) var table : texture_2d<f32>;
+fn recordTexel(at : u32, t : u32) -> vec4f { return textureLoad(table, vec2u((at & 255u) * 8u + t, at >> 8u), 0); }
+)WGSL";
+
 static_assert(MESH_INSTANCE_TEXELS == 8 && MESH_INSTANCE_TEXTURE_WIDTH == 2048, "scatter writes 256 records of eight texels a row");
 static_assert(Frustum::kPlaneCount == 6, "the kernels test six planes");
+static_assert(OcclusionView::kTestSpan == 4 && OcclusionView::kMinW == 1e-4f, "hidden() is OcclusionView's");
 
 f32 finite(f32 distance) { return std::isfinite(distance) ? distance : kNever; }
 
@@ -204,7 +267,7 @@ bool alike(const std::vector<T>& a, const std::vector<T>& b) {
 
 }  // namespace
 
-PlacementCull::PlacementCull(GfxDevice& device) : device_(device) {}
+PlacementCull::PlacementCull(GfxDevice& device, const ResidentRecords& table) : device_(device), table_(table), pages_(1) {}
 
 PlacementCull::~PlacementCull() {
     const auto drop = [this](BufferHandle buffer) {
@@ -214,20 +277,22 @@ PlacementCull::~PlacementCull() {
         drop(page.records);
         drop(page.bounds);
     }
-    for (const ComputeHandle kernel : {mark_, count_, place_}) {
+    for (const ComputeHandle kernel : {mark_, count_, place_, place_tabled_}) {
         if (kernel != ComputeHandle::Invalid) device_.deleteCompute(kernel);
     }
 }
 
 bool PlacementCull::compile() {
-    const auto make = [this](ComputeHandle& kernel, const char* entry) {
+    const auto make = [this](ComputeHandle& kernel, const char* entry, const char* from) {
         if (kernel != ComputeHandle::Invalid) return true;
+        const std::string source = std::string(from) + kKernels;
         std::string log;
-        kernel = device_.createCompute(GfxComputeSource{GfxShaderLanguage::WGSL, kKernels, entry}, &log);
+        kernel = device_.createCompute(GfxComputeSource{GfxShaderLanguage::WGSL, source.c_str(), entry}, &log);
         if (kernel == ComputeHandle::Invalid) ES_LOG_ERROR("PlacementCull: {} did not compile, instances are chosen on the CPU: {}", entry, log);
         return kernel != ComputeHandle::Invalid;
     };
-    return make(mark_, "mark") && make(count_, "tally") && make(place_, "scatter");
+    return make(mark_, "mark", kFromPage) && make(count_, "tally", kFromPage) && make(place_, "scatter", kFromPage)
+        && make(place_tabled_, "scatter", kFromTable);
 }
 
 bool PlacementCull::available() {
@@ -242,9 +307,10 @@ void PlacementCull::releaseUnused(u64 idleFrames) {
         vacate(it->second);
         it = entries_.erase(it);
     }
-    for (Page& page : pages_) {
-        if (page.used != 0 || page.capacity == 0) continue;
-        device_.deleteBuffer(page.records);
+    for (u32 i = 0; i < pages_.size(); ++i) {
+        Page& page = pages_[i];
+        if (page.capacity == 0 || (i == kTablePage ? table_frame_ + idleFrames >= frame_ : page.used != 0)) continue;
+        if (page.records != BufferHandle::Invalid) device_.deleteBuffer(page.records);
         device_.deleteBuffer(page.bounds);
         page = {};
     }
@@ -252,13 +318,17 @@ void PlacementCull::releaseUnused(u64 idleFrames) {
 
 void PlacementCull::beginFrame(u64 frame) {
     frame_ = frame;
-    if (!entries_.empty()) releaseUnused(kIdleFrames);
+    releaseUnused(kIdleFrames);
 }
 
 void PlacementCull::followDevice() {
     if (stored_on_.current()) return;
     // A rebuilt device kept the handles and not what was in them.
     for (auto& [key, entry] : entries_) entry.version = 0;
+    if (Page& page = pages_[kTablePage]; page.capacity != 0) {
+        device_.deleteBuffer(page.bounds);
+        page = {};
+    }
     stored_on_.takeSource(device_.deviceSource());
 }
 
@@ -278,7 +348,7 @@ bool PlacementCull::place(Entry& entry, u32 count) {
         return false;
     };
     u32 resident = 0, largest = 0, vacant = static_cast<u32>(pages_.size());
-    for (u32 i = 0; i < pages_.size(); ++i) {
+    for (u32 i = kTablePage + 1; i < pages_.size(); ++i) {
         if (pages_[i].capacity == 0) { vacant = std::min(vacant, i); continue; }
         if (take(i)) return true;
         resident += pages_[i].capacity;
@@ -343,9 +413,30 @@ PlacementCull::Entry* PlacementCull::resident(const PlacementCullSet& set) {
     return &entry;
 }
 
+PlacementCull::Entry* PlacementCull::tabled(const PlacementCullSet& set) {
+    Page& page = pages_[kTablePage];
+    if (page.capacity < table_.capacity()) {
+        // As large as the table, which seldom grows; what the buffer before it held is filled in again.
+        const u32 capacity = table_.capacity();
+        if (page.bounds != BufferHandle::Invalid) device_.deleteBuffer(page.bounds);
+        table_bounds_.resize(capacity);
+        table_entries_.resize(capacity / ResidentRecords::GRAIN);
+        page.bounds = device_.createBuffer({GfxBufferUsage::Storage, byteSize(table_bounds_), true}, GfxContent::transient(),
+                                           table_bounds_.data());
+        page.capacity = page.bounds == BufferHandle::Invalid ? 0 : capacity;
+        if (page.capacity == 0) return nullptr;
+    }
+    table_frame_ = frame_;
+    Entry& entry = table_entries_[set.resident / ResidentRecords::GRAIN];
+    entry.first = set.resident;
+    entry.count = set.count;
+    return &entry;
+}
+
 void PlacementCull::store(Entry& entry, const PlacementCullSet& set) {
     const Page& page = pages_[entry.page];
-    device_.updateBuffer(page.records, entry.first * MESH_INSTANCE_STRIDE, set.records, set.count * MESH_INSTANCE_STRIDE);
+    if (set.records) device_.updateBuffer(page.records, entry.first * MESH_INSTANCE_STRIDE, set.records, set.count * MESH_INSTANCE_STRIDE);
+    else std::copy_n(bounds_scratch_.begin(), set.count, table_bounds_.begin() + entry.first);
     device_.updateBuffer(page.bounds, entry.first * static_cast<u32>(sizeof(PlacementBounds)), bounds_scratch_.data(),
                          set.count * static_cast<u32>(sizeof(PlacementBounds)));
     entry.version = set.version;
@@ -353,14 +444,16 @@ void PlacementCull::store(Entry& entry, const PlacementCullSet& set) {
 
 u64 PlacementCull::bytesUsed() const {
     u64 bytes = 0;
-    for (const Page& page : pages_) bytes += static_cast<u64>(page.capacity) * (MESH_INSTANCE_STRIDE + sizeof(PlacementBounds));
+    for (const Page& page : pages_) {
+        bytes += static_cast<u64>(page.capacity) * (sizeof(PlacementBounds) + (page.records == BufferHandle::Invalid ? 0 : MESH_INSTANCE_STRIDE));
+    }
     return bytes;
 }
 
 PlacementSchedule::PlacementSchedule(PlacementCull& sets) : sets_(sets), device_(sets.device_) {}
 
 PlacementSchedule::~PlacementSchedule() {
-    for (const BufferHandle buffer : {run_buffer_, view_buffer_, set_buffer_, chunk_buffer_, bucket_buffer_, segment_buffer_, args_buffer_}) {
+    for (const BufferHandle buffer : {run_buffer_, view_buffer_, cell_buffer_, set_buffer_, chunk_buffer_, bucket_buffer_, segment_buffer_, args_buffer_}) {
         if (buffer != BufferHandle::Invalid) device_.deleteBuffer(buffer);
     }
     if (answer_ != ReadbackHandle::Invalid) device_.discardReadback(answer_);
@@ -378,6 +471,7 @@ void PlacementSchedule::open(u64 asker, u32 minimum) {
     rows_.clear();
     slot_rows_.clear();
     input_.views.clear();
+    input_.cells.clear();
     input_.sets.clear();
     input_.versions.clear();
     input_.buckets.clear();
@@ -391,7 +485,7 @@ void PlacementSchedule::addView(const PlacementView& view) {
         for (u32 i = 0; i < Frustum::kPlaneCount; ++i) to[i] = glm::vec4(from.planes[i].normal, from.planes[i].distance);
     };
     // Compared and hashed as bytes, of which it has none to spare.
-    static_assert(sizeof(ViewRow) == 240 && sizeof(SetRow) == 48, "the kernels read both, packed");
+    static_assert(sizeof(ViewRow) == 320 && sizeof(SetRow) == 48, "the kernels read both, packed");
     ViewRow& row = input_.views.emplace_back();
     row = {};
     planes(view.frustum, row.planes);
@@ -400,6 +494,12 @@ void PlacementSchedule::addView(const PlacementView& view) {
         planes(*view.receivers, row.receivers);
         row.ray = glm::vec4(view.ray, view.floor);
         row.reach = {view.reachCap, 1.0f, 0.0f, 0.0f};
+    }
+    if (view.occlusion && !view.occlusion->empty()) {
+        row.project = view.occlusion->viewProjection();
+        row.grid = glm::vec4(static_cast<f32>(view.occlusion->size()), static_cast<f32>(view.occlusion->levels()),
+                             view.occlusion->logNear(), static_cast<f32>(input_.cells.size()));
+        for (const f32 cell : view.occlusion->pyramid()) input_.cells.push_back(std::min(cell, kNever));
     }
     spans_.push_back({static_cast<u32>(rows_.size()), static_cast<u32>(slot_rows_.size()), false});
 }
@@ -413,7 +513,7 @@ void PlacementSchedule::add(const PlacementCull::Entry& entry, const PlacementCu
         .distances = {finite(set.lod1Distance), finite(set.lod2Distance), finite(set.drawDistance), finite(set.minDistance)},
         .fadeShare = set.fadeShare,
         .shadowDistance = finite(set.shadowDistance),
-        .band = set.distanceRange,
+        .band = set.distanceRange | (set.depthTested ? kDepthTested : 0u),
         .view = static_cast<u32>(spans_.size()) - 1u,
         .segments = glm::uvec4(kNone),
     });
@@ -456,6 +556,10 @@ u64 PlacementSchedule::contentOf(u32 view) const {
     if (view >= spans_.size()) return h;
     ViewRow row = input_.views[view];
     if (!spans_[view].measures) row.eye = {};
+    // Where its cells are is up to the views before it.
+    const auto cells = std::span(input_.cells).subspan(static_cast<usize>(row.grid.w), row.grid.x > 0.0f ? OcclusionView::cellCount(static_cast<u32>(row.grid.y)) : 0u);
+    h = hash::combineWords(h, cells.data(), cells.size_bytes());
+    row.grid.w = 0.0f;
     h = hash::combineWords(h, &row, sizeof(row));
     const usize end = view + 1 < spans_.size() ? spans_[view + 1].firstRow : rows_.size();
     for (usize r = spans_[view].firstRow; r < end; ++r) {
@@ -512,7 +616,7 @@ bool PlacementSchedule::needsRun(std::span<DrawList> lists, TextureHandle record
     }
 
     if (ran_.current() && kept && input_.records == last_.records && input_.runs == last_.runs
-        && input_.versions == last_.versions && alike(input_.views, last_.views) && alike(input_.sets, last_.sets)
+        && input_.versions == last_.versions && alike(input_.views, last_.views) && alike(input_.cells, last_.cells) && alike(input_.sets, last_.sets)
         && alike(input_.chunks, last_.chunks) && alike(input_.buckets, last_.buckets) && alike(input_.args, last_.args)) {
         owed_ = false;
         for (DrawList& list : lists) list.setGpuArguments(args_buffer_);
@@ -528,6 +632,8 @@ bool PlacementSchedule::run(std::span<DrawList> lists) {
     for (usize i = 0; i < input_.runs.size(); ++i) std::memcpy(&run_blocks_[i * kRunStride], &input_.runs[i].firstChunk, sizeof(u32));
     if (!write(run_buffer_, run_capacity_, GfxBufferUsage::Uniform, run_blocks_.data(), byteSize(run_blocks_))
         || !write(view_buffer_, view_capacity_, GfxBufferUsage::Storage, input_.views.data(), byteSize(input_.views))
+        || !write(cell_buffer_, cell_capacity_, GfxBufferUsage::Storage, input_.cells.empty() ? nullptr : input_.cells.data(),
+                  byteSize(input_.cells))
         || !write(set_buffer_, set_capacity_, GfxBufferUsage::Storage, input_.sets.data(), byteSize(input_.sets))
         || !write(chunk_buffer_, chunk_capacity_, GfxBufferUsage::Storage, input_.chunks.data(), byteSize(input_.chunks))
         || !write(bucket_buffer_, bucket_capacity_, GfxBufferUsage::Storage, input_.buckets.data(), byteSize(input_.buckets))
@@ -550,6 +656,7 @@ bool PlacementSchedule::run(std::span<DrawList> lists) {
             GfxComputeBinding::storageRead(4, chunk_buffer_),
             GfxComputeBinding::storage(5, segment_buffer_),
             GfxComputeBinding::storageRead(9, view_buffer_),
+            GfxComputeBinding::storageRead(10, cell_buffer_),
         };
         ran = dispatch(sets_.mark_, bindings, input_.runs[i].count) && ran;
     }
@@ -560,15 +667,17 @@ bool PlacementSchedule::run(std::span<DrawList> lists) {
     };
     ran = dispatch(sets_.count_, tally, static_cast<u32>(input_.buckets.size())) && ran;
     for (u32 i = 0; i < input_.runs.size(); ++i) {
+        const bool tabled = input_.runs[i].page == PlacementCull::kTablePage;
         const GfxComputeBinding bindings[] = {
             GfxComputeBinding::uniform(0, run_buffer_, i * kRunStride, sizeof(glm::uvec4)),
-            GfxComputeBinding::storageRead(2, sets_.pages_[input_.runs[i].page].records),
+            tabled ? GfxComputeBinding::sampled(2, sets_.table_.texture())
+                   : GfxComputeBinding::storageRead(2, sets_.pages_[input_.runs[i].page].records),
             GfxComputeBinding::storageRead(3, set_buffer_),
             GfxComputeBinding::storageRead(4, chunk_buffer_),
             GfxComputeBinding::storage(5, segment_buffer_),
             GfxComputeBinding::storageTexture(8, input_.records),
         };
-        ran = dispatch(sets_.place_, bindings, input_.runs[i].count) && ran;
+        ran = dispatch(tabled ? sets_.place_tabled_ : sets_.place_, bindings, input_.runs[i].count) && ran;
     }
     device_.endComputeBatch();
     // Drawn only when every kernel ran: arguments half written would draw another frame's records.

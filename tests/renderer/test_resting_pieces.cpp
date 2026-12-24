@@ -5,10 +5,13 @@
 #include "esengine/ecs/Registry.hpp"
 #include "esengine/ecs/components/Light.hpp"
 #include "esengine/ecs/components/MeshRenderer.hpp"
+#include "esengine/ecs/components/Occluder.hpp"
 #include "esengine/ecs/components/SortingGroup.hpp"
 #include "esengine/ecs/components/Transform.hpp"
 #include "esengine/renderer/RenderOrigin.hpp"
 #include "esengine/renderer/draw/RestingPieces.hpp"
+#include "esengine/renderer/frame/OcclusionView.hpp"
+#include "esengine/renderer/frame/PlacementCull.hpp"
 #include "esengine/renderer/frame/PostProcessPipeline.hpp"
 #include "esengine/renderer/frame/RenderContext.hpp"
 #include "esengine/renderer/frame/RenderFrame.hpp"
@@ -23,6 +26,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -88,12 +92,106 @@ struct ReadingDevice : MockGfxDevice {
         ++calls;
         read(indexCount, instances, 0);
     }
+    void drawElementsInstancedIndirect(GfxDataType type, BufferHandle buffer, u32 offset) override {
+        MockGfxDevice::drawElementsInstancedIndirect(type, buffer, offset);
+        ++calls;
+        const auto args = at<glm::uvec2>(buffer, offset);
+        read(args.x, args.y, 0);
+    }
     void drawElementsInstancedMulti(GfxDataType, const u32* counts, const u32*, const u32* instances, u32 drawCount) override {
         ++calls;
         for (u32 k = 0; k < drawCount; ++k) read(counts[k], instances[k], k);
     }
 
 protected:
+    bool backendCreateCompute(u32 id, const GfxComputeSource& source, std::string* log) override {
+        kernels_[id] = source.entry;
+        return MockGfxDevice::backendCreateCompute(id, source, log);
+    }
+    /**
+     * PlacementCull's kernels over the tables it writes for them: which records they read, where they put them, and what they are told of
+     * the frustum and of what blocks the view. A sun's casters are asked no more than that, so more of them are drawn than need be. The
+     * shader's own arithmetic is checked against pixels (tools/renderScenes.mjs).
+     */
+    bool backendDispatchCompute(u32 id, const GfxComputeBinding* bindings, u32 count, u32 groups, u32 y, u32 z) override {
+        const auto bound = [&](u32 binding) -> const GfxComputeBinding& {
+            const auto* found = std::find_if(bindings, bindings + count, [&](const GfxComputeBinding& b) { return b.binding == binding; });
+            if (found == bindings + count) { misread = true; return bindings[0]; }
+            return *found;
+        };
+        const auto row = [&]<typename T>(u32 binding, u32 index, T) -> T {
+            return at<T>(bound(binding).buffer, bound(binding).offset + index * static_cast<u32>(sizeof(T)));
+        };
+        const auto put = [&]<typename T>(u32 binding, u32 index, const T& value) {
+            auto& bytes = buffers_[static_cast<u32>(bound(binding).buffer)];
+            const usize to = static_cast<usize>(index) * sizeof(T);
+            if (to + sizeof(T) > bytes.size()) { misread = true; return; }
+            std::memcpy(bytes.data() + to, &value, sizeof(T));
+        };
+        struct SetRow { glm::vec4 distances; glm::uvec4 said; glm::uvec4 segments; };
+        struct ViewRow { glm::vec4 planes[6]; glm::vec4 eye; glm::vec4 receivers[6]; glm::vec4 ray; glm::vec4 reach; glm::mat4 project; glm::vec4 grid; };
+        const std::string& entry = kernels_[id];
+        const u32 first = entry == "tally" ? 0u : row(0, 0, glm::uvec4{}).x;
+        for (u32 g = 0; g < groups; ++g) {
+            if (entry == "tally") {
+                const glm::uvec4 draw = row(6, g, glm::uvec4{});
+                u32 drawn = 0;
+                for (u32 k = 0; k < draw.y; ++k) {
+                    glm::uvec4 segment = row(5, draw.x + k, glm::uvec4{});
+                    segment.z = draw.z + drawn;
+                    drawn += static_cast<u32>(std::popcount(segment.x) + std::popcount(segment.y));
+                    put(5, draw.x + k, segment);
+                }
+                put(7, g * 5 + 1, drawn);
+                continue;
+            }
+            const glm::uvec4 chunk = row(4, first + g, glm::uvec4{});
+            const SetRow set = row(3, chunk.w, SetRow{});
+            const u32 segmentAt = set.segments.x + (chunk.y >> 6);
+            if (entry == "mark") {
+                glm::uvec4 picked(0u);
+                const ViewRow view = row(9, set.said.w, ViewRow{});
+                OcclusionView blocked;
+                if (view.grid.x > 0.0f && (set.said.z & 4u) != 0) {
+                    const u32 cells = static_cast<u32>(view.grid.x * view.grid.x);
+                    std::vector<f32> nearest(cells);
+                    for (u32 i = 0; i < cells; ++i) nearest[i] = row(10, static_cast<u32>(view.grid.w) + i, 0.0f);
+                    blocked.setSize(static_cast<u32>(view.grid.x));
+                    blocked.begin(view.project, view.grid.z > 0.0f ? glm::vec4(view.grid.z, 1e6f, 1.0f, 0.0f) : glm::vec4(0.0f));
+                    blocked.takeCells(nearest.data(), cells);
+                    blocked.finish();
+                }
+                for (u32 i = 0; i < chunk.z; ++i) {
+                    const PlacementBounds box = row(1, chunk.x + i, PlacementBounds{});
+                    const bool seen = std::none_of(std::begin(view.planes), std::end(view.planes), [&](const glm::vec4& plane) {
+                        return glm::dot(glm::vec3(plane), glm::vec3(box.centreRadius)) + plane.w
+                             < -glm::dot(glm::vec3(box.half), glm::abs(glm::vec3(plane)));
+                    });
+                    if (seen && !blocked.hidden(glm::vec3(box.centreRadius), glm::vec3(box.half))) picked[static_cast<glm::length_t>(i >> 5)] |= 1u << (i & 31u);
+                }
+                put(5, segmentAt, picked);
+                continue;
+            }
+            const glm::uvec4 segment = row(5, segmentAt, glm::uvec4{});
+            u32 to = segment.z;
+            for (u32 i = 0; i < chunk.z; ++i) {
+                if ((segment[static_cast<glm::length_t>(i >> 5)] >> (i & 31u) & 1u) == 0) continue;
+                std::array<u8, MESH_INSTANCE_STRIDE> record{};
+                const GfxComputeBinding& from = bound(2);
+                if (from.kind == GfxComputeBinding::Kind::Texture) {
+                    const std::vector<u8>& texels = textures_[static_cast<u32>(from.texture)].bytes;
+                    if ((static_cast<usize>(chunk.x) + i + 1) * MESH_INSTANCE_STRIDE > texels.size()) { misread = true; continue; }
+                    std::memcpy(record.data(), texels.data() + static_cast<usize>(chunk.x + i) * MESH_INSTANCE_STRIDE, MESH_INSTANCE_STRIDE);
+                } else {
+                    record = row(2, chunk.x + i, record);
+                }
+                std::vector<u8>& target = textures_[static_cast<u32>(bound(8).texture)].bytes;
+                if ((static_cast<usize>(to) + 1) * MESH_INSTANCE_STRIDE > target.size()) { misread = true; continue; }
+                std::memcpy(target.data() + static_cast<usize>(to++) * MESH_INSTANCE_STRIDE, record.data(), MESH_INSTANCE_STRIDE);
+            }
+        }
+        return MockGfxDevice::backendDispatchCompute(id, bindings, count, groups, y, z);
+    }
     bool backendCreateTexture(u32 id, const TextureDesc& desc, const void* pixels) override {
         if (desc.format == GfxPixelFormat::RGBA32F) {
             Texels& texels = textures_[id];
@@ -142,6 +240,15 @@ private:
     struct Texels { u32 width; std::vector<u8> bytes; };
     struct Range { u32 buffer = 0; u32 offset = 0; };
 
+    template <typename T>
+    T at(BufferHandle buffer, u32 offset) {
+        T out{};
+        const auto found = buffers_.find(static_cast<u32>(buffer));
+        if (found == buffers_.end() || found->second.size() < offset + sizeof(T)) { misread = true; return out; }
+        std::memcpy(&out, found->second.data() + offset, sizeof(T));
+        return out;
+    }
+
     void read(u32 indexCount, u32 instances, u32 drawId) {
         const Range at = ranges_[INSTANCE_CONSTANTS_BINDING];
         const auto constants = buffers_.find(at.buffer);
@@ -174,6 +281,7 @@ private:
     std::unordered_map<u32, Texels> textures_;
     std::unordered_map<u32, std::vector<u8>> buffers_;
     std::map<u32, Range> ranges_;
+    std::unordered_map<u32, std::string> kernels_;
     u32 records_ = 0;
 };
 
@@ -222,8 +330,9 @@ struct Base {
     std::vector<Entity> pieces;
     glm::mat4 view = cameraAt(glm::vec3(0.0f, 14.0f, 10.0f));
 
-    explicit Base(bool multiDraw = false) {
+    explicit Base(bool multiDraw = false, bool kernels = false) {
         device.multiDrawSupported = multiDraw;
+        device.computeSupported = kernels;
         context = std::make_unique<RenderContext>(device);
         context->init();
         resources = std::make_unique<resource::ResourceManager>();
@@ -232,6 +341,7 @@ struct Base {
         frame->addPlugin(std::make_unique<MeshPlugin>());
         frame->init(64, 64);
         FrameProfiler::get().setEnabled(true);
+        if (kernels) frame->setQualityValue("gpuPlacementInstances", 1.0f);
         wall = makeBox(*resources);
         floor = makeBox(*resources, 30);
         baked = makeBox(*resources, 24, true);
@@ -285,6 +395,18 @@ struct Base {
         light.type = static_cast<i32>(ecs::LightType::Directional);
         light.meshShadows = true;
         registry.emplace<ecs::Light>(e, light);
+    }
+
+    /** A wall across the view, which hides what stands behind it. */
+    Entity block(const glm::vec3& at) {
+        const Entity e = registry.create();
+        ecs::Transform t;
+        t.position = t.worldPosition = at;
+        registry.emplace<ecs::Transform>(e, t);
+        ecs::Occluder solid;
+        solid.halfExtents = {6.0f, 4.0f, 0.2f};
+        registry.emplace<ecs::Occluder>(e, solid);
+        return e;
     }
 
     void move(Entity e, const glm::vec3& at) {
@@ -611,6 +733,55 @@ void testLight() {
     sameAsWalked("a lightmap taken off", lightmapped, [](Base& b) { b.registry.remove<ecs::MeshLightmap>(b.pieces[129]); }, false, 187);
 }
 
+/** A base at rest whose pieces a kernel chooses, against one drawn piece by piece. */
+void testChosenByKernel() {
+    const auto sees = [](const char* what, const Change& make, const Change& change, u32 framesAfter = 0) {
+        Base rested(false, true), walked;
+        make(rested);
+        make(walked);
+        walked.draw();
+        rested.settle();
+        change(rested);
+        change(walked);
+        for (u32 i = 0; i < framesAfter; ++i) rested.draw();
+        const auto now = rested.draw();
+        const bool shadows = rested.registry.countOf<ecs::Light>() > 0;
+        const f64 chosen = counter(shadows ? "render.shadow.gpuSeen" : "render.placements.gpuSeen"), atRest = counter("render.resting.pieces");
+        const u32 dispatched = static_cast<u32>(rested.device.dispatchComputeCalls);
+        // Nothing has changed, so nothing is chosen again, and what was chosen is still what is drawn.
+        const auto again = rested.draw();
+        const bool stands = static_cast<u32>(rested.device.dispatchComputeCalls) == dispatched;
+        const auto then = walked.draw();
+        const bool same = shadows ? shows(now, then, rested.view, false) : now == then && again == now;
+        if (!same || !stands || chosen <= 0.0 || rested.device.misread) {
+            std::printf("      %zu drawn against %zu, %g chosen among of %g at rest, stands %d, misread %d\n", now.size(), then.size(), chosen,
+                        atRest, stands, rested.device.misread);
+        }
+        CHECK(same && stands && chosen > 0.0 && !rested.device.misread, (std::string("a kernel chooses ") + what).c_str());
+    };
+    const Change nothing = [](Base&) {};
+    const Change base = [](Base& b) { b.build(24); };
+    sees("the pieces in view and no others", base, nothing);
+    sees("for a view that turned", base, [](Base& b) { b.view = cameraAt(glm::vec3(12.0f, 9.0f, -14.0f)); });
+    sees("the pieces a wall does not hide", base, [](Base& b) { b.block({0.0f, 4.0f, -6.0f}); });
+    sees("the pieces a wall that moved does not hide", [](Base& b) { b.build(24); b.block({0.0f, 4.0f, -6.0f}); },
+         [](Base& b) { b.registry.each<ecs::Occluder>([&](Entity e, ecs::Occluder&) { b.move(e, {3.0f, 4.0f, -9.0f}); }); });
+    sees("among what a moved piece left", base, [](Base& b) { b.move(b.pieces[700], {0.0f, 2.5f, -8.0f}); });
+    sees("a moved piece again once it rests", base, [](Base& b) { b.move(b.pieces[700], {0.0f, 2.5f, -8.0f}); }, 40);
+    sees("among what is left of others taken away", base, [](Base& b) {
+        for (usize i = 0; i < 300; ++i) b.registry.destroy(b.pieces[i * 3]);
+    }, 3);
+    // More than the table and the bounds beside it had room for, laid over frames a kernel chose from the smaller ones in.
+    sees("from a table that grew", [](Base& b) { b.build(8); }, [](Base& b) {
+        b.build(24);
+        for (int i = 0; i < 1000; ++i) b.spawn(b.wall, {0.7f * static_cast<f32>(i % 40) - 14.0f, 3.0f, -1.0f * static_cast<f32>(i / 40)});
+        for (int i = 0; i < 3000; ++i) b.spawn(b.floor, {0.5f * static_cast<f32>(i % 60) - 15.0f, 6.0f, -0.7f * static_cast<f32>(i / 60)});
+    }, 60);
+    // The frame after the turn counts what there is to choose among, the next leaves the choice, and past it the maps stand undrawn.
+    sees("a sun's casters", [](Base& b) { b.sun(); b.build(24); },
+         [](Base& b) { b.view = cameraAt(glm::vec3(12.0f, 9.0f, -14.0f)); }, 1);
+}
+
 void testCost() {
     Base base(true);
     base.sun();
@@ -693,6 +864,7 @@ int main() {
     testSameAsWalked();
     testMaterials();
     testLight();
+    testChosenByKernel();
     testCost();
     testLostDevice();
     testTwoWorlds();

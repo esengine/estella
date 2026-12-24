@@ -109,6 +109,8 @@ export const SCENES = [
     webgpu: gpu ? {
       ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: 'high', profiles: { high: { gpuPlacementInstances: 1 } } }),
       ESTELLA_VERIFY_COUNTERS_MIN: JSON.stringify({ 'render.shadow.gpuSets': 1, 'render.shadow.gpuDrawn': 1 }),
+      // What the kernels drew is read back some frames later.
+      ESTELLA_VERIFY_STEPS: '20', ESTELLA_VERIFY_STEP_WAIT_MS: '30',
     } : true,
     env: {
       ESTELLA_VERIFY_SCENE: '/scenes/mesh-shadow-perspective.esscene',
@@ -874,6 +876,37 @@ export const SCENES = [
   // The wall moved (by a hundredth of a unit): something that moves hides nothing through a drawn frame, since what was behind
   // where it stood is seen once it goes. All twelve drawn.
   { id: "depth-occlusion-mover", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/depth-occlusion.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "8", ESTELLA_VERIFY_STEP_WAIT_MS: "30", ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "high", profiles: { high: { depthOcclusion: true } } }), ESTELLA_VERIFY_SET_FIELD: "{\"entity\": 1, \"component\": \"Transform\", \"key\": \"position.x\", \"value\": 0.01, \"steps\": 2}", ESTELLA_VERIFY_COUNTERS: "{\"render.meshes\": 12, \"render.cull.occluded\": 0}", ESTELLA_VERIFY_EXPECT: "[{\"x\": 0.5, \"y\": 0.5, \"rgb\": [255, 255, 255], \"tol\": 20}, {\"x\": 0.918, \"y\": 0.5, \"rgb\": [0, 255, 0], \"tol\": 30}, {\"x\": 0.082, \"y\": 0.5, \"rgb\": [0, 255, 0], \"tol\": 30}, {\"x\": 0.98, \"y\": 0.02, \"rgb\": [0, 0, 0], \"tol\": 10}]" } },
+  // The nine again, chosen by the compute pass: meshes at rest, and beside them instances of one set. It is asked for all of them and draws those
+  // beside the wall. WebGL2 has no compute and draws them as before.
+  ...[
+    { id: 'depth-occlusion-resting-gpu', counters: { 'render.resting.pieces': 12, 'render.placements.gpuSeen': 12, 'render.placements.gpuDrawn': 3 } },
+    { id: 'depth-occlusion-placements-gpu', counters: { 'render.resting.pieces': 11, 'render.placements.gpuSeen': 14, 'render.placements.gpuDrawn': 3 },
+      env: {
+        ESTELLA_VERIFY_PLACEMENTS: JSON.stringify([{ entity: 11, transforms: [[-290, 0], [0, 0], [0, 150]].flatMap(
+          ([x, y]) => [0.5, 0, 0, x, 0, 0.5, 0, y, 0, 0, 0.5, -600, 1, 1, 1, 1]) }]),
+        ESTELLA_VERIFY_SET_FIELD: JSON.stringify([
+          { entity: 11, component: 'Transform', key: 'position', value: { x: 0, y: 0, z: 0 } },
+          // Long enough after for it not to count as something that moves, through which nothing is hidden.
+          { entity: 11, component: 'Transform', key: 'scale', value: { x: 1, y: 1, z: 1 }, steps: 200 },
+        ]),
+      } },
+  ].map(test => ({
+    id: test.id, tier: 'pr',
+    webgpu: {
+      ESTELLA_VERIFY_STEPS: '90',
+      ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: 'high', profiles: { high: { depthOcclusion: true, gpuPlacementInstances: 1 } } }),
+      ESTELLA_VERIFY_COUNTERS: JSON.stringify(test.counters),
+    },
+    env: {
+      ESTELLA_VERIFY_SCENE: '/scenes/depth-occlusion.esscene',
+      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '8', ESTELLA_VERIFY_STEP_WAIT_MS: '30',
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+        { x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 20 }, { x: 0.918, y: 0.5, rgb: [0, 255, 0], tol: 30 },
+        { x: 0.082, y: 0.5, rgb: [0, 255, 0], tol: 30 }, { x: 0.98, y: 0.02, rgb: [0, 0, 0], tol: 10 },
+      ]),
+      ...test.env,
+    },
+  })),
   { id: "depth-occlusion-off", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/depth-occlusion.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "8", ESTELLA_VERIFY_STEP_WAIT_MS: "30", ESTELLA_VERIFY_QUALITY: JSON.stringify({ mode: "high", profiles: { high: { depthOcclusion: false } } }), ESTELLA_VERIFY_COUNTERS: "{\"render.meshes\": 12, \"render.cull.occluded\": 0, \"render.cull.depthTexels\": 0}", ESTELLA_VERIFY_EXPECT: "[{\"x\": 0.5, \"y\": 0.5, \"rgb\": [255, 255, 255], \"tol\": 20}, {\"x\": 0.918, \"y\": 0.5, \"rgb\": [0, 255, 0], \"tol\": 30}, {\"x\": 0.082, \"y\": 0.5, \"rgb\": [0, 255, 0], \"tol\": 30}, {\"x\": 0.98, \"y\": 0.02, \"rgb\": [0, 0, 0], \"tol\": 10}]" } },
   { id: "mesh-builtin", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/mesh-builtin.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.3667,\"y\":0.5,\"rgb\":[236,236,236],\"tol\":20},{\"x\":0.1333,\"y\":0.5,\"rgb\":[98,98,98],\"tol\":20},{\"x\":0.75,\"y\":0.5,\"rgb\":[236,236,236],\"tol\":20},{\"x\":0.6667,\"y\":0.5,\"rgb\":[155,155,155],\"tol\":20},{\"x\":0.5,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":20}]" } },
   // A baked panorama lighting a surface BY DIRECTION: two coplanar triangles, one

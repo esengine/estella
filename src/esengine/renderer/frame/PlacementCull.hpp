@@ -2,14 +2,16 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PlacementCull.hpp
- * @brief   Placed instances (MeshInstances) chosen by compute: which of them a view sees and at what level, written as mesh records and
- *          indirect draws without the CPU looking at one.
- * @details The records of a set live on the GPU (PlacementCull) and are sent again only when they change. A PlacementSchedule is what one
+ * @brief   Instances chosen by compute: which of them a view sees and at what level, written as mesh records and indirect draws without
+ *          the CPU looking at one.
+ * @details A set is what a MeshInstances places, or a block of meshes at rest (RestingPieces). The records of the first live here
+ *          (PlacementCull) and are sent again only when they change; those of the second are read from the resident table, where they lie
+ *          already. A PlacementSchedule is what one
  *          pass, or a few that share a record pool, asks of them: a camera, or every cascade of a sun at once. Its views schedule the
  *          sets they may see; the draw lists merge their draws as they merge any others; three dispatches a page of records then mark
  *          the instances that pass, count them, and copy their records, in the sets' own order, to where the vertex stage reads them.
- *          WebGL2 has no compute and chooses on the CPU (MeshPlugin's selectKeptPlacements); the two make the same tests and must be
- *          changed together.
+ *          WebGL2 has no compute and chooses on the CPU (MeshPlugin's selectKeptPlacements and restingRanges); the two make the same
+ *          tests and must be changed together.
  */
 #pragma once
 
@@ -29,6 +31,8 @@ namespace esengine {
 
 class DrawList;
 class GfxDevice;
+class OcclusionView;
+class ResidentRecords;
 
 /** @brief Where one instance is, as the kernel reads it. */
 struct PlacementBounds {
@@ -46,8 +50,10 @@ struct PlacementCullSet {
     u64 key = 0;
     u64 version = 0;
     u32 count = 0;
-    /// `count` mesh records, MESH_INSTANCE_STRIDE bytes each.
+    /// `count` mesh records, MESH_INSTANCE_STRIDE bytes each; null where they lie in the resident table.
     const u8* records = nullptr;
+    /// With no `records`: the span of the table they are, by where it starts. Its serial is the version.
+    u32 resident = 0;
     /// ecs::MeshInstances' own fields. A level with no mesh has an infinite distance.
     f32 lod1Distance = 0.0f;
     f32 lod2Distance = 0.0f;
@@ -57,6 +63,8 @@ struct PlacementCullSet {
     /// How far from the eye an instance still casts; 0 for a view that is not a shadow's, and for a set that casts wherever it is drawn.
     f32 shadowDistance = 0.0f;
     u8 distanceRange = 0;
+    /// Whether it is drawn with a depth test, so that what stands nearer hides it.
+    bool depthTested = false;
     /// The draw list's slot of each level's draw (DrawList::addGpuInstances); kNoSlot for a level this view cannot see.
     std::array<u32, 3> slots{kNoSlot, kNoSlot, kNoSlot};
 };
@@ -66,6 +74,8 @@ struct PlacementView {
     Frustum frustum;
     /// None (an orthographic camera): no distance is measured.
     std::optional<glm::vec3> eye;
+    /// What the view is blocked by already, read while the view is added; null or empty where nothing is asked of that.
+    const OcclusionView* occlusion = nullptr;
     /// A sun's map only, as RenderCollectContext::shadowReceivers and what stands beside it there.
     const Frustum* receivers = nullptr;
     glm::vec3 ray{0.0f, -1.0f, 0.0f};
@@ -82,7 +92,7 @@ struct PlacementCullDrawn {
 /** @brief The sets' records on the GPU, and the kernels that choose among them. */
 class PlacementCull {
 public:
-    explicit PlacementCull(GfxDevice& device);
+    PlacementCull(GfxDevice& device, const ResidentRecords& table);
     ~PlacementCull();
     PlacementCull(const PlacementCull&) = delete;
     PlacementCull& operator=(const PlacementCull&) = delete;
@@ -98,6 +108,8 @@ public:
 private:
     friend class PlacementSchedule;
 
+    /// The page whose records are the resident table's, each at the place it has there: only the bounds are a buffer of its own.
+    static constexpr u32 kTablePage = 0;
     struct Page {
         BufferHandle records = BufferHandle::Invalid;
         BufferHandle bounds = BufferHandle::Invalid;
@@ -115,6 +127,8 @@ private:
     };
 
     Entry* resident(const PlacementCullSet& set);
+    /// The entry of a span of the resident table, with room for its bounds.
+    Entry* tabled(const PlacementCullSet& set);
     bool place(Entry& entry, u32 count);
     void vacate(Entry& entry);
     void store(Entry& entry, const PlacementCullSet& set);
@@ -124,13 +138,19 @@ private:
     bool compile();
 
     GfxDevice& device_;
+    const ResidentRecords& table_;
     bool failed_ = false;
     ComputeHandle mark_ = ComputeHandle::Invalid;
     ComputeHandle count_ = ComputeHandle::Invalid;
     ComputeHandle place_ = ComputeHandle::Invalid;
+    ComputeHandle place_tabled_ = ComputeHandle::Invalid;
 
     std::vector<Page> pages_;
     std::unordered_map<u64, Entry> entries_;
+    /// By the grain of the table a span starts at, and the bounds of every record in it: what a larger or a lost buffer is filled from.
+    std::vector<Entry> table_entries_;
+    std::vector<PlacementBounds> table_bounds_;
+    u64 table_frame_ = 0;
     /// The device the pages' contents were written on.
     Stamp stored_on_;
     std::vector<PlacementBounds> bounds_scratch_;
@@ -182,7 +202,7 @@ public:
      */
     template <typename Bounds>
     bool schedule(const PlacementCullSet& set, Bounds&& bounds) {
-        PlacementCull::Entry* entry = sets_.resident(set);
+        PlacementCull::Entry* entry = set.records ? sets_.resident(set) : sets_.tabled(set);
         if (!entry) return false;
         if (entry->version != set.version) {
             sets_.bounds_scratch_.resize(set.count);
@@ -231,6 +251,7 @@ private:
         glm::vec4 distances{0.0f};
         f32 fadeShare = 0.0f;
         f32 shadowDistance = 0.0f;
+        /// The distance range, and past it whether what stands nearer hides the set.
         u32 band = 0;
         u32 view = 0;
         /// Each level's first segment, and nothing in the last.
@@ -244,6 +265,9 @@ private:
         glm::vec4 ray;
         /// How far they are followed at most, and whether anything is asked of them at all.
         glm::vec4 reach;
+        glm::mat4 project;
+        /// What the view is blocked by: texels a side (0: nothing), levels, where a logarithmic depth begins, and the first of its cells.
+        glm::vec4 grid;
     };
     /// The chunks of one page together: a dispatch binds one page's records.
     struct PageRun {
@@ -257,6 +281,7 @@ private:
         TextureHandle records = TextureHandle::Invalid;
         std::vector<PageRun> runs;
         std::vector<ViewRow> views;
+        std::vector<f32> cells;
         std::vector<SetRow> sets;
         std::vector<u64> versions;
         std::vector<glm::uvec4> chunks;
@@ -313,12 +338,13 @@ private:
 
     BufferHandle run_buffer_ = BufferHandle::Invalid;
     BufferHandle view_buffer_ = BufferHandle::Invalid;
+    BufferHandle cell_buffer_ = BufferHandle::Invalid;
     BufferHandle set_buffer_ = BufferHandle::Invalid;
     BufferHandle chunk_buffer_ = BufferHandle::Invalid;
     BufferHandle bucket_buffer_ = BufferHandle::Invalid;
     BufferHandle segment_buffer_ = BufferHandle::Invalid;
     BufferHandle args_buffer_ = BufferHandle::Invalid;
-    u32 run_capacity_ = 0, view_capacity_ = 0, set_capacity_ = 0, chunk_capacity_ = 0, bucket_capacity_ = 0, segment_capacity_ = 0,
+    u32 run_capacity_ = 0, view_capacity_ = 0, cell_capacity_ = 0, set_capacity_ = 0, chunk_capacity_ = 0, bucket_capacity_ = 0, segment_capacity_ = 0,
         args_capacity_ = 0;
 
     ReadbackHandle answer_ = ReadbackHandle::Invalid;

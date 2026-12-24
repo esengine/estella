@@ -70,6 +70,8 @@ public:
     void shutdown();
     /** Spans let go before now may be handed out again. */
     void beginFrame();
+    /** How many records the table is large enough for: every span of it lies below. It never shrinks. */
+    u32 capacity() const { return static_cast<u32>(mirror_.size() / MESH_INSTANCE_STRIDE); }
     /** Counts beginFrame. */
     u32 frame() const { return frame_; }
 

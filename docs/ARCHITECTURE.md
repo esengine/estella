@@ -196,6 +196,12 @@ Key facts:
   something changed. `RestingPieces` keeps those meshes in a k-d tree of blocks of up to 128, and a collect culls and
   draws blocks (`MeshPluginResting.cpp`) through the code every other mesh takes. Change stamps and store revisions say
   what woke; `Registry.setChangeAudit` checks every record against what its components derive.
+- **Which of many instances a view draws, compute decides where there is any.** `PlacementCull` holds the records of
+  placed instances (`MeshInstances`) and reads those of meshes at rest from `ResidentRecords`; a `PlacementSchedule` is
+  what a camera, or all the cascades of a sun, asks of them. Its kernels test frustum, distance and level, whether a
+  shadow falls into view, and whether last frame's depth (`OcclusionView`'s pyramid, the one the CPU culls by) hides an
+  instance, then write the records and the indirect draws. Below `gpuPlacementInstances`, and on WebGL2, `MeshPlugin`
+  makes the same tests itself. The two change together.
 - **Pointing at something is a ray.** `uiHitTest_update` takes the world ray a
   screen point names, not a point on z = 0: UI nodes and sprites resolve it
   against their own plane, `MeshRenderer` against its oriented bounds, and world

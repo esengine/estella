@@ -3221,9 +3221,13 @@ void WebGPUDevice::flushDeferredClear() {
         const FramebufferDesc* fb = framebufferDesc(clear.target);
         if (!fb || !textures_.contains(static_cast<u32>(fb->color0))) return;   // deleted since
     }
+    // A pass of its own, which would take the time the pass it goes before was armed for.
+    const u32 armed = armed_pass_tag_;
+    armed_pass_tag_ = 0;
     beginRenderPassImpl(clear, /*firstColorOnly=*/false);
     pass_drawn_ = true;
     endRenderPass();
+    armed_pass_tag_ = armed;
 }
 
 /** Give the swapchain texture back: the frame is over (see GfxDevice::endFrame).
@@ -3822,11 +3826,7 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
         ES_LOG_ERROR("WebGPUDevice::dispatchCompute: must be called outside a render pass");
         return false;
     }
-    // A clear still owed is a render pass of its own, which would take the time this pass was armed for.
-    const u32 armed = armed_pass_tag_;
-    armed_pass_tag_ = 0;
     flushDeferredClear();
-    armed_pass_tag_ = armed;
     auto program = computes_.find(id);
     if (program == computes_.end() || !program->second.module) return false;
     if (groupsX > kMaxWorkgroupsPerDimension || groupsY > kMaxWorkgroupsPerDimension ||

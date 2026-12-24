@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <vector>
 
 namespace esengine {
@@ -339,6 +340,15 @@ public:
 
     /** @brief How many declared boxes this view took. */
     u32 boxes() const { return boxes_; }
+
+    /** @brief What hidden() reads, for a kernel that asks the same (PlacementCull.cpp): the levels one after another, finest first. */
+    std::span<const f32> pyramid() const { return {base_.data(), cellCount(levels_)}; }
+    u32 levels() const { return levels_; }
+    /** @brief How many cells a pyramid of @p levels has, the last being one. */
+    static constexpr u32 cellCount(u32 levels) { return (1u << (2 * levels)) / 3; }
+    const glm::mat4& viewProjection() const { return view_projection_; }
+    /** @brief Where a logarithmic depth begins, or 0 where depth is the projection's own. */
+    f32 logNear() const { return log_near_; }
 
 private:
     static bool usesLogDepth(const glm::vec4& clipPlanes) {

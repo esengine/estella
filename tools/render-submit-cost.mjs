@@ -16,6 +16,8 @@
  *   node tools/render-submit-cost.mjs --scene base --count 20000 --orbit --backend webgpu   # a built base, seen from a room in its middle
  *   node tools/render-submit-cost.mjs --scene lamps --count 400 --orbit --gpu --backend webgpu   # a street at night, --count lamps
  *   node tools/render-submit-cost.mjs --scene lamps2d --count 400 --gpu   # a lit map from above, --count lamps
+ *   node tools/render-submit-cost.mjs --scene base --above --orbit --backend webgpu   # the base without its ceilings, looked down on
+ *   node tools/render-submit-cost.mjs --scene base --quality '{"gpuPlacementInstances":0}' ...   # the same with quality settings of its own
  *   node tools/render-submit-cost.mjs --only unique --count 8192        # one spread, more entities
  *   node tools/render-submit-cost.mjs --backend webgpu ...              # through WebGPU instead of WebGL2
  *   node tools/render-submit-cost.mjs --profile --top 40                # also sample the CPU, by function
@@ -48,7 +50,7 @@ import { ROOT } from './lib/repo.mjs';
 import { cpuSlowdown, slowCpu, slowdownLabel } from './lib/phoneCpu.mjs';
 import { gpuPassTotals } from './lib/gpuPassTotals.mjs';
 
-const ARGS = toolArgs({ pending: false, orbit: false, shadows: false, backend: ['webgl2', 'webgpu'], scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
+const ARGS = toolArgs({ pending: false, quality: '', orbit: false, above: false, shadows: false, backend: ['webgl2', 'webgpu'], scene: 'synthetic', count: '4096', frames: '30', samples: '5', slow: null, w: '1920', h: '1080', top: '30', incl: '', callers: '', systems: '6', avg: '0', only: '', shot: '', out: null, wait: '180000', dir: null, profile: false, glcalls: false, wall: false, audit: false, 'no-export': false, gpu: false, 'gpu-detail': false, logs: false });
 const SCENE = ARGS.scene;
 const WEBGPU = ARGS.backend === 'webgpu';
 const ORBIT = ARGS.orbit;
@@ -91,8 +93,9 @@ const MESHES = ['cube', 'sphere', 'capsule', 'cylinder', 'cone', 'plane'];
 const SPREADS = SCENE === 'synthetic' ? ['shared', 'mats64', 'unique'] : SCENE === 'sprites2d' ? ['plain', 'lit', 'gi'] : ['scene'];
 /** A scene seen from above has nothing to turn round to: --orbit slides its camera instead, two units a frame. */
 const FLAT = SCENE === 'sprites2d' || SCENE === 'lamps2d';
-/** Where the camera that --orbit moves stands. */
-const EYE = SCENE === 'sprites2d' ? [4096, 4096, 10] : SCENE === 'lamps2d' ? [2048, 2048, 10] : SCENE === 'base' ? [3, 1.7, 3] : SCENE === 'lamps' ? [0, 5, 0] : [0, 14, 0];
+/** Where the camera that --orbit moves stands, and how far it looks down, in radians. */
+const EYE = SCENE === 'sprites2d' ? [4096, 4096, 10] : SCENE === 'lamps2d' ? [2048, 2048, 10] : SCENE === 'base' ? [3, ARGS.above ? 60 : 1.7, 3] : SCENE === 'lamps' ? [0, 5, 0] : [0, 14, 0];
+const TILT = SCENE === 'base' && ARGS.above ? 0.7 : 0;
 
 /** What the exporter cooks an asset by: a uuid and its type, beside it. */
 const meta = (file, type) => writeFile(`${file}.meta`, JSON.stringify({ uuid: randomUUID(), version: '2.0', type, importer: {} }));
@@ -291,7 +294,7 @@ async function writeBase(dir) {
   await mkdir(path.join(dir, 'assets/scenes'), { recursive: true });
   await mkdir(path.join(dir, 'assets/materials'), { recursive: true });
   await writeFile(path.join(dir, 'project.esproject'), JSON.stringify({ name: 'RenderSubmitCostBase', version: '1.0', defaultScene: 'assets/scenes/main.esscene',
-    features: { rendering: { backend: 'webgpu', quality: { mode: 'high' } } } }));
+    features: { rendering: { backend: 'webgpu', quality: { mode: 'high', profiles: { high: ARGS.quality ? JSON.parse(ARGS.quality) : {} } } } } }));
   const FLOOR = 0, CEILING = 1, WALL = 2, PROP = 3;
   for (let m = 0; m < 8; m++) {
     await writeFile(path.join(dir, `assets/materials/m${m}.esmaterial`), JSON.stringify({
@@ -319,13 +322,13 @@ async function writeBase(dir) {
       { type: 'MeshRenderer', data: { mesh: `builtin:${mesh}`, material: `assets/materials/m${material}.esmaterial`, lit: true, opaque: true, cullBackfaces: true,
         castShadows: true, color: { r: tint, g: tint, b: tint, a: 1 } } }]));
   };
-  const ROOM = 6, HEIGHT = 3, side = Math.ceil(Math.sqrt(COUNT / 16)), first = -Math.floor(side / 2);
+  const ROOM = 6, HEIGHT = 3, side = Math.ceil(Math.sqrt(COUNT / (ARGS.above ? 12 : 16))), first = -Math.floor(side / 2);
   for (let i = 0; i < side * side; i++) {
     const gx = first + (i % side), gz = first + Math.floor(i / side), x = gx * ROOM, z = gz * ROOM;
     const dice = (k) => (Math.abs(gx * 73856093 ^ gz * 19349663 ^ k * 83492791) % 997) / 997;
     for (const [dx, dz] of [[1.5, 1.5], [4.5, 1.5], [1.5, 4.5], [4.5, 4.5]]) {
       piece('cube', FLOOR, [x + dx, -0.05, z + dz], [3, 0.1, 3], 0.7 + 0.3 * dice(dx + 7 * dz));
-      piece('cube', CEILING, [x + dx, HEIGHT + 0.05, z + dz], [3, 0.1, 3]);
+      if (!ARGS.above) piece('cube', CEILING, [x + dx, HEIGHT + 0.05, z + dz], [3, 0.1, 3]);
     }
     // Two walls a room, the others being its neighbours'; one of the four panels is the doorway.
     const door = Math.floor(dice(1) * 4);
@@ -408,14 +411,14 @@ async function measure(browser, dir) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   await slowCpu(page, SLOW);
-  await page.addInitScript(({ eye, flat }) => {
+  await page.addInitScript(({ eye, tilt, flat }) => {
     window.__orbit = (c, frame) => {
       const half = (frame * Math.PI) / 720;
       const seen = flat ? c.setPose('Camera', [eye[0] + 2 * (frame % 240), eye[1], eye[2]], [0, 0, 0, 1])
-        : c.setPose('Camera', eye, [0, Math.sin(half), 0, Math.cos(half)]);
+        : c.setPose('Camera', eye, [-Math.cos(half) * Math.sin(tilt / 2), Math.sin(half) * Math.cos(tilt / 2), Math.sin(half) * Math.sin(tilt / 2), Math.cos(half) * Math.cos(tilt / 2)]);
       if (!seen) throw new Error('--orbit needs an entity named Camera');
     };
-  }, { eye: EYE, flat: FLAT });
+  }, { eye: EYE, tilt: TILT, flat: FLAT });
   if (WEBGPU) {
     // The device the engine draws with, kept so a sample can wait for the work it submitted.
     await page.addInitScript(() => {

@@ -1250,10 +1250,6 @@ rg::ResourceId RenderFrame::declareShadowPlacements() {
     return declareCompute("shadow-cull", [this] {
         ES_PROFILE_SCOPE("render.shadow.gpuDispatch");
         const auto lists = std::span(shadow_view_lists_).first(shadow_views_.size());
-        if (!shadow_held_uploaded_) {
-            shadow_pool_.upload();
-            shadow_held_uploaded_ = true;
-        }
         // The lists are new, so the choice is made whatever stood before them.
         if (!shadow_placements_->needsRun(lists, shadow_pool_.instanceTexture(), /*kept=*/false) || !shadow_placements_->run(lists)) {
             // The device refused, and these maps are drawn without what it was to choose: nothing of them may stand.
@@ -1426,6 +1422,24 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
     return trusted;
 }
 
+void RenderFrame::uploadShadowRecords() {
+    if (shadow_reused_) return;
+    const auto drawnFrom = [&](const std::vector<DrawList>& lists) {
+        for (usize vi = 0; vi < std::min(lists.size(), shadow_views_.size()); ++vi) {
+            if (shadow_view_redraw_[vi] && lists[vi].commandCount() > 0) return true;
+        }
+        return false;
+    };
+    if (!shadow_held_uploaded_ && drawnFrom(shadow_view_lists_)) {
+        shadow_pool_.upload();
+        shadow_held_uploaded_ = true;
+    }
+    if (!shadow_pool_uploaded_ && drawnFrom(shadow_mover_lists_)) {
+        shadow_mover_pool_.upload();
+        shadow_pool_uploaded_ = true;
+    }
+}
+
 void RenderFrame::drawShadowView(usize vi) {
     const ShadowView& view = shadow_views_[vi];
     DrawList& held = shadow_view_lists_[vi];
@@ -1433,14 +1447,6 @@ void RenderFrame::drawShadowView(usize vi) {
     const bool anyHeld = held.commandCount() > 0;
     const bool anyMovers = movers && movers->commandCount() > 0;
     if (!anyHeld && !anyMovers) return;
-    if (anyHeld && !shadow_held_uploaded_) {
-        shadow_pool_.upload();
-        shadow_held_uploaded_ = true;
-    }
-    if (anyMovers && !shadow_pool_uploaded_) {
-        shadow_mover_pool_.upload();
-        shadow_pool_uploaded_ = true;
-    }
     device_.setViewport(view.x, view.y, view.size, view.size);
     context_.useFrameConstants(shadow_frame_ubos_[vi], view.view_projection,
                                cameraFromViewProjection(shadowViewProjection()));

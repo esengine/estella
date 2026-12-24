@@ -97,7 +97,7 @@ void RenderFrame::init(u32 width, u32 height) {
 #endif
     if (!skin_cache_) skin_cache_ = makeUnique<SkinCache>(device_);
     if (!placement_cull_) {
-        placement_cull_ = makeUnique<PlacementCull>(device_);
+        placement_cull_ = makeUnique<PlacementCull>(device_, resident_records_);
         scene_placements_ = makeUnique<PlacementSchedule>(*placement_cull_);
         shadow_placements_ = makeUnique<PlacementSchedule>(*placement_cull_);
         light_grid_ = makeUnique<LightGrid>(device_);
@@ -1373,6 +1373,7 @@ void RenderFrame::end() {
                 gpu_timer_.begin(device_);
             }
         }
+        uploadShadowRecords();
         if (gpu_frame_passes_) {
             auto* passTimer = pass_timer_.get();
             graph_.setPassTimer(passTimer);
@@ -1953,7 +1954,8 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
         // draws its list with no graph for the kernel to run in.
         if (scene_placements_) {
             scene_placements_->open(view_id_, collect_view_set_ ? 0u : gpuPlacementMinimum());
-            scene_placements_->addView({.frustum = collectCtx.frustum, .eye = ctx.has_view_eye ? std::optional(ctx.view_eye) : std::nullopt});
+            scene_placements_->addView({.frustum = collectCtx.frustum, .eye = ctx.has_view_eye ? std::optional(ctx.view_eye) : std::nullopt,
+                                        .occlusion = collectCtx.occlusion});
             ctx.placement_schedule = scene_placements_.get();
         }
         // The full-resolution layers this camera draws (setFullResolutionLayers): left out of its scene and collected

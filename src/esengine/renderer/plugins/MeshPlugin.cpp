@@ -1470,6 +1470,11 @@ f32 nearestPlacement(Group& group, const glm::vec3& eye) {
     return gap;
 }
 
+/// Whether a collect has a schedule the GPU may choose its instances by: a camera's own, and a sun's maps.
+bool hasSchedule(const RenderFrameContext& ctx) {
+    return ctx.placement_schedule && (ctx.purpose == RenderPurpose::Scene || ctx.purpose == RenderPurpose::ShadowDepth);
+}
+
 /** @brief What the GPU is asked to choose among a set, and what the CPU can say of the answer without looking at an instance. */
 struct GpuPlacementPlan {
     PlacementCullSet set;
@@ -1493,21 +1498,20 @@ GpuPlacementPlan planGpuPlacements(const RenderFrameContext& ctx, RenderCollectC
     auto& group = *proxy.placements;
     const u32 count = static_cast<u32>(group.instances.size());
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
-    if (!ctx.placement_schedule || (ctx.purpose != RenderPurpose::Scene && !shadowDepth) || collect.isOverlay() || !group.placementBoundsValid
-        || count > MESH_INSTANCE_MAX_RECORDS) {
-        return plan;
-    }
+    if (!hasSchedule(ctx) || !group.placementBoundsValid || count > MESH_INSTANCE_MAX_RECORDS) return plan;
     const f32 lod1 = geometry.levels[1] && set.lodDistance > 0.0f ? set.lodDistance : INFINITY;
     const f32 lod2 = geometry.levels[2] ? set.lod2Distance : INFINITY;
     const bool eyeKnown = ctx.has_view_eye;
     const f32 shadowDistance = shadowDepth ? set.shadowDistance : 0.0f;
     const bool measured = eyeKnown && (wantsTextures || set.drawDistance > 0.0f || set.minDistance > 0.0f || shadowDistance > 0.0f
                                        || std::isfinite(lod1) || std::isfinite(lod2));
-    if (!measured && !collect.shadowReceivers && collect.frustum.containsAABB(group.placementMin, group.placementMax)) return plan;
+    const bool mayHide = proxy.depthTested && collect.occlusion && !collect.occlusion->empty();
+    if (!measured && !mayHide && !collect.shadowReceivers && collect.frustum.containsAABB(group.placementMin, group.placementMax)) return plan;
     plan.any = true;
     plan.set = {.key = group.key, .version = group.recordVersion, .count = count, .records = group.records.data(),
                 .lod1Distance = lod1, .lod2Distance = lod2, .drawDistance = set.drawDistance, .minDistance = set.minDistance,
-                .fadeShare = set.fadeShare, .shadowDistance = shadowDistance, .distanceRange = static_cast<u8>(set.distanceRange)};
+                .fadeShare = set.fadeShare, .shadowDistance = shadowDistance, .distanceRange = static_cast<u8>(set.distanceRange),
+                .depthTested = proxy.depthTested};
     plan.levels[0] = true;
     f32 gap = 1.0f;
     if (measured) {
@@ -1575,6 +1579,34 @@ bool emitGpuPlacements(const RenderFrameContext& ctx, RenderCollectContext& coll
         drawn.vertexLayout = geo.layout;
         pushBatchDraw(collect.draw_list, collect.clip_state, 0, 0, geo.firstIndex, geo.indexCount, drawn);
     }
+    return true;
+}
+
+/// Schedules a block of pieces at rest and pushes one draw for the GPU to fill; false, with nothing pushed, where it has no room for them.
+bool emitGpuBlock(const RenderFrameContext& ctx, RenderCollectContext& collect, const RestingPieces::Block& block, bool depthTested,
+                  const Mesh& geo, const BatchDrawKey& key) {
+    const u32 count = static_cast<u32>(block.pieces.size());
+    if (!ctx.placement_schedule->reserve(count)) return false;
+    // A span's serial names what it holds and nothing else ever, so it is the set and its version both.
+    PlacementCullSet set{.key = block.span->serial, .version = block.span->serial, .count = count, .resident = block.span->first,
+                         .lod1Distance = INFINITY, .lod2Distance = INFINITY, .depthTested = depthTested};
+    set.slots[0] = collect.draw_list.addGpuInstances();
+    const bool scheduled = ctx.placement_schedule->schedule(set, [&](std::span<PlacementBounds> bounds) {
+        for (usize i = 0; i < bounds.size(); ++i) {
+            const RestingPiece& piece = block.pieces[i];
+            bounds[i] = {glm::vec4(piece.centre, glm::length(piece.half)), glm::vec4(piece.half, 0.0f), glm::vec4(piece.centre, 0.0f)};
+        }
+    });
+    if (!scheduled) return false;
+    collect.draw_list.hold(block.span);
+    BatchDrawKey drawn = key;
+    drawn.entity = block.entities.front();
+    drawn.instanceCount = count;
+    drawn.gpuSlot = set.slots[0] + 1;
+    drawn.vertexBuffer = geo.vertexBuffer;
+    drawn.indexBuffer = geo.indexBuffer;
+    drawn.vertexLayout = geo.layout;
+    pushBatchDraw(collect.draw_list, collect.clip_state, 0, 0, geo.firstIndex, geo.indexCount, drawn, block.entities);
     return true;
 }
 
@@ -2158,12 +2190,18 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             tick(2);
             continue;
         }
-        if (block) {
+        // The pieces of a block this view sees: asked piece by piece on the GPU where that chooses, else here and a run at a time.
+        const auto seesOfBlock = [&] {
             collect_ctx.culled += restingRanges(collect_ctx, *block, kept->depthTested, shadowDepth, kept->resident->indexCount);
-            if (rest_ranges_.empty() && rest_few_.empty()) {
-                tick(2);
-                continue;
-            }
+            return !rest_ranges_.empty() || !rest_few_.empty();
+        };
+        const bool gpuBlock = block && hasSchedule(ctx) && ctx.placement_schedule->takes(static_cast<u32>(block->pieces.size()));
+        if (gpuBlock) {
+            rest_ranges_.assign(1, {0, static_cast<u32>(block->pieces.size())});
+            rest_few_.clear();
+        } else if (block && !seesOfBlock()) {
+            tick(2);
+            continue;
         }
 
         // Nothing visible is worth measuring precisely, so the cull runs first; what
@@ -2717,6 +2755,15 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 };
                 if (block) {
                     const bool lit = block->lit && (sampleProbes || sampleReflections);
+                    if (gpuBlock) {
+                        // The records the GPU writes are the pieces' own, in no order known here: nothing to tint for a preview, no second
+                        // draw to read them again, and no light to give each.
+                        if (!previewMaterial && !passes.outline && !wire && !lit
+                            && emitGpuBlock(ctx, collect_ctx, *block, kept->depthTested, *resident, key)) {
+                            continue;
+                        }
+                        if (!seesOfBlock()) continue;
+                    }
                     // Whole runs, as many as one draw has room for the light of.
                     constexpr u32 kLitMost = PROBE_MAX_INSTANCES / RestingPieces::RUN * RestingPieces::RUN;
                     const auto emitPieces = [&](u32 offset, std::span<const Entity> members, std::span<const ProbeConstants> light) {

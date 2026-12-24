@@ -1152,6 +1152,9 @@ private:
     void collectShadowLists(ecs::Registry& registry, CasterSplit split, TransientBufferPool& pool, std::vector<DrawList>& lists,
                             u32& culled, PlacementSchedule* placements);
     u32 shadowViewDraws(usize vi) const;
+    /// Sends the records of the squares about to be drawn, ahead of their pass: a texture written inside one ends it, and what it had
+    /// drawn is loaded back.
+    void uploadShadowRecords();
     /// The shadow pass's body: the lists collectShadowViews made, drawn. The graph has bound and cleared the atlas.
     void executeShadowPass();
 
