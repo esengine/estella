@@ -1,6 +1,0 @@
----
-section: Changed
-commits:
-  - "perf(render): under WebGPU the GPU chooses which still meshes a view draws, and leaves out what stands behind something nearer"
----
-**Under WebGPU, a base of thousands of pieces is drawn in a few dozen draws, and what a wall hides is left out by the GPU.** The compute pass that chooses among placed instances (`MeshInstances`) now chooses among meshes that stand still too, for the camera and for a sun's shadow maps. Their records were in video memory already, so nothing is sent. It also asks what the CPU asks of a mesh: whether last frame's depth shows it standing wholly behind something. Placed instances had never been asked that, and a set of plants behind a hill or a building is now left out plant by plant. In a base of 20,000 pieces under a sun with four shadow maps, the camera turning, the draws went from 444 to 38 and the CPU time to put a frame together from 2.3 to 1.7 ms. Looking down on the whole base, from 631 to 36 and from 2.1 to 1.1 ms. The picture is the same. The quality setting `gpuPlacementInstances` governs both; meshes lit by probes and WebGL2 still choose on the CPU. The GPU timings no longer count a clear in place of the first pass after it, which had left the shadow maps at 0.

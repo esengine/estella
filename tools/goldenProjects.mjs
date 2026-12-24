@@ -2142,6 +2142,18 @@ export const SHIPPED = {
     { notCertifiable: "The editor asking for attention is an editor workflow, not a game act. desktop/tests/attention.test.ts and desktop/tests/update-toast.test.ts hold it." },
   "A torch that flickers can be baked.":
     { notCertifiable: "How a baked light falls is a look and baking is authoring, not a game act. sdk/tests/lightmap-bake.test.ts and sdk/tests/lightmap-light-mobility.test.ts hold what a bake writes and how a Stationary light is followed." },
+  "More everyday TypeScript compiles.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/forms.test.ts, tests/lib.test.ts, tests/lists.test.ts hold it." },
+  "Compiled TypeScript can now use objects that stay in JavaScript.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/hosts.test.ts holds it." },
+  "A WebAssembly build may call all of `Math`.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/build.test.ts holds it." },
+  "Compiled functions may call `toUpperCase` and `toLowerCase`.":
+    { notCertifiable: "Whether code runs compiled or interpreted is how the engine runs a game, not a game act: the same game plays either way, and what the compiler cannot take stays interpreted. The compiler core's tests/case.test.ts, tests/module.test.ts hold it." },
+  "Players can build one base together, and the server decides what stands.":
+    { notCertifiable: "No golden project lets players build. sdk/tests/build-authority-wasm.test.ts holds what the server grants and refuses, two players after one spot, a wall aimed at a base that has moved since, and a base brought back after a restart, over a real engine; sdk/tests/build-index.test.ts holds the grid." },
+  "Conveyor belts and queues of tens of thousands of items.":
+    { notCertifiable: "No golden project has a belt or a queue. sdk/tests/path-traffic-wasm.test.ts and tests/traffic/test_path_traffic.cpp hold where each item is and what lets the ones behind move up, and tools/tests/path-traffic.e2e.mjs holds the drawn picture on WebGL2 and WebGPU against the same items placed by hand." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

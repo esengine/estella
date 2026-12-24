@@ -13732,4 +13732,74 @@ export const NOTED = {
     { note: "WebGPU and Vulkan draw a frame with less memory traffic." },
   "perf(render): at Low a height fog is drawn by the scene's own shaders under WebGPU and Vulkan too":
     { note: "WebGPU and Vulkan draw a frame with less memory traffic." },
+  "feat(aot): enums, late lets, numbers from text and back, spread Math.max, new Array(n) and other everyday forms compile":
+    { note: "More everyday TypeScript compiles." },
+  "perf(aot): indices are worked out as integers, small functions are written where they are called, and what does little stays in JS":
+    { note: "C built with GCC no longer takes a very large negative number for `NaN`." },
+  "feat(aot): compiled functions ask things of the objects JS holds, and `xs[i] ?? 'none'` is no longer read as a number":
+    { note: "Compiled TypeScript can now use objects that stay in JavaScript." },
+  "perf(aot): indices are worked out as integers, small functions are written where they are called, and what does little stays in JS":
+    { note: "Compiled loops over pictures and grids are faster." },
+  "feat(aot): a WebAssembly build may call Math.sin, hypot, pow and the rest of Math, answered by its JS":
+    { note: "A WebAssembly build may call all of `Math`." },
+  "feat(aot): compiled functions may call toUpperCase and toLowerCase":
+    { note: "A module whose objects are all held by functions left to JavaScript compiles." },
+  "feat(aot): compiled functions may call toUpperCase and toLowerCase":
+    { note: "Compiled functions may call `toUpperCase` and `toLowerCase`." },
+  "feat(aot): compiled functions ask things of the objects JS holds, and `xs[i] ?? 'none'` is no longer read as a number":
+    { note: "`xs[i] ?? 'none'` in compiled code gives `'none'` where the element is missing." },
+  "perf(aot): objects no one else holds are no objects at all, the rest are made and read faster, and only what was written of them is copied back":
+    { note: "Compiled code on objects is faster, most of all vector math." },
+  "perf(aot): loops that step through a picture test their indices once, and an array only read is not copied back":
+    { note: "Compiled loops that step through pixels are faster, and arrays that are only read are no longer copied back." },
+  "perf(aot): strings are added to in place, parts of them are read where they are, and numbers are written by the shortest-digits algorithm":
+    { note: "Compiled code that builds or scans strings is no longer slower than JavaScript, and often faster." },
+  "perf(aot): strings are added to in place, parts of them are read where they are, and numbers are written by the shortest-digits algorithm":
+    { note: "Compiled functions may give a parameter that is a string, an array or an object another value." },
+  "perf(postprocess): at Low the bloom starts at a quarter of the picture instead of a half and leaves out its finest level, and its glow reaches as far":
+    { note: "Bloom costs about half as much at Low." },
+  "feat(gameplay): building asks a server, and a base of thousands of pieces costs what stands near the aim":
+    { note: "Aiming a piece costs the same in a large base as in a small one." },
+  "feat(gameplay): building asks a server, and a base of thousands of pieces costs what stands near the aim":
+    { note: "Players can build one base together, and the server decides what stands." },
+  "perf(postprocess): at Low the grade, the output curve and the display's encoding are read off a table of colours, worked out once a frame, and the present is a copy":
+    { note: "Color Grade and the output curve cost less at Low." },
+  "feat(render): under WebGPU the GPU sorts the lights each pixel is lit by, and a frame carries a thousand":
+    { note: "A WebGPU frame carries up to 1040 lights, in 2D and in 3D." },
+  "fix(inspector): a light left out of the frame is told by the rule that left it out - shadow casters keep the brightest, the rest what the view would miss the most":
+    { note: "A WebGPU frame carries up to 1040 lights, in 2D and in 3D." },
+  "feat(render): under WebGPU the GPU chooses which placed instances a camera draws, and draws them indirectly":
+    { note: "Under WebGPU, a field of plants costs the CPU by the patch and not by the plant." },
+  "feat(render): under WebGPU the GPU chooses which placed instances a sun's shadow maps hold":
+    { note: "Under WebGPU, a field of plants that casts shadows costs the CPU by the patch too." },
+  "fix(render): the shadow of a morphing mesh is the shape's, not the rest pose's":
+    { note: "The shadow of a mesh with blend shapes follows its shape." },
+  "fix(render): a moving mesh has its motion again in a picture with several samples a pixel":
+    { note: "Moving objects blur again, and leave no trail under temporal anti-aliasing." },
+  "feat(outliner): the whole tree folds and opens with a button on the scene's row, and stays as it was left":
+    { note: "The Outliner folds with one click." },
+  "feat(outliner): one quiet line shows how far an entity's children reach, with no arm to every row":
+    { note: "The Outliner's tree lines are quieter." },
+  "perf(render): at Low the scene and the bloom are drawn in four bytes a pixel instead of eight where nobody reads the scene's alpha":
+    { note: "The scene takes half the memory traffic at Low." },
+  "feat(gameplay): things move along paths in order, each placed by the GPU from the clock":
+    { note: "Conveyor belts and queues of tens of thousands of items." },
+  "perf(physics3d): bodies are made and moved for what changed, and the rest of the world is not read":
+    { note: "A 3D physics step no longer reads every body that is standing still." },
+  "perf(postprocess): the finishing pass smooths only what is an edge, and tells one from the colour alone where the picture goes straight to the display":
+    { note: "Edge smoothing costs less at Low, and leaves textures alone." },
+  "perf(render): under WebGPU the GPU chooses which still meshes a view draws, and leaves out what stands behind something nearer":
+    { note: "Under WebGPU, a base of thousands of pieces is drawn in a few dozen draws, and what a wall hides is left out by the GPU." },
+  "perf(render): meshes that stand still are drawn from records kept in video memory":
+    { note: "Meshes that stand still no longer cost the frame anything each." },
+  "perf(render): what a sun's shadows must reach is asked of still meshes a block at a time, and the depth grid works each corner out once":
+    { note: "A big base under a turning camera costs the renderer half the CPU it did." },
+  "fix(render): a caster just outside the view still counts for the soft edge of a shadow in it":
+    { note: "Soft shadows no longer change at the edge of the screen as the camera turns." },
+  "perf(webgpu): a frame's passes go to the GPU's queue together":
+    { note: "Under WebGPU a frame's passes go to the GPU together." },
+  "fix(webgpu): the second Metal queue lets go of a texture's bindings when the texture goes":
+    { note: "Under WebGPU a frame's passes go to the GPU together." },
+  "perf(worldgen): a place asks the zones near it and not every zone":
+    { note: "A generated world with thousands of zones plans as quickly as one with a few." },
 };
