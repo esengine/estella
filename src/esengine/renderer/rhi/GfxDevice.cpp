@@ -81,7 +81,12 @@ bool GfxDevice::markDeviceLost(GfxDeviceLostReason reason, std::string message, 
     // Every object is rebuilt by the next recovery, owed or not.
     for (auto& [id, record] : registry_.buffers.all()) { record.realized = false; record.owed = false; }
     for (auto& [id, record] : registry_.textures.all()) { record.realized = false; record.owed = false; }
-    for (auto& [id, record] : registry_.programs.all()) record.realized = false;
+    for (auto& [id, record] : registry_.programs.all()) {
+        if (record.realized) record.linkOnDemand = backendProgramUnrequested(id);
+        record.realized = false;
+        record.stateOwed = false;
+    }
+    relinking_.clear();
     for (auto& [id, record] : registry_.computes.all()) record.realized = false;
     for (auto& [id, record] : registry_.framebuffers.all()) record.realized = false;
     for (auto& [id, record] : registry_.timerQueries.all()) record.realized = false;
@@ -94,8 +99,10 @@ bool GfxDevice::markDeviceLost(GfxDeviceLostReason reason, std::string message, 
 }
 
 bool GfxDevice::recoverDevice() {
-    if (device_status_ == GfxDeviceStatus::Live || device_status_ == GfxDeviceStatus::Recovering) {
-        return true;
+    if (device_status_ == GfxDeviceStatus::Live) return true;
+    if (device_status_ == GfxDeviceStatus::Recovering) {
+        pollRelinks();
+        return isDeviceUsable();
     }
     if (device_status_ == GfxDeviceStatus::Dead) return false;
 
@@ -107,25 +114,26 @@ bool GfxDevice::recoverDevice() {
     ++device_generation_;
     realizeRegistry();
     if (device_status_ != GfxDeviceStatus::Recovering) return isDeviceUsable();
-    settleRecovery();
-    return true;
+    pollRelinks();
+    return isDeviceUsable();
 }
 
 void GfxDevice::realizeRegistry() {
     const bool deferPrograms = supportsDeferredLink();
-    std::vector<u32> programBatch;
     for (auto& [id, record] : registry_.programs.all()) {
         std::vector<GfxAttribBinding> bindings;
         bindings.reserve(record.attribBindings.size());
         for (const auto& [index, name] : record.attribBindings) bindings.push_back({index, name.c_str()});
-        const GfxShaderSource source{record.language, record.vertex.c_str(), record.fragment.c_str(), deferPrograms};
+        const GfxShaderSource source{record.language, record.vertex.c_str(), record.fragment.c_str(), deferPrograms,
+                                     deferPrograms && record.linkOnDemand};
         std::string log;
         GfxShaderStage stage = GfxShaderStage::None;
         record.realized = backendCreateProgram(id, source, bindings.data(),
                                                static_cast<u32>(bindings.size()), &log, &stage);
         if (record.realized) {
-            if (deferPrograms) {
-                programBatch.push_back(id);
+            if (backendProgramPending(id)) {
+                record.stateOwed = true;
+                if (!source.linkOnDemand) relinking_.push_back(id);
                 continue;
             }
             realizeProgramState(id, record);
@@ -176,32 +184,22 @@ void GfxDevice::realizeRegistry() {
     for (auto& [id, record] : registry_.timerQueries.all()) {
         record.realized = backendCreateTimerQuery(id);
     }
+}
 
-    // Ask for link results after all programs have been submitted and the
-    // other resources rebuilt. A driver with parallel linking can finish the
-    // batch while the device restores buffers, textures and framebuffer state.
-    for (const u32 id : programBatch) {
+void GfxDevice::pollRelinks() {
+    if (device_status_ != GfxDeviceStatus::Recovering) return;
+    std::vector<u32> waiting = std::exchange(relinking_, {});
+    std::erase_if(waiting, [this](u32 id) {
         auto* record = registry_.programs.find(id);
-        if (!record || !record->realized) continue;
-        // Finish normally notifies the owner directly. During recovery that
-        // callback needs to run after we have replayed the program's bindings.
-        if (backendProgramPending(id)) {
-            auto onLinked = std::exchange(record->onLinked, {});
-            record->realized = backendFinishProgram(id);
-            record->onLinked = std::move(onLinked);
-            if (!record->realized) {
-                ES_LOG_ERROR("Device recovery: program {} did not rebuild", id);
-                continue;
-            }
-        }
-        realizeProgramState(id, *record);
-    }
-    // A callback can use another recovered program. Only notify owners after
-    // the whole batch has its state, including programs later in the registry.
-    for (const u32 id : programBatch) {
-        const auto* record = registry_.programs.find(id);
-        if (record && record->realized && record->onLinked) notifyProgramLinked(id);
-    }
+        if (!record || backendProgramReady(id)) return true;
+        if (backendProgramPending(id)) return false;
+        record->realized = false;
+        ES_LOG_ERROR("Device recovery: program {} did not rebuild", id);
+        return true;
+    });
+    if (device_status_ != GfxDeviceStatus::Recovering) return;
+    relinking_ = std::move(waiting);
+    settleRecovery();
 }
 
 void GfxDevice::realizeProgramState(u32 id, GfxProgramRecord& record) {
@@ -225,7 +223,7 @@ void GfxDevice::realizeProgramState(u32 id, GfxProgramRecord& record) {
 }
 
 void GfxDevice::settleRecovery() {
-    if (device_status_ != GfxDeviceStatus::Recovering || owed_count_ != 0) return;
+    if (device_status_ != GfxDeviceStatus::Recovering || owed_count_ != 0 || !relinking_.empty()) return;
     device_status_ = GfxDeviceStatus::Live;
     device_info_ = GfxDeviceLostInfo{};
     captureDeviceIdentity();
@@ -710,6 +708,7 @@ ShaderHandle GfxDevice::createProgram(const GfxShaderSource& source,
     record.language = source.language;
     record.vertex = source.vertexSrc ? source.vertexSrc : "";
     record.fragment = source.fragmentSrc ? source.fragmentSrc : "";
+    record.linkOnDemand = source.deferLink && source.linkOnDemand;
     record.readsClock = readsFrameClock(record.vertex) || readsFrameClock(record.fragment);
     for (u32 i = 0; i < bindingCount; ++i) {
         record.attribBindings.emplace_back(bindings[i].index, bindings[i].name ? bindings[i].name : "");
@@ -737,14 +736,14 @@ void GfxDevice::onProgramLinked(ShaderHandle program, std::function<void()> call
 
 void GfxDevice::notifyProgramLinked(u32 id) {
     auto* record = registry_.programs.find(id);
-    if (!record || !record->onLinked) return;
-    auto callback = std::move(record->onLinked);
-    record->onLinked = nullptr;
-    // The callback binds programs of its own (a sampler is pinned through the bound one); the draw that waited for this one has it bound.
+    if (!record || (!record->stateOwed && !record->onLinked)) return;
+    const auto callback = std::exchange(record->onLinked, nullptr);
     const ShaderHandle bound = current_program_;
-    callback();
+    if (std::exchange(record->stateOwed, false)) realizeProgramState(id, *record);
+    if (callback) callback();
     current_program_ = bound;
-    backendUseProgram(registry_.programs.find(static_cast<u32>(bound)) ? static_cast<u32>(bound) : 0u);
+    const u32 boundId = static_cast<u32>(bound);
+    backendUseProgram(registry_.programs.find(boundId) && !backendProgramPending(boundId) ? boundId : 0u);
 }
 
 void GfxDevice::deleteProgram(ShaderHandle program) {

@@ -172,6 +172,7 @@ protected:
         return (!pending_programs_.empty() && pending_programs_.count(id))
             || (!unrequested_programs_.empty() && unrequested_programs_.count(id));
     }
+    bool backendProgramUnrequested(u32 id) const override { return unrequested_programs_.count(id) != 0; }
     bool backendFinishProgram(u32 id) override;
     void endFrame() override;
     bool framePending() override;

@@ -25,6 +25,8 @@ interface MeshRecoverySource {
     pending?: Promise<boolean>;
 }
 
+const PROGRAM_LINK_WAIT_MS = 30_000;
+
 /** Mesh handles are per resource pool, so realms sharing one see each other's sources. */
 const meshOwnersByPool = new WeakMap<CppResourceManager, Map<number, MeshRecoverySource>>();
 
@@ -85,11 +87,10 @@ export class DeviceRecovery {
         if (!this.ownsRecovery_(rm, epoch)) return false;
         await this.rematerializeMeshes();
         if (!this.ownsRecovery_(rm, epoch)) return false;
-        const whole = getDeviceStatus() === DeviceStatus.Live;
-        if (!whole) {
-            const owed = this.texturesAwaitingReupload().length + this.meshesAwaitingRematerialization().length;
-            log.warn('assets', `Device recovery: ${owed} texture(s)/mesh(es) have not come back`);
-        }
+        const owed = this.texturesAwaitingReupload().length + this.meshesAwaitingRematerialization().length;
+        if (owed === 0) await this.programsLinked_(rm, epoch);
+        const whole = this.ownsRecovery_(rm, epoch) && getDeviceStatus() === DeviceStatus.Live;
+        if (!whole && owed > 0) log.warn('assets', `Device recovery: ${owed} texture(s)/mesh(es) have not come back`);
         return whole;
     }
 
@@ -345,6 +346,14 @@ export class DeviceRecovery {
         if (!path) return false;
         return loader.rematerialize(handle, path, this.host.loadContext(),
             () => owned() && this.host.meshPath(handle) === path);
+    }
+
+    private async programsLinked_(rm: CppResourceManager, epoch: number): Promise<void> {
+        const deadline = Date.now() + PROGRAM_LINK_WAIT_MS;
+        while (this.ownsRecovery_(rm, epoch) && getDeviceStatus() === DeviceStatus.Recovering && Date.now() < deadline) {
+            recoverDevice();
+            await new Promise<void>((resolve) => setTimeout(resolve, 16));
+        }
     }
 
     private ownsRecovery_(rm: CppResourceManager, epoch: number): boolean {

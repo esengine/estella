@@ -152,7 +152,8 @@ public:
     /**
      * @brief Rebuilds the device and every object it issued, behind the same handles.
      * @details Runs once per loss. Retained content is uploaded again and Sourced
-     *          content becomes owed; the device turns Live when nothing is owed.
+     *          content becomes owed; programs compile again without being waited for.
+     *          The device turns Live when nothing is owed and they have linked.
      * @return True when the device is usable (Recovering or Live).
      */
     bool recoverDevice();
@@ -227,6 +228,7 @@ public:
     bool beginDeviceFrame() {
         ++device_frame_;
         if (isDeviceUsable()) pollDeviceLost();
+        if (!relinking_.empty()) pollRelinks();
         return isDeviceUsable();
     }
 
@@ -514,7 +516,7 @@ public:
      *          heavy lit shader on a driver that compiles slowly). On: the draw is skipped until the program is ready, and the frame goes on.
      */
     void setSkipPendingPrograms(bool on) { skip_pending_programs_ = on; }
-    bool skipPendingPrograms() const { return skip_pending_programs_; }
+    bool skipPendingPrograms() const { return skip_pending_programs_ || !relinking_.empty(); }
 
     /** @brief Deletes a shader program */
     void deleteProgram(ShaderHandle program);
@@ -996,12 +998,13 @@ protected:
     virtual void backendDeleteProgram(u32 id) = 0;
     /** @brief True while a program created with deferLink has not been waited for. */
     virtual bool backendProgramPending(u32 id) const { (void)id; return false; }
+    virtual bool backendProgramUnrequested(u32 id) const { (void)id; return false; }
     virtual bool backendProgramReady(u32 id) { (void)id; return true; }
     virtual u32 backendPendingProgramCount() { return 0; }
     virtual std::string backendPendingProgramLabels() { return {}; }
     /** @brief Waits for a deferred program, runs its onLinked callback; false when it failed to link. True for a program that was not deferred. */
     virtual bool backendFinishProgram(u32 id) { (void)id; return true; }
-    /** @brief For a backend finishing a deferred program: runs its onLinked callback, leaving the bound program as it was. */
+    /** @brief For a backend finishing a deferred program: gives it back its state and runs its onLinked callback, leaving the bound program as it was. */
     void notifyProgramLinked(u32 id);
     virtual void backendUseProgram(u32 id) = 0;
     /** @brief The backend's own location this generation, -1 when absent. */
@@ -1072,7 +1075,7 @@ private:
     /** @brief Builds every recorded object on the current device, in dependency order. */
     void realizeRegistry();
     void realizeProgramState(u32 id, GfxProgramRecord& record);
-    /** @brief Recovering becomes Live once nothing is owed. */
+    void pollRelinks();
     void settleRecovery();
     void payTexture(u32 id, GfxTextureRecord& record);
     void keepBytes(std::vector<u8>& slot, std::vector<u8> bytes);
@@ -1126,6 +1129,7 @@ private:
     bool over_retained_budget_ = false;
     ShaderHandle current_program_ = ShaderHandle::Invalid;
     bool skip_pending_programs_ = false;
+    std::vector<u32> relinking_;
     PipelineHandle current_pipeline_ = PipelineHandle::Invalid;
     /// Native uniform locations per program for the current generation; -2 = not asked yet.
     std::map<u32, std::vector<i32>> native_locations_;

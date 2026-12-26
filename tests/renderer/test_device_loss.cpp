@@ -22,21 +22,51 @@ static int g_failures = 0;
 
 struct DeferredRecoveryDevice final : MockGfxDevice {
     std::unordered_set<u32> pending;
-    usize queuedAtFirstFinish = 0;
+    std::unordered_set<u32> unrequested;
+    std::unordered_set<u32> compiled;
+    std::unordered_set<u32> broken;
+    int waits = 0;
 
     bool supportsDeferredLink() const override { return true; }
 
+    bool recreateDevice() override {
+        pending.clear();
+        unrequested.clear();
+        compiled.clear();
+        return MockGfxDevice::recreateDevice();
+    }
+
     bool backendCreateProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* bindings,
                               u32 count, std::string* log, GfxShaderStage* stage) override {
-        if (source.deferLink) pending.insert(id);
+        if (source.linkOnDemand) unrequested.insert(id);
+        else if (source.deferLink) pending.insert(id);
         return MockGfxDevice::backendCreateProgram(id, source, bindings, count, log, stage);
     }
 
-    bool backendProgramPending(u32 id) const override { return pending.contains(id); }
+    bool backendProgramPending(u32 id) const override { return pending.contains(id) || unrequested.contains(id); }
+    bool backendProgramUnrequested(u32 id) const override { return unrequested.contains(id); }
+
+    bool backendProgramReady(u32 id) override {
+        if (unrequested.erase(id)) pending.insert(id);
+        if (!pending.contains(id)) return !broken.contains(id);
+        return compiled.contains(id) && link(id);
+    }
 
     bool backendFinishProgram(u32 id) override {
-        if (queuedAtFirstFinish == 0) queuedAtFirstFinish = pending.size();
+        unrequested.erase(id);
+        ++waits;
+        return link(id);
+    }
+
+    void backendUseProgram(u32 id) override {
+        if (backendProgramPending(id)) backendFinishProgram(id);
+        MockGfxDevice::backendUseProgram(id);
+    }
+
+private:
+    bool link(u32 id) {
         pending.erase(id);
+        if (broken.contains(id)) return false;
         notifyProgramLinked(id);
         return true;
     }
@@ -139,35 +169,80 @@ int main() {
         CHECK(d.recreateCalls == 1, "and does not rebuild twice");
     }
 
-    // --- Deferred programs are queued together and recover their bindings before notifying their owners ---
     {
         DeferredRecoveryDevice d;
-        const ShaderHandle first = d.createProgram({GfxShaderLanguage::GLSL_ES300, "vs", "fs", true}, nullptr, 0, nullptr, nullptr);
-        const ShaderHandle second = d.createProgram({GfxShaderLanguage::GLSL_ES300, "vs", "fs", true}, nullptr, 0, nullptr, nullptr);
+        const GfxShaderSource deferred{GfxShaderLanguage::GLSL_ES300, "vs", "fs", true};
+        const ShaderHandle first = d.createProgram(deferred, nullptr, 0, nullptr, nullptr);
+        const ShaderHandle second = d.createProgram(deferred, nullptr, 0, nullptr, nullptr);
         d.useProgram(first);
         d.setUniform1i(d.getUniformLocation(first, "u_sampler"), 3);
         d.useProgram(second);
         d.setUniform1i(d.getUniformLocation(second, "u_sampler"), 6);
-        int firstLinkCalls = 0;
-        int secondLinkCalls = 0;
-        int restoredAtLink = 0;
-        d.onProgramLinked(first, [&] {
-            ++firstLinkCalls;
-            if (d.setUniform1iCalls == 4) ++restoredAtLink;
-        });
-        d.onProgramLinked(second, [&] {
-            ++secondLinkCalls;
-            if (d.setUniform1iCalls == 4) ++restoredAtLink;
-        });
         d.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "gone");
-        d.pending.clear();
+        const ShaderHandle whileLost = d.createProgram(deferred, nullptr, 0, nullptr, nullptr);
+        int linked = 0;
+        d.onProgramLinked(whileLost, [&] { ++linked; });
+        d.waits = 0;
+        const int uniformsBefore = d.setUniform1iCalls;
 
-        CHECK(first != ShaderHandle::Invalid && second != ShaderHandle::Invalid, "both handles exist before the loss");
-        CHECK(d.recoverDevice() && d.isDeviceLive(), "deferred links finish before the recovered device is Live");
-        CHECK(d.queuedAtFirstFinish == 2, "every program starts linking before the first wait");
-        CHECK(d.pending.empty(), "the whole link batch finished during recovery");
-        CHECK(firstLinkCalls == 1 && secondLinkCalls == 1, "each link callback runs exactly once");
-        CHECK(restoredAtLink == 2, "both callbacks wait until the whole batch has its retained uniforms");
+        CHECK(d.recoverDevice() && d.isDeviceUsable(), "a device whose programs are compiling is usable");
+        CHECK(d.waits == 0, "recovery waits for no program");
+        CHECK(d.pending.size() == 3, "every program in use before the loss is compiling again");
+        CHECK(d.deviceStatus() == GfxDeviceStatus::Recovering, "it is Recovering while they compile");
+        CHECK(d.skipPendingPrograms(), "and a draw whose program is not back is left out, not waited for");
+        CHECK(d.setUniform1iCalls == uniformsBefore, "no uniform is asked of a program that has not linked");
+
+        d.compiled.insert(static_cast<u32>(first));
+        CHECK(d.beginDeviceFrame() && d.pending.size() == 2, "a frame takes in the one that is done");
+        CHECK(d.setUniform1iCalls == uniformsBefore + 1, "which has its uniform again");
+        CHECK(d.deviceStatus() == GfxDeviceStatus::Recovering, "the others are still owed");
+
+        d.compiled.insert(static_cast<u32>(second));
+        d.compiled.insert(static_cast<u32>(whileLost));
+        CHECK(d.beginDeviceFrame() && d.isDeviceLive(), "the last one makes the device Live");
+        CHECK(d.setUniform1iCalls == uniformsBefore + 2 && d.waits == 0, "with every uniform back and nothing waited for");
+        CHECK(linked == 1, "a program made while the device was lost tells its owner once");
+        CHECK(!d.skipPendingPrograms(), "draws wait for new programs again");
+    }
+
+    {
+        DeferredRecoveryDevice d;
+        const ShaderHandle first = d.createProgram({GfxShaderLanguage::GLSL_ES300, "vs", "fs", true}, nullptr, 0, nullptr, nullptr);
+        d.useProgram(first);
+        d.setUniform1i(d.getUniformLocation(first, "u_sampler"), 3);
+        d.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "gone");
+        d.recoverDevice();
+        const int uniformsBefore = d.setUniform1iCalls;
+        d.useProgram(first);
+        CHECK(d.setUniform1iCalls == uniformsBefore + 1, "a program needed before it is taken in has its uniforms at that use");
+        CHECK(d.beginDeviceFrame() && d.isDeviceLive() && d.setUniform1iCalls == uniformsBefore + 1, "and is given them once");
+    }
+
+    {
+        DeferredRecoveryDevice d;
+        const GfxShaderSource optional{GfxShaderLanguage::GLSL_ES300, "vs", "fs", true, true};
+        const ShaderHandle used = d.createProgram(optional, nullptr, 0, nullptr, nullptr);
+        const ShaderHandle unused = d.createProgram(optional, nullptr, 0, nullptr, nullptr);
+        d.useProgram(used);
+        for (int loss = 0; loss < 2; ++loss) {
+            d.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "gone");
+            d.recoverDevice();
+            CHECK(d.pending.size() == 1 && d.pending.contains(static_cast<u32>(used)), "the optional program that was used compiles again");
+            CHECK(d.unrequested.contains(static_cast<u32>(unused)), "the one nothing asked for is still not compiled");
+        }
+        d.compiled.insert(static_cast<u32>(used));
+        CHECK(d.beginDeviceFrame() && d.isDeviceLive(), "and does not keep the device from being Live");
+    }
+
+    {
+        DeferredRecoveryDevice d;
+        const ShaderHandle refused = d.createProgram({GfxShaderLanguage::GLSL_ES300, "vs", "fs", true}, nullptr, 0, nullptr, nullptr);
+        d.useProgram(refused);
+        d.notifyDeviceLost(GfxDeviceLostReason::ContextLost, "gone");
+        d.recoverDevice();
+        d.broken.insert(static_cast<u32>(refused));
+        d.compiled.insert(static_cast<u32>(refused));
+        CHECK(d.beginDeviceFrame() && d.isDeviceLive(), "a program the new device refuses is given up on, not waited for for good");
     }
 
     // --- Sourced content is owed until a whole upload pays it ---
