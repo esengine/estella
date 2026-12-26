@@ -407,7 +407,7 @@ public:
      */
     u32 queueMaterialBake(u32 material, u32 shader, u32 target, u32 x, u32 y, u32 w, u32 h, const glm::vec4& a, const glm::vec4& b);
     /** @brief A bake's state: 0 waiting, 1 drawn, -1 not drawable (no target, shader or material, or no post-processing in this build). A
-     *         drawn or failed ticket is forgotten once asked. */
+     *         drawn or failed ticket is forgotten once asked, or once kBakeAnswersKept newer ones were answered. */
     i32 materialBakeState(u32 ticket);
     bool hasQueuedMaterialBakes() const { return !material_bakes_.empty(); }
     void cancelMaterialBakesFor(u32 target);
@@ -779,6 +779,12 @@ private:
     std::vector<MaterialBake> material_bakes_;
     std::vector<rg::ResourceId> projected_bake_resources_;
     std::unordered_map<u32, i32> material_bake_states_;
+    /// The tickets answered last, oldest overwritten first. What bakes every frame (wet ground, foam, ripples) never comes back for
+    /// an answer, so one is kept for as long as this many newer ones take and not until it is asked for.
+    static constexpr u32 kBakeAnswersKept = 4096;
+    std::vector<u32> answered_bakes_;
+    u32 oldest_answer_ = 0;
+    void answerMaterialBake(u32 ticket, i32 state);
     u32 next_material_bake_ = 1;
     u32 material_bakes_drawn_ = 0;
     struct WaterSunField {

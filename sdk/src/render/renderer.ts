@@ -935,7 +935,7 @@ export const Renderer = {
 
     /**
      * Where a bake stands: 0 waiting (its program may still be compiling), 1 drawn, -1 not drawable (no such target, shader or material,
-     * or no renderer that bakes). A drawn or failed ticket is forgotten once asked.
+     * or no renderer that bakes). A drawn or failed ticket is forgotten once asked, or after a few thousand newer ones.
      * @experimental
      */
     bakeState(ticket: number): number {

@@ -22,9 +22,21 @@ u32 RenderFrame::queueMaterialBake(u32 material, u32 shader, u32 target, u32 x, 
     material_bakes_.push_back({ticket, material, shader, target, x, y, w, h, a, b});
     material_bake_states_[ticket] = 0;
 #else
-    material_bake_states_[ticket] = -1;
+    answerMaterialBake(ticket, -1);
 #endif
     return ticket;
+}
+
+void RenderFrame::answerMaterialBake(u32 ticket, i32 state) {
+    material_bake_states_[ticket] = state;
+    if (answered_bakes_.size() < kBakeAnswersKept) {
+        answered_bakes_.push_back(ticket);
+        return;
+    }
+    u32& oldest = answered_bakes_[oldest_answer_];
+    material_bake_states_.erase(oldest);
+    oldest = ticket;
+    oldest_answer_ = (oldest_answer_ + 1) % kBakeAnswersKept;
 }
 
 void RenderFrame::cancelMaterialBakesFor(u32 target) {
@@ -75,7 +87,7 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
         const auto projectionShader = bake.projection ? context_.materials().shaderOf(bake.projection) : resource::ShaderHandle{};
         Shader* projector = projectionShader.isValid() ? resource_manager_.getShader(projectionShader) : nullptr;
         if (!target || !shader || bake.w == 0 || bake.h == 0 || (bake.projection && (!receiver || !projector))) {
-            material_bake_states_[bake.ticket] = -1;
+            answerMaterialBake(bake.ticket, -1);
             continue;
         }
         const glm::vec4 sun = receiver ? context_.lights().primarySun() : glm::vec4(0.0f);
@@ -133,7 +145,7 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
         pass.execute = [this, bake, slot](const rg::PassContext&) {
             const std::vector<std::pair<std::string, glm::vec4>> overrides{{"u_bakeA", bake.a}, {"u_bakeB", bake.b}};
             const bool drawn = post_process_ && post_process_->drawMaterialThrough(bake.material, bake.shader, overrides, slot);
-            material_bake_states_[bake.ticket] = drawn ? 1 : -1;
+            answerMaterialBake(bake.ticket, drawn ? 1 : -1);
             if (drawn) ++material_bakes_drawn_;
         };
         const auto source = pass.write;

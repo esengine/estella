@@ -2773,6 +2773,44 @@ TEST_CASE("a dark optical bake completes without waiting for the caustic project
     render();
     CHECK(frame.materialBakeState(lit) == 1);
 }
+
+TEST_CASE("a bake nobody asks about is not remembered for good") {
+    MockGfxDevice device;
+    RenderContext context(device);
+    context.init();
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    RenderFrame frame(device, context, resources);
+    frame.init(64, 64);
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    context.materials().registerLayout(shader, {});
+    MaterialRecord material;
+    material.shaderRef = shader;
+    context.materials().define(1, material);
+    const u32 surface = frame.targetManager().create(16, 16, false);
+    const auto queue = [&](u32 target) {
+        return frame.queueMaterialBake(1, shader.id(), target, 0, 0, 16, 16, glm::vec4(0), glm::vec4(0));
+    };
+    const auto render = [&]() {
+        frame.beginFrame();
+        frame.begin(glm::ortho(-32.0f, 32.0f, -32.0f, 32.0f));
+        frame.collectAll(registry);
+        frame.flush();
+        frame.end();
+        frame.endFrame();
+    };
+
+    const u32 forgotten = queue(surface);
+    const u32 waited = queue(surface);
+    render();
+    // No such target, so each is answered without a pass.
+    for (int i = 0; i < 4095; ++i) queue(9999);
+    render();
+    CHECK(frame.materialBakeState(forgotten) == -1);
+    CHECK(frame.materialBakeState(waited) == 1);
+    CHECK(frame.materialBakeState(waited) == -1);
+}
 #endif
 
 TEST_CASE("a fully dimmed directional light gives its shadow tiles to the next active caster") {
