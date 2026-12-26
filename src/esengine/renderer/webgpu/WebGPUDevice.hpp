@@ -215,6 +215,7 @@ protected:
     bool backendAcceptsVertexLayout(const VertexLayoutDesc& desc) override;
     void backendDeleteVertexLayout(u32) override {}
     void backendSetPipeline(u32 id, const PipelineDesc& desc) override;
+    void backendDeletePipeline(u32 id) override;
     void backendInvalidatePipelineCache() override;
 
     bool backendCreateFramebuffer(u32 id, const FramebufferDesc& desc) override;

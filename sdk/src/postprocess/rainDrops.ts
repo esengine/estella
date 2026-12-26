@@ -575,7 +575,16 @@ export function rainDropsSystem(app: App) {
         system,
         dispose: () => {
             if (!device.current()) cover.resetDevice();
-            cover.dispose();
+            try { cover.dispose(); }
+            finally {
+                // The editor keeps the engine from one Play to the next: what is left here is left once per Play.
+                for (const layer of layers) {
+                    if (layer.material) Material.release(layer.material);
+                    layer.material = 0;
+                }
+                if (shader) Material.releaseShader(shader);
+                shader = 0;
+            }
         },
     };
 }

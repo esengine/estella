@@ -1685,6 +1685,17 @@ void WebGPUDevice::backendSetPipeline(u32 id, const PipelineDesc&) {
     if (pass_) bindPassPipeline();
 }
 
+void WebGPUDevice::backendDeletePipeline(u32 id) {
+    if (pass_pipeline_id_ == id) pass_pipeline_ = nullptr;
+    const auto it = pipelines_.find(id);
+    if (it == pipelines_.end()) return;
+    // The variants alone are owned here: the bind group layouts are shared. An open pass holds its own reference.
+    for (WGPURenderPipeline variant : it->second.variants) {
+        if (variant) wgpuRenderPipelineRelease(variant);
+    }
+    pipelines_.erase(it);
+}
+
 void WebGPUDevice::backendInvalidatePipelineCache() {
     pass_pipeline_ = nullptr;
     uniform_group_dirty_ = texture_group_dirty_ = true;

@@ -64,6 +64,7 @@ struct MockGfxDevice : GfxDevice {
     void backendDeleteCompute(u32) override { ++deleteComputeCalls; }
     bool backendDispatchCompute(u32, const GfxComputeBinding*, u32, u32, u32, u32) override { ++dispatchComputeCalls; return true; }
     int deleteProgramCalls = 0;
+    std::vector<u32> deletedPipelines;
     /** Uniforms a compiler would have optimized out: no location. */
     std::vector<std::string> absentUniforms;
     /** When set, model a linked shader that exposes only this uniform. */
@@ -394,6 +395,7 @@ protected:
         return true;
     }
     void backendDeleteVertexLayout(u32) override { ++deleteVertexLayoutCalls; }
+    void backendDeletePipeline(u32 id) override { deletedPipelines.push_back(id); }
     void backendSetPipeline(u32, const PipelineDesc& desc) override {
         ++setPipelineCalls;
         lastPipelineDesc = desc;

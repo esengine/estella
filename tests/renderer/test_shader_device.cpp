@@ -85,6 +85,39 @@ int main() {
         CHECK(device.clockReads() == made + 2, "and so does a pipeline over it");
     }
 
+    // --- A pipeline goes with the program and the layout it names ---
+    {
+        MockGfxDevice device;
+        auto kept = Shader::create(device, "vs", "fs");
+        auto dropped = Shader::create(device, "vs", "fs");
+        VertexLayoutDesc batch{};
+        batch.attributeCount = 1;
+        batch.attributes[0] = {0, 2, GfxDataType::Float, false, 0, 0};
+        const auto layout = device.createVertexLayout(batch);
+
+        PipelineDesc desc;
+        desc.program = dropped->handle();
+        const auto first = device.createPipeline(desc);
+        desc.depthTest = true;
+        const auto second = device.createPipeline(desc);
+        desc.program = kept->handle();
+        const auto stays = device.createPipeline(desc);
+        desc.vertexLayout = layout;
+        const auto onLayout = device.createPipeline(desc);
+        CHECK(device.liveObjects().pipelines == 4, "four descriptions are four pipelines");
+
+        dropped.reset();
+        CHECK(device.liveObjects().pipelines == 2, "a deleted program takes its pipelines with it");
+        CHECK(!device.pipelineDesc(first) && !device.pipelineDesc(second), "a handle still held finds nothing");
+        CHECK(device.deletedPipelines.size() == 2, "and the backend is told of each");
+        CHECK(device.pipelineDesc(stays) != nullptr, "another program's stay");
+
+        device.deleteVertexLayout(layout);
+        CHECK(!device.pipelineDesc(onLayout) && device.pipelineDesc(stays), "so does a deleted layout, and only its own");
+        desc.vertexLayout = VertexLayoutHandle::Invalid;
+        CHECK(device.createPipeline(desc) == stays, "the same description still finds the one there is");
+    }
+
     MockGfxDevice d;
 
     {

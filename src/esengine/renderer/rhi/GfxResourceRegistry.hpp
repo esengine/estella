@@ -268,12 +268,26 @@ public:
         return it != pipelineIndex_.end() ? it->second : 0;
     }
 
-    /** @brief The pipeline with this description, made if there is none. Pipelines are never erased, so the index only grows. */
+    /** @brief The pipeline with this description, made if there is none. It goes with the program or the layout it names. */
     u32 internPipeline(const PipelineDesc& desc) {
         if (const u32 existing = findPipeline(desc)) return existing;
         const u32 id = pipelines.insert(GfxPipelineRecord{desc});
         pipelineIndex_.emplace(desc, id);
         return id;
+    }
+
+    /** @brief Forget the pipelines @p gone says yes to, each told to @p erased. Ids are never given out again, so a handle still held finds nothing. */
+    template <typename Gone, typename Erased>
+    void erasePipelinesIf(Gone gone, Erased erased) {
+        for (auto it = pipelineIndex_.begin(); it != pipelineIndex_.end();) {
+            if (gone(it->first)) {
+                pipelines.erase(it->second);
+                erased(it->second);
+                it = pipelineIndex_.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     std::vector<GfxOwedContent> owed() const {

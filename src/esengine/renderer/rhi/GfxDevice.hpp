@@ -1019,6 +1019,8 @@ protected:
     /** @brief Drops what the backend derived from a layout (a GL VAO); the desc stays here. */
     virtual void backendDeleteVertexLayout(u32 id) = 0;
     virtual void backendSetPipeline(u32 id, const PipelineDesc& desc) = 0;
+    /// The pipeline's program or vertex layout was deleted. For a backend that builds an object of its own per pipeline.
+    virtual void backendDeletePipeline(u32 id) { (void)id; }
     virtual void backendInvalidatePipelineCache() = 0;
 
     virtual bool backendCreateFramebuffer(u32 id, const FramebufferDesc& desc) = 0;

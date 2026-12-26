@@ -423,6 +423,8 @@ void GfxDevice::deleteVertexLayout(VertexLayoutHandle layout) {
     if (!registry_.layouts.find(id)) return;
     backendDeleteVertexLayout(id);
     registry_.layouts.erase(id);
+    registry_.erasePipelinesIf([layout](const PipelineDesc& desc) { return desc.vertexLayout == layout; },
+                               [this](u32 pipeline) { backendDeletePipeline(pipeline); });
 }
 
 const VertexLayoutDesc* GfxDevice::vertexLayoutDesc(VertexLayoutHandle layout) const {
@@ -752,6 +754,8 @@ void GfxDevice::deleteProgram(ShaderHandle program) {
     if (record->realized) backendDeleteProgram(id);
     registry_.programs.erase(id);
     native_locations_.erase(id);
+    registry_.erasePipelinesIf([program](const PipelineDesc& desc) { return desc.program == program; },
+                               [this](u32 pipeline) { backendDeletePipeline(pipeline); });
     if (current_program_ == program) current_program_ = ShaderHandle::Invalid;
 }
 

@@ -1,13 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it, vi } from 'vitest';
-import { buildRainDrops, drawsPrecipitation, rainFall, snowFall, splashFall, RainCover, RAIN_DROPS_SHADER } from '../src/postprocess/rainDrops';
+import { buildRainDrops, drawsPrecipitation, rainDropsSystem, rainFall, snowFall, splashFall, RainCover, RAIN_DROPS_SHADER } from '../src/postprocess/rainDrops';
+import * as volumes from '../src/postprocess/volumeSystem';
+import { Assets } from '../src/asset/AssetPlugin';
+import { EditorView } from '../src/camera/EditorView';
 import { MeshChannel } from '../src/asset/meshFormat';
 import { Material } from '../src/render/material';
 import { engineApi, setNativeEngineApi } from '../src/ecs/bridge/engineApi';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 
 const effect = (values: Record<string, number>) => ({ uniforms: new Map(Object.entries(values)) });
+
+describe('the 3D rain system', () => {
+    it('gives back the shader and the materials it made, for an engine that outlives its App', () => {
+        const made = vi.spyOn(Material, 'compileShader').mockReturnValue(7);
+        let next = 40;
+        const create = vi.spyOn(Material, 'create').mockImplementation(() => ++next);
+        const release = vi.spyOn(Material, 'release').mockImplementation(() => {});
+        const releaseShader = vi.spyOn(Material, 'releaseShader').mockImplementation(() => {});
+        const rain = vi.spyOn(volumes, 'resolvedRain').mockReturnValue(
+            { effect: { ...effect({}), enabled: true }, eye: { x: 0, y: 0, z: 0 }, windDirection: 0 } as never);
+        const app = {
+            hasResource: () => true,
+            // No mesh yet: the system stops there, with its shader and materials made.
+            getResource: (key: unknown) => (key === Assets ? { createMesh: () => 0 } : key === EditorView ? null : {}),
+            world: { valid: () => false },
+        } as never;
+        try {
+            const { system, dispose } = rainDropsSystem(app);
+            (system as unknown as { _fn(): void })._fn();
+            (system as unknown as { _fn(): void })._fn();
+            expect(made).toHaveBeenCalledTimes(1);
+            expect(create).toHaveBeenCalledTimes(3);
+            dispose();
+            dispose();
+            expect(release.mock.calls).toEqual([[41], [42], [43]]);
+            expect(releaseShader.mock.calls).toEqual([[7]]);
+        } finally {
+            for (const spy of [made, create, release, releaseShader, rain]) spy.mockRestore();
+        }
+    });
+});
 
 describe('the 3D rain cover map', () => {
     it.each([false, true])('reads the core heap and writes only changed cover bindings (native: %s)', (native) => {
