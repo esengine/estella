@@ -360,6 +360,7 @@ export interface ESEngineModule extends TilemapBindings {
      * programs that may no longer exist and has to be re-derived.
      */
     renderer_programEpoch?(): number;
+    renderer_programsOwed?(): number;
     /**
      * Which generation of the GPU device is current, advanced by every successful
      * rebuild. Never part of a readiness claim — the guard that says the claim

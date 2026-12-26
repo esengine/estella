@@ -1663,6 +1663,10 @@ f64 renderer_programEpoch() {
     return 0.0;
 }
 
+u32 renderer_programsOwed() {
+    return g_device ? g_device->programsOwed() : 0u;
+}
+
 f64 renderer_deviceGeneration() {
     return g_device ? static_cast<f64>(g_device->deviceSource().revision()) : 0.0;
 }

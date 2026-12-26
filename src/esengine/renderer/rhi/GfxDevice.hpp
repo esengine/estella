@@ -516,6 +516,7 @@ public:
      *          heavy lit shader on a driver that compiles slowly). On: the draw is skipped until the program is ready, and the frame goes on.
      */
     void setSkipPendingPrograms(bool on) { skip_pending_programs_ = on; }
+    u32 programsOwed() const { return static_cast<u32>(relinking_.size()); }
     bool skipPendingPrograms() const { return skip_pending_programs_ || !relinking_.empty(); }
 
     /** @brief Deletes a shader program */

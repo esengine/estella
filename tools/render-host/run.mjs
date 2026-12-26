@@ -256,9 +256,8 @@ function finish(result) {
   // which is what a single round reports as a pass.
   const cameBack = !dl || ((dl.statusAfterFull === 0 && (dl.awaitingAfterFull?.length ?? 0) === 0)
     && (dl.rounds ?? []).every((r) => r.status === 0 && (r.awaiting?.length ?? 0) === 0));
-  // Recovering exactly while something is owed: a device with nothing left to
-  // refill is whole the moment it is rebuilt, and one that still owes is not.
-  const owedAfterRecover = (dl?.awaitingAfterRecover?.length ?? 0) + (dl?.meshesOwedAfterRecover?.length ?? 0);
+  const owedAfterRecover = (dl?.awaitingAfterRecover?.length ?? 0) + (dl?.meshesOwedAfterRecover?.length ?? 0)
+    + (dl?.programsOwedAfterRecover ?? 0);
   const drivenSteps = !dl || dl.mode === 'auto' || (dl.glLostAfterRestore === false
     && dl.recovered === true && dl.statusAfterRecover === (owedAfterRecover > 0 ? 2 : 0)
     && dl.fullRecovered === true);
@@ -784,6 +783,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
           if (!out.recovered) await new Promise((r) => setTimeout(r, 100));
         }
         out.statusAfterRecover = d.status();
+        out.programsOwedAfterRecover = d.programsOwed();
         out.awaitingAfterRecover = d.awaiting();
         // Between the rebuild and the replay: the one moment the realization is
         // gone and the identity is not. Sampled at the loss instead, this proves

@@ -965,6 +965,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_getTextureBytes", ES_RENDER_BIND(renderer_getTextureBytes));
     emscripten::function("renderer_getEstimatedGpuBytes", ES_RENDER_BIND(renderer_getEstimatedGpuBytes));
     emscripten::function("renderer_programEpoch", ES_RENDER_BIND(renderer_programEpoch));
+    emscripten::function("renderer_programsOwed", ES_RENDER_BIND(renderer_programsOwed));
     emscripten::function("renderer_deviceGeneration", ES_RENDER_BIND(renderer_deviceGeneration));
     emscripten::function("engine_prepareMeshPrograms", ES_RENDER_BIND(engine_prepareMeshPrograms));
     emscripten::function("renderer_setClearColor", ES_RENDER_BIND(renderer_setClearColor));

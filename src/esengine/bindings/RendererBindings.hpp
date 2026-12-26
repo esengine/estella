@@ -424,6 +424,7 @@ f64 renderer_getEstimatedGpuBytes();
 /** @brief The renderer's current program-readiness epoch. A readiness record
  *         stamped with an older one names programs that may be gone. */
 f64 renderer_programEpoch();
+u32 renderer_programsOwed();
 
 /** @brief Which generation of the GPU device is current; guards that a readiness claim was taken on one device. */
 f64 renderer_deviceGeneration();

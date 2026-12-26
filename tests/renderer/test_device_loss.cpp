@@ -189,6 +189,7 @@ int main() {
         CHECK(d.waits == 0, "recovery waits for no program");
         CHECK(d.pending.size() == 3, "every program in use before the loss is compiling again");
         CHECK(d.deviceStatus() == GfxDeviceStatus::Recovering, "it is Recovering while they compile");
+        CHECK(d.programsOwed() == 3, "and says how many it waits for");
         CHECK(d.skipPendingPrograms(), "and a draw whose program is not back is left out, not waited for");
         CHECK(d.setUniform1iCalls == uniformsBefore, "no uniform is asked of a program that has not linked");
 
@@ -196,10 +197,12 @@ int main() {
         CHECK(d.beginDeviceFrame() && d.pending.size() == 2, "a frame takes in the one that is done");
         CHECK(d.setUniform1iCalls == uniformsBefore + 1, "which has its uniform again");
         CHECK(d.deviceStatus() == GfxDeviceStatus::Recovering, "the others are still owed");
+        CHECK(d.programsOwed() == 2, "which it counts");
 
         d.compiled.insert(static_cast<u32>(second));
         d.compiled.insert(static_cast<u32>(whileLost));
         CHECK(d.beginDeviceFrame() && d.isDeviceLive(), "the last one makes the device Live");
+        CHECK(d.programsOwed() == 0, "and nothing is owed");
         CHECK(d.setUniform1iCalls == uniformsBefore + 2 && d.waits == 0, "with every uniform back and nothing waited for");
         CHECK(linked == 1, "a program made while the device was lost tells its owner once");
         CHECK(!d.skipPendingPrograms(), "draws wait for new programs again");

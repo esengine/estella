@@ -1701,6 +1701,7 @@ window.__estellaHeadless = {
         // programs that were ready before still are.
         programEpoch: () => (module as unknown as
             { renderer_programEpoch?(): number } | null)?.renderer_programEpoch?.() ?? -1,
+        programsOwed: () => module?.renderer_programsOwed?.() ?? 0,
         deviceGen: () => (module as unknown as
             { renderer_deviceGeneration?(): number } | null)?.renderer_deviceGeneration?.() ?? -1,
         meshesOwed: () => app?.getResource(Assets)?.meshesAwaitingRematerialization() ?? [],
