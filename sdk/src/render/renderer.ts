@@ -604,19 +604,24 @@ export function resetDeviceRestoredWatch(): void {
 }
 
 /**
- * Subscribe to the host's `GPUDevice.lost`.
- *
- * WebGPU reports loss to whoever holds the JS device object, never to the
- * engine — the page acquires it before the module exists. Reading it back off
- * the module lets ONE subscription cover every host, instead of each wiring its own.
+ * WebGPU reports loss to whoever holds the JS device object, and the page acquired it before the module existed: read back
+ * off the module, one subscription covers every host. Called for every App, so it watches the device in use, and once: an
+ * engine the editor keeps from Play to Play has one device for many Apps.
  */
 export function watchWebGPUDeviceLoss(wasmModule: ESEngineModule): void {
-    watchOneWebGPUDevice(wasmModule, (wasmModule as unknown as {
-        preinitializedWebGPUDevice?: WatchableGPUDevice;
-    }).preinitializedWebGPUDevice);
+    const held = wasmModule as unknown as {
+        preinitializedWebGPUDevice?: WatchableGPUDevice; currentWebGPUDevice?: WatchableGPUDevice;
+    };
+    watchOneWebGPUDevice(wasmModule, held.currentWebGPUDevice ?? held.preinitializedWebGPUDevice);
 }
 
 interface WatchableGPUDevice { lost?: Promise<{ reason?: string; message?: string }> }
+
+const watchedDevices = new WeakSet<WatchableGPUDevice>();
+
+/** First wait after the host had no device to give, in milliseconds; doubled up to the ceiling. */
+const DEVICE_RETRY_MS = 250;
+const DEVICE_RETRY_MAX_MS = 5000;
 
 /**
  * Reports the loss, then acquires the replacement only the page can make.
@@ -626,26 +631,39 @@ interface WatchableGPUDevice { lost?: Promise<{ reason?: string; message?: strin
  * negotiation stops matching the first's. Re-armed on the replacement.
  */
 function watchOneWebGPUDevice(wasmModule: ESEngineModule, device?: WatchableGPUDevice): void {
+    if (!device || watchedDevices.has(device)) return;
+    watchedDevices.add(device);
     // Which device is live NOW, since the one the page booted with may be several
     // losses ago and nothing else records the succession.
     (wasmModule as unknown as { currentWebGPUDevice?: unknown }).currentWebGPUDevice = device;
-    void device?.lost?.then(async (info) => {
-        const reason = info?.reason === 'destroyed'
-            ? DeviceLostReason.Destroyed
-            : DeviceLostReason.Unknown;
-        reportDeviceLost(reason, info?.message ?? 'The GPUDevice reported itself lost');
+    void device.lost?.then(async (info) => {
+        const destroyed = info?.reason === 'destroyed';
+        // To the module and not through the bridge: between two Plays no App holds the bridge, and the engine lives on.
+        wasmModule.notifyDeviceLost?.(destroyed ? DeviceLostReason.Destroyed : DeviceLostReason.Unknown,
+            info?.message || 'The GPUDevice reported itself lost');
         // Our own teardown resolves this promise too, and replacing a device
         // nobody is going to draw with would resurrect a renderer being closed.
-        if (!module) return;
+        if (destroyed && !module) return;
 
-        const { device: next } = await acquireWebGPUDevice('webgpu');
-        if (!next || !module) return;
+        const next = await replacementDevice();
         (wasmModule as unknown as { pendingWebGPUDevice?: unknown }).pendingWebGPUDevice = next;
         // Handed over, not adopted here: the recovery attempt takes it up, so
         // both backends rebuild through the same one order of operations.
         wasmModule.provideReplacementDevice?.();
-        watchOneWebGPUDevice(wasmModule, next as WatchableGPUDevice);
+        watchOneWebGPUDevice(wasmModule, next);
     });
+}
+
+/**
+ * Another device, however long the host takes to have one. A GPU process that died takes its adapters with it and answers
+ * "no adapter" until the next one is up, and asked only once the renderer then stayed lost for the rest of the session.
+ */
+async function replacementDevice(): Promise<WatchableGPUDevice> {
+    for (let wait = DEVICE_RETRY_MS; ; wait = Math.min(wait * 2, DEVICE_RETRY_MAX_MS)) {
+        const { device } = await acquireWebGPUDevice('webgpu');
+        if (device) return device as WatchableGPUDevice;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+    }
 }
 
 let lossGuardInstalled = false;
@@ -665,7 +683,9 @@ function installContextLossGuard(m: ESEngineModule): void {
     const onLost = (e?: Event): void => {
         lostEventsSeen++;
         e?.preventDefault();
-        reportDeviceLost(DeviceLostReason.ContextLost, 'The host reported the rendering context was lost');
+        // To the module and not through the bridge: between two Plays no App holds the bridge, and an engine that never heard
+        // of the loss went on drawing with the objects of a context the browser had emptied.
+        m.notifyDeviceLost?.(DeviceLostReason.ContextLost, 'The host reported the rendering context was lost');
     };
 
     // On the CANVAS, not on window: an unattached canvas has no path to window
