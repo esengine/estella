@@ -485,6 +485,7 @@ void RenderGraph::execute() {
             pending = kNoAsyncComputeFence;
         }
 
+        const SubmissionWork work(device_.submissions(), pass.name);
         if (timer_) timer_->begin(pass.name);
         if (pass.compute) {
             // A dispatch is not a draw: it runs between render passes, with nothing bound for it by the graph.

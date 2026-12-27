@@ -748,6 +748,7 @@ springbone_snapshotCountInWorld: ((registry: CppRegistry) => number) | undefined
 springbone_snapshotData: (() => number) | undefined
 springbone_snapshotDataInWorld: ((registry: CppRegistry) => number) | undefined
 springbone_update: ((registry: CppRegistry, dt: number) => void) | undefined
+submissionPeaks: (() => string) | undefined
 tilemap_advanceAnimations: ((entity: number, dtMs: number) => void) | undefined
 tilemap_advanceAnimationsInWorld: ((registry: CppRegistry, entity: number, dtMs: number) => void) | undefined
 tilemap_clearTileAnimations: ((entity: number) => void) | undefined

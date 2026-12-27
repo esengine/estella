@@ -433,6 +433,18 @@ std::string deviceLostReport() {
     return info ? gfxFormatDeviceLost(*info) : std::string();
 }
 
+std::string submissionPeaks() {
+    GfxDevice* device = activeGfxDevice();
+    if (!device) return {};
+    const SubmissionTally& tally = device->submissions();
+    std::string out = std::to_string(tally.count());
+    for (const GfxSubmission* peak : {&tally.mostPasses(), &tally.mostBinds()}) {
+        out += "\t" + std::to_string(peak->passes) + "\t" + std::to_string(peak->draws) + "\t" + std::to_string(peak->binds) + "\t" +
+               std::to_string(static_cast<u64>(peak->atMs)) + "\t" + peak->work + "\t" + std::to_string(peak->workShare);
+    }
+    return out;
+}
+
 /**
  * @brief Who the device is, as `backend|vendor|renderer|version`.
  * @details Read while the device is live: after a loss the backend cannot be asked.
@@ -541,6 +553,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
 #endif
     emscripten::function("deviceStatus", ES_RENDER_BIND(deviceStatus));
     emscripten::function("deviceLostReport", ES_RENDER_BIND(deviceLostReport));
+    emscripten::function("submissionPeaks", ES_RENDER_BIND(submissionPeaks));
     emscripten::function("deviceIdentity", ES_RENDER_BIND(deviceIdentity));
     emscripten::function("notifyDeviceLost", ES_RENDER_BIND(notifyDeviceLost));
     emscripten::function("recoverDevice", ES_RENDER_BIND(recoverDevice));

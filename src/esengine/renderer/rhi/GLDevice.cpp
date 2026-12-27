@@ -1334,6 +1334,7 @@ void GLDevice::bindUniformSlot(u32 slot, u32 name) {
     const u32 wantOffset = (name && range.size) ? range.offset : 0;
     if (held.known && held.name == name && held.offset == wantOffset && held.size == wantSize) return;
     held = {name, wantOffset, wantSize, true};
+    submissions().bind();
     if (name && range.size) {
         glBindBufferRange(GL_UNIFORM_BUFFER, slot, name, range.offset, range.size);
     } else {
@@ -1417,11 +1418,13 @@ void GLDevice::prepareVertexState() {
     }
     if (bound_vao_ != rec.vao) {
         glBindVertexArray(rec.vao);
+        submissions().bind();
         bound_vao_ = rec.vao;
     }
 
     if (!rec.configured || rec.bakedIbo != pending_ibo_) {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pending_ibo_);
+        submissions().bind();
         rec.bakedIbo = pending_ibo_;
     }
 
@@ -1433,6 +1436,7 @@ void GLDevice::prepareVertexState() {
         }
 
         glBindBuffer(GL_ARRAY_BUFFER, pending_vbo_[slot]);
+        submissions().bind();
         for (u32 a = 0; a < desc.attributeCount; ++a) {
             const GfxVertexAttribute& attr = desc.attributes[a];
             if (attr.bufferSlot != slot) continue;
@@ -1806,6 +1810,7 @@ void GLDevice::bindTexture(u32 slot, TextureHandle texture) {
     if (slot >= kTextureSlots) {  // beyond the cache — bind directly
         glActiveTexture(GL_TEXTURE0 + slot);
         glBindTexture(textureTarget(name), name);
+        submissions().bind();
         return;
     }
     if (bound_texture_[slot] == name) return;  // already bound to this sampler unit
@@ -1815,6 +1820,7 @@ void GLDevice::bindTexture(u32 slot, TextureHandle texture) {
     }
     glBindTexture(textureTarget(name), name);
     bound_texture_[slot] = name;
+    submissions().bind();
 }
 
 void GLDevice::bindTextureForEdit(u32 name) {
@@ -2140,6 +2146,7 @@ void GLDevice::resolveFramebuffer(u32 framebufferId) {
     if (it == framebuffer_resolve_.end() || it->second.destFbo == 0) return;
     const auto& r = it->second;
     if (r.width == 0 || r.height == 0) return;
+    submissions().pass();
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbName(framebufferId));
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, r.destFbo);
     const GLsizei w = static_cast<GLsizei>(r.width), h = static_cast<GLsizei>(r.height);
@@ -2209,6 +2216,7 @@ void GLDevice::endFrame() {
         frame_fence_ = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         // The fence only passes once the GPU has been handed what is before it.
         glFlush();
+        submissions().submitted();
     }
     // The default framebuffer's depth and stencil are never read after the frame, which the page shows by its colour: a tile-based GPU that is told so
     // does not write them out. Only with that framebuffer bound, so nothing is rebound under whoever draws next.
@@ -2357,6 +2365,7 @@ void GLDevice::beginRenderPass(const RenderPassDesc& desc) {
     pass_discard_msaa_ = desc.discardMultisampled;
     pass_discard_depth_ = desc.discardDepth;
     current_framebuffer_ = target;
+    submissions().pass();
     glBindFramebuffer(GL_FRAMEBUFFER, fbName(target));
 
     // A target's own attachment must not stay bound to a sampler while it is drawn
@@ -2514,6 +2523,7 @@ ReadbackHandle GLDevice::captureNextFrame(u32 w, u32 h) {
     glBindFramebuffer(GL_FRAMEBUFFER, screen_name_);
     auto gl = toGLPixelFormat(GfxPixelFormat::RGBA8);
     glReadPixels(0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), gl.format, gl.type, readback.pixels.data());
+    submissions().submitted();
     const u32 id = next_readback_id_++;
     readbacks_[id] = std::move(readback);
     return static_cast<ReadbackHandle>(id);
@@ -2587,6 +2597,7 @@ ReadbackHandle GLDevice::requestBufferReadback(BufferHandle buffer, u32 offsetBy
     readback.buffer = copy;
     readback.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glFlush();
+    submissions().submitted();
     const u32 id = next_readback_id_++;
     readbacks_[id] = std::move(readback);
     return static_cast<ReadbackHandle>(id);
@@ -2606,6 +2617,7 @@ void GLDevice::readIntoBuffer(Readback& readback, u32 w, u32 h) {
     readback.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     // The fence only passes once the GPU has been handed what is before it.
     glFlush();
+    submissions().submitted();
 }
 
 bool GLDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle dst) {
@@ -2615,6 +2627,7 @@ bool GLDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle dst)
     if (!desc || name == 0 || desc->samples > 1 || desc->layered()) return false;
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbName(static_cast<u32>(source)));
     bindTextureForEdit(name);
+    submissions().pass();
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, static_cast<GLsizei>(desc->width), static_cast<GLsizei>(desc->height));
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     return true;

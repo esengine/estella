@@ -19,7 +19,7 @@
 import {
     createWebApp, setEditorMode, setPlayMode, Assets, acquireWebGPUDevice,
     loadSceneData, resetWorldTo, discoverSceneAssets, Material, Renderer, instantiatePrefab, writeFieldPath, Transform, Name,
-    getComponent, DeviceStatus, getDeviceStatus, getDeviceIdentity, getDeviceLostReport, recoverDevice,
+    getComponent, DeviceStatus, getDeviceStatus, getDeviceIdentity, getDeviceLostReport, getSubmissionPeaks, recoverDevice,
     getContextLossGuardInfo, decodeImagePixels, captureFramePixels, captureFrame, replayDraw, BatchBreak,
     RenderTexture, Camera, Sprite, Time,
     Children, MeshRenderer, RuntimeOnly, CompositeBatch, CompositeBatchingRes, StaticBatchingRes,
@@ -1702,6 +1702,7 @@ window.__estellaHeadless = {
         programEpoch: () => (module as unknown as
             { renderer_programEpoch?(): number } | null)?.renderer_programEpoch?.() ?? -1,
         programsOwed: () => module?.renderer_programsOwed?.() ?? 0,
+        submissionPeaks: () => getSubmissionPeaks(module),
         deviceGen: () => (module as unknown as
             { renderer_deviceGeneration?(): number } | null)?.renderer_deviceGeneration?.() ?? -1,
         meshesOwed: () => app?.getResource(Assets)?.meshesAwaitingRematerialization() ?? [],

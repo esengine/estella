@@ -485,6 +485,7 @@ private:
     bool pass_first_color_only_ = false;
     bool pass_drawn_ = false;
     u32 passes_submitted_ = 0;
+    u32 pass_work_ = 0;
     u32 passes_folded_ = 0;
     /** The surface's depth holds something of this frame. What a frame before left there is not read back. */
     bool surface_depth_kept_ = false;

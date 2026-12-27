@@ -795,6 +795,7 @@ void WebGPUDevice::presentSurfaceProxy() {
     rp.colorAttachments = &color;
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
     WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(encoder, &rp);
+    submissions().pass();
     wgpuRenderPassEncoderSetPipeline(pass, pipeline);
     wgpuRenderPassEncoderSetBindGroup(pass, 0, group, 0, nullptr);
     wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
@@ -1993,6 +1994,7 @@ void WebGPUDevice::buildMipChain(TextureRec& rec) {
         rp.colorAttachmentCount = 1;
         rp.colorAttachments = &color;
         WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(encoder, &rp);
+        submissions().pass();
         if (!pass) break;
         wgpuRenderPassEncoderSetPipeline(pass, pipeline);
         wgpuRenderPassEncoderSetBindGroup(pass, 0, group, 0, nullptr);
@@ -2041,6 +2043,7 @@ void WebGPUDevice::resolveDepthAttachment(u32 msaaDepth, u32 resolveDepth) {
     rp.depthStencilAttachment = &ds;
 
     WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(encoder_, &rp);
+    submissions().pass();
     if (pass) {
         wgpuRenderPassEncoderSetPipeline(pass, pipeline);
         wgpuRenderPassEncoderSetBindGroup(pass, 0, group, 0, nullptr);
@@ -2437,6 +2440,7 @@ bool WebGPUDevice::copyFramebufferColor(FramebufferHandle source, TextureHandle 
         rp.colorAttachmentCount = 1;
         rp.colorAttachments = &color;
         WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(encoder, &rp);
+        submissions().pass();
         wgpuRenderPassEncoderSetPipeline(pass, pipeline);
         wgpuRenderPassEncoderSetBindGroup(pass, 0, group, 0, nullptr);
         wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
@@ -2781,6 +2785,7 @@ void WebGPUDevice::flushBindGroup() {
         if (bind_group_) {
             wgpuRenderPassEncoderSetBindGroup(pass_, 0, bind_group_, 0, nullptr);
             ++uniform_group_sets_;
+            submissions().bind();
         }
     }
 
@@ -2795,6 +2800,7 @@ void WebGPUDevice::flushBindGroup() {
         if (texture_group_) {
             wgpuRenderPassEncoderSetBindGroup(pass_, 1, texture_group_, 0, nullptr);
             ++texture_group_sets_;
+            submissions().bind();
         }
     }
     uniform_group_dirty_ = texture_group_dirty_ = false;
@@ -2825,6 +2831,7 @@ bool WebGPUDevice::prepareIndexedDraw(GfxDataType indexType) {
         markRead(it->second);
         wgpuRenderPassEncoderSetIndexBuffer(pass_, it->second.buffer, format, 0, it->second.size);
         pass_index_buffer_ = bound_index_buffer_;
+        submissions().bind();
         pass_index_format_ = format;
     }
     flushBindGroup();
@@ -3091,6 +3098,7 @@ void WebGPUDevice::beginRenderPassImpl(const RenderPassDesc& desc, bool firstCol
         rp.timestampWrites = &tw;  // outlives the call below (same scope)
     }
     pass_ = wgpuCommandEncoderBeginRenderPass(encoder_, &rp);
+    pass_work_ = submissions().currentWork();
     pass_pipeline_ = nullptr;
     pass_vertex_bindings_.fill({});
     pass_scissor_.reset();
@@ -3133,6 +3141,7 @@ void WebGPUDevice::endRenderPass() {
         return;
     }
     ++passes_submitted_;
+    submissions().pass(pass_work_);
     if (pass_is_surface_ && pass_ds_format_ != WGPUTextureFormat_Undefined) surface_depth_kept_ = true;
 
     // Depth, on the same encoder and after the pass that wrote it: colour was
@@ -3188,6 +3197,7 @@ void WebGPUDevice::flushCommands() {
     waiting_commands_.clear();
     order_.submitted(pass_ != nullptr || compute_.pass != nullptr);
     ++submits_;
+    submissions().submitted();
     for (const auto& [kind, id] : waiting_maps_) startMap(kind, id);
     waiting_maps_.clear();
 }
@@ -3589,6 +3599,7 @@ void WebGPUDevice::stampParallelSpan(bool end) {
     WGPUComputePassDescriptor pd{};
     pd.timestampWrites = &time;
     auto pass = wgpuCommandEncoderBeginComputePass(encoder, &pd);
+    submissions().pass();
     wgpuComputePassEncoderSetPipeline(pass, clock_pipeline_);
     wgpuComputePassEncoderDispatchWorkgroups(pass, 1, 1, 1);
     wgpuComputePassEncoderEnd(pass);
@@ -4021,6 +4032,7 @@ void WebGPUDevice::openComputePass() {
         pd.timestampWrites = &tw;
     }
     compute_.pass = wgpuCommandEncoderBeginComputePass(compute_.encoder, &pd);
+    submissions().pass();
 }
 
 void WebGPUDevice::submitComputePass() {

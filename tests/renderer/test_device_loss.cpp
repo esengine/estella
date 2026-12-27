@@ -73,6 +73,32 @@ private:
 };
 
 int main() {
+    {
+        SubmissionTally tally;
+        tally.submitted();
+        CHECK(tally.count() == 0, "an empty submission is not counted");
+        u32 shadow = 0;
+        {
+            const SubmissionWork work(tally, "shadow");
+            shadow = tally.currentWork();
+            for (int i = 0; i < 4; ++i) tally.pass();
+        }
+        tally.pass();
+        tally.pass(shadow);
+        tally.bind();
+        tally.submitted();
+        for (int i = 0; i < 9; ++i) tally.bind();
+        tally.pass();
+        tally.draw();
+        tally.submitted();
+        CHECK(tally.count() == 2, "each submission that held work is counted");
+        CHECK(tally.mostPasses().passes == 6 && tally.mostPasses().binds == 1, "the submission with the most passes is kept whole");
+        CHECK(tally.mostPasses().work == "shadow" && tally.mostPasses().workShare == 5, "it names the work that made most of its passes");
+        CHECK(tally.mostBinds().binds == 9 && tally.mostBinds().draws == 1, "the one with the most binds is kept apart");
+        CHECK(tally.mostBinds().work.empty() && tally.mostBinds().workShare == 9, "work outside the graph has no name");
+        CHECK(tally.mostPasses().atMs > 0.0, "it says when");
+    }
+
     // --- A live device reports nothing ---
     {
         MockGfxDevice d;

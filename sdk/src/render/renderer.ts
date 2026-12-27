@@ -517,6 +517,32 @@ export function getDeviceIdentity(source: ESEngineModule | null = module): Devic
     return { backend, vendor, renderer, version };
 }
 
+export interface GpuSubmission {
+    passes: number;
+    draws: number;
+    binds: number;
+    at: number;
+    work: string;
+    workShare: number;
+}
+
+export interface SubmissionPeaks {
+    submissions: number;
+    mostPasses: GpuSubmission;
+    mostBinds: GpuSubmission;
+}
+
+export function getSubmissionPeaks(source: ESEngineModule | null = module): SubmissionPeaks | null {
+    const raw = source?.submissionPeaks?.() ?? '';
+    if (!raw) return null;
+    const fields = raw.split('\t');
+    const peak = (from: number): GpuSubmission => ({
+        passes: Number(fields[from]), draws: Number(fields[from + 1]), binds: Number(fields[from + 2]),
+        at: Number(fields[from + 3]), work: fields[from + 4] ?? '', workShare: Number(fields[from + 5]),
+    });
+    return { submissions: Number(fields[0]), mostPasses: peak(1), mostBinds: peak(7) };
+}
+
 /**
  * Tell the engine about a loss the host observed.
  *

@@ -299,6 +299,7 @@ export interface ESEngineModule extends TilemapBindings {
     deviceLostReport?(): string;
     /** `backend|vendor|renderer|version`, or empty before a device exists. */
     deviceIdentity?(): string;
+    submissionPeaks?(): string;
     /**
      * Report a loss the page observed (`webglcontextlost`, a rejected GPUDevice
      * `lost` promise) so the engine stops submitting on this frame rather than

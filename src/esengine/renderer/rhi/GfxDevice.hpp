@@ -17,6 +17,7 @@
 #include "./GfxEnums.hpp"
 #include "./GfxResourceRegistry.hpp"
 #include "./PipelineState.hpp"
+#include "./SubmissionTally.hpp"
 
 #include <functional>
 #include <map>
@@ -190,6 +191,8 @@ public:
      */
     u32 takeDraws() { const u32 n = draws_; draws_ = 0; return n; }
     u32 drawCount() const { return draws_; }
+    SubmissionTally& submissions() { return submissions_; }
+    const SubmissionTally& submissions() const { return submissions_; }
     /** A monotonic tally of draws that might have used the depth attachment. */
     u32 depthTestedDrawCount() const { return depth_tested_draws_; }
 
@@ -944,6 +947,7 @@ protected:
     /** @brief A backend has issued one draw (see takeDraws). */
     void countDraw(bool depthTested = true) {
         ++draws_;
+        submissions_.draw();
         depth_tested_draws_ += static_cast<u32>(depthTested);
     }
 
@@ -1125,6 +1129,7 @@ private:
     u32 owed_count_ = 0;
     usize retained_bytes_ = 0;
     u32 draws_ = 0;
+    SubmissionTally submissions_;
     u32 depth_tested_draws_ = 0;
     usize retained_budget_ = 0;
     bool over_retained_budget_ = false;
