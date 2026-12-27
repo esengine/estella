@@ -2154,6 +2154,8 @@ export const SHIPPED = {
     { notCertifiable: "No golden project lets players build. sdk/tests/build-authority-wasm.test.ts holds what the server grants and refuses, two players after one spot, a wall aimed at a base that has moved since, and a base brought back after a restart, over a real engine; sdk/tests/build-index.test.ts holds the grid." },
   "Conveyor belts and queues of tens of thousands of items.":
     { notCertifiable: "No golden project has a belt or a queue. sdk/tests/path-traffic-wasm.test.ts and tests/traffic/test_path_traffic.cpp hold where each item is and what lets the ones behind move up, and tools/tests/path-traffic.e2e.mjs holds the drawn picture on WebGL2 and WebGPU against the same items placed by hand." },
+  "When the graphics process ends, `main-errors.log` says how much work the editor and the game had given it.":
+    { notCertifiable: "A diagnostic written when the graphics process ends, not a game act. The editor's submission watch and graphics loss tests hold what is logged and when; sdk/tests/submission-peaks.test.ts and tests/renderer/test_device_loss.cpp hold the figures." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

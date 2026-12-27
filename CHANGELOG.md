@@ -14,6 +14,20 @@ published separately; it ships inside the editor.
 
 ## [Unreleased]
 
+## [0.138.2] - 2026-12-26
+
+### Added
+
+- **When the graphics process ends, `main-errors.log` says how much work the editor and the game had given it.** A `gpu-work` entry for each names the graphics backend and the largest single submissions so far: their passes, draws and resource bindings, when they were made and the render pass that made the most of them, with the times Play last started and stopped. A submission of 5,000 passes or 1,000,000 bindings is logged as soon as it is seen, and again each time the largest has doubled. A game can read the same figures with `getSubmissionPeaks()`.
+
+### Fixed
+
+- **A scene comes back from a lost graphics process without waiting for all its shaders at once.** The engine compiled every shader again in one go, those nothing had ever drawn with among them, and answered nothing until the last was done. The shaders that were in use now compile in the background, each part of the scene is drawn again as its shader is ready, and the others wait until something needs them.
+- **When the graphics process ends, the editor stops Play, says why and draws again.** Play used to go on running with nothing to draw on, still reporting 60 fps, and after a second loss the view stayed blank until the editor was started again. Now Play ends as failed with the reason, the view is rebuilt every time, and if no graphics can be had at all a notice offers to restart the editor. `capture_viewport` says that the device is lost instead of returning an empty picture, and `main-errors.log` records what ended the process and what the engine says of the device it lost. When the editor window itself dies again within 15 seconds of being reloaded, the editor offers to restart, and one driven over MCP with nobody at it ends so that it is started afresh.
+- **A window that has stopped answering no longer keeps the editor open.** Quitting asked the window whether anything was unsaved and waited for good. Now, after 10 seconds without an answer, it offers to close anyway or to go on waiting, and a window that crashed with nothing unsaved closes at once.
+- **A scene with wet ground or moving water no longer takes a little more memory with every frame.** Each of its bakes left a note of how it had ended, which nothing came back to read. Rain on wet ground left about 30 MB an hour, in the edit view, in Play and in an exported game alike, even while nothing was happening.
+- **Pressing Play again and again no longer piles up render pipelines.** Every pipeline a game made was kept until the editor closed, though the shader it was for had gone with Stop. A 3D scene with 48 shader programs left about 63 of them behind at each Play, and under WebGPU each held an object of the graphics driver. The 3D rain left two shader programs behind as well.
+
 ## [0.138.1] - 2026-12-24
 
 ### Fixed
@@ -19518,7 +19532,8 @@ not kept before this file was introduced — see the Git history at
 `github.com/esengine/estella` for the full commit-level record since the first
 commit on 2026-01-25.
 
-[Unreleased]: https://github.com/esengine/estella/compare/v0.138.1...HEAD
+[Unreleased]: https://github.com/esengine/estella/compare/v0.138.2...HEAD
+[0.138.2]: https://github.com/esengine/estella/compare/v0.138.1...v0.138.2
 [0.138.1]: https://github.com/esengine/estella/compare/v0.138.0...v0.138.1
 [0.138.0]: https://github.com/esengine/estella/compare/v0.137.0...v0.138.0
 [0.137.0]: https://github.com/esengine/estella/compare/v0.136.0...v0.137.0

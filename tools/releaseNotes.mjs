@@ -13814,4 +13814,22 @@ export const NOTED = {
     { note: "A game that keeps loading and unloading no longer grows with every texture and buffer it has ever had." },
   "fix(render): the light grid's buffers have a fixed size in the shaders, so Metal does not work it out in every lit pixel":
     { note: "Lit surfaces on Apple GPUs cost what they did before 0.138.0 again." },
+  "fix(render): a lost device is rebuilt without waiting for its shaders to compile":
+    { note: "A scene comes back from a lost graphics process without waiting for all its shaders at once." },
+  "test(render): a device rebuilding its shaders says how many it still waits for":
+    { note: "A scene comes back from a lost graphics process without waiting for all its shaders at once." },
+  "fix(editor): a lost graphics process stops Play and says why, and the view comes back after more than one":
+    { note: "When the graphics process ends, the editor stops Play, says why and draws again." },
+  "fix(render): a device lost between two Plays reaches the engine, and a lost WebGPU device is replaced however long that takes":
+    { note: "When the graphics process ends, the editor stops Play, says why and draws again." },
+  "fix(editor): a window that does not answer no longer keeps the editor from quitting":
+    { note: "A window that has stopped answering no longer keeps the editor open." },
+  "fix(render): the answer of a bake nobody asks about is not kept for good":
+    { note: "A scene with wet ground or moving water no longer takes a little more memory with every frame." },
+  "feat(render): the engine keeps the largest submissions it gave the GPU":
+    { note: "When the graphics process ends, `main-errors.log` says how much work the editor and the game had given it." },
+  "feat(editor): the log says what the GPU was given when its process goes":
+    { note: "When the graphics process ends, `main-errors.log` says how much work the editor and the game had given it." },
+  "fix(render): a pipeline goes with its program, and the 3D rain gives back its shader":
+    { note: "Pressing Play again and again no longer piles up render pipelines." },
 };
